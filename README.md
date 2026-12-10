@@ -14,5 +14,5 @@ A new, general purpose language that takes inspiration from Elm, Elixir and Ocam
 
 1. Enter the Nix shell: `nix develop` (or let `direnv` do it automatically)
 2. Before installing, make sure your package index is up to date: `opam update`
-3. Then install the project's dependencies: `make install`
-4. Build project: `make build`
+3. Then install the project's dependencies: `just install`
+4. Build project: `just build`

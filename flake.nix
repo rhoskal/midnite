@@ -28,6 +28,7 @@
             packages =
               with pkgs;
               [
+                just
                 nixd
                 nixfmt
                 ocaml
@@ -72,8 +73,10 @@
               # Activate the opam environment
               eval $(opam env)
 
-              # Automatically install common dev tools
-              opam install --deps-only . -y
+              # Install project dependencies, including test dependencies
+              opam install --deps-only --with-test . -y
+
+              # Install common dev tools
               opam install utop ocaml-lsp-server -y
             '';
           };

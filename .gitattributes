@@ -3,4 +3,4 @@
 *.nix     linguist-vendored
 
 # Misc
-Makefile  linguist-vendored
+justfile  linguist-vendored
