@@ -1,0 +1,15 @@
+(executable
+ (name main)
+ (public_name midnite)
+ (libraries backend frontend cmdliner)
+ (modules
+  main
+  cli
+  cmd_build
+  cmd_docs
+  cmd_format
+  cmd_init
+  cmd_lint
+  cmd_repl
+  cmd_run
+  cmd_test))
