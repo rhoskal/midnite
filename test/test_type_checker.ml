@@ -58,12 +58,21 @@ let () =
           test_case "int arithmetic" `Quick
             (accepts "Int" "main = 1 + 2 * 3 - 4");
           test_case "mod" `Quick (accepts "Int" "main = 7 mod 2");
-          test_case "dividing ints gives a float" `Quick
-            (accepts "Float" "main = 7 / 2");
+          test_case "int division" `Quick (accepts "Int" "main = 7 div 2");
+          test_case "int power" `Quick (accepts "Int" "main = 2 ^ 10");
           test_case "float arithmetic" `Quick
-            (accepts "Float" "main = 1.5 +. 2.0 *. 3.0 -. 4.0 /. 2.0 ** 2.0");
+            (accepts "Float" "main = 1.5 +. 2.0 *. 3.0 -. 4.0 /. 2.0 ^. 2.0");
           test_case "negation" `Quick (accepts "Int" "main = -(1 + 2)");
-          test_case "float negation" `Quick (accepts "Float" "main = -.1.5");
+          test_case "float negation" `Quick
+            (accepts "Float" "x = 1.5\nmain = -.x");
+          test_case "dotted minus on a float literal" `Quick
+            (accepts "Float" "main = -.1.5");
+          test_case "negative float literal" `Quick
+            (accepts "Float" "main = -1.5");
+          test_case "negative float literal in float arithmetic" `Quick
+            (accepts "Float" "main = 2.0 *. -1.5 +. -0.5");
+          test_case "negative float literal under a power" `Quick
+            (accepts "Float" "main = -2.0 ^. 2.0");
           test_case "comparison of ints" `Quick (accepts "Bool" "main = 1 < 2");
           test_case "comparison of floats" `Quick
             (accepts "Bool" "main = 1.0 >= 2.0");
@@ -86,8 +95,12 @@ let () =
           test_case "not on an int" `Quick
             (rejects "1:12: `not` needs a Bool, but this is an Int"
                "main = not 1");
-          test_case "minus on a float" `Quick
-            (rejects "1:9: `-` needs an Int, but this is a Float" "main = -1.5");
+          test_case "minus on a float that is not a literal" `Quick
+            (rejects "2:9: `-` needs an Int, but this is a Float"
+               "x = 1.5\nmain = -x");
+          test_case "minus on a parenthesized float" `Quick
+            (rejects "1:9: `-` needs an Int, but this is a Float"
+               "main = -(1.5)");
           test_case "float minus on an int" `Quick
             (rejects "1:10: `-.` needs a Float, but this is an Int" "main = -.1");
           test_case "equality across types" `Quick
@@ -103,26 +116,109 @@ let () =
           test_case "ordering of bools" `Quick
             (rejects "1:8: `<` compares numbers, but this is a Bool"
                "main = True < False");
-          test_case "int division result used as an int" `Quick
-            (rejects "1:8: `+` needs an Int on each side, but this is a Float"
-               "main = 7 / 2 + 1");
+          test_case "int division on floats" `Quick
+            (rejects "1:8: `div` needs an Int on each side, but this is a Float"
+               "main = 7.0 div 2.0");
+          test_case "mod on floats" `Quick
+            (rejects "1:8: `mod` needs an Int on each side, but this is a Float"
+               "main = 7.5 mod 2.0");
+          test_case "int power on a float" `Quick
+            (rejects "1:8: `^` needs an Int on each side, but this is a Float"
+               "main = 2.0 ^ 3");
+          test_case "float power on an int" `Quick
+            (rejects "1:15: `^.` needs a Float on each side, but this is an Int"
+               "main = 2.0 ^. 3");
+          test_case "float division on ints" `Quick
+            (rejects "1:8: `/.` needs a Float on each side, but this is an Int"
+               "main = 7 /. 2");
         ] );
       ( "hints",
         [
           test_case "points to the float operator" `Quick
             (hints "`+` works on Ints; use `+.` for Floats" "main = 1.5 + 2.5");
-          test_case "points to the int operator and float literals" `Quick
+          test_case "points to the int operator and the float literal" `Quick
             (hints
-               "`*.` works on Floats; use `*` for Ints, or write the number \
-                with a decimal point, like `2.0`"
+               "`*.` works on Floats; use `*` for Ints, or write this number \
+                as `2.0`"
                "main = 1.5 *. 2");
-          test_case "explains int division" `Quick
+          test_case "points to the int operator and to_float" `Quick
             (hints
-               "dividing two Ints with `/` produces a Float, so the result \
-                cannot be used where an Int is needed"
-               "main = 7 / 2 + 1");
+               "`*.` works on Floats; use `*` for Ints, or convert this Int \
+                with `to_float(…)`"
+               "n = 2\nmain = 1.5 *. n");
+          test_case "points to float division" `Quick
+            (hints "`div` works on Ints; use `/.` for Floats"
+               "main = 7.0 div 2.0");
+          test_case "points to int division" `Quick
+            (hints
+               "`/.` works on Floats; use `div` for Ints, or write this number \
+                as `7.0`"
+               "main = 7 /. 2");
+          test_case "points to float power" `Quick
+            (hints "`^` works on Ints; use `^.` for Floats" "main = 2.0 ^ 3");
           test_case "suggests float negation" `Quick
-            (hints "use `-.` to negate a Float" "main = -1.5");
+            (hints "use `-.` to negate a Float" "x = 1.5\nmain = -x");
+          test_case "suggests int negation" `Quick
+            (hints "use `-` to negate an Int, or write this number as `1.0`"
+               "main = -.1");
+          test_case "suggests to_float for an argument" `Quick
+            (hints "convert this Int with `to_float(…)`"
+               "fun half(x : Float) : Float = x /. 2.0\nn = 3\nmain = half(n)");
+          test_case "suggests rounding for an annotation" `Quick
+            (hints
+               "convert this Float with `round(…)`, `floor(…)`, `ceiling(…)` \
+                or `truncate(…)`"
+               "main : Int = 7.0 /. 2.0");
+          test_case "suggests rounding for a return value" `Quick
+            (hints
+               "convert this Float with `round(…)`, `floor(…)`, `ceiling(…)` \
+                or `truncate(…)`"
+               "fun f(x : Float) : Int = x\nmain = 1");
+        ] );
+      ( "built-in functions",
+        [
+          test_case "to_float" `Quick
+            (accepts "Float" "main = to_float(7) /. 2.0");
+          test_case "float to int" `Quick
+            (accepts "Int"
+               "main = round(2.5) + floor(2.5) + ceiling(2.5) + truncate(2.5)");
+          test_case "do not disturb the order of top-level values" `Quick
+            (accepts "Float" "main = to_float(total)\ntotal = round(2.5)");
+          test_case "argument of the wrong type" `Quick
+            (rejects
+               "1:14: argument 1 of `round` must be a Float, but this is an Int"
+               "main = round(2)");
+          test_case "converting what is already a float" `Quick
+            (hints "this is already a Float, so there is nothing to convert"
+               "main = to_float(2.5)");
+          test_case "converting what is already an int" `Quick
+            (hints "this is already an Int, so there is nothing to convert"
+               "main = round(2)");
+          test_case "wrong number of arguments" `Quick
+            (rejects "1:8: `round` takes 1 argument, but this call passes 2"
+               "main = round(2.5, 1)");
+          test_case "used as a value" `Quick
+            (rejects
+               "1:8: `round` is a function, and functions cannot be used as \
+                values yet"
+               "main = round");
+          test_case "cannot be redefined" `Quick
+            (rejects "1:5: `round` is already defined"
+               "fun round(x : Float) : Int = 1\nmain = 1");
+          test_case "cannot name a top-level value" `Quick
+            (rejects "1:1: `ceiling` is already defined"
+               "ceiling = 10\nmain = ceiling");
+          test_case "cannot name a parameter" `Quick
+            (rejects "1:7: `floor` is already defined"
+               "fun f(floor : Int) : Int = floor\nmain = 1");
+          test_case "cannot name a binding" `Quick
+            (rejects "1:12: `truncate` is already defined"
+               "main = let truncate = 1 in truncate");
+          test_case "says that the name is built in" `Quick
+            (hints
+               "`round` is a built-in function, and a name cannot be redefined \
+                while another definition of it is in scope"
+               "fun round(x : Float) : Int = 1\nmain = 1");
         ] );
       ( "if",
         [
@@ -207,7 +303,7 @@ let () =
           test_case "bindings see the ones above them" `Quick
             (accepts "Int" "main = let a = 1 b = a + 1 in a + b");
           test_case "binding with an annotation" `Quick
-            (accepts "Float" "main = let half : Float = 1 / 2 in half");
+            (accepts "Float" "main = let half : Float = 1.0 /. 2.0 in half");
           test_case "local function can recurse and use its surroundings" `Quick
             (accepts "Int"
                "fun f(base : Int) : Int =\n\

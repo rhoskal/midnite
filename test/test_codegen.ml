@@ -163,7 +163,11 @@ export { helper, base, total, main };
   if (b === 0) {
     throw new Error("mod by zero");
   }
-  return a % b;
+  const remainder = a % b;
+  if (remainder !== 0 && (remainder < 0) !== (b < 0)) {
+    return remainder + b;
+  }
+  return remainder;
 }
 
 const main = $mod(7, 2);
@@ -171,6 +175,39 @@ const main = $mod(7, 2);
 export { main };
 |}
                "main = 7 mod 2");
+          test_case "div goes through a helper that fails on zero" `Quick
+            (generates
+               {|function $div(a, b) {
+  if (b === 0) {
+    throw new Error("division by zero");
+  }
+  return Math.floor(a / b);
+}
+
+const main = $div(7, 2);
+
+export { main };
+|}
+               "main = 7 div 2");
+          test_case "a helper is included once, with the helpers it calls"
+            `Quick
+            (generates
+               {|function $int(value) {
+  if (!Number.isSafeInteger(value)) {
+    throw new Error("cannot convert " + value + " to an Int");
+  }
+  return value;
+}
+
+function $round(value) {
+  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
+}
+
+const main = $round(2.5) + $round(-2.5);
+
+export { main };
+|}
+               "main = round(2.5) + round(-2.5)");
           test_case "names JavaScript reserves are renamed, exports are not"
             `Quick
             (generates
@@ -268,13 +305,13 @@ export { main };
             (compiles_to "1 - -2" "1 - -2");
           test_case "negating a sum" `Quick (compiles_to "-(1 + 2)" "-(1 + 2)");
           test_case "power is right-associative" `Quick
-            (compiles_to "2.0 ** 3.0 ** 2.0" "2.0 ** 3.0 ** 2.0");
+            (compiles_to "2.0 ** 3.0 ** 2.0" "2.0 ^. 3.0 ^. 2.0");
           test_case "power on the left of power" `Quick
-            (compiles_to "(2.0 ** 3.0) ** 2.0" "(2.0 ** 3.0) ** 2.0");
+            (compiles_to "(2.0 ** 3.0) ** 2.0" "(2.0 ^. 3.0) ^. 2.0");
           test_case "negative base must be parenthesized" `Quick
-            (compiles_to "(-2.0) ** 2.0" "(-.2.0) ** 2.0");
+            (compiles_to "(-2.0) ** 2.0" "(-2.0) ^. 2.0");
           test_case "negated power" `Quick
-            (compiles_to "-(2.0 ** 2.0)" "-.2.0 ** 2.0");
+            (compiles_to "-(2.0 ** 2.0)" "-2.0 ^. 2.0");
           test_case "or inside and" `Quick
             (compiles_to "true && (false || true)" "True and (False or True)");
           test_case "and inside or" `Quick
@@ -296,13 +333,28 @@ export { main };
           test_case "inequality is strict" `Quick
             (compiles_to "1 !== 2" "1 /= 2");
           test_case "xor" `Quick (compiles_to "true !== false" "True xor False");
-          test_case "int division is plain division" `Quick
-            (compiles_to "7 / 2" "7 / 2");
+          test_case "int division" `Quick
+            (compiles_to "$div($div(7, 2), 3)" "7 div 2 div 3");
+          test_case "int power" `Quick
+            (compiles_to "$pow(2, $pow(3, 2))" "2 ^ 3 ^ 2");
+          test_case "negated int power" `Quick
+            (compiles_to "-$pow(2, 2)" "-2 ^ 2");
+          test_case "negative float literal" `Quick
+            (compiles_to "2.0 * -1.5" "2.0 *. -1.5");
+          test_case "dotted negation" `Quick (compiles_to "-1.5" "-.1.5");
           test_case "float operators" `Quick
             (compiles_to "1.5 + 2.5 * 2.0 - 1.0 / 4.0"
                "1.5 +. 2.5 *. 2.0 -. 1.0 /. 4.0");
           test_case "nested mod" `Quick
             (compiles_to "$mod(8, $mod(5, 3))" "8 mod (5 mod 3)");
+          test_case "to_float needs no call" `Quick
+            (compiles_to "(1 + 2 + 0) / 2.0" "to_float(1 + 2) /. 2.0");
+          test_case "round" `Quick (compiles_to "$round(2.5)" "round(2.5)");
+          test_case "floor, ceiling and truncate" `Quick
+            (compiles_to
+               "$int(Math.floor(2.5)) + $int(Math.ceil(2.5)) + \
+                $int(Math.trunc(2.5))"
+               "floor(2.5) + ceiling(2.5) + truncate(2.5)");
           test_case "underscores are dropped from numbers" `Quick
             (compiles_to "1000000" "1_000_000");
           test_case "floats keep their value" `Quick

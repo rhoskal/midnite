@@ -14,6 +14,7 @@ type binary_op =
   | MulFloat
   | DivFloat
   | Pow
+  | PowFloat
   | Eq
   | NotEq
   | Lt
@@ -68,13 +69,14 @@ let binary_op_symbol op =
   | Add -> "+"
   | Sub -> "-"
   | Mul -> "*"
-  | Div -> "/"
+  | Div -> "div"
   | Mod -> "mod"
   | AddFloat -> "+."
   | SubFloat -> "-."
   | MulFloat -> "*."
   | DivFloat -> "/."
-  | Pow -> "**"
+  | Pow -> "^"
+  | PowFloat -> "^."
   | Eq -> "=="
   | NotEq -> "/="
   | Lt -> "<"

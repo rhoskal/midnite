@@ -10,7 +10,11 @@
     expression becomes an immediately-invoked arrow function.
 
     Both [Int] and [Float] are JavaScript numbers for now, so an [Int] is only
-    exact up to 2^53 - 1. Integer literals beyond that are rejected here. *)
+    exact up to 2^53 - 1. Integer literals beyond that are rejected here.
+
+    [div], [mod], [^] and the conversions from [Float] to [Int] have no
+    JavaScript operator with the same meaning. They call the helpers in
+    {!Runtime}, and a module starts with the ones it uses. *)
 
 open Common
 open Semantics

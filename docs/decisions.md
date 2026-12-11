@@ -1,147 +1,102 @@
-# Midnite decision log
+# Midnite design notes
 
-A running record of language and compiler decisions, so the reasoning is not
-lost again. Each entry says who decided it and when. What the compiler
-actually implements is described in [language.md](language.md).
+Two things live here: the reasoning behind choices that someone will be
+tempted to revisit, and the questions that are still open. It is not a
+history. What the language is, built or planned, is in
+[language.md](language.md); the principles to work by are in
+[AGENTS.md](../AGENTS.md).
 
-## Decided
+When a question is settled, the outcome goes into language.md and the
+question leaves this file. Keep the reasoning only if it is not obvious.
 
-Hans, 2026-12-11:
+## Why it is this way
 
-- **Purpose.** General purpose: web servers, CLIs, and browser apps like Elm.
-- **Backends.** JavaScript first, as a stepping stone. Native code (written by
-  hand, no LLVM) is the real target and is shelved for now. The language must
-  not be shaped around JavaScript's limitations.
-- **JS output.** ES modules, not CommonJS.
-- **Purity.** Pure, with managed side effects like Elm.
-- **Entry point.** A required `main`, as in Elm and Haskell.
-- **Types.** Annotations are required on functions at first. Full Elm/OCaml
-  style inference is the eventual goal.
-- **File extension.** `.mn`.
-- **No currying.** Calls use parentheses and APIs are data-first.
-- **Functions.** `fun` declares a named function; `fn` will be the anonymous
-  form. Standard ML uses the same pair. `let` stays about values.
-- **Top-level values are bare, as in Elm:** `main : Int = …`, with no `let`.
-  A file and a `let` block therefore hold the same declarations.
-- **Local bindings.** One Elm-style `let … in` block, rather than OCaml-style
-  `let … in let … in` chains.
-- **Whitespace is not significant.**
-- **Naming.** Function names are `snake_case`. Type names are capitalised and
-  type variables are lowercase: `List(a)`, not `List a` and not OCaml's `'a`.
-  (OCaml needs the apostrophe only because its type names are lowercase too.)
-- **Built-in types.** `type Unit = Unit` and `type Bool = True | False`.
-- **Lambdas.** Parameters may be annotated; the return type may not (see
-  grammar findings).
-- **Parser.** A Pratt parser for expressions.
-- **First slice.** Includes `Bool`, comparisons and `if`.
-- **Failures.** Long term: `Result` and `Option` types. For the slice: whatever
-  is easiest and does not hold back work.
-- **Tooling.** The evaluator and formatter are removed, and the `repl` and
-  `fmt` commands are "not implemented yet" stubs until the syntax settles. The
-  old code is in git history at `56d6449`.
-- **Operators.** Hans's list:
+- **No currying.** It adds complexity for most engineers without a matching
+  benefit. Everything about calls follows from that: parentheses, data-first
+  APIs, and function types written `(Int, Int) -> Int`.
+- **`fun` and `fn`, not `let`, for functions.** The parser does not need a
+  keyword in front of a declaration; this is for the reader. Standard ML uses
+  the same pair, and it leaves `let` to mean local values only, with no
+  `let` versus `let rec` and no two idioms for defining a function.
+- **Top-level values have no keyword,** as in Elm. A file and a `let` block
+  then hold exactly the same declarations.
+- **`List(a)`, not `List a` or `'a`.** Type application looks like a call, to
+  match the rest of the language. OCaml needs the apostrophe only because its
+  type names are lowercase too; here a capital letter already tells a type
+  from a type variable.
+- **Separate operators for `Int` and `Float`.** The operator alone tells the
+  types, and the type checker needs no overloading, which matters once
+  inference arrives. A `/` from two `Int`s to a `Float` would break that rule,
+  so there is no plain `/` at all.
+- **`div` and `mod` round down** rather than towards zero. The sign of `mod`
+  then follows the right operand, so `n mod 2 == 1` finds odd numbers and
+  `i mod length` stays in range when `n` or `i` is negative.
+- **`-1.5` is a parsing rule, not a kind of literal.** A prefix `-` whose next
+  token is a `Float` literal means `-.`, so that nobody has to write `-.1.5`.
+  Precedence is untouched: `-2.0 ^. 2.0` is `-4.0`, the same shape as `-2 ^ 2`.
+  OCaml makes the sign part of the literal and gets `4.` there.
+- **Membership is a function, not an `in` operator.** `in` already ends a
+  `let` block, so `let found = x in xs` would be ambiguous, and one operator
+  over every collection would be overloading.
+- **`<>` appends strings and `++` appends lists,** the pair Elixir uses. One
+  operator for both would be overloading.
+- **The lambda arrow is `->`,** as in Elm, OCaml and Elixir, and the branches
+  of pattern matching are expected to use it too. `=>` would have bought only
+  a return type annotation on lambdas, which they do without (see the grammar
+  constraints).
+- **No shadowing,** as in Elm. This is also the strict choice: allowing it
+  later breaks no program, banning it later would. To be revisited if it
+  chafes in practice.
+- **`round` takes halves away from zero,** as in OCaml, Rust and C.
+  JavaScript and Elm round `-2.5` to `-2`.
+- **Built-in names cannot be redefined.** That falls out of no shadowing, and
+  it means `round` or `floor` cannot name a parameter. Modules would ease it,
+  for example as `Float.round`.
 
-  | Group | Operators | Status |
-  |---|---|---|
-  | Equality | `==` `/=` | Implemented |
-  | Comparison | `<` `<=` `>` `>=` | Implemented |
-  | Boolean | `and` `or` `not` `xor` | Implemented |
-  | Remainder | `mod` | Implemented |
-  | Int arithmetic | `+` `-` `*` `/` (`/` returns a `Float`) | Implemented |
-  | Float arithmetic | `+.` `-.` `*.` `/.` `**` | Implemented |
-  | Int power | `^` or `pow` | Not yet; see open questions |
-  | Membership | `in`, `not in` | Not yet; see open questions |
-  | Range | `..` | Not yet; needs lists |
-  | Append | `<>` | Not yet; needs strings and lists |
-  | Cons | `::` | Not yet; needs lists |
-  | Type | `:` with `->` | `:` implemented; `->` needs function types |
+## Grammar constraints
 
-## Chosen while building the first slice
+Found with throwaway LALR(1) grammars covering declarations, calls, `if`,
+`let` blocks, lambdas, operators and types. The syntax as chosen parses
+without conflicts. These are the walls nearby:
 
-Claude, 2026-12-11. Each of these was needed to make the slice work and was
-not covered by a decision above. They lean strict on purpose: loosening a rule
-later does not break existing programs, tightening one does.
-
-- **`Float` is in the slice.** `/` on two `Int`s returns a `Float`, so `Float`
-  is reachable from pure `Int` code. Literals need digits on both sides of the
-  point; there is no exponent form.
-- **Precedence**, loosest first: `or`, `xor`, `and`, `not`, comparisons,
-  `+ -`, `* / mod`, prefix minus, `**`, call. Comparisons cannot be chained.
-  `not` sits below comparisons so that `not a == b` means `not (a == b)`.
-- **Negation is typed like the other operators:** `-` negates an `Int` and
-  `-.` negates a `Float`, so `-1.5` is an error.
-- **`mod` is the remainder** whose sign follows the left operand, like OCaml's
-  `mod` and JavaScript's `%`. `mod` by zero stops the program.
-- **Division by zero** with `/` or `/.` gives `Infinity` or `NaN`, since the
-  result is a `Float`.
-- **No shadowing**, as in Elm: a name cannot be redefined while another
-  definition of it is in scope.
-- **Scoping.** Top-level declarations see each other in any order, and
-  top-level values are initialised in the order they need each other. Inside a
-  `let` block, each declaration sees the ones above it.
-- **Annotations on values are optional.** Their type follows from the
-  expression, which needs no inference engine.
-- **Functions are not values yet**, so a function name can only be called.
-- **Output.** `midnite build` writes `<name>.mjs` next to the source and
-  exports every top-level declaration. `midnite run` executes it with Node and
-  prints `main`: an `Int` as digits, a `Float` always with a decimal point, a
-  `Bool` as `True` or `False`.
-- **`Int` on JavaScript** is a JavaScript number, exact up to 2^53 - 1. An
-  integer literal beyond that is a compile error.
-- **Diagnostics.** Each phase stops at its first error. A message carries a
-  location, the source line, and sometimes a hint.
-- **Tests.** Alcotest for the lexer, parser, type checker and code generator;
-  one Dune cram test (`test/cli.t`) for the `build` and `run` commands. The
-  cram test and `midnite run` need Node, which is now in the Nix dev shell.
+- **A binding that starts with `(`** inside a `let` block, such as
+  `(a, b) = pair`, reads as a call on the previous binding's value. A rule
+  like "a `(` at the start of a line never continues a call" would resolve it,
+  and would be the one place a newline matters. This needs settling when
+  tuples arrive.
+- **`let x = …` with no `in`** (F# and Gleam style) conflicts on `(` and `-`.
+- **A lambda with `->` and a return annotation** conflicts once a type can
+  start with a parenthesised list: `fn (a : Int) : (Int, Int) -> …` could be a
+  function type. There is no conflict without the annotation, and none with
+  `=>` as the lambda arrow.
+- **A standalone signature line** (`square : (Int) -> Int`) conflicts with
+  juxtaposed type application (`List a`). It parses cleanly with `List(a)`.
 
 ## Open questions
 
-Raised by the first slice, for Hans:
+- **Comparisons accept both number types.** `<` works on two `Int`s or on two
+  `Float`s, and `==` on any two values of one type. That is easy while every
+  function is annotated, but inference needs an answer. The leaning is towards
+  something like `Eq` and `Comparable`, to be explored when inference is
+  designed.
+- **Negating a `Float` that is not a literal** takes `-.`, as in `-.x`. Prefix
+  `-` could negate either number type instead. It would be the only arithmetic
+  operator that accepts both, and adding it later breaks no program. The cost
+  comes with inference, where `-x` on an unannotated `x` has no single type, so
+  this waits for the answer to the question above.
+- **Numbers.** The goal is math that is not slow the way JavaScript's is,
+  about "80% of the way" to fast, and not designed around JavaScript.
+  Proposed: `Int` is a 64-bit signed integer and `Float` a 64-bit IEEE double,
+  defined by the native target. Undecided: whether overflow wraps or stops the
+  program. `^` makes this pressing, since on JavaScript `10 ^ 21` is already
+  inexact.
 
-- **`^` is listed twice**, as boolean xor and as integer power. Which is it?
-  Today `xor` is a word and neither meaning of `^` exists.
-- **Integer division.** With `/` returning a `Float`, nothing divides two
-  `Int`s into an `Int`. Elm has `//`; Elixir has a `div` function.
-- **`in` as a membership operator collides with `let … in`.** In
-  `let found = x in xs`, the parser cannot tell which `in` this is. Membership
-  needs another spelling, or a function.
-- **Negative float literals.** Should `-1.5` be accepted, as OCaml does for
-  literals, instead of requiring `-.1.5`?
-- **Shadowing.** Banned for now, as in Elm. OCaml and Elixir allow it.
-- **`mod` semantics.** Remainder (sign of the left operand) or floored modulo
-  (sign of the right operand)?
+Sketched in early notes and not discussed since:
 
-Still parked:
-
-- **Numbers.** Constraint from Hans: not slow at math the way JavaScript is,
-  not designed around JavaScript, about "80% of the way" to fast. Proposed:
-  `Int` is a 64-bit signed integer and `Float` is a 64-bit IEEE double, defined
-  by the native target. Undecided: overflow behaviour (wrap or trap).
-- **Lambda arrow.** `fn (x) -> x * 2` as planned, or `=>` so that `->` appears
-  only in types.
-
-## Grammar findings
-
-Tested 2026-12-11 with throwaway `ocamlyacc` grammars (LALR(1)) covering
-declarations, calls, `if`, `let` blocks, lambdas, operators and types. The
-grammars were not kept.
-
-- A leading keyword is not needed for parsing: no keyword, `let`, and `fun`
-  all parse without conflicts, because calls require parentheses and so an
-  identifier can never continue an expression.
-- The chosen combination parses without conflicts: `fun` declarations, bare
-  values, and an Elm-style block holding both, with `List(a)`, tuple and
-  function types.
-- In an Elm-style block, a binding that starts with `(`, such as
-  `(a, b) = pair`, conflicts with a call on the previous binding's value.
-  OCaml-style `let (a, b) = pair in …` chains do not have this conflict. A rule
-  such as "a `(` at the start of a line never continues a call" would resolve
-  it, and would be the one place a newline matters. This needs settling when
-  tuples arrive.
-- `let x = …` with no `in` (F#/Gleam style) conflicts on `(` and `-`.
-- A lambda written with `->` and a return annotation conflicts on `->` once a
-  type can start with a parenthesised list: `fn (a : Int) : (Int, Int) -> …`
-  could be a function type. There is no conflict without the return annotation,
-  and none with `=>` as the lambda arrow.
-- A standalone signature line (`square : (Int) -> Int`) conflicts with
-  juxtaposed type application (`List a`). It parses cleanly with `List(a)`.
+- **Named arguments:** `fun add(~x : Int, ~y : Int)`, called as
+  `add(~x: 1, ~y: 2)`. The worry is that passing an argument then looks like
+  annotating a type.
+- **Foreign functions:**
+  `foreign fun bitwise_and(x : Bool, y : Bool) : Bool = "zig_bitwise_and"`.
+- **Visibility:** whether functions are public or private by default, and how
+  a module exposes them.

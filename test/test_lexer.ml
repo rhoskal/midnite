@@ -112,7 +112,7 @@ let test_unrecognized () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_binary_operators () =
-  let lexer = Lexer.create "+ - * /" "test.mn" in
+  let lexer = Lexer.create "+ - * ^" "test.mn" in
 
   let tok1 = Lexer.next_token lexer in
   check string "kind" "Plus" (string_of_kind tok1.kind);
@@ -133,8 +133,8 @@ let test_binary_operators () =
   check int "column" 5 tok3.location.position.column;
 
   let tok4 = Lexer.next_token lexer in
-  check string "kind" "Div" (string_of_kind tok4.kind);
-  check string "lexeme" "/" tok4.lexeme;
+  check string "kind" "Power" (string_of_kind tok4.kind);
+  check string "lexeme" "^" tok4.lexeme;
   check int "line" 1 tok4.location.position.line;
   check int "column" 7 tok4.location.position.column;
 
@@ -142,7 +142,7 @@ let test_binary_operators () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_operators_with_numbers () =
-  let lexer = Lexer.create "42 + 17 * 3 / 9 - 5" "test.mn" in
+  let lexer = Lexer.create "42 + 17 * 3 div 9 - 5" "test.mn" in
 
   (* 42 *)
   let t1 = Lexer.next_token lexer in
@@ -169,10 +169,10 @@ let test_operators_with_numbers () =
   check string "kind" "Int" (string_of_kind t5.kind);
   check string "lexeme" "3" t5.lexeme;
 
-  (* / *)
+  (* div *)
   let t6 = Lexer.next_token lexer in
   check string "kind" "Div" (string_of_kind t6.kind);
-  check string "lexeme" "/" t6.lexeme;
+  check string "lexeme" "div" t6.lexeme;
 
   (* 9 *)
   let t7 = Lexer.next_token lexer in
@@ -386,19 +386,23 @@ let test_keywords () =
       "Or";
       "Not";
       "Xor";
+      "Div";
       "Mod";
     ]
-    (kinds "fun fn let in if then else and or not xor mod")
+    (kinds "fun fn let in if then else and or not xor div mod")
 
 let test_keyword_prefixes_are_names () =
   check (list string) "kinds"
     [ "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent"; "UpperIdent" ]
-    (kinds "iffy lettuce funny modulo If")
+    (kinds "iffy lettuce funny modulo If");
+  check (list string) "kinds"
+    [ "LowerIdent"; "LowerIdent" ]
+    (kinds "divide diverge")
 
 let test_float_operators () =
   check (list string) "kinds"
-    [ "PlusDot"; "MinusDot"; "TimesDot"; "DivDot"; "Power" ]
-    (kinds "+. -. *. /. **")
+    [ "PlusDot"; "MinusDot"; "TimesDot"; "DivDot"; "PowerDot" ]
+    (kinds "+. -. *. /. ^.")
 
 let test_comparison_operators () =
   check (list string) "kinds"
@@ -413,8 +417,8 @@ let test_operators_without_spaces () =
     [ "a"; "<="; "b"; "/="; "c"; "=="; "d"; "="; "e" ]
     (lexemes "a<=b/=c==d=e");
   check (list string) "lexemes"
-    [ "x"; "*."; "y"; "**"; "z"; "/"; "w"; "/."; "v" ]
-    (lexemes "x*.y**z/w/.v")
+    [ "x"; "*."; "y"; "^."; "z"; "^"; "w"; "/."; "v" ]
+    (lexemes "x*.y^.z^w/.v")
 
 let test_float_literals () =
   check (list string) "kinds" [ "Float"; "Float" ] (kinds "3.14 1_000.5");
@@ -468,7 +472,29 @@ let test_misspelled_operators () =
   check string "and" "`&&` is not an operator in Midnite; write `and` instead"
     (error_message "&&");
   check string "or" "`||` is not an operator in Midnite; write `or` instead"
-    (error_message "||")
+    (error_message "||");
+  check string "remainder"
+    "`%` is not an operator in Midnite; write `mod` instead" (error_message "%")
+
+let test_division_and_power_spellings () =
+  (* A plain [/] would have to pick between Int and Float division, so it is
+     not an operator at all. *)
+  check string "slash"
+    "`/` is not an operator in Midnite; write `div` to divide Ints or `/.` to \
+     divide Floats"
+    (error_message "/");
+  check string "double slash"
+    "`//` is not an operator in Midnite; write `div` to divide Ints, or `#` to \
+     start a comment"
+    (error_message "//");
+  check string "double star"
+    "`**` is not an operator in Midnite; write `^` for Int powers or `^.` for \
+     Float powers"
+    (error_message "**");
+  (* The operators that start the same way are unaffected. *)
+  check (list string) "kinds"
+    [ "NotEqual"; "DivDot"; "Times"; "TimesDot" ]
+    (kinds "/= /. * *.")
 
 let test_non_ascii_character () =
   (* A multi-byte character is one error, not one per byte. *)
@@ -507,7 +533,7 @@ let () =
         ] );
       ( "binary operators",
         [
-          test_case "basic operators + - * /" `Quick test_binary_operators;
+          test_case "basic operators + - * ^" `Quick test_binary_operators;
           test_case "operators mixed with numbers" `Quick
             test_operators_with_numbers;
         ] );
@@ -555,6 +581,8 @@ let () =
             test_operators_without_spaces;
           test_case "operators from other languages" `Quick
             test_misspelled_operators;
+          test_case "plain / and ** are not operators" `Quick
+            test_division_and_power_spellings;
         ] );
       ( "numbers",
         [

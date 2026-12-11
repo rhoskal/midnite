@@ -12,6 +12,58 @@ A Float is printed with a decimal point and a Bool as its constructor.
   $ midnite run logic.mn
   True
 
+Int division rounds down and `mod` is the remainder that goes with it. A
+power binds tighter than the minus in front of it, and `round` takes halves
+away from zero.
+
+  $ midnite run integers.mn
+  -397
+  $ midnite build integers.mn
+  Compiled integers.mn to integers.mjs
+  $ node --input-type=module -e '
+  > import { quotient, remainder, power, nearest, down, up, whole_part, halved } from "./integers.mjs";
+  > for (const [a, b] of [[7, 2], [-7, 2], [7, -2], [-7, -2]]) {
+  >   console.log(`${a} div ${b} = ${quotient(a, b)}, ${a} mod ${b} = ${remainder(a, b)}`);
+  > }
+  > console.log(power(2, 10), power(-2, 3), power(7, 0), power(3, 33));
+  > for (const x of [2.5, -2.5, 2.4, -2.6]) {
+  >   console.log(`${x}: round ${nearest(x)}, floor ${down(x)}, ceiling ${up(x)}, truncate ${whole_part(x)}`);
+  > }
+  > console.log(halved(7));
+  > '
+  7 div 2 = 3, 7 mod 2 = 1
+  -7 div 2 = -4, -7 mod 2 = 1
+  7 div -2 = -4, 7 mod -2 = -1
+  -7 div -2 = 3, -7 mod -2 = -1
+  1024 -8 1 5559060566555523
+  2.5: round 3, floor 2, ceiling 3, truncate 2
+  -2.5: round -3, floor -3, ceiling -2, truncate -2
+  2.4: round 2, floor 2, ceiling 3, truncate 2
+  -2.6: round -3, floor -3, ceiling -2, truncate -2
+  3.5
+
+Int operations that have no answer stop the program, and so does converting a
+Float that is not a whole number an Int can hold.
+
+  $ node --input-type=module -e '
+  > import { quotient, remainder, power, nearest, down } from "./integers.mjs";
+  > const attempts = [
+  >   () => quotient(1, 0),
+  >   () => remainder(1, 0),
+  >   () => power(2, -1),
+  >   () => nearest(0 / 0),
+  >   () => down(1e300),
+  > ];
+  > for (const attempt of attempts) {
+  >   try { console.log(attempt()); } catch (error) { console.log(error.message); }
+  > }
+  > '
+  division by zero
+  mod by zero
+  negative exponent
+  cannot convert NaN to an Int
+  cannot convert 1e+300 to an Int
+
 Building writes an ES module next to the source file. Every top-level
 declaration is exported, so other JavaScript can import it.
 
@@ -72,6 +124,17 @@ A parse error can carry a hint.
   [123]
   $ test -e parse_error.mjs
   [1]
+
+Operators that Midnite spells differently are pointed out.
+
+  $ midnite run slash.mn
+  slash.mn:1:18: error: `/` is not an operator in Midnite; write `div` to divide Ints or `/.` to divide Floats
+  
+   1 | main : Float = 7 / 2
+     |                  ^
+  
+  midnite: could not compile slash.mn
+  [123]
 
 A failure while the program runs is reported in one line.
 

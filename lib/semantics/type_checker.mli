@@ -13,6 +13,8 @@
     - A name cannot be redefined while an earlier definition of it is still in
       scope (no shadowing).
     - Functions are not values yet: a function name can only be called.
+    - The built-in functions are in scope everywhere, so their names cannot be
+      redefined either.
     - The file must define a value named [main]. *)
 
 open Common
@@ -22,6 +24,17 @@ type ty = Int | Float | Bool  (** The types that exist so far. *)
 
 val string_of_ty : ty -> string
 (** [string_of_ty ty] is the type as written in source, e.g. ["Int"]. *)
+
+(** The functions that exist without being declared. *)
+type builtin =
+  | To_float  (** [to_float : (Int) -> Float] *)
+  | Round  (** [round : (Float) -> Int], halves away from zero *)
+  | Floor  (** [floor : (Float) -> Int], towards negative infinity *)
+  | Ceiling  (** [ceiling : (Float) -> Int], towards positive infinity *)
+  | Truncate  (** [truncate : (Float) -> Int], towards zero *)
+
+val builtin : string -> builtin option
+(** [builtin name] is the built-in function called [name], if there is one. *)
 
 type checked = {
   functions : Ast.decl list;  (** Top-level functions, in source order. *)

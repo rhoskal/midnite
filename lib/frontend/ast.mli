@@ -13,20 +13,23 @@ type 'a located = { location : Location.t; node : 'a }
 
 type unary_op =
   | Negate  (** [-x] on an [Int] *)
-  | NegateFloat  (** [-.x] on a [Float] *)
+  | NegateFloat
+      (** [-.x] on a [Float]; also a [-] written in front of a [Float] literal,
+          as in [-1.5] *)
   | Not  (** [not x] on a [Bool] *)
 
 type binary_op =
   | Add  (** [+] *)
   | Sub  (** [-] *)
   | Mul  (** [*] *)
-  | Div  (** [/]: divides two [Int]s and produces a [Float] *)
-  | Mod  (** [mod]: remainder of [Int] division *)
+  | Div  (** [div]: [Int] division, rounded down *)
+  | Mod  (** [mod]: the remainder that goes with [div] *)
   | AddFloat  (** [+.] *)
   | SubFloat  (** [-.] *)
   | MulFloat  (** [*.] *)
   | DivFloat  (** [/.] *)
-  | Pow  (** [**]: [Float] exponentiation *)
+  | Pow  (** [^]: [Int] exponentiation *)
+  | PowFloat  (** [^.]: [Float] exponentiation *)
   | Eq  (** [==] *)
   | NotEq  (** [/=] *)
   | Lt  (** [<] *)
