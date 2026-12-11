@@ -1,49 +1,96 @@
 (** Abstract syntax tree (AST) definitions.
 
-    The AST separates structural information (the shape of expressions) from
-    source location metadata. Every node can be annotated with a precise
-    [location], enabling accurate error reporting and diagnostics.
+    The AST separates structural information (the shape of the program) from
+    source location metadata. Every node is annotated with a precise
+    [Location.t], enabling accurate error reporting and diagnostics. *)
 
-    Locations track both:
-    - raw byte offsets ([span]) for precise slicing of the source buffer
-    - human-readable positions ([position]) for user-facing messages *)
+open Common
 
-type span = { start : int; stop : int }
-(** Raw byte offsets in the source buffer.
-
-    [start] is inclusive and [stop] is exclusive. *)
-
-type position = { line : int; column : int }
-(** Human-readable source position.
-
-    Both [line] and [column] are 1-based. *)
-
-type location = { filename : string; span : span; position : position }
-(** Full source location for a syntactic element.
-
-    Includes:
-    - [filename]: the source file
-    - [span]: byte offsets within the source
-    - [position]: starting line/column for display *)
-
-type 'a located = { location : location; node : 'a }
+type 'a located = { location : Location.t; node : 'a }
 (** A value paired with its source location.
 
     This is used to annotate AST nodes with their origin in the source code. *)
 
+type unary_op =
+  | Negate  (** [-x] on an [Int] *)
+  | NegateFloat  (** [-.x] on a [Float] *)
+  | Not  (** [not x] on a [Bool] *)
+
+type binary_op =
+  | Add  (** [+] *)
+  | Sub  (** [-] *)
+  | Mul  (** [*] *)
+  | Div  (** [/]: divides two [Int]s and produces a [Float] *)
+  | Mod  (** [mod]: remainder of [Int] division *)
+  | AddFloat  (** [+.] *)
+  | SubFloat  (** [-.] *)
+  | MulFloat  (** [*.] *)
+  | DivFloat  (** [/.] *)
+  | Pow  (** [**]: [Float] exponentiation *)
+  | Eq  (** [==] *)
+  | NotEq  (** [/=] *)
+  | Lt  (** [<] *)
+  | LtEq  (** [<=] *)
+  | Gt  (** [>] *)
+  | GtEq  (** [>=] *)
+  | And  (** [and] *)
+  | Or  (** [or] *)
+  | Xor  (** [xor] *)
+
+(** A type as written in an annotation. *)
+type type_expr_node = TypeName of string  (** A named type such as [Int]. *)
+
+and type_expr = type_expr_node located
+
 (** Represents the structure of expressions before location annotation. *)
 type expr_node =
   | Int of int64
+  | Float of float
+  | Var of string  (** A reference to a value, parameter or function. *)
+  | Constructor of string  (** A constructor such as [True]. *)
+  | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
-  | UnaryMinus of expr
-
-(** Binary operators with precedence levels:
-    - Highest: * /
-    - Lowest: + - *)
-and binary_op = Add | Sub | Mul | Div
+  | Call of expr * expr list  (** [callee(arguments)] *)
+  | If of expr * expr * expr  (** [if condition then a else b] *)
+  | Let of decl list * expr  (** [let declarations in body] *)
 
 and expr = expr_node located
 (** An expression annotated with its source [location]. *)
 
-val mk : location -> 'a -> 'a located
+(** A declaration. The same forms appear at the top level of a file and inside a
+    [let] block. *)
+and decl_node =
+  | Value of {
+      name : string located;
+      annotation : type_expr option;
+      body : expr;
+    }  (** [name = body] or [name : Type = body] *)
+  | Function of {
+      name : string located;
+      params : param list;
+      return_type : type_expr;
+      body : expr;
+    }  (** [fun name(params) : Type = body] *)
+
+and decl = decl_node located
+
+and param = { name : string located; annotation : type_expr }
+(** A function parameter: [name : Type]. *)
+
+type program = {
+  declarations : decl list;
+  eof : Location.t;  (** Where the file ends; used to report a missing [main]. *)
+}
+(** A whole source file. *)
+
+val mk : Location.t -> 'a -> 'a located
 (** [mk location node] constructs a located value. *)
+
+val unary_op_symbol : unary_op -> string
+(** [unary_op_symbol op] is the operator as written in source, e.g. ["not"]. *)
+
+val binary_op_symbol : binary_op -> string
+(** [binary_op_symbol op] is the operator as written in source, e.g. ["+."]. *)
+
+val decl_name : decl -> string located
+(** [decl_name decl] is the name a declaration introduces. *)

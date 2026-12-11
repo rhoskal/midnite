@@ -1,0 +1,7 @@
+fun total(a : Int, b : Int) : Int =
+  let
+    sum = a b
+  in
+  sum
+
+main = total(1, 2)

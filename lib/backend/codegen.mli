@@ -1,0 +1,25 @@
+(** JavaScript code generation.
+
+    Turns a type-checked program into the source of an ES module. Every
+    top-level function becomes a JavaScript function and every top-level value a
+    [const], and all of them are exported.
+
+    Midnite is expression-based and JavaScript is not, so a function body is
+    compiled as statements wherever possible: a [let] block becomes [const]
+    declarations followed by a [return]. A [let] in the middle of a larger
+    expression becomes an immediately-invoked arrow function.
+
+    Both [Int] and [Float] are JavaScript numbers for now, so an [Int] is only
+    exact up to 2^53 - 1. Integer literals beyond that are rejected here. *)
+
+open Common
+open Semantics
+
+val generate : Type_checker.checked -> (string, Diagnostics.t) result
+(** [generate program] is the source of an ES module for [program]. It runs
+    anywhere JavaScript modules do. *)
+
+val generate_runnable : Type_checker.checked -> (string, Diagnostics.t) result
+(** [generate_runnable program] is [generate program] wrapped as a script for
+    Node.js: it prints the value of [main], and reports a runtime failure as a
+    one-line message with a non-zero exit code. *)

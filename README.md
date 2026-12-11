@@ -10,6 +10,23 @@ A new, general purpose language that takes inspiration from Elm, Elixir and Ocam
 - Readability over cleverness
 - Thoughtful design over compromises
 
+## A first program
+
+```
+fun factorial(n : Int) : Int =
+  if n <= 1 then 1 else n * factorial(n - 1)
+
+main : Int =
+  factorial(5)
+```
+
+- `just run run factorial.mn` compiles the file and runs it with Node.js,
+  printing `main`.
+- `just run build factorial.mn` writes `factorial.mjs`, an ES module.
+
+See [docs/language.md](docs/language.md) for what the language supports so far
+and [docs/decisions.md](docs/decisions.md) for the reasoning behind it.
+
 ### Development setup
 
 1. Enter the Nix shell: `nix develop` (or let `direnv` do it automatically)

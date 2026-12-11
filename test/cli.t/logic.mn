@@ -1,0 +1,4 @@
+fun is_even(n : Int) : Bool =
+  n mod 2 == 0
+
+main = is_even(10) and not is_even(7)

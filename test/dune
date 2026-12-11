@@ -1,3 +1,6 @@
 (tests
- (names test_lexer test_parser)
- (libraries frontend alcotest))
+ (names test_lexer test_parser test_type_checker test_codegen)
+ (libraries common frontend semantics backend alcotest))
+
+(cram
+ (deps %{bin:midnite}))
