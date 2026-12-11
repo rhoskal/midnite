@@ -38,19 +38,19 @@ an ES module that exports every top-level declaration.
   `snake_case`.
 - Names of types and constructors start with an uppercase letter.
 - Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
-  `xor` `mod`. (`fn` is reserved for anonymous functions, which do not exist
-  yet.)
+  `xor` `div` `mod`. (`fn` is reserved for anonymous functions, which do not
+  exist yet.)
 
 ## Types and literals
 
 | Type | Literals | Notes |
 |---|---|---|
-| `Int` | `42`, `1_000_000` | Underscores may sit between digits. |
-| `Float` | `3.14`, `1_000.5` | Needs digits on both sides of the point. No exponent form yet. |
+| `Int` | `42`, `1_000_000`, `-7` | Underscores may sit between digits. |
+| `Float` | `3.14`, `1_000.5`, `-1.5` | Needs digits on both sides of the point. No exponent form yet. |
 | `Bool` | `True`, `False` | |
 
-There is no conversion between `Int` and `Float` yet, and the two never mix
-implicitly.
+`Int` and `Float` never mix implicitly. The
+[built-in functions](#built-in-functions) convert between them.
 
 ## Declarations
 
@@ -110,8 +110,29 @@ Functions are not values yet. A function name can only be called.
 
 ## Operators
 
-Loosest binding first. Operators on the same row bind equally and group from
-the left unless noted.
+Arithmetic follows one rule: a plain operator takes `Int`s and gives an `Int`,
+and the same operator with a dot takes `Float`s and gives a `Float`.
+
+| | `Int` | `Float` |
+|---|---|---|
+| Add, subtract, multiply | `+` `-` `*` | `+.` `-.` `*.` |
+| Divide | `div` | `/.` |
+| Remainder | `mod` | |
+| Power | `^` | `^.` |
+| Negate | `-n` | `-.x` |
+
+- **Division.** `div` rounds down: `7 div 2` is `3` and `-7 div 2` is `-4`.
+  `mod` is the remainder that goes with it, so its sign follows the right
+  operand: `-7 mod 2` is `1`. For any `b` other than zero,
+  `(a div b) * b + a mod b == a`. There is no plain `/`.
+- **Negative literals.** A `-` written in front of a `Float` literal negates a
+  `Float`, so `-1.5` needs no dot. Anything else that is a `Float` is negated
+  with `-.`: `-.x`, `-.(a +. b)`.
+- **Powers** bind tighter than a minus sign in front of them: `-2 ^ 2` is `-4`
+  and `-2.0 ^. 2.0` is `-4.0`. Write `(-2) ^ 2` for `4`.
+
+Precedence, loosest binding first. Operators on the same row bind equally and
+group from the left unless noted.
 
 | Operators | Operands | Result | Notes |
 |---|---|---|---|
@@ -123,17 +144,37 @@ the left unless noted.
 | `<` `<=` `>` `>=` | two `Int`s or two `Float`s | `Bool` | Cannot be chained |
 | `+` `-` | `Int` | `Int` | |
 | `+.` `-.` | `Float` | `Float` | |
-| `*` | `Int` | `Int` | |
-| `/` | `Int` | `Float` | `7 / 2` is `3.5` |
-| `mod` | `Int` | `Int` | Remainder; the sign follows the left operand |
+| `*` `div` `mod` | `Int` | `Int` | |
 | `*.` `/.` | `Float` | `Float` | |
-| `-` (prefix) | `Int` | `Int` | |
-| `-.` (prefix) | `Float` | `Float` | `-1.5` is an error; write `-.1.5` |
-| `**` | `Float` | `Float` | Groups from the right; `-.a ** b` means `-.(a ** b)` |
+| `-` (prefix) | `Int` | `Int` | Negates a `Float` when a `Float` literal follows it |
+| `-.` (prefix) | `Float` | `Float` | |
+| `^` | `Int` | `Int` | Groups from the right: `2 ^ 3 ^ 2` is `2 ^ 9` |
+| `^.` | `Float` | `Float` | Groups from the right |
 | call `f(…)` | | | Binds tightest |
 
 `if` and `let` extend as far to the right as they can, so
 `if c then 1 else 2 + 3` adds inside the `else` branch.
+
+Operators from other languages are reported with the Midnite spelling: `/`,
+`//`, `%`, `**`, `!=`, `&&` and `||` are errors that say what to write instead.
+
+## Built-in functions
+
+These are in scope everywhere. Like any other name in scope, they cannot be
+redefined.
+
+| Function | Type | Result |
+|---|---|---|
+| `to_float(n)` | `(Int) -> Float` | The same number as a `Float` |
+| `round(x)` | `(Float) -> Int` | The nearest `Int`; halves go away from zero, so `round(2.5)` is `3` and `round(-2.5)` is `-3` |
+| `floor(x)` | `(Float) -> Int` | The nearest `Int` at or below `x`: `floor(-2.5)` is `-3` |
+| `ceiling(x)` | `(Float) -> Int` | The nearest `Int` at or above `x`: `ceiling(-2.5)` is `-2` |
+| `truncate(x)` | `(Float) -> Int` | `x` without its fraction: `truncate(-2.5)` is `-2` |
+
+```
+fun average(a : Int, b : Int) : Float =
+  to_float(a + b) /. 2.0
+```
 
 ## Grammar
 
@@ -170,18 +211,36 @@ Operator precedence is given by the table above rather than by the grammar.
 | `True`, `False` | `true`, `false` |
 | `==` `/=` `xor` | `===` `!==` `!==` |
 | `and` `or` `not` | `&&` `\|\|` `!` |
-| `a mod b` | `$mod(a, b)`, a helper that throws on zero |
+| `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
+| `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers that keep the result a whole number and throw where there is no answer |
+| `to_float(n)` | `n + 0` |
+| `round(x)` | `$round(x)` |
+| `floor(x)`, `ceiling(x)`, `truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
+
+A module only contains the `$` helpers it uses. A `$` cannot appear in a
+Midnite name, so they cannot clash with a program's own names.
 
 Limits that come from the JavaScript backend, not from the language:
 
 - An `Int` is exact only up to 2^53 - 1. A larger integer literal is a compile
-  error; arithmetic that grows past it silently loses precision.
+  error; arithmetic that grows past it silently loses precision, which `^`
+  makes easy to reach (`10 ^ 21` prints as `1e+21`).
 - Deep recursion can overflow the JavaScript stack. There is no tail-call
   optimisation yet.
 
-Failures at run time: `mod` by zero stops the program with an error. Dividing
-by zero with `/` or `/.` does not; it gives `Infinity` or `NaN`, as floats do.
+## Failures at run time
+
+There is no `Result` type yet, so an operation with no answer stops the
+program with a one-line error:
+
+- `div` or `mod` by zero;
+- `^` with a negative exponent;
+- `round`, `floor`, `ceiling` or `truncate` of a `Float` that is not a number,
+  is infinite, or is too large for an `Int`.
+
+`Float` arithmetic never stops the program: `1.0 /. 0.0` is `Infinity` and
+`0.0 /. 0.0` is `NaN`.
 
 ## Not in the language yet
 

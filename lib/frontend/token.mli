@@ -23,16 +23,17 @@ type token_kind =
   | Or
   | Not
   | Xor
+  | Div  (** The keyword [div]. *)
   | Mod
   | Plus
   | Minus
   | Times
-  | Div
   | PlusDot  (** [+.] *)
   | MinusDot  (** [-.] *)
   | TimesDot  (** [*.] *)
   | DivDot  (** [/.] *)
-  | Power  (** [**] *)
+  | Power  (** [^] *)
+  | PowerDot  (** [^.] *)
   | EqualEqual  (** [==] *)
   | NotEqual  (** [/=] *)
   | Less

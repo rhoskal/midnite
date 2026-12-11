@@ -19,19 +19,17 @@ type binary_op =
   | Subtract
   | Multiply
   | Divide
-  | Remainder  (** [%] *)
   | Exponent  (** [**] *)
 
 type expr =
   | Number of string  (** A non-negative numeric literal, already formatted. *)
   | Bool of bool
-  | String of string
   | Ident of string
+  | Member of expr * string  (** [target.property] *)
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
   | Conditional of expr * expr * expr  (** [condition ? a : b] *)
   | Call of expr * expr list
-  | New of expr * expr list  (** [new Callee(arguments)] *)
   | Iife of stmt list
       (** An arrow function that is called on the spot, used where a block of
           statements has to stand in for an expression. *)
@@ -44,9 +42,11 @@ and stmt =
   | If of expr * stmt list * stmt list
       (** [if (condition) { … } else { … }]; an empty second list means no
           [else]. *)
-  | Throw of expr
   | Export of (string * string) list  (** [export { local as exported, … }] *)
   | Comment of string
+  | Raw of string
+      (** Top-level source text that is printed as it is. It must end with a
+          newline. *)
 
 val reserved : string -> bool
 (** [reserved name] is true when [name] cannot be used as a binding name in a

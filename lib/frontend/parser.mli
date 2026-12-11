@@ -12,13 +12,16 @@
     + [not] (prefix)
     + [==] [/=] [<] [<=] [>] [>=] (cannot be chained)
     + [+] [-] [+.] [-.]
-    + [*] [/] [mod] [*.] [/.]
+    + [*] [div] [mod] [*.] [/.]
     + [-] [-.] (prefix)
-    + [**] (right-associative)
+    + [^] [^.] (right-associative)
     + function call
 
     All other binary operators are left-associative. [if] and [let] extend as
     far to the right as they can.
+
+    A prefix [-] written in front of a [Float] literal negates a [Float], so
+    [-1.5] means the same as [-.1.5].
 
     The parser pulls tokens from the lexer on demand, with a single token of
     lookahead, and stops at the first error. *)

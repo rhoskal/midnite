@@ -1,1 +1,1 @@
-main : Float = 8 / 4
+main : Float = 8.0 /. 4.0

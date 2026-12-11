@@ -308,17 +308,48 @@ let () =
           test_case "float operators mirror the int ones" `Quick
             (parses_as "(-. (+. a (*. b c)) (/. d e))" "a +. b *. c -. d /. e");
           test_case "power is right-associative" `Quick
-            (parses_as "(** a (** b c))" "a ** b ** c");
+            (parses_as "(^ a (^ b c))" "a ^ b ^ c");
+          test_case "float power is right-associative" `Quick
+            (parses_as "(^. a (^. b c))" "a ^. b ^. c");
           test_case "power binds tighter than negation" `Quick
-            (parses_as "(-. (** a b))" "-.a ** b");
+            (parses_as "(- (^ a b))" "-a ^ b");
+          test_case "float power binds tighter than negation" `Quick
+            (parses_as "(-. (^. a b))" "-.a ^. b");
+          test_case "power binds tighter than multiplication" `Quick
+            (parses_as "(* a (^ b 2))" "a * b ^ 2");
           test_case "negation in an exponent" `Quick
-            (parses_as "(*. (** a (-. b)) c)" "a ** -.b *. c");
+            (parses_as "(*. (^. a (-. b)) c)" "a ^. -.b *. c");
           test_case "subtraction is left-associative" `Quick
             (parses_as "(- (- a b) c)" "a - b - c");
           test_case "division and multiplication share a level" `Quick
-            (parses_as "(* (/ a b) c)" "a / b * c");
+            (parses_as "(* (div a b) c)" "a div b * c");
+          test_case "div and mod group from the left" `Quick
+            (parses_as "(mod (div a b) c)" "a div b mod c");
           test_case "parentheses allow comparing comparisons" `Quick
             (parses_as "(== (< a b) (< c d))" "(a < b) == (c < d)");
+        ] );
+      ( "negative float literals",
+        [
+          test_case "minus on a float literal negates a float" `Quick
+            (parses_as "(-. 1.5)" "-1.5");
+          test_case "the dotted minus still works on a literal" `Quick
+            (parses_as "(-. 1.5)" "-.1.5");
+          test_case "space after the minus makes no difference" `Quick
+            (parses_as "(-. 1.5)" "- 1.5");
+          test_case "minus on an int literal negates an int" `Quick
+            (parses_as "(- 1)" "-1");
+          test_case "minus on a name negates an int" `Quick
+            (parses_as "(- x)" "-x");
+          test_case "minus on a parenthesized float negates an int" `Quick
+            (parses_as "(- 1.5)" "-(1.5)");
+          test_case "as an operand" `Quick
+            (parses_as "(*. a (-. 1.5))" "a *. -1.5");
+          test_case "as an argument" `Quick
+            (parses_as "(call f (-. 1.5) (- 2))" "f(-1.5, -2)");
+          test_case "the minus still covers a power" `Quick
+            (parses_as "(-. (^. 2. 2.))" "-2.0 ^. 2.0");
+          test_case "binary minus is unaffected" `Quick
+            (parses_as "(- a 1.5)" "a - 1.5");
         ] );
       ( "calls",
         [
@@ -326,8 +357,7 @@ let () =
           test_case "several arguments" `Quick
             (parses_as "(call f 1 (+ x 2) (call g y))" "f(1, x + 2, g(y))");
           test_case "a call binds tighter than any operator" `Quick
-            (parses_as "(- (- (call f x)) (** (call g y) 2.))"
-               "-f(x) - g(y) ** 2.0");
+            (parses_as "(- (- (call f x)) (^ (call g y) 2))" "-f(x) - g(y) ^ 2");
           test_case "a call result can be called" `Quick
             (parses_as "(call (call f 1) 2)" "f(1)(2)");
         ] );
@@ -442,6 +472,16 @@ let () =
                "main = fn (x) -> x");
           test_case "lexer errors are reported where they occur" `Quick
             (fails_with "2:3: unexpected character `@`" "main = 1 +\n  @ 2");
+          test_case "plain division" `Quick
+            (fails_with
+               "1:10: `/` is not an operator in Midnite; write `div` to divide \
+                Ints or `/.` to divide Floats"
+               "main = 7 / 2");
+          test_case "double-star power" `Quick
+            (fails_with
+               "1:12: `**` is not an operator in Midnite; write `^` for Int \
+                powers or `^.` for Float powers"
+               "main = 2.0 ** 3.0");
           test_case "missing operator gets a hint" `Quick
             test_hint_for_missing_operator;
         ] );

@@ -58,6 +58,7 @@ let infix_operator (kind : Token.token_kind) =
   | TimesDot -> Some (Ast.MulFloat, 13, 14)
   | DivDot -> Some (Ast.DivFloat, 13, 14)
   | Power -> Some (Ast.Pow, 18, 17)
+  | PowerDot -> Some (Ast.PowFloat, 18, 17)
   | _ -> None
 
 let not_power = 7
@@ -124,8 +125,8 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
    a prefix operator, or a keyword form. *)
 and parse_prefix parser : Ast.expr =
   let tok = peek parser in
+  (* A prefix operator whose symbol has just been consumed. *)
   let prefix op power =
-    ignore (advance parser);
     let operand = parse_expr parser power in
     let location = Location.merge tok.location operand.location in
     Ast.mk location (Ast.Unary (op, operand))
@@ -149,9 +150,20 @@ and parse_prefix parser : Ast.expr =
       let close = expect parser Token.RParen "`)` to close this `(`" in
       (* Parentheses leave no node behind, but the location covers them. *)
       Ast.mk (Location.merge tok.location close.location) inner.node
-  | Minus -> prefix Ast.Negate negate_power
-  | MinusDot -> prefix Ast.NegateFloat negate_power
-  | Not -> prefix Ast.Not not_power
+  | Minus -> (
+      ignore (advance parser);
+      (* A minus sign in front of a Float literal can only negate a Float, so
+         [-1.5] does not have to be spelled [-.1.5]. Only the operator changes:
+         [-2.0 ^. 2.0] still negates the whole power. *)
+      match (peek parser).kind with
+      | Float _ -> prefix Ast.NegateFloat negate_power
+      | _ -> prefix Ast.Negate negate_power)
+  | MinusDot ->
+      ignore (advance parser);
+      prefix Ast.NegateFloat negate_power
+  | Not ->
+      ignore (advance parser);
+      prefix Ast.Not not_power
   | If -> parse_if parser
   | Let -> parse_let parser
   | Fn ->

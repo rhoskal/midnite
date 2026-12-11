@@ -6,8 +6,20 @@ open Semantics
 let max_safe_integer = 9007199254740991L
 
 type context = {
-  mutable uses_mod : bool;  (** Whether the [$mod] helper must be emitted. *)
+  mutable helpers : Runtime.helper list;
+      (** The runtime helpers the program needs. *)
 }
+
+(* Refer to a runtime helper, noting that the module has to include it. *)
+let helper context (wanted : Runtime.helper) : Js.expr =
+  let rec need helper =
+    if not (List.mem helper context.helpers) then begin
+      context.helpers <- helper :: context.helpers;
+      List.iter need (Runtime.requires helper)
+    end
+  in
+  need wanted;
+  Js.Ident (Runtime.name wanted)
 
 (* Midnite names are valid JavaScript names unless JavaScript reserves them. A
    [$] cannot appear in a Midnite name, so the suffix cannot clash. *)
@@ -27,22 +39,47 @@ let float_literal value =
     in
     shortest 1
 
-let binary_op (op : Ast.binary_op) : Js.binary_op =
+(* A binary operator compiles to a JavaScript operator, or to a call of a
+   runtime helper when JavaScript has no operator with the right meaning: its
+   [/] and [**] leave the integers, and its [%] gives [NaN] for zero. *)
+type compiled_op = Operator of Js.binary_op | Helper of Runtime.helper
+
+let binary_op (op : Ast.binary_op) : compiled_op =
   match op with
-  | Add | AddFloat -> Add
-  | Sub | SubFloat -> Subtract
-  | Mul | MulFloat -> Multiply
-  | Div | DivFloat -> Divide
-  | Mod -> Remainder
-  | Pow -> Exponent
-  | Eq -> StrictEqual
-  | NotEq | Xor -> StrictNotEqual
-  | Lt -> Less
-  | LtEq -> LessEqual
-  | Gt -> Greater
-  | GtEq -> GreaterEqual
-  | And -> And
-  | Or -> Or
+  | Add | AddFloat -> Operator Add
+  | Sub | SubFloat -> Operator Subtract
+  | Mul | MulFloat -> Operator Multiply
+  | DivFloat -> Operator Divide
+  | PowFloat -> Operator Exponent
+  | Div -> Helper Div
+  | Mod -> Helper Mod
+  | Pow -> Helper Pow
+  | Eq -> Operator StrictEqual
+  | NotEq | Xor -> Operator StrictNotEqual
+  | Lt -> Operator Less
+  | LtEq -> Operator LessEqual
+  | Gt -> Operator Greater
+  | GtEq -> Operator GreaterEqual
+  | And -> Operator And
+  | Or -> Operator Or
+
+(* Built-in functions are compiled in place rather than called by name. *)
+let builtin_call context (builtin : Type_checker.builtin) arguments : Js.expr =
+  let whole math_function =
+    Js.Call
+      ( helper context Runtime.To_int,
+        [ Js.Call (Js.Member (Js.Ident "Math", math_function), arguments) ] )
+  in
+  match (builtin, arguments) with
+  | To_float, [ int ] ->
+      (* Every Int is already a JavaScript number. Adding zero only turns the
+         negative zero that Int arithmetic can produce into a plain zero. *)
+      Js.Binary (Js.Add, int, Js.Number "0")
+  | To_float, _ -> invalid_arg "Codegen: to_float takes one argument"
+  | Round, _ -> Js.Call (helper context Runtime.Round, arguments)
+  | Floor, _ -> whole "floor"
+  | Ceiling, _ -> whole "ceil"
+  | Truncate, _ -> whole "trunc"
 
 (* Whether an expression in return position has to be compiled as statements. *)
 let rec needs_statements (expr : Ast.expr) =
@@ -73,17 +110,23 @@ let rec expression context (expr : Ast.expr) : Js.expr =
   | Unary ((Negate | NegateFloat), operand) ->
       Js.Unary (Js.Negate, expression context operand)
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
-  | Binary (Mod, left, right) ->
-      (* [%] by zero is NaN, which is not an Int, so [mod] goes through a
-         helper that fails instead. *)
-      context.uses_mod <- true;
-      Js.Call
-        (Js.Ident "$mod", [ expression context left; expression context right ])
-  | Binary (op, left, right) ->
-      Js.Binary (binary_op op, expression context left, expression context right)
-  | Call (callee, arguments) ->
-      Js.Call
-        (expression context callee, List.map (expression context) arguments)
+  | Binary (op, left, right) -> (
+      let left = expression context left in
+      let right = expression context right in
+      match binary_op op with
+      | Operator op -> Js.Binary (op, left, right)
+      | Helper wanted -> Js.Call (helper context wanted, [ left; right ]))
+  | Call (callee, arguments) -> (
+      let arguments = List.map (expression context) arguments in
+      let builtin =
+        (* A built-in name cannot be redefined, so the name alone tells. *)
+        match callee.node with
+        | Var identifier -> Type_checker.builtin identifier
+        | _ -> None
+      in
+      match builtin with
+      | Some builtin -> builtin_call context builtin arguments
+      | None -> Js.Call (expression context callee, arguments))
   | If (condition, then_branch, else_branch) ->
       Js.Conditional
         ( expression context condition,
@@ -117,24 +160,15 @@ and declaration context (decl : Ast.decl) : Js.stmt =
           List.map (fun (param : Ast.param) -> name param.name.node) params,
           body context definition )
 
-let mod_helper =
-  Js.Function
-    ( "$mod",
-      [ "a"; "b" ],
-      [
-        Js.If
-          ( Js.Binary (Js.StrictEqual, Js.Ident "b", Js.Number "0"),
-            [
-              Js.Throw (Js.New (Js.Ident "Error", [ Js.String "mod by zero" ]));
-            ],
-            [] );
-        Js.Return (Js.Binary (Js.Remainder, Js.Ident "a", Js.Ident "b"));
-      ] )
-
 let program (checked : Type_checker.checked) : Js.stmt list =
-  let context = { uses_mod = false } in
+  let context = { helpers = [] } in
   let declarations = checked.functions @ checked.values in
   let compiled = List.map (declaration context) declarations in
+  let helpers =
+    Runtime.all
+    |> List.filter (fun helper -> List.mem helper context.helpers)
+    |> List.map (fun helper -> Js.Raw (Runtime.source helper))
+  in
   let exports =
     List.map
       (fun decl ->
@@ -143,8 +177,7 @@ let program (checked : Type_checker.checked) : Js.stmt list =
       declarations
   in
   [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
-  @ (if context.uses_mod then [ mod_helper ] else [])
-  @ compiled @ [ Js.Export exports ]
+  @ helpers @ compiled @ [ Js.Export exports ]
 
 let generate checked =
   Diagnostics.catch (fun () -> Js.to_string (program checked))

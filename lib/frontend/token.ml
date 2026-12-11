@@ -14,16 +14,17 @@ type token_kind =
   | Or
   | Not
   | Xor
+  | Div
   | Mod
   | Plus
   | Minus
   | Times
-  | Div
   | PlusDot
   | MinusDot
   | TimesDot
   | DivDot
   | Power
+  | PowerDot
   | EqualEqual
   | NotEqual
   | Less
@@ -57,6 +58,7 @@ let keywords =
     ("or", Or);
     ("not", Not);
     ("xor", Xor);
+    ("div", Div);
     ("mod", Mod);
   ]
 
@@ -80,16 +82,17 @@ let name_and_spelling kind =
   | Or -> ("Or", Some "or")
   | Not -> ("Not", Some "not")
   | Xor -> ("Xor", Some "xor")
+  | Div -> ("Div", Some "div")
   | Mod -> ("Mod", Some "mod")
   | Plus -> ("Plus", Some "+")
   | Minus -> ("Minus", Some "-")
   | Times -> ("Times", Some "*")
-  | Div -> ("Div", Some "/")
   | PlusDot -> ("PlusDot", Some "+.")
   | MinusDot -> ("MinusDot", Some "-.")
   | TimesDot -> ("TimesDot", Some "*.")
   | DivDot -> ("DivDot", Some "/.")
-  | Power -> ("Power", Some "**")
+  | Power -> ("Power", Some "^")
+  | PowerDot -> ("PowerDot", Some "^.")
   | EqualEqual -> ("EqualEqual", Some "==")
   | NotEqual -> ("NotEqual", Some "/=")
   | Less -> ("Less", Some "<")

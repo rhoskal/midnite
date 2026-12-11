@@ -12,6 +12,23 @@ type checked = {
 }
 
 type signature = { params : ty list; result : ty }
+type builtin = To_float | Round | Floor | Ceiling | Truncate
+
+let builtins =
+  [
+    ("to_float", To_float);
+    ("round", Round);
+    ("floor", Floor);
+    ("ceiling", Ceiling);
+    ("truncate", Truncate);
+  ]
+
+let builtin name = List.assoc_opt name builtins
+
+let builtin_signature builtin =
+  match builtin with
+  | To_float -> { params = [ Int ]; result = Float }
+  | Round | Floor | Ceiling | Truncate -> { params = [ Float ]; result = Int }
 
 type binding =
   | Value of ty
@@ -50,8 +67,27 @@ let signature_of (params : Ast.param list) (return_type : Ast.type_expr) =
     result = resolve_type return_type;
   }
 
+(* What [name] refers to: a declaration in scope or, failing that, a built-in
+   function. Built-in names cannot be redefined, so the order is not
+   observable. *)
+let lookup (env : env) name : binding option =
+  match Names.find_opt name env with
+  | Some entry -> Some entry.binding
+  | None ->
+      Option.map
+        (fun builtin -> Function (builtin_signature builtin))
+        (builtin name)
+
 (* Fail if [name] is already in scope. *)
 let ensure_new (env : env) (name : string Ast.located) =
+  if builtin name.node <> None then
+    Diagnostics.fail name.location
+      ~hint:
+        (Printf.sprintf
+           "`%s` is a built-in function, and a name cannot be redefined while \
+            another definition of it is in scope"
+           name.node)
+      (Printf.sprintf "`%s` is already defined" name.node);
   match Names.find_opt name.node env with
   | None -> ()
   | Some existing ->
@@ -72,9 +108,8 @@ type rule =
 
 let rule_of (op : Ast.binary_op) =
   match op with
-  | Add | Sub | Mul | Mod -> Fixed (Int, Int)
-  | Div -> Fixed (Int, Float)
-  | AddFloat | SubFloat | MulFloat | DivFloat | Pow -> Fixed (Float, Float)
+  | Add | Sub | Mul | Div | Mod | Pow -> Fixed (Int, Int)
+  | AddFloat | SubFloat | MulFloat | DivFloat | PowFloat -> Fixed (Float, Float)
   | And | Or | Xor -> Fixed (Bool, Bool)
   | Eq | NotEq -> Equality
   | Lt | LtEq | Gt | GtEq -> Ordering
@@ -86,32 +121,44 @@ let counterpart (op : Ast.binary_op) : Ast.binary_op option =
   | Sub -> Some SubFloat
   | Mul -> Some MulFloat
   | Div -> Some DivFloat
+  | Pow -> Some PowFloat
   | AddFloat -> Some Add
   | SubFloat -> Some Sub
   | MulFloat -> Some Mul
   | DivFloat -> Some Div
+  | PowFloat -> Some Pow
+  | _ -> None
+
+(* How to turn [expr], an Int, into a Float. *)
+let to_float_advice (expr : Ast.expr) =
+  match expr.node with
+  | Int n -> Printf.sprintf "write this number as `%Ld.0`" n
+  | _ -> "convert this Int with `to_float(…)`"
+
+(* What to do about [expr] when it is one kind of number and the other kind is
+   needed. Nothing converts between them implicitly. *)
+let conversion_hint (expr : Ast.expr) ~expected ~actual =
+  match (expected, actual) with
+  | Float, Int -> Some (to_float_advice expr)
+  | Int, Float ->
+      Some
+        "convert this Float with `round(…)`, `floor(…)`, `ceiling(…)` or \
+         `truncate(…)`"
   | _ -> None
 
 let operand_hint (op : Ast.binary_op) (operand : Ast.expr) ~expected ~actual =
-  match (expected, actual, operand.node, counterpart op) with
-  | Int, Float, Binary (Div, _, _), _ ->
-      Some
-        "dividing two Ints with `/` produces a Float, so the result cannot be \
-         used where an Int is needed"
-  | Int, Float, _, Some other ->
+  match (expected, actual, counterpart op) with
+  | Int, Float, Some other ->
       Some
         (Printf.sprintf "`%s` works on Ints; use `%s` for Floats"
            (Ast.binary_op_symbol op)
            (Ast.binary_op_symbol other))
-  | Float, Int, _, Some other ->
+  | Float, Int, Some other ->
       Some
-        (Printf.sprintf
-           "`%s` works on Floats; use `%s` for Ints, or write the number with \
-            a decimal point, like `2.0`"
+        (Printf.sprintf "`%s` works on Floats; use `%s` for Ints, or %s"
            (Ast.binary_op_symbol op)
-           (Ast.binary_op_symbol other))
-  | Float, Int, _, None ->
-      Some "write Float literals with a decimal point, like `2.0`"
+           (Ast.binary_op_symbol other)
+           (to_float_advice operand))
   | _ -> None
 
 let rec infer (env : env) (expr : Ast.expr) : ty =
@@ -124,15 +171,15 @@ let rec infer (env : env) (expr : Ast.expr) : ty =
         ~hint:"the constructors available so far are `True` and `False`"
         (Printf.sprintf "there is no constructor named `%s`" name)
   | Var name -> (
-      match Names.find_opt name env with
-      | Some { binding = Value ty; _ } -> ty
-      | Some { binding = Function _; _ } ->
+      match lookup env name with
+      | Some (Value ty) -> ty
+      | Some (Function _) ->
           Diagnostics.fail expr.location
             ~hint:(Printf.sprintf "to call it, write `%s(…)`" name)
             (Printf.sprintf
                "`%s` is a function, and functions cannot be used as values yet"
                name)
-      | Some { binding = Unresolved; _ } ->
+      | Some Unresolved ->
           (* Values are checked in dependency order, so this is unreachable
              unless that ordering is wrong. *)
           Diagnostics.fail expr.location
@@ -150,7 +197,10 @@ let rec infer (env : env) (expr : Ast.expr) : ty =
           ?hint:
             (match (op, actual) with
             | Negate, Float -> Some "use `-.` to negate a Float"
-            | NegateFloat, Int -> Some "use `-` to negate an Int"
+            | NegateFloat, Int ->
+                Some
+                  (Printf.sprintf "use `-` to negate an Int, or %s"
+                     (to_float_advice operand))
             | _ -> None)
           (Printf.sprintf "`%s` needs %s, but this is %s"
              (Ast.unary_op_symbol op) (a expected) (a actual));
@@ -208,8 +258,8 @@ and infer_binary env op (left : Ast.expr) (right : Ast.expr) : ty =
 and infer_call env (call : Ast.expr) (callee : Ast.expr) arguments : ty =
   match callee.node with
   | Var name -> (
-      match Names.find_opt name env with
-      | Some { binding = Function { params; result }; _ } ->
+      match lookup env name with
+      | Some (Function { params; result }) ->
           let expected = List.length params in
           let actual = List.length arguments in
           if expected <> actual then
@@ -223,16 +273,26 @@ and infer_call env (call : Ast.expr) (callee : Ast.expr) arguments : ty =
               let argument_type = infer env argument in
               if argument_type <> param then
                 Diagnostics.fail argument.location
+                  ?hint:
+                    (if builtin name <> None && argument_type = result then
+                       (* All the built-ins are conversions so far. *)
+                       Some
+                         (Printf.sprintf
+                            "this is already %s, so there is nothing to convert"
+                            (a result))
+                     else
+                       conversion_hint argument ~expected:param
+                         ~actual:argument_type)
                   (Printf.sprintf
                      "argument %d of `%s` must be %s, but this is %s"
                      (index + 1) name (a param) (a argument_type)))
             (List.combine params arguments);
           result
-      | Some { binding = Value ty; _ } ->
+      | Some (Value ty) ->
           Diagnostics.fail callee.location
             (Printf.sprintf "`%s` is %s, not a function, so it cannot be called"
                name (a ty))
-      | Some { binding = Unresolved; _ } | None ->
+      | Some Unresolved | None ->
           Diagnostics.fail callee.location
             (Printf.sprintf "there is no function named `%s` in scope" name))
   | _ ->
@@ -248,6 +308,7 @@ and check_value env (name : string Ast.located) annotation (body : Ast.expr) =
       let expected = resolve_type annotation in
       if actual <> expected then
         Diagnostics.fail body.location
+          ?hint:(conversion_hint body ~expected ~actual)
           (Printf.sprintf "`%s` is annotated as %s, but its definition is %s"
              name.node (a expected) (a actual));
       expected
@@ -268,6 +329,7 @@ and check_function env (name : string Ast.located) (params : Ast.param list)
   let actual = infer env body in
   if actual <> signature.result then
     Diagnostics.fail body.location
+      ?hint:(conversion_hint body ~expected:signature.result ~actual)
       (Printf.sprintf "`%s` is declared to return %s, but its body is %s"
          name.node (a signature.result) (a actual))
 

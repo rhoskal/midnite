@@ -13,19 +13,17 @@ type binary_op =
   | Subtract
   | Multiply
   | Divide
-  | Remainder
   | Exponent
 
 type expr =
   | Number of string
   | Bool of bool
-  | String of string
   | Ident of string
+  | Member of expr * string
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
   | Conditional of expr * expr * expr
   | Call of expr * expr list
-  | New of expr * expr list
   | Iife of stmt list
 
 and stmt =
@@ -33,9 +31,9 @@ and stmt =
   | Function of string * string list * stmt list
   | Return of expr
   | If of expr * stmt list * stmt list
-  | Throw of expr
   | Export of (string * string) list
   | Comment of string
+  | Raw of string
 
 let reserved_words =
   [
@@ -75,26 +73,11 @@ let binary_info op =
   | Subtract -> left_associative "-" 6
   | Multiply -> left_associative "*" 7
   | Divide -> left_associative "/" 7
-  | Remainder -> left_associative "%" 7
   (* [**] is right-associative, and JavaScript rejects a unary operator
      directly on its left: [-a ** b] is a syntax error. *)
   | Exponent -> ("**", 8, primary_level, 8)
 
 let pad indent = String.make (2 * indent) ' '
-
-let string_literal text =
-  let buffer = Buffer.create (String.length text + 2) in
-  Buffer.add_char buffer '"';
-  String.iter
-    (fun c ->
-      match c with
-      | '"' -> Buffer.add_string buffer "\\\""
-      | '\\' -> Buffer.add_string buffer "\\\\"
-      | '\n' -> Buffer.add_string buffer "\\n"
-      | c -> Buffer.add_char buffer c)
-    text;
-  Buffer.add_char buffer '"';
-  Buffer.contents buffer
 
 (* Print [expression] for a position that requires at least [required]. *)
 let rec expr indent required expression =
@@ -105,8 +88,9 @@ let rec expr indent required expression =
     match expression with
     | Number literal -> (literal, primary_level)
     | Bool value -> (string_of_bool value, primary_level)
-    | String text -> (string_literal text, primary_level)
     | Ident name -> (name, primary_level)
+    | Member (target, property) ->
+        (expr indent primary_level target ^ "." ^ property, primary_level)
     | Unary (op, operand) ->
         let printed = expr indent unary_level operand in
         let printed =
@@ -137,11 +121,6 @@ let rec expr indent required expression =
             (expr indent primary_level callee)
             (arguments list),
           primary_level )
-    | New (callee, list) ->
-        ( Printf.sprintf "new %s(%s)"
-            (expr indent primary_level callee)
-            (arguments list),
-          primary_level )
     | Iife body ->
         ( Printf.sprintf "(() => {\n%s%s})()"
             (block (indent + 1) body)
@@ -164,8 +143,6 @@ and stmt indent statement =
   | Return value ->
       Printf.sprintf "%sreturn %s;\n" pad (expr indent conditional_level value)
   | If _ -> pad ^ if_chain indent statement
-  | Throw value ->
-      Printf.sprintf "%sthrow %s;\n" pad (expr indent conditional_level value)
   | Export names ->
       let name (local, exported) =
         if local = exported then local
@@ -174,6 +151,7 @@ and stmt indent statement =
       Printf.sprintf "%sexport { %s };\n" pad
         (String.concat ", " (List.map name names))
   | Comment text -> Printf.sprintf "%s// %s\n" pad text
+  | Raw text -> text
 
 (* An [if] statement without its leading indentation, so that an [else] holding
    only another [if] can continue on the same line as [else if]. *)
