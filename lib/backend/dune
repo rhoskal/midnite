@@ -1,2 +1,3 @@
 (library
- (name backend))
+ (name backend)
+ (libraries common frontend semantics))

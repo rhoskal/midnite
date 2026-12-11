@@ -14,8 +14,12 @@ Use `nix develop` or direnv for the development environment.
 ## Layout
 
 - `bin/` — command-line interface.
-- `lib/` — compiler implementation.
-- `test/` — Alcotest tests.
+- `lib/` — compiler implementation: `frontend` (lexer, parser), `semantics`
+  (type checker), `backend` (JavaScript), and shared locations and diagnostics.
+- `test/` — Alcotest tests, plus a cram test for the CLI in `test/cli.t` that
+  needs Node.js.
+- `docs/` — language reference and decision log. Update them with any change
+  to the language.
 
 Keep changes focused, follow existing style, and add tests for behavior changes.
 Run `just fmt`, `just build`, and `just test` before finishing code changes.

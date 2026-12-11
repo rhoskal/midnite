@@ -5,18 +5,67 @@
 
 (** The kind / shape of a token produced by the lexer. *)
 type token_kind =
-  | Int64 of int64
+  | Int of int64  (** An integer literal such as [42] or [1_000]. *)
+  | Float of float  (** A float literal such as [3.14]. *)
+  | LowerIdent of string
+      (** A name starting with a lowercase letter or [_]: values, functions and
+          parameters. *)
+  | UpperIdent of string
+      (** A name starting with an uppercase letter: types and constructors. *)
+  | Fun
+  | Fn
+  | Let
+  | In
+  | If
+  | Then
+  | Else
+  | And
+  | Or
+  | Not
+  | Xor
+  | Mod
   | Plus
   | Minus
   | Times
   | Div
+  | PlusDot  (** [+.] *)
+  | MinusDot  (** [-.] *)
+  | TimesDot  (** [*.] *)
+  | DivDot  (** [/.] *)
+  | Power  (** [**] *)
+  | EqualEqual  (** [==] *)
+  | NotEqual  (** [/=] *)
+  | Less
+  | LessEqual
+  | Greater
+  | GreaterEqual
   | LParen
   | RParen
+  | Comma
+  | Colon
+  | Equals  (** [=] *)
   | EOF  (** End-of-input marker. *)
-  | Error of char  (** An unexpected or invalid character. *)
+  | Error of string
+      (** Invalid input. The payload is a message explaining what is wrong; the
+          offending text is the token's [lexeme]. *)
 
-type token = { kind : token_kind; lexeme : string; location : Ast.location }
+type token = {
+  kind : token_kind;
+  lexeme : string;
+  location : Common.Location.t;
+}
 (** A token paired with its source [location]. *)
+
+val keyword : string -> token_kind option
+(** [keyword name] is the keyword token for [name], if [name] is reserved. *)
+
+val kind_name : token_kind -> string
+(** [kind_name kind] is the name of the constructor, without its payload, for
+    example ["Plus"] or ["LowerIdent"]. Intended for debugging and testing. *)
+
+val describe : token_kind -> string
+(** [describe kind] describes a token the way a diagnostic should refer to it,
+    for example ["`+`"] or ["the name `total`"]. *)
 
 val to_string : token -> string
 (** [to_string token] returns a human-readable representation of the token.

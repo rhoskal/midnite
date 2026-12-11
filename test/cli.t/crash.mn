@@ -1,0 +1,4 @@
+fun remainder(a : Int, b : Int) : Int =
+  a mod b
+
+main = remainder(5, 0)

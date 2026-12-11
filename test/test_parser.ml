@@ -1,34 +1,27 @@
 open Alcotest
 open Frontend
 
+let parse source =
+  match Parser.parse_expression ~filename:"test.mn" source with
+  | Ok expr -> expr
+  | Error diagnostic -> fail diagnostic.message
+
 let test_basic () =
-  let source = "42" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "42" in
 
   match expr.node with
   | Ast.Int n -> check int64 "value" 42L n
   | _ -> fail "Expected Int Node"
 
 let test_zero () =
-  let source = "0" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "0" in
 
   match expr.node with
   | Ast.Int n -> check int64 "value" 0L n
   | _ -> fail "Expected Int 0"
 
 let test_addition () =
-  let source = "1 + 2" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "1 + 2" in
 
   match expr.node with
   | Ast.Binary (Ast.Add, lhs, rhs) -> (
@@ -40,11 +33,7 @@ let test_addition () =
   | _ -> fail "Expected Add binary expression"
 
 let test_left_associativity () =
-  let source = "1 + 2 + 3" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "1 + 2 + 3" in
 
   match expr.node with
   | Ast.Binary (Ast.Add, lhs, rhs) -> (
@@ -60,11 +49,7 @@ let test_left_associativity () =
   | _ -> fail "Expected top-level Add binary expression"
 
 let test_precedence () =
-  let source = "2 * 3 + 4" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "2 * 3 + 4" in
 
   match expr.node with
   | Ast.Binary (Ast.Add, lhs, rhs) -> (
@@ -80,11 +65,7 @@ let test_precedence () =
   | _ -> fail "Expected top-level Add expression"
 
 let test_parentheses_override_precedence () =
-  let source = "(2 + 3) * 4" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "(2 + 3) * 4" in
 
   match expr.node with
   | Ast.Binary (Ast.Mul, lhs, rhs) -> (
@@ -100,22 +81,14 @@ let test_parentheses_override_precedence () =
   | _ -> fail "Expected top-level multiplication"
 
 let test_parentheses_single_value () =
-  let source = "(42)" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "(42)" in
 
   match expr.node with
   | Ast.Int n -> check int64 "value" 42L n
   | _ -> fail "Expected Int inside parentheses"
 
 let test_nested_parentheses () =
-  let source = "((1 + 2))" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "((1 + 2))" in
 
   match expr.node with
   | Ast.Binary (Ast.Add, lhs, rhs) -> (
@@ -125,73 +98,53 @@ let test_nested_parentheses () =
   | _ -> fail "Expected addition expression"
 
 let test_unary_minus_basic () =
-  let source = "-5" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "-5" in
 
   match expr.node with
-  | Ast.UnaryMinus inner -> (
+  | Ast.Unary (Ast.Negate, inner) -> (
       match inner.node with
       | Ast.Int 5L -> ()
       | _ -> fail "Expected inner Int 5")
   | _ -> fail "Expected UnaryMinus"
 
 let test_double_unary_minus () =
-  let source = "--5" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "--5" in
 
   match expr.node with
-  | Ast.UnaryMinus inner -> (
+  | Ast.Unary (Ast.Negate, inner) -> (
       match inner.node with
-      | Ast.UnaryMinus inner2 -> (
+      | Ast.Unary (Ast.Negate, inner2) -> (
           match inner2.node with Ast.Int 5L -> () | _ -> fail "Expected Int 5")
       | _ -> fail "Expected nested UnaryMinus")
   | _ -> fail "Expected UnaryMinus"
 
 let test_unary_with_addition () =
-  let source = "-5 + 3" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "-5 + 3" in
 
   match expr.node with
   | Ast.Binary (Ast.Add, lhs, rhs) -> (
       match (lhs.node, rhs.node) with
-      | Ast.UnaryMinus inner, Ast.Int 3L -> (
+      | Ast.Unary (Ast.Negate, inner), Ast.Int 3L -> (
           match inner.node with Ast.Int 5L -> () | _ -> fail "Expected Int 5")
       | _ -> fail "Expected (-5) + 3")
   | _ -> fail "Expected Add expression"
 
 let test_unary_precedence () =
-  let source = "-3 * 4" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "-3 * 4" in
 
   match expr.node with
   | Ast.Binary (Ast.Mul, lhs, rhs) -> (
       match (lhs.node, rhs.node) with
-      | Ast.UnaryMinus inner, Ast.Int 4L -> (
+      | Ast.Unary (Ast.Negate, inner), Ast.Int 4L -> (
           match inner.node with Ast.Int 3L -> () | _ -> fail "Expected Int 3")
       | _ -> fail "Expected (-3) * 4")
   | _ -> fail "Expected multiplication"
 
 let test_unary_parentheses () =
-  let source = "-(1 + 2)" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "-(1 + 2)" in
 
   match expr.node with
-  | Ast.UnaryMinus inner -> (
+  | Ast.Unary (Ast.Negate, inner) -> (
       match inner.node with
       | Ast.Binary (Ast.Add, l, r) -> (
           match (l.node, r.node) with
@@ -201,21 +154,116 @@ let test_unary_parentheses () =
   | _ -> fail "Expected UnaryMinus"
 
 let test_multiple_unary () =
-  let source = "-2 * -3" in
-  let filename = "test.ml" in
-  let lexer = Lexer.create source filename in
-  let parser = Parser.create lexer in
-  let expr = Parser.parse_expr parser in
+  let expr = parse "-2 * -3" in
 
   match expr.node with
   | Ast.Binary (Ast.Mul, lhs, rhs) -> (
       match (lhs.node, rhs.node) with
-      | Ast.UnaryMinus l, Ast.UnaryMinus r -> (
+      | Ast.Unary (Ast.Negate, l), Ast.Unary (Ast.Negate, r) -> (
           match (l.node, r.node) with
           | Ast.Int 2L, Ast.Int 3L -> ()
           | _ -> fail "Expected Ints inside unary")
       | _ -> fail "Expected unary operands")
   | _ -> fail "Expected multiplication"
+
+(* The remaining tests compare against a compact prefix notation, which keeps
+   the shape of a tree readable: [1 - 2 + 3] is [(+ (- 1 2) 3)]. *)
+
+let show_type (annotation : Ast.type_expr) =
+  match annotation.node with Ast.TypeName name -> name
+
+let rec show (expr : Ast.expr) =
+  match expr.node with
+  | Ast.Int n -> Int64.to_string n
+  | Ast.Float f -> Printf.sprintf "%F" f
+  | Ast.Var name | Ast.Constructor name -> name
+  | Ast.Unary (op, operand) ->
+      Printf.sprintf "(%s %s)" (Ast.unary_op_symbol op) (show operand)
+  | Ast.Binary (op, left, right) ->
+      Printf.sprintf "(%s %s %s)" (Ast.binary_op_symbol op) (show left)
+        (show right)
+  | Ast.Call (callee, arguments) ->
+      Printf.sprintf "(call %s)"
+        (String.concat " " (List.map show (callee :: arguments)))
+  | Ast.If (condition, then_branch, else_branch) ->
+      Printf.sprintf "(if %s %s %s)" (show condition) (show then_branch)
+        (show else_branch)
+  | Ast.Let (declarations, body) ->
+      Printf.sprintf "(let [%s] %s)"
+        (String.concat " " (List.map show_decl declarations))
+        (show body)
+
+and show_decl (decl : Ast.decl) =
+  match decl.node with
+  | Ast.Value { name; annotation = None; body } ->
+      Printf.sprintf "(%s = %s)" name.node (show body)
+  | Ast.Value { name; annotation = Some annotation; body } ->
+      Printf.sprintf "(%s : %s = %s)" name.node (show_type annotation)
+        (show body)
+  | Ast.Function { name; params; return_type; body } ->
+      let param (param : Ast.param) =
+        Printf.sprintf "%s : %s" param.name.node (show_type param.annotation)
+      in
+      Printf.sprintf "(fun %s (%s) : %s = %s)" name.node
+        (String.concat ", " (List.map param params))
+        (show_type return_type) (show body)
+
+let parses_as expected source () =
+  check string source expected (show (parse source))
+
+let program source =
+  match Parser.parse_program ~filename:"test.mn" source with
+  | Ok program -> String.concat " " (List.map show_decl program.declarations)
+  | Error diagnostic -> fail diagnostic.message
+
+let program_parses_as expected source () =
+  check string source expected (program source)
+
+(* The diagnostic for [source] parsed as a whole file: "line:column: message". *)
+let program_error source =
+  match Parser.parse_program ~filename:"test.mn" source with
+  | Ok _ -> fail ("expected a parse error for: " ^ source)
+  | Error diagnostic ->
+      Printf.sprintf "%d:%d: %s" diagnostic.location.position.line
+        diagnostic.location.position.column diagnostic.message
+
+let fails_with expected source () =
+  check string source expected (program_error source)
+
+let test_expression_must_end () =
+  match Parser.parse_expression ~filename:"test.mn" "1 2" with
+  | Ok _ -> fail "trailing input was accepted"
+  | Error diagnostic ->
+      check string "message"
+        "expected the end of the expression, but found the number `2`"
+        diagnostic.message
+
+let test_locations () =
+  let expr = parse "f(1) + (2 * 3)" in
+  check (pair int int) "whole expression" (0, 14)
+    (expr.location.span.start, expr.location.span.stop);
+  match expr.node with
+  | Ast.Binary (_, call, product) ->
+      check (pair int int) "call" (0, 4)
+        (call.location.span.start, call.location.span.stop);
+      (* Parentheses leave no node, but the location covers them. *)
+      check (pair int int) "parenthesized" (7, 14)
+        (product.location.span.start, product.location.span.stop)
+  | _ -> fail "expected a binary expression"
+
+let test_hint_for_missing_operator () =
+  match
+    Parser.parse_program ~filename:"test.mn" "main = let total = a b in total"
+  with
+  | Ok _ -> fail "expected a parse error"
+  | Error diagnostic ->
+      check int "points at the stray name" 22
+        diagnostic.location.position.column;
+      check (option string) "hint"
+        (Some
+           "if `b` was meant to continue the expression before it, an operator \
+            or `,` is missing")
+        diagnostic.hint
 
 let () =
   run "Parser tests"
@@ -247,4 +295,156 @@ let () =
           test_case "unary parentheses" `Quick test_unary_parentheses;
           test_case "multiple unary" `Quick test_multiple_unary;
         ] );
+      ( "operator precedence",
+        [
+          test_case "or is loosest" `Quick
+            (parses_as "(or a (xor b (and c d)))" "a or b xor c and d");
+          test_case "not sits between and and comparison" `Quick
+            (parses_as "(and (not (== a b)) c)" "not a == b and c");
+          test_case "comparison is looser than arithmetic" `Quick
+            (parses_as "(<= (+ a 1) (* b 2))" "a + 1 <= b * 2");
+          test_case "mod binds like multiplication" `Quick
+            (parses_as "(== (+ a (mod b 2)) 0)" "a + b mod 2 == 0");
+          test_case "float operators mirror the int ones" `Quick
+            (parses_as "(-. (+. a (*. b c)) (/. d e))" "a +. b *. c -. d /. e");
+          test_case "power is right-associative" `Quick
+            (parses_as "(** a (** b c))" "a ** b ** c");
+          test_case "power binds tighter than negation" `Quick
+            (parses_as "(-. (** a b))" "-.a ** b");
+          test_case "negation in an exponent" `Quick
+            (parses_as "(*. (** a (-. b)) c)" "a ** -.b *. c");
+          test_case "subtraction is left-associative" `Quick
+            (parses_as "(- (- a b) c)" "a - b - c");
+          test_case "division and multiplication share a level" `Quick
+            (parses_as "(* (/ a b) c)" "a / b * c");
+          test_case "parentheses allow comparing comparisons" `Quick
+            (parses_as "(== (< a b) (< c d))" "(a < b) == (c < d)");
+        ] );
+      ( "calls",
+        [
+          test_case "no arguments" `Quick (parses_as "(call f)" "f()");
+          test_case "several arguments" `Quick
+            (parses_as "(call f 1 (+ x 2) (call g y))" "f(1, x + 2, g(y))");
+          test_case "a call binds tighter than any operator" `Quick
+            (parses_as "(- (- (call f x)) (** (call g y) 2.))"
+               "-f(x) - g(y) ** 2.0");
+          test_case "a call result can be called" `Quick
+            (parses_as "(call (call f 1) 2)" "f(1)(2)");
+        ] );
+      ( "if and let",
+        [
+          test_case "if" `Quick
+            (parses_as "(if (< a b) a b)" "if a < b then a else b");
+          test_case "else extends as far as it can" `Quick
+            (parses_as "(if c 1 (+ 2 3))" "if c then 1 else 2 + 3");
+          test_case "else if chains" `Quick
+            (parses_as "(if a 1 (if b 2 3))"
+               "if a then 1 else if b then 2 else 3");
+          test_case "if as an operand" `Quick
+            (parses_as "(+ 1 (if c 2 3))" "1 + if c then 2 else 3");
+          test_case "let with one binding" `Quick
+            (parses_as "(let [(x = 1)] (+ x 1))" "let x = 1 in x + 1");
+          test_case "let with several bindings needs no separators" `Quick
+            (parses_as "(let [(a = (call f x)) (b : Int = (* a 2))] (+ a b))"
+               "let a = f(x) b : Int = a * 2 in a + b");
+          test_case "let with a local function" `Quick
+            (parses_as
+               "(let [(fun twice (n : Int) : Int = (+ n n)) (t = (call twice \
+                2))] t)"
+               "let fun twice(n : Int) : Int = n + n t = twice(2) in t");
+          test_case "nested let" `Quick
+            (parses_as "(let [(x = (let [(y = 1)] y))] x)"
+               "let x = let y = 1 in y in x");
+        ] );
+      ( "declarations",
+        [
+          test_case "function" `Quick
+            (program_parses_as "(fun add (x : Int, y : Int) : Int = (+ x y))"
+               "fun add(x : Int, y : Int) : Int = x + y");
+          test_case "function without parameters" `Quick
+            (program_parses_as "(fun one () : Int = 1)" "fun one() : Int = 1");
+          test_case "value with and without annotation" `Quick
+            (program_parses_as "(a = 1) (b : Bool = True)"
+               "a = 1 b : Bool = True");
+          test_case "declarations need no separators" `Quick
+            (program_parses_as
+               "(fun f (n : Int) : Int = (call g n)) (fun g (n : Int) : Int = \
+                n) (main = (call f 1))"
+               "fun f(n : Int) : Int = g(n)\n\
+                fun g(n : Int) : Int = n\n\
+                main = f(1)");
+          test_case "comments and blank lines are ignored" `Quick
+            (program_parses_as "(main = 1)" "# leading\n\nmain = 1 # trailing\n");
+          test_case "empty file" `Quick (program_parses_as "" "");
+        ] );
+      ( "errors",
+        [
+          test_case "an expression must end" `Quick test_expression_must_end;
+          test_case "chained comparison" `Quick
+            (fails_with "1:14: `<` cannot be chained onto another comparison"
+               "main = 1 < 2 < 3");
+          test_case "chained equality" `Quick
+            (fails_with "1:15: `==` cannot be chained onto another comparison"
+               "main = a == b == c");
+          test_case "missing else" `Quick
+            (fails_with "1:22: expected `else`, but found the end of the file"
+               "main = if c then 1   ");
+          test_case "missing then" `Quick
+            (fails_with
+               "1:13: expected `then` after the condition of this `if`, but \
+                found the number `1`"
+               "main = if c 1 else 2");
+          test_case "unclosed parenthesis" `Quick
+            (fails_with
+               "1:14: expected `)` to close this `(`, but found the end of the \
+                file"
+               "main = (1 + 2");
+          test_case "missing operand" `Quick
+            (fails_with "1:12: expected an expression, but found `)`"
+               "main = (1 +)");
+          test_case "unclosed argument list" `Quick
+            (fails_with
+               "1:12: expected `,` or `)` in this argument list, but found the \
+                number `2`"
+               "main = f(1 2)");
+          test_case "let without bindings" `Quick
+            (fails_with "1:12: this `let` block has no bindings"
+               "main = let in 1");
+          test_case "let without in" `Quick
+            (fails_with
+               "1:18: expected a binding or `in`, but found the number `2`"
+               "main = let x = 1 2");
+          test_case "function without fun" `Quick
+            (fails_with
+               "1:1: `square(` looks like the start of a function, but \
+                functions are declared with `fun`"
+               "square(n : Int) : Int = n * n");
+          test_case "parameter without a type" `Quick
+            (fails_with "1:7: the parameter `x` needs a type"
+               "fun f(x) : Int = x");
+          test_case "function without a return type" `Quick
+            (fails_with "1:16: the function `f` needs a return type"
+               "fun f(x : Int) = x");
+          test_case "lowercase type" `Quick
+            (fails_with "1:11: expected a type, but found the name `int`"
+               "fun f(x : int) : Int = x");
+          test_case "fun without a name" `Quick
+            (fails_with "1:5: expected a function name after `fun`"
+               "fun (x : Int) : Int = x");
+          test_case "top-level let" `Quick
+            (fails_with "1:1: top-level values are written without `let`"
+               "let main = 1");
+          test_case "expression at the top level" `Quick
+            (fails_with "1:1: expected a declaration, but found the number `1`"
+               "1 + 2");
+          test_case "anonymous function" `Quick
+            (fails_with "1:8: anonymous functions (`fn`) are not supported yet"
+               "main = fn (x) -> x");
+          test_case "lexer errors are reported where they occur" `Quick
+            (fails_with "2:3: unexpected character `@`" "main = 1 +\n  @ 2");
+          test_case "missing operator gets a hint" `Quick
+            test_hint_for_missing_operator;
+        ] );
+      ( "locations",
+        [ test_case "spans cover the whole node" `Quick test_locations ] );
     ]

@@ -1,145 +1,377 @@
-open Ast
-
-type error =
-  | Unexpected_token of { expected : Token.token_kind; actual : Token.token }
-
-exception Error of error
+open Common
 
 type t = {
   lexer : Lexer.t;
-  mutable current_token : Token.token (* lookahead of 1 *);
+  mutable current : Token.token; (* lookahead of 1 *)
+  mutable previous_line : int; (* line of the last consumed token *)
 }
 
 let create lexer =
-  let current_token = Lexer.next_token lexer in
-  { lexer; current_token }
+  { lexer; current = Lexer.next_token lexer; previous_line = 0 }
 
-let peek parser = parser.current_token
-let consume parser = parser.current_token <- Lexer.next_token parser.lexer
+(* The next token, without consuming it. Invalid input found by the lexer is
+   reported as soon as the parser reaches it. *)
+let peek parser =
+  match parser.current.kind with
+  | Token.Error message -> Diagnostics.fail parser.current.location message
+  | _ -> parser.current
 
-let expect parser expected_kind =
+let advance parser =
+  let tok = peek parser in
+  parser.previous_line <- tok.location.position.line;
+  parser.current <- Lexer.next_token parser.lexer;
+  tok
+
+let found (tok : Token.token) = Token.describe tok.kind
+
+(* Consume a token of exactly [kind], or fail saying what was [expected]. *)
+let expect ?hint parser kind expected =
+  let tok = peek parser in
+  if tok.kind = kind then advance parser
+  else
+    Diagnostics.fail ?hint tok.location
+      (Printf.sprintf "expected %s, but found %s" expected (found tok))
+
+(* Binding powers. A binary operator is [(operator, left, right)]: it takes
+   over the expression on its left when [left] is at least the power its
+   context asked for, and parses its right operand asking for [right]. Giving
+   [right] the larger number makes an operator left-associative. *)
+
+let infix_operator (kind : Token.token_kind) =
+  match kind with
+  | Or -> Some (Ast.Or, 1, 2)
+  | Xor -> Some (Ast.Xor, 3, 4)
+  | And -> Some (Ast.And, 5, 6)
+  | EqualEqual -> Some (Ast.Eq, 9, 10)
+  | NotEqual -> Some (Ast.NotEq, 9, 10)
+  | Less -> Some (Ast.Lt, 9, 10)
+  | LessEqual -> Some (Ast.LtEq, 9, 10)
+  | Greater -> Some (Ast.Gt, 9, 10)
+  | GreaterEqual -> Some (Ast.GtEq, 9, 10)
+  | Plus -> Some (Ast.Add, 11, 12)
+  | Minus -> Some (Ast.Sub, 11, 12)
+  | PlusDot -> Some (Ast.AddFloat, 11, 12)
+  | MinusDot -> Some (Ast.SubFloat, 11, 12)
+  | Times -> Some (Ast.Mul, 13, 14)
+  | Div -> Some (Ast.Div, 13, 14)
+  | Mod -> Some (Ast.Mod, 13, 14)
+  | TimesDot -> Some (Ast.MulFloat, 13, 14)
+  | DivDot -> Some (Ast.DivFloat, 13, 14)
+  | Power -> Some (Ast.Pow, 18, 17)
+  | _ -> None
+
+let not_power = 7
+let negate_power = 15
+let call_power = 19
+
+let is_comparison (op : Ast.binary_op) =
+  match op with Eq | NotEq | Lt | LtEq | Gt | GtEq -> true | _ -> false
+
+let parse_type parser : Ast.type_expr =
   let tok = peek parser in
   match tok.kind with
-  | kind when kind == expected_kind ->
-      consume parser;
-      tok
+  | UpperIdent name ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.TypeName name)
+  | LowerIdent _ ->
+      Diagnostics.fail tok.location
+        ~hint:"type names start with an uppercase letter, like `Int`"
+        (Printf.sprintf "expected a type, but found %s" (found tok))
   | _ ->
-      raise
-        (Error (Unexpected_token { expected = expected_kind; actual = tok }))
+      Diagnostics.fail tok.location
+        (Printf.sprintf "expected a type such as `Int`, but found %s"
+           (found tok))
 
-let rec parse_factor parser =
+let rec parse_expr parser min_power : Ast.expr =
+  let left = parse_prefix parser in
+  parse_infix parser left min_power ~after_comparison:false
+
+(* Extend [left] with the calls and binary operators that follow it, for as
+   long as they bind at least as tightly as [min_power]. [after_comparison] is
+   true when [left] is a comparison this loop has just built, which is how
+   chains like [a < b < c] are caught. *)
+and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
   let tok = peek parser in
   match tok.kind with
-  | Token.Minus ->
-      let minus_tok = tok in
-      consume parser;
-
-      let expr = parse_factor parser in
-
-      let loc =
-        {
-          minus_tok.location with
-          span =
-            {
-              start = minus_tok.location.span.start;
-              stop = expr.location.span.stop;
-            };
-        }
+  | LParen when call_power >= min_power ->
+      ignore (advance parser);
+      let arguments = parse_arguments parser in
+      let close =
+        expect parser Token.RParen "`,` or `)` in this argument list"
       in
+      let location = Location.merge left.location close.location in
+      let call = Ast.mk location (Ast.Call (left, arguments)) in
+      parse_infix parser call min_power ~after_comparison:false
+  | kind -> (
+      match infix_operator kind with
+      | Some (op, left_power, right_power) when left_power >= min_power ->
+          if after_comparison && is_comparison op then
+            Diagnostics.fail tok.location
+              ~hint:
+                "compare two things at a time and join the results with `and`, \
+                 or add parentheses"
+              (Printf.sprintf "`%s` cannot be chained onto another comparison"
+                 (Ast.binary_op_symbol op));
+          ignore (advance parser);
+          let right = parse_expr parser right_power in
+          let location = Location.merge left.location right.location in
+          let binary = Ast.mk location (Ast.Binary (op, left, right)) in
+          parse_infix parser binary min_power
+            ~after_comparison:(is_comparison op)
+      | _ -> left)
 
-      Ast.mk loc (Ast.UnaryMinus expr)
-  | _ -> parse_primary parser
-
-and parse_term parser =
-  let left = parse_factor parser in
-
-  let rec loop left =
-    let tok = peek parser in
-    match tok.kind with
-    | Token.Times | Token.Div ->
-        let op =
-          match tok.kind with
-          | Token.Times -> Ast.Mul
-          | Token.Div -> Ast.Div
-          | _ -> assert false
-        in
-        consume parser;
-
-        let right = parse_factor parser in
-
-        let loc =
-          {
-            left.location with
-            span =
-              {
-                start = left.location.span.start;
-                stop = right.location.span.stop;
-              };
-          }
-        in
-        loop (Ast.mk loc (Ast.Binary (op, left, right)))
-    | _ -> left
-  in
-  loop left
-
-and parse_expr parser =
-  let left = parse_term parser in
-
-  let rec loop left =
-    let tok = peek parser in
-    match tok.kind with
-    | Token.Plus | Token.Minus ->
-        let op =
-          match tok.kind with
-          | Token.Plus -> Ast.Add
-          | Token.Minus -> Ast.Sub
-          | _ -> assert false
-        in
-        consume parser;
-
-        let right = parse_term parser in
-
-        let loc =
-          {
-            left.location with
-            span =
-              {
-                start = left.location.span.start;
-                stop = right.location.span.stop;
-              };
-          }
-        in
-        loop (Ast.mk loc (Ast.Binary (op, left, right)))
-    | _ -> left
-  in
-  loop left
-
-and parse_primary parser =
+(* The start of an expression: a literal, a name, a parenthesized expression,
+   a prefix operator, or a keyword form. *)
+and parse_prefix parser : Ast.expr =
   let tok = peek parser in
+  let prefix op power =
+    ignore (advance parser);
+    let operand = parse_expr parser power in
+    let location = Location.merge tok.location operand.location in
+    Ast.mk location (Ast.Unary (op, operand))
+  in
   match tok.kind with
-  | Token.Int64 n ->
-      consume parser;
+  | Int n ->
+      ignore (advance parser);
       Ast.mk tok.location (Ast.Int n)
-  | Token.LParen ->
-      let lparen = tok in
-      consume parser;
-
-      let expr = parse_expr parser in
-      let rparen = expect parser Token.RParen in
-
-      let loc =
-        {
-          Ast.filename = lparen.location.filename;
-          Ast.span =
-            {
-              start = lparen.location.span.start;
-              stop = rparen.location.span.stop;
-            };
-          Ast.position = lparen.location.position;
-        }
-      in
-
-      Ast.mk loc expr.node
+  | Float f ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.Float f)
+  | LowerIdent name ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.Var name)
+  | UpperIdent name ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.Constructor name)
+  | LParen ->
+      ignore (advance parser);
+      let inner = parse_expr parser 0 in
+      let close = expect parser Token.RParen "`)` to close this `(`" in
+      (* Parentheses leave no node behind, but the location covers them. *)
+      Ast.mk (Location.merge tok.location close.location) inner.node
+  | Minus -> prefix Ast.Negate negate_power
+  | MinusDot -> prefix Ast.NegateFloat negate_power
+  | Not -> prefix Ast.Not not_power
+  | If -> parse_if parser
+  | Let -> parse_let parser
+  | Fn ->
+      Diagnostics.fail tok.location
+        "anonymous functions (`fn`) are not supported yet"
+  | Fun ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "to define a local helper, put the `fun` inside a `let … in` block"
+        "`fun` declares a named function, so it cannot appear inside an \
+         expression"
   | _ ->
-      raise
-        (Error (Unexpected_token { expected = Token.Int64 0L; actual = tok }))
+      Diagnostics.fail tok.location
+        (Printf.sprintf "expected an expression, but found %s" (found tok))
+
+and parse_arguments parser : Ast.expr list =
+  if (peek parser).kind = Token.RParen then []
+  else
+    let rec loop arguments =
+      let argument = parse_expr parser 0 in
+      match (peek parser).kind with
+      | Comma ->
+          ignore (advance parser);
+          loop (argument :: arguments)
+      | _ -> List.rev (argument :: arguments)
+    in
+    loop []
+
+and parse_if parser : Ast.expr =
+  let if_tok = advance parser in
+  let condition = parse_expr parser 0 in
+  ignore (expect parser Token.Then "`then` after the condition of this `if`");
+  let then_branch = parse_expr parser 0 in
+  ignore
+    (expect parser Token.Else "`else`"
+       ~hint:
+         "every `if` needs an `else` branch: it is an expression, so it has to \
+          produce a value either way");
+  let else_branch = parse_expr parser 0 in
+  let location = Location.merge if_tok.location else_branch.location in
+  Ast.mk location (Ast.If (condition, then_branch, else_branch))
+
+and parse_let parser : Ast.expr =
+  let let_tok = advance parser in
+  let rec declarations parsed =
+    let tok = peek parser in
+    match tok.kind with
+    | In when parsed = [] ->
+        Diagnostics.fail tok.location
+          ~hint:"a `let` block looks like `let x = 1 in x + 1`"
+          "this `let` block has no bindings"
+    | In ->
+        ignore (advance parser);
+        List.rev parsed
+    | LowerIdent _ | Fun -> declarations (parse_declaration parser :: parsed)
+    | _ ->
+        Diagnostics.fail tok.location
+          ~hint:"a `let` block looks like `let x = 1 in x + 1`"
+          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
+  in
+  let declarations = declarations [] in
+  let body = parse_expr parser 0 in
+  let location = Location.merge let_tok.location body.location in
+  Ast.mk location (Ast.Let (declarations, body))
+
+(* A declaration, at the top level of a file or inside a [let] block. The
+   caller has checked that the next token is a lowercase name or [fun]. *)
+and parse_declaration parser : Ast.decl =
+  match (peek parser).kind with
+  | Fun -> parse_function parser
+  | _ -> parse_value parser
+
+and parse_value parser : Ast.decl =
+  let follows_on_same_line =
+    (peek parser).location.position.line = parser.previous_line
+  in
+  let name_tok = advance parser in
+  let name = name_tok.lexeme in
+  let annotation =
+    match (peek parser).kind with
+    | Colon ->
+        ignore (advance parser);
+        Some (parse_type parser)
+    | _ -> None
+  in
+  let tok = peek parser in
+  (match tok.kind with
+  | Equals -> ignore (advance parser)
+  | LParen when annotation = None ->
+      Diagnostics.fail name_tok.location
+        ~hint:(Printf.sprintf "write `fun %s(…) : Type = …`" name)
+        (Printf.sprintf
+           "`%s(` looks like the start of a function, but functions are \
+            declared with `fun`"
+           name)
+  | _ ->
+      (* [total = a b] reads as a binding [total = a] followed by a broken
+         binding [b]. When [b] sits on the same line as what came before, a
+         missing operator is the likelier mistake. *)
+      let message =
+        Printf.sprintf "expected `=` after `%s`, but found %s" name (found tok)
+      in
+      if follows_on_same_line then
+        Diagnostics.fail name_tok.location message
+          ~hint:
+            (Printf.sprintf
+               "if `%s` was meant to continue the expression before it, an \
+                operator or `,` is missing"
+               name)
+      else Diagnostics.fail tok.location message);
+  let body = parse_expr parser 0 in
+  let location = Location.merge name_tok.location body.location in
+  Ast.mk location
+    (Ast.Value { name = Ast.mk name_tok.location name; annotation; body })
+
+and parse_function parser : Ast.decl =
+  let fun_tok = advance parser in
+  let name_tok =
+    let tok = peek parser in
+    match tok.kind with
+    | LowerIdent _ -> advance parser
+    | UpperIdent _ ->
+        Diagnostics.fail tok.location
+          "function names start with a lowercase letter"
+    | LParen ->
+        Diagnostics.fail tok.location
+          ~hint:"anonymous functions are written with `fn`, not `fun`"
+          "expected a function name after `fun`"
+    | _ ->
+        Diagnostics.fail tok.location
+          (Printf.sprintf "expected a function name after `fun`, but found %s"
+             (found tok))
+  in
+  let name = name_tok.lexeme in
+  ignore
+    (expect parser Token.LParen
+       (Printf.sprintf "`(` after the function name `%s`" name));
+  let params = parse_params parser in
+  ignore (expect parser Token.RParen "`,` or `)` in this parameter list");
+  let return_type =
+    let tok = peek parser in
+    match tok.kind with
+    | Colon ->
+        ignore (advance parser);
+        parse_type parser
+    | _ ->
+        Diagnostics.fail tok.location
+          ~hint:
+            (Printf.sprintf
+               "write it after the parameters: `fun %s(…) : Int = …`" name)
+          (Printf.sprintf "the function `%s` needs a return type" name)
+  in
+  ignore
+    (expect parser Token.Equals
+       (Printf.sprintf "`=` before the body of `%s`" name));
+  let body = parse_expr parser 0 in
+  let location = Location.merge fun_tok.location body.location in
+  Ast.mk location
+    (Ast.Function
+       { name = Ast.mk name_tok.location name; params; return_type; body })
+
+and parse_params parser : Ast.param list =
+  if (peek parser).kind = Token.RParen then []
+  else
+    let parse_param () : Ast.param =
+      let tok = peek parser in
+      match tok.kind with
+      | LowerIdent name -> (
+          ignore (advance parser);
+          match (peek parser).kind with
+          | Colon ->
+              ignore (advance parser);
+              let annotation = parse_type parser in
+              { name = Ast.mk tok.location name; annotation }
+          | _ ->
+              Diagnostics.fail tok.location
+                ~hint:(Printf.sprintf "write `%s : Int`, for example" name)
+                (Printf.sprintf "the parameter `%s` needs a type" name))
+      | _ ->
+          Diagnostics.fail tok.location
+            (Printf.sprintf "expected a parameter name, but found %s"
+               (found tok))
+    in
+    let rec loop params =
+      let param = parse_param () in
+      match (peek parser).kind with
+      | Comma ->
+          ignore (advance parser);
+          loop (param :: params)
+      | _ -> List.rev (param :: params)
+    in
+    loop []
+
+let program parser : Ast.program =
+  let rec loop declarations =
+    let tok = peek parser in
+    match tok.kind with
+    | EOF -> { Ast.declarations = List.rev declarations; eof = tok.location }
+    | LowerIdent _ | Fun -> loop (parse_declaration parser :: declarations)
+    | Let ->
+        Diagnostics.fail tok.location
+          ~hint:"write `name = …` or `name : Type = …`"
+          "top-level values are written without `let`"
+    | _ ->
+        Diagnostics.fail tok.location
+          ~hint:
+            "a file is a list of declarations: `fun name(…) : Type = …` or \
+             `name = …`"
+          (Printf.sprintf "expected a declaration, but found %s" (found tok))
+  in
+  loop []
+
+let expression parser : Ast.expr =
+  let expr = parse_expr parser 0 in
+  ignore (expect parser Token.EOF "the end of the expression");
+  expr
+
+let parse_program ~filename source =
+  Diagnostics.catch (fun () -> program (create (Lexer.create source filename)))
+
+let parse_expression ~filename source =
+  Diagnostics.catch (fun () ->
+      expression (create (Lexer.create source filename)))

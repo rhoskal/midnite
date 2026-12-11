@@ -1,0 +1,17 @@
+# Line comments start with a hash.
+
+fun square(n : Int) : Int =
+  n * n
+
+fun factorial(n : Int) : Int =
+  if n <= 1 then 1 else n * factorial(n - 1)
+
+fun sum_of_squares(a : Int, b : Int) : Int =
+  let
+    a2 = square(a)
+    b2 = square(b)
+  in
+  a2 + b2
+
+main : Int =
+  factorial(5) + sum_of_squares(3, 4)

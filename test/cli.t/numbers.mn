@@ -1,0 +1,8 @@
+fun average(a : Int, b : Int) : Float =
+  (a + b) / 2
+
+fun gcd(a : Int, b : Int) : Int =
+  if b == 0 then a else gcd(b, a mod b)
+
+main : Float =
+  average(gcd(12, 18), 2) *. 0.5

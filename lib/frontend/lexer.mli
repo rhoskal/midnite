@@ -1,12 +1,14 @@
 (** A lexer for tokenizing source code into a stream of tokens.
 
-    This lexer is implemented as a simple deterministic finite automaton (DFA),
-    processing the input string character-by-character and producing tokens
-    incrementally.
+    The lexer is a hand-written scanner that processes the input string
+    character-by-character and produces tokens incrementally.
 
     The design supports both:
     - batch tokenization (via repeated calls to [next_token])
     - streaming parsing, where a parser pulls tokens on demand
+
+    The lexer never fails. Input it cannot make sense of becomes a [Token.Error]
+    token carrying a message, and lexing continues after it.
 
     The lexer maintains position information (byte offset, line, column) to
     support accurate error reporting. *)
@@ -26,7 +28,7 @@ val next_token : t -> Token.token
 (** [next_token lexer] returns the next token and advances the lexer.
 
     This function:
-    - skips leading whitespace
+    - skips leading whitespace and [#] line comments
     - consumes the next token from the input
     - returns [Token.EOF] when the end of input is reached
 
@@ -34,8 +36,3 @@ val next_token : t -> Token.token
 
     This function is suitable for streaming use, where tokens are consumed
     incrementally by a parser. *)
-
-val skip_whitespace : t -> unit
-(** [skip_whitespace lexer] advances the lexer past any whitespace characters.
-
-    This updates line and column information appropriately. *)
