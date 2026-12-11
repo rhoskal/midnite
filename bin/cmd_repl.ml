@@ -1,8 +1,7 @@
 open Cmdliner
-open Frontend
 
 let run () : (unit, string) result =
-  Repl.run ();
+  print_endline "repl command - not implemented yet";
   Ok ()
 
 let cmd =
