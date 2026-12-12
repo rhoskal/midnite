@@ -590,7 +590,8 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   pattern for a part of a `String`.
 - **Nothing takes a `String` apart yet.** There is no type for a single
   character, and no operation counts the characters of a `String` or reaches
-  one of them. A `String` is not a list of characters.
+  one of them. A `String` is not a list of characters. What a character
+  [will be](#functions-over-strings-and-lists) is settled.
 - **A value is not written into a `String`.** `${` and `#{` are errors inside
   a literal, so that either can come to mean that later without changing a
   program. The two characters themselves are written `\u{24}{` and
@@ -1128,10 +1129,12 @@ operators and patterns, and with no library: a program writes its own
 - Membership is a function such as `List.contains(list, x)`, not an operator.
 - A run of numbers is a function such as `List.range(1, 5)`, not an operator.
   `..` means nothing and is kept free.
-- Taking a `String` apart waits for a decision on
-  [what one character is](decisions.md). Until then nothing counts the
-  characters of a `String` or reaches one of them, so that no answer is given
-  that the decision would change.
+- A character is a Unicode scalar value, which is what `\u{…}` writes, and it
+  will have a type of its own, `Char`. The functions that count the
+  characters of a `String` or take one apart will count those. What a reader
+  sees as one character, a grapheme cluster, can be more than one of them,
+  and will be a function in a library. How a `Char` is written, and what can
+  be done with one, is not designed.
 - A `String` will get an order, the order of the numbers of its characters,
   when something needs one, such as sorting or the keys of a dictionary.
 
@@ -1166,7 +1169,7 @@ a function type has. The syntax is [not decided](decisions.md).
 
 Records, type aliases, patterns in a `let` or in place of a parameter,
 conditions and alternatives on a branch of a `match`, modules and visibility,
-a type for a single character, putting a value into a string literal, foreign
-functions, and how numbers are represented. Tuples may never come, since a
+putting a value into a string literal, foreign functions, and how numbers are
+represented. Tuples may never come, since a
 record can do their work. The early sketches and open questions for some of
 these are in [decisions.md](decisions.md).
