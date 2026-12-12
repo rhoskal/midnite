@@ -24,7 +24,10 @@ type binary_op =
 type expr =
   | Number of string  (** A non-negative numeric literal, already formatted. *)
   | Bool of bool
+  | String of string  (** A string literal, given without its quotes. *)
   | Ident of string
+  | Array of expr list  (** [[a, b]] *)
+  | Object of (string * expr) list  (** [{ key: value, … }] *)
   | Member of expr * string  (** [target.property] *)
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
@@ -41,6 +44,9 @@ and stmt =
   | Function of string * string list * stmt list
       (** [function name(params) { body }] *)
   | Return of expr
+  | Evaluate of expr
+      (** An expression as a statement, for what it does. It must not start with
+          a brace or with [function]. *)
   | If of expr * stmt list * stmt list
       (** [if (condition) { … } else { … }]; an empty second list means no
           [else]. *)
@@ -51,8 +57,10 @@ and stmt =
           newline. *)
 
 val reserved : string -> bool
-(** [reserved name] is true when [name] cannot be used as a binding name in a
-    JavaScript module. *)
+(** [reserved name] is true when a JavaScript module cannot or should not bind
+    [name]: JavaScript reserves it, as it does [class], or defines something
+    under it everywhere, as it does [Error] and [Math], which a module that
+    defined the name anew could no longer reach. *)
 
 val to_string : stmt list -> string
 (** [to_string program] prints top-level statements as the source of a module,

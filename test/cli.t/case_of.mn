@@ -1,0 +1,6 @@
+type Option(a) = Some(a) | None
+
+main =
+  case Some(1) of
+    Some(n) -> n
+    None -> 0

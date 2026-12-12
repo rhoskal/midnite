@@ -42,7 +42,9 @@ type binary_op =
 
 (** A type as written in an annotation. *)
 type type_expr_node =
-  | TypeName of string  (** A named type such as [Int]. *)
+  | TypeName of string * type_expr list
+      (** A named type with the types it is applied to: [Int] has none,
+          [Option(a)] has one. *)
   | TypeVariable of string
       (** A type variable such as [a]: a lowercase name that stands for any
           type. *)
@@ -52,12 +54,25 @@ type type_expr_node =
 
 and type_expr = type_expr_node located
 
+(** What a branch of a [match] takes apart. *)
+type pattern_node =
+  | PatternWildcard  (** [_]: matches anything and names nothing. *)
+  | PatternName of string  (** A name: matches anything and names it. *)
+  | PatternInt of int64  (** An [Int] literal, such as [0] or [-1]. *)
+  | PatternConstructor of string located * pattern list
+      (** A constructor with a pattern for each of its arguments: [None],
+          [Node(left, _, Leaf)]. *)
+
+and pattern = pattern_node located
+
 (** Represents the structure of expressions before location annotation. *)
 type expr_node =
   | Int of int64
   | Float of float
   | Var of string  (** A reference to a value, parameter or function. *)
-  | Constructor of string  (** A constructor such as [True]. *)
+  | Constructor of string
+      (** A constructor such as [True] or [Some]. One that carries data is
+          applied with a [Call]. *)
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
   | Call of expr * expr list  (** [callee(arguments)] *)
@@ -65,9 +80,17 @@ type expr_node =
   | Let of decl list * expr  (** [let declarations in body] *)
   | Lambda of param list * expr
       (** An anonymous function: [fn (params) -> body] *)
+  | Match of { keyword : Location.t; subject : expr; branches : branch list }
+      (** [match subject with | pattern -> body … end]. [keyword] is where the
+          word [match] is: diagnostics about the match as a whole point there,
+          because the location of the expression can be that of the parentheses
+          around it. *)
 
 and expr = expr_node located
 (** An expression annotated with its source [location]. *)
+
+and branch = { pattern : pattern; body : expr }
+(** One branch of a [match]: [| pattern -> body]. *)
 
 (** A declaration. The same forms appear at the top level of a file and inside a
     [let] block. *)
@@ -88,10 +111,26 @@ and decl = decl_node located
 
 and param = { name : string located; annotation : type_expr option }
 (** A parameter of a [fun] or of an [fn]: [name] or [name : Type]. Without an
-    annotation, the type is inferred. *)
+    annotation, the type is inferred. A parameter named [_] is not used: it
+    names nothing, and several parameters can be written that way. *)
+
+type constructor_decl = { name : string located; fields : type_expr list }
+(** A constructor in a type declaration, with the types of the data it carries:
+    [Circle(Float)], or [None] with no data. *)
+
+type type_decl = {
+  name : string located;
+  params : string located list;
+      (** The type variables the type takes, as in [Option(a)]. *)
+  constructors : constructor_decl list;
+  location : Location.t;
+}
+(** [type Name(params) = Constructor(fields) | …]. A type is declared at the top
+    level of a file. *)
 
 type program = {
-  declarations : decl list;
+  types : type_decl list;  (** The type declarations, in source order. *)
+  declarations : decl list;  (** The functions and values, in source order. *)
   eof : Location.t;  (** Where the file ends; used to report a missing [main]. *)
 }
 (** A whole source file. *)
@@ -107,3 +146,14 @@ val binary_op_symbol : binary_op -> string
 
 val decl_name : decl -> string located
 (** [decl_name decl] is the name a declaration introduces. *)
+
+val unused : string
+(** The name that marks a parameter as not used: ["_"]. *)
+
+val type_expr_source : type_expr -> string
+(** [type_expr_source ty] is the type as it is written in source, such as
+    ["(Option(a)) -> Int"]. *)
+
+val pattern_source : pattern -> string
+(** [pattern_source pattern] is the pattern as it is written in source, such as
+    ["Node(left, _, Leaf)"]. *)

@@ -388,8 +388,13 @@ let test_keywords () =
       "Xor";
       "Div";
       "Mod";
+      "Type";
+      "Match";
+      "With";
+      "End";
     ]
-    (kinds "fun fn let in if then else and or not xor div mod")
+    (kinds
+       "fun fn let in if then else and or not xor div mod type match with end")
 
 let test_keyword_prefixes_are_names () =
   check (list string) "kinds"
@@ -397,7 +402,38 @@ let test_keyword_prefixes_are_names () =
     (kinds "iffy lettuce funny modulo If");
   check (list string) "kinds"
     [ "LowerIdent"; "LowerIdent" ]
-    (kinds "divide diverge")
+    (kinds "divide diverge");
+  check (list string) "kinds"
+    [ "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent"; "UpperIdent" ]
+    (kinds "types matches without ending End")
+
+(* Keywords of a match in other languages are ordinary names here. The parser
+   is what recognises them where they are used as keywords. *)
+let test_foreign_keywords_are_names () =
+  check (list string) "kinds"
+    [ "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent" ]
+    (kinds "case of switch data enum")
+
+let test_underscore_is_a_name () =
+  (* The parser gives a lone [_] its meaning. *)
+  check (list string) "kinds" [ "LowerIdent" ] (kinds "_");
+  check (list string) "lexemes" [ "_"; "_x" ] (lexemes "_ _x")
+
+let test_bar () =
+  check (list string) "kinds"
+    [ "UpperIdent"; "Bar"; "UpperIdent" ]
+    (kinds "Some | None");
+  check (list string) "lexemes" [ "|"; "x"; "->"; "x" ] (lexemes "|x->x")
+
+let test_copy () =
+  let lexer = Lexer.create "one two three" "test.mn" in
+  ignore (Lexer.next_token lexer);
+  let ahead = Lexer.copy lexer in
+  check string "the copy reads on from the same place" "two"
+    (Lexer.next_token ahead).lexeme;
+  check string "and further" "three" (Lexer.next_token ahead).lexeme;
+  check string "without moving the original" "two"
+    (Lexer.next_token lexer).lexeme
 
 let test_float_operators () =
   check (list string) "kinds"
@@ -598,12 +634,17 @@ let () =
           test_case "keywords" `Quick test_keywords;
           test_case "keyword prefixes are names" `Quick
             test_keyword_prefixes_are_names;
+          test_case "keywords of other languages are names" `Quick
+            test_foreign_keywords_are_names;
+          test_case "an underscore on its own" `Quick test_underscore_is_a_name;
+          test_case "a copy reads ahead" `Quick test_copy;
         ] );
       ( "operators",
         [
           test_case "float operators" `Quick test_float_operators;
           test_case "comparison operators" `Quick test_comparison_operators;
           test_case "punctuation" `Quick test_punctuation;
+          test_case "bar" `Quick test_bar;
           test_case "arrow" `Quick test_arrow;
           test_case "operators without spaces" `Quick
             test_operators_without_spaces;

@@ -94,6 +94,78 @@ let example =
   \  + (if identity(True) then identity(1) else 0)\n\
   \  + round(apply(to_float, 2))"
 
+(* Types that many tests declare. Each is one line, so a test that starts with
+   two of them has its own source on line 3. *)
+let shape_type = "type Shape = Circle(Float) | Rectangle(Float, Float)\n"
+let option_type = "type Option(a) = Some(a) | None\n"
+let tree_type = "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n"
+let pair_type = "type Pair(a, b) = Pair(a, b)\n"
+let handler_type = "type Handler = Handler((Int) -> Int)\n"
+
+(* The program that custom types were built for. *)
+let shapes =
+  "type Shape = Circle(Float) | Rectangle(Float, Float)\n\
+   type Option(a) = Some(a) | None\n\
+   type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n\
+   fun area(shape) =\n\
+  \  match shape with\n\
+  \  | Circle(radius) -> 3.0 *. radius *. radius\n\
+  \  | Rectangle(width, height) -> width *. height\n\
+  \  end\n\
+   fun insert(tree, value : Int) =\n\
+  \  match tree with\n\
+  \  | Leaf -> Node(Leaf, value, Leaf)\n\
+  \  | Node(left, here, right) ->\n\
+  \      if value < here then Node(insert(left, value), here, right)\n\
+  \      else if value > here then Node(left, here, insert(right, value))\n\
+  \      else tree\n\
+  \  end\n\
+   fun smallest(tree) =\n\
+  \  match tree with\n\
+  \  | Leaf -> None\n\
+  \  | Node(Leaf, here, _) -> Some(here)\n\
+  \  | Node(left, _, _) -> smallest(left)\n\
+  \  end\n\
+   fun with_default(option, fallback) =\n\
+  \  match option with\n\
+  \  | Some(value) -> value\n\
+  \  | None -> fallback\n\
+  \  end\n\
+   main =\n\
+  \  with_default(smallest(insert(insert(insert(Leaf, 5), 3), 8)), 0)\n\
+  \  + round(area(Rectangle(2.0, 3.5)))\n\
+  \  + (if Some(Circle(1.0)) == Some(Circle(1.0)) then 1 else 0)"
+
+(* How many of the [==] and [/=] of [source] compare values of a declared
+   type, which the backend compares part by part. *)
+let compares_structurally expected source () =
+  check int source expected (List.length (checked source).structural_equalities)
+
+let test_type_declarations () =
+  let checked = checked (option_type ^ shape_type ^ "main = 1") in
+  let constructors (declaration : Type_checker.type_declaration) =
+    List.map
+      (fun (name, arguments) ->
+        (name, List.map Type_checker.string_of_ty arguments))
+      declaration.constructors
+  in
+  match checked.type_declarations with
+  | [ option; shape ] ->
+      check string "name" "Option" option.name;
+      check (list string) "parameters" [ "a" ] option.parameters;
+      check
+        (list (pair string (list string)))
+        "constructors"
+        [ ("Some", [ "a" ]); ("None", []) ]
+        (constructors option);
+      check
+        (list (pair string (list string)))
+        "constructors"
+        [ ("Circle", [ "Float" ]); ("Rectangle", [ "Float"; "Float" ]) ]
+        (constructors shape);
+      check int "where it is declared" 2 shape.declared_at.position.line
+  | _ -> fail "expected two type declarations"
+
 let () =
   run "Type checker tests"
     [
@@ -1181,6 +1253,40 @@ let () =
             (signatures
                [ "fun one() : Int"; "main : Int" ]
                "fun one() = 1\nmain = one()");
+          test_case "types are printed as they are declared" `Quick
+            (signatures
+               [
+                 "type Option(a) = Some(a) | None";
+                 "type Handler = Handler((Int) -> Int, Bool)";
+                 "main : Option(Int)";
+               ]
+               "type Option(a)\n\
+               \  = Some(a)\n\
+               \  | None\n\
+                type Handler = Handler((Int) -> Int, Bool)\n\
+                main = Some(1)");
+          test_case "types come in source order with everything else" `Quick
+            (signatures
+               [
+                 "main : Colour";
+                 "type Colour = Red | Green";
+                 "fun pick() : Colour";
+                 "type Unit = Unit";
+               ]
+               "main = pick()\n\
+                type Colour = Red | Green\n\
+                fun pick() = Red\n\
+                type Unit = Unit");
+          test_case "a declared type in a signature" `Quick
+            (signatures
+               [
+                 "type Pair(a, b) = Pair(a, b)";
+                 "fun swap(p : Pair(a, b)) : Pair(b, a)";
+                 "main : Pair(Float, Int)";
+               ]
+               (pair_type
+              ^ "fun swap(p) = match p with | Pair(x, y) -> Pair(y, x) end\n\
+                 main = swap(Pair(1, 2.5))"));
           test_case "a value that holds a function" `Quick
             (signatures
                [ "fun inc(n : Int) : Int"; "next : (Int) -> Int"; "main : Int" ]
@@ -1381,6 +1487,1149 @@ let () =
                "a = b(1)\n\
                 b = if True then fn (n : Int) -> a + n else fn (n : Int) -> n\n\
                 main = a");
+        ] );
+      ( "type declarations",
+        [
+          test_case "a type and its constructors" `Quick
+            (accepts "Shape" (shape_type ^ "main = Circle(1.0)"));
+          test_case "a constructor can have the name of its type" `Quick
+            (accepts "Meters" "type Meters = Meters(Float)\nmain = Meters(1.5)");
+          test_case "a constructor without data named after its type" `Quick
+            (accepts "Unit" "type Unit = Unit\nmain = Unit");
+          test_case "a type can be used before it is declared" `Quick
+            (accepts "Later" "main : Later = Now\ntype Later = Now");
+          test_case "a type that refers to itself" `Quick
+            (accepts "Tree(Int)" (tree_type ^ "main = Node(Leaf, 1, Leaf)"));
+          test_case "types that refer to each other" `Quick
+            (accepts "Expr"
+               "type Expr = Number(Int) | Block(Statement)\n\
+                type Statement = Print(Expr)\n\
+                main = Block(Print(Number(1)))");
+          test_case "a type that carries a function" `Quick
+            (accepts "Handler"
+               (handler_type ^ "main = Handler(fn (x) -> x + 1)"));
+          test_case "a parameter used only inside a function type" `Quick
+            (accepts "Parser(Int)"
+               "type Parser(a) = Parser((Int) -> a)\nmain = Parser(fn (x) -> x)");
+          test_case "what the rest of the compiler sees" `Quick
+            test_type_declarations;
+          test_case "a built-in type cannot be declared" `Quick
+            (rejects "1:6: the type `Int` is already defined"
+               "type Int = A\nmain = 1");
+          test_case "a built-in type is called one" `Quick
+            (hints "`Int` is a built-in type" "type Int = A\nmain = 1");
+          test_case "Bool cannot be declared" `Quick
+            (rejects "1:6: the type `Bool` is already defined"
+               "type Bool = Yes | No\nmain = 1");
+          test_case "Bool is called built in" `Quick
+            (hints "`Bool` is a built-in type" "type Bool = Yes | No\nmain = 1");
+          test_case "a type declared twice" `Quick
+            (rejects "2:6: the type `A` is already defined"
+               "type A = A1\ntype A = A2\nmain = 1");
+          test_case "a type declared twice is told where" `Quick
+            (hints
+               "`A` is also defined on line 1, and a file can declare a type \
+                only once"
+               "type A = A1\ntype A = A2\nmain = 1");
+          test_case "a parameter that spells a type" `Quick
+            (rejects "1:13: the parameter `int` spells a type in lowercase"
+               "type Option(int) = Some(int) | None\nmain = 1");
+          test_case "a parameter that spells a type gets another name" `Quick
+            (hints
+               "a parameter of a type is a type variable, and `int` is too \
+                easily taken for `Int`; give it another name, such as `a`"
+               "type Option(int) = Some(int) | None\nmain = 1");
+          test_case "a parameter that spells a declared type" `Quick
+            (rejects "1:13: the parameter `shape` spells a type in lowercase"
+               ("type Option(shape) = Some(shape) | None\n" ^ shape_type
+              ^ "main = 1"));
+          test_case "a parameter listed twice" `Quick
+            (rejects "1:14: `Pair` already has a parameter named `a`"
+               "type Pair(a, a) = Pair(a, a)\nmain = 1");
+          test_case "a type variable that is not a parameter" `Quick
+            (rejects "1:20: there is no type variable named `a` in scope"
+               "type Option = Some(a) | None\nmain = 1");
+          test_case "a type variable that is not a parameter gets one" `Quick
+            (hints
+               "the type variables of a `type` are its parameters; to add this \
+                one, write `type Option(a) = …`"
+               "type Option = Some(a) | None\nmain = 1");
+          test_case "a second type variable is added to the first" `Quick
+            (hints
+               "the type variables of a `type` are its parameters; to add this \
+                one, write `type Pair(a, b) = …`"
+               "type Pair(a) = Pair(a, b)\nmain = 1");
+          test_case "a type variable inside a function type" `Quick
+            (rejects "1:25: there is no type variable named `a` in scope"
+               "type Wrapper = Wrapper((a) -> Int)\nmain = 1");
+          test_case "a parameter that no constructor uses" `Quick
+            (rejects
+               "1:14: `a` is a parameter of `Phantom`, but no constructor uses \
+                it"
+               "type Phantom(a) = Phantom(Int)\nmain = 1");
+          test_case "a parameter that no constructor uses can go" `Quick
+            (hints
+               "every parameter of a type has to appear in the data of one of \
+                its constructors; remove this one or use it"
+               "type Phantom(a) = Phantom(Int)\nmain = 1");
+          test_case "a constructor listed twice" `Quick
+            (rejects "1:14: the constructor `X` is already defined"
+               "type A = X | X\nmain = 1");
+          test_case "a constructor listed twice is told so" `Quick
+            (hints "`X` is listed twice in `A`" "type A = X | X\nmain = 1");
+          test_case "a constructor of two types" `Quick
+            (rejects "2:10: the constructor `X` is already defined"
+               "type A = X\ntype B = X\nmain = 1");
+          test_case "a constructor of two types is told where" `Quick
+            (hints
+               "`X` is also a constructor of `A`, on line 1, and a constructor \
+                belongs to one type"
+               "type A = X\ntype B = X\nmain = 1");
+          test_case "a constructor named True" `Quick
+            (rejects "1:10: the constructor `True` is already defined"
+               "type A = True\nmain = 1");
+          test_case "a constructor named False is told it is built in" `Quick
+            (hints "`False` is a constructor of the built-in type `Bool`"
+               "type Answer = Unknown | False\nmain = 1");
+          test_case "a type on the right of `=`" `Quick
+            (rejects
+               "1:15: `Float` is a type, so a constructor without data cannot \
+                have its name"
+               "type Meters = Float\nmain = 1");
+          test_case "a type on the right of `=` is not an alias" `Quick
+            (hints
+               "there are no type aliases; to give `Float` a type of its own, \
+                wrap it in a constructor: `type Meters = Meters(Float)`"
+               "type Meters = Float\nmain = 1");
+          test_case "a declared type on the right of `=`" `Quick
+            (rejects
+               "2:14: `Shape` is a type, so a constructor without data cannot \
+                have its name"
+               (shape_type ^ "type Thing = Shape | Other\nmain = 1"));
+          test_case "a constructor with data can be named after a type" `Quick
+            (accepts "Thing"
+               (shape_type
+              ^ "type Thing = Shape(Shape)\nmain = Shape(Circle(1.0))"));
+          test_case "an unknown type in the data of a constructor" `Quick
+            (rejects "1:24: there is no type named `Missing`"
+               "type Wrapper = Wrapper(Missing)\nmain = 1");
+          test_case "an unknown type is told how types come about" `Quick
+            (hints
+               "the built-in types are `Int`, `Float` and `Bool`; any other \
+                type is declared with `type`"
+               "type Wrapper = Wrapper(Missing)\nmain = 1");
+          test_case "a constructor where a type belongs" `Quick
+            (rejects "2:24: there is no type named `Circle`"
+               (shape_type ^ "type Wrapper = Wrapper(Circle)\nmain = 1"));
+          test_case "a constructor where a type belongs is told its type" `Quick
+            (hints
+               "`Circle` is a constructor, not a type; the type it belongs to \
+                is `Shape`"
+               (shape_type ^ "fun f(x : Circle) = 1\nmain = 1"));
+          test_case "a lowercase type in the data of a constructor" `Quick
+            (rejects "1:27: expected a type, but found the name `int`"
+               "type Wrapper(a) = Wrapper(int)\nmain = 1");
+        ] );
+      ( "type arguments",
+        [
+          test_case "in an annotation" `Quick
+            (accepts "Option(Int)" (option_type ^ "main : Option(Int) = None"));
+          test_case "with a type variable, in a signature" `Quick
+            (has_type "size" "(Tree(a)) -> Int"
+               (tree_type ^ "fun size(tree : Tree(a)) : Int = 0\nmain = 1"));
+          test_case "nested" `Quick
+            (accepts "Option(Option(Float))"
+               (option_type ^ "main : Option(Option(Float)) = Some(None)"));
+          test_case "none where some are needed" `Quick
+            (rejects
+               "2:11: `Option` takes 1 type argument, but none is given here"
+               (option_type ^ "fun f(x : Option) = 1\nmain = 1"));
+          test_case "none where some are needed gets an example" `Quick
+            (hints
+               "say what it holds, as in `Option(Int)`; in the signature of a \
+                `fun` a type variable will do, as in `Option(a)`"
+               (option_type ^ "fun f(x : Option) = 1\nmain = 1"));
+          test_case "none where some are needed, in a type declaration" `Quick
+            (hints
+               "say what it holds, as in `Option(Int)`; a parameter of the \
+                type will do as well, as in `Option(a)`"
+               (option_type ^ "type Wrapper = Wrapper(Option)\nmain = 1"));
+          test_case "none where two are needed" `Quick
+            (rejects
+               "2:5: `Pair` takes 2 type arguments, but none is given here"
+               (pair_type ^ "x : Pair = Pair(1, 2)\nmain = 1"));
+          test_case "none where two are needed gets an example" `Quick
+            (hints
+               "say what it holds, as in `Pair(Int, Int)`; in the signature of \
+                a `fun` a type variable will do, as in `Pair(a, b)`"
+               (pair_type ^ "x : Pair = Pair(1, 2)\nmain = 1"));
+          test_case "too many" `Quick
+            (rejects "2:11: `Option` takes 1 type argument, but this gives it 2"
+               (option_type ^ "fun f(x : Option(Int, Float)) = 1\nmain = 1"));
+          test_case "too few" `Quick
+            (rejects "2:24: `Pair` takes 2 type arguments, but this gives it 1"
+               (pair_type ^ "type Wrapper = Wrapper(Pair(Int))\nmain = 1"));
+          test_case "for a type that takes none" `Quick
+            (rejects "1:11: `Int` takes no type arguments, but this gives it 1"
+               "fun f(x : Int(Float)) = 1\nmain = 1");
+          test_case "for a declared type that takes none" `Quick
+            (rejects "2:5: `Shape` takes no type arguments, but this gives it 2"
+               (shape_type ^ "x : Shape(Int, Int) = Circle(1.0)\nmain = 1"));
+          test_case "for a type that takes none can go" `Quick
+            (hints "write `Int` on its own"
+               "fun f(x : Int(Float)) = 1\nmain = 1");
+          test_case "an unknown type with arguments" `Quick
+            (rejects "1:5: there is no type named `Maybe`"
+               "x : Maybe(Int) = 1\nmain = 1");
+          test_case "a wrong type argument" `Quick
+            (rejects
+               "2:19: `x` is annotated as an Option(Int), but its definition \
+                is an Option(Float)"
+               (option_type ^ "x : Option(Int) = Some(1.5)\nmain = 1"));
+        ] );
+      ( "constructors",
+        [
+          test_case "with data" `Quick
+            (accepts "Shape" (shape_type ^ "main = Rectangle(2.0, 3.5)"));
+          test_case "of a type with a parameter" `Quick
+            (accepts "Option(Int)" (option_type ^ "main = Some(1)"));
+          test_case "of a type with two parameters" `Quick
+            (accepts "Pair(Int, Float)" (pair_type ^ "main = Pair(1, 2.5)"));
+          test_case "nested" `Quick
+            (accepts "Option(Option(Shape))"
+               (shape_type ^ option_type ^ "main = Some(Some(Circle(1.0)))"));
+          test_case "without data, with its type stated" `Quick
+            (accepts "Option(Int)" (option_type ^ "main : Option(Int) = None"));
+          test_case "without data, settled by another constructor" `Quick
+            (accepts "Tree(Int)" (tree_type ^ "main = Node(Leaf, 1, Leaf)"));
+          test_case "make a function generic" `Quick
+            (has_type "wrap" "(a) -> Option(a)"
+               (option_type ^ "fun wrap(x) = Some(x)\nmain = 1"));
+          test_case "are used at more than one type" `Quick
+            (accepts "Pair(Option(Int), Option(Float))"
+               (option_type ^ pair_type ^ "main = Pair(Some(1), Some(1.5))"));
+          test_case "without data are used at more than one type" `Quick
+            (accepts "Pair(Option(Int), Option(Float))"
+               (option_type ^ pair_type
+              ^ "main : Pair(Option(Int), Option(Float)) = Pair(None, None)"));
+          test_case "are functions" `Quick
+            (accepts "Option(Int)"
+               (option_type ^ apply ^ "main = apply(Some, 1)"));
+          test_case "are functions of every argument" `Quick
+            (has_type "make" "(Float, Float) -> Shape"
+               (shape_type
+              ^ "make : (Float, Float) -> Shape = Rectangle\nmain = 1"));
+          test_case "a value that is a constructor without data is not generic"
+            `Quick
+            (rejects
+               "2:1: `empty` is an Option(a), but nothing says what `a` is"
+               (option_type ^ "empty = None\nmain = 1"));
+          test_case "a value that is a constructor without data is annotated"
+            `Quick
+            (hints
+               "a value has one type: annotate it, as in `empty : Option(Int) \
+                = …`"
+               (option_type ^ "empty = None\nmain = 1"));
+          test_case "several types that nothing settles" `Quick
+            (rejects
+               "3:1: `both` is a Pair(Option(a), Option(b)), but nothing says \
+                what `a` and `b` are"
+               (option_type ^ pair_type ^ "both = Pair(None, None)\nmain = 1"));
+          test_case "main that nothing settles" `Quick
+            (rejects "2:1: `main` is an Option(a), but nothing says what `a` is"
+               (option_type ^ "main = None"));
+          test_case "main cannot be a constructor that takes data" `Quick
+            (rejects "2:1: `main` must be a value, not a function"
+               (option_type ^ "main = Some"));
+          test_case "a wrong argument" `Quick
+            (rejects
+               "2:15: argument 1 of `Circle` must be a Float, but this is an \
+                Int"
+               (shape_type ^ "main = Circle(1)"));
+          test_case "a wrong argument that is a literal" `Quick
+            (hints "write this number as `1.0`"
+               (shape_type ^ "main = Circle(1)"));
+          test_case "arguments that disagree" `Quick
+            (rejects
+               "2:22: argument 3 of `Node` must be a Tree(Int), but this is a \
+                Tree(Float)"
+               (tree_type ^ "main = Node(Leaf, 1, Node(Leaf, 2.0, Leaf))"));
+          test_case "too many arguments" `Quick
+            (rejects "2:8: `Circle` takes 1 argument, but this call passes 2"
+               (shape_type ^ "main = Circle(1.0, 2.0)"));
+          test_case "too few arguments" `Quick
+            (rejects
+               "2:8: `Rectangle` takes 2 arguments, but this call passes 1"
+               (shape_type ^ "main = Rectangle(1.0)"));
+          test_case "arguments for a constructor without data" `Quick
+            (rejects
+               "2:8: `None` is a constructor without data, so it takes no \
+                arguments"
+               (option_type ^ "main = None(1)"));
+          test_case "arguments for a constructor without data can go" `Quick
+            (hints "write `None`" (option_type ^ "main = None(1)"));
+          test_case "arguments for True" `Quick
+            (rejects
+               "1:8: `True` is a constructor without data, so it takes no \
+                arguments"
+               "main = True(1)");
+          test_case "a constructor that was not given its arguments" `Quick
+            (rejects
+               "2:8: `+` needs an Int on each side, but this is a function of \
+                type `(Float) -> Shape`"
+               (shape_type ^ "main = Circle + 1"));
+          test_case "a constructor that was not given its arguments is told so"
+            `Quick
+            (hints
+               "`Circle` is a constructor that takes 1 argument, so on its own \
+                it is a function; write `Circle(…)` to build a value"
+               (shape_type ^ "main = Circle + 1"));
+          test_case "a constructor of two arguments that was given none" `Quick
+            (hints
+               "`Rectangle` is a constructor that takes 2 arguments, so on its \
+                own it is a function; write `Rectangle(…)` to build a value"
+               (shape_type ^ "x : Shape = Rectangle\nmain = 1"));
+          test_case
+            "a constructor passed as the wrong function gets no such hint"
+            `Quick
+            (has_no_hint
+               (shape_type
+              ^ "fun apply(f : (Float) -> Shape, x : Float) : Shape = f(x)\n\
+                 main = apply(Rectangle, 1.0)"));
+          test_case "a declared type where another is expected" `Quick
+            (rejects
+               "4:10: argument 1 of `f` must be a Shape, but this is an \
+                Option(Int)"
+               (shape_type ^ option_type
+              ^ "fun f(x : Shape) : Int = 1\nmain = f(Some(1))"));
+          test_case "a declared type where a Bool is expected" `Quick
+            (rejects
+               "2:11: the condition of an `if` must be a Bool, but this is an \
+                Option(a)"
+               (option_type ^ "main = if None then 1 else 2"));
+          test_case "an unknown constructor" `Quick
+            (rejects "1:8: there is no constructor named `Triangle`"
+               "main = Triangle(1.0)");
+          test_case "an unknown constructor without arguments" `Quick
+            (rejects "1:8: there is no constructor named `Triangle`"
+               "main = Triangle");
+          test_case "an unknown constructor is told where they come from" `Quick
+            (hints
+               "a constructor is declared by a `type`, as in `type Shape = \
+                Circle(Float)`; `True` and `False` are built in"
+               "main = Triangle(1.0)");
+          test_case "an unknown constructor where a type is expected" `Quick
+            (hints "the constructors of `Shape` are `Circle` and `Rectangle`"
+               (shape_type ^ "x : Shape = Triangle(1.0)\nmain = 1"));
+          test_case "an unknown constructor as an argument" `Quick
+            (hints "the constructors of `Shape` are `Circle` and `Rectangle`"
+               (shape_type
+              ^ "fun area(s : Shape) : Int = 1\nmain = area(Triangle)"));
+          test_case "an unknown constructor of a type with one" `Quick
+            (hints "the constructor of `Meters` is `Meters`"
+               "type Meters = Meters(Float)\nx : Meters = Metres(1.0)\nmain = 1");
+          test_case "an unknown constructor of a type with three" `Quick
+            (hints "the constructors of `Colour` are `Red`, `Green` and `Blue`"
+               "type Colour = Red | Green | Blue\nx : Colour = Yellow\nmain = 1");
+          test_case "a type used as a constructor" `Quick
+            (rejects "2:8: there is no constructor named `Shape`"
+               (shape_type ^ "main = Shape(1.0)"));
+          test_case "a type used as a constructor is told its constructors"
+            `Quick
+            (hints
+               "`Shape` is a type, not a constructor; the constructors of \
+                `Shape` are `Circle` and `Rectangle`"
+               (shape_type ^ "main = Shape(1.0)"));
+          test_case "a built-in type used as a constructor" `Quick
+            (hints "`Int` is a type, not a constructor" "main = Int");
+        ] );
+      ( "match",
+        [
+          test_case "takes a value apart" `Quick
+            (has_type "area" "(Shape) -> Float"
+               (shape_type
+              ^ "fun area(shape) =\n\
+                \  match shape with\n\
+                \  | Circle(r) -> 3.0 *. r *. r\n\
+                \  | Rectangle(w, h) -> w *. h\n\
+                \  end\n\
+                 main = 1"));
+          test_case "has the type of its branches" `Quick
+            (accepts "Int"
+               (shape_type
+              ^ "main = match Circle(1.0) with | Circle(r) -> round(r) | \
+                 Rectangle(w, h) -> round(w +. h) end"));
+          test_case "on any expression" `Quick
+            (accepts "Int" "main = match 1 + 2 with | x -> x + 1 end");
+          test_case "a pattern says what is matched" `Quick
+            (has_type "f" "(Option(Int)) -> Int"
+               (option_type
+              ^ "fun f(o) = match o with | Some(x) -> x | None -> 0 end\n\
+                 main = 1"));
+          test_case "the use of a name says what a constructor holds" `Quick
+            (has_type "f" "(Option(Float)) -> Float"
+               (option_type
+              ^ "fun f(o) = match o with | Some(x) -> x +. 1.0 | None -> 0.0 end\n\
+                 main = 1"));
+          test_case "a function that matches is generic" `Quick
+            (has_type "with_default" "(Option(a), a) -> a"
+               (option_type
+              ^ "fun with_default(option, fallback) =\n\
+                \  match option with | Some(x) -> x | None -> fallback end\n\
+                 main = 1"));
+          test_case "a generic function that matches is used at two types"
+            `Quick
+            (accepts "Int"
+               (option_type
+              ^ "fun with_default(option, fallback) =\n\
+                \  match option with | Some(x) -> x | None -> fallback end\n\
+                 main = with_default(Some(1), 0) + \
+                 round(with_default(Some(1.5), 0.0))"));
+          test_case "what a wildcard matches stays open" `Quick
+            (has_type "f" "(Option(a)) -> Int"
+               (option_type
+              ^ "fun f(o) = match o with | Some(_) -> 1 | None -> 0 end\n\
+                 main = f(Some(1.5)) + f(Some(True))"));
+          test_case "a recursive function over a recursive type" `Quick
+            (has_type "size" "(Tree(a)) -> Int"
+               (tree_type
+              ^ "fun size(tree) =\n\
+                \  match tree with\n\
+                \  | Leaf -> 0\n\
+                \  | Node(left, _, right) -> size(left) + 1 + size(right)\n\
+                \  end\n\
+                 main = size(Node(Leaf, 1.5, Leaf))"));
+          test_case "a match in a branch" `Quick
+            (has_type "largest" "(Tree(Int)) -> Option(Int)"
+               (tree_type ^ option_type
+              ^ "fun largest(tree : Tree(Int)) : Option(Int) =\n\
+                \  match tree with\n\
+                \  | Leaf -> None\n\
+                \  | Node(_, value, right) ->\n\
+                \    match largest(right) with\n\
+                \    | None -> Some(value)\n\
+                \    | found -> found\n\
+                \    end\n\
+                \  end\n\
+                 main = 1"));
+          test_case "a function that a constructor holds can be called" `Quick
+            (has_type "f" "(Option((Int) -> Int)) -> Int"
+               (option_type
+              ^ "fun f(o) = match o with | None -> 1 | Some(g) -> g(1) end\n\
+                 main = 1"));
+          test_case "a function can be matched by a name" `Quick
+            (accepts "Int"
+               "fun f(g) = match g with | h -> h(1) end\n\
+                main = f(fn (x) -> x + 1)");
+          test_case "branches of different types" `Quick
+            (rejects
+               "2:50: the branches of a `match` must have the same type, but \
+                the first branch is an Int and this one is a Float"
+               (option_type
+              ^ "fun f(o) = match o with | Some(x) -> 1 | None -> 1.5 end\n\
+                 main = 1"));
+          test_case "a later branch is compared with the first" `Quick
+            (rejects
+               "2:67: the branches of a `match` must have the same type, but \
+                the first branch is a Float and this one is a Bool"
+               (option_type
+              ^ "fun f(o) = match o with | Some(x) -> x | None -> 1.5 | \
+                 Some(y) -> True end\n\
+                 main = 1"));
+          test_case "a branch that is the whole value where a part is meant"
+            `Quick
+            (rejects
+               "2:50: this would need a type that contains itself: `a` would \
+                have to be `Option(a)`"
+               (option_type
+              ^ "fun f(o) = match o with | Some(x) -> x | None -> o end\n\
+                 main = 1"));
+          test_case "a type that contains itself without a function" `Quick
+            (hints
+               "no type contains itself; this usually comes from using a whole \
+                value where a part of it is meant, or a part where the whole \
+                is"
+               (tree_type ^ "fun build(tree) = Node(tree, tree, Leaf)\nmain = 1"));
+          test_case "a match on the wrong type as an argument" `Quick
+            (rejects
+               "2:14: argument 1 of `round` must be a Float, but this is an Int"
+               (option_type
+              ^ "main = round(match Some(1) with | Some(x) -> x | None -> 0 \
+                 end)"));
+        ] );
+      ( "patterns",
+        [
+          test_case "an Int" `Quick
+            (has_type "f" "(Int) -> Int"
+               "fun f(n) = match n with | 0 -> 1 | -1 -> 2 | _ -> 3 end\n\
+                main = f(1)");
+          test_case "True and False" `Quick
+            (has_type "f" "(Bool) -> Int"
+               "fun f(b) = match b with | True -> 1 | False -> 0 end\n\
+                main = f(1 < 2)");
+          test_case "nested constructors" `Quick
+            (has_type "f" "(Option(Option(Int))) -> Int"
+               (option_type
+              ^ "fun f(o) = match o with | Some(Some(x)) -> x | Some(None) -> \
+                 0 | None -> 1 end\n\
+                 main = 1"));
+          test_case "an Int inside a constructor" `Quick
+            (has_type "f" "(Option(Int)) -> Bool"
+               (option_type
+              ^ "fun f(o) = match o with | Some(0) -> True | _ -> False end\n\
+                 main = 1"));
+          test_case "a name is in scope in its branch" `Quick
+            (accepts "Float"
+               (pair_type
+              ^ "main = match Pair(1, 2.5) with | Pair(n, x) -> to_float(n) +. \
+                 x end"));
+          test_case "a name is not in scope in the next branch" `Quick
+            (rejects "2:50: there is no value named `x` in scope"
+               (option_type
+              ^ "fun f(o) = match o with | Some(x) -> x | None -> x end\n\
+                 main = 1"));
+          test_case "a name is not in scope after the match" `Quick
+            (rejects "2:60: there is no value named `x` in scope"
+               (option_type
+              ^ "main = match Some(1) with | Some(x) -> x | None -> 0 end + x"));
+          test_case "an unknown constructor" `Quick
+            (rejects "2:27: there is no constructor named `Triangle`"
+               (shape_type
+              ^ "fun f(s) = match s with | Triangle(x) -> 1 | _ -> 2 end\n\
+                 main = 1"));
+          test_case "an unknown constructor of a type that is not known yet"
+            `Quick
+            (hints
+               "a constructor is declared by a `type`, as in `type Shape = \
+                Circle(Float)`; `True` and `False` are built in"
+               (shape_type
+              ^ "fun f(s) = match s with | Triangle(x) -> 1 | _ -> 2 end\n\
+                 main = 1"));
+          test_case "an unknown constructor of a type that is stated" `Quick
+            (hints "the constructors of `Shape` are `Circle` and `Rectangle`"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | Triangle -> 1 | _ -> \
+                 2 end\n\
+                 main = 1"));
+          test_case "an unknown constructor after a branch that says the type"
+            `Quick
+            (hints "the constructors of `Shape` are `Circle` and `Rectangle`"
+               (shape_type
+              ^ "fun f(s) = match s with | Circle(_) -> 1 | Triangle(x) -> 1 | \
+                 _ -> 2 end\n\
+                 main = 1"));
+          test_case "a constructor of another type" `Quick
+            (rejects
+               "2:23: `None` is a constructor of `Option`, but the value \
+                matched here is an Int"
+               (option_type ^ "main = match 1 with | None -> 1 | _ -> 2 end"));
+          test_case "a constructor of another declared type" `Quick
+            (rejects
+               "3:41: `None` is a constructor of `Option`, but the value \
+                matched here is a Shape"
+               (shape_type ^ option_type
+              ^ "fun f(s : Shape) : Int = match s with | None -> 1 | _ -> 2 end\n\
+                 main = 1"));
+          test_case "constructors of two types" `Quick
+            (rejects
+               "3:44: `None` is a constructor of `Option`, but the value \
+                matched here is a Shape"
+               (shape_type ^ option_type
+              ^ "fun f(s) = match s with | Circle(_) -> 1 | None -> 2 | _ -> 3 \
+                 end\n\
+                 main = 1"));
+          test_case "a constructor for a value whose use settled its type"
+            `Quick
+            (hints
+               "`x` has no annotation, so its type comes from how it is used, \
+                and an earlier use made it an Int"
+               (option_type
+              ^ "fun f(x) = let y = x + 1 in match x with | None -> y | _ -> 2 \
+                 end\n\
+                 main = 1"));
+          test_case "a constructor for a value of any type" `Quick
+            (rejects
+               "2:37: `None` is a constructor of `Option`, but the value \
+                matched here is a value of type `a`"
+               (option_type
+              ^ "fun f(x : a) : Int = match x with | None -> 1 | _ -> 2 end\n\
+                 main = 1"));
+          test_case "a constructor for a value of any type gets a hint" `Quick
+            (hints
+               "`a` is a type variable of `f`, so it can stand for any type, \
+                and nothing can be assumed about it"
+               (option_type
+              ^ "fun f(x : a) : Int = match x with | None -> 1 | _ -> 2 end\n\
+                 main = 1"));
+          test_case "an Int for a declared type" `Quick
+            (rejects
+               "2:41: this pattern is an Int, but the value matched here is a \
+                Shape"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | 0 -> 1 | _ -> 2 end\n\
+                 main = 1"));
+          test_case "an Int for a Float" `Quick
+            (rejects
+               "1:25: this pattern is an Int, but the value matched here is a \
+                Float"
+               "main = match 1.5 with | 0 -> 1 | _ -> 2 end");
+          test_case "an Int for a Float is told to compare" `Quick
+            (hints
+               "a Float cannot be matched against a number; match a name and \
+                compare it in the branch"
+               "main = match 1.5 with | 0 -> 1 | _ -> 2 end");
+          test_case "an Int for a Float inside a constructor" `Quick
+            (rejects
+               "2:54: this pattern is an Int, but the value matched here is a \
+                Float"
+               (option_type
+              ^ "fun f(o : Option(Float)) : Int = match o with | Some(0) -> 1 \
+                 | _ -> 2 end\n\
+                 main = 1"));
+          test_case "an Int for a value of any type" `Quick
+            (hints
+               "`a` is a type variable of `f`, so it can stand for any type, \
+                and nothing can be assumed about it"
+               (option_type
+              ^ "fun f(o : Option(a)) : Int = match o with | Some(0) -> 1 | _ \
+                 -> 2 end\n\
+                 main = 1"));
+          test_case "no arguments for a constructor with data" `Quick
+            (rejects
+               "2:41: `Circle` takes 1 argument, but this pattern has none"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | Circle -> 1 | _ -> 2 \
+                 end\n\
+                 main = 1"));
+          test_case "no arguments for a constructor with data gets wildcards"
+            `Quick
+            (hints "write `Rectangle(_, _)` to match whatever it holds"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | Rectangle -> 1 | _ -> \
+                 2 end\n\
+                 main = 1"));
+          test_case "too few arguments" `Quick
+            (rejects
+               "2:41: `Rectangle` takes 2 arguments, but this pattern has 1"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | Rectangle(w) -> 1 | _ \
+                 -> 2 end\n\
+                 main = 1"));
+          test_case "too many arguments" `Quick
+            (rejects "2:41: `Circle` takes 1 argument, but this pattern has 2"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | Circle(a, b) -> 1 | _ \
+                 -> 2 end\n\
+                 main = 1"));
+          test_case "arguments for a constructor without data" `Quick
+            (rejects
+               "2:47: `None` is a constructor without data, so it takes no \
+                arguments"
+               (option_type
+              ^ "fun f(o : Option(Int)) : Int = match o with | None(x) -> 1 | \
+                 _ -> 2 end\n\
+                 main = 1"));
+        ] );
+      ( "no shadowing in patterns",
+        [
+          test_case "a parameter" `Quick
+            (rejects "2:35: `x` is already defined"
+               (option_type
+              ^ "fun f(x, o) = match o with | Some(x) -> x | None -> 0 end\n\
+                 main = 1"));
+          test_case "a parameter is not compared with" `Quick
+            (hints
+               "`x` is also defined on line 2, and a name in a pattern always \
+                introduces a new value; to test for being equal to `x`, match \
+                another name and compare the two in the branch"
+               (option_type
+              ^ "fun f(x, o) = match o with | Some(x) -> x | None -> 0 end\n\
+                 main = 1"));
+          test_case "a top-level value" `Quick
+            (rejects "2:27: `limit` is already defined"
+               "limit = 3\nfun f(n) = match n with | limit -> 1 end\nmain = 1");
+          test_case "a top-level value is told where" `Quick
+            (hints
+               "`limit` is also defined on line 1, and a name in a pattern \
+                always introduces a new value; to test for being equal to \
+                `limit`, match another name and compare the two in the branch"
+               "limit = 3\nfun f(n) = match n with | limit -> 1 end\nmain = 1");
+          test_case "the function itself" `Quick
+            (rejects "1:27: `f` is already defined"
+               "fun f(n) = match n with | f -> 1 end\nmain = 1");
+          test_case "a built-in function" `Quick
+            (rejects "1:27: `round` is already defined"
+               "fun f(n) = match n with | round -> 1 end\nmain = 1");
+          test_case "a built-in function is called one" `Quick
+            (hints
+               "`round` is a built-in function, and a name cannot be redefined \
+                while another definition of it is in scope"
+               "fun f(n) = match n with | round -> 1 end\nmain = 1");
+          test_case "a name twice in one pattern" `Quick
+            (rejects "2:35: `x` is already defined"
+               (pair_type
+              ^ "fun f(p) = match p with | Pair(x, x) -> x end\nmain = 1"));
+          test_case "a name of an outer match" `Quick
+            (rejects "2:61: `x` is already defined"
+               (option_type
+              ^ "fun f(o, p) = match o with | Some(x) -> match p with | \
+                 Some(x) -> x | None -> 0 end | None -> 0 end\n\
+                 main = 1"));
+          test_case "a let binding in the branch" `Quick
+            (rejects "2:42: `x` is already defined"
+               (option_type
+              ^ "fun f(o) = match o with | Some(x) -> let x = 1 in x | None -> \
+                 0 end\n\
+                 main = 1"));
+          test_case "each branch has its own names" `Quick
+            (has_type "f" "(Option(Int), Option(Int)) -> Int"
+               (option_type
+              ^ "fun f(o, p) = match o with | Some(x) -> x | None -> match p \
+                 with | Some(x) -> x | None -> 0 end end\n\
+                 main = 1"));
+          test_case "the same name in two branches" `Quick
+            (has_type "f" "(Shape) -> Float"
+               (shape_type
+              ^ "fun f(s) = match s with | Circle(x) -> x | Rectangle(x, _) -> \
+                 x end\n\
+                 main = 1"));
+        ] );
+      ( "coverage",
+        [
+          test_case "a constructor that no branch matches" `Quick
+            (rejects
+               "2:26: this `match` does not cover every case: nothing matches \
+                `Rectangle(_, _)`"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | Circle(r) -> 1 end\n\
+                 main = 1"));
+          test_case "a case that is missing gets a hint" `Quick
+            (hints
+               "add a branch for it, or finish with `| _ -> …` to match \
+                whatever is left"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | Circle(r) -> 1 end\n\
+                 main = 1"));
+          test_case "a constructor without data that no branch matches" `Quick
+            (rejects
+               "2:12: this `match` does not cover every case: nothing matches \
+                `None`"
+               (option_type
+              ^ "fun f(o) = match o with | Some(x) -> x end\nmain = 1"));
+          test_case "the match is the one pointed at" `Quick
+            (rejects
+               "4:3: this `match` does not cover every case: nothing matches \
+                `Some(Rectangle(_, _))`"
+               (shape_type ^ option_type
+              ^ "fun f(o) =\n\
+                \  match o with\n\
+                \  | Some(Circle(_)) -> 1\n\
+                \  | None -> 2\n\
+                \  end\n\
+                 main = 1"));
+          test_case "a nested case that is missing" `Quick
+            (rejects
+               "2:41: this `match` does not cover every case: nothing matches \
+                `Some(None)`"
+               (option_type
+              ^ "fun f(o : Option(Option(Bool))) : Int = match o with | \
+                 Some(Some(True)) -> 1 | None -> 2 end\n\
+                 main = 1"));
+          test_case "a deeper case that is missing" `Quick
+            (rejects
+               "2:12: this `match` does not cover every case: nothing matches \
+                `Node(Node(_, _, _), _, _)`"
+               (tree_type
+              ^ "fun f(t) = match t with | Node(Leaf, v, Leaf) -> v | Leaf -> \
+                 0 end\n\
+                 main = 1"));
+          test_case "a combination that is missing" `Quick
+            (rejects
+               "2:12: this `match` does not cover every case: nothing matches \
+                `Pair(False, True)`"
+               (pair_type
+              ^ "fun f(p) = match p with | Pair(True, _) -> 1 | Pair(_, False) \
+                 -> 2 end\n\
+                 main = 1"));
+          test_case "False" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `False`"
+               "fun f(b) = match b with | True -> 1 end\nmain = 1");
+          test_case "an Int that no branch matches" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `2`"
+               "fun f(n) = match n with | 0 -> 1 | 1 -> 2 end\nmain = 1");
+          test_case "the smallest Int that no branch matches" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `0`"
+               "fun f(n) = match n with | 1 -> 1 | -1 -> 2 end\nmain = 1");
+          test_case "Ints are never all listed" `Quick
+            (hints
+               "no list of numbers covers every Int; match the rest with a \
+                name or with `_`, as in `| _ -> …`"
+               "fun f(n) = match n with | 0 -> 1 | 1 -> 2 end\nmain = 1");
+          test_case "an Int inside a constructor that no branch matches" `Quick
+            (rejects
+               "2:12: this `match` does not cover every case: nothing matches \
+                `Some(1)`"
+               (option_type
+              ^ "fun f(o) = match o with | Some(0) -> 1 | None -> 2 end\n\
+                 main = 1"));
+          test_case "a name covers what is left" `Quick
+            (has_type "f" "(Int) -> Int"
+               "fun f(n) = match n with | 0 -> 1 | other -> other end\nmain = 1");
+          test_case "every combination covered" `Quick
+            (has_type "f" "(Pair(Bool, Bool)) -> Int"
+               (pair_type
+              ^ "fun f(p) = match p with | Pair(True, _) -> 1 | Pair(_, False) \
+                 -> 2 | Pair(False, True) -> 3 end\n\
+                 main = 1"));
+          test_case "a branch after a wildcard" `Quick
+            (rejects "2:50: this branch can never be chosen"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | _ -> 1 | Circle(r) -> \
+                 2 end\n\
+                 main = 1"));
+          test_case "a branch after a wildcard is told which one hides it"
+            `Quick
+            (hints
+               "`_` on line 2 comes first and already matches everything this \
+                pattern does"
+               (shape_type
+              ^ "fun f(s : Shape) : Int = match s with | _ -> 1 | Circle(r) -> \
+                 2 end\n\
+                 main = 1"));
+          test_case "a wildcard after a name" `Quick
+            (rejects "1:36: this branch can never be chosen"
+               "fun f(o) = match o with | x -> 1 | _ -> 2 end\nmain = 1");
+          test_case "the same constructor twice" `Quick
+            (rejects "5:5: this branch can never be chosen"
+               (option_type
+              ^ "fun f(o) =\n\
+                \  match o with\n\
+                \  | None -> 1\n\
+                \  | None -> 2\n\
+                \  | Some(_) -> 3\n\
+                \  end\n\
+                 main = 1"));
+          test_case "the same constructor twice is told where the first is"
+            `Quick
+            (hints
+               "`None` on line 4 comes first and already matches everything \
+                this pattern does"
+               (option_type
+              ^ "fun f(o) =\n\
+                \  match o with\n\
+                \  | None -> 1\n\
+                \  | None -> 2\n\
+                \  | Some(_) -> 3\n\
+                \  end\n\
+                 main = 1"));
+          test_case "the same Int twice" `Quick
+            (rejects "1:36: this branch can never be chosen"
+               "fun f(n) = match n with | 0 -> 1 | 0 -> 2 | _ -> 3 end\n\
+                main = 1");
+          test_case "a pattern inside one that came first" `Quick
+            (hints
+               "`Some(x)` on line 3 comes first and already matches everything \
+                this pattern does"
+               (shape_type ^ option_type
+              ^ "fun f(o) = match o with | Some(x) -> 1 | Some(Circle(r)) -> 2 \
+                 | None -> 3 end\n\
+                 main = 1"));
+          test_case "a wildcard after every constructor" `Quick
+            (rejects "1:52: this branch can never be chosen"
+               "fun f(b) = match b with | True -> 1 | False -> 2 | _ -> 3 end\n\
+                main = 1");
+          test_case "a wildcard after every constructor is hidden by them all"
+            `Quick
+            (hints
+               "between them, the branches above already match everything this \
+                pattern does"
+               "fun f(b) = match b with | True -> 1 | False -> 2 | _ -> 3 end\n\
+                main = 1");
+          test_case "a branch of another type is reported before coverage"
+            `Quick
+            (rejects
+               "1:47: the branches of a `match` must have the same type, but \
+                the first branch is an Int and this one is a Float"
+               "fun f(b) = match b with | True -> 1 | True -> 2.0 end\nmain = 1");
+        ] );
+      ( "Bool is a declared type",
+        [
+          test_case "its constructors are matched" `Quick
+            (accepts "Int"
+               "main = match 1 < 2 with | True -> 1 | False -> 0 end");
+          test_case "a comparison builds one" `Quick
+            (accepts "Bool" "main = match 1 with | 0 -> True | _ -> 1 < 2 end");
+          test_case "an if takes one apart" `Quick
+            (accepts "Int"
+               "main = if (match 1 with | 0 -> True | _ -> False end) then 1 \
+                else 2");
+          test_case "it has no type arguments" `Quick
+            (rejects "1:5: `Bool` takes no type arguments, but this gives it 1"
+               "x : Bool(Int) = True\nmain = 1");
+          test_case "it is not printed among the declarations" `Quick
+            (signatures [ "main : Bool" ] "main = True");
+        ] );
+      ( "comparing declared types",
+        [
+          test_case "equal" `Quick
+            (accepts "Bool" (shape_type ^ "main = Circle(1.0) == Circle(1.0)"));
+          test_case "not equal" `Quick
+            (accepts "Bool" (option_type ^ "main = Some(1) /= None"));
+          test_case "the other side says what a constructor without data is"
+            `Quick
+            (accepts "Bool" (option_type ^ "main = None == Some(1)"));
+          test_case "an annotation says what is compared" `Quick
+            (has_type "is_empty" "(Tree(Int)) -> Bool"
+               (tree_type
+              ^ "fun is_empty(tree : Tree(Int)) : Bool = tree == Leaf\n\
+                 main = is_empty(Leaf)"));
+          test_case "a constructor says what is compared" `Quick
+            (has_type "f" "(Option(Int)) -> Bool"
+               (option_type ^ "fun f(o) = o == Some(1)\nmain = f(None)"));
+          test_case "a nested declared type" `Quick
+            (accepts "Bool"
+               (shape_type ^ option_type
+              ^ "main = Some(Circle(1.0)) == Some(Circle(1.0))"));
+          test_case "a type that nothing settles" `Quick
+            (rejects
+               "2:22: `==` needs to know the type of what it compares, but \
+                nothing in `is_empty` says what `a` is in `Tree(a)`"
+               (tree_type ^ "fun is_empty(tree) = tree == Leaf\nmain = 1"));
+          test_case "a type that nothing settles is told to say or to match"
+            `Quick
+            (hints
+               "how `is_empty` is called does not count; write `tree : \
+                Tree(Int)`, for example, or use `match` instead of comparing"
+               (tree_type ^ "fun is_empty(tree) = tree == Leaf\nmain = 1"));
+          test_case "a type that nothing settles, with the name on the right"
+            `Quick
+            (hints
+               "how `is_empty` is called does not count; write `tree : \
+                Tree(Int)`, for example, or use `match` instead of comparing"
+               (tree_type ^ "fun is_empty(tree) = Leaf == tree\nmain = 1"));
+          test_case "two constructors without data" `Quick
+            (rejects
+               "2:8: `==` needs to know the type of what it compares, but \
+                nothing in `main` says what `a` is in `Option(a)`"
+               (option_type ^ "main = None == None"));
+          test_case "two constructors without data are told to match" `Quick
+            (hints
+               "use `match` instead of comparing, or compare with a value \
+                whose type is known"
+               (option_type ^ "main = None == None"));
+          test_case "several types that nothing settles" `Quick
+            (rejects
+               "3:8: `/=` needs to know the type of what it compares, but \
+                nothing in `main` says what `a` and `b` are in \
+                `Pair(Option(a), Option(b))`"
+               (option_type ^ pair_type
+              ^ "main = Pair(None, None) /= Pair(None, None)"));
+          test_case "a type variable inside a declared type" `Quick
+            (rejects
+               "2:49: `==` needs to know the type of what it compares, but \
+                this is an Option(t)"
+               (option_type
+              ^ "fun same(a : Option(t), b : Option(t)) : Bool = a == b\n\
+                 main = 1"));
+          test_case "a type variable inside a declared type gets a hint" `Quick
+            (hints
+               "`t` is a type variable of `same`, so it can stand for any \
+                type, even a function; write a type such as `Int` instead of \
+                `t`"
+               (option_type
+              ^ "fun same(a : Option(t), b : Option(t)) : Bool = a == b\n\
+                 main = 1"));
+          test_case "a type variable inside a constructor" `Quick
+            (rejects
+               "2:33: `==` needs to know the type of what it compares, but \
+                this is an Option(t)"
+               (option_type
+              ^ "fun same(a : t, b : t) : Bool = Some(a) == Some(b)\nmain = 1"));
+          test_case "a type that carries a function" `Quick
+            (rejects
+               "2:42: `==` cannot compare functions, but this is a Handler, \
+                which holds one"
+               (handler_type
+              ^ "fun f(a : Handler, b : Handler) : Bool = a == b\nmain = 1"));
+          test_case "a type that carries a function is told which constructor"
+            `Quick
+            (hints
+               "the constructor `Handler` of `Handler` carries a function, and \
+                two functions cannot be tested for being the same"
+               (handler_type
+              ^ "fun f(a : Handler, b : Handler) : Bool = a == b\nmain = 1"));
+          test_case "a type that carries a function in one constructor" `Quick
+            (hints
+               "the constructor `Link` of `Chain` carries a function, and two \
+                functions cannot be tested for being the same"
+               "type Chain = End | Link((Int) -> Int, Chain)\nmain = End == End");
+          test_case "a type that carries a type that carries a function" `Quick
+            (rejects
+               "3:25: `/=` cannot compare functions, but this is a Box, which \
+                holds one"
+               (handler_type
+              ^ "type Box = Box(Handler) | Empty\n\
+                 fun f(a : Box) : Bool = a /= Empty\n\
+                 main = 1"));
+          test_case
+            "a type that carries a type that carries a function is told the \
+             path"
+            `Quick
+            (hints
+               "the constructor `Box` of `Box` carries a value of `Handler`, \
+                which holds a function, and two functions cannot be tested for \
+                being the same"
+               (handler_type
+              ^ "type Box = Box(Handler) | Empty\n\
+                 fun f(a : Box) : Bool = a /= Empty\n\
+                 main = 1"));
+          test_case "a type that carries a function, declared afterwards" `Quick
+            (rejects
+               "1:25: `==` cannot compare functions, but this is a Box, which \
+                holds one"
+               ("fun f(a : Box) : Bool = a == Empty\n\
+                 type Box = Box(Handler) | Empty\n" ^ handler_type ^ "main = 1"
+               ));
+          test_case "a type applied to a function type" `Quick
+            (rejects
+               "2:42: `==` cannot compare functions, but this is an \
+                Option((Int) -> Int), which holds one"
+               (option_type
+              ^ "fun f(a : Option((Int) -> Int)) : Bool = a == None\nmain = 1"));
+          test_case "a type applied to a function type gets a hint" `Quick
+            (hints
+               "two functions cannot be tested for being the same, so neither \
+                can two values that hold one"
+               (option_type
+              ^ "fun f(a : Option((Int) -> Int)) : Bool = a == None\nmain = 1"));
+          test_case "a type applied to a type that carries a function" `Quick
+            (rejects
+               "3:37: `==` cannot compare functions, but this is an \
+                Option(Handler), which holds one"
+               (option_type ^ handler_type
+              ^ "fun f(a : Option(Handler)) : Bool = a == None\nmain = 1"));
+          test_case "a function found on the right" `Quick
+            (rejects
+               "3:23: `==` cannot compare functions, but this is an \
+                Option(Handler), which holds one"
+               (option_type ^ handler_type
+              ^ "fun f(a) = Some(a) == Some(Handler(fn (x) -> x))\nmain = 1"));
+          test_case "a parameter that is a function can still be held" `Quick
+            (accepts "Bool"
+               ("type Parser(a) = Parser((Int) -> a) | Fixed(a)\n"
+              ^ "main = 1 == 1"));
+          test_case "a type whose parameter is used in a function" `Quick
+            (rejects
+               "2:8: `==` cannot compare functions, but this is a Parser(Int), \
+                which holds one"
+               ("type Parser(a) = Parser((Int) -> a) | Fixed(a)\n"
+              ^ "main = Fixed(1) == Fixed(1)"));
+          test_case "two types" `Quick
+            (rejects
+               "2:23: `==` compares two values of the same type, but the left \
+                side is a Shape and the right side is an Int"
+               (shape_type ^ "main = Circle(1.0) == 1"));
+          test_case "one type applied to two types" `Quick
+            (rejects
+               "2:19: `==` compares two values of the same type, but the left \
+                side is an Option(Int) and the right side is an Option(Float)"
+               (option_type ^ "main = Some(1) == Some(1.5)"));
+          test_case "an order" `Quick
+            (rejects "2:8: `<` compares numbers, but this is a Shape"
+               (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
+          test_case "an order is told to match" `Quick
+            (hints
+               "only Ints and Floats have an order; to order two values of \
+                `Shape`, take them apart with `match` and compare the numbers \
+                inside"
+               (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
+          test_case "an order of a type with a parameter" `Quick
+            (rejects "2:8: `>=` compares numbers, but this is an Option(Int)"
+               (option_type ^ "main = Some(1) >= None"));
+          test_case "an order of Bools gets no hint" `Quick
+            (has_no_hint "main = True < False");
+          test_case "which comparisons go part by part" `Quick
+            (compares_structurally 2
+               (shape_type ^ option_type
+              ^ "fun f(a : Shape, b : Shape) : Bool =\n\
+                \  a == b and 1 == 1 and True /= False and 1.5 == 1.5\n\
+                 main = f(Circle(1.0), Circle(1.0)) and Some(1) /= None"));
+          test_case "a comparison settled later goes part by part" `Quick
+            (compares_structurally 1
+               (option_type ^ "fun f(o) = o == Some(1)\nmain = f(None)"));
+          test_case "numbers and Bools do not" `Quick
+            (compares_structurally 0
+               "fun f(a, b : Int) = a == b\nmain = f(1, 2) == True");
+        ] );
+      ( "underscore",
+        [
+          test_case "a parameter that is not used" `Quick
+            (has_type "first" "(a, b) -> a"
+               "fun first(x, _) = x\nmain = first(1, 2.0)");
+          test_case "several parameters that are not used" `Quick
+            (accepts "Int" "fun first(x, _, _) = x\nmain = first(1, 2.0, True)");
+          test_case "each has its own type" `Quick
+            (has_type "first" "(a, b, c) -> a"
+               "fun first(x, _, _) = x\nmain = first(1, 2.0, True)");
+          test_case "with an annotation" `Quick
+            (has_type "zero" "(Float) -> Int"
+               "fun zero(_ : Float) : Int = 0\nmain = zero(1.5)");
+          test_case "in an fn" `Quick
+            (accepts "Int" (apply ^ "main = apply(fn (_) -> 1, 2.0)"));
+          test_case "in a local fun" `Quick
+            (accepts "Int" "main = let fun const(x, _) = x in const(1, 2)");
+          test_case "still takes an argument" `Quick
+            (rejects "2:8: `f` takes 1 argument, but this call passes 0"
+               "fun f(_) = 1\nmain = f()");
+          test_case "is printed in a signature" `Quick
+            (signatures
+               [ "fun first(x : a, _ : b, _ : c) : a"; "main : Int" ]
+               "fun first(x, _, _) = x\nmain = first(1, 2.0, True)");
+          test_case "inside a function with a parameter of that name" `Quick
+            (accepts "Int"
+               (option_type
+              ^ "fun f(_, o) = match o with | Some(_) -> 1 | _ -> 0 end\n\
+                 main = f(1, Some(2))"));
+        ] );
+      ( "the shapes program",
+        [
+          test_case "has an Int for main" `Quick (accepts "Int" shapes);
+          test_case "its declarations" `Quick
+            (signatures
+               [
+                 "type Shape = Circle(Float) | Rectangle(Float, Float)";
+                 "type Option(a) = Some(a) | None";
+                 "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))";
+                 "fun area(shape : Shape) : Float";
+                 "fun insert(tree : Tree(Int), value : Int) : Tree(Int)";
+                 "fun smallest(tree : Tree(a)) : Option(a)";
+                 "fun with_default(option : Option(a), fallback : a) : a";
+                 "main : Int";
+               ]
+               shapes);
+          test_case "its one comparison of a declared type" `Quick
+            (compares_structurally 1 shapes);
+          test_case "without the annotation, nothing says what is ordered"
+            `Quick
+            (rejects
+               "6:10: `<` compares two Ints or two Floats, but nothing in \
+                `insert` says which these are"
+               (tree_type
+              ^ "fun insert(tree, value) =\n\
+                \  match tree with\n\
+                \  | Leaf -> Node(Leaf, value, Leaf)\n\
+                \  | Node(left, here, right) ->\n\
+                \      if value < here then Node(insert(left, value), here, \
+                 right)\n\
+                \      else tree\n\
+                \  end\n\
+                 main = 1"));
         ] );
       ( "main",
         [

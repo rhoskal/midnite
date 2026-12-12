@@ -24,6 +24,11 @@ val create : string -> string -> t
 
     The [filename] is used for location tracking in generated tokens. *)
 
+val copy : t -> t
+(** [copy lexer] is a second lexer at the same place in the same source.
+    Advancing one does not move the other, so a parser can read ahead on the
+    copy without consuming anything. *)
+
 val next_token : t -> Token.token
 (** [next_token lexer] returns the next token and advances the lexer.
 

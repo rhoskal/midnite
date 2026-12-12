@@ -93,6 +93,75 @@ Nothing is compiled.
   $ test -e generic.mjs
   [1]
 
+A program can declare types of its own, build their values with constructors
+and take them apart with `match`.
+
+  $ midnite run shapes.mn
+  11
+
+Checking a program lists its types as well, each on one line.
+
+  $ midnite check shapes.mn
+  type Shape = Circle(Float) | Rectangle(Float, Float)
+  type Option(a) = Some(a) | None
+  type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+  fun area(shape : Shape) : Float
+  fun insert(tree : Tree(Int), value : Int) : Tree(Int)
+  fun smallest(tree : Tree(a)) : Option(a)
+  fun with_default(option : Option(a), fallback : a) : a
+  main : Int
+
+A constructor is exported like any other declaration. One that carries data
+is a JavaScript function, and one that carries none is a value.
+
+  $ midnite build shapes.mn
+  Compiled shapes.mn to shapes.mjs
+  $ node --input-type=module -e '
+  > import { Circle, Rectangle, Leaf, area, insert, smallest, with_default } from "./shapes.mjs";
+  > console.log(area(Circle(2)), area(Rectangle(2, 3)));
+  > console.log(JSON.stringify(smallest(insert(insert(Leaf, 5), 3))));
+  > console.log(with_default(smallest(Leaf), "empty"));
+  > '
+  12 6
+  {"$":"Some","$0":3}
+  empty
+
+A `main` of a declared type is printed the way it is written. A function
+inside it is not written out.
+
+  $ midnite run show.mn
+  Report(Some(Rectangle(2.0, 3.5)), -2, True, <function>)
+
+Two values of a declared type are equal when they were built by the same
+constructor from equal parts. A `NaN` inside one is not equal to itself, as it
+is not on its own.
+
+  $ midnite run equality.mn
+  Answers(True, False, False, True, False)
+  $ midnite build equality.mn
+  Compiled equality.mn to equality.mjs
+  $ node --input-type=module -e '
+  > import { same, Some, None, Rectangle } from "./equality.mjs";
+  > const shape = Some(Rectangle(1, 2));
+  > console.log(same(shape, shape), same(shape, Some(Rectangle(1, 2))), same(shape, Some(Rectangle(2, 1))), same(None, None));
+  > '
+  true true false true
+
+A constructor can have the name of a JavaScript global, such as `Error`. The
+module exports it under its own name, and JavaScript keeps its global.
+
+  $ midnite run globals.mn
+  Error(7)
+  $ midnite build globals.mn
+  Compiled globals.mn to globals.mjs
+  $ node --input-type=module -e '
+  > import { Error as Failure, Ok, halve } from "./globals.mjs";
+  > console.log(JSON.stringify([halve(8), halve(7), Failure(1), Ok(2)]));
+  > console.log(new Error("still the global").message);
+  > '
+  [{"$":"Ok","$0":4},{"$":"Error","$0":7},{"$":"Error","$0":1},{"$":"Ok","$0":2}]
+  still the global
+
 The built-in functions can be passed like any other.
 
   $ midnite run conversions.mn
@@ -179,6 +248,33 @@ So is a type that the program leaves open, with what to write.
   midnite: could not compile compare.mn
   [123]
 
+A `match` that leaves a case out is rejected, with a value that would get
+past it.
+
+  $ midnite run missing_case.mn
+  missing_case.mn:4:3: error: this `match` does not cover every case: nothing matches `Dot`
+  
+   4 |   match shape with
+     |   ^^^^^
+  
+  hint: add a branch for it, or finish with `| _ -> …` to match whatever is left
+  
+  midnite: could not compile missing_case.mn
+  [123]
+
+A type that carries a function cannot be tested for being equal.
+
+  $ midnite run handlers.mn
+  handlers.mn:3:45: error: `==` cannot compare functions, but this is a Handler, which holds one
+  
+   3 | fun same(a : Handler, b : Handler) : Bool = a == b
+     |                                             ^
+  
+  hint: the constructor `Handler` of `Handler` carries a function, and two functions cannot be tested for being the same
+  
+  midnite: could not compile handlers.mn
+  [123]
+
 A parse error can carry a hint.
 
   $ midnite build parse_error.mn
@@ -203,6 +299,17 @@ Operators that Midnite spells differently are pointed out.
      |                  ^
   
   midnite: could not compile slash.mn
+  [123]
+
+So is a match written the way another language writes it.
+
+  $ midnite run case_of.mn
+  case_of.mn:4:3: error: `case` is not a keyword in Midnite; a match is written `match … with | pattern -> … end`
+  
+   4 |   case Some(1) of
+     |   ^^^^
+  
+  midnite: could not compile case_of.mn
   [123]
 
 A failure while the program runs is reported in one line.

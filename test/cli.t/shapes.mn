@@ -1,0 +1,38 @@
+type Shape = Circle(Float) | Rectangle(Float, Float)
+
+type Option(a) = Some(a) | None
+
+type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+
+fun area(shape) =
+  match shape with
+  | Circle(radius) -> 3.0 *. radius *. radius
+  | Rectangle(width, height) -> width *. height
+  end
+
+fun insert(tree, value : Int) =
+  match tree with
+  | Leaf -> Node(Leaf, value, Leaf)
+  | Node(left, here, right) ->
+      if value < here then Node(insert(left, value), here, right)
+      else if value > here then Node(left, here, insert(right, value))
+      else tree
+  end
+
+fun smallest(tree) =
+  match tree with
+  | Leaf -> None
+  | Node(Leaf, here, _) -> Some(here)
+  | Node(left, _, _) -> smallest(left)
+  end
+
+fun with_default(option, fallback) =
+  match option with
+  | Some(value) -> value
+  | None -> fallback
+  end
+
+main =
+  with_default(smallest(insert(insert(insert(Leaf, 5), 3), 8)), 0)
+  + round(area(Rectangle(2.0, 3.5)))
+  + (if Some(Circle(1.0)) == Some(Circle(1.0)) then 1 else 0)

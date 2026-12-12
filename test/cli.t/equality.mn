@@ -1,0 +1,18 @@
+type Shape = Circle(Float) | Rectangle(Float, Float)
+
+type Option(a) = Some(a) | None
+
+type Answers = Answers(Bool, Bool, Bool, Bool, Bool)
+
+fun same(a : Option(Shape), b : Option(Shape)) : Bool = a == b
+
+not_a_number = 0.0 /. 0.0
+
+main =
+  Answers(
+    same(Some(Circle(1.0)), Some(Circle(1.0))),
+    same(Some(Circle(1.0)), Some(Circle(2.0))),
+    same(None, Some(Circle(1.0))),
+    Circle(1.0) /= Rectangle(1.0, 1.0),
+    Circle(not_a_number) == Circle(not_a_number)
+  )

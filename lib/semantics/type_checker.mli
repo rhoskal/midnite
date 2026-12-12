@@ -23,16 +23,32 @@
     - The definition of a top-level value has to settle its whole type. A local
       value can leave part of it to the rest of the declaration it is in.
     - A comparison has to know what it compares by the end of the declaration it
-      is written in: two [Int]s or two [Float]s for [<] and its relatives, two
-      values of one type that is not a function type for [==] and [/=]. There
-      are no generic comparisons.
+      is written in: two [Int]s or two [Float]s for [<] and its relatives, and
+      for [==] and [/=] two values of one type that is known in full and holds
+      no function. There are no generic comparisons.
+
+    Types and matching:
+
+    - A [type] declaration introduces a type and its constructors. The types of
+      a file can mention each other in any order, and a constructor belongs to
+      one type. [Bool] is such a type, declared before the file starts.
+    - A constructor is generic in the parameters of its type, like a [fun]: each
+      use of [None] or of [Some] gets its own copy of the type.
+    - A pattern says what type it matches, so it settles the type of the value
+      it takes apart. The names in it are new names, each with one type, and the
+      branches of a [match] must all have the type of the first.
+    - A [match] has to cover every value, and each branch has to be reachable;
+      {!Coverage} decides both.
+    - Two values of a declared type can be tested for being equal unless the
+      type carries a function, directly or through another type.
 
     Rules that do not depend on inference:
 
     - Inside a [let] block, each declaration can use the ones above it, and a
       [fun] can call itself.
     - A name cannot be redefined while an earlier definition of it is still in
-      scope (no shadowing). That includes the parameters of an [fn].
+      scope (no shadowing). That includes the parameters of an [fn] and the
+      names in a pattern. A parameter written [_] names nothing.
     - A function is a value: a [fun], an [fn] or a built-in function can be
       passed, returned and bound, and anything of a function type can be called.
     - A top-level value cannot be defined in terms of itself, and a mention
@@ -48,7 +64,9 @@ open Frontend
 type ty =
   | Int
   | Float
-  | Bool
+  | Named of string * ty list
+      (** A declared type with the types it is applied to: [Bool], [Shape],
+          [Option(Int)]. *)
   | Function of ty list * ty
       (** The parameter types, then the result type: [(Int, Float) -> Bool]. *)
   | Variable of string
@@ -70,7 +88,20 @@ type builtin =
 val builtin : string -> builtin option
 (** [builtin name] is the built-in function called [name], if there is one. *)
 
+type type_declaration = {
+  name : string;
+  parameters : string list;  (** The type variables it takes. *)
+  constructors : (string * ty list) list;
+      (** Each constructor with the types of its arguments, in the order they
+          are declared. A parameter of the type is a [Variable]. *)
+  declared_at : Location.t;
+}
+(** A [type] declaration of the program. *)
+
 type checked = {
+  type_declarations : type_declaration list;
+      (** The types the program declares, in source order. The built-in [Bool]
+          is not among them. *)
   functions : Ast.decl list;  (** Top-level functions, in source order. *)
   values : Ast.decl list;
       (** Top-level values, ordered so that each one comes after every value its
@@ -81,6 +112,10 @@ type checked = {
   main_type : ty;
       (** The type of [main], which is never a function type and has no
           variables. *)
+  structural_equalities : Location.t list;
+      (** The location of every [==] and [/=] expression that compares two
+          values of a declared type other than [Bool]. Those are equal when they
+          are built the same way, which a backend has to work out. *)
 }
 (** A program that passed type checking. *)
 
@@ -90,5 +125,6 @@ val check : Ast.program -> (checked, Diagnostics.t) result
 val signatures : checked -> string list
 (** [signatures checked] is every top-level declaration as it would be written
     with all of its annotations, without its definition and in source order:
-    ["fun twice(f : (a) -> a, x : a) : a"] for a function and ["main : Int"] for
-    a value. *)
+    ["fun twice(f : (a) -> a, x : a) : a"] for a function, ["main : Int"] for a
+    value, and a type declaration whole, on one line:
+    ["type Option(a) = Some(a) | None"]. *)

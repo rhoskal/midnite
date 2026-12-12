@@ -1,0 +1,6 @@
+type Result = Error(Int) | Ok(Int)
+
+fun halve(n : Int) : Result =
+  if n mod 2 == 0 then Ok(n div 2) else Error(n)
+
+main = halve(7)

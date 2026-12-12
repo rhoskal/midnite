@@ -101,6 +101,20 @@ let test_integer_too_large_for_javascript () =
         diagnostic.message;
       check int "column" 8 diagnostic.location.position.column
 
+let test_integer_pattern_too_large_for_javascript () =
+  match
+    Codegen.generate
+      (checked
+         "fun f(n) = match n with | 9007199254740992 -> 1 | _ -> 2 end\n\
+          main = f(1)")
+  with
+  | Ok _ -> fail "an inexact integer pattern was accepted"
+  | Error diagnostic ->
+      check string "message"
+        "the integer 9007199254740992 is too large for the JavaScript backend"
+        diagnostic.message;
+      check int "column" 27 diagnostic.location.position.column
+
 let runnable source =
   match Codegen.generate_runnable (checked source) with
   | Ok javascript -> javascript
@@ -162,6 +176,80 @@ export { console, process, main };
 $console.log(String(main));
 |}
     (runnable "console = 1\nprocess = 2\nmain = console + process")
+
+(* A [main] of a declared type is written the way it is in Midnite, which
+   takes its type and the types of the program. *)
+let test_runnable_shows_declared_types () =
+  let script = runnable "type Option(a) = Some(a) | None\nmain = Some(1.5)" in
+  let suffix =
+    {|export { Some, None, main };
+
+function $show(value, type, types) {
+  if (type === "Int") {
+    return String(value);
+  }
+  if (type === "Float") {
+    return Number.isInteger(value) ? value.toFixed(1) : String(value);
+  }
+  if (type === "Bool") {
+    return value ? "True" : "False";
+  }
+  if (type === "Function") {
+    return "<function>";
+  }
+  const fill = (part) => {
+    if (typeof part === "number") {
+      return type[part + 1];
+    }
+    return typeof part === "string" ? part : part.map(fill);
+  };
+  const carried = types[type[0]][value.$].map((part, index) =>
+    $show(value["$" + index], fill(part), types),
+  );
+  if (carried.length === 0) {
+    return value.$;
+  }
+  return value.$ + "(" + carried.join(", ") + ")";
+}
+
+$console.log($show(main, ["Option", "Float"], { Option: { Some: [0], None: [] } }));
+|}
+  in
+  check bool "ends with the helper and the call" true
+    (String.ends_with ~suffix script)
+
+(* What the script passes to [$show] for the [main] of [source]. *)
+let shown source =
+  let script = runnable source in
+  let prefix = "$console.log($show(main, " in
+  let rec find index =
+    if index + String.length prefix > String.length script then
+      fail ("no call of $show in: " ^ script)
+    else if String.sub script index (String.length prefix) = prefix then
+      String.sub script index (String.length script - index)
+    else find (index + 1)
+  in
+  String.trim (find 0)
+
+let shows expected source () = check string source expected (shown source)
+
+let test_module_has_no_show () =
+  let contains needle text =
+    let rec search index =
+      index + String.length needle <= String.length text
+      && (String.sub text index (String.length needle) = needle
+         || search (index + 1))
+    in
+    search 0
+  in
+  check bool "the module does not print" false
+    (contains "$show"
+       (javascript "type Option(a) = Some(a) | None\nmain = Some(1.5)"));
+  check bool "an Int needs no helper to be printed" false
+    (contains "$show"
+       (runnable
+          "type Option(a) = Some(a) | None\n\
+           main = match Some(1) with | Some(n) -> n | None -> 0 end"))
 
 let () =
   run "Code generator tests"
@@ -569,6 +657,612 @@ export { widen, main };
             (compiles_to "3.14159 + 0.1 + 100.0" "3.14159 +. 0.1 +. 100.0");
           test_case "integer too large for JavaScript" `Quick
             test_integer_too_large_for_javascript;
+          test_case "integer pattern too large for JavaScript" `Quick
+            test_integer_pattern_too_large_for_javascript;
+        ] );
+      ( "custom types",
+        [
+          test_case
+            "constructors with data are functions, the others are values" `Quick
+            (generates
+               {|function Circle($0) {
+  return { $: "Circle", $0: $0 };
+}
+
+function Rectangle($0, $1) {
+  return { $: "Rectangle", $0: $0, $1: $1 };
+}
+
+const Dot = { $: "Dot" };
+
+const main = Rectangle(2.0, 3.5);
+
+export { Circle, Rectangle, Dot, main };
+|}
+               {|type Shape = Circle(Float) | Rectangle(Float, Float) | Dot
+main = Rectangle(2.0, 3.5)|});
+          test_case
+            "constructors named like JavaScript globals are renamed, exports \
+             are not"
+            `Quick
+            (generates
+               {|function Error$($0) {
+  return { $: "Error", $0: $0 };
+}
+
+function Ok($0) {
+  return { $: "Ok", $0: $0 };
+}
+
+const Math$ = { $: "Math" };
+
+const Object$ = { $: "Object" };
+
+function code(r) {
+  if (r.$ === "Error") {
+    const c = r.$0;
+    return c;
+  } else if (r.$ === "Ok") {
+    const v = r.$0;
+    return v;
+  } else if (r.$ === "Math") {
+    return 1;
+  } else {
+    return 2;
+  }
+}
+
+const main = code(Error$(3));
+
+export { Error$ as Error, Ok, Math$ as Math, Object$ as Object, code, main };
+|}
+               {|type Result = Error(Int) | Ok(Int) | Math | Object
+fun code(r) = match r with | Error(c) -> c | Ok(v) -> v | Math -> 1 | Object -> 2 end
+main = code(Error(3))|});
+          test_case "a constructor is passed like any function" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function apply(f, x) {
+  return f(x);
+}
+
+const main = apply(Some, 1);
+
+export { Some, None, apply, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun apply(f, x) = f(x)
+main = apply(Some, 1)|});
+        ] );
+      ( "match",
+        [
+          test_case "in a function body becomes an if chain" `Quick
+            (generates
+               {|function $int(value) {
+  if (!Number.isSafeInteger(value)) {
+    throw new Error("cannot convert " + value + " to an Int");
+  }
+  return value;
+}
+
+function $round(value) {
+  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
+}
+
+function Circle($0) {
+  return { $: "Circle", $0: $0 };
+}
+
+function Rectangle($0, $1) {
+  return { $: "Rectangle", $0: $0, $1: $1 };
+}
+
+function area(shape) {
+  if (shape.$ === "Circle") {
+    const radius = shape.$0;
+    return 3.0 * radius * radius;
+  } else {
+    const width = shape.$0;
+    const height = shape.$1;
+    return width * height;
+  }
+}
+
+const main = $round(area(Circle(1.0)));
+
+export { Circle, Rectangle, area, main };
+|}
+               {|type Shape = Circle(Float) | Rectangle(Float, Float)
+fun area(shape) =
+  match shape with
+  | Circle(radius) -> 3.0 *. radius *. radius
+  | Rectangle(width, height) -> width *. height
+  end
+main = round(area(Circle(1.0)))|});
+          test_case "a constructor without data is told by its tag" `Quick
+            (generates
+               {|const Red = { $: "Red" };
+
+const Green = { $: "Green" };
+
+function pick(c) {
+  if (c.$ === "Red") {
+    return 1;
+  } else {
+    return 2;
+  }
+}
+
+const main = pick(Green);
+
+export { Red, Green, pick, main };
+|}
+               {|type Colour = Red | Green
+fun pick(c) = match c with | Red -> 1 | Green -> 2 end
+main = pick(Green)|});
+          test_case "nested patterns test and bind through the fields" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+const Leaf = { $: "Leaf" };
+
+function Node($0, $1, $2) {
+  return { $: "Node", $0: $0, $1: $1, $2: $2 };
+}
+
+function smallest(tree) {
+  if (tree.$ === "Leaf") {
+    return None;
+  } else if (tree.$ === "Node" && tree.$0.$ === "Leaf") {
+    const here = tree.$1;
+    return Some(here);
+  } else {
+    const left = tree.$0;
+    return smallest(left);
+  }
+}
+
+const main = (() => {
+  const $m1 = smallest(Node(Leaf, 1, Leaf));
+  if ($m1.$ === "Some") {
+    const n = $m1.$0;
+    return n;
+  } else {
+    return 0;
+  }
+})();
+
+export { Some, None, Leaf, Node, smallest, main };
+|}
+               {|type Option(a) = Some(a) | None
+type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+fun smallest(tree) =
+  match tree with
+  | Leaf -> None
+  | Node(Leaf, here, _) -> Some(here)
+  | Node(left, _, _) -> smallest(left)
+  end
+main = match smallest(Node(Leaf, 1, Leaf)) with | Some(n) -> n | None -> 0 end|});
+          test_case "Int patterns compare, and a name binds what is matched"
+            `Quick
+            (generates
+               {|function name(n) {
+  if (n === 0) {
+    return 10;
+  } else if (n === -1) {
+    return 20;
+  } else {
+    const other = n;
+    return other;
+  }
+}
+
+const main = name(3);
+
+export { name, main };
+|}
+               {|fun name(n) = match n with | 0 -> 10 | -1 -> 20 | other -> other end
+main = name(3)|});
+          test_case "Bool patterns test the value itself" `Quick
+            (generates
+               {|function f(b) {
+  if (b) {
+    return 1;
+  } else {
+    return 0;
+  }
+}
+
+const main = f(1 < 2);
+
+export { f, main };
+|}
+               {|fun f(b) = match b with | True -> 1 | False -> 0 end
+main = f(1 < 2)|});
+          test_case "nested Int and Bool patterns" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function Pair($0, $1) {
+  return { $: "Pair", $0: $0, $1: $1 };
+}
+
+function f(p) {
+  if (p.$0.$ === "Some" && p.$0.$0 === 0 && p.$1) {
+    return 1;
+  } else if (p.$0.$ === "Some") {
+    const n = p.$0.$0;
+    return n;
+  } else {
+    const flag = p.$1;
+    return flag ? 2 : 3;
+  }
+}
+
+const main = f(Pair(Some(4), false));
+
+export { Some, None, Pair, f, main };
+|}
+               {|type Option(a) = Some(a) | None
+type Pair(a, b) = Pair(a, b)
+fun f(p) =
+  match p with
+  | Pair(Some(0), True) -> 1
+  | Pair(Some(n), _) -> n
+  | Pair(None, flag) -> if flag then 2 else 3
+  end
+main = f(Pair(Some(4), False))|});
+          test_case "a subject that is not a name is computed once" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function f(x) {
+  const $m1 = Some(x + 1);
+  if ($m1.$ === "Some") {
+    const y = $m1.$0;
+    return y;
+  } else {
+    return 0;
+  }
+}
+
+const main = f(1);
+
+export { Some, None, f, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun f(x : Int) : Int = match Some(x + 1) with | Some(y) -> y | None -> 0 end
+main = f(1)|});
+          test_case "each match of a declaration has its own temporary" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function f(x) {
+  const $m1 = Some(x);
+  if ($m1.$ === "Some") {
+    const y = $m1.$0;
+    const $m2 = Some(y + 1);
+    if ($m2.$ === "Some") {
+      const z = $m2.$0;
+      return z;
+    } else {
+      return 1;
+    }
+  } else {
+    return 0;
+  }
+}
+
+function g(x) {
+  const $m1 = Some(x);
+  if ($m1.$ === "Some") {
+    const y = $m1.$0;
+    return y;
+  } else {
+    return 0;
+  }
+}
+
+const main = f(1) + g(2);
+
+export { Some, None, f, g, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun f(x : Int) : Int =
+  match Some(x) with
+  | Some(y) -> match Some(y + 1) with | Some(z) -> z | None -> 1 end
+  | None -> 0
+  end
+fun g(x : Int) : Int = match Some(x) with | Some(y) -> y | None -> 0 end
+main = f(1) + g(2)|});
+          test_case "as a top-level value becomes a called function" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+const main = (() => {
+  const $m1 = Some(1);
+  if ($m1.$ === "Some") {
+    const n = $m1.$0;
+    return n;
+  } else {
+    return 0;
+  }
+})();
+
+export { Some, None, main };
+|}
+               {|type Option(a) = Some(a) | None
+main = match Some(1) with | Some(n) -> n | None -> 0 end|});
+          test_case "inside an expression becomes a called function" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function f(o) {
+  return 1 + (() => {
+    if (o.$ === "Some") {
+      const y = o.$0;
+      return y;
+    } else {
+      return 0;
+    }
+  })();
+}
+
+const main = f(Some(1));
+
+export { Some, None, f, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun f(o) = 1 + match o with | Some(y) -> y | None -> 0 end
+main = f(Some(1))|});
+          test_case "as a condition becomes a called function" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function f(o) {
+  return (() => {
+    if (o.$ === "Some") {
+      return true;
+    } else {
+      return false;
+    }
+  })() ? 1 : 2;
+}
+
+const main = f(Some(1));
+
+export { Some, None, f, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun f(o) = if (match o with | Some(_) -> True | None -> False end) then 1 else 2
+main = f(Some(1))|});
+          test_case "as the body of an fn" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function apply(f, x) {
+  return f(x);
+}
+
+const main = apply((o) => {
+  if (o.$ === "Some") {
+    const n = o.$0;
+    return n;
+  } else {
+    return 0;
+  }
+}, Some(1));
+
+export { Some, None, apply, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun apply(f, x) = f(x)
+main = apply(fn (o) -> match o with | Some(n) -> n | None -> 0 end, Some(1))|});
+          test_case "a let or an if in a branch" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function f(o) {
+  if (o.$ === "Some") {
+    const x = o.$0;
+    const y = x * 2;
+    return y + 1;
+  } else {
+    return true ? 0 : 1;
+  }
+}
+
+const main = f(Some(2));
+
+export { Some, None, f, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun f(o) =
+  match o with
+  | Some(x) ->
+      let y = x * 2 in y + 1
+  | None -> if True then 0 else 1
+  end
+main = f(Some(2))|});
+          test_case "a match in the last branch continues the chain" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function f(o, p) {
+  if (o.$ === "Some") {
+    const x = o.$0;
+    return x;
+  } else if (p.$ === "Some") {
+    const y = p.$0;
+    return y;
+  } else {
+    return 0;
+  }
+}
+
+const main = f(None, Some(2));
+
+export { Some, None, f, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun f(o, p) =
+  match o with
+  | Some(x) -> x
+  | None ->
+      match p with
+      | Some(y) -> y
+      | None -> 0
+      end
+  end
+main = f(None, Some(2))|});
+          test_case "the only constructor of a type needs no test" `Quick
+            (generates
+               {|function Meters($0) {
+  return { $: "Meters", $0: $0 };
+}
+
+function value(m) {
+  const v = m.$0;
+  return v;
+}
+
+const main = value(Meters(1.5));
+
+export { Meters, value, main };
+|}
+               {|type Meters = Meters(Float)
+fun value(m) = match m with | Meters(v) -> v end
+main = value(Meters(1.5))|});
+          test_case "a wildcard or a name on its own needs no test" `Quick
+            (generates
+               {|function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function f(o) {
+  return 1;
+}
+
+function g(o) {
+  const whole = o;
+  return whole;
+}
+
+const main = f(Some(1)) + g(2);
+
+export { Some, None, f, g, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun f(o) = match o with | _ -> 1 end
+fun g(o) = match o with | whole -> whole end
+main = f(Some(1)) + g(2)|});
+        ] );
+      ( "equality",
+        [
+          test_case
+            "declared types are compared part by part, the rest with ===" `Quick
+            (generates
+               {|function $equal(a, b) {
+  if (typeof a !== "object") {
+    return a === b;
+  }
+  if (a.$ !== b.$) {
+    return false;
+  }
+  for (const key in a) {
+    if (key !== "$" && !$equal(a[key], b[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function Circle($0) {
+  return { $: "Circle", $0: $0 };
+}
+
+function Rectangle($0, $1) {
+  return { $: "Rectangle", $0: $0, $1: $1 };
+}
+
+function same(a, b) {
+  return $equal(a, b);
+}
+
+function differ(a, b) {
+  return !$equal(a, b);
+}
+
+const main = same(Circle(1.0), Circle(1.0)) && !differ(Circle(1.0), Circle(1.0)) && 1 === 1 && true === true;
+
+export { Circle, Rectangle, same, differ, main };
+|}
+               {|type Shape = Circle(Float) | Rectangle(Float, Float)
+fun same(a : Shape, b : Shape) : Bool = a == b
+fun differ(a : Shape, b : Shape) : Bool = a /= b
+main = same(Circle(1.0), Circle(1.0)) and not differ(Circle(1.0), Circle(1.0)) and 1 == 1 and True == True|});
+        ] );
+      ( "underscore",
+        [
+          test_case "parameters that are not used get names of their own" `Quick
+            (generates
+               {|function first(x, _, _$1) {
+  return x;
+}
+
+const main = first(1, 2.0, true) + ((_) => 1)(2);
+
+export { first, main };
+|}
+               {|fun first(x, _, _) = x
+main = first(1, 2.0, True) + (fn (_) -> 1)(2)|});
         ] );
       ( "runnable script",
         [
@@ -578,5 +1272,34 @@ export { widen, main };
             test_runnable_reports_failures;
           test_case "leaves `console` and `process` to the program" `Quick
             test_runnable_leaves_node_names_to_the_program;
+          test_case "writes a declared type the way Midnite does" `Quick
+            test_runnable_shows_declared_types;
+          test_case "the helper for that is only in scripts that need it" `Quick
+            test_module_has_no_show;
+          test_case "a type without parameters" `Quick
+            (shows
+               {|$console.log($show(main, ["Shape"], { Shape: { Circle: ["Float"], Dot: [] } }));|}
+               "type Shape = Circle(Float) | Dot\nmain = Dot");
+          test_case "every type of the program comes along" `Quick
+            (shows
+               {|$console.log($show(main, ["Option", ["Pair", "Int", "Bool"]], { Option: { Some: [0], None: [] }, Pair: { Pair: [0, 1] } }));|}
+               "type Option(a) = Some(a) | None\n\
+                type Pair(a, b) = Pair(a, b)\n\
+                main = Some(Pair(1, True))");
+          test_case "a type that refers to itself and to another" `Quick
+            (shows
+               {|$console.log($show(main, ["Tree", "Int"], { Tree: { Leaf: [], Node: [["Tree", 0], 0, ["Tree", 0]] } }));|}
+               "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n\
+                main = Node(Leaf, 1, Leaf)");
+          test_case "a function is not written out" `Quick
+            (shows
+               {|$console.log($show(main, ["Handler"], { Handler: { Handler: ["Function", "Bool"] } }));|}
+               "type Handler = Handler((Int) -> Int, Bool)\n\
+                main = Handler(fn (x) -> x, True)");
+          test_case
+            "a constructor named like a JavaScript global keeps its name" `Quick
+            (shows
+               {|$console.log($show(main, ["Result"], { Result: { Error: ["Int"], Ok: ["Int"] } }));|}
+               "type Result = Error(Int) | Ok(Int)\nmain = Error(3)");
         ] );
     ]

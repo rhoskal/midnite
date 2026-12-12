@@ -24,6 +24,63 @@ let advance parser =
 
 let found (tok : Token.token) = Token.describe tok.kind
 
+(* The token after the next one. It is read from a copy of the lexer, so
+   nothing is consumed. *)
+let peek_second parser = Lexer.next_token (Lexer.copy parser.lexer)
+
+(* The names and numbers written one after another from here on, the way
+   arguments are in languages that apply by putting things side by side:
+   [Circle 1.0], [Option a]. With [up_to_binding], a name that starts the next
+   declaration ends the list. This is only called on the way to an error, so
+   the tokens are consumed, and they are read directly: [peek] would report
+   invalid input among them before that error. *)
+let juxtaposed ~up_to_binding parser =
+  let rec loop taken =
+    let tok = parser.current in
+    let take () =
+      parser.current <- Lexer.next_token parser.lexer;
+      loop (tok.lexeme :: taken)
+    in
+    match tok.kind with
+    | Int _ | Float _ | UpperIdent _ -> take ()
+    | LowerIdent _ when not up_to_binding -> take ()
+    | LowerIdent _ -> (
+        match (peek_second parser).kind with
+        | Equals | Colon -> List.rev taken
+        | _ -> take ())
+    | _ -> List.rev taken
+  in
+  loop []
+
+(* Whether [tok], the next token, is a name that other languages use as the
+   keyword of a match and is meant as one here: [case … of] or [switch … {].
+   Both are ordinary names, so this only says yes where no program could be
+   meant: an [of] that follows a complete operand without starting a binding,
+   or a brace. *)
+let reads_as_foreign_match parser (tok : Token.token) =
+  let lexer = Lexer.copy parser.lexer in
+  let line = tok.location.position.line in
+  let rec scan depth ~after_operand =
+    let next = Lexer.next_token lexer in
+    if next.location.position.line <> line then false
+    else
+      match next.kind with
+      | EOF -> false
+      | Error _ when next.lexeme = "{" -> tok.lexeme = "switch"
+      | LowerIdent "of" when tok.lexeme = "case" && depth = 0 && after_operand
+        -> (
+          match (Lexer.next_token lexer).kind with
+          | Equals | Colon -> false
+          | _ -> true)
+      | LParen -> scan (depth + 1) ~after_operand:false
+      | RParen -> depth > 0 && scan (depth - 1) ~after_operand:true
+      | (Comma | Equals | Colon) when depth = 0 -> false
+      | Int _ | Float _ | LowerIdent _ | UpperIdent _ | End ->
+          scan depth ~after_operand:true
+      | _ -> scan depth ~after_operand:false
+  in
+  scan 0 ~after_operand:false
+
 (* Consume a token of exactly [kind], or fail saying what was [expected]. *)
 let expect ?hint parser kind expected =
   let tok = peek parser in
@@ -87,17 +144,49 @@ let rec parse_type parser : Ast.type_expr =
   let tok = peek parser in
   (* [Int -> Int], as Elm and OCaml write it. The token is read directly:
      [peek] would report invalid input after the name before this. *)
-  let not_a_parameter_list name =
+  let not_a_parameter_list (ty : Ast.type_expr) =
     if parser.current.kind = Token.Arrow then
-      Diagnostics.fail tok.location
-        ~hint:(Printf.sprintf "write `(%s) -> …`" name)
-        "the parameters of a function type go in parentheses"
+      Diagnostics.fail ty.location
+        ~hint:(Printf.sprintf "write `(%s) -> …`" (Ast.type_expr_source ty))
+        "the parameters of a function type go in parentheses";
+    ty
   in
   match tok.kind with
   | UpperIdent name ->
       ignore (advance parser);
-      not_a_parameter_list name;
-      Ast.mk tok.location (Ast.TypeName name)
+      let ty =
+        (* The token is read directly here too. *)
+        match parser.current.kind with
+        | LParen ->
+            ignore (advance parser);
+            let arguments = comma_separated parser parse_type in
+            let close =
+              expect parser Token.RParen
+                "`,` or `)` in this list of type arguments"
+            in
+            let location = Location.merge tok.location close.location in
+            if arguments = [] then
+              Diagnostics.fail location
+                ~hint:
+                  (Printf.sprintf
+                     "the types that `%s` is applied to go between the \
+                      parentheses, as in `%s(Int)`"
+                     name name)
+                (Printf.sprintf "`%s()` has nothing between its parentheses"
+                   name);
+            Ast.mk location (Ast.TypeName (name, arguments))
+        | UpperIdent _ | LowerIdent _ ->
+            (* [Option a], as Elm and OCaml apply a type. *)
+            let at = parser.current.location in
+            let arguments = juxtaposed ~up_to_binding:false parser in
+            Diagnostics.fail at
+              ~hint:
+                (Printf.sprintf "write `%s(%s)`" name
+                   (String.concat ", " arguments))
+              "the arguments of a type go in parentheses"
+        | _ -> Ast.mk tok.location (Ast.TypeName (name, []))
+      in
+      not_a_parameter_list ty
   | LowerIdent name when name.[0] = '_' ->
       (* Kept free, in case [_] comes to mean "infer this part". *)
       Diagnostics.fail tok.location
@@ -107,8 +196,7 @@ let rec parse_type parser : Ast.type_expr =
         (Printf.sprintf "expected a type, but found %s" (found tok))
   | LowerIdent name ->
       ignore (advance parser);
-      not_a_parameter_list name;
-      Ast.mk tok.location (Ast.TypeVariable name)
+      not_a_parameter_list (Ast.mk tok.location (Ast.TypeVariable name))
   | LParen -> (
       ignore (advance parser);
       let params = comma_separated parser parse_type in
@@ -153,8 +241,12 @@ let rec parse_expr parser min_power : Ast.expr =
    true when [left] is a comparison this loop has just built, which is how
    chains like [a < b < c] are caught. *)
 and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
-  let tok = peek parser in
+  (* Invalid input ends the expression. It is not reported from here: whoever
+     reads on reports it, and some of them have something better to say about
+     it first, such as [parse_match] about a brace. *)
+  let tok = parser.current in
   match tok.kind with
+  | Error _ -> left
   | LParen when call_power >= min_power ->
       ignore (advance parser);
       let arguments = parse_arguments parser in
@@ -199,12 +291,46 @@ and parse_prefix parser : Ast.expr =
   | Float f ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.Float f)
+  | LowerIdent name when name = Ast.unused ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "`_` marks a parameter or a part of a pattern that is not used; give \
+           it a name to use it"
+        "`_` stands for something that is not used, so it has no value"
+  | LowerIdent (("case" | "switch") as name)
+    when reads_as_foreign_match parser tok ->
+      Diagnostics.fail tok.location
+        (Printf.sprintf
+           "`%s` is not a keyword in Midnite; a match is written `match … with \
+            | pattern -> … end`"
+           name)
   | LowerIdent name ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.Var name)
   | UpperIdent name ->
       ignore (advance parser);
+      (* [Circle 1.0], as Elm and OCaml apply a constructor. The tokens are
+         read directly: [peek] would report invalid input before this. *)
+      let side_by_side =
+        match parser.current.kind with
+        | Int _ | Float _ | UpperIdent _ -> true
+        | LowerIdent _ -> (
+            match (peek_second parser).kind with
+            | Equals | Colon -> false
+            | _ -> true)
+        | _ -> false
+      in
+      if side_by_side then begin
+        let at = parser.current.location in
+        let arguments = juxtaposed ~up_to_binding:true parser in
+        Diagnostics.fail at
+          ~hint:
+            (Printf.sprintf "write `%s(%s)`" name
+               (String.concat ", " arguments))
+          "the arguments of a constructor go in parentheses"
+      end;
       Ast.mk tok.location (Ast.Constructor name)
+  | Match -> parse_match parser
   | LParen ->
       ignore (advance parser);
       let inner = parse_expr parser 0 in
@@ -315,6 +441,147 @@ and parse_if parser : Ast.expr =
   let location = Location.merge if_tok.location else_branch.location in
   Ast.mk location (Ast.If (condition, then_branch, else_branch))
 
+(* A match. Its branches are a list, so unlike [if], [let] and [fn] it has a
+   closing keyword, and what follows [end] can be a call or an operator. *)
+and parse_match parser : Ast.expr =
+  let match_tok = advance parser in
+  let shape = "a match looks like `match x with | pattern -> … end`" in
+  let subject = parse_expr parser 0 in
+  (* [match x {], as Rust writes it. The token is read directly: [peek] would
+     only say that the brace is unexpected. *)
+  (match parser.current with
+  | { kind = Error _; lexeme = "{"; location } ->
+      Diagnostics.fail location
+        ~hint:(shape ^ ", without braces")
+        "expected `with` after the value to match, but found `{`"
+  | _ -> ());
+  ignore
+    (expect parser Token.With ~hint:shape "`with` after the value to match");
+  let rec branches parsed =
+    let tok = peek parser in
+    match tok.kind with
+    | Bar ->
+        ignore (advance parser);
+        let pattern = parse_pattern parser in
+        let tok = peek parser in
+        (match tok.kind with
+        | Arrow -> ignore (advance parser)
+        | If | LowerIdent "when" ->
+            Diagnostics.fail tok.location
+              ~hint:
+                "a branch has no condition of its own; test inside it, as in \
+                 `| n -> if n > 0 then … else …`"
+              (Printf.sprintf "expected `->` after this pattern, but found %s"
+                 (found tok))
+        | Bar ->
+            Diagnostics.fail tok.location
+              ~hint:"a branch has one pattern; write a branch for each"
+              "expected `->` after this pattern, but found `|`"
+        | _ ->
+            Diagnostics.fail tok.location
+              (Printf.sprintf "expected `->` after this pattern, but found %s"
+                 (found tok)));
+        let body = parse_expr parser 0 in
+        branches ({ Ast.pattern; body } :: parsed)
+    | End when parsed = [] ->
+        Diagnostics.fail tok.location ~hint:shape "this `match` has no branches"
+    | End -> (List.rev parsed, advance parser)
+    | _ when parsed = [] ->
+        Diagnostics.fail tok.location
+          ~hint:"every branch starts with `|`, the first one too"
+          (Printf.sprintf
+             "expected `|` in front of the first branch, but found %s"
+             (found tok))
+    | _ ->
+        Diagnostics.fail tok.location
+          ~hint:
+            (Printf.sprintf
+               "the `match` on line %d is still open; a `match` ends with `end`"
+               match_tok.location.position.line)
+          (Printf.sprintf "expected `|` or `end`, but found %s" (found tok))
+  in
+  let branches, end_tok = branches [] in
+  Ast.mk
+    (Location.merge match_tok.location end_tok.location)
+    (Ast.Match { keyword = match_tok.location; subject; branches })
+
+and parse_pattern parser : Ast.pattern =
+  let tok = peek parser in
+  let no_floats (at : Location.t) =
+    Diagnostics.fail at
+      ~hint:
+        "two Floats that should be equal often are not quite; match a name and \
+         compare it in the branch, as in `| x -> if x == 1.5 then … else …`"
+      "a Float cannot be a pattern"
+  in
+  match tok.kind with
+  | LowerIdent name when name = Ast.unused ->
+      ignore (advance parser);
+      Ast.mk tok.location Ast.PatternWildcard
+  | LowerIdent name ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.PatternName name)
+  | UpperIdent name -> (
+      ignore (advance parser);
+      let constructor = Ast.mk tok.location name in
+      (* The token is read directly, as after a constructor in an expression. *)
+      match parser.current.kind with
+      | LParen ->
+          ignore (advance parser);
+          let arguments = comma_separated parser parse_pattern in
+          let close = expect parser Token.RParen "`,` or `)` in this pattern" in
+          let location = Location.merge tok.location close.location in
+          if arguments = [] then
+            Diagnostics.fail location
+              ~hint:(Printf.sprintf "write `%s`" name)
+              "a constructor without data is written without parentheses";
+          Ast.mk location (Ast.PatternConstructor (constructor, arguments))
+      | LowerIdent "when" ->
+          (* A guard, which the caller reports. *)
+          Ast.mk tok.location (Ast.PatternConstructor (constructor, []))
+      | Int _ | Float _ | UpperIdent _ | LowerIdent _ ->
+          (* [Circle radius], as Elm and OCaml write it. Nothing that follows
+             a pattern is a name or a number. *)
+          let at = parser.current.location in
+          let arguments = juxtaposed ~up_to_binding:false parser in
+          Diagnostics.fail at
+            ~hint:
+              (Printf.sprintf "write `%s(%s)`" name
+                 (String.concat ", " arguments))
+            "the arguments of a constructor go in parentheses"
+      | _ -> Ast.mk tok.location (Ast.PatternConstructor (constructor, [])))
+  | Int n ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.PatternInt n)
+  | Minus -> (
+      ignore (advance parser);
+      let number = peek parser in
+      match number.kind with
+      | Int n ->
+          ignore (advance parser);
+          Ast.mk
+            (Location.merge tok.location number.location)
+            (Ast.PatternInt (Int64.neg n))
+      | Float _ -> no_floats (Location.merge tok.location number.location)
+      | _ ->
+          Diagnostics.fail number.location
+            (Printf.sprintf
+               "expected a number after `-` in this pattern, but found %s"
+               (found number)))
+  | Float _ -> no_floats tok.location
+  | _ ->
+      Diagnostics.fail tok.location
+        ?hint:
+          (match tok.kind with
+          | LParen ->
+              Some
+                "a pattern is a constructor such as `Some(x)`, a name, `_` or \
+                 an Int; it takes no parentheses of its own, and there are no \
+                 tuples yet"
+          | Else -> Some "the branch that matches everything else is `| _ -> …`"
+          | _ -> None)
+        (Printf.sprintf "expected a pattern, but found %s" (found tok))
+
 and parse_let parser : Ast.expr =
   let let_tok = advance parser in
   let rec declarations parsed =
@@ -328,6 +595,13 @@ and parse_let parser : Ast.expr =
         ignore (advance parser);
         List.rev parsed
     | LowerIdent _ | Fun -> declarations (parse_declaration parser :: parsed)
+    | Type ->
+        Diagnostics.fail tok.location
+          ~hint:
+            "move it out of the `let` block; a type can be used anywhere in \
+             the file"
+          "a type is declared at the top level of a file, not inside a `let` \
+           block"
     | _ ->
         Diagnostics.fail tok.location
           ~hint:"a `let` block looks like `let x = 1 in x + 1`"
@@ -351,6 +625,22 @@ and parse_value parser : Ast.decl =
   in
   let name_tok = advance parser in
   let name = name_tok.lexeme in
+  if name = Ast.unused then
+    Diagnostics.fail name_tok.location
+      ~hint:
+        "`_` marks a parameter or a part of a pattern that is not used; a \
+         value is declared to be used, so give it a name"
+      "`_` cannot name a value";
+  (* [data Shape = …] and [enum Shape { … }]. The token is read directly:
+     [peek] would report invalid input after the name before this. *)
+  (match (name, parser.current.kind) with
+  | ("data" | "enum"), UpperIdent type_name ->
+      Diagnostics.fail name_tok.location
+        ~hint:(Printf.sprintf "write `type %s = …`" type_name)
+        (Printf.sprintf
+           "`%s` is not a keyword in Midnite; a type is declared with `type`"
+           name)
+  | _ -> ());
   let annotation =
     match (peek parser).kind with
     | Colon ->
@@ -404,6 +694,10 @@ and parse_function parser : Ast.decl =
   let name_tok =
     let tok = peek parser in
     match tok.kind with
+    | LowerIdent name when name = Ast.unused ->
+        Diagnostics.fail tok.location
+          ~hint:"`_` marks a parameter or a part of a pattern that is not used"
+          "`_` cannot name a function"
     | LowerIdent _ -> advance parser
     | UpperIdent _ ->
         Diagnostics.fail tok.location
@@ -465,24 +759,244 @@ and parse_function parser : Ast.decl =
     (Ast.Function
        { name = Ast.mk name_tok.location name; params; return_type; body })
 
-let program parser : Ast.program =
-  let rec loop declarations =
+let parse_type_parameter parser : string Ast.located =
+  let tok = peek parser in
+  match tok.kind with
+  | LowerIdent name when name.[0] <> '_' ->
+      ignore (advance parser);
+      Ast.mk tok.location name
+  | _ ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "the parameters of a type are type variables, which start with a \
+           lowercase letter, as in `type Option(a) = …`"
+        (Printf.sprintf "expected a type parameter, but found %s" (found tok))
+
+(* A constructor in a type declaration, and where it ends. *)
+let parse_constructor parser : Ast.constructor_decl * Location.t =
+  let tok = peek parser in
+  match tok.kind with
+  | UpperIdent name -> (
+      ignore (advance parser);
+      let constructor fields =
+        { Ast.name = Ast.mk tok.location name; fields }
+      in
+      (* [Circle Float], as Elm writes it, and [Circle of float * float], as
+         OCaml does. A lowercase name can also be the next declaration. The
+         tokens are read directly: [peek] would report invalid input before
+         this. *)
+      let side_by_side =
+        match parser.current.kind with
+        | UpperIdent _ -> true
+        | LowerIdent _ -> (
+            match (peek_second parser).kind with
+            | Equals | Colon -> false
+            | _ -> true)
+        | _ -> false
+      in
+      match parser.current.kind with
+      | LParen ->
+          let open_tok = advance parser in
+          let field parser =
+            let tok = peek parser in
+            let ty = parse_type parser in
+            (* [Rectangle(width : Float, height : Float)] *)
+            (match (ty.node, parser.current.kind) with
+            | Ast.TypeVariable field, Colon ->
+                Diagnostics.fail tok.location
+                  ~hint:
+                    (Printf.sprintf
+                       "write the type alone, without `%s :`; what a \
+                        constructor carries is told apart by its position"
+                       field)
+                  "the data of a constructor has no names"
+            | _ -> ());
+            ty
+          in
+          let fields = comma_separated parser field in
+          let close =
+            expect parser Token.RParen
+              (Printf.sprintf "`,` or `)` in the data of `%s`" name)
+          in
+          if fields = [] then
+            Diagnostics.fail
+              (Location.merge open_tok.location close.location)
+              ~hint:(Printf.sprintf "write `%s`" name)
+              "a constructor without data is written without parentheses";
+          (constructor fields, close.location)
+      | _ when side_by_side ->
+          let at = parser.current.location in
+          let as_in_ocaml = parser.current.kind = Token.LowerIdent "of" in
+          if as_in_ocaml then parser.current <- Lexer.next_token parser.lexer;
+          let rec fields taken =
+            match juxtaposed ~up_to_binding:true parser with
+            | [] -> taken
+            | more -> (
+                let taken = taken @ more in
+                match parser.current.kind with
+                | Times ->
+                    parser.current <- Lexer.next_token parser.lexer;
+                    fields taken
+                | _ -> taken)
+          in
+          let fields =
+            match fields [] with
+            | [] -> [ "…" ]
+            | fields when as_in_ocaml ->
+                (* OCaml's type names are lowercase. *)
+                List.map String.capitalize_ascii fields
+            | fields -> fields
+          in
+          Diagnostics.fail at
+            ~hint:
+              (Printf.sprintf "write `%s(%s)`" name (String.concat ", " fields))
+            "the data of a constructor goes in parentheses"
+      | _ -> (constructor [], tok.location))
+  | LowerIdent _
+    when match (peek_second parser).kind with
+         | Equals | Colon -> false
+         | _ -> true ->
+      Diagnostics.fail tok.location
+        "constructor names start with an uppercase letter"
+  | _ ->
+      (* This includes a lowercase name that starts the next declaration. *)
+      Diagnostics.fail tok.location
+        ~hint:
+          "a type lists its constructors, as in `type Shape = Circle(Float) | \
+           Square(Float)`"
+        (Printf.sprintf "expected a constructor, but found %s" (found tok))
+
+(* A type declaration. The next token is [type]. *)
+let parse_type_declaration parser : Ast.type_decl =
+  let type_tok = advance parser in
+  let name_tok =
     let tok = peek parser in
     match tok.kind with
-    | EOF -> { Ast.declarations = List.rev declarations; eof = tok.location }
-    | LowerIdent _ | Fun -> loop (parse_declaration parser :: declarations)
+    | UpperIdent _ -> advance parser
+    | LowerIdent "alias" ->
+        Diagnostics.fail tok.location
+          ~hint:
+            "to give a type a name of its own, wrap it in a constructor, as in \
+             `type Meters = Meters(Float)`"
+          "there are no type aliases"
+    | LowerIdent _ ->
+        Diagnostics.fail tok.location
+          "type names start with an uppercase letter"
+    | _ ->
+        Diagnostics.fail tok.location
+          (Printf.sprintf "expected a type name after `type`, but found %s"
+             (found tok))
+  in
+  let name = name_tok.lexeme in
+  let params =
+    (* The token is read directly: [peek] would report invalid input after
+       the name before the messages here. *)
+    match parser.current.kind with
+    | LParen ->
+        let open_tok = advance parser in
+        let params = comma_separated parser parse_type_parameter in
+        let close =
+          expect parser Token.RParen
+            "`,` or `)` in this list of type parameters"
+        in
+        if params = [] then
+          Diagnostics.fail
+            (Location.merge open_tok.location close.location)
+            ~hint:
+              (Printf.sprintf
+                 "a type without parameters is written without parentheses: \
+                  `type %s = …`"
+                 name)
+            (Printf.sprintf "`%s` has nothing between its parentheses" name);
+        params
+    | (LowerIdent _ | Less)
+      when parser.current.location.position.line
+           = name_tok.location.position.line ->
+        (* [type Option a], as Elm writes it, and [type Option<a>]. A name on
+           a later line is more likely the next declaration, after a type
+           that was left unfinished. *)
+        let at = parser.current.location in
+        let rec names taken =
+          match parser.current.kind with
+          | LowerIdent name | UpperIdent name ->
+              parser.current <- Lexer.next_token parser.lexer;
+              names (name :: taken)
+          | Less | Comma ->
+              parser.current <- Lexer.next_token parser.lexer;
+              names taken
+          | _ -> List.rev taken
+        in
+        let names = match names [] with [] -> [ "a" ] | names -> names in
+        Diagnostics.fail at
+          ~hint:
+            (Printf.sprintf "write `type %s(%s) = …`" name
+               (String.concat ", " names))
+          "the parameters of a type go in parentheses"
+    | _ -> []
+  in
+  ignore
+    (expect parser Token.Equals
+       (Printf.sprintf "`=` before the constructors of `%s`" name));
+  let tok = peek parser in
+  if tok.kind = Token.Bar then
+    Diagnostics.fail tok.location
+      ~hint:
+        (Printf.sprintf
+           "`|` goes between constructors: `type %s = First | Second`" name)
+      "the first constructor of a type follows `=`, without a `|`";
+  let rec constructors parsed =
+    let constructor, last = parse_constructor parser in
+    let tok = peek parser in
+    match tok.kind with
+    | Bar ->
+        ignore (advance parser);
+        constructors (constructor :: parsed)
+    | Comma ->
+        Diagnostics.fail tok.location
+          ~hint:(Printf.sprintf "write `type %s = First | Second`" name)
+          "the constructors of a type are separated by `|`, not `,`"
+    | _ -> (List.rev (constructor :: parsed), last)
+  in
+  let constructors, last = constructors [] in
+  {
+    Ast.name = Ast.mk name_tok.location name;
+    params;
+    constructors;
+    location = Location.merge type_tok.location last;
+  }
+
+let program parser : Ast.program =
+  let rec loop types declarations =
+    let tok = peek parser in
+    match tok.kind with
+    | EOF ->
+        {
+          Ast.types = List.rev types;
+          declarations = List.rev declarations;
+          eof = tok.location;
+        }
+    | Type -> loop (parse_type_declaration parser :: types) declarations
+    | LowerIdent _ | Fun -> loop types (parse_declaration parser :: declarations)
     | Let ->
         Diagnostics.fail tok.location
           ~hint:"write `name = …` or `name : Type = …`"
           "top-level values are written without `let`"
+    | UpperIdent name ->
+        Diagnostics.fail tok.location
+          ~hint:
+            (Printf.sprintf
+               "a type is declared with `type`, as in `type %s = …`; the names \
+                of values and functions start with a lowercase letter"
+               name)
+          (Printf.sprintf "expected a declaration, but found %s" (found tok))
     | _ ->
         Diagnostics.fail tok.location
           ~hint:
-            "a file is a list of declarations: `fun name(…) : Type = …` or \
-             `name = …`"
+            "a file is a list of declarations: `type Name = …`, `fun name(…) : \
+             Type = …` or `name = …`"
           (Printf.sprintf "expected a declaration, but found %s" (found tok))
   in
-  loop []
+  loop [] []
 
 let expression parser : Ast.expr =
   let expr = parse_expr parser 0 in

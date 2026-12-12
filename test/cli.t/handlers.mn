@@ -1,0 +1,5 @@
+type Handler = Handler((Int) -> Int)
+
+fun same(a : Handler, b : Handler) : Bool = a == b
+
+main = same(Handler(fn (x) -> x), Handler(fn (x) -> x))
