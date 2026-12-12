@@ -9,7 +9,8 @@ type token_kind =
   | Float of float  (** A float literal such as [3.14]. *)
   | LowerIdent of string
       (** A name starting with a lowercase letter or [_]: values, functions and
-          parameters. *)
+          parameters. A [_] on its own is lexed as a name too; the parser gives
+          it its meaning, which is "not used". *)
   | UpperIdent of string
       (** A name starting with an uppercase letter: types and constructors. *)
   | Fun
@@ -19,6 +20,10 @@ type token_kind =
   | If
   | Then
   | Else
+  | Type
+  | Match
+  | With
+  | End  (** The keyword [end], which closes a [match]. *)
   | And
   | Or
   | Not
@@ -44,8 +49,13 @@ type token_kind =
   | RParen
   | Comma
   | Colon
-  | Arrow  (** [->], in function types and after the parameters of an [fn] *)
+  | Arrow
+      (** [->], in function types, after the parameters of an [fn] and after the
+          pattern of a branch *)
   | Equals  (** [=] *)
+  | Bar
+      (** [|], between the constructors of a type and in front of each branch of
+          a [match] *)
   | EOF  (** End-of-input marker. *)
   | Error of string
       (** Invalid input. The payload is a message explaining what is wrong; the

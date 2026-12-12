@@ -1,6 +1,6 @@
-type helper = Div | Mod | Pow | To_int | Round
+type helper = Div | Mod | Pow | To_int | Round | Equal
 
-let all = [ Div; Mod; Pow; To_int; Round ]
+let all = [ Div; Mod; Pow; To_int; Round; Equal ]
 
 let name helper =
   match helper with
@@ -9,9 +9,12 @@ let name helper =
   | Pow -> "$pow"
   | To_int -> "$int"
   | Round -> "$round"
+  | Equal -> "$equal"
 
 let requires helper =
-  match helper with Round -> [ To_int ] | Div | Mod | Pow | To_int -> []
+  match helper with
+  | Round -> [ To_int ]
+  | Div | Mod | Pow | To_int | Equal -> []
 
 let source helper =
   match helper with
@@ -74,5 +77,25 @@ let source helper =
       (* [Math.round] rounds halves up, so [-2.5] would become [-2]. *)
       {|function $round(value) {
   return $int(value < 0 ? -Math.round(-value) : Math.round(value));
+}
+|}
+  | Equal ->
+      (* The two values have the same type, so they are both numbers, both
+         booleans, or both built by constructors of one type. Two values that
+         are one object are still taken apart: a [NaN] inside is not equal to
+         itself, and whether two values share an object must not show. *)
+      {|function $equal(a, b) {
+  if (typeof a !== "object") {
+    return a === b;
+  }
+  if (a.$ !== b.$) {
+    return false;
+  }
+  for (const key in a) {
+    if (key !== "$" && !$equal(a[key], b[key])) {
+      return false;
+    }
+  }
+  return true;
 }
 |}

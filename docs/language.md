@@ -1,11 +1,12 @@
 # Midnite language reference
 
 This describes what the compiler implements today: named and anonymous
-functions over `Int`, `Float` and `Bool`, with inferred types and generic
-functions, compiled to JavaScript. Features that are designed but not built
-yet, such as lists and strings, are
-[at the end](#designed-not-implemented-yet). For why things are the way they
-are, and for what is still undecided, see [decisions.md](decisions.md).
+functions over `Int`, `Float`, `Bool` and the types a program declares, with
+pattern matching, inferred types and generic functions, compiled to
+JavaScript. Features that are designed but not built yet, such as constraints,
+lists and strings, are [at the end](#designed-not-implemented-yet). For why
+things are the way they are, and for what is still undecided, see
+[decisions.md](decisions.md).
 
 ```
 # Line comments start with a hash.
@@ -50,10 +51,12 @@ main : Int
 - Names of values, functions and parameters start with a lowercase letter or
   `_` and continue with letters, digits and `_`. The convention is
   `snake_case`.
+- `_` on its own is not a name. It stands for
+  [something that is not used](#underscore).
 - Names of types and constructors start with an uppercase letter. A lowercase
   name where a type is expected is a [type variable](#type-variables).
 - Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
-  `xor` `div` `mod`.
+  `xor` `div` `mod` `type` `match` `with` `end`.
 
 ## Types and literals
 
@@ -61,10 +64,16 @@ main : Int
 |---|---|---|
 | `Int` | `42`, `1_000_000`, `-7` | Underscores may sit between digits. |
 | `Float` | `3.14`, `1_000.5`, `-1.5` | Needs digits on both sides of the point. No exponent form yet. |
-| `Bool` | `True`, `False` | |
+| `Bool` | `True`, `False` | Declared as `type Bool = True \| False` before every program. |
 
 `Int` and `Float` never mix implicitly. The
 [built-in functions](#built-in-functions) convert between them.
+
+A program declares further types with [`type`](#type-declarations). `Bool` is
+one of those in every way but where it is written: `True` and `False` are its
+constructors, and a [`match`](#pattern-matching) takes it apart like any other.
+There is no other built-in type: a program that wants an `Option` or a `Unit`
+declares it.
 
 A function has a [function type](#function-types), such as `(Int) -> Int`.
 The type of a [generic function](#generic-functions) has
@@ -81,7 +90,11 @@ fun name(param : Type, other : Type) : Type = expression
 
 name = expression
 name : Type = expression
+
+type Name = Constructor(Type) | Other
 ```
+
+The last form declares a type, and has [a section of its own](#type-declarations).
 
 - Type annotations are optional, each on its own: on any parameter of a
   `fun`, on its result, and on a value. What is left out is
@@ -94,25 +107,33 @@ name : Type = expression
   called.
 - A function with a name is a `fun`. A value whose whole definition is an
   [`fn`](#anonymous-functions) is an error.
+- A parameter that the body does not use can be written
+  [`_`](#underscore): `fun first(x, _) = x`.
 - Every file must define a value named `main`. It is the program's entry
-  point, and it cannot be a function. For now `midnite run` prints it: an
-  `Int` as digits, a `Float` always with a decimal point, a `Bool` as `True`
-  or `False`.
+  point, and it cannot be a function. For now `midnite run` prints it the way
+  it would be written: an `Int` as digits, a `Float` always with a decimal
+  point, and a value of a declared type as its constructor and what that
+  carries, as in `True` or `Some(Circle(1.0))`. A function inside such a value
+  is printed as `<function>`.
 
 ## Expressions
 
 | Form | Example |
 |---|---|
-| Literal | `42`, `3.14`, `True` |
+| Literal | `42`, `3.14` |
 | Name | `total` |
+| Constructor | `True`, `None`, `Circle(1.0)` |
 | Function call | `add(1, 2)`, `one()`, `adder(3)(10)` |
 | Operator | `a + b`, `not ready`, `-n` |
 | Parentheses | `(a + b) * c` |
 | Conditional | `if n < 0 then 0 else n` |
 | Local declarations | `let a = 1 b = a + 1 in a + b` |
 | Anonymous function | `fn (x) -> x * 2` |
+| Match | `match option with \| Some(x) -> x \| None -> 0 end` |
 
-An `if` always has an `else`, and both branches must have the same type.
+An `if` always has an `else`, and both branches must have the same type. It
+means the same as a [`match`](#pattern-matching) on a `Bool`:
+`if c then a else b` is `match c with | True -> a | False -> b end`.
 
 A `let … in` block holds one or more declarations, written exactly as they are
 at the top level, followed by the expression that uses them. A helper function
@@ -132,7 +153,30 @@ call itself. Annotations are optional here as everywhere:
 `let fun square(n) = n * n in square(a) + square(b)`.
 
 A name cannot be redefined while another definition of it is in scope: no
-shadowing of top-level names, parameters or enclosing `let` bindings.
+shadowing of top-level names, parameters, enclosing `let` bindings or the
+names that a [pattern](#patterns) introduces.
+
+### Underscore
+
+`_` on its own says that something is there and is not used. It can stand
+where a parameter is declared and inside a [pattern](#patterns), and nowhere
+else:
+
+```
+fun first(x, _, _) = x                    # takes three arguments, uses one
+
+fun is_leaf(tree) =
+  match tree with
+  | Leaf -> True
+  | _ -> False
+  end
+```
+
+- It can be repeated, since it is not a name: each `_` is its own unused
+  thing, with its own type.
+- It has no value, so `_` in an expression is an error, and neither a value
+  nor a function can be called `_`.
+- A longer name that starts with `_`, such as `_rest`, is an ordinary name.
 
 ## Functions as values
 
@@ -211,8 +255,9 @@ fn () -> 42
   value whose whole definition is an `fn`, as in `double = fn (x) -> x * 2`,
   is an error at the top level and in a `let` block. A value can still hold a function that comes from
   somewhere else, as in `add_three = adder(3)`.
-- The arrow is `->`. The branches of pattern matching are expected to use
-  the same one.
+- A parameter that is not used can be written [`_`](#underscore).
+- The arrow is `->`, the same one the branches of a
+  [`match`](#pattern-matching) use.
 
 ## Type inference
 
@@ -233,7 +278,10 @@ fun scale(x : Float, factor) = x *. factor
   name disagree, the later one is reported, with the type the earlier one
   gave.
 - No type contains itself, so a function cannot be passed to itself or return
-  itself: `fun f(x) = x(x)` is an error.
+  itself: `fun f(x) = x(x)` is an error. Neither can a value be one of its own
+  parts: `Some(x) == x` is an error, because `x` would be an `Option` of
+  itself. A [type that refers to itself](#type-declarations) is how a value
+  holds smaller values of its own kind.
 
 ### Generic functions
 
@@ -270,9 +318,9 @@ As a value, `identity` is an `(a) -> a` and `twice` is an
 
 - Each use of a generic function picks its own types, so `identity(True)` and
   `identity(1)` sit side by side.
-- **Only a `fun` is generic,** at the top level or in a `let` block. A local
-  `fun` is generic in what is its own, not in the types of the function around
-  it.
+- **Only a `fun` and a [constructor](#constructors) are generic.** A `fun` is,
+  at the top level or in a `let` block. A local `fun` is generic in what is
+  its own, not in the types of the function around it.
 - **A value has one type.** `inc_twice = compose(inc, inc)` is an
   `(Int) -> Int` when `inc` is. The definition of a top-level value has to
   settle its whole type: `keep = identity` is an error, because nothing says
@@ -309,10 +357,199 @@ function accepts, and returns what the function returns.
   scope through the body, where the same name means the same type: in an
   annotation on a local value, on a parameter of an `fn`, or in the signature
   of a local `fun`. A local `fun` can also introduce variables of its own.
+- The parameters of a [`type`](#type-declarations) are type variables as well,
+  in scope in that declaration and nowhere else.
 - A type variable that is not in scope is an error in the annotation of a
   value or of an `fn` parameter, such as `keep : (a) -> a = identity`.
 - An error message calls the types that nothing names `a`, `b`, `c` and so
   on.
+
+## Type declarations
+
+A `type` declaration names a type and lists its constructors, which are the
+only ways to make a value of it. A constructor carries data or carries none.
+
+```
+type Shape = Circle(Float) | Rectangle(Float, Float)
+
+type Option(a) = Some(a) | None
+
+type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+
+fun area(shape) =
+  match shape with
+  | Circle(radius) -> 3.0 *. radius *. radius
+  | Rectangle(width, height) -> width *. height
+  end
+
+fun insert(tree, value : Int) =
+  match tree with
+  | Leaf -> Node(Leaf, value, Leaf)
+  | Node(left, here, right) ->
+      if value < here then Node(insert(left, value), here, right)
+      else if value > here then Node(left, here, insert(right, value))
+      else tree
+  end
+
+fun smallest(tree) =
+  match tree with
+  | Leaf -> None
+  | Node(Leaf, here, _) -> Some(here)
+  | Node(left, _, _) -> smallest(left)
+  end
+
+fun with_default(option, fallback) =
+  match option with
+  | Some(value) -> value
+  | None -> fallback
+  end
+
+main =
+  with_default(smallest(insert(insert(insert(Leaf, 5), 3), 8)), 0)
+  + round(area(Rectangle(2.0, 3.5)))
+  + (if Some(Circle(1.0)) == Some(Circle(1.0)) then 1 else 0)
+```
+
+`midnite run` prints `11`, and `midnite check` lists the types among the other
+declarations, each on one line:
+
+```
+type Shape = Circle(Float) | Rectangle(Float, Float)
+type Option(a) = Some(a) | None
+type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+fun area(shape : Shape) : Float
+fun insert(tree : Tree(Int), value : Int) : Tree(Int)
+fun smallest(tree : Tree(a)) : Option(a)
+fun with_default(option : Option(a), fallback : a) : a
+main : Int
+```
+
+The one annotation, on `value`, tells `insert` that its `<` compares `Int`s:
+[comparisons are not generic](#comparing).
+
+- **Where.** A type is declared at the top level of a file, not in a `let`
+  block. Like other declarations, types can be used above the line that
+  declares them, and they can refer to each other and to themselves.
+- **Constructors** are separated by `|`, with none in front of the first. A
+  long declaration puts each on a line of its own:
+
+  ```
+  type Shape
+    = Circle(Float)
+    | Rectangle(Float, Float)
+  ```
+
+- **Data.** What a constructor carries is a list of types in parentheses.
+  They are told apart by position and have no names. A constructor that
+  carries nothing has no parentheses: `Leaf`, not `Leaf()`.
+- **Parameters.** A type can take parameters, which are
+  [type variables](#type-variables) in parentheses after its name. Every type
+  variable in the data of a constructor has to be a parameter, and every
+  parameter has to appear in the data of some constructor. A parameter cannot
+  spell a type in lowercase, such as `int`.
+- **Using a type.** A type with parameters is applied the way a function is
+  called: `Option(Int)`, `Tree(a)`, `Option(Option(Float))`. It takes all of
+  its arguments every time, so `Option` on its own is not a type.
+- **Names.** A file declares a type once, and `Int`, `Float` and `Bool` are
+  taken. A constructor belongs to one type: two types in a file cannot both
+  have a `None`. A constructor can have the name of its own type, as in
+  `type Meters = Meters(Float)`.
+- **There are no type aliases.** `type Meters = Float` reads like one and is an
+  error: a constructor without data cannot have the name of another type.
+  `type Meters = Meters(Float)` gives a `Float` a type of its own.
+
+The only way to get at what a value carries is to
+[match](#pattern-matching) on it.
+
+### Constructors
+
+- **A constructor that carries data is a function.** `Circle` is a
+  `(Float) -> Shape` and `Rectangle` a `(Float, Float) -> Shape`. Calling it
+  builds the value, `Circle(1.0)`, and it can be passed like any other
+  function, as in `apply(Some, 1)`.
+- **A constructor that carries nothing is a value:** `None`, `Leaf`, `True`.
+- **Constructors are generic,** the way a `fun` is. `Some` is an
+  `(a) -> Option(a)`, and each use picks its own type: `Some(1)` and
+  `Some(1.5)` sit side by side. Each `None` that is written is an `Option(a)`
+  for an `a` of its own, which the code around it settles.
+- **A value still has one type.** At the top level, `empty = None` is an
+  error, because nothing says what `empty` is an `Option` of. Annotate it, as
+  in `empty : Option(Int) = None`, or write `None` where it is needed.
+
+## Pattern matching
+
+A `match` takes a value apart. It tries its branches from the top, and its
+value is the body of the first branch whose pattern matches:
+
+```
+match shape with
+| Circle(radius) -> 3.0 *. radius *. radius
+| Rectangle(width, height) -> width *. height
+end
+```
+
+- Every branch starts with `|`, the first one too, and `end` closes the
+  `match`.
+- The body of a branch extends as far to the right as it can, which is to the
+  next `|` or to `end`.
+- A `match` is closed, so it needs no parentheses wherever it sits: in a
+  branch of another `match`, as an argument, or as an operand, as in
+  `1 + match … end + 2`.
+- Every branch must have the same type, which is the type of the `match`. A
+  branch that differs from the first one is reported.
+- What is matched can be any expression. It is computed once.
+- A branch has one pattern and no condition of its own. To test further, use
+  an `if` inside the branch.
+
+### Patterns
+
+| Pattern | Matches |
+|---|---|
+| `Circle(radius)`, `Leaf`, `True` | A value built by that constructor, if each pattern in the parentheses matches the part in its place |
+| `0`, `42`, `-1` | That `Int` |
+| `name` | Anything, which has that name in the branch |
+| `_` | Anything, without naming it |
+
+- Patterns nest to any depth: `Node(Leaf, here, _)`, `Some(Some(0))`.
+- A constructor in a pattern takes as many patterns as it carries data, and
+  none if it carries nothing.
+- **A pattern says what it matches,** so it settles types the way any other
+  use does: after `match shape with | Circle(radius) -> …`, `shape` is a
+  `Shape` and `radius` a `Float`.
+- **A name in a pattern always introduces a new value.** It never compares
+  with a value of that name, and under the
+  [no-shadowing rule](#expressions) a name that is already in scope is an
+  error in a pattern. So is a name that appears twice in one pattern. To test
+  whether a part is equal to something, match it with a new name and compare
+  in the branch.
+- Each branch has its own names. Two branches can both bind `value`, and
+  neither name exists after the `match`.
+- **A `Float` is not a pattern.** Two `Float`s that ought to be equal often
+  are not quite. Match a name and compare it in the branch.
+- Patterns appear only in the branches of a `match`: not on the left of a
+  binding in a `let`, and not in place of a parameter.
+
+### Every case is covered
+
+The branches of a `match` have to cover every value of the type, and a
+`match` that leaves one out is a compile error that shows such a value:
+
+```
+fun area(shape : Shape) : Float =
+  match shape with
+  | Circle(radius) -> 3.0 *. radius *. radius
+  end
+# error: this `match` does not cover every case: nothing matches `Rectangle(_, _)`
+```
+
+- The check looks inside nested patterns: with the branches `Some(Circle(_))`
+  and `None`, nothing matches `Some(Rectangle(_, _))`.
+- No list of numbers covers every `Int`, so a `match` on an `Int` ends with a
+  name or with `_`.
+- **A branch that can never be chosen is an error too:** one that comes after
+  a `_`, or after branches that between them match everything it does.
+
+A `match` therefore never fails while the program runs.
 
 ## Operators
 
@@ -346,7 +583,7 @@ group from the left unless noted.
 | `xor` | `Bool` | `Bool` | |
 | `and` | `Bool` | `Bool` | |
 | `not` (prefix) | `Bool` | `Bool` | `not a == b` means `not (a == b)` |
-| `==` `/=` | any two of the same type, except functions | `Bool` | Cannot be chained |
+| `==` `/=` | two values of one type that holds no function | `Bool` | Cannot be chained |
 | `<` `<=` `>` `>=` | two `Int`s or two `Float`s | `Bool` | Cannot be chained |
 | `+` `-` | `Int` | `Int` | |
 | `+.` `-.` | `Float` | `Float` | |
@@ -359,26 +596,53 @@ group from the left unless noted.
 | call `f(…)` | | | Binds tightest |
 
 `if`, `let` and `fn` extend as far to the right as they can, so
-`if c then 1 else 2 + 3` adds inside the `else` branch.
+`if c then 1 else 2 + 3` adds inside the `else` branch. A `match` ends at its
+`end`, so `match … end + 3` adds to the whole `match`.
+
+Spellings from other languages are reported with the Midnite one: `/`, `//`,
+`%`, `**`, `!=`, `&&`, `||`, `=>`, a `\` in front of a function's parameters
+and a function type without parentheses, such as `Int -> Int`, are errors that
+say what to write instead. So are `case … of` and `switch` for a `match`,
+`data`, `enum` and `type alias` for a `type`, a guard on a branch, and
+arguments written side by side, as in `Circle 1.0` or `Option a`.
+
+### Comparing
+
+`==` and `/=` compare two values of one type:
+
+- Two values of a declared type are equal when the same constructor built
+  them from equal parts. That goes for `Bool` and for types inside types, so
+  `Some(Circle(1.0)) == Some(Circle(1.0))` is `True`.
+- A `NaN` is not equal to itself, on its own or inside another value.
+- **A function cannot be compared, and neither can a value of a type that
+  holds one:** a type with a constructor that carries a function, directly or
+  through another type, and a type applied to one, such as
+  `Option((Int) -> Int)`. The error names the constructor. Everything else
+  works on such a type, `match` included.
+
+`<` `<=` `>` `>=` compare two `Int`s or two `Float`s and nothing else. A
+declared type has no order, and `Bool` has none either. To order two values of
+a declared type, take them apart with `match` and compare the numbers inside.
 
 **Comparisons are not generic.** What is compared has to be known by the end
 of the declaration the comparison is written in: two `Int`s or two `Float`s
-for `<` `<=` `>` `>=`, and one type that is not a function type for `==` and
-`/=`. A [type variable](#type-variables) does not count as known.
+for `<` `<=` `>` `>=`, and for `==` and `/=` a type with nothing left open in
+it, so a `Tree(Int)` and not a `Tree(a)`. A
+[type variable](#type-variables) does not count as known.
 
 ```
 fun max(a, b) = if a > b then a else b           # error: nothing in `max` says which
 fun max(a : Int, b) = if a > b then a else b     # (Int, Int) -> Int
 fun is_zero(n) = n == 0                          # fine: `0` is an Int
 fun same(x : a, y : a) = x == y                  # error: `a` can be any type
+fun is_empty(tree) = tree == Leaf                # error: nothing says what `a` is in `Tree(a)`
+fun is_empty(tree : Tree(Int)) = tree == Leaf    # (Tree(Int)) -> Bool
 ```
 
-Whether comparisons become generic is an [open question](decisions.md).
-
-Spellings from other languages are reported with the Midnite one: `/`, `//`,
-`%`, `**`, `!=`, `&&`, `||`, `=>`, a `\` in front of a function's parameters
-and a function type without parentheses, such as `Int -> Int`, are errors that
-say what to write instead.
+A `match` needs to know none of this:
+`match tree with | Leaf -> True | _ -> False end` works for every tree.
+[Constraints](#constraints), which are designed and not built, will let a
+function compare values of a type it leaves open.
 
 ## Built-in functions
 
@@ -402,29 +666,39 @@ fun average(a : Int, b : Int) : Float =
 ## Grammar
 
 ```
-program     = { declaration } ;
+program     = { type-decl | declaration } ;
+type-decl   = "type" upper [ "(" lower { "," lower } ")" ]
+              "=" constructor { "|" constructor } ;
+constructor = upper [ "(" type { "," type } ")" ] ;
 declaration = function | value ;
 function    = "fun" lower "(" [ param { "," param } ] ")" [ ":" type ] "=" expr ;
-param       = lower [ ":" type ] ;
+param       = ( lower | "_" ) [ ":" type ] ;
 value       = lower [ ":" type ] "=" expr ;
-type        = upper
+type        = upper [ "(" type { "," type } ")" ]
             | lower
             | "(" [ type { "," type } ] ")" "->" type ;
 
 expr        = "if" expr "then" expr "else" expr
             | "let" declaration { declaration } "in" expr
             | "fn" "(" [ param { "," param } ] ")" "->" expr
+            | "match" expr "with" branch { branch } "end"
             | prefix-op expr
             | expr binary-op expr
             | expr "(" [ expr { "," expr } ] ")"
             | "(" expr ")"
             | int | float | lower | upper ;
+branch      = "|" pattern "->" expr ;
+pattern     = upper [ "(" pattern { "," pattern } ")" ]
+            | lower
+            | "_"
+            | [ "-" ] int ;
 ```
 
 Operator precedence is given by the table above rather than by the grammar.
 The `expr` of a `value` cannot be an `fn` on its own, with or without
-parentheses around it. A `lower` in a `type` is a type variable, and it cannot
-start with `_`.
+parentheses around it. A `lower` is never `_` on its own, which the grammar
+names where it can stand. A `lower` in a `type`, and one that is a parameter
+of a `type-decl`, is a type variable and cannot start with `_`.
 
 ## JavaScript output
 
@@ -436,13 +710,22 @@ start with `_`.
 | Top-level value | `const`, emitted after the functions, in the order the values need each other |
 | `let` in a function body | `const` declarations, then `return` |
 | `let` inside a larger expression | An arrow function that is called on the spot |
-| `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` |
+| `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` or a `match` |
 | A function used as a value | The JavaScript function itself |
 | A built-in function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
-| `if` | `? :`, or an `if` statement when a branch holds a `let` |
+| `if` | `? :`, or an `if` statement when a branch holds a `let` or a `match` |
 | `Int`, `Float` | JavaScript number |
 | `True`, `False` | `true`, `false` |
-| `==` `/=` `xor` | `===` `!==` `!==` |
+| `type` declaration | Nothing but its constructors, which come first in the module and are exported like every other declaration |
+| A constructor that carries data, `Circle(Float)` | `function Circle($0) { return { $: "Circle", $0: $0 }; }` |
+| A constructor that carries none, `None` | `const None = { $: "None" };` |
+| `match` in a function body | An `if` … `else if` chain that tests `$` and reads `$0`, `$1`, … into `const`s. The last branch is not tested, and neither is the only constructor of a type |
+| `match` on something other than a name | The same, after a `const $m1 = …` that computes it once |
+| `match` inside a larger expression | An arrow function that is called on the spot |
+| An `Int` pattern, `True`, `False` | `n === 0`, `b`, `!b` |
+| A parameter written `_` | `_`, then `_$1`, `_$2`, … when there are several |
+| `==` `/=` on `Int`, `Float` and `Bool`, and `xor` | `===` `!==` `!==` |
+| `==` `/=` on any other declared type | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part |
 | `and` `or` `not` | `&&` `\|\|` `!` |
 | `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
 | `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers that keep the result a whole number and throw where there is no answer |
@@ -450,6 +733,7 @@ start with `_`.
 | `round(x)` | `$round(x)` |
 | `floor(x)`, `ceiling(x)`, `truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
+| A constructor with the name of a JavaScript global, such as `Error` | `Error$`, still exported as `Error`, so that the module keeps JavaScript's own |
 
 A module only contains the `$` helpers it uses. A `$` cannot appear in a
 Midnite name, so they cannot clash with a program's own names.
@@ -459,13 +743,21 @@ Limits that come from the JavaScript backend, not from the language:
 - An `Int` is exact only up to 2^53 - 1. A larger integer literal is a compile
   error; arithmetic that grows past it silently loses precision, which `^`
   makes easy to reach (`10 ^ 21` prints as `1e+21`).
+- An `Int` pattern follows the same limit as an `Int` literal.
 - Deep recursion can overflow the JavaScript stack. There is no tail-call
-  optimisation yet.
+  optimisation yet. Comparing two values with `==`, and printing `main`, go as
+  deep as the values are nested, so a very long chain of constructors can
+  overflow it as well.
+
+`midnite run` adds a few lines to the module that print `main`. For a value of
+a declared type they hold a `$show` helper and a description of the program's
+types, because JavaScript cannot tell an `Int` from a `Float`. `midnite build`
+emits neither.
 
 ## Failures at run time
 
-There is no `Result` type yet, so an operation with no answer stops the
-program with a one-line error:
+No built-in function or operator returns a `Result` yet, so an operation with
+no answer stops the program with a one-line error:
 
 - `div` or `mod` by zero;
 - `^` with a negative exponent;
@@ -473,7 +765,8 @@ program with a one-line error:
   is infinite, or is too large for an `Int`.
 
 `Float` arithmetic never stops the program: `1.0 /. 0.0` is `Infinity` and
-`0.0 /. 0.0` is `NaN`.
+`0.0 /. 0.0` is `NaN`. Neither does a `match`, whose branches
+[cover every case](#every-case-is-covered).
 
 ## Designed, not implemented yet
 
@@ -481,19 +774,46 @@ The compiler rejects everything in this section today. The design is settled
 enough to write down, so that new work heads the same way. The points still
 open are in [decisions.md](decisions.md).
 
-### Type declarations and generics
+### Constraints
 
-`Bool` is built into the compiler today. It is meant to be an ordinary type,
-declared the way any other will be, alongside `Unit`:
+[Comparisons are not generic](#comparing) today: a function can only compare
+values whose type it knows. A constraint will let it say what it needs of a
+type that it leaves open:
 
 ```
-type Bool = True | False
+fun max(a : t, b : t) : t where t : Comparable =
+  if a > b then a else b
+```
+
+- **There are two constraints,** and both are built in. `Eq` holds for every
+  type that `==` works on today, which is every type that holds no function.
+  `Comparable` holds for `Int` and `Float`, the types that `<` works on, and
+  a `Comparable` type is `Eq` as well. Declared types get no order.
+- **A constraint is written in a `where` clause** after the signature of a
+  `fun`, the one place that introduces type variables.
+- **A type variable that is written states its constraint.** It is a promise
+  to the callers, and what the type can do is part of the promise:
+  `fun same(x : a, y : a) : Bool = x == y` stays an error until it says
+  `where a : Eq`.
+- **What is not written is inferred, constraint included.** The `insert` of
+  the [example above](#type-declarations) can drop its `: Int`, and
+  `midnite check` then prints
+  `fun insert(tree : Tree(a), value : a) : Tree(a) where a : Comparable`.
+- A comparison at a type that is known needs no constraint and costs nothing,
+  as today. Every program that compiles today keeps its types.
+
+### Standard types
+
+`Bool` is the only type that is declared for every program. `Unit`, `Option`
+and `Result` are meant to be ordinary declarations as well, written in Midnite
+once there are modules to put them in:
+
+```
 type Unit = Unit
+type Option(a) = Some(a) | None
 ```
 
-A type that takes parameters applies them in parentheses, like a call:
-`List(a)`, not `List a` and not `'a`. The `a` is a
-[type variable](#type-variables), as in the signature of a function today.
+Until then a program declares the ones it uses.
 
 ### Lists and strings
 
@@ -508,9 +828,10 @@ Membership is a function such as `List.contains(xs, x)`, not an operator.
 
 ### Failures and effects
 
-- **Failures are values:** `Result` and `Option` types, not exceptions. Which
-  of today's [run-time failures](#failures-at-run-time) turn into a `Result`
-  is not decided.
+- **Failures are values:** `Result` and `Option` types, not exceptions. A
+  program can declare both today. Which of today's
+  [run-time failures](#failures-at-run-time) turn into a `Result` is not
+  decided.
 - **The language is pure, with managed side effects as in Elm.** That is why
   `main` is a value and not a function. How effects are described is not
   designed.
@@ -528,7 +849,8 @@ a function type has. The syntax is [not decided](decisions.md).
 
 ### Not designed yet
 
-Strings, tuples, pattern matching, types whose constructors carry data,
-modules and visibility, foreign functions, and how numbers are represented.
-The early sketches and open questions for some of these are in
+Strings, tuples, records, type aliases, patterns in a `let` or in place of a
+parameter, conditions and alternatives on a branch of a `match`, modules and
+visibility, foreign functions, and how numbers are represented. The early
+sketches and open questions for some of these are in
 [decisions.md](decisions.md).

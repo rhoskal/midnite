@@ -14,6 +14,7 @@ type mark = { offset : int; start_column : int }
 let create source filename =
   { source; filename; position = 0; line = 1; column = 1 }
 
+let copy lexer = { lexer with position = lexer.position }
 let is_digit c = '0' <= c && c <= '9'
 let is_letter c = ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
 let is_ident_char c = is_letter c || is_digit c || c = '_'
@@ -205,6 +206,7 @@ let next_token lexer =
   | Some '!', Some '=' -> misspelled lexer 2 "write `/=` instead"
   | Some '&', Some '&' -> misspelled lexer 2 "write `and` instead"
   | Some '|', Some '|' -> misspelled lexer 2 "write `or` instead"
+  | Some '|', _ -> fixed lexer 1 Token.Bar
   | Some '\\', _ ->
       misspelled lexer 1 ~what:"the start of a function"
         "write `fn (x) -> …` instead"

@@ -10,6 +10,10 @@ type token_kind =
   | If
   | Then
   | Else
+  | Type
+  | Match
+  | With
+  | End
   | And
   | Or
   | Not
@@ -37,6 +41,7 @@ type token_kind =
   | Colon
   | Arrow
   | Equals
+  | Bar
   | EOF
   | Error of string
 
@@ -55,6 +60,10 @@ let keywords =
     ("if", If);
     ("then", Then);
     ("else", Else);
+    ("type", Type);
+    ("match", Match);
+    ("with", With);
+    ("end", End);
     ("and", And);
     ("or", Or);
     ("not", Not);
@@ -79,6 +88,10 @@ let name_and_spelling kind =
   | If -> ("If", Some "if")
   | Then -> ("Then", Some "then")
   | Else -> ("Else", Some "else")
+  | Type -> ("Type", Some "type")
+  | Match -> ("Match", Some "match")
+  | With -> ("With", Some "with")
+  | End -> ("End", Some "end")
   | And -> ("And", Some "and")
   | Or -> ("Or", Some "or")
   | Not -> ("Not", Some "not")
@@ -106,6 +119,7 @@ let name_and_spelling kind =
   | Colon -> ("Colon", Some ":")
   | Arrow -> ("Arrow", Some "->")
   | Equals -> ("Equals", Some "=")
+  | Bar -> ("Bar", Some "|")
   | EOF -> ("EOF", None)
   | Error _ -> ("Error", None)
 

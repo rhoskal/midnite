@@ -26,11 +26,19 @@ type binary_op =
   | Xor
 
 type type_expr_node =
-  | TypeName of string
+  | TypeName of string * type_expr list
   | TypeVariable of string
   | TypeFunction of type_expr list * type_expr
 
 and type_expr = type_expr_node located
+
+type pattern_node =
+  | PatternWildcard
+  | PatternName of string
+  | PatternInt of int64
+  | PatternConstructor of string located * pattern list
+
+and pattern = pattern_node located
 
 type expr_node =
   | Int of int64
@@ -43,8 +51,10 @@ type expr_node =
   | If of expr * expr * expr
   | Let of decl list * expr
   | Lambda of param list * expr
+  | Match of { keyword : Location.t; subject : expr; branches : branch list }
 
 and expr = expr_node located
+and branch = { pattern : pattern; body : expr }
 
 and decl_node =
   | Value of {
@@ -62,7 +72,20 @@ and decl_node =
 and decl = decl_node located
 and param = { name : string located; annotation : type_expr option }
 
-type program = { declarations : decl list; eof : Location.t }
+type constructor_decl = { name : string located; fields : type_expr list }
+
+type type_decl = {
+  name : string located;
+  params : string located list;
+  constructors : constructor_decl list;
+  location : Location.t;
+}
+
+type program = {
+  types : type_decl list;
+  declarations : decl list;
+  eof : Location.t;
+}
 
 let mk location node = { location; node }
 
@@ -94,3 +117,29 @@ let binary_op_symbol op =
 
 let decl_name (decl : decl) =
   match decl.node with Value { name; _ } | Function { name; _ } -> name
+
+let unused = "_"
+
+(* A name applied to what it takes, the way a call is written. *)
+let applied name arguments =
+  match arguments with
+  | [] -> name
+  | _ -> Printf.sprintf "%s(%s)" name (String.concat ", " arguments)
+
+let rec type_expr_source (ty : type_expr) =
+  match ty.node with
+  | TypeName (name, arguments) ->
+      applied name (List.map type_expr_source arguments)
+  | TypeVariable name -> name
+  | TypeFunction (params, result) ->
+      Printf.sprintf "(%s) -> %s"
+        (String.concat ", " (List.map type_expr_source params))
+        (type_expr_source result)
+
+let rec pattern_source (pattern : pattern) =
+  match pattern.node with
+  | PatternWildcard -> unused
+  | PatternName name -> name
+  | PatternInt n -> Int64.to_string n
+  | PatternConstructor (name, arguments) ->
+      applied name.node (List.map pattern_source arguments)

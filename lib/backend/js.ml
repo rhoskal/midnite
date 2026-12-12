@@ -18,7 +18,10 @@ type binary_op =
 type expr =
   | Number of string
   | Bool of bool
+  | String of string
   | Ident of string
+  | Array of expr list
+  | Object of (string * expr) list
   | Member of expr * string
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
@@ -32,6 +35,7 @@ and stmt =
   | Const of string * expr
   | Function of string * string list * stmt list
   | Return of expr
+  | Evaluate of expr
   | If of expr * stmt list * stmt list
   | Export of (string * string) list
   | Comment of string
@@ -49,7 +53,48 @@ let reserved_words =
   ]
 [@@ocamlformat "disable"]
 
-let reserved name = List.mem name reserved_words
+(* What JavaScript defines everywhere under a capitalised name. A constructor
+   is the only thing a program can give such a name, and one called [Error]
+   would take the place of the real one for the whole module, including the
+   helpers that throw. *)
+let standard_names =
+  [
+    "AggregateError"; "Array"; "ArrayBuffer"; "Atomics"; "BigInt";
+    "BigInt64Array"; "BigUint64Array"; "Boolean"; "DataView"; "Date"; "Error";
+    "EvalError"; "FinalizationRegistry"; "Float32Array"; "Float64Array";
+    "Function"; "Infinity"; "Int16Array"; "Int32Array"; "Int8Array"; "Intl";
+    "Iterator"; "JSON"; "Map"; "Math"; "NaN"; "Number"; "Object"; "Promise";
+    "Proxy"; "RangeError"; "ReferenceError"; "Reflect"; "RegExp"; "Set";
+    "SharedArrayBuffer"; "String"; "Symbol"; "SyntaxError"; "TypeError";
+    "URIError"; "Uint16Array"; "Uint32Array"; "Uint8Array";
+    "Uint8ClampedArray"; "WeakMap"; "WeakRef"; "WeakSet"; "WebAssembly";
+  ]
+[@@ocamlformat "disable"]
+
+let reserved name = List.mem name reserved_words || List.mem name standard_names
+
+let string_literal text =
+  let buffer = Buffer.create (String.length text + 2) in
+  Buffer.add_char buffer '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buffer "\\\""
+      | '\\' -> Buffer.add_string buffer "\\\\"
+      | '\n' -> Buffer.add_string buffer "\\n"
+      | c -> Buffer.add_char buffer c)
+    text;
+  Buffer.add_char buffer '"';
+  Buffer.contents buffer
+
+(* Whether [key] can name a property without quotes. *)
+let is_identifier key =
+  let starts c =
+    ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || c = '_' || c = '$'
+  in
+  key <> ""
+  && starts key.[0]
+  && String.for_all (fun c -> starts c || ('0' <= c && c <= '9')) key
 
 (* Precedence levels, loosest first. An expression is parenthesized when its
    own level is lower than the level its position requires. *)
@@ -91,7 +136,19 @@ let rec expr indent required expression =
     match expression with
     | Number literal -> (literal, primary_level)
     | Bool value -> (string_of_bool value, primary_level)
+    | String text -> (string_literal text, primary_level)
     | Ident name -> (name, primary_level)
+    | Array items -> ("[" ^ arguments items ^ "]", primary_level)
+    | Object [] -> ("{}", primary_level)
+    | Object properties ->
+        let property (key, value) =
+          Printf.sprintf "%s: %s"
+            (if is_identifier key then key else string_literal key)
+            (expr indent arrow_level value)
+        in
+        ( Printf.sprintf "{ %s }"
+            (String.concat ", " (List.map property properties)),
+          primary_level )
     | Member (target, property) ->
         (expr indent primary_level target ^ "." ^ property, primary_level)
     | Unary (op, operand) ->
@@ -132,6 +189,10 @@ let rec expr indent required expression =
            anywhere else, such as where it is called on the spot. *)
         let params = String.concat ", " params in
         ( (match body with
+          | Expression (Object _ as value) ->
+              (* A brace after the arrow would start a block. *)
+              Printf.sprintf "(%s) => (%s)" params
+                (expr indent arrow_level value)
           | Expression value ->
               Printf.sprintf "(%s) => %s" params (expr indent arrow_level value)
           | Block statements ->
@@ -155,6 +216,8 @@ and stmt indent statement =
         pad
   | Return value ->
       Printf.sprintf "%sreturn %s;\n" pad (expr indent arrow_level value)
+  | Evaluate value ->
+      Printf.sprintf "%s%s;\n" pad (expr indent arrow_level value)
   | If _ -> pad ^ if_chain indent statement
   | Export names ->
       let name (local, exported) =

@@ -171,7 +171,10 @@ let test_multiple_unary () =
 
 let rec show_type (annotation : Ast.type_expr) =
   match annotation.node with
-  | Ast.TypeName name | Ast.TypeVariable name -> name
+  | Ast.TypeName (name, []) | Ast.TypeVariable name -> name
+  | Ast.TypeName (name, arguments) ->
+      Printf.sprintf "%s(%s)" name
+        (String.concat ", " (List.map show_type arguments))
   | Ast.TypeFunction (params, result) ->
       Printf.sprintf "((%s) -> %s)"
         (String.concat ", " (List.map show_type params))
@@ -199,6 +202,15 @@ let rec show (expr : Ast.expr) =
         (show body)
   | Ast.Lambda (params, body) ->
       Printf.sprintf "(fn (%s) %s)" (show_params params) (show body)
+  | Ast.Match { subject; branches; _ } ->
+      Printf.sprintf "(match %s %s)" (show subject)
+        (String.concat " "
+           (List.map
+              (fun (branch : Ast.branch) ->
+                Printf.sprintf "[%s -> %s]"
+                  (Ast.pattern_source branch.pattern)
+                  (show branch.body))
+              branches))
 
 and show_params (params : Ast.param list) =
   let param (param : Ast.param) =
@@ -226,9 +238,31 @@ and show_decl (decl : Ast.decl) =
 let parses_as expected source () =
   check string source expected (show (parse source))
 
+let show_type_decl (decl : Ast.type_decl) =
+  Printf.sprintf "(type %s%s = %s)" decl.name.node
+    (match decl.params with
+    | [] -> ""
+    | params ->
+        Printf.sprintf "(%s)"
+          (String.concat ", "
+             (List.map (fun (param : string Ast.located) -> param.node) params)))
+    (String.concat " | "
+       (List.map
+          (fun (constructor : Ast.constructor_decl) ->
+            match constructor.fields with
+            | [] -> constructor.name.node
+            | fields ->
+                Printf.sprintf "%s(%s)" constructor.name.node
+                  (String.concat ", " (List.map show_type fields)))
+          decl.constructors))
+
+(* The types of a file, then its functions and values. *)
 let program source =
   match Parser.parse_program ~filename:"test.mn" source with
-  | Ok program -> String.concat " " (List.map show_decl program.declarations)
+  | Ok program ->
+      String.concat " "
+        (List.map show_type_decl program.types
+        @ List.map show_decl program.declarations)
   | Error diagnostic -> fail diagnostic.message
 
 let program_parses_as expected source () =
@@ -295,6 +329,58 @@ let test_hint_for_missing_operator () =
            "if `b` was meant to continue the expression before it, an operator \
             or `,` is missing")
         diagnostic.hint
+
+let test_match_location () =
+  let expr = parse "1 + match x with | A -> 2 end" in
+  match expr.node with
+  | Ast.Binary (_, _, matched) -> (
+      (* From the keyword to [end]. *)
+      check (pair int int) "match" (4, 29)
+        (matched.location.span.start, matched.location.span.stop);
+      match matched.node with
+      | Ast.Match { keyword; branches = [ branch ]; _ } ->
+          check (pair int int) "keyword" (4, 9)
+            (keyword.span.start, keyword.span.stop);
+          check (pair int int) "pattern" (19, 20)
+            ( branch.pattern.location.span.start,
+              branch.pattern.location.span.stop )
+      | _ -> fail "expected a match with one branch")
+  | _ -> fail "expected a binary expression"
+
+let test_pattern_locations () =
+  let expr = parse "match x with | Some(-1) -> 2 end" in
+  match expr.node with
+  | Ast.Match { branches = [ { pattern; _ } ]; _ } -> (
+      check (pair int int) "constructor pattern" (15, 23)
+        (pattern.location.span.start, pattern.location.span.stop);
+      match pattern.node with
+      | Ast.PatternConstructor (constructor, [ number ]) ->
+          check (pair int int) "constructor name" (15, 19)
+            (constructor.location.span.start, constructor.location.span.stop);
+          (* The sign is part of the number. *)
+          check (pair int int) "negative number" (20, 22)
+            (number.location.span.start, number.location.span.stop)
+      | _ -> fail "expected a constructor pattern with one argument")
+  | _ -> fail "expected a match with one branch"
+
+let test_type_declaration_location () =
+  match
+    Parser.parse_program ~filename:"test.mn"
+      "type Option(a)\n  = Some(a)\n  | None\nmain = 1"
+  with
+  | Ok { types = [ decl ]; _ } -> (
+      (* From the keyword to the end of the last constructor. *)
+      check (pair int int) "declaration" (0, 35)
+        (decl.location.span.start, decl.location.span.stop);
+      check (pair int int) "name" (5, 11)
+        (decl.name.location.span.start, decl.name.location.span.stop);
+      match decl.constructors with
+      | [ some; none ] ->
+          check int "first constructor" 2 some.name.location.position.line;
+          check int "second constructor" 3 none.name.location.position.line
+      | _ -> fail "expected two constructors")
+  | Ok _ -> fail "expected one type declaration"
+  | Error diagnostic -> fail diagnostic.message
 
 let () =
   run "Parser tests"
@@ -734,6 +820,637 @@ let () =
                "main = 2.0 ** 3.0");
           test_case "missing operator gets a hint" `Quick
             test_hint_for_missing_operator;
+        ] );
+      ( "constructors",
+        [
+          test_case "a constructor without data" `Quick
+            (parses_as "None" "None");
+          test_case "a constructor with data is a call" `Quick
+            (parses_as "(call Circle 1.)" "Circle(1.0)");
+          test_case "constructors nest" `Quick
+            (parses_as "(call Some (call Pair 1 None))" "Some(Pair(1, None))");
+          test_case "a constructor as an argument" `Quick
+            (parses_as "(call map option Some)" "map(option, Some)");
+          test_case "a constructor ends where the next declaration starts"
+            `Quick
+            (program_parses_as "(a = None) (b = 1)" "a = None b = 1");
+          test_case "a constructor before an annotated declaration" `Quick
+            (program_parses_as "(a = None) (b : Int = 1)"
+               "a = None\nb : Int = 1");
+        ] );
+      ( "type application",
+        [
+          test_case "a type applied to a type" `Quick
+            (program_parses_as "(x : Option(Int) = None)"
+               "x : Option(Int) = None");
+          test_case "a type applied to several types" `Quick
+            (program_parses_as "(fun f (p : Pair(Int, b)) : b = p)"
+               "fun f(p : Pair(Int, b)) : b = p");
+          test_case "applied types nest" `Quick
+            (program_parses_as
+               "(fun f (t : Tree(Option(a))) : Option(Tree(a)) = t)"
+               "fun f(t : Tree(Option(a))) : Option(Tree(a)) = t");
+          test_case "an applied type in a function type" `Quick
+            (program_parses_as "(fun f (g : ((Option(a)) -> Option(b))) = g)"
+               "fun f(g : (Option(a)) -> Option(b)) = g");
+          test_case "a function type as a type argument" `Quick
+            (program_parses_as "(x : Option(((Int) -> Int)) = None)"
+               "x : Option((Int) -> Int) = None");
+        ] );
+      ( "type declarations",
+        [
+          test_case "constructors without data" `Quick
+            (program_parses_as "(type Colour = Red | Green | Blue)"
+               "type Colour = Red | Green | Blue");
+          test_case "constructors with data" `Quick
+            (program_parses_as
+               "(type Shape = Circle(Float) | Rectangle(Float, Float))"
+               "type Shape = Circle(Float) | Rectangle(Float, Float)");
+          test_case "one constructor" `Quick
+            (program_parses_as "(type Meters = Meters(Float))"
+               "type Meters = Meters(Float)");
+          test_case "a parameter" `Quick
+            (program_parses_as "(type Option(a) = Some(a) | None)"
+               "type Option(a) = Some(a) | None");
+          test_case "several parameters" `Quick
+            (program_parses_as "(type Either(a, b) = Left(a) | Right(b))"
+               "type Either(a, b) = Left(a) | Right(b)");
+          test_case "a type that refers to itself" `Quick
+            (program_parses_as
+               "(type Tree(a) = Leaf | Node(Tree(a), a, Tree(a)))"
+               "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))");
+          test_case "a constructor that carries a function" `Quick
+            (program_parses_as "(type Handler = Handler(((Int) -> Int), Bool))"
+               "type Handler = Handler((Int) -> Int, Bool)");
+          test_case "constructors on lines of their own" `Quick
+            (program_parses_as "(type Shape = Circle(Float) | Square(Float))"
+               "type Shape\n  = Circle(Float)\n  | Square(Float)");
+          test_case "types come first, in the order they are written" `Quick
+            (program_parses_as
+               "(type A = A) (type B = B) (one = 1) (fun two () = 2)"
+               "one = 1\ntype A = A\nfun two() = 2\ntype B = B");
+          test_case "a type ends where the next declaration starts" `Quick
+            (program_parses_as "(type A = B | C) (main = B)"
+               "type A = B | C main = B");
+          test_case "a type before an annotated declaration" `Quick
+            (program_parses_as "(type A = B | C) (main : A = B)"
+               "type A = B | C\nmain : A = B");
+          test_case "a declaration spans its constructors" `Quick
+            test_type_declaration_location;
+        ] );
+      ( "match",
+        [
+          test_case "branches" `Quick
+            (parses_as "(match x [A -> 1] [B -> 2])"
+               "match x with | A -> 1 | B -> 2 end");
+          test_case "one branch" `Quick
+            (parses_as "(match x [y -> y])" "match x with | y -> y end");
+          test_case "branches on lines of their own" `Quick
+            (parses_as "(match x [A -> 1] [B -> 2])"
+               "match x with\n| A -> 1\n| B -> 2\nend");
+          test_case "the subject is any expression" `Quick
+            (parses_as "(match (+ (call f x) 1) [0 -> 1] [_ -> 2])"
+               "match f(x) + 1 with | 0 -> 1 | _ -> 2 end");
+          test_case "a body extends as far as it can" `Quick
+            (parses_as "(match x [A -> (+ 1 2)] [B -> (if c 3 4)])"
+               "match x with | A -> 1 + 2 | B -> if c then 3 else 4 end");
+          test_case "a match in a branch ends at its own end" `Quick
+            (parses_as "(match a [A -> (match b [B -> 1] [C -> 2])] [D -> 3])"
+               "match a with | A -> match b with | B -> 1 | C -> 2 end | D -> \
+                3 end");
+          test_case "a match as the subject" `Quick
+            (parses_as "(match (match a [A -> b]) [B -> 1])"
+               "match match a with | A -> b end with | B -> 1 end");
+          test_case "an operator after end" `Quick
+            (parses_as "(+ (+ 1 (match x [A -> 2])) 3)"
+               "1 + match x with | A -> 2 end + 3");
+          test_case "a call after end" `Quick
+            (parses_as "(call (match x [A -> f]) 5)"
+               "match x with | A -> f end(5)");
+          test_case "a match as an argument" `Quick
+            (parses_as "(call f (match x [A -> 1]) 2)"
+               "f(match x with | A -> 1 end, 2)");
+          test_case "a match in an if" `Quick
+            (parses_as "(if c (match x [A -> 1]) 2)"
+               "if c then match x with | A -> 1 end else 2");
+          test_case "a match as the body of an fn" `Quick
+            (parses_as "(fn (x) (match x [A -> 1]))"
+               "fn (x) -> match x with | A -> 1 end");
+          test_case "a let in a branch" `Quick
+            (parses_as "(match x [A -> (let [(y = 1)] y)] [B -> 2])"
+               "match x with | A -> let y = 1 in y | B -> 2 end");
+          test_case "a match in a let" `Quick
+            (parses_as "(let [(y = (match x [A -> 1]))] y)"
+               "let y = match x with | A -> 1 end in y");
+          test_case "a match spans from its keyword to end" `Quick
+            test_match_location;
+        ] );
+      ( "patterns",
+        [
+          test_case "a constructor without data" `Quick
+            (parses_as "(match x [None -> 1])" "match x with | None -> 1 end");
+          test_case "a constructor with data" `Quick
+            (parses_as "(match x [Rectangle(w, h) -> w])"
+               "match x with | Rectangle(w, h) -> w end");
+          test_case "constructors nest" `Quick
+            (parses_as "(match x [Some(Node(_, value, Leaf)) -> value])"
+               "match x with | Some(Node(_, value, Leaf)) -> value end");
+          test_case "a name" `Quick
+            (parses_as "(match x [other -> other])"
+               "match x with | other -> other end");
+          test_case "an underscore" `Quick
+            (parses_as "(match x [_ -> 1])" "match x with | _ -> 1 end");
+          test_case "a name that starts with an underscore" `Quick
+            (parses_as "(match x [_rest -> 1])" "match x with | _rest -> 1 end");
+          test_case "an Int" `Quick
+            (parses_as "(match x [0 -> 1] [42 -> 2])"
+               "match x with | 0 -> 1 | 42 -> 2 end");
+          test_case "a negative Int" `Quick
+            (parses_as "(match x [-1 -> 1])" "match x with | -1 -> 1 end");
+          test_case "a negative Int with a space after the sign" `Quick
+            (parses_as "(match x [-1 -> 1])" "match x with | - 1 -> 1 end");
+          test_case "True and False" `Quick
+            (parses_as "(match x [True -> 1] [False -> 2])"
+               "match x with | True -> 1 | False -> 2 end");
+          test_case "an Int inside a constructor" `Quick
+            (parses_as "(match x [Some(-1) -> 1])"
+               "match x with | Some(-1) -> 1 end");
+          test_case "a pattern covers its arguments" `Quick
+            test_pattern_locations;
+        ] );
+      ( "underscore",
+        [
+          test_case "as a parameter of a fun" `Quick
+            (program_parses_as "(fun first (x, _) = x)" "fun first(x, _) = x");
+          test_case "as several parameters" `Quick
+            (program_parses_as "(fun first (x, _, _) = x)"
+               "fun first(x, _, _) = x");
+          test_case "as an annotated parameter" `Quick
+            (program_parses_as "(fun zero (_ : Float) : Int = 0)"
+               "fun zero(_ : Float) : Int = 0");
+          test_case "as a parameter of an fn" `Quick
+            (parses_as "(fn (_) 1)" "fn (_) -> 1");
+          test_case "as an expression" `Quick
+            (fails_with
+               "1:8: `_` stands for something that is not used, so it has no \
+                value"
+               "main = _");
+          test_case "as an operand" `Quick
+            (fails_with
+               "1:12: `_` stands for something that is not used, so it has no \
+                value"
+               "main = 1 + _");
+          test_case "as an expression is told to name it" `Quick
+            (hints
+               "`_` marks a parameter or a part of a pattern that is not used; \
+                give it a name to use it"
+               "fun f(_) = _");
+          test_case "as the name of a value" `Quick
+            (fails_with "1:1: `_` cannot name a value" "_ = 1");
+          test_case "as the name of a binding" `Quick
+            (fails_with "1:12: `_` cannot name a value" "main = let _ = 1 in 2");
+          test_case "as the name of a value is told to name it" `Quick
+            (hints
+               "`_` marks a parameter or a part of a pattern that is not used; \
+                a value is declared to be used, so give it a name"
+               "_ = 1");
+          test_case "as the name of a function" `Quick
+            (fails_with "1:5: `_` cannot name a function" "fun _() = 1");
+          test_case "as the name of a function gets a hint" `Quick
+            (hints
+               "`_` marks a parameter or a part of a pattern that is not used"
+               "fun _() = 1");
+          test_case "a name that starts with an underscore is a name" `Quick
+            (program_parses_as "(_x = 1) (main = _x)" "_x = 1 main = _x");
+        ] );
+      ( "reserved words",
+        [
+          test_case "type" `Quick
+            (fails_with "1:7: expected a parameter name, but found `type`"
+               "fun f(type) = 1");
+          test_case "match" `Quick
+            (fails_with "1:1: expected a declaration, but found `match`"
+               "match = 1");
+          test_case "with" `Quick
+            (fails_with "1:8: expected an expression, but found `with`"
+               "main = with");
+          test_case "end" `Quick
+            (fails_with "1:1: expected a declaration, but found `end`" "end = 1");
+          test_case "case and of are names" `Quick
+            (program_parses_as "(fun f (case, of) = (+ case of))"
+               "fun f(case, of) = case + of");
+          test_case "case and of as arguments" `Quick
+            (parses_as "(call f case of)" "f(case, of)");
+          test_case "case called with of" `Quick
+            (parses_as "(call case of)" "case(of)");
+          test_case "case before a binding named of" `Quick
+            (parses_as "(let [(x = case) (of = 2)] (+ x of))"
+               "let x = case of = 2 in x + of");
+          test_case "switch is a name" `Quick
+            (parses_as "(call switch 1)" "switch(1)");
+          test_case "data and enum are names" `Quick
+            (program_parses_as "(data = 1) (enum : Int = data)"
+               "data = 1 enum : Int = data");
+          test_case "alias and when are names" `Quick
+            (program_parses_as "(alias = 1) (when = alias)"
+               "alias = 1 when = alias");
+        ] );
+      ( "constructor errors",
+        [
+          test_case "an argument beside a constructor" `Quick
+            (fails_with "1:15: the arguments of a constructor go in parentheses"
+               "main = Circle 1.0");
+          test_case "an argument beside a constructor gets the parentheses"
+            `Quick
+            (hints "write `Circle(1.0)`" "main = Circle 1.0");
+          test_case "a name beside a constructor" `Quick
+            (hints "write `Some(x)`" "main = Some x");
+          test_case "several arguments beside a constructor" `Quick
+            (hints "write `Pair(1, x)`" "main = Pair 1 x");
+          test_case "a constructor beside a constructor" `Quick
+            (hints "write `Some(None)`" "main = Some None");
+          test_case "the arguments stop where the next declaration starts"
+            `Quick
+            (hints "write `Some(1)`" "main = Some 1 other = 2");
+          test_case "a capitalised name at the top level" `Quick
+            (fails_with
+               "1:1: expected a declaration, but found the name `Shape`"
+               "Shape = Circle | Square");
+          test_case "a capitalised name at the top level is pointed to type"
+            `Quick
+            (hints
+               "a type is declared with `type`, as in `type Shape = …`; the \
+                names of values and functions start with a lowercase letter"
+               "Shape = Circle | Square");
+        ] );
+      ( "type errors",
+        [
+          test_case "arguments beside a type" `Quick
+            (fails_with "1:12: the arguments of a type go in parentheses"
+               "x : Option Int = None");
+          test_case "arguments beside a type get the parentheses" `Quick
+            (hints "write `Option(Int)`" "x : Option Int = None");
+          test_case "a type variable beside a type" `Quick
+            (hints "write `Tree(a)`" "fun size(tree : Tree a) = 1");
+          test_case "several arguments beside a type" `Quick
+            (hints "write `Either(Int, b)`" "fun f(e : Either Int b) = 1");
+          test_case "a type applied to nothing" `Quick
+            (fails_with "1:5: `Option()` has nothing between its parentheses"
+               "x : Option() = None");
+          test_case "a type applied to nothing is told what goes there" `Quick
+            (hints
+               "the types that `Option` is applied to go between the \
+                parentheses, as in `Option(Int)`"
+               "x : Option() = None");
+          test_case "unclosed type arguments" `Quick
+            (fails_with
+               "1:16: expected `,` or `)` in this list of type arguments, but \
+                found `=`"
+               "x : Option(Int = None");
+          test_case "an applied type before an arrow" `Quick
+            (fails_with
+               "1:11: the parameters of a function type go in parentheses"
+               "fun f(g : Option(a) -> a) = g");
+          test_case "an applied type before an arrow gets the parentheses"
+            `Quick
+            (hints "write `(Option(a)) -> …`" "fun f(g : Option(a) -> a) = g");
+        ] );
+      ( "type declaration errors",
+        [
+          test_case "no name" `Quick
+            (fails_with "1:6: expected a type name after `type`, but found `=`"
+               "type = A");
+          test_case "a lowercase name" `Quick
+            (fails_with "1:6: type names start with an uppercase letter"
+               "type shape = Circle");
+          test_case "an alias" `Quick
+            (fails_with "1:6: there are no type aliases"
+               "type alias Meters = Float");
+          test_case "an alias is pointed to a constructor" `Quick
+            (hints
+               "to give a type a name of its own, wrap it in a constructor, as \
+                in `type Meters = Meters(Float)`"
+               "type alias Meters = Float");
+          test_case "a parameter beside the name" `Quick
+            (fails_with "1:13: the parameters of a type go in parentheses"
+               "type Option a = Some(a) | None");
+          test_case "a parameter beside the name gets the parentheses" `Quick
+            (hints "write `type Option(a) = …`" "type Option a = Some(a) | None");
+          test_case "several parameters beside the name" `Quick
+            (hints "write `type Either(a, b) = …`"
+               "type Either a b = Left(a) | Right(b)");
+          test_case "a parameter in angle brackets" `Quick
+            (fails_with "1:12: the parameters of a type go in parentheses"
+               "type Option<a> = Some(a) | None");
+          test_case "parameters in angle brackets get the parentheses" `Quick
+            (hints "write `type Either(a, b) = …`"
+               "type Either<a, b> = Left(a) | Right(b)");
+          test_case "a name on the next line is not a parameter" `Quick
+            (fails_with
+               "2:1: expected `=` before the constructors of `Shape`, but \
+                found the name `main`"
+               "type Shape\nmain = 1");
+          test_case "empty parameters" `Quick
+            (fails_with "1:12: `Option` has nothing between its parentheses"
+               "type Option() = None");
+          test_case "empty parameters can be dropped" `Quick
+            (hints
+               "a type without parameters is written without parentheses: \
+                `type Option = …`"
+               "type Option() = None");
+          test_case "a capitalised parameter" `Quick
+            (fails_with
+               "1:13: expected a type parameter, but found the name `A`"
+               "type Option(A) = None");
+          test_case "a parameter that starts with an underscore" `Quick
+            (fails_with
+               "1:13: expected a type parameter, but found the name `_a`"
+               "type Option(_a) = None");
+          test_case "a parameter that is not a variable gets a hint" `Quick
+            (hints
+               "the parameters of a type are type variables, which start with \
+                a lowercase letter, as in `type Option(a) = …`"
+               "type Option(Int) = None");
+          test_case "unclosed parameters" `Quick
+            (fails_with
+               "1:15: expected `,` or `)` in this list of type parameters, but \
+                found `=`"
+               "type Option(a = Some(a)");
+          test_case "no `=`" `Quick
+            (fails_with
+               "1:12: expected `=` before the constructors of `Shape`, but \
+                found the name `Circle`"
+               "type Shape Circle");
+          test_case "a bar before the first constructor" `Quick
+            (fails_with
+               "1:14: the first constructor of a type follows `=`, without a \
+                `|`"
+               "type Shape = | Circle | Square");
+          test_case "a bar before the first constructor, on its own line" `Quick
+            (fails_with
+               "2:3: the first constructor of a type follows `=`, without a `|`"
+               "type Shape =\n  | Circle\n  | Square");
+          test_case "a bar before the first constructor is told where it goes"
+            `Quick
+            (hints
+               "`|` goes between constructors: `type Shape = First | Second`"
+               "type Shape = | Circle | Square");
+          test_case "commas between constructors" `Quick
+            (fails_with
+               "1:20: the constructors of a type are separated by `|`, not `,`"
+               "type Shape = Circle, Square");
+          test_case "commas between constructors get the bar" `Quick
+            (hints "write `type Shape = First | Second`"
+               "type Shape = Circle, Square");
+          test_case "a lowercase constructor" `Quick
+            (fails_with "1:14: constructor names start with an uppercase letter"
+               "type Shape = circle | Square");
+          test_case "a lowercase constructor after a bar" `Quick
+            (fails_with "1:23: constructor names start with an uppercase letter"
+               "type Shape = Circle | square");
+          test_case "no constructors" `Quick
+            (fails_with
+               "1:13: expected a constructor, but found the end of the file"
+               "type Shape =");
+          test_case "no constructors before the next declaration" `Quick
+            (fails_with "2:1: expected a constructor, but found the name `main`"
+               "type Shape =\nmain = 1");
+          test_case "no constructor after a bar" `Quick
+            (fails_with "2:1: expected a constructor, but found `fun`"
+               "type Shape = Circle |\nfun f() = 1");
+          test_case "no constructors gets an example" `Quick
+            (hints
+               "a type lists its constructors, as in `type Shape = \
+                Circle(Float) | Square(Float)`"
+               "type Shape =");
+          test_case "a function type without parentheses in the data" `Quick
+            (fails_with
+               "1:24: the parameters of a function type go in parentheses"
+               "type Handler = Handler(Int -> Int)");
+          test_case "empty parentheses after a constructor" `Quick
+            (fails_with
+               "1:20: a constructor without data is written without parentheses"
+               "type Shape = Circle()");
+          test_case "empty parentheses after a constructor can be dropped"
+            `Quick
+            (hints "write `Circle`" "type Shape = Circle()");
+          test_case "named data" `Quick
+            (fails_with "1:21: the data of a constructor has no names"
+               "type Shape = Circle(radius : Float)");
+          test_case "named data is told to drop the name" `Quick
+            (hints
+               "write the type alone, without `radius :`; what a constructor \
+                carries is told apart by its position"
+               "type Shape = Circle(radius : Float)");
+          test_case "data beside a constructor" `Quick
+            (fails_with "1:21: the data of a constructor goes in parentheses"
+               "type Shape = Circle Float");
+          test_case "data beside a constructor gets the parentheses" `Quick
+            (hints "write `Circle(Float)`" "type Shape = Circle Float");
+          test_case "several types beside a constructor" `Quick
+            (hints "write `Rectangle(Float, Float)`"
+               "type Shape = Rectangle Float Float | Square");
+          test_case "a type variable beside a constructor" `Quick
+            (hints "write `Some(a)`" "type Option(a) = Some a | None");
+          test_case "data beside a constructor stops at the next declaration"
+            `Quick
+            (hints "write `Circle(Float)`" "type Shape = Circle Float\nmain = 1");
+          test_case "data after `of`" `Quick
+            (fails_with "1:19: the data of a constructor goes in parentheses"
+               "type Shape = Rect of float * float");
+          test_case "data after `of` gets the parentheses" `Quick
+            (hints "write `Rect(Float, Float)`"
+               "type Shape = Rect of float * float");
+          test_case "unclosed data" `Quick
+            (fails_with
+               "1:26: expected `,` or `)` in the data of `Circle`, but found \
+                the end of the file"
+               "type Shape = Circle(Float");
+          test_case "a type inside a let" `Quick
+            (fails_with
+               "1:12: a type is declared at the top level of a file, not \
+                inside a `let` block"
+               "main = let type A = B in 1");
+          test_case "a type inside a let is told to move" `Quick
+            (hints
+               "move it out of the `let` block; a type can be used anywhere in \
+                the file"
+               "main = let type A = B in 1");
+          test_case "data" `Quick
+            (fails_with
+               "1:1: `data` is not a keyword in Midnite; a type is declared \
+                with `type`"
+               "data Shape = Circle | Square");
+          test_case "enum" `Quick
+            (fails_with
+               "1:1: `enum` is not a keyword in Midnite; a type is declared \
+                with `type`"
+               "enum Shape { Circle, Square }");
+          test_case "data is pointed to type" `Quick
+            (hints "write `type Shape = …`" "data Shape = Circle | Square");
+          test_case "a file is a list of declarations" `Quick
+            (hints
+               "a file is a list of declarations: `type Name = …`, `fun \
+                name(…) : Type = …` or `name = …`"
+               "1 + 2");
+        ] );
+      ( "match errors",
+        [
+          test_case "no with" `Quick
+            (fails_with
+               "1:16: expected `with` after the value to match, but found `|`"
+               "main = match x | A -> 1 end");
+          test_case "no with gets the shape of a match" `Quick
+            (hints "a match looks like `match x with | pattern -> … end`"
+               "main = match x | A -> 1 end");
+          test_case "braces" `Quick
+            (fails_with
+               "1:16: expected `with` after the value to match, but found `{`"
+               "main = match x { A -> 1 }");
+          test_case "braces are told to go" `Quick
+            (hints
+               "a match looks like `match x with | pattern -> … end`, without \
+                braces"
+               "main = match x { A -> 1 }");
+          test_case "no subject" `Quick
+            (fails_with "1:14: expected an expression, but found `with`"
+               "main = match with | A -> 1 end");
+          test_case "no branches" `Quick
+            (fails_with "1:21: this `match` has no branches"
+               "main = match x with end");
+          test_case "no bar before the first branch" `Quick
+            (fails_with
+               "1:21: expected `|` in front of the first branch, but found the \
+                name `A`"
+               "main = match x with A -> 1 | B -> 2 end");
+          test_case "no bar before the first branch gets a hint" `Quick
+            (hints "every branch starts with `|`, the first one too"
+               "main = match x with A -> 1 | B -> 2 end");
+          test_case "no end" `Quick
+            (fails_with
+               "1:29: expected `|` or `end`, but found the end of the file"
+               "main = match x with | A -> 1");
+          test_case "no end before the next declaration" `Quick
+            (fails_with "4:1: expected `|` or `end`, but found the name `other`"
+               "main =\n  match x with\n  | A -> 1\nother = 2");
+          test_case "no end is told which match is open" `Quick
+            (hints
+               "the `match` on line 2 is still open; a `match` ends with `end`"
+               "main =\n  match x with\n  | A -> 1\nother = 2");
+          test_case "no end before a parenthesis" `Quick
+            (fails_with "1:31: expected `|` or `end`, but found `)`"
+               "main = f(match x with | A -> 1)");
+          test_case "the inner match takes the end" `Quick
+            (hints
+               "the `match` on line 1 is still open; a `match` ends with `end`"
+               "main = match a with\n  | A -> match b with\n    | B -> 1\n  end");
+          test_case "an end too many" `Quick
+            (fails_with "1:34: expected a declaration, but found `end`"
+               "main = match x with | A -> 1 end end");
+          test_case "no body" `Quick
+            (fails_with "1:28: expected an expression, but found `end`"
+               "main = match x with | A -> end");
+          test_case "no arrow" `Quick
+            (fails_with "1:25: expected `->` after this pattern, but found `=`"
+               "main = match x with | A = 1 end");
+          test_case "a fat arrow" `Quick
+            (fails_with
+               "1:25: `=>` is not an arrow in Midnite; write `->` instead"
+               "main = match x with | A => 1 end");
+          test_case "a guard" `Quick
+            (fails_with "1:25: expected `->` after this pattern, but found `if`"
+               "main = match x with | n if n > 0 -> 1 end");
+          test_case "a guard after a constructor" `Quick
+            (fails_with
+               "1:25: expected `->` after this pattern, but found the name \
+                `when`"
+               "main = match x with | A when c -> 1 end");
+          test_case "a guard is told to test in the branch" `Quick
+            (hints
+               "a branch has no condition of its own; test inside it, as in `| \
+                n -> if n > 0 then … else …`"
+               "main = match x with | n when n > 0 -> 1 end");
+          test_case "two patterns in a branch" `Quick
+            (fails_with "1:25: expected `->` after this pattern, but found `|`"
+               "main = match x with | A | B -> 1 end");
+          test_case "two patterns in a branch get a hint" `Quick
+            (hints "a branch has one pattern; write a branch for each"
+               "main = match x with | A | B -> 1 end");
+          test_case "case of" `Quick
+            (fails_with
+               "1:8: `case` is not a keyword in Midnite; a match is written \
+                `match … with | pattern -> … end`"
+               "main = case x of A -> 1");
+          test_case "case of with a call" `Quick
+            (fails_with
+               "2:3: `case` is not a keyword in Midnite; a match is written \
+                `match … with | pattern -> … end`"
+               "main =\n  case f(x, y) of\n    A -> 1");
+          test_case "switch" `Quick
+            (fails_with
+               "1:8: `switch` is not a keyword in Midnite; a match is written \
+                `match … with | pattern -> … end`"
+               "main = switch (x) { A -> 1 }");
+        ] );
+      ( "pattern errors",
+        [
+          test_case "a Float" `Quick
+            (fails_with "1:23: a Float cannot be a pattern"
+               "main = match x with | 1.5 -> 1 end");
+          test_case "a negative Float" `Quick
+            (fails_with "1:23: a Float cannot be a pattern"
+               "main = match x with | -1.5 -> 1 end");
+          test_case "a Float inside a constructor" `Quick
+            (fails_with "1:30: a Float cannot be a pattern"
+               "main = match x with | Circle(1.0) -> 1 end");
+          test_case "a Float is told to compare in the branch" `Quick
+            (hints
+               "two Floats that should be equal often are not quite; match a \
+                name and compare it in the branch, as in `| x -> if x == 1.5 \
+                then … else …`"
+               "main = match x with | 1.5 -> 1 end");
+          test_case "a minus sign before a name" `Quick
+            (fails_with
+               "1:24: expected a number after `-` in this pattern, but found \
+                the name `x`"
+               "main = match x with | -x -> 1 end");
+          test_case "empty parentheses" `Quick
+            (fails_with
+               "1:23: a constructor without data is written without parentheses"
+               "main = match x with | None() -> 1 end");
+          test_case "empty parentheses can be dropped" `Quick
+            (hints "write `None`" "main = match x with | None() -> 1 end");
+          test_case "an argument beside a constructor" `Quick
+            (fails_with "1:28: the arguments of a constructor go in parentheses"
+               "main = match x with | Some y -> 1 end");
+          test_case "an argument beside a constructor gets the parentheses"
+            `Quick
+            (hints "write `Some(y)`" "main = match x with | Some y -> 1 end");
+          test_case "several arguments beside a constructor" `Quick
+            (hints "write `Pair(a, 1)`"
+               "main = match x with | Pair a 1 -> 1 end");
+          test_case "parentheses" `Quick
+            (fails_with "1:23: expected a pattern, but found `(`"
+               "main = match x with | (a, b) -> 1 end");
+          test_case "parentheses are not a pattern" `Quick
+            (hints
+               "a pattern is a constructor such as `Some(x)`, a name, `_` or \
+                an Int; it takes no parentheses of its own, and there are no \
+                tuples yet"
+               "main = match x with | (a, b) -> 1 end");
+          test_case "else" `Quick
+            (fails_with "1:32: expected a pattern, but found `else`"
+               "main = match x with | A -> 1 | else -> 2 end");
+          test_case "else is pointed to the underscore" `Quick
+            (hints "the branch that matches everything else is `| _ -> …`"
+               "main = match x with | A -> 1 | else -> 2 end");
+          test_case "no pattern" `Quick
+            (fails_with "1:23: expected a pattern, but found `->`"
+               "main = match x with | -> 1 end");
+          test_case "unclosed arguments" `Quick
+            (fails_with
+               "1:30: expected `,` or `)` in this pattern, but found `->`"
+               "main = match x with | Some(y -> 1 end");
         ] );
       ( "locations",
         [

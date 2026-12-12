@@ -8,6 +8,14 @@ let max_safe_integer = 9007199254740991L
 type context = {
   mutable helpers : Runtime.helper list;
       (** The runtime helpers the program needs. *)
+  structural : (int * int) list;
+      (** Where the [==] and [/=] expressions that compare values of a declared
+          type start and stop in the source. *)
+  alone : string list;
+      (** The constructors that are the only one of their type. A value of such
+          a type needs no test to know how it was built. *)
+  mutable temporaries : int;
+      (** How many names have been made up in the declaration being compiled. *)
 }
 
 (* Refer to a runtime helper, noting that the module has to include it. *)
@@ -25,6 +33,41 @@ let helper context (wanted : Runtime.helper) : Js.expr =
    [$] cannot appear in a Midnite name, so the suffix cannot clash. *)
 let name identifier =
   if Js.reserved identifier then identifier ^ "$" else identifier
+
+(* The JavaScript names of the parameters of a function. One that is not used
+   still needs a name, and JavaScript wants them all to differ. *)
+let parameters (params : Ast.param list) =
+  let _, names =
+    List.fold_left
+      (fun (unused, names) (param : Ast.param) ->
+        if param.name.node = Ast.unused then
+          ( unused + 1,
+            (if unused = 0 then "_" else Printf.sprintf "_$%d" unused) :: names
+          )
+        else (unused, name param.name.node :: names))
+      (0, []) params
+  in
+  List.rev names
+
+(* A value of a declared type is an object: its constructor under [$], and the
+   arguments of that constructor under [$0], [$1] and so on. *)
+let tag = "$"
+let field index = Printf.sprintf "$%d" index
+
+(* An integer literal. [n] can only be negative in a pattern. *)
+let integer (location : Location.t) n : Js.expr =
+  if Int64.compare (Int64.abs n) max_safe_integer > 0 then
+    Diagnostics.fail location
+      ~hint:
+        (Printf.sprintf
+           "an Int is a JavaScript number for now, which is exact only up to \
+            %Ld"
+           max_safe_integer)
+      (Printf.sprintf "the integer %Ld is too large for the JavaScript backend"
+         n);
+  if Int64.compare n 0L < 0 then
+    Js.Unary (Js.Negate, Js.Number (Int64.to_string (Int64.neg n)))
+  else Js.Number (Int64.to_string n)
 
 let float_literal value =
   if value = Float.infinity then "Infinity"
@@ -94,24 +137,47 @@ let builtin_value context (builtin : Type_checker.builtin) : Js.expr =
 (* Whether an expression in return position has to be compiled as statements. *)
 let rec needs_statements (expr : Ast.expr) =
   match expr.node with
-  | Let _ -> true
+  | Let _ | Match _ -> true
   | If (_, then_branch, else_branch) ->
       needs_statements then_branch || needs_statements else_branch
   | _ -> false
 
+(* What has to hold for [pattern] to match [target], and the names that the
+   pattern gives to parts of it. The tests are in the order they have to be
+   made in: a part is only looked at once the value is known to have it. *)
+let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
+    Js.expr list * Js.stmt list =
+  match pattern.node with
+  | PatternWildcard -> ([], [])
+  | PatternName identifier -> ([], [ Js.Const (name identifier, target) ])
+  | PatternInt n ->
+      ([ Js.Binary (Js.StrictEqual, target, integer pattern.location n) ], [])
+  | PatternConstructor ({ node = "True"; _ }, _) -> ([ target ], [])
+  | PatternConstructor ({ node = "False"; _ }, _) ->
+      ([ Js.Unary (Js.Not, target) ], [])
+  | PatternConstructor (constructor, arguments) ->
+      let built_by =
+        if List.mem constructor.node context.alone then []
+        else
+          [
+            Js.Binary
+              ( Js.StrictEqual,
+                Js.Member (target, tag),
+                Js.String constructor.node );
+          ]
+      in
+      List.fold_left
+        (fun (tests, names) (index, argument) ->
+          let more_tests, more_names =
+            pattern_tests context (Js.Member (target, field index)) argument
+          in
+          (tests @ more_tests, names @ more_names))
+        (built_by, [])
+        (List.mapi (fun index argument -> (index, argument)) arguments)
+
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
-  | Int n ->
-      if Int64.compare n max_safe_integer > 0 then
-        Diagnostics.fail expr.location
-          ~hint:
-            (Printf.sprintf
-               "an Int is a JavaScript number for now, which is exact only up \
-                to %Ld"
-               max_safe_integer)
-          (Printf.sprintf
-             "the integer %Ld is too large for the JavaScript backend" n);
-      Js.Number (Int64.to_string n)
+  | Int n -> integer expr.location n
   | Float value -> Js.Number (float_literal value)
   | Var identifier -> (
       (* A built-in name cannot be redefined, so the name alone tells. *)
@@ -120,10 +186,23 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       | None -> Js.Ident (name identifier))
   | Constructor "True" -> Js.Bool true
   | Constructor "False" -> Js.Bool false
-  | Constructor other -> invalid_arg ("Codegen: unknown constructor " ^ other)
+  | Constructor identifier ->
+      (* A function when it takes arguments and a value when it does not, as
+         in Midnite. *)
+      Js.Ident (name identifier)
   | Unary ((Negate | NegateFloat), operand) ->
       Js.Unary (Js.Negate, expression context operand)
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
+  | Binary (((Eq | NotEq) as op), left, right)
+    when List.mem
+           (expr.location.span.start, expr.location.span.stop)
+           context.structural ->
+      let equal =
+        Js.Call
+          ( helper context Runtime.Equal,
+            [ expression context left; expression context right ] )
+      in
+      if op = Eq then equal else Js.Unary (Js.Not, equal)
   | Binary (op, left, right) -> (
       let left = expression context left in
       let right = expression context right in
@@ -145,13 +224,13 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         ( expression context condition,
           expression context then_branch,
           expression context else_branch )
-  | Let _ ->
+  | Let _ | Match _ ->
       (* Statements standing in for an expression: an arrow function that is
          called on the spot. *)
       Js.Call (Js.Arrow ([], Js.Block (body context expr)), [])
   | Lambda (params, definition) ->
       Js.Arrow
-        ( List.map (fun (param : Ast.param) -> name param.name.node) params,
+        ( parameters params,
           if needs_statements definition then Js.Block (body context definition)
           else Js.Expression (expression context definition) )
 
@@ -168,6 +247,39 @@ and body context (expr : Ast.expr) : Js.stmt list =
             body context then_branch,
             body context else_branch );
       ]
+  | Match { subject; branches; _ } ->
+      (* The value is looked at many times, so it needs a name. *)
+      let target, named =
+        match subject.node with
+        | Var identifier when Type_checker.builtin identifier = None ->
+            (Js.Ident (name identifier), [])
+        | _ ->
+            context.temporaries <- context.temporaries + 1;
+            let temporary = Printf.sprintf "$m%d" context.temporaries in
+            ( Js.Ident temporary,
+              [ Js.Const (temporary, expression context subject) ] )
+      in
+      (* The branches are tried in order. The type checker has made sure that
+         one of them matches, so the last one is not tested. *)
+      let rec chain (branches : Ast.branch list) =
+        match branches with
+        | [] -> invalid_arg "Codegen: a match without branches"
+        | branch :: rest -> (
+            let tests, names = pattern_tests context target branch.pattern in
+            let chosen = names @ body context branch.body in
+            match (tests, rest) with
+            | [], _ | _, [] -> chosen
+            | first :: more, _ ->
+                [
+                  Js.If
+                    ( List.fold_left
+                        (fun all test -> Js.Binary (Js.And, all, test))
+                        first more,
+                      chosen,
+                      chain rest );
+                ])
+      in
+      named @ chain branches
   | _ -> [ Js.Return (expression context expr) ]
 
 and declaration context (decl : Ast.decl) : Js.stmt =
@@ -176,15 +288,60 @@ and declaration context (decl : Ast.decl) : Js.stmt =
       Js.Const (name identifier, expression context definition)
   | Function { name = { node = identifier; _ }; params; body = definition; _ }
     ->
+      Js.Function (name identifier, parameters params, body context definition)
+
+(* A constructor that takes arguments is a function that builds the object. One
+   that takes none is that object, built once. *)
+let constructor ((identifier, arguments) : string * Type_checker.ty list) :
+    Js.stmt =
+  let built_by = (tag, Js.String identifier) in
+  match arguments with
+  | [] -> Js.Const (name identifier, Js.Object [ built_by ])
+  | _ ->
+      let fields = List.mapi (fun index _ -> field index) arguments in
       Js.Function
         ( name identifier,
-          List.map (fun (param : Ast.param) -> name param.name.node) params,
-          body context definition )
+          fields,
+          [
+            Js.Return
+              (Js.Object
+                 (built_by
+                 :: List.map (fun field -> (field, Js.Ident field)) fields));
+          ] )
 
 let program (checked : Type_checker.checked) : Js.stmt list =
-  let context = { helpers = [] } in
+  let context =
+    {
+      helpers = [];
+      structural =
+        List.map
+          (fun (location : Location.t) ->
+            (location.span.start, location.span.stop))
+          checked.structural_equalities;
+      alone =
+        List.filter_map
+          (fun (declaration : Type_checker.type_declaration) ->
+            match declaration.constructors with
+            | [ (only, _) ] -> Some only
+            | _ -> None)
+          checked.type_declarations;
+      temporaries = 0;
+    }
+  in
+  let constructors =
+    List.concat_map
+      (fun (declaration : Type_checker.type_declaration) ->
+        declaration.constructors)
+      checked.type_declarations
+  in
   let declarations = checked.functions @ checked.values in
-  let compiled = List.map (declaration context) declarations in
+  let compiled =
+    List.map
+      (fun decl ->
+        context.temporaries <- 0;
+        declaration context decl)
+      declarations
+  in
   let helpers =
     Runtime.all
     |> List.filter (fun helper -> List.mem helper context.helpers)
@@ -192,13 +349,14 @@ let program (checked : Type_checker.checked) : Js.stmt list =
   in
   let exports =
     List.map
-      (fun decl ->
-        let identifier = (Ast.decl_name decl).node in
-        (name identifier, identifier))
-      declarations
+      (fun identifier -> (name identifier, identifier))
+      (List.map fst constructors
+      @ List.map (fun decl -> (Ast.decl_name decl).node) declarations)
   in
   [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
-  @ helpers @ compiled @ [ Js.Export exports ]
+  @ helpers
+  @ List.map constructor constructors
+  @ compiled @ [ Js.Export exports ]
 
 let generate checked =
   Diagnostics.catch (fun () -> Js.to_string (program checked))
@@ -210,8 +368,9 @@ let generate checked =
    spell any lowercase JavaScript global: a value named [console] replaces the
    real one for the whole script. So the glue reaches Node.js only through
    names that start with [$], which cannot appear in a Midnite name. The
-   capitalised globals it uses, such as [String], cannot be Midnite values
-   either. *)
+   capitalised globals it uses, such as [String], could only be taken by a
+   constructor, and {!Js.reserved} has a constructor of such a name compiled
+   under another one. *)
 let runner_prelude =
   {|import $console from "node:console";
 import $process from "node:process";
@@ -222,18 +381,104 @@ $process.on("uncaughtException", (error) => {
 });
 |}
 
-let print_main (ty : Type_checker.ty) =
+(* Writes a value the way it is written in Midnite. JavaScript cannot tell an
+   [Int] from a [Float] or say what a constructor carries, so the type comes
+   along, as {!described} puts it, with what every type of the program
+   declares. The type of what a constructor carries can mention the parameters
+   of its type by number; [fill] puts the arguments of [type] in their place. *)
+let show =
+  {|function $show(value, type, types) {
+  if (type === "Int") {
+    return String(value);
+  }
+  if (type === "Float") {
+    return Number.isInteger(value) ? value.toFixed(1) : String(value);
+  }
+  if (type === "Bool") {
+    return value ? "True" : "False";
+  }
+  if (type === "Function") {
+    return "<function>";
+  }
+  const fill = (part) => {
+    if (typeof part === "number") {
+      return type[part + 1];
+    }
+    return typeof part === "string" ? part : part.map(fill);
+  };
+  const carried = types[type[0]][value.$].map((part, index) =>
+    $show(value["$" + index], fill(part), types),
+  );
+  if (carried.length === 0) {
+    return value.$;
+  }
+  return value.$ + "(" + carried.join(", ") + ")";
+}
+|}
+
+(* A type as [$show] reads it: a string for a type that is built in, a list of
+   the name and the arguments for a declared type, and for a parameter of the
+   type being declared, its place among [parameters]. *)
+let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
   match ty with
+  | Int -> Js.String "Int"
+  | Float -> Js.String "Float"
+  | Named ("Bool", []) -> Js.String "Bool"
+  | Function _ -> Js.String "Function"
+  | Named (identifier, arguments) ->
+      Js.Array
+        (Js.String identifier :: List.map (described ~parameters) arguments)
+  | Variable identifier -> (
+      match List.find_index (String.equal identifier) parameters with
+      | Some index -> Js.Number (string_of_int index)
+      | None -> invalid_arg "Codegen: a type variable that is not a parameter")
+
+let print_main (checked : Type_checker.checked) =
+  match checked.main_type with
   | Int -> {|$console.log(String(main));|}
-  | Bool -> {|$console.log(main ? "True" : "False");|}
+  | Named ("Bool", []) -> {|$console.log(main ? "True" : "False");|}
   | Float ->
       {|$console.log(Number.isInteger(main) ? main.toFixed(1) : String(main));|}
+  | Named _ as ty ->
+      let types =
+        Js.Object
+          (List.map
+             (fun (declaration : Type_checker.type_declaration) ->
+               ( declaration.name,
+                 Js.Object
+                   (List.map
+                      (fun (identifier, arguments) ->
+                        ( identifier,
+                          Js.Array
+                            (List.map
+                               (described ~parameters:declaration.parameters)
+                               arguments) ))
+                      declaration.constructors) ))
+             checked.type_declarations)
+      in
+      (* The printer ends a module with a newline, and so does the script. *)
+      show ^ "\n"
+      ^ String.trim
+          (Js.to_string
+             [
+               Js.Evaluate
+                 (Js.Call
+                    ( Js.Member (Js.Ident "$console", "log"),
+                      [
+                        Js.Call
+                          ( Js.Ident "$show",
+                            [
+                              Js.Ident "main";
+                              described ~parameters:[] ty;
+                              types;
+                            ] );
+                      ] ));
+             ])
   | Function _ -> invalid_arg "Codegen: main cannot be a function"
   | Variable _ -> invalid_arg "Codegen: the type of main is not known"
 
 let generate_runnable (checked : Type_checker.checked) =
   Result.map
     (fun javascript ->
-      String.concat "\n"
-        [ runner_prelude; javascript; print_main checked.main_type; "" ])
+      String.concat "\n" [ runner_prelude; javascript; print_main checked; "" ])
     (generate checked)

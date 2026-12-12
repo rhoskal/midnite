@@ -1,7 +1,7 @@
 type t =
   | Int
   | Float
-  | Bool
+  | Named of string * t list
   | Function of t list * t
   | Variable of variable ref
 
@@ -11,8 +11,10 @@ and variable =
   | Rigid of string * int
   | Quantified of string option
 
+let bool = Named ("Bool", [])
 let fresh ~level = Variable (ref (Unsolved level))
 let rigid ~level name = Variable (ref (Rigid (name, level)))
+let quantified name = Variable (ref (Quantified (Some name)))
 
 let rec resolve ty =
   match ty with Variable { contents = Solved ty } -> resolve ty | _ -> ty
@@ -35,7 +37,8 @@ let unify expected actual =
   let solve variable level ty =
     let rec absorb part =
       match resolve part with
-      | Int | Float | Bool -> ()
+      | Int | Float -> ()
+      | Named (_, arguments) -> List.iter absorb arguments
       | Function (params, result) ->
           List.iter absorb params;
           absorb result
@@ -59,7 +62,11 @@ let unify expected actual =
     | Variable ({ contents = Unsolved level } as variable), ty
     | ty, Variable ({ contents = Unsolved level } as variable) ->
         solve variable level ty
-    | Int, Int | Float, Float | Bool, Bool -> ()
+    | Int, Int | Float, Float -> ()
+    | Named (name, arguments), Named (other_name, other_arguments)
+      when name = other_name
+           && List.compare_lengths arguments other_arguments = 0 ->
+        List.iter2 same arguments other_arguments
     | Function (params, result), Function (other_params, other_result)
       when List.compare_lengths params other_params = 0 ->
         List.iter2 same params other_params;
@@ -74,7 +81,8 @@ let unify expected actual =
 let generalize ~level ty =
   let rec visit ty =
     match resolve ty with
-    | Int | Float | Bool -> ()
+    | Int | Float -> ()
+    | Named (_, arguments) -> List.iter visit arguments
     | Function (params, result) ->
         List.iter visit params;
         visit result
@@ -92,7 +100,8 @@ let instantiate ~level ty =
   let replacements = ref [] in
   let rec copy ty =
     match resolve ty with
-    | (Int | Float | Bool) as ty -> ty
+    | (Int | Float) as ty -> ty
+    | Named (name, arguments) -> Named (name, List.map copy arguments)
     | Function (params, result) -> Function (List.map copy params, copy result)
     | Variable ({ contents = Quantified _ } as variable) -> (
         match List.assq_opt variable !replacements with
@@ -109,7 +118,8 @@ let instantiate ~level ty =
    most recently found first. *)
 let rec variables found ty =
   match resolve ty with
-  | Int | Float | Bool -> found
+  | Int | Float -> found
+  | Named (_, arguments) -> List.fold_left variables found arguments
   | Function (params, result) ->
       variables (List.fold_left variables found params) result
   | Variable variable ->
@@ -164,7 +174,11 @@ let printer types =
     match resolve ty with
     | Int -> "Int"
     | Float -> "Float"
-    | Bool -> "Bool"
+    | Named (name, []) -> name
+    | Named (name, arguments) ->
+        (* Applied the way a call is written: [Option(Int)]. *)
+        Printf.sprintf "%s(%s)" name
+          (String.concat ", " (List.map print arguments))
     | Function (params, result) ->
         (* The result is a whole type, so a function that returns a function
            needs no parentheses: [(Int) -> (Int) -> Int]. *)

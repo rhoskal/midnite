@@ -21,7 +21,11 @@
 type t =
   | Int
   | Float
-  | Bool
+  | Named of string * t list
+      (** A type that a [type] declaration introduces, with the types it is
+          applied to: [Shape], [Option(Int)]. [Bool] is one of these. Two of
+          them are the same when they have the same name and the same arguments;
+          what the declaration says is {!Type_checker}'s business. *)
   | Function of t list * t
       (** The parameter types, then the result type. Nothing is curried, so two
           function types only match when they take the same number of
@@ -43,8 +47,15 @@ and variable =
           written in the signature. It is never unified: every use of the
           function replaces it with a fresh variable. *)
 
+val bool : t
+(** The type of [True] and [False]: [Named ("Bool", [])]. *)
+
 val fresh : level:int -> t
 (** [fresh ~level] is a new unsolved variable. *)
+
+val quantified : string -> t
+(** [quantified name] is a new quantified variable called [name]: a parameter of
+    a declared type, as it appears in the types of its constructors. *)
 
 val rigid : level:int -> string -> t
 (** [rigid ~level name] is a new rigid variable called [name]. *)
@@ -52,8 +63,8 @@ val rigid : level:int -> string -> t
 val resolve : t -> t
 (** [resolve ty] is [ty] as far as it is known: a solved variable is replaced by
     what it stands for. Only the outermost constructor is looked at, so the
-    parameters and the result of a function type may still be solved variables.
-*)
+    parameters and the result of a function type, and the arguments of a named
+    type, may still be solved variables. *)
 
 (** Why two types cannot be the same. *)
 type failure =
