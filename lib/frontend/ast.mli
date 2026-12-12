@@ -176,6 +176,15 @@ val binary_op_symbol : binary_op -> string
 val decl_name : decl -> string located
 (** [decl_name decl] is the name a declaration introduces. *)
 
+val decl_body : decl -> expr
+(** [decl_body decl] is the definition of a value or of a function. *)
+
+val children : expr -> expr list
+(** [children expr] is the expressions directly inside [expr], in source order:
+    the operands of an operator, the callee and the arguments of a call, the
+    definitions and the body of a [let], the body of an [fn], and the subject
+    and the branch bodies of a [match]. *)
+
 val unused : string
 (** The name that marks a parameter as not used: ["_"]. *)
 

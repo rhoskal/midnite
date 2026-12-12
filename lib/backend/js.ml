@@ -37,6 +37,9 @@ and stmt =
   | Return of expr
   | Evaluate of expr
   | If of expr * stmt list * stmt list
+  | Loop of stmt list
+  | Assign of string * expr
+  | Continue
   | Export of (string * string) list
   | Comment of string
   | Raw of string
@@ -290,6 +293,21 @@ and stmt buffer indent statement =
   | If _ ->
       pad buffer indent;
       if_chain buffer indent statement
+  | Loop body ->
+      pad buffer indent;
+      add "while (true) {\n";
+      block buffer (indent + 1) body;
+      pad buffer indent;
+      add "}\n"
+  | Assign (name, value) ->
+      pad buffer indent;
+      add name;
+      add " = ";
+      expr buffer indent arrow_level value;
+      add ";\n"
+  | Continue ->
+      pad buffer indent;
+      add "continue;\n"
   | Export names ->
       let name (local, exported) =
         if local = exported then local

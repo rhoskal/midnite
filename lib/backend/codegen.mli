@@ -47,9 +47,17 @@
     what the values are built from; the type checker says which comparisons
     those are. The helper goes along a list in a loop.
 
-    A function that calls itself is a JavaScript function that calls itself, so
-    it can go no deeper than the JavaScript stack. One that walks a list goes as
-    deep as the list is long.
+    A function that calls itself as the last thing it does becomes a loop: the
+    call gives the parameters their next values and goes round again, so it
+    takes no stack however long it goes on. The last thing a function does is
+    its body, the branches of an [if] or a [match] in such a place, what follows
+    the [in] of a [let] there, and the right side of an [and] or an [or] there.
+    A parameter that a function made in the loop reads is copied at the start of
+    every turn, so that the function finds the value it was made with.
+
+    Any other call is a JavaScript call, so a function that calls itself and
+    then does something with the answer can go no deeper than the JavaScript
+    stack. One that walks a list that way goes as deep as the list is long.
 
     Both [Int] and [Float] are JavaScript numbers for now, so an [Int] is only
     exact up to 2^53 - 1. Integer literals beyond that are rejected here.
@@ -67,9 +75,7 @@ val generate : Type_checker.checked -> (string, Diagnostics.t) result
 
 val generate_runnable : Type_checker.checked -> (string, Diagnostics.t) result
 (** [generate_runnable program] is [generate program] wrapped as a script for
-    Node.js: it prints the value of [main] and reports a runtime failure as a
-    one-line message with a non-zero exit code. A stack that is full is such a
-    failure, with a message that says so.
+    Node.js that prints the value of [main]. {!launcher} is what runs it.
 
     A [main] that is a [String] is printed as the text it is. Any other value is
     printed the way it is written in Midnite, such as [Some(Circle(1.0))] or
@@ -80,3 +86,14 @@ val generate_runnable : Type_checker.checked -> (string, Diagnostics.t) result
     The script shares a scope with the program, so it refers to Node.js only
     through names that start with [$]; a program is free to define [console] or
     [process]. *)
+
+val stack_megabytes : int
+(** How much stack {!launcher} gives a program, in megabytes. Node.js gives its
+    main thread about one. *)
+
+val launcher : string
+(** The source of the Node.js script that runs what {!generate_runnable} makes,
+    as [node launcher program]. It runs the program on a thread that has
+    {!stack_megabytes} of stack, and reports a failure as a one-line message
+    with a non-zero exit code: an operation with no answer, a stack that is full
+    all the same, or memory that has run out. *)

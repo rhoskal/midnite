@@ -136,6 +136,23 @@ let binary_op_symbol op =
 let decl_name (decl : decl) =
   match decl.node with Value { name; _ } | Function { name; _ } -> name
 
+let decl_body (decl : decl) =
+  match decl.node with Value { body; _ } | Function { body; _ } -> body
+
+let children (expr : expr) : expr list =
+  match expr.node with
+  | Int _ | Float _ | String _ | Var _ | Constructor _ -> []
+  | List elements -> elements
+  | Unary (_, operand) -> [ operand ]
+  | Binary (_, left, right) -> [ left; right ]
+  | Call (callee, arguments) -> callee :: arguments
+  | If (condition, then_branch, else_branch) ->
+      [ condition; then_branch; else_branch ]
+  | Let (declarations, body) -> List.map decl_body declarations @ [ body ]
+  | Lambda (_, body) -> [ body ]
+  | Match { subject; branches; _ } ->
+      subject :: List.map (fun (branch : branch) -> branch.body) branches
+
 let unused = "_"
 
 (* A name applied to what it takes, the way a call is written. *)

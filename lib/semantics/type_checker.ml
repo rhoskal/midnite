@@ -2179,24 +2179,6 @@ and check_local env (decl : Ast.decl) : env =
       ensure_new env name;
       check_functions env [ decl ]
 
-let decl_body (decl : Ast.decl) =
-  match decl.node with Value { body; _ } | Function { body; _ } -> body
-
-(* The expressions directly inside [expr]. *)
-let children (expr : Ast.expr) : Ast.expr list =
-  match expr.node with
-  | Int _ | Float _ | String _ | Var _ | Constructor _ -> []
-  | List elements -> elements
-  | Unary (_, operand) -> [ operand ]
-  | Binary (_, left, right) -> [ left; right ]
-  | Call (callee, arguments) -> callee :: arguments
-  | If (condition, then_branch, else_branch) ->
-      [ condition; then_branch; else_branch ]
-  | Let (declarations, body) -> List.map decl_body declarations @ [ body ]
-  | Lambda (_, body) -> [ body ]
-  | Match { subject; branches; _ } ->
-      subject :: List.map (fun (branch : Ast.branch) -> branch.body) branches
-
 (* The top-level names an expression mentions, in any position. Shadowing is
    not allowed, so a name that exists at the top level always means that
    declaration. *)
@@ -2206,19 +2188,19 @@ let rec references (top_level : entry Names.t) (expr : Ast.expr) found =
   | _ ->
       List.fold_left
         (fun found child -> references top_level child found)
-        found (children expr)
+        found (Ast.children expr)
 
 (* Whether [expr] mentions [name] in the body of an [fn]. *)
 let mentions_inside_fn name (expr : Ast.expr) =
   let rec anywhere (expr : Ast.expr) =
     match expr.node with
     | Var other -> other = name
-    | _ -> List.exists anywhere (children expr)
+    | _ -> List.exists anywhere (Ast.children expr)
   in
   let rec inside_fn (expr : Ast.expr) =
     match expr.node with
     | Lambda (_, body) -> anywhere body
-    | _ -> List.exists inside_fn (children expr)
+    | _ -> List.exists inside_fn (Ast.children expr)
   in
   inside_fn expr
 
@@ -2303,7 +2285,7 @@ let initialization_order ~mentions (declarations : Ast.decl list) =
         | [ _ ] | [] ->
             Diagnostics.fail name.location
               ~hint:
-                (if mentions_inside_fn name.node (decl_body decl) then
+                (if mentions_inside_fn name.node (Ast.decl_body decl) then
                    Printf.sprintf
                      "`%s` is used inside an `fn`, and that counts as using it \
                       straight away; a function that calls itself is declared \
@@ -2764,7 +2746,7 @@ let check_declarations (program : Ast.program) =
     List.fold_left
       (fun map (decl : Ast.decl) ->
         Names.add (Ast.decl_name decl).node
-          (references top_level.names (decl_body decl) Name_set.empty)
+          (references top_level.names (Ast.decl_body decl) Name_set.empty)
           map)
       Names.empty program.declarations
   in

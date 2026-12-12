@@ -8,14 +8,21 @@ let run file : (unit, string) result =
   | Error message -> Error message
   | Ok javascript -> (
       let script = Filename.temp_file "midnite-" ".mjs" in
+      let launcher = Filename.temp_file "midnite-run-" ".mjs" in
+      let write path source =
+        Out_channel.with_open_bin path (fun channel ->
+            Out_channel.output_string channel source)
+      in
       let status =
         Fun.protect
-          ~finally:(fun () -> Sys.remove script)
+          ~finally:(fun () ->
+            Sys.remove script;
+            Sys.remove launcher)
           (fun () ->
-            Out_channel.with_open_bin script (fun channel ->
-                Out_channel.output_string channel javascript);
+            write script javascript;
+            write launcher Backend.Codegen.launcher;
             flush stdout;
-            Sys.command (Filename.quote_command "node" [ script ]))
+            Sys.command (Filename.quote_command "node" [ launcher; script ]))
       in
       match status with
       | 0 -> Ok ()

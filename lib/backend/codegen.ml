@@ -148,13 +148,71 @@ let builtin_value context (builtin : Type_checker.builtin) : Js.expr =
     ( [ parameter ],
       Js.Expression (builtin_call context builtin [ Js.Ident parameter ]) )
 
-(* Whether an expression in return position has to be compiled as statements. *)
-let rec needs_statements (expr : Ast.expr) =
+(* A function that calls itself as the last thing it does is compiled to a
+   loop: the call gives the parameters their next values and starts the next
+   turn, so the recursion takes no stack however long it goes on. *)
+type loop = {
+  callee : string;  (** The function, under its Midnite name. *)
+  slots : slot list;  (** One for each parameter, in order. *)
+}
+
+and slot = {
+  parameter : string;  (** The Midnite name of the parameter. *)
+  variable : string;
+      (** The JavaScript variable that a call assigns the next value to. *)
+  copied : bool;
+      (** Whether each turn starts by copying [variable] into a constant under
+          the name of the parameter, which is then what the turn reads. *)
+}
+
+(* What a call from a function to itself stores the next value of [parameter]
+   in, when the parameter cannot take it directly. A Midnite name has no [$]
+   in it, and no helper is called anything that starts this way. *)
+let next_value parameter = "$next_" ^ parameter
+
+(* The arguments of each call that [expr], whose value is returned, makes to
+   [callee] as the last thing it does. Shadowing is not allowed, so the name
+   can only mean the function. The right side of [and] and of [or] is such a
+   place too: once it is reached, its value is the value of the whole. *)
+let rec tail_calls callee (expr : Ast.expr) : Ast.expr list list =
   match expr.node with
-  | Let _ | Match _ -> true
+  | Call ({ node = Var identifier; _ }, arguments) when identifier = callee ->
+      [ arguments ]
   | If (_, then_branch, else_branch) ->
-      needs_statements then_branch || needs_statements else_branch
-  | _ -> false
+      tail_calls callee then_branch @ tail_calls callee else_branch
+  | Let (_, rest) -> tail_calls callee rest
+  | Match { branches; _ } ->
+      List.concat_map
+        (fun (branch : Ast.branch) -> tail_calls callee branch.body)
+        branches
+  | Binary ((And | Or), _, right) -> tail_calls callee right
+  | _ -> []
+
+(* Add every name that [expr] mentions to [names]. *)
+let rec note_names names (expr : Ast.expr) =
+  match expr.node with
+  | Var identifier -> Hashtbl.replace names identifier ()
+  | _ -> List.iter (note_names names) (Ast.children expr)
+
+(* The names that [expr] mentions inside an [fn] or a local [fun]: what a
+   function made while [expr] is worked out can still read afterwards. *)
+let captured (expr : Ast.expr) =
+  let names = Hashtbl.create 16 in
+  let rec outside (expr : Ast.expr) =
+    match expr.node with
+    | Lambda (_, definition) -> note_names names definition
+    | Let (declarations, rest) ->
+        List.iter
+          (fun (decl : Ast.decl) ->
+            match decl.node with
+            | Function { body; _ } -> note_names names body
+            | Value { body; _ } -> outside body)
+          declarations;
+        outside rest
+    | _ -> List.iter outside (Ast.children expr)
+  in
+  outside expr;
+  names
 
 (* What has to hold for [pattern] to match [target], and the names that the
    pattern gives to parts of it. The tests are in the order they have to be
@@ -269,27 +327,51 @@ let rec expression context (expr : Ast.expr) : Js.expr =
   | Let _ | Match _ ->
       (* Statements standing in for an expression: an arrow function that is
          called on the spot. *)
-      Js.Call (Js.Arrow ([], Js.Block (body context expr)), [])
+      Js.Call (Js.Arrow ([], Js.Block (body context None expr)), [])
   | Lambda (params, definition) ->
       Js.Arrow
         ( parameters params,
-          if needs_statements definition then Js.Block (body context definition)
-          else Js.Expression (expression context definition) )
+          match body context None definition with
+          | [ Js.Return value ] -> Js.Expression value
+          | statements -> Js.Block statements )
 
 (* Compile an expression whose value is returned: the body of a function, or
-   of an arrow function with a block for a body. *)
-and body context (expr : Ast.expr) : Js.stmt list =
-  match expr.node with
-  | Let (declarations, rest) ->
-      List.map (declaration context) declarations @ body context rest
-  | If (condition, then_branch, else_branch) when needs_statements expr ->
-      [
-        Js.If
-          ( expression context condition,
-            body context then_branch,
-            body context else_branch );
-      ]
-  | Match { subject; branches; _ } ->
+   of an arrow function with a block for a body. [loop] is the function that
+   [expr] is the body of, when that function is compiled to a loop.
+
+   An expression that comes to no more than one [return] is told apart by
+   what it compiled to, not by looking through it first: looking through the
+   rest of a long chain of [else if] at every step of it would take a time
+   that grows with the square of its length. *)
+and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
+  match (expr.node, loop) with
+  | Call ({ node = Var identifier; _ }, arguments), Some loop
+    when identifier = loop.callee ->
+      turn context loop arguments
+  | Let (declarations, rest), _ ->
+      let declared = List.map (declaration context) declarations in
+      declared @ body context loop rest
+  | If (condition, then_branch, else_branch), _ -> (
+      let condition = expression context condition in
+      let when_true = body context loop then_branch in
+      let when_false = body context loop else_branch in
+      match (when_true, when_false) with
+      | [ Js.Return when_true ], [ Js.Return when_false ] ->
+          [ Js.Return (Js.Conditional (condition, when_true, when_false)) ]
+      | _ -> [ Js.If (condition, when_true, when_false) ])
+  | Binary (((And | Or) as op), left, right), _ -> (
+      (* The right side is only worked out when the left side does not
+         settle the answer, so statements on that side go in a branch. *)
+      let left = expression context left in
+      match (op, body context loop right) with
+      | And, [ Js.Return right ] ->
+          [ Js.Return (Js.Binary (Js.And, left, right)) ]
+      | _, [ Js.Return right ] -> [ Js.Return (Js.Binary (Js.Or, left, right)) ]
+      | And, otherwise ->
+          [ Js.If (left, otherwise, [ Js.Return (Js.Bool false) ]) ]
+      | _, otherwise ->
+          [ Js.If (left, [ Js.Return (Js.Bool true) ], otherwise) ])
+  | Match { subject; branches; _ }, _ ->
       (* The value is looked at many times, so it needs a name. *)
       let target, named =
         match subject.node with
@@ -308,7 +390,7 @@ and body context (expr : Ast.expr) : Js.stmt list =
         | [] -> invalid_arg "Codegen: a match without branches"
         | branch :: rest -> (
             let tests, names = pattern_tests context target branch.pattern in
-            let chosen = names @ body context branch.body in
+            let chosen = names @ body context loop branch.body in
             match (tests, rest) with
             | [], _ | _, [] -> chosen
             | first :: more, _ ->
@@ -324,13 +406,107 @@ and body context (expr : Ast.expr) : Js.stmt list =
       named @ chain branches
   | _ -> [ Js.Return (expression context expr) ]
 
+(* A call from the function to itself, as the last thing it does: the
+   parameters get their next values and the next turn starts. An argument
+   that passes a parameter along as it is changes nothing.
+
+   The arguments are worked out in order and each one is assigned straight
+   away, unless an argument further on still reads its parameter: then the
+   value waits under a name of its own until the others are worked out. A
+   parameter that is copied every turn is read from its copy, so nothing ever
+   has to wait for it. *)
+and turn context (loop : loop) (arguments : Ast.expr list) : Js.stmt list =
+  let changed =
+    List.filter
+      (fun ((slot : slot), (argument : Ast.expr)) ->
+        match argument.node with
+        | Var identifier -> identifier <> slot.parameter
+        | _ -> true)
+      (List.combine loop.slots arguments)
+  in
+  let read_later = Hashtbl.create 8 in
+  let waits =
+    List.fold_right
+      (fun ((slot : slot), argument) waits ->
+        let wait = (not slot.copied) && Hashtbl.mem read_later slot.parameter in
+        note_names read_later argument;
+        wait :: waits)
+      changed []
+  in
+  let now, later =
+    List.fold_left2
+      (fun (now, later) ((slot : slot), argument) wait ->
+        let value = expression context argument in
+        if wait then
+          let waiting = next_value slot.parameter in
+          ( Js.Const (waiting, value) :: now,
+            Js.Assign (slot.variable, Js.Ident waiting) :: later )
+        else (Js.Assign (slot.variable, value) :: now, later))
+      ([], []) changed waits
+  in
+  List.rev now @ List.rev later @ [ Js.Continue ]
+
 and declaration context (decl : Ast.decl) : Js.stmt =
   match decl.node with
   | Value { name = { node = identifier; _ }; body = definition; _ } ->
       Js.Const (name identifier, expression context definition)
   | Function { name = { node = identifier; _ }; params; body = definition; _ }
-    ->
-      Js.Function (name identifier, parameters params, body context definition)
+    -> (
+      let variables = parameters params in
+      match tail_calls identifier definition with
+      | [] ->
+          Js.Function (name identifier, variables, body context None definition)
+      | calls ->
+          (* Whether some call gives each parameter a new value, by the
+             place of the parameter. *)
+          let changes = Array.make (List.length params) false in
+          List.iter
+            (fun arguments ->
+              List.iteri
+                (fun index ((param : Ast.param), (argument : Ast.expr)) ->
+                  match argument.node with
+                  | Var identifier when identifier = param.name.node -> ()
+                  | _ -> changes.(index) <- true)
+                (List.combine params arguments))
+            calls;
+          (* A function made in one turn can be called after the parameters
+             have moved on, and it has to find them as they were. So a
+             parameter that changes and that such a function reads is copied
+             at the start of every turn, and the copy is what the turn reads:
+             JavaScript makes a new constant each time round a loop. *)
+          let captured = captured definition in
+          let slots =
+            List.mapi
+              (fun index ((param : Ast.param), variable) ->
+                let parameter = param.name.node in
+                let copied =
+                  changes.(index) && Hashtbl.mem captured parameter
+                in
+                {
+                  parameter;
+                  variable = (if copied then next_value parameter else variable);
+                  copied;
+                })
+              (List.combine params variables)
+          in
+          let copies =
+            List.filter_map
+              (fun slot ->
+                if slot.copied then
+                  Some (Js.Const (name slot.parameter, Js.Ident slot.variable))
+                else None)
+              slots
+          in
+          Js.Function
+            ( name identifier,
+              List.map (fun slot -> slot.variable) slots,
+              [
+                Js.Loop
+                  (copies
+                  @ body context
+                      (Some { callee = identifier; slots })
+                      definition);
+              ] ))
 
 (* A constructor that takes arguments is a function that builds the object. One
    that takes none is that object, built once. *)
@@ -407,11 +583,7 @@ let program ?(needs = []) (checked : Type_checker.checked) : Js.stmt list =
 let generate checked =
   Diagnostics.catch (fun () -> Js.to_string (program checked))
 
-(* What JavaScript says when the stack is full, and what to say instead. *)
-let stack_is_full = "the recursion went too deep for the JavaScript stack"
-
-(* Node.js glue around the module. A failure while the module loads would
-   otherwise print a stack trace into the generated file.
+(* Node.js glue around the module.
 
    The glue shares a scope with the program, and a top-level Midnite name can
    spell any lowercase JavaScript global: a value named [console] replaces the
@@ -420,17 +592,46 @@ let stack_is_full = "the recursion went too deep for the JavaScript stack"
    capitalised globals it uses, such as [String], could only be taken by a
    constructor, and {!Js.reserved} has a constructor of such a name compiled
    under another one. *)
-let runner_prelude =
-  {|import $console from "node:console";
-import $process from "node:process";
+let runner_prelude = {|import $console from "node:console";
+|}
 
-$process.on("uncaughtException", (error) => {
-  const full = error instanceof RangeError && /call stack/.test(error.message);
-  $console.error("runtime error: " + (full ? "|}
-  ^ stack_is_full ^ {|" : error.message));
-  $process.exit(1);
+let stack_megabytes = 256
+
+(* The launcher is a module of its own, so it shares no name with the program
+   and can call Node.js by its usual names.
+
+   The program runs on a second thread because that is the only stack whose
+   size Node.js lets a program choose: its [--stack-size] flag moves the mark
+   that V8 stops at and not the stack under it, so a larger value crashes the
+   process where the real stack ends. A thread also parses the program on its
+   own stack, which an expression nested a few thousand levels deep needs.
+
+   A failure reaches the launcher as an [error] event, whether the program
+   threw it or Node.js could not load the program at all, and running out of
+   memory ends a thread with one as well, where it would abort the main
+   thread with a dump. *)
+let launcher =
+  Printf.sprintf
+    {|// Runs a program that the Midnite compiler made: node <this file> <program>
+import process from "node:process";
+import { Worker } from "node:worker_threads";
+
+const program = new Worker(process.argv[2], {
+  resourceLimits: { stackSizeMb: %d },
+});
+
+program.on("error", (error) => {
+  let message = error.message;
+  if (error instanceof RangeError && /call stack/.test(message)) {
+    message = "the recursion went too deep for the JavaScript stack";
+  } else if (error.code === "ERR_WORKER_OUT_OF_MEMORY") {
+    message = "the program ran out of memory";
+  }
+  console.error("runtime error: " + message);
+  process.exitCode = 1;
 });
 |}
+    stack_megabytes
 
 (* Writes a value the way it is written in Midnite. JavaScript cannot tell an
    [Int] from a [Float] or say what a constructor carries, so the type comes

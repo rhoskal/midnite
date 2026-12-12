@@ -189,6 +189,24 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   a program can say, and a program that builds a report wants the report, not
   a literal with `\n` in it. Inside another value the quotes stay, so that
   `["a, b"]` cannot be read as two elements.
+- **`midnite run` runs the program on a second thread, from a script of its
+  own.** A thread is the only stack whose size Node.js lets a program choose.
+  Its `--stack-size` flag moves the mark that V8 stops at and not the stack
+  under it, so a value past the real stack crashes the process without a
+  message. The script that starts the thread is a separate file because the
+  main thread would otherwise have to read the whole program on its own small
+  stack first, and it is where a failure is reported because some failures
+  never reach code inside the program: one while Node.js reads it, and
+  memory that runs out, which ends a thread with an error and the main thread
+  with a dump. The stack is 256 MB: memory is only taken as the stack is
+  used, a recursion that never ends is reported in a fifth of a second, and
+  four times as much would take half a second and a gigabyte to say so.
+- **A loop copies a parameter that a function made inside it reads.** A loop
+  has one set of variables for all its turns, where a recursion has one for
+  each call, so an `fn` made in the third turn would otherwise read what the
+  last turn left behind. Leaving such functions as recursions would be
+  simpler, and would make the depth a function can reach depend on whether
+  its body happens to hold an `fn`.
 - **Parentheses group in a pattern.** `::` made them necessary:
   `(first :: _) :: others`. They cost the grammar nothing, and `(a, b)` is
   still an error, so a tuple pattern stays free.
@@ -361,18 +379,17 @@ parses without conflicts. These are the walls nearby:
 - **Strings that span lines.** `"""` is reserved for them. Open: what happens
   to the indentation of the lines, and to the line break after the opening
   quotes. Elixir removes as much indentation as the closing `"""` has.
-- **How deep a program can recurse.** A function over a list calls itself
-  once for each element, and on JavaScript the stack ends early: about 15,000
-  elements for a `length`, about 6,800 for a `map`. Three things move the
-  limit, and they are separate pieces of work. Turning a call in tail
-  position into a loop removes it for functions written with an accumulator
-  and does nothing for `map` as it is naturally written. Running the program
-  on a thread with a larger stack raises it for every function: 64 MB gave
-  about a million elements for `length` and 700,000 for `map`, where Node's
-  `--stack-size` flag past the size of the thread's real stack crashes the
-  process instead of reporting anything. And a native backend sets its own
-  stack. Whether the language promises tail calls, so that a program may rely
-  on them on every backend, is the question underneath.
+- **How deep a program can recurse.** On JavaScript, a call that a function
+  makes to itself as the last thing it does is a loop, and `midnite run`
+  gives every other recursion 256 MB of stack, about two million elements for
+  a `map` written the natural way. Open: whether the language promises the
+  loop, so that a program may rely on it on every backend, or whether it
+  stays something a backend is free to do. A promise has to say which calls
+  count. Today two functions that call each other are still calls, and so is
+  the natural `map`, which puts an element in front of the answer after the
+  call returns; making a loop of that shape as well would lift the limit for
+  most functions over lists. A module from `midnite build` runs on the stack
+  of whatever imports it, which on Node.js is a few thousand calls deep.
 - **No shadowing and the parameters of an `fn`.** The rule covers them, so
   `fn (x) -> …` is an error wherever an `x` is in scope. A parameter also
   cannot share a name with any top-level declaration, which higher-order
