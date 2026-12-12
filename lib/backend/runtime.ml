@@ -1,6 +1,22 @@
-type helper = Div | Mod | Pow | To_int | Round | Equal
+type helper =
+  | Div
+  | Mod
+  | Pow
+  | To_int
+  | Round
+  | Float_to_string
+  | Equal
+  | Empty
+  | Cons
+  | List
+  | Append
 
-let all = [ Div; Mod; Pow; To_int; Round; Equal ]
+let all =
+  [
+    Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
+    Append;
+  ]
+[@@ocamlformat "disable"]
 
 let name helper =
   match helper with
@@ -9,12 +25,19 @@ let name helper =
   | Pow -> "$pow"
   | To_int -> "$int"
   | Round -> "$round"
+  | Float_to_string -> "$float_to_string"
   | Equal -> "$equal"
+  | Empty -> "$empty"
+  | Cons -> "$cons"
+  | List -> "$list"
+  | Append -> "$append"
 
 let requires helper =
   match helper with
   | Round -> [ To_int ]
-  | Div | Mod | Pow | To_int | Equal -> []
+  | List -> [ Empty; Cons ]
+  | Append -> [ Cons ]
+  | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons -> []
 
 let source helper =
   match helper with
@@ -79,23 +102,80 @@ let source helper =
   return $int(value < 0 ? -Math.round(-value) : Math.round(value));
 }
 |}
+  | Float_to_string ->
+      (* The shortest digits that read back as the same number, which is what
+         [String] gives, and a [.0] after a whole number so that the text
+         reads as a Float. A number in exponent form is left as it is. *)
+      {|function $float_to_string(value) {
+  const text = String(value);
+  return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
+}
+|}
   | Equal ->
       (* The two values have the same type, so they are both numbers, both
-         booleans, or both built by constructors of one type. Two values that
-         are one object are still taken apart: a [NaN] inside is not equal to
-         itself, and whether two values share an object must not show. *)
+         booleans, both strings, or both built by constructors of one type.
+         Two values that are one object are still taken apart: a [NaN] inside
+         is not equal to itself, and whether two values share an object must
+         not show.
+
+         Every part but the last is compared by a call, and the last by going
+         round the loop again. A list holds the rest of itself in its last
+         part, so comparing two lists takes no more stack for a long one than
+         for a short one. *)
       {|function $equal(a, b) {
-  if (typeof a !== "object") {
-    return a === b;
-  }
-  if (a.$ !== b.$) {
-    return false;
-  }
-  for (const key in a) {
-    if (key !== "$" && !$equal(a[key], b[key])) {
+  while (typeof a === "object") {
+    if (a.$ !== b.$) {
       return false;
     }
+    let last = "$";
+    for (const key in a) {
+      if (last !== "$" && !$equal(a[last], b[last])) {
+        return false;
+      }
+      last = key;
+    }
+    if (last === "$") {
+      return true;
+    }
+    a = a[last];
+    b = b[last];
   }
-  return true;
+  return a === b;
+}
+|}
+  | Empty ->
+      (* A list is built the way a value of a declared type is: the empty list
+         is a constructor without data, [[]], and a list with a first element
+         is a constructor, [::], that carries the element and the rest. *)
+      {|const $empty = { $: "[]" };
+|}
+  | Cons ->
+      {|function $cons(first, rest) {
+  return { $: "::", $0: first, $1: rest };
+}
+|}
+  | List ->
+      (* Built from the last element back, in a loop: a literal can be long. *)
+      {|function $list(elements) {
+  let list = $empty;
+  for (let index = elements.length - 1; index >= 0; index--) {
+    list = $cons(elements[index], list);
+  }
+  return list;
+}
+|}
+  | Append ->
+      (* The left list is copied in front of the right one, which is shared.
+         Both loops take the same stack whatever the length. *)
+      {|function $append(left, right) {
+  const elements = [];
+  for (let rest = left; rest.$ === "::"; rest = rest.$1) {
+    elements.push(rest.$0);
+  }
+  let list = right;
+  for (let index = elements.length - 1; index >= 0; index--) {
+    list = $cons(elements[index], list);
+  }
+  return list;
 }
 |}

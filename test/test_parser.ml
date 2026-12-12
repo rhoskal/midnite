@@ -184,6 +184,9 @@ let rec show (expr : Ast.expr) =
   match expr.node with
   | Ast.Int n -> Int64.to_string n
   | Ast.Float f -> Printf.sprintf "%F" f
+  | Ast.String text -> Token.string_literal text
+  | Ast.List elements ->
+      Printf.sprintf "[%s]" (String.concat " " (List.map show elements))
   | Ast.Var name | Ast.Constructor name -> name
   | Ast.Unary (op, operand) ->
       Printf.sprintf "(%s %s)" (Ast.unary_op_symbol op) (show operand)
@@ -379,6 +382,58 @@ let test_pattern_locations () =
       | _ -> fail "expected a constructor pattern with one argument")
   | _ -> fail "expected a match with one branch"
 
+let test_list_pattern_locations () =
+  let span (pattern : Ast.pattern) =
+    (pattern.location.span.start, pattern.location.span.stop)
+  in
+  (match (parse "match x with | [a, b] -> 2 end").node with
+  | Ast.Match { branches = [ { pattern; _ } ]; _ } -> (
+      check (pair int int) "list" (15, 21) (span pattern);
+      match pattern.node with
+      | Ast.PatternList [ _; second ] ->
+          check (pair int int) "element" (19, 20) (span second)
+      | _ -> fail "expected a list pattern of two elements")
+  | _ -> fail "expected a match with one branch");
+  (match (parse "match x with | a :: (b :: c) -> 2 end").node with
+  | Ast.Match { branches = [ { pattern; _ } ]; _ } -> (
+      check (pair int int) "cons" (15, 28) (span pattern);
+      match pattern.node with
+      | Ast.PatternCons (first, rest) ->
+          check (pair int int) "first" (15, 16) (span first);
+          (* Parentheses leave no node, but the location covers them. *)
+          check (pair int int) "rest" (20, 28) (span rest)
+      | _ -> fail "expected a cons pattern")
+  | _ -> fail "expected a match with one branch");
+  match (parse {|match x with | "hé" -> 2 end|}).node with
+  | Ast.Match { branches = [ { pattern; _ } ]; _ } ->
+      (* A span counts bytes, and the [é] is two of them. *)
+      check (pair int int) "string" (15, 20) (span pattern)
+  | _ -> fail "expected a match with one branch"
+
+let test_list_and_string_locations () =
+  let span (expr : Ast.expr) =
+    (expr.location.span.start, expr.location.span.stop)
+  in
+  (match (parse {|[1, "two"] ++ []|}).node with
+  | Ast.Binary (Ast.Append, left, right) -> (
+      check (pair int int) "list" (0, 10) (span left);
+      check (pair int int) "empty list" (14, 16) (span right);
+      match left.node with
+      | Ast.List [ _; text ] ->
+          (* A string covers its quotes. *)
+          check (pair int int) "string" (4, 9) (span text)
+      | _ -> fail "expected a list of two elements")
+  | _ -> fail "expected an append");
+  (* A column counts characters, so text that is not ASCII moves what follows
+     it by one column for each character, whatever its bytes. *)
+  match
+    Parser.parse_program ~filename:"test.mn"
+      "main = \"h\xC3\xA9 \xF0\x9F\x98\x80\" + $"
+  with
+  | Ok _ -> fail "expected a parse error"
+  | Error diagnostic ->
+      check int "column" 17 diagnostic.location.position.column
+
 let test_type_declaration_location () =
   match
     Parser.parse_program ~filename:"test.mn"
@@ -483,6 +538,220 @@ let () =
             (parses_as "(-. (^. 2. 2.))" "-2.0 ^. 2.0");
           test_case "binary minus is unaffected" `Quick
             (parses_as "(- a 1.5)" "a - 1.5");
+        ] );
+      ( "strings",
+        [
+          test_case "a string" `Quick (parses_as {|"hello"|} {|"hello"|});
+          test_case "the empty string" `Quick (parses_as {|""|} {|""|});
+          test_case "a string holds what its escapes stand for" `Quick
+            (parses_as {|"a\tb\\\"A"|} {|"a\tb\\\"\u{41}"|});
+          test_case "a string as an argument" `Quick
+            (parses_as {|(call f "a" 1)|} {|f("a", 1)|});
+          test_case "<> joins two strings" `Quick
+            (parses_as {|(<> "hello, " name)|} {|"hello, " <> name|});
+          test_case "<> groups from the right" `Quick
+            (parses_as "(<> a (<> b c))" "a <> b <> c");
+          test_case "arithmetic binds tighter than <>" `Quick
+            (parses_as "(<> a (+ b c))" "a <> b + c");
+          test_case "<> binds tighter than a comparison" `Quick
+            (parses_as {|(== (<> a b) "ab")|} {|a <> b == "ab"|});
+          test_case "<> binds tighter than ::" `Quick
+            (parses_as "(:: (<> a b) rest)" "a <> b :: rest");
+          test_case "<> binds tighter than ++" `Quick
+            (parses_as "(++ words [(<> a b)])" "words ++ [a <> b]");
+          test_case "a call binds tighter than <>" `Quick
+            (parses_as "(<> (call f a) (call g b))" "f(a) <> g(b)");
+          test_case "an if takes the rest of a <>" `Quick
+            (parses_as {|(<> a (if c "!" (<> "?" b)))|}
+               {|a <> if c then "!" else "?" <> b|});
+        ] );
+      ( "lists",
+        [
+          test_case "the empty list" `Quick (parses_as "[]" "[]");
+          test_case "a list of one element" `Quick (parses_as "[1]" "[1]");
+          test_case "a list of several elements" `Quick
+            (parses_as "[1 2 3]" "[1, 2, 3]");
+          test_case "a list across lines" `Quick
+            (parses_as "[1 2 3]" "[\n  1,\n  2,\n  3\n]");
+          test_case "lists nest" `Quick
+            (parses_as "[[1] [2 3] []]" "[[1], [2, 3], []]");
+          test_case "an element is a whole expression" `Quick
+            (parses_as "[(if c 1 2) (fn (x) x) (+ a b)]"
+               "[if c then 1 else 2, fn (x) -> x, a + b]");
+          test_case "a list as an argument" `Quick
+            (parses_as "(call f [1 2] [])" "f([1, 2], [])");
+          test_case ":: puts an element in front" `Quick
+            (parses_as "(:: 1 rest)" "1 :: rest");
+          test_case ":: groups from the right" `Quick
+            (parses_as "(:: 1 (:: 2 []))" "1 :: 2 :: []");
+          test_case "++ appends two lists" `Quick
+            (parses_as "(++ [1] rest)" "[1] ++ rest");
+          test_case "++ groups from the right" `Quick
+            (parses_as "(++ a (++ b c))" "a ++ b ++ c");
+          test_case ":: and ++ share a level, ++ last" `Quick
+            (parses_as "(:: a (++ b c))" "a :: b ++ c");
+          test_case ":: and ++ share a level, :: last" `Quick
+            (parses_as "(++ a (:: b c))" "a ++ b :: c");
+          test_case "arithmetic binds tighter than ::" `Quick
+            (parses_as "(:: (+ n 1) (:: (* n 2) rest))" "n + 1 :: n * 2 :: rest");
+          test_case "a negation binds tighter than ::" `Quick
+            (parses_as "(:: (- 1) rest)" "-1 :: rest");
+          test_case "a call binds tighter than ::" `Quick
+            (parses_as "(:: (call f first) (call map rest f))"
+               "f(first) :: map(rest, f)");
+          test_case ":: binds tighter than a comparison" `Quick
+            (parses_as "(== (:: a b) (++ c d))" "a :: b == c ++ d");
+          test_case "not is looser than ::" `Quick
+            (parses_as "(not (== (:: a b) c))" "not a :: b == c");
+          test_case "and is looser than ++" `Quick
+            (parses_as "(and (== (++ a b) c) d)" "a ++ b == c and d");
+          test_case "a match can stand in front of ::" `Quick
+            (parses_as "(:: (match x [_ -> 1]) rest)"
+               "match x with | _ -> 1 end :: rest");
+          test_case "an fn takes the rest of a ::" `Quick
+            (parses_as "(fn (x) (:: x rest))" "fn (x) -> x :: rest");
+        ] );
+      ( "list errors",
+        [
+          test_case "a list that is not closed" `Quick
+            (fails_with
+               "2:1: expected `,` or `]` in this list, but found the name \
+                `other`"
+               "main = [1, 2\nother = 3");
+          test_case "a comma after the last element" `Quick
+            (fails_with "1:14: expected an element after `,`, but found `]`"
+               "main = [1, 2,]");
+          test_case "a comma after the last element can be dropped" `Quick
+            (hints "a list has no comma after its last element" "main = [1, 2,]");
+          test_case "a comma with nothing before it" `Quick
+            (fails_with "1:9: expected an expression, but found `,`"
+               "main = [, 1]");
+          test_case "semicolons between the elements, as in OCaml" `Quick
+            (fails_with
+               "1:10: the elements of a list are separated by `,`, not `;`"
+               "main = [1; 2]");
+          test_case "semicolons between the elements become commas" `Quick
+            (hints "write a comma, as in `[1, 2, 3]`" "main = [1; 2]");
+          test_case "elements side by side" `Quick
+            (fails_with
+               "1:11: expected `,` or `]` in this list, but found the number \
+                `2`"
+               "main = [1 2]");
+          test_case "elements side by side are missing a comma" `Quick
+            (hints "the elements of a list are separated by `,`" "main = [1 2]");
+          test_case "a bar, as in Elixir" `Quick
+            (fails_with "1:15: expected `,` or `]` in this list, but found `|`"
+               "main = [first | rest]");
+          test_case "a bar is told how to put an element in front" `Quick
+            (hints
+               "to put an element in front of a list, write `first :: rest`; \
+                there are no list comprehensions"
+               "main = [first | rest]");
+          test_case "a comprehension, as in Python" `Quick
+            (fails_with
+               "1:15: expected `,` or `]` in this list, but found the name \
+                `for`"
+               "main = [x * 2 for x in xs]");
+          test_case "a comprehension is told there is none" `Quick
+            (hints
+               "there are no list comprehensions; write a function that takes \
+                the list apart with `match`"
+               "main = [x * 2 for x in xs]");
+          test_case "a closing bracket that opens nothing" `Quick
+            (fails_with "1:10: expected a declaration, but found `]`"
+               "main = []]");
+          test_case "an element taken by its position" `Quick
+            (fails_with
+               "1:10: an element of a list cannot be taken by its position"
+               "main = xs[0]");
+          test_case "an element taken by its position is told to match" `Quick
+            (hints
+               "take the list apart with `match`, as in `match list with | \
+                first :: rest -> … | [] -> … end`"
+               "main = xs[0]");
+          test_case "a list beside a function, as in Elm" `Quick
+            (fails_with "1:12: the arguments of a function go in parentheses"
+               "main = sum [1, 2]");
+          test_case "a list beside a function gets the parentheses" `Quick
+            (hints "write `sum([…])`" "main = sum [1, 2]");
+          test_case "a list beside a constructor" `Quick
+            (fails_with "1:13: the arguments of a constructor go in parentheses"
+               "main = Some [1, 2]");
+          test_case "a list beside a constructor gets the parentheses" `Quick
+            (hints "write `Some([…])`" "main = Some [1, 2]");
+          test_case "a string beside a constructor" `Quick
+            (fails_with "1:13: the arguments of a constructor go in parentheses"
+               {|main = Some "a"|});
+          test_case "a string beside a constructor gets the parentheses" `Quick
+            (hints {|write `Some("a")`|} {|main = Some "a"|});
+          test_case "one colon in front of a name, as in Haskell" `Quick
+            (fails_with
+               "1:10: `:` is not an operator in Midnite; write `::` to put an \
+                element in front of a list"
+               "main = x : xs");
+          test_case "one colon in front of a list" `Quick
+            (fails_with
+               "1:10: `:` is not an operator in Midnite; write `::` to put an \
+                element in front of a list"
+               "main = 1 : [2]");
+          test_case "one colon in a branch" `Quick
+            (fails_with
+               "1:41: `:` is not an operator in Midnite; write `::` to put an \
+                element in front of a list"
+               "main = match x with | [] -> [] | _ -> 1 : x end");
+          test_case "the colon of the next declaration is not one" `Quick
+            (program_parses_as "(a = 1) (b : Int = 2)" "a = 1\nb : Int = 2");
+          test_case "three dots, as in JavaScript" `Quick
+            (fails_with
+               "1:16: `...` is not an operator in Midnite; write `first :: \
+                rest` for a first element and the rest of a list, or `++` to \
+                append two lists"
+               "main = [first, ...rest]");
+          test_case "two dots, as in Elixir" `Quick
+            (fails_with
+               "1:10: `..` is not an operator in Midnite; a function builds a \
+                run of numbers, as in `fun range(low, high) = if low > high \
+                then [] else low :: range(low + 1, high)`"
+               "main = [1..5]");
+          test_case "an at sign, as in OCaml" `Quick
+            (fails_with
+               "1:10: `@` is not an operator in Midnite; write `++` to append \
+                two lists"
+               "main = a @ b");
+        ] );
+      ( "string errors",
+        [
+          test_case "a string that is not closed" `Quick
+            (fails_with
+               "1:8: this string is not closed; a string ends on the line it \
+                starts on, and a line break in it is written `\\n`"
+               "main = \"hello\nother = 1");
+          test_case "single quotes" `Quick
+            (fails_with
+               "1:8: `'hello'` is not a string in Midnite; write `\"hello\"`, \
+                with double quotes"
+               "main = 'hello'");
+          test_case "interpolation, as in JavaScript" `Quick
+            (fails_with
+               "1:16: `${` does not put a value into a string; join the parts \
+                with `<>`, as in `\"hello, \" <> name`, or write `\\u{24}{` \
+                for the two characters themselves"
+               {|main = "hello, ${name}"|});
+          test_case "interpolation, as in Elixir" `Quick
+            (fails_with
+               "1:16: `#{` does not put a value into a string; join the parts \
+                with `<>`, as in `\"hello, \" <> name`, or write `\\u{23}{` \
+                for the two characters themselves"
+               {|main = "hello, #{name}"|});
+          test_case "an escape that is not one" `Quick
+            (fails_with
+               "1:10: `\\q` is not an escape in a string; the escapes are \
+                `\\n`, `\\t`, `\\r`, `\\\"`, `\\\\` and `\\u{…}`"
+               {|main = "a\qb"|});
+          test_case "two strings side by side" `Quick
+            (fails_with
+               "1:12: expected a declaration, but found the string `\"b\"`"
+               {|main = "a" "b"|});
         ] );
       ( "calls",
         [
@@ -823,7 +1092,7 @@ let () =
                 found `=`"
                "x : (Int, Int = 1");
           test_case "lexer errors are reported where they occur" `Quick
-            (fails_with "2:3: unexpected character `@`" "main = 1 +\n  @ 2");
+            (fails_with "2:3: unexpected character `$`" "main = 1 +\n  $ 2");
           test_case "plain division" `Quick
             (fails_with
                "1:10: `/` is not an operator in Midnite; write `div` to divide \
@@ -994,6 +1263,68 @@ let () =
           test_case "a pattern covers its arguments" `Quick
             test_pattern_locations;
         ] );
+      ( "list patterns",
+        [
+          test_case "the empty list" `Quick
+            (parses_as "(match x [[] -> 1])" "match x with | [] -> 1 end");
+          test_case "a list of one element" `Quick
+            (parses_as "(match x [[only] -> only])"
+               "match x with | [only] -> only end");
+          test_case "a list of several elements" `Quick
+            (parses_as "(match x [[a, _, 3] -> a])"
+               "match x with | [a, _, 3] -> a end");
+          test_case "a list across lines" `Quick
+            (parses_as "(match x [[a, b] -> a])"
+               "match x with | [\n  a,\n  b\n] -> a end");
+          test_case "a first element and the rest" `Quick
+            (parses_as "(match x [first :: rest -> first])"
+               "match x with | first :: rest -> first end");
+          test_case "the two colons group from the right" `Quick
+            (parses_as "(match x [a :: b :: rest -> a])"
+               "match x with | a :: b :: rest -> a end");
+          test_case "parentheses group the other way" `Quick
+            (parses_as "(match x [(a :: b) :: rest -> a])"
+               "match x with | (a :: b) :: rest -> a end");
+          test_case "parentheses that change nothing leave nothing behind"
+            `Quick
+            (parses_as "(match x [a :: b :: rest -> a])"
+               "match x with | (a) :: ((b :: rest)) -> a end");
+          test_case "a list in front of a list" `Quick
+            (parses_as "(match x [[] :: [a] :: _ -> a])"
+               "match x with | [] :: [a] :: _ -> a end");
+          test_case "lists nest" `Quick
+            (parses_as "(match x [[[a], []] -> a])"
+               "match x with | [[a], []] -> a end");
+          test_case "a list inside a constructor" `Quick
+            (parses_as "(match x [Some(first :: _) -> first] [Some([]) -> 0])"
+               "match x with | Some(first :: _) -> first | Some([]) -> 0 end");
+          test_case "a constructor in front of a list" `Quick
+            (parses_as "(match x [Some(n) :: None :: _ -> n])"
+               "match x with | Some(n) :: None :: _ -> n end");
+          test_case "a negative Int in front of a list" `Quick
+            (parses_as "(match x [-1 :: _ -> 1])"
+               "match x with | -1 :: _ -> 1 end");
+          test_case "a constructor in parentheses" `Quick
+            (parses_as "(match x [Some(n) -> n])"
+               "match x with | (Some(n)) -> n end");
+          test_case "a list pattern covers its brackets and a cons its sides"
+            `Quick test_list_pattern_locations;
+        ] );
+      ( "string patterns",
+        [
+          test_case "a String" `Quick
+            (parses_as {|(match x ["hello" -> 1] ["" -> 2])|}
+               {|match x with | "hello" -> 1 | "" -> 2 end|});
+          test_case "a String is written with its escapes" `Quick
+            (parses_as {|(match x ["a\n\"b\"" -> 1])|}
+               {|match x with | "a\n\u{22}b\"" -> 1 end|});
+          test_case "a String inside a constructor" `Quick
+            (parses_as {|(match x [Some("a") -> 1])|}
+               {|match x with | Some("a") -> 1 end|});
+          test_case "Strings in a list" `Quick
+            (parses_as {|(match x [["a", _] -> 1] ["b" :: _ -> 2])|}
+               {|match x with | ["a", _] -> 1 | "b" :: _ -> 2 end|});
+        ] );
       ( "underscore",
         [
           test_case "as a parameter of a fun" `Quick
@@ -1141,6 +1472,39 @@ let () =
           test_case "an applied type before an arrow gets the parentheses"
             `Quick
             (hints "write `(Option(a)) -> …`" "fun f(g : Option(a) -> a) = g");
+          test_case "a type variable with a quote, as in OCaml" `Quick
+            (fails_with
+               "1:11: `'a` is not a type variable in Midnite; write `a`, \
+                without the quote"
+               "fun f(x : 'a) : 'a = x");
+          test_case "a type parameter with a quote" `Quick
+            (fails_with
+               "1:13: `'a` is not a type variable in Midnite; write `a`, \
+                without the quote"
+               "type Option('a) = Some('a) | None");
+          test_case "the type of a list in brackets, as in Haskell" `Quick
+            (fails_with "1:12: expected a type such as `Int`, but found `[`"
+               "fun f(xs : [Int]) = 1");
+          test_case "the type of a list in brackets is told its name" `Quick
+            (hints "the type of a list is written `List(Int)`"
+               "fun f(xs : [Int]) = 1");
+          test_case "a type variable in brackets" `Quick
+            (hints "the type of a list is written `List(a)`"
+               "fun f(xs : [a]) = 1");
+          test_case "brackets around a longer type" `Quick
+            (hints
+               "the type of a list is written with its name, as in `List(Int)`"
+               "fun f(xs : [(Int) -> Int]) = 1");
+          test_case "arguments in angle brackets, as in Rust" `Quick
+            (fails_with "1:16: the arguments of a type go in parentheses"
+               "fun f(xs : List<Int>) = 1");
+          test_case "arguments in angle brackets get the parentheses" `Quick
+            (hints "write `List(Int)`" "fun f(xs : List<Int>) = 1");
+          test_case "nested angle brackets" `Quick
+            (hints "write `Map(String, List(a))`"
+               "fun f(xs : Map<String, List<a>>) = 1");
+          test_case "angle brackets around a longer type" `Quick
+            (hints "write `List(…)`" "fun f(xs : List<(Int) -> Int>) = 1");
         ] );
       ( "type declaration errors",
         [
@@ -1456,15 +1820,22 @@ let () =
           test_case "several arguments beside a constructor" `Quick
             (hints "write `Pair(a, 1)`"
                "main = match x with | Pair a 1 -> 1 end");
-          test_case "parentheses" `Quick
-            (fails_with "1:23: expected a pattern, but found `(`"
+          test_case "a comma in parentheses" `Quick
+            (fails_with "1:25: expected `)` to close this `(`, but found `,`"
                "main = match x with | (a, b) -> 1 end");
-          test_case "parentheses are not a pattern" `Quick
+          test_case "parentheses only group" `Quick
             (hints
-               "a pattern is a constructor such as `Some(x)`, a name, `_` or \
-                an Int; it takes no parentheses of its own, and there are no \
-                tuples yet"
+               "parentheses in a pattern only group, as in `(first :: rest) :: \
+                others`; there are no tuples yet"
                "main = match x with | (a, b) -> 1 end");
+          test_case "parentheses that are not closed" `Quick
+            (fails_with "1:31: expected `)` to close this `(`, but found `->`"
+               "main = match x with | (a :: b -> 1 end");
+          test_case "parentheses that are not closed get no hint" `Quick
+            (has_no_hint "main = match x with | (a :: b -> 1 end");
+          test_case "empty parentheses on their own" `Quick
+            (fails_with "1:24: expected a pattern, but found `)`"
+               "main = match x with | () -> 1 end");
           test_case "else" `Quick
             (fails_with "1:32: expected a pattern, but found `else`"
                "main = match x with | A -> 1 | else -> 2 end");
@@ -1478,6 +1849,111 @@ let () =
             (fails_with
                "1:30: expected `,` or `)` in this pattern, but found `->`"
                "main = match x with | Some(y -> 1 end");
+        ] );
+      ( "list pattern errors",
+        [
+          test_case "a list that is not closed" `Quick
+            (fails_with
+               "1:29: expected `,` or `]` in this pattern, but found `->`"
+               "main = match x with | [a, b -> 1 end");
+          test_case "a comma after the last element" `Quick
+            (fails_with "1:29: expected a pattern after `,`, but found `]`"
+               "main = match x with | [a, b,] -> 1 end");
+          test_case "a comma after the last element can be dropped" `Quick
+            (hints "a list has no comma after its last element"
+               "main = match x with | [a, b,] -> 1 end");
+          test_case "semicolons between the elements" `Quick
+            (fails_with
+               "1:25: the elements of a list are separated by `,`, not `;`"
+               "main = match x with | [a; b] -> 1 end");
+          test_case "semicolons between the elements become commas" `Quick
+            (hints "write a comma, as in `[first, second]`"
+               "main = match x with | [a; b] -> 1 end");
+          test_case "elements side by side" `Quick
+            (fails_with
+               "1:26: expected `,` or `]` in this pattern, but found the name \
+                `b`"
+               "main = match x with | [a b] -> 1 end");
+          test_case "a bar for the rest, as in Elixir" `Quick
+            (fails_with
+               "1:30: expected `,` or `]` in this pattern, but found `|`"
+               "main = match x with | [first | rest] -> 1 end");
+          test_case "a bar for the rest is told the pattern" `Quick
+            (hints
+               "the pattern for a first element and the rest of a list is \
+                `first :: rest`; brackets hold a fixed number of elements"
+               "main = match x with | [first | rest] -> 1 end");
+          test_case "three dots for the rest, as in JavaScript" `Quick
+            (fails_with "1:31: expected a pattern, but found `...`"
+               "main = match x with | [first, ...rest] -> 1 end");
+          test_case "three dots for the rest are told the pattern" `Quick
+            (hints
+               "the pattern for a first element and the rest of a list is \
+                `first :: rest`; brackets hold a fixed number of elements"
+               "main = match x with | [first, ...rest] -> 1 end");
+          test_case "two dots for the rest, as in Rust" `Quick
+            (fails_with "1:31: expected a pattern, but found `..`"
+               "main = match x with | [first, ..] -> 1 end");
+          test_case "two dots for the rest are told the pattern" `Quick
+            (hints
+               "the pattern for a first element and the rest of a list is \
+                `first :: rest`; brackets hold a fixed number of elements"
+               "main = match x with | [first, ..] -> 1 end");
+          test_case "a star for the rest, as in Python" `Quick
+            (fails_with "1:31: expected a pattern, but found `*`"
+               "main = match x with | [first, *rest] -> 1 end");
+          test_case "a star for the rest is told the pattern" `Quick
+            (hints
+               "the pattern for a first element and the rest of a list is \
+                `first :: rest`; brackets hold a fixed number of elements"
+               "main = match x with | [first, *rest] -> 1 end");
+          test_case "one colon, as in Haskell" `Quick
+            (fails_with "1:25: expected `->` after this pattern, but found `:`"
+               "main = match x with | x : xs -> 1 end");
+          test_case "one colon is told to be two" `Quick
+            (hints
+               "the pattern for a first element and the rest of a list takes \
+                two colons: `first :: rest`"
+               "main = match x with | x : xs -> 1 end");
+          test_case "two lists appended" `Quick
+            (fails_with "1:25: expected `->` after this pattern, but found `++`"
+               "main = match x with | a ++ b -> 1 end");
+          test_case "two lists appended cannot be split" `Quick
+            (hints
+               "a pattern cannot split a list where two were appended; match \
+                its first element and the rest with `first :: rest`"
+               "main = match x with | a ++ b -> 1 end");
+          test_case "nothing after the two colons" `Quick
+            (fails_with "1:28: expected a pattern, but found `->`"
+               "main = match x with | a :: -> 1 end");
+          test_case "nothing before the two colons" `Quick
+            (fails_with "1:23: expected a pattern, but found `::`"
+               "main = match x with | :: a -> 1 end");
+          test_case "a Float in a list" `Quick
+            (fails_with "1:24: a Float cannot be a pattern"
+               "main = match x with | [1.5] -> 1 end");
+        ] );
+      ( "string pattern errors",
+        [
+          test_case "the start of a String, as in Elixir" `Quick
+            (fails_with "1:31: expected `->` after this pattern, but found `<>`"
+               {|main = match x with | "http:" <> rest -> 1 end|});
+          test_case "the start of a String cannot be matched" `Quick
+            (hints
+               "a pattern matches a whole String; there is no pattern for a \
+                part of one"
+               {|main = match x with | "http:" <> rest -> 1 end|});
+          test_case "a String beside a constructor" `Quick
+            (fails_with "1:28: the arguments of a constructor go in parentheses"
+               {|main = match x with | Some "a" -> 1 end|});
+          test_case "a String beside a constructor gets the parentheses" `Quick
+            (hints {|write `Some("a")`|}
+               {|main = match x with | Some "a" -> 1 end|});
+          test_case "a String that is not closed" `Quick
+            (fails_with
+               "1:23: this string is not closed; a string ends on the line it \
+                starts on, and a line break in it is written `\\n`"
+               "main = match x with | \"a -> 1 end");
         ] );
       ( "where clauses",
         [
@@ -1685,5 +2161,7 @@ let () =
         [
           test_case "spans cover the whole node" `Quick test_locations;
           test_case "an fn runs to the end of its body" `Quick test_fn_location;
+          test_case "a list covers its brackets and a string its quotes" `Quick
+            test_list_and_string_locations;
         ] );
     ]

@@ -182,6 +182,43 @@ let constrains expected source () =
              constraints ))
        (checked source).constraints)
 
+(* The program that strings and lists were built for. *)
+let greetings =
+  "fun length(list) =\n\
+  \  match list with\n\
+  \  | [] -> 0\n\
+  \  | _ :: rest -> 1 + length(rest)\n\
+  \  end\n\
+   fun map(list, f) =\n\
+  \  match list with\n\
+  \  | [] -> []\n\
+  \  | first :: rest -> f(first) :: map(rest, f)\n\
+  \  end\n\
+   fun contains(list, wanted) =\n\
+  \  match list with\n\
+  \  | [] -> False\n\
+  \  | first :: rest -> first == wanted or contains(rest, wanted)\n\
+  \  end\n\
+   fun join(words, separator) =\n\
+  \  match words with\n\
+  \  | [] -> \"\"\n\
+  \  | [only] -> only\n\
+  \  | first :: rest -> first <> separator <> join(rest, separator)\n\
+  \  end\n\
+   fun greeting(name) =\n\
+  \  match name with\n\
+  \  | \"\" -> \"hello, stranger\"\n\
+  \  | _ -> \"hello, \" <> name\n\
+  \  end\n\
+   main =\n\
+  \  join(map([\"Ada\", \"\", \"Grace\"], greeting), \"; \")\n\
+  \  <> (if contains([1, 2, 3], length([\"a\", \"b\"])) then \"!\" else \"?\")"
+
+(* A function that takes a list apart, with nothing annotated. *)
+let list_length =
+  "fun length(list) = match list with | [] -> 0 | _ :: rest -> 1 + \
+   length(rest) end\n"
+
 let test_type_declarations () =
   let checked = checked (option_type ^ shape_type ^ "main = 1") in
   let constructors (declaration : Type_checker.type_declaration) =
@@ -1664,8 +1701,8 @@ let () =
                "type Wrapper = Wrapper(Missing)\nmain = 1");
           test_case "an unknown type is told how types come about" `Quick
             (hints
-               "the built-in types are `Int`, `Float` and `Bool`; any other \
-                type is declared with `type`"
+               "the built-in types are `Int`, `Float`, `Bool`, `String` and \
+                `List`; any other type is declared with `type`"
                "type Wrapper = Wrapper(Missing)\nmain = 1");
           test_case "a constructor where a type belongs" `Quick
             (rejects "2:24: there is no type named `Circle`"
@@ -3535,6 +3572,899 @@ let () =
                 \      else tree\n\
                 \  end\n\
                  main = 1"));
+        ] );
+      ( "strings",
+        [
+          test_case "a string" `Quick (accepts "String" {|main = "hello"|});
+          test_case "the empty string" `Quick (accepts "String" {|main = ""|});
+          test_case "<> joins two strings" `Quick
+            (accepts "String" {|main = "hello, " <> "world"|});
+          test_case "<> joins several" `Quick
+            (accepts "String" {|name = "Ada"
+main = "hello, " <> name <> "!"|});
+          test_case "an annotation" `Quick
+            (accepts "String" {|main : String = "a"|});
+          test_case "a parameter that is joined is a String" `Quick
+            (has_signature "greet" "fun greet(name : String) : String"
+               {|fun greet(name) = "hello, " <> name
+main = greet("Ada")|});
+          test_case "two strings can be tested for being equal" `Quick
+            (accepts "Bool" {|main = "a" == "a" and "a" /= "b"|});
+          test_case "an equality of strings is not compared part by part" `Quick
+            (compares_structurally 0 {|main = "a" == "b"|});
+          test_case "a String meets Eq" `Quick
+            (accepts "Bool" (generic_same ^ {|main = same("a", "b")|}));
+          test_case "a String inside a declared type" `Quick
+            (accepts "Option(String)" (option_type ^ {|main = Some("a")|}));
+          test_case "a String in the data of a constructor" `Quick
+            (accepts "Named"
+               {|type Named = Named(String, Int)
+main = Named("a", 1)|});
+          test_case "a String as an argument and a result" `Quick
+            (has_type "twice" "(String) -> String"
+               {|fun twice(text : String) : String = text <> text
+main = twice("a")|});
+        ] );
+      ( "string errors",
+        [
+          test_case "an Int on the right of <>" `Quick
+            (rejects
+               "1:15: `<>` needs a String on each side, but this is an Int"
+               {|main = "a" <> 1|});
+          test_case "an Int on the right of <> is told how to convert" `Quick
+            (hints "convert this Int with `int_to_string(…)`"
+               {|main = "a" <> 1|});
+          test_case "a Float on the right of <> is told how to convert" `Quick
+            (hints "convert this Float with `float_to_string(…)`"
+               {|main = "a" <> 1.5|});
+          test_case "an Int on the left of a String" `Quick
+            (rejects "1:8: `<>` needs a String on each side, but this is an Int"
+               {|main = 1 <> "a"|});
+          test_case "an Int on the left of a String is told how to convert"
+            `Quick
+            (hints "convert this Int with `int_to_string(…)`"
+               {|main = 1 <> "a"|});
+          test_case "a Bool has no conversion" `Quick
+            (has_no_hint {|main = "a" <> True|});
+          test_case "<> between two Ints, as in OCaml and SQL" `Quick
+            (rejects "1:8: `<>` needs a String on each side, but this is an Int"
+               "main = 1 <> 2");
+          test_case "<> between two Ints is told about /=" `Quick
+            (hints
+               "`<>` joins two Strings; to test that two values differ, write \
+                `/=`"
+               "main = 1 <> 2");
+          test_case "<> between two Bools is told about /=" `Quick
+            (hints
+               "`<>` joins two Strings; to test that two values differ, write \
+                `/=`"
+               "main = True <> False");
+          test_case "<> as a condition" `Quick
+            (rejects
+               "1:18: the condition of an `if` must be a Bool, but this is a \
+                String"
+               "fun f(a, b) = if a <> b then 1 else 2\nmain = f(\"\", \"\")");
+          test_case "<> as a condition is told about /=" `Quick
+            (hints
+               "`<>` joins two Strings; to test that two values differ, write \
+                `/=`"
+               "fun f(a, b) = if a <> b then 1 else 2\nmain = f(\"\", \"\")");
+          test_case "a String as a condition gets no hint" `Quick
+            (has_no_hint {|main = if "a" then 1 else 2|});
+          test_case "<> on lists" `Quick
+            (rejects
+               "1:8: `<>` needs a String on each side, but this is a List(Int)"
+               "main = [1] <> [2]");
+          test_case "<> on lists is told about ++" `Quick
+            (hints "`<>` joins Strings; use `++` to append lists"
+               "main = [1] <> [2]");
+          test_case "+ on strings" `Quick
+            (rejects "1:8: `+` needs an Int on each side, but this is a String"
+               {|main = "a" + "b"|});
+          test_case "+ on strings is told about <>" `Quick
+            (hints "`+` works on Ints; use `<>` to join Strings"
+               {|main = "a" + "b"|});
+          test_case "+ with a String on the right is told about <>" `Quick
+            (hints "`+` works on Ints; use `<>` to join Strings"
+               {|main = 1 + "a"|});
+          test_case "+. on strings is told about <>" `Quick
+            (hints "`+.` works on Floats; use `<>` to join Strings"
+               {|main = "a" +. "b"|});
+          test_case "^ on strings, as in OCaml, is told about <>" `Quick
+            (hints "`^` works on Ints; use `<>` to join Strings"
+               {|main = "a" ^ "b"|});
+          test_case "- on strings gets no hint" `Quick
+            (has_no_hint {|main = "a" - "b"|});
+          test_case "++ on strings" `Quick
+            (rejects "1:8: `++` needs a list on each side, but this is a String"
+               {|main = "a" ++ "b"|});
+          test_case "++ on strings is told about <>" `Quick
+            (hints "`++` appends lists; use `<>` to join Strings"
+               {|main = "a" ++ "b"|});
+          test_case "a String on the right of ++ is told about <>" `Quick
+            (hints "`++` appends lists; use `<>` to join Strings"
+               {|main = ["a"] ++ "b"|});
+          test_case "an order between strings" `Quick
+            (rejects "1:8: `<` compares numbers, but this is a String"
+               {|main = "a" < "b"|});
+          test_case "an order between strings is told there is none" `Quick
+            (hints
+               "only Ints and Floats have an order; two Strings can be tested \
+                for being equal, with `==`, but not for which comes first"
+               {|main = "a" < "b"|});
+          test_case "a String does not meet Comparable" `Quick
+            (rejects
+               "2:12: argument 1 of `max` must be an Int or a Float, but this \
+                is a String"
+               (generic_max ^ {|main = max("a", "b")|}));
+          test_case "an equality of a String and an Int" `Quick
+            (rejects
+               "1:15: `==` compares two values of the same type, but the left \
+                side is a String and the right side is an Int"
+               {|main = "1" == 1|});
+          test_case "not on a String" `Quick
+            (rejects "1:12: `not` needs a Bool, but this is a String"
+               {|main = not "a"|});
+          test_case "a String that is called" `Quick
+            (rejects
+               "1:8: this is a String, not a function, so it cannot be called"
+               {|main = "f"(1)|});
+          test_case "a String where an Int is declared" `Quick
+            (rejects
+               "1:14: `main` is annotated as an Int, but its definition is a \
+                String"
+               {|main : Int = "1"|});
+        ] );
+      ( "string functions",
+        [
+          test_case "int_to_string" `Quick
+            (accepts "String" {|main = "n = " <> int_to_string(42)|});
+          test_case "float_to_string" `Quick
+            (accepts "String" {|main = float_to_string(1.5) <> "!"|});
+          test_case "their types" `Quick
+            (accepts "List((Int) -> String)" "main = [int_to_string]");
+          test_case "passed as a value" `Quick
+            (accepts "String" (apply ^ "main = apply(float_to_string, 2.5)"));
+          test_case "a Float given to int_to_string" `Quick
+            (rejects
+               "1:22: argument 1 of `int_to_string` must be an Int, but this \
+                is a Float"
+               "main = int_to_string(1.5)");
+          test_case "a Float given to int_to_string is told its twin" `Quick
+            (hints
+               "`int_to_string` takes an Int; for a Float, use \
+                `float_to_string(…)`"
+               "main = int_to_string(1.5)");
+          test_case "an Int given to float_to_string" `Quick
+            (rejects
+               "1:24: argument 1 of `float_to_string` must be a Float, but \
+                this is an Int"
+               "main = float_to_string(1)");
+          test_case "an Int given to float_to_string is told its twin" `Quick
+            (hints
+               "`float_to_string` takes a Float; for an Int, use \
+                `int_to_string(…)`"
+               "main = float_to_string(1)");
+          test_case "converting what is already a String" `Quick
+            (hints "this is already a String, so there is nothing to convert"
+               {|main = int_to_string("1")|});
+          test_case "wrong number of arguments" `Quick
+            (rejects
+               "1:8: `int_to_string` takes 1 argument, but this call passes 2"
+               "main = int_to_string(1, 2)");
+          test_case "cannot be redefined" `Quick
+            (rejects "1:1: `int_to_string` is already defined"
+               "int_to_string = 1\nmain = 1");
+          test_case "says that the name is built in" `Quick
+            (hints
+               "`float_to_string` is a built-in function, and a name cannot be \
+                redefined while another definition of it is in scope"
+               "fun float_to_string(x) = x\nmain = 1");
+        ] );
+      ( "lists",
+        [
+          test_case "a list of Ints" `Quick
+            (accepts "List(Int)" "main = [1, 2, 3]");
+          test_case "a list of Strings" `Quick
+            (accepts "List(String)" {|main = ["a", "b"]|});
+          test_case "a list of lists" `Quick
+            (accepts "List(List(Float))" "main = [[1.5], [], [2.5, 3.5]]");
+          test_case "a list of functions" `Quick
+            (accepts "List((Int) -> Int)"
+               "main = [fn (x) -> x, fn (y) -> y + 1]");
+          test_case "a list of a declared type" `Quick
+            (accepts "List(Option(Int))"
+               (option_type ^ "main = [None, Some(1)]"));
+          test_case "a list inside a declared type" `Quick
+            (accepts "Option(List(Int))" (option_type ^ "main = Some([1])"));
+          test_case "a list in the data of a constructor" `Quick
+            (accepts "Team"
+               {|type Team = Team(String, List(String))
+main = Team("a", ["b", "c"])|});
+          test_case "a type that holds a list of itself" `Quick
+            (accepts "Rose(Int)"
+               "type Rose(a) = Rose(a, List(Rose(a)))\n\
+                main = Rose(1, [Rose(2, []), Rose(3, [])])");
+          test_case "an annotation settles the empty list" `Quick
+            (accepts "List(Int)" "main : List(Int) = []");
+          test_case "the code around it settles the empty list" `Quick
+            (accepts "List(Int)" "main = [] ++ [1]");
+          test_case ":: puts an element in front" `Quick
+            (accepts "List(Int)" "main = 1 :: 2 :: []");
+          test_case ":: in front of a list of lists" `Quick
+            (accepts "List(List(Int))" "main = [] :: [[1]]");
+          test_case "++ appends" `Quick
+            (accepts "List(String)" {|main = ["a"] ++ [] ++ ["b"]|});
+          test_case ":: and ++ together" `Quick
+            (accepts "List(Int)" "main = 1 :: [2] ++ [3]");
+          test_case "a function over any list" `Quick
+            (has_signature "length" "fun length(list : List(a)) : Int"
+               (list_length ^ "main = length([1]) + length([\"a\"])"));
+          test_case "a function that builds a list" `Quick
+            (has_signature "single" "fun single(x : a) : List(a)"
+               "fun single(x) = [x]\nmain = single(1)");
+          test_case "a function that returns the empty list" `Quick
+            (has_signature "empty" "fun empty() : List(a)"
+               "fun empty() = []\nmain = empty() ++ [1]");
+          test_case "a function with a local function that carries a list"
+            `Quick
+            (has_signature "reverse" "fun reverse(list : List(a)) : List(a)"
+               "fun reverse(list) =\n\
+               \  let\n\
+               \    fun go(rest, done) =\n\
+               \      match rest with\n\
+               \      | [] -> done\n\
+               \      | first :: others -> go(others, first :: done)\n\
+               \      end\n\
+               \  in\n\
+               \  go(list, [])\n\
+                main = reverse([1, 2, 3])");
+          test_case "an annotated list type with a type variable" `Quick
+            (has_type "append" "(List(a), List(a)) -> List(a)"
+               "fun append(xs : List(a), ys : List(a)) : List(a) = xs ++ ys\n\
+                main = append([1], [2])");
+          test_case "a local empty list has one type" `Quick
+            (accepts "List(Int)" "main = let empty = [] in 1 :: empty");
+          test_case "an fn that puts an element in front" `Quick
+            (accepts "List(Int)"
+               (apply ^ "main = apply(fn (list) -> 1 :: list, [])"));
+          test_case "an order inside a list is asked of its elements" `Quick
+            (has_signature "largest"
+               "fun largest(list : List(a), least : a) : a where a : Comparable"
+               "fun largest(list, least) =\n\
+               \  match list with\n\
+               \  | [] -> least\n\
+               \  | first :: rest ->\n\
+               \      if first > largest(rest, least) then first\n\
+               \      else largest(rest, least)\n\
+               \  end\n\
+                main = largest([1, 2], 0)");
+        ] );
+      ( "list errors",
+        [
+          test_case "elements of two types" `Quick
+            (rejects
+               "1:12: the elements of a list must have the same type, but the \
+                first is an Int and this one is a String"
+               {|main = [1, "a"]|});
+          test_case "the first element that differs is reported" `Quick
+            (rejects
+               "1:15: the elements of a list must have the same type, but the \
+                first is an Int and this one is a Float"
+               {|main = [1, 2, 3.0, "a"]|});
+          test_case "a Float among Ints is told how to convert" `Quick
+            (hints
+               "convert this Float with `round(…)`, `floor(…)`, `ceiling(…)` \
+                or `truncate(…)`"
+               "main = [1, 2.0]");
+          test_case "an Int among Floats is told how to write it" `Quick
+            (hints "write this number as `2.0`" "main = [1.0, 2]");
+          test_case "lists of two types in a list" `Quick
+            (rejects
+               "1:14: the elements of a list must have the same type, but the \
+                first is a List(Int) and this one is a List(String)"
+               {|main = [[1], ["a"]]|});
+          test_case "an element and a list of them" `Quick
+            (rejects
+               "1:12: the elements of a list must have the same type, but the \
+                first is an Int and this one is a List(Int)"
+               "main = [1, [2]]");
+          test_case "functions of two types" `Quick
+            (rejects
+               "1:16: the elements of a list must have the same type, but the \
+                first is a function of type `(Float) -> Int` and this one is a \
+                function of type `(Int) -> Float`"
+               "main = [round, to_float]");
+          test_case "something that is not a list after ::" `Quick
+            (rejects
+               "1:13: `::` puts an element in front of a list, but this is an \
+                Int"
+               "main = 1 :: 2");
+          test_case "something that is not a list after :: is shown one" `Quick
+            (hints
+               "a list goes after `::`, as in `first :: [second]` or `first :: \
+                []`"
+               "main = 1 :: 2");
+          test_case "a String after ::" `Quick
+            (rejects
+               "1:13: `::` puts an element in front of a list, but this is a \
+                String"
+               {|main = 1 :: "a"|});
+          test_case "the list on the wrong side of ::" `Quick
+            (rejects
+               "1:15: `::` puts an element in front of a list, but this is an \
+                Int"
+               "main = [1] :: 2");
+          test_case "the list on the wrong side of :: is told about the end"
+            `Quick
+            (hints
+               "the list goes after `::`; to add an element at the end of a \
+                list, write `list ++ [element]`"
+               "main = [1] :: 2");
+          test_case "an element of another type in front" `Quick
+            (rejects
+               "1:15: `::` puts an element in front of a list of its own type, \
+                but the element is a String and the list is a List(Int)"
+               {|main = "a" :: [1]|});
+          test_case "an Int in front of Floats" `Quick
+            (rejects
+               "1:13: `::` puts an element in front of a list of its own type, \
+                but the element is an Int and the list is a List(Float)"
+               "main = 1 :: [2.0]");
+          test_case "a list in front of a list like it" `Quick
+            (rejects
+               "1:15: `::` puts an element in front of a list of its own type, \
+                but the element is a List(Int) and the list is a List(Int)"
+               "main = [1] :: [2]");
+          test_case "a list in front of a list like it is told about ++" `Quick
+            (hints "to append two lists, write `++`" "main = [1] :: [2]");
+          test_case "an element in front of a list of a type variable" `Quick
+            (rejects
+               "1:38: `::` puts an element in front of a list of its own type, \
+                but the element is an Int and the list is a List(a)"
+               "fun f(xs : List(a)) : List(a) = 1 :: xs\nmain = f([1])");
+          test_case "an element on the right of ++" `Quick
+            (rejects "1:15: `++` needs a list on each side, but this is an Int"
+               "main = [1] ++ 2");
+          test_case "an element on the right of ++ is told to wrap it" `Quick
+            (hints
+               "to add one element at the end of a list, write a list of one: \
+                `list ++ [element]`"
+               "main = [1] ++ 2");
+          test_case "an element on the left of ++" `Quick
+            (rejects "1:8: `++` needs a list on each side, but this is an Int"
+               "main = 1 ++ [2]");
+          test_case "an element on the left of ++ is told about ::" `Quick
+            (hints "to put an element in front of a list, write `::`"
+               "main = 1 ++ [2]");
+          test_case "two elements around ++" `Quick
+            (hints "a list of one element is written `[…]`" "main = 1 ++ 2");
+          test_case "lists of two types around ++" `Quick
+            (rejects
+               "1:15: `++` appends two lists of the same type, but the left \
+                side is a List(Int) and the right side is a List(String)"
+               {|main = [1] ++ ["a"]|});
+          test_case "+ on lists, as in Python" `Quick
+            (rejects
+               "1:8: `+` needs an Int on each side, but this is a List(Int)"
+               "main = [1] + [2]");
+          test_case "+ on lists is told about ++" `Quick
+            (hints "`+` works on Ints; use `++` to append lists"
+               "main = [1] + [2]");
+          test_case "an order between lists" `Quick
+            (rejects "1:8: `<` compares numbers, but this is a List(Int)"
+               "main = [1] < [2]");
+          test_case "an order between lists is told there is none" `Quick
+            (hints
+               "only Ints and Floats have an order; to order two lists, take \
+                them apart with `match` and compare the numbers inside"
+               "main = [1] < [2]");
+          test_case "a list that is called" `Quick
+            (rejects
+               "1:8: this is a List(Int), not a function, so it cannot be \
+                called"
+               "main = [1, 2](0)");
+          test_case "a list where another is declared" `Quick
+            (rejects
+               "1:39: `f` is declared to return a List(Float), but its body is \
+                a List(Int)"
+               "fun f(xs : List(Int)) : List(Float) = xs\nmain = 1");
+          test_case "a local empty list cannot be two types" `Quick
+            (rejects
+               "1:46: `::` puts an element in front of a list of its own type, \
+                but the element is a String and the list is a List(Int)"
+               {|main = let empty = [] in [1 :: empty, "a" :: empty]|});
+          test_case "a local empty list is told why" `Quick
+            (hints
+               "`empty` is a value, so it has one type, and an earlier use \
+                made it a List(Int); only a `fun` can work for more than one \
+                type"
+               {|main = let empty = [] in [1 :: empty, "a" :: empty]|});
+        ] );
+      ( "the empty list on its own",
+        [
+          test_case "a top-level value that is the empty list" `Quick
+            (rejects "1:1: `empty` is a List(a), but nothing says what `a` is"
+               "empty = []\nmain = 1");
+          test_case "is told to annotate it or to write it where it is needed"
+            `Quick
+            (hints
+               "a value has one type: annotate it, as in `empty : List(Int) = \
+                …`, or write `[]` where it is needed"
+               "empty = []\nmain = 1");
+          test_case "a later use does not settle it" `Quick
+            (rejects "1:1: `names` is a List(a), but nothing says what `a` is"
+               "names = []\nmain = \"a\" :: names");
+          test_case "main that is the empty list" `Quick
+            (rejects "1:1: `main` is a List(a), but nothing says what `a` is"
+               "main = []");
+          test_case "a list of empty lists" `Quick
+            (rejects
+               "1:1: `main` is a List(List(a)), but nothing says what `a` is"
+               "main = [[]]");
+          test_case "a list of empty lists is only told to annotate" `Quick
+            (hints
+               "a value has one type: annotate it, as in `main : \
+                List(List(Int)) = …`"
+               "main = [[]]");
+          test_case "a call that returns an empty list is only told to annotate"
+            `Quick
+            (hints
+               "a value has one type: annotate it, as in `main : List(Int) = …`"
+               "fun empty() = []\nmain = empty()");
+          test_case "an annotation settles it" `Quick
+            (has_type "empty" "List(Int)" "empty : List(Int) = []\nmain = empty");
+        ] );
+      ( "list types",
+        [
+          test_case "List with no argument" `Quick
+            (rejects
+               "1:11: `List` takes 1 type argument, but none is given here"
+               "fun f(x : List) = x\nmain = 1");
+          test_case "List with two arguments" `Quick
+            (rejects "1:11: `List` takes 1 type argument, but this gives it 2"
+               "fun f(x : List(Int, Int)) = x\nmain = 1");
+          test_case "String with an argument" `Quick
+            (rejects
+               "1:11: `String` takes no type arguments, but this gives it 1"
+               "fun f(x : String(Int)) = x\nmain = 1");
+          test_case "List cannot be declared again" `Quick
+            (rejects "1:6: the type `List` is already defined"
+               "type List(a) = Nil | Cons(a, List(a))\nmain = 1");
+          test_case "List is told to be built in" `Quick
+            (hints "`List` is a built-in type"
+               "type List(a) = Nil | Cons(a, List(a))\nmain = 1");
+          test_case "String cannot be declared again" `Quick
+            (rejects "1:6: the type `String` is already defined"
+               "type String = Text(Int)\nmain = 1");
+          test_case "String is not an alias" `Quick
+            (rejects
+               "1:13: `String` is a type, so a constructor without data cannot \
+                have its name"
+               "type Name = String\nmain = 1");
+        ] );
+      ( "names from other languages",
+        [
+          test_case "Char" `Quick
+            (rejects "1:11: there is no type named `Char`"
+               "fun f(x : Char) = x\nmain = 1");
+          test_case "Char is told there is no such type" `Quick
+            (hints
+               "there is no type for a single character; one character is a \
+                String, such as `\"a\"`"
+               "fun f(x : Char) = x\nmain = 1");
+          test_case "Str" `Quick
+            (hints "the type of a string is `String`"
+               "fun f(x : Str) = x\nmain = 1");
+          test_case "Text" `Quick
+            (hints "the type of a string is `String`"
+               "fun f(x : Text) = x\nmain = 1");
+          test_case "Array" `Quick
+            (hints "the type of a list is `List`, as in `List(Int)`"
+               "fun f(x : Array(Int)) = x\nmain = 1");
+          test_case "Vec" `Quick
+            (hints "the type of a list is `List`, as in `List(Int)`"
+               "fun f(x : Vec(Int)) = x\nmain = 1");
+          test_case "Nil" `Quick
+            (rejects "1:8: there is no constructor named `Nil`" "main = Nil");
+          test_case "Nil is told the empty list" `Quick
+            (hints "the empty list is written `[]`" "main = Nil");
+          test_case "Empty is told the empty list" `Quick
+            (hints "the empty list is written `[]`" "main = Empty");
+          test_case "Cons is told the two colons" `Quick
+            (hints "a list with a first element is written `first :: rest`"
+               "main = Cons(1, Nil)");
+          test_case "Nil in a pattern" `Quick
+            (rejects "1:25: there is no constructor named `Nil`"
+               "main = match [1] with | Nil -> 0 | _ -> 1 end");
+          test_case "Nil in a pattern is told the empty list" `Quick
+            (hints "the empty list is written `[]`"
+               "main = match [1] with | Nil -> 0 | _ -> 1 end");
+          test_case "a constructor of another type against a list" `Quick
+            (hints
+               "a list has no constructors with names: it is `[]`, or it is \
+                `first :: rest`"
+               "main = match [1] with | Some(x) -> 0 | _ -> 1 end");
+          test_case "String as a constructor" `Quick
+            (rejects "1:8: there is no constructor named `String`"
+               {|main = String(1)|});
+          test_case "String as a constructor is told the conversions" `Quick
+            (hints
+               "`String` is a type, not a constructor; `int_to_string(…)` and \
+                `float_to_string(…)` turn a number into a String"
+               {|main = String(1)|});
+          test_case "List as a constructor is told the brackets" `Quick
+            (hints
+               "`List` is a type, not a constructor; a list is written in \
+                brackets, as in `[1, 2, 3]`"
+               "main = List(1, 2)");
+        ] );
+      ( "list patterns",
+        [
+          test_case "the empty list and a first element" `Quick
+            (has_signature "first" "fun first(list : List(Int)) : Int"
+               "fun first(list) = match list with | [] -> 0 | x :: _ -> x end\n\
+                main = first([1])");
+          test_case "the names of a pattern have the types of the list" `Quick
+            (has_signature "rest" "fun rest(list : List(a)) : List(a)"
+               "fun rest(list) = match list with | [] -> [] | _ :: others -> \
+                others end\n\
+                main = rest([1])");
+          test_case "a list of a fixed length" `Quick
+            (has_signature "sum" "fun sum(list : List(Int)) : Int"
+               "fun sum(list) = match list with | [a, b] -> a + b | _ -> 0 end\n\
+                main = sum([1, 2])");
+          test_case "a pattern inside a list settles the element" `Quick
+            (has_signature "f" "fun f(list : List(String)) : Int"
+               {|fun f(list) = match list with | ["a", _] -> 1 | _ -> 0 end
+main = f([])|});
+          test_case "a list inside a constructor" `Quick
+            (accepts "Int"
+               (option_type
+              ^ "fun f(o) = match o with | Some(x :: _) -> x | _ -> 0 end\n\
+                 main = f(Some([1]))"));
+          test_case "a constructor inside a list" `Quick
+            (accepts "Int"
+               (option_type
+              ^ "fun f(l) = match l with | Some(x) :: _ -> x | _ -> 0 end\n\
+                 main = f([Some(1)])"));
+          test_case "a list of lists" `Quick
+            (has_signature "f" "fun f(l : List(List(Int))) : Int"
+               "fun f(l) = match l with | (a :: _) :: _ -> a | _ -> 0 end\n\
+                main = f([[1]])");
+          test_case "a list pattern against an Int" `Quick
+            (rejects
+               "1:33: this pattern is a list, but the value matched here is an \
+                Int"
+               "fun f(n : Int) = match n with | [] -> 0 | _ -> 2 end\n\
+                main = f(1)");
+          test_case "the two colons against an Int" `Quick
+            (rejects
+               "1:33: this pattern is a list, but the value matched here is an \
+                Int"
+               "fun f(n : Int) = match n with | a :: b -> 0 | _ -> 2 end\n\
+                main = f(1)");
+          test_case "a list pattern against a String" `Quick
+            (rejects
+               "1:36: this pattern is a list, but the value matched here is a \
+                String"
+               "fun f(n : String) = match n with | a :: b -> 0 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a String is told not to be a list" `Quick
+            (hints
+               "a String is not a list of characters, and there is no pattern \
+                for a part of one"
+               "fun f(n : String) = match n with | a :: b -> 0 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a list pattern against a type variable" `Quick
+            (rejects
+               "1:39: this pattern is a list, but the value matched here is a \
+                value of type `a`"
+               "fun f(xs : a) : Int = match xs with | [] -> 0 | _ -> 1 end\n\
+                main = 1");
+          test_case "an element of the wrong type" `Quick
+            (rejects
+               "1:40: this pattern is a String, but the value matched here is \
+                an Int"
+               "fun f(n : List(Int)) = match n with | [\"a\"] -> 0 | _ -> 2 end\n\
+                main = f([1])");
+          test_case "a first element of the wrong type" `Quick
+            (rejects
+               "1:39: this pattern is a String, but the value matched here is \
+                an Int"
+               "fun f(n : List(Int)) = match n with | \"a\" :: _ -> 0 | _ -> 2 \
+                end\n\
+                main = f([1])");
+          test_case "an element where the rest belongs" `Quick
+            (rejects
+               "1:44: this pattern is an Int, but the value matched here is a \
+                List(Int)"
+               "fun f(n : List(Int)) = match n with | a :: 1 -> 0 | _ -> 2 end\n\
+                main = f([1])");
+          test_case "a list where an element belongs" `Quick
+            (rejects
+               "1:45: this pattern is a list, but the value matched here is an \
+                Int"
+               "fun f(n : List(Int)) = match n with | 1 :: [[]] -> 0 | _ -> 2 \
+                end\n\
+                main = f([1])");
+          test_case "a constructor against a list" `Quick
+            (rejects
+               "1:39: `True` is a constructor of `Bool`, but the value matched \
+                here is a List(Int)"
+               "fun f(n : List(Int)) = match n with | True -> 0 | _ -> 2 end\n\
+                main = f([1])");
+          test_case "a name twice in a list" `Quick
+            (rejects "1:31: `a` is already defined"
+               "fun f(n) = match n with | [a, a] -> 0 | _ -> 2 end\n\
+                main = f([1])");
+          test_case "a name twice around the two colons" `Quick
+            (rejects "1:32: `a` is already defined"
+               "fun f(n) = match n with | a :: a -> 0 | _ -> 2 end\n\
+                main = f([1])");
+          test_case "a name that is taken" `Quick
+            (rejects "1:27: `n` is already defined"
+               "fun f(n) = match n with | n :: _ -> 0 | _ -> 2 end\n\
+                main = f([1])");
+        ] );
+      ( "string patterns",
+        [
+          test_case "a String" `Quick
+            (has_signature "f" "fun f(text : String) : Int"
+               {|fun f(text) = match text with | "a" -> 1 | "" -> 2 | _ -> 0 end
+main = f("a")|});
+          test_case "a String inside a constructor" `Quick
+            (accepts "Int"
+               (option_type
+              ^ {|fun f(o) = match o with | Some("a") -> 1 | _ -> 0 end
+main = f(None)|}
+               ));
+          test_case "a String against an Int" `Quick
+            (rejects
+               "1:33: this pattern is a String, but the value matched here is \
+                an Int"
+               "fun f(n : Int) = match n with | \"a\" -> 0 | _ -> 2 end\n\
+                main = f(1)");
+          test_case "a String against a list" `Quick
+            (rejects
+               "1:39: this pattern is a String, but the value matched here is \
+                a List(Int)"
+               "fun f(n : List(Int)) = match n with | \"a\" -> 0 | _ -> 2 end\n\
+                main = f([1])");
+          test_case "an Int against a String" `Quick
+            (rejects
+               "1:36: this pattern is an Int, but the value matched here is a \
+                String"
+               "fun f(n : String) = match n with | 1 -> 0 | _ -> 2 end\n\
+                main = f(\"\")");
+        ] );
+      ( "coverage of lists",
+        [
+          test_case "the empty list and the two colons cover a list" `Quick
+            (accepts "Int"
+               "main = match [1] with | [] -> 0 | first :: _ -> first end");
+          test_case "lists of every length up to a rest" `Quick
+            (accepts "Int"
+               "main = match [1] with | [] -> 0 | [a] -> a | a :: _ :: _ -> a \
+                end");
+          test_case "a name covers a list" `Quick
+            (accepts "Int" "main = match [1] with | [1] -> 0 | _ -> 1 end");
+          test_case "lists of lists" `Quick
+            (accepts "Int"
+               "main = match [[1]] with | [] -> 0 | [] :: _ -> 1 | (a :: _) :: \
+                _ -> a end");
+          test_case "Bools in a list" `Quick
+            (accepts "Int"
+               "main = match [True] with | [] -> 0 | True :: _ -> 1 | False :: \
+                _ -> 2 end");
+          test_case "no branch for a first element" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `_ :: _`"
+               "fun f(n) = match n with | [] -> 0 end\nmain = f([1])");
+          test_case "no branch for a first element is told what to add" `Quick
+            (hints
+               "add a branch for it, or finish with `| _ -> …` to match \
+                whatever is left"
+               "fun f(n) = match n with | [] -> 0 end\nmain = f([1])");
+          test_case "no branch for the empty list" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `[]`"
+               "fun f(n) = match n with | _ :: _ -> 0 end\nmain = f([1])");
+          test_case "no branch for a longer list" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `_ :: _ :: _`"
+               "fun f(n) = match n with | [] -> 0 | [_] -> 1 end\nmain = f([1])");
+          test_case "brackets alone never cover a list" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `_ :: _ :: _ :: _`"
+               "fun f(n) = match n with | [] -> 0 | [_] -> 1 | [_, _] -> 2 end\n\
+                main = f([1])");
+          test_case "a list of a fixed length that is missing" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `[_]`"
+               "fun f(n) = match n with | [] -> 0 | _ :: _ :: _ -> 2 end\n\
+                main = f([1])");
+          test_case "an Int in a list that is missing" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `[0]`"
+               "fun f(n) = match n with | [] -> 0 | [1] -> 1 | _ :: _ :: _ -> \
+                2 end\n\
+                main = f([1])");
+          test_case "a list in a list that is missing" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `[_ :: _]`"
+               "fun f(n) = match n with | [] -> 0 | [[]] -> 1 | _ :: _ :: _ -> \
+                2 end\n\
+                main = f([[1]])");
+          test_case "a first element that is a list is written in parentheses"
+            `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `(_ :: _) :: _ :: _`"
+               "fun f(n) = match n with | [] -> 0 | [_] -> 1 | [] :: _ -> 2 end\n\
+                main = f([[1]])");
+          test_case "a constructor in a list that is missing" `Quick
+            (rejects
+               "2:12: this `match` does not cover every case: nothing matches \
+                `None :: _`"
+               (option_type
+              ^ "fun f(n) = match n with | [] -> 0 | Some(_) :: _ -> 1 end\n\
+                 main = f([Some(1)])"));
+          test_case "a list in a constructor that is missing" `Quick
+            (rejects
+               "2:12: this `match` does not cover every case: nothing matches \
+                `Some(_ :: _)`"
+               (option_type
+              ^ "fun f(n) = match n with | None -> 0 | Some([]) -> 1 end\n\
+                 main = f(Some([1]))"));
+          test_case "a branch after the two colons" `Quick
+            (rejects "1:51: this branch can never be chosen"
+               "fun f(n) = match n with | [] -> 0 | _ :: _ -> 1 | [_] -> 2 end\n\
+                main = f([1])");
+          test_case "a branch after the two colons is told which comes first"
+            `Quick
+            (hints
+               "`_ :: _` on line 1 comes first and already matches everything \
+                this pattern does"
+               "fun f(n) = match n with | [] -> 0 | _ :: _ -> 1 | [_] -> 2 end\n\
+                main = f([1])");
+          test_case "the empty list twice" `Quick
+            (rejects "1:37: this branch can never be chosen"
+               "fun f(n) = match n with | [] -> 0 | [] -> 1 | _ -> 2 end\n\
+                main = f([1])");
+          test_case "the empty list twice is told which comes first" `Quick
+            (hints
+               "`[]` on line 1 comes first and already matches everything this \
+                pattern does"
+               "fun f(n) = match n with | [] -> 0 | [] -> 1 | _ -> 2 end\n\
+                main = f([1])");
+        ] );
+      ( "coverage of strings",
+        [
+          test_case "a name covers every String" `Quick
+            (accepts "Int" {|main = match "a" with | "a" -> 1 | other -> 0 end|});
+          test_case "no String on its own covers them all" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `\"\"`"
+               "fun f(n) = match n with | \"a\" -> 0 end\nmain = f(\"\")");
+          test_case "the example is a String that no branch names" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `\"a\"`"
+               "fun f(n) = match n with | \"\" -> 0 end\nmain = f(\"\")");
+          test_case "the example grows until no branch names it" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `\"aa\"`"
+               "fun f(n) = match n with | \"a\" -> 0 | \"\" -> 1 end\n\
+                main = f(\"\")");
+          test_case "Strings are told that no list of them is enough" `Quick
+            (hints
+               "no list of strings covers every String; match the rest with a \
+                name or with `_`, as in `| _ -> …`"
+               "fun f(n) = match n with | \"a\" -> 0 end\nmain = f(\"\")");
+          test_case "a String in a list that is missing" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `[\"\"]`"
+               "fun f(n) = match n with | [\"a\"] -> 0 | [] -> 1 | _ :: _ :: _ \
+                -> 2 end\n\
+                main = f([\"\"])");
+          test_case "a String twice" `Quick
+            (rejects "1:38: this branch can never be chosen"
+               "fun f(n) = match n with | \"a\" -> 0 | \"a\" -> 1 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a String twice is told which comes first" `Quick
+            (hints
+               "`\"a\"` on line 1 comes first and already matches everything \
+                this pattern does"
+               "fun f(n) = match n with | \"a\" -> 0 | \"a\" -> 1 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "the same String written with an escape" `Quick
+            (rejects "1:38: this branch can never be chosen"
+               "fun f(n) = match n with | \"a\" -> 0 | \"\\u{61}\" -> 1 | _ -> \
+                2 end\n\
+                main = f(\"\")");
+        ] );
+      ( "comparing lists",
+        [
+          test_case "two lists can be tested for being equal" `Quick
+            (accepts "Bool" "main = [1, 2] == [1, 2] and [1] /= []");
+          test_case "an equality of lists is compared part by part" `Quick
+            (compares_structurally 1 "main = [1] == [1]");
+          test_case "the empty list takes the type of the other side" `Quick
+            (accepts "Bool" {|main = [] == ["a"]|});
+          test_case "a list meets Eq when its elements do" `Quick
+            (accepts "Bool" (generic_same ^ {|main = same(["a"], [])|}));
+          test_case "an equality of lists asks Eq of the elements" `Quick
+            (has_signature "is_empty"
+               "fun is_empty(list : List(a)) : Bool where a : Eq"
+               "fun is_empty(list) = list == []\nmain = is_empty([1])");
+          test_case "lists of two types" `Quick
+            (rejects
+               "1:17: `==` compares two values of the same type, but the left \
+                side is a List(String) and the right side is a List(Int)"
+               {|main = ["a"] == [1]|});
+          test_case "a list of functions" `Quick
+            (rejects
+               "1:8: `==` cannot compare functions, but this is a List((a) -> \
+                a), which holds one"
+               "main = [fn (x) -> x] == []");
+          test_case "a list of functions is told why" `Quick
+            (hints
+               "two functions cannot be tested for being the same, so neither \
+                can two values that hold one"
+               "main = [fn (x) -> x] == []");
+          test_case "a list of functions does not meet Eq" `Quick
+            (rejects
+               "2:13: argument 1 of `same` must be a value that `==` can \
+                compare, but this is a List((a) -> a)"
+               (generic_same ^ "main = same([fn (x) -> x], [])"));
+          test_case "two empty lists that nothing settles" `Quick
+            (rejects
+               "1:8: `==` needs to know the type of what it compares, but \
+                nothing in `main` says what `a` is in `List(a)`"
+               "main = [] == []");
+          test_case "a list does not meet Comparable" `Quick
+            (rejects
+               "2:12: argument 1 of `max` must be an Int or a Float, but this \
+                is a List(Int)"
+               (generic_max ^ "main = max([1], [2])"));
+          test_case "a String in a list does not meet Comparable" `Quick
+            (hints "`a` has to be `Comparable`, and only `Int` and `Float` are"
+               "fun largest(list, least) =\n\
+               \  match list with\n\
+               \  | [] -> least\n\
+               \  | first :: rest ->\n\
+               \      if first > largest(rest, least) then first\n\
+               \      else largest(rest, least)\n\
+               \  end\n\
+                main = largest([\"a\"], \"\")");
+        ] );
+      ( "the greetings program",
+        [
+          test_case "has a String for main" `Quick (accepts "String" greetings);
+          test_case "its declarations" `Quick
+            (signatures
+               [
+                 "fun length(list : List(a)) : Int";
+                 "fun map(list : List(a), f : (a) -> b) : List(b)";
+                 "fun contains(list : List(a), wanted : a) : Bool where a : Eq";
+                 "fun join(words : List(String), separator : String) : String";
+                 "fun greeting(name : String) : String";
+                 "main : String";
+               ]
+               greetings);
+          test_case "its one comparison of a type left open" `Quick
+            (compares_structurally 1 greetings);
         ] );
       ( "main",
         [

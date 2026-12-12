@@ -12,6 +12,8 @@
     + [and]
     + [not] (prefix)
     + [==] [/=] [<] [<=] [>] [>=] (cannot be chained)
+    + [::] [++] (right-associative)
+    + [<>] (right-associative)
     + [+] [-] [+.] [-.]
     + [*] [div] [mod] [*.] [/.]
     + [-] [-.] (prefix)
@@ -23,6 +25,11 @@
     starting with [|], and [end] closes it: what follows [end] can be an
     operator or the arguments of a call, as after a parenthesis.
 
+    A list literal is written in brackets, with commas between its elements and
+    none after the last. Nothing that follows an expression starts with a
+    bracket, so [list[0]] and [f [1, 2]] are reported as what they were meant to
+    be.
+
     In a type, parentheses hold the parameters of a function type and are always
     followed by [->], which groups to the right, or they hold the arguments of
     the named type in front of them, as in [Option(Int)]. A lowercase name in a
@@ -31,10 +38,14 @@
     A type declaration can only stand at the top level of a file. Its
     constructors are separated by [|], and the first one follows the [=].
 
-    A pattern is a constructor with a pattern for each argument, a name, [_] or
-    an [Int] literal, which may have a [-] in front. A [_] on its own is never a
-    name: it stands for a parameter or a part of a pattern that is not used, and
-    it is rejected as an expression and as the name of a declaration.
+    A pattern is a constructor with a pattern for each argument, a name, [_], an
+    [Int] literal, which may have a [-] in front, a [String] literal, a list of
+    patterns in brackets, or two patterns with [::] between them, for the first
+    element of a list and the rest. [::] groups to the right, as it does in an
+    expression, and parentheses group a pattern without leaving a node behind. A
+    [_] on its own is never a name: it stands for a parameter or a part of a
+    pattern that is not used, and it is rejected as an expression and as the
+    name of a declaration.
 
     Type annotations are optional everywhere they can be written: on the
     parameters of a [fun] or an [fn], after the parameters of a [fun], and on a
@@ -48,10 +59,11 @@
 
     The parser pulls tokens from the lexer on demand, with a single token of
     lookahead, and stops at the first error. It reads further ahead, on a copy
-    of the lexer, in two places only: to tell a lowercase name that starts the
-    next declaration from one that follows a constructor the way an argument
-    does in other languages, and to word an error about [case … of] or [switch].
-*)
+    of the lexer, only to tell a mistake from a program or to word an error: to
+    tell a lowercase name that starts the next declaration from one that follows
+    a constructor the way an argument does in other languages, to tell the [:]
+    of [first : rest] from one that an annotation follows, and to word an error
+    about [case … of], [switch] or a list type written [[Int]]. *)
 
 open Common
 

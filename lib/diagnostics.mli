@@ -22,6 +22,9 @@ val catch : (unit -> 'a) -> ('a, t) result
 val render : source:string -> t -> string
 (** [render ~source diagnostic] formats a diagnostic for the terminal: the
     location and message, the offending source line with the relevant part
-    underlined, and the hint if there is one.
+    underlined, and the hint if there is one. The underline is placed and
+    measured in characters, as a column is, so it stays under its text when the
+    line holds text that is not ASCII. A character that a terminal draws two
+    columns wide still moves it.
 
     [source] must be the full text of the file the diagnostic points into. *)

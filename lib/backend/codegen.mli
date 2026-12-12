@@ -24,15 +24,32 @@
     conditions and the logical operators need no conversion. None of this can be
     observed from Midnite.
 
-    A [match] becomes a chain of [if] statements that test the [$] of the value
-    and of its parts, branch by branch, and name the parts with [const]. The
-    type checker has made sure that some branch matches, so the last one is not
-    tested. Like a [let], a [match] in the middle of a larger expression becomes
-    an immediately-invoked arrow function.
+    A [String] is a JavaScript string, and [<>] is [+]. JavaScript holds a
+    string as UTF-16, which nothing in Midnite can observe yet: no operation
+    counts the characters of a string or takes one apart.
 
-    [==] and [/=] are [===] and [!==] on numbers and booleans. On values of any
-    other declared type they call a helper that compares what the values are
-    built from; the type checker says which comparisons those are.
+    A list is built the way a value of a declared type is, from two constructors
+    that have no names in Midnite: [[]] is the object [{ $: "[]" }], built once,
+    and [first :: rest] is [{ $: "::", $0: first, $1: rest }]. A list literal
+    and [++] call helpers that build the cells in a loop. A list is not a
+    JavaScript array: putting an element in front of one and matching on
+    [first :: rest] would each copy the array.
+
+    A [match] becomes a chain of [if] statements that test the [$] of the value
+    and of its parts, branch by branch, and name the parts with [const]. A
+    [String] pattern is tested with [===], and a list pattern tests and names
+    the cells of the list. The type checker has made sure that some branch
+    matches, so the last one is not tested. Like a [let], a [match] in the
+    middle of a larger expression becomes an immediately-invoked arrow function.
+
+    [==] and [/=] are [===] and [!==] on numbers, booleans and strings. On lists
+    and on values of any other declared type they call a helper that compares
+    what the values are built from; the type checker says which comparisons
+    those are. The helper goes along a list in a loop.
+
+    A function that calls itself is a JavaScript function that calls itself, so
+    it can go no deeper than the JavaScript stack. One that walks a list goes as
+    deep as the list is long.
 
     Both [Int] and [Float] are JavaScript numbers for now, so an [Int] is only
     exact up to 2^53 - 1. Integer literals beyond that are rejected here.
@@ -50,9 +67,16 @@ val generate : Type_checker.checked -> (string, Diagnostics.t) result
 
 val generate_runnable : Type_checker.checked -> (string, Diagnostics.t) result
 (** [generate_runnable program] is [generate program] wrapped as a script for
-    Node.js: it prints the value of [main] the way it is written in Midnite,
-    such as [Some(Circle(1.0))], and reports a runtime failure as a one-line
-    message with a non-zero exit code. A function inside the value is printed as
-    [<function>]. The script shares a scope with the program, so it refers to
-    Node.js only through names that start with [$]; a program is free to define
-    [console] or [process]. *)
+    Node.js: it prints the value of [main] and reports a runtime failure as a
+    one-line message with a non-zero exit code. A stack that is full is such a
+    failure, with a message that says so.
+
+    A [main] that is a [String] is printed as the text it is. Any other value is
+    printed the way it is written in Midnite, such as [Some(Circle(1.0))] or
+    [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Float] is
+    written the way [float_to_string] writes it, and a function is printed as
+    [<function>].
+
+    The script shares a scope with the program, so it refers to Node.js only
+    through names that start with [$]; a program is free to define [console] or
+    [process]. *)

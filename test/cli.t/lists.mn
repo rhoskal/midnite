@@ -1,0 +1,24 @@
+type Summary = Summary(List(Int), List(List(Float)), List(String), Bool)
+
+fun push(list, element) = element :: list
+
+fun append(a, b) = a ++ b
+
+fun same(a, b) = a == b
+
+fun first(list, otherwise) =
+  match list with
+  | [] -> otherwise
+  | only :: _ -> only
+  end
+
+fun describe(n : Int, x : Float) : String =
+  int_to_string(n) <> " and " <> float_to_string(x)
+
+main =
+  Summary(
+    push(append([2, 3], [4] ++ []), 1),
+    [[1.0, 2.5], []],
+    [describe(first([], 7), 2.0), describe(-1, 0.1 +. 0.2)],
+    same([[1], [2, 3]], [[1], [2, 3]]) and not same(["a"], ["a", "b"])
+  )

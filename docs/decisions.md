@@ -48,6 +48,25 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **A declared type has no `<`.** An order that came by itself would be the
   order the constructors are written in, so sorting them alphabetically would
   change what a program does. `Comparable` is `Int` and `Float`.
+- **A `String` has `==` and, for now, no `<`.** The order it should get is
+  by the numbers of its characters, which is also the order of the bytes of
+  UTF-8 and so costs a native backend nothing. JavaScript's own `<` is not
+  that order. It compares UTF-16 units, so it puts `"\u{1F600}"` before
+  `"\u{FF5E}"`, and using it would let the backend's storage show. Getting it
+  right takes a helper and a `Comparable` that is no longer "a JavaScript
+  number", and nothing can sort or look up by key yet. Adding the order later
+  breaks no program.
+- **`==` on `String`s does not normalise.** An `é` written as one character
+  and an `e` with a combining accent look the same and are not equal. Making
+  them equal would put a Unicode table, and its version, into `==`. A function
+  can normalise for the programs that need it.
+- **A `String` is characters, and nothing can observe how it is stored.**
+  JavaScript holds UTF-16 and a native backend will hold UTF-8. A length or a
+  position counted in either unit would tie the language to that backend, and
+  "the number of characters" has three defensible answers (see the open
+  questions). So there is no length, no position and no `Char` until that is
+  decided, which is the strict choice: each can be added without breaking a
+  program, and none could be changed afterwards.
 - **`$equal` has no shortcut for one and the same object.** `a === b ||` at
   its top would be faster, and it would make `Circle(nan) == Circle(nan)`
   depend on whether the two sides were built once or twice. Sharing has to
@@ -73,8 +92,9 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   for each type it is used at. Loosening this later breaks no program.
   Constructors are the one exception, because a type with a parameter could
   not be built otherwise: `None` is generic where it is written, as a literal
-  would be, and `empty = None` is still an error. It is the first place the
-  rule costs something, and lists will add `empty = []`.
+  would be, and `empty = None` is still an error. `[]` is the same exception
+  and `empty = []` the same error. These two are where the rule costs
+  something.
 - **A constructor belongs to one type.** Two types that shared a `None` would
   need the expected type to choose between them, and a type would then come
   from a use. Modules are the way to have two.
@@ -121,6 +141,60 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   over every collection would be overloading.
 - **`<>` appends strings and `++` appends lists,** the pair Elixir uses. One
   operator for both would be overloading.
+- **`<>` binds tighter than `::` and `++`, which share a row.** A `String` can
+  be an element of a list and a list cannot be part of a `String`, so
+  `first <> separator :: rest` has one reading that type checks, and that is
+  the one it gets. `::` and `++` both build a list from the right and mix
+  freely: `a :: b ++ c`. All three sit below arithmetic, so `n + 1 :: rest`
+  needs no parentheses, and above the comparisons, so `a ++ b == c` needs
+  none either.
+- **A list has no named constructors.** `[]` and `::` are constructors in
+  every way but their spelling. Calling them `Nil` and `Cons` as well would be
+  two ways to write one thing, and since a constructor belongs to one type it
+  would take both names from every program. With `[]` a pattern looks like
+  the value it matches.
+- **Brackets in a pattern hold a fixed number of elements,** and `::` is the
+  only way to say "and the rest". `[first, ...rest]` and `[first | rest]`
+  would be a second spelling of `first :: rest`.
+- **No comma after the last element of a list,** in a literal or in a
+  pattern. It is the stricter rule, and it matches calls and constructors,
+  which take none either. Allowing it later breaks no program.
+- **There is no `..` and no `list[i]`.** A run of numbers is a function, by
+  the rule that prefers a function to a new operator, and `1..5` and
+  `[1..5]` cannot both be added to the grammar (see the grammar constraints).
+  A position in a list has no answer when the list is too short, and failures
+  are values: that is a function that returns an `Option`, not an operator.
+  It would also be slow in a way that `list[i]` does not look.
+- **A list is a chain of cells in JavaScript, not an array.** The language
+  builds a list with `::` and takes it apart with `first :: rest`. On an array
+  each of those copies the rest, and on cells neither does: building a list
+  of 100,000 elements one at a time took under a millisecond with cells and
+  20 seconds with arrays, and walking it 1 millisecond against 4 seconds.
+  What an array is good at, reaching a position, is not in the language. The
+  cell is the object a declared constructor would make, so `match`, `==` and
+  printing needed nothing new. A native backend is free to choose again.
+- **A string ends on the line it starts on.** A missing quote is then
+  reported on its own line, where it is, and not at the end of the file or at
+  the next quote. Text that spans lines gets a delimiter of its own, `"""`.
+- **`${` and `#{` are errors inside a string.** Either may come to mean "put a
+  value here" (see the open questions). If they were plain text today, that
+  day would change what existing programs print.
+- **`int_to_string` and `float_to_string`, not one `to_string`.** One function
+  for both would be overloading. A `to_string` that takes anything needs
+  either a constraint that says a type can be written out, or a backend that
+  can look at a value and tell what it is, which JavaScript nearly can and
+  native code cannot.
+- **`midnite run` prints a `main` that is a `String` as its text, and any
+  other value the way it is written.** Until there are effects, `main` is all
+  a program can say, and a program that builds a report wants the report, not
+  a literal with `\n` in it. Inside another value the quotes stay, so that
+  `["a, b"]` cannot be read as two elements.
+- **Parentheses group in a pattern.** `::` made them necessary:
+  `(first :: _) :: others`. They cost the grammar nothing, and `(a, b)` is
+  still an error, so a tuple pattern stays free.
+- **A column counts characters, not bytes.** A string can hold any text, so a
+  line can too, and a column in bytes would point to the right of what it
+  means after the first `é`.
 - **The lambda arrow is `->`,** as in Elm, OCaml and Elixir, and the branches
   of a `match` use it too. `=>` would have bought only a return type
   annotation on lambdas, which they do without (see the grammar constraints).
@@ -220,7 +294,17 @@ parses without conflicts. These are the walls nearby:
   without `|`, several patterns in a branch (`| A | B -> …`), an `if`
   condition on a branch, and a constructor pattern on the left of `=` in a
   `let`. The `where` clause was on this list, and the rest still parses with
-  it in place.
+  it and with lists, strings and parenthesised patterns in place. So does a
+  pattern for the start of a `String`, `"http:" <> rest`.
+- **A binding that starts with `[`** inside a `let` block, such as
+  `[a, b] = pair`, parses on its own. It conflicts with `list[i]`, the way
+  `(a, b) = pair` conflicts with a call: the bracket could continue the
+  previous binding's value. One of the two can be added, not both.
+- **A binding that starts with `-`**, such as `-1 :: rest = list`, conflicts
+  on the minus, which could subtract from the previous binding's value. A
+  pattern on the left of a binding cannot start with a negative number.
+- **`..` as an operator and `[a..b]` as a form of list** each parse alone and
+  conflict together, on what `[a..b]` then is: a list of one run, or the run.
 
 ## Open questions
 
@@ -228,8 +312,9 @@ parses without conflicts. These are the walls nearby:
   the only two. Still open: whether a program will ever declare a constraint
   of its own, which nothing needs yet; and what a collection with keys does,
   since a dictionary keyed by a declared type wants an order and declared
-  types have none. Modules add one more, a type that hides how it is built
-  and so wants to opt out of `==`. A type variable takes one constraint
+  types have none. A `String` is the likeliest key and has no order yet
+  either. Modules add one more, a type that hides how it is built and so
+  wants to opt out of `==`. A type variable takes one constraint
   today, which is enough only because `Comparable` includes `Eq`; a third
   constraint that neither includes would need a way to write two.
 - **Tuples, or none.** Leaning towards none. A declared type does the work
@@ -241,6 +326,53 @@ parses without conflicts. These are the walls nearby:
   decided with records. Until then nothing is designed so that it needs a
   tuple, and the functions that return one in Elm, such as `partition` and
   `unzip` on lists, are the test of whether records are enough.
+
+  Lists are the first evidence, and it points both ways. Nothing in the
+  language itself needed a pair. Functions over lists do, in two places. A
+  function over two lists, such as `zip` or the `merge` of a merge sort,
+  cannot match both at once: it is a `match` inside a `match`, and where the
+  two share an outcome the branch is written twice. And a function that
+  returns two lists, such as `partition`, declares a `Pair` and then takes
+  its own result apart with a `match` of one branch, because a `let` has no
+  patterns. A record would name the two lists and fix the second. It does
+  nothing for the first, which is about matching and not about returning.
+- **What one character is.** Nothing takes a `String` apart yet, because
+  every such function has to answer this first. The candidates are a Unicode
+  scalar value, which is what `\u{…}` writes and what the language already
+  calls a character; a grapheme cluster, which is what a reader sees as one
+  and needs Unicode's tables, in a version, to find; and the backend's unit,
+  which is ruled out. Whether there is a `Char` type or a character is a
+  `String` of one is the same question from the other side: Elm has `Char`
+  as a scalar value, Elixir has graphemes that are `String`s. It decides
+  `length`, reversing, taking a prefix, and whether a pattern can match the
+  start of a `String`, which the grammar has room for.
+- **Putting a value into a string.** `"hello, #{name}"` reads better than
+  `"hello, " <> name`, and it is type safe under one rule: what stands between
+  the braces is an expression of type `String`, and the literal means the
+  `<>` of its parts. A number is then converted where it is written,
+  `"n = #{int_to_string(n)}"`, as it is today. What would not be safe, or
+  rather not Midnite, is converting whatever stands there: that is the
+  `to_string` that takes anything, which needs a constraint or a look at the
+  value at run time. Open: whether it earns its place beside `<>`, since it
+  is a second way to write the same thing; whether the opener is `#{` or
+  `${`, both of which are errors today; and what may stand inside, since a
+  string literal there puts a quote inside quotes and the lexer reads a
+  string as one token.
+- **Strings that span lines.** `"""` is reserved for them. Open: what happens
+  to the indentation of the lines, and to the line break after the opening
+  quotes. Elixir removes as much indentation as the closing `"""` has.
+- **How deep a program can recurse.** A function over a list calls itself
+  once for each element, and on JavaScript the stack ends early: about 15,000
+  elements for a `length`, about 6,800 for a `map`. Three things move the
+  limit, and they are separate pieces of work. Turning a call in tail
+  position into a loop removes it for functions written with an accumulator
+  and does nothing for `map` as it is naturally written. Running the program
+  on a thread with a larger stack raises it for every function: 64 MB gave
+  about a million elements for `length` and 700,000 for `map`, where Node's
+  `--stack-size` flag past the size of the thread's real stack crashes the
+  process instead of reporting anything. And a native backend sets its own
+  stack. Whether the language promises tail calls, so that a program may rely
+  on them on every backend, is the question underneath.
 - **No shadowing and the parameters of an `fn`.** The rule covers them, so
   `fn (x) -> …` is an error wherever an `x` is in scope. A parameter also
   cannot share a name with any top-level declaration, which higher-order
@@ -293,8 +425,10 @@ parses without conflicts. These are the walls nearby:
   show the annotation. Matching added more that name a line in words: a
   branch that can never be chosen and the branch that hides it, a constructor
   or a type declared twice, a `match` that is still open at the end of the
-  file, and a branch whose type differs from the first. Constraints added
-  one that has nothing to name: where a constraint was inferred, as for
+  file, and a branch whose type differs from the first. Lists added an
+  element whose type differs from the first one, which could show the first.
+  Constraints added one that has nothing to name: where a constraint was
+  inferred, as for
   `fun max(a, b) = if a > b then a else b`, the error at `max(True, False)`
   can say that an `Int` or a `Float` is needed and cannot show the `>` that
   needs it. All there is to design is how the output looks.
@@ -329,8 +463,8 @@ parses without conflicts. These are the walls nearby:
   program. The branches of a `match` have to agree, and a pattern settles the
   type of what it matches, so matching is the largest source of "an earlier
   use" so far, and the questions above should be answered with it in view.
-  Lists and strings are when functions get long enough for the missing place
-  to cost time.
+  With lists and strings, functions are long enough for the missing place to
+  cost time.
 - **Reporting more than one error.** Each phase stops at its first error. The
   type checker reports a comparison whose type was never settled, or a use of
   a constrained function, only when its declaration ends, so a mistake

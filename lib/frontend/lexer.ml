@@ -24,10 +24,18 @@ let peek lexer offset =
   let index = lexer.position + offset in
   if index < String.length lexer.source then Some lexer.source.[index] else None
 
-(* Tokens never span lines, so advancing only moves the column. *)
+(* Tokens never span lines, so advancing only moves the column. [count] is a
+   number of bytes, each of them a character of its own. *)
 let advance lexer count =
   lexer.position <- lexer.position + count;
   lexer.column <- lexer.column + count
+
+(* Move past one character, which can be several bytes long. A column is a
+   character, so that a diagnostic lines up under text that is not ASCII. *)
+let advance_character lexer =
+  let decoded = String.get_utf_8_uchar lexer.source lexer.position in
+  lexer.position <- lexer.position + Uchar.utf_decode_length decoded;
+  lexer.column <- lexer.column + 1
 
 let advance_while lexer predicate =
   let rec loop () =
@@ -56,20 +64,21 @@ let rec skip_trivia lexer =
 
 let mark lexer = { offset = lexer.position; start_column = lexer.column }
 
-(* Build the token that runs from [start] to the cursor. [kind_of] receives the
-   token's text. *)
-let finish lexer start kind_of =
-  let lexeme =
-    String.sub lexer.source start.offset (lexer.position - start.offset)
-  in
+(* Build the token that runs from [start] to the byte offset [stop], on the
+   line the cursor is on. [kind_of] receives the token's text. *)
+let between lexer start stop kind_of =
+  let lexeme = String.sub lexer.source start.offset (stop - start.offset) in
   let location =
     {
       Location.filename = lexer.filename;
-      span = { start = start.offset; stop = lexer.position };
+      span = { start = start.offset; stop };
       position = { line = lexer.line; column = start.start_column };
     }
   in
   { Token.kind = kind_of lexeme; lexeme; location }
+
+(* Build the token that runs from [start] to the cursor. *)
+let finish lexer start kind_of = between lexer start lexer.position kind_of
 
 (* Consume [length] characters as a token of a fixed [kind]. *)
 let fixed lexer length kind =
@@ -152,8 +161,7 @@ let identifier lexer =
    so that a stray non-ASCII character yields a single error. *)
 let unexpected lexer =
   let start = mark lexer in
-  let decoded = String.get_utf_8_uchar lexer.source lexer.position in
-  advance lexer (Uchar.utf_decode_length decoded);
+  advance_character lexer;
   finish lexer start (fun lexeme ->
       Token.Error (Printf.sprintf "unexpected character `%s`" lexeme))
 
@@ -167,13 +175,317 @@ let misspelled ?(what = "an operator") lexer length advice =
       Token.Error
         (Printf.sprintf "`%s` is not %s in Midnite; %s" lexeme what advice))
 
+let is_hex_digit c =
+  is_digit c || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
+
+(* Whether the line ends at the cursor, or the file does. *)
+let at_line_end lexer =
+  match (peek lexer 0, peek lexer 1) with
+  | None, _ | Some '\n', _ | Some '\r', (Some '\n' | None) -> true
+  | _ -> false
+
+(* The first thing wrong inside a string literal: the text it is about, from
+   [from] to the byte offset [upto], and what to say about it. *)
+type flaw = { from : mark; upto : int; message : string }
+
+let escapes = "`\\n`, `\\t`, `\\r`, `\\\"`, `\\\\` and `\\u{…}`"
+
+(* What to say about the escape [text], which is not one. [digits] is the
+   hexadecimal digits that follow its first two characters. *)
+let not_an_escape text digits =
+  let is_not what =
+    Printf.sprintf "`%s` is not an escape in a string; %s" text what
+  in
+  match text.[1] with
+  | '\'' -> is_not "a `'` needs no `\\` in front of it"
+  | '(' ->
+      Printf.sprintf
+        "`\\(` does not put a value into a string; join the parts with `<>`, \
+         as in `\"hello, \" <> name`"
+  | 'x' when digits <> "" ->
+      is_not
+        (Printf.sprintf "a character is written by its number as `\\u{%s}`"
+           digits)
+  | ('u' | 'U') when digits <> "" ->
+      is_not
+        (Printf.sprintf "the number of a character goes in braces, as `\\u{%s}`"
+           digits)
+  | _ -> is_not ("the escapes are " ^ escapes)
+
+(* A string literal. It ends on the line it starts on. One literal is one
+   token whatever is wrong inside it: the scan goes on to the closing quote,
+   and the token is then an error about the first flaw, located at that flaw
+   and not at the whole literal. *)
+let string lexer =
+  let start = mark lexer in
+  advance lexer 1;
+  let text = Buffer.create 16 in
+  let flaw = ref None in
+  let wrong from message =
+    if Option.is_none !flaw then
+      flaw := Some { from; upto = lexer.position; message }
+  in
+  (* [\u{…}], with the cursor on the backslash. *)
+  let unicode_escape from =
+    advance lexer 3;
+    let digits_from = lexer.position in
+    advance_while lexer (fun c ->
+        c <> '}' && c <> '"' && c <> '\\' && c <> '\n' && c <> '\r');
+    let digits =
+      String.sub lexer.source digits_from (lexer.position - digits_from)
+    in
+    let written () =
+      String.sub lexer.source from.offset (lexer.position - from.offset)
+    in
+    match peek lexer 0 with
+    | Some '}' -> (
+        advance lexer 1;
+        let number =
+          if
+            digits <> ""
+            && String.length digits <= 6
+            && String.for_all is_hex_digit digits
+          then Some (int_of_string ("0x" ^ digits))
+          else None
+        in
+        match number with
+        | Some number when Uchar.is_valid number ->
+            Buffer.add_utf_8_uchar text (Uchar.of_int number)
+        | Some number when number <= 0x10FFFF ->
+            wrong from
+              (Printf.sprintf
+                 "`%s` is not a character; the numbers from D800 to DFFF are \
+                  set aside for UTF-16 and never stand for a character of \
+                  their own"
+                 (written ()))
+        | Some _ ->
+            wrong from
+              (Printf.sprintf
+                 "`%s` is not a character; the largest one is `\\u{10FFFF}`"
+                 (written ()))
+        | None when digits <> "" && String.for_all is_hex_digit digits ->
+            (* Too long to be read as a number, zeros in front included. *)
+            wrong from
+              (Printf.sprintf
+                 "`%s` has more than six digits; the number of a character has \
+                  six at most, and the largest one is `\\u{10FFFF}`"
+                 (written ()))
+        | None ->
+            wrong from
+              (Printf.sprintf
+                 "`%s` is not a character; the number of one goes between the \
+                  braces in hexadecimal, as in `\\u{1F600}`"
+                 (written ())))
+    | _ ->
+        wrong from
+          (Printf.sprintf "`%s` is missing its closing `}`, as in `\\u{1F600}`"
+             (written ()))
+  in
+  (* An escape, with the cursor on the backslash. *)
+  let escape () =
+    let from = mark lexer in
+    let plain c =
+      Buffer.add_char text c;
+      advance lexer 2
+    in
+    match peek lexer 1 with
+    | Some 'n' -> plain '\n'
+    | Some 't' -> plain '\t'
+    | Some 'r' -> plain '\r'
+    | Some '"' -> plain '"'
+    | Some '\\' -> plain '\\'
+    | Some 'u' when peek lexer 2 = Some '{' -> unicode_escape from
+    | _ ->
+        advance lexer 1;
+        (* A backslash that ends the line leaves a string that is not closed,
+           which is what gets reported. *)
+        if not (at_line_end lexer) then begin
+          let letter = peek lexer 0 in
+          advance_character lexer;
+          let digits_from = lexer.position in
+          (match letter with
+          | Some ('x' | 'u' | 'U') -> advance_while lexer is_hex_digit
+          | _ -> ());
+          let digits =
+            String.sub lexer.source digits_from (lexer.position - digits_from)
+          in
+          let written =
+            String.sub lexer.source from.offset (lexer.position - from.offset)
+          in
+          wrong from (not_an_escape written digits)
+        end
+  in
+  let rec closes () =
+    if at_line_end lexer then false
+    else
+      match (peek lexer 0, peek lexer 1) with
+      | Some '"', _ ->
+          advance lexer 1;
+          true
+      | Some '\\', _ ->
+          escape ();
+          closes ()
+      | Some (('$' | '#') as sigil), Some '{' ->
+          let from = mark lexer in
+          advance lexer 2;
+          wrong from
+            (Printf.sprintf
+               "`%c{` does not put a value into a string; join the parts with \
+                `<>`, as in `\"hello, \" <> name`, or write `\\u{%X}{` for the \
+                two characters themselves"
+               sigil (Char.code sigil));
+          closes ()
+      | Some c, _ when Char.code c < 0x20 || c = '\x7F' ->
+          let from = mark lexer in
+          advance lexer 1;
+          wrong from
+            (if c = '\t' then "a tab in a string is written `\\t`"
+             else
+               Printf.sprintf
+                 "the control character U+%04X in a string is written `\\u{%X}`"
+                 (Char.code c) (Char.code c));
+          closes ()
+      | _ ->
+          let from = mark lexer in
+          let decoded = String.get_utf_8_uchar lexer.source lexer.position in
+          let length = Uchar.utf_decode_length decoded in
+          Buffer.add_string text (String.sub lexer.source lexer.position length);
+          advance_character lexer;
+          if not (Uchar.utf_decode_is_valid decoded) then
+            wrong from "this string holds a byte that is not UTF-8 text";
+          closes ()
+  in
+  if not (closes ()) then
+    finish lexer start (fun _ ->
+        Token.Error
+          "this string is not closed; a string ends on the line it starts on, \
+           and a line break in it is written `\\n`")
+  else
+    match !flaw with
+    | Some { from; upto; message } ->
+        between lexer from upto (fun _ -> Token.Error message)
+    | None -> finish lexer start (fun _ -> Token.String (Buffer.contents text))
+
+(* Text between single quotes or backticks, which is how other languages write
+   a string, a character or a template. With no closing quote on the line,
+   the opening one is all there is to report. *)
+let quoted lexer quote =
+  let start = mark lexer in
+  advance lexer 1;
+  let rec closes () =
+    if at_line_end lexer then false
+    else
+      match peek lexer 0 with
+      | Some c when c = quote ->
+          advance lexer 1;
+          true
+      | Some '\\' ->
+          advance lexer 1;
+          if not (at_line_end lexer) then advance_character lexer;
+          closes ()
+      | _ ->
+          advance_character lexer;
+          closes ()
+  in
+  let closed = closes () in
+  (* ['a -> 'b], as OCaml writes type variables: a name follows the opening
+     quote, and what looked like the closing quote has a name after it too. *)
+  let starts_a_name offset =
+    offset < String.length lexer.source
+    &&
+    let c = lexer.source.[offset] in
+    ('a' <= c && c <= 'z') || c = '_'
+  in
+  if
+    closed && quote = '\''
+    && starts_a_name (start.offset + 1)
+    && starts_a_name lexer.position
+  then begin
+    lexer.position <- start.offset + 1;
+    lexer.column <- start.start_column + 1;
+    advance_while lexer (fun c -> is_letter c || is_digit c || c = '_');
+    finish lexer start (fun lexeme ->
+        Token.Error
+          (Printf.sprintf
+             "`%s` is not a type variable in Midnite; write `%s`, without the \
+              quote"
+             lexeme
+             (String.sub lexeme 1 (String.length lexeme - 1))))
+  end
+  else if closed then
+    finish lexer start (fun lexeme ->
+        let inside = String.sub lexeme 1 (String.length lexeme - 2) in
+        (* The same text between double quotes. *)
+        let buffer = Buffer.create (String.length inside + 2) in
+        let rec copy index =
+          if index < String.length inside then
+            match inside.[index] with
+            | '"' ->
+                Buffer.add_string buffer "\\\"";
+                copy (index + 1)
+            | '\\' when index + 1 < String.length inside ->
+                if inside.[index + 1] <> quote then Buffer.add_char buffer '\\';
+                Buffer.add_char buffer inside.[index + 1];
+                copy (index + 2)
+            | c ->
+                Buffer.add_char buffer c;
+                copy (index + 1)
+        in
+        copy 0;
+        let rewritten = Printf.sprintf "\"%s\"" (Buffer.contents buffer) in
+        let is_one_character =
+          inside <> ""
+          &&
+          let first = if inside.[0] = '\\' then 1 else 0 in
+          first < String.length inside
+          && first
+             + Uchar.utf_decode_length (String.get_utf_8_uchar inside first)
+             = String.length inside
+        in
+        Token.Error
+          (if quote = '`' then
+             Printf.sprintf
+               "a string takes double quotes, not backticks; write `%s`"
+               rewritten
+           else if is_one_character then
+             Printf.sprintf
+               "`%s` is not a character in Midnite, which has no type for one; \
+                write the String `%s`"
+               lexeme rewritten
+           else
+             Printf.sprintf
+               "`%s` is not a string in Midnite; write `%s`, with double quotes"
+               lexeme rewritten))
+  else begin
+    lexer.position <- start.offset + 1;
+    lexer.column <- start.start_column + 1;
+    finish lexer start (fun lexeme ->
+        Token.Error
+          (if quote = '`' then Printf.sprintf "unexpected character `%s`" lexeme
+           else
+             "`'` means nothing on its own in Midnite; a string takes double \
+              quotes, and a type variable is a plain lowercase name such as \
+              `a`"))
+  end
+
 let next_token lexer =
   skip_trivia lexer;
   match (peek lexer 0, peek lexer 1) with
   | None, _ -> finish lexer (mark lexer) (fun _ -> Token.EOF)
   | Some c, _ when is_digit c -> number lexer
   | Some c, _ when is_letter c || c = '_' -> identifier lexer
+  | Some '"', Some '"' when peek lexer 2 = Some '"' ->
+      let start = mark lexer in
+      advance lexer 3;
+      finish lexer start (fun _ ->
+          Token.Error
+            "a string that spans lines, written with `\"\"\"`, is not built \
+             yet; a string ends on the line it starts on, and a line break in \
+             it is written `\\n`")
+  | Some '"', _ -> string lexer
+  | Some (('\'' | '`') as quote), _ -> quoted lexer quote
   | Some '+', Some '.' -> fixed lexer 2 Token.PlusDot
+  | Some '+', Some '+' -> fixed lexer 2 Token.PlusPlus
   | Some '+', _ -> fixed lexer 1 Token.Plus
   | Some '-', Some '.' -> fixed lexer 2 Token.MinusDot
   | Some '-', Some '>' -> fixed lexer 2 Token.Arrow
@@ -195,13 +507,26 @@ let next_token lexer =
       misspelled lexer 2 ~what:"an arrow" "write `->` instead"
   | Some '=', _ -> fixed lexer 1 Token.Equals
   | Some '<', Some '=' -> fixed lexer 2 Token.LessEqual
+  | Some '<', Some '>' -> fixed lexer 2 Token.LessGreater
   | Some '<', _ -> fixed lexer 1 Token.Less
   | Some '>', Some '=' -> fixed lexer 2 Token.GreaterEqual
   | Some '>', _ -> fixed lexer 1 Token.Greater
   | Some '(', _ -> fixed lexer 1 Token.LParen
   | Some ')', _ -> fixed lexer 1 Token.RParen
+  | Some '[', _ -> fixed lexer 1 Token.LBracket
+  | Some ']', _ -> fixed lexer 1 Token.RBracket
   | Some ',', _ -> fixed lexer 1 Token.Comma
+  | Some ':', Some ':' -> fixed lexer 2 Token.ColonColon
   | Some ':', _ -> fixed lexer 1 Token.Colon
+  | Some '@', _ -> misspelled lexer 1 "write `++` to append two lists"
+  | Some '.', Some '.' when peek lexer 2 = Some '.' ->
+      misspelled lexer 3
+        "write `first :: rest` for a first element and the rest of a list, or \
+         `++` to append two lists"
+  | Some '.', Some '.' ->
+      misspelled lexer 2
+        "a function builds a run of numbers, as in `fun range(low, high) = if \
+         low > high then [] else low :: range(low + 1, high)`"
   | Some '%', _ -> misspelled lexer 1 "write `mod` instead"
   | Some '!', Some '=' -> misspelled lexer 2 "write `/=` instead"
   | Some '&', Some '&' -> misspelled lexer 2 "write `and` instead"

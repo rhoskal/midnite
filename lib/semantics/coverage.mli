@@ -9,14 +9,27 @@
     Nothing here knows about types or about source text. {!Type_checker} has
     checked the patterns by the time it asks, so a constructor always has the
     right number of arguments, and the patterns of one match all describe values
-    of one type. *)
+    of one type.
+
+    A list needs nothing of its own. It is a value of a type with two
+    constructors, {!empty_list} and {!cons}, and a pattern for a list of a fixed
+    number of elements is that many of the second around the first. *)
 
 (** A pattern, reduced to what decides which values it matches. *)
 type pattern =
   | Anything  (** A name or [_]. *)
   | Number of int64  (** An [Int] literal. *)
+  | Text of string  (** A [String] literal, as the text it stands for. *)
   | Constructed of string * pattern list
       (** A constructor and a pattern for each of its arguments. *)
+
+val empty_list : string
+(** The name that stands for the constructor of the empty list, which takes no
+    arguments: ["[]"]. No constructor that a program declares can have it. *)
+
+val cons : string
+(** The name that stands for the constructor of a list with a first element. It
+    takes two arguments, that element and the list of the others: ["::"]. *)
 
 type siblings = string -> (string * int) list
 (** [siblings constructor] is every constructor of the type that [constructor]
@@ -26,7 +39,9 @@ type siblings = string -> (string * int) list
 val missing : siblings:siblings -> pattern list -> pattern option
 (** [missing ~siblings patterns] is an example of a value that none of
     [patterns] matches, written as a pattern, or [None] when they cover every
-    value. Where any value would do, the example says [Anything]. *)
+    value. Where any value would do, the example says [Anything]. No list of
+    numbers or of strings covers every one, so the example is then a number or a
+    string that no pattern names. *)
 
 val unreachable : siblings:siblings -> earlier:pattern list -> pattern -> bool
 (** [unreachable ~siblings ~earlier pattern] is whether every value that
@@ -35,4 +50,5 @@ val unreachable : siblings:siblings -> earlier:pattern list -> pattern -> bool
 
 val to_string : pattern -> string
 (** [to_string pattern] writes a pattern as source, with [_] for [Anything]:
-    ["Node(Leaf, _, _)"]. *)
+    ["Node(Leaf, _, _)"]. A list is written the way a pattern for one is:
+    ["[]"], ["[_, _]"], ["_ :: _"]. *)

@@ -207,6 +207,62 @@ The built-in functions can be passed like any other.
   $ midnite run conversions.mn
   2728
 
+A program can work with text and with lists. A String is joined to another
+with `<>`, a list is taken apart with `match`, and a function over a list works
+for a list of anything.
+
+  $ midnite run greetings.mn
+  hello, Ada; hello, stranger; hello, Grace!
+  $ midnite check greetings.mn
+  fun length(list : List(a)) : Int
+  fun map(list : List(a), f : (a) -> b) : List(b)
+  fun contains(list : List(a), wanted : a) : Bool where a : Eq
+  fun join(words : List(String), separator : String) : String
+  fun greeting(name : String) : String
+  main : String
+
+A `main` that is a String is printed as the text it is.
+
+  $ midnite run text.mn
+  café 😀
+    a second line, with a "quote", a \ and a tab:	.
+
+A String inside another value is printed the way it is written, and so is a
+list.
+
+  $ midnite run quoted.mn
+  [Some("a \"quoted\" word"), Some("two\nlines, café"), Some(""), None]
+  $ midnite run lists.mn
+  Summary([1, 2, 3, 4], [[1.0, 2.5], []], ["7 and 2.0", "-1 and 0.30000000000000004"], True)
+  $ midnite check lists.mn
+  type Summary = Summary(List(Int), List(List(Float)), List(String), Bool)
+  fun push(list : List(a), element : a) : List(a)
+  fun append(a : List(a), b : List(a)) : List(a)
+  fun same(a : a, b : a) : Bool where a : Eq
+  fun first(list : List(a), otherwise : a) : a
+  fun describe(n : Int, x : Float) : String
+  main : Summary
+
+In JavaScript a String is a string, and a list is a chain of cells, each built
+like a value of a declared type: `::` carries the first element and the rest,
+and `[]` carries nothing. Appending, comparing and printing go along a list in
+a loop, so a long list is no deeper than a short one.
+
+  $ midnite build lists.mn
+  Compiled lists.mn to lists.mjs
+  $ node --input-type=module -e '
+  > import { push, append, same, first, describe } from "./lists.mjs";
+  > const empty = { $: "[]" };
+  > console.log(JSON.stringify(push(push(empty, 2), 1)), describe(3, 4));
+  > let long = empty;
+  > for (let n = 0; n < 200000; n++) long = push(long, n);
+  > console.log(first(append(long, long), -1), same(append(long, long), append(long, long)), same(long, push(long, 0)));
+  > '
+  {"$":"::","$0":1,"$1":{"$":"::","$0":2,"$1":{"$":"[]"}}} 3 and 4.0
+  199999 true false
+  $ midnite run long.mn
+  True
+
 Int operations that have no answer stop the program, and so does converting a
 Float that is not a whole number an Int can hold.
 
@@ -303,6 +359,34 @@ past it.
   midnite: could not compile missing_case.mn
   [123]
 
+Brackets match a list of one length, so a `match` on a list needs a branch
+with `::` or with a name to cover the longer ones.
+
+  $ midnite run rest.mn
+  rest.mn:2:3: error: this `match` does not cover every case: nothing matches `_ :: _ :: _`
+  
+   2 |   match list with
+     |   ^^^^^
+  
+  hint: add a branch for it, or finish with `| _ -> …` to match whatever is left
+  
+  midnite: could not compile rest.mn
+  [123]
+
+An empty list on its own does not say what it is a list of, and a value has
+one type.
+
+  $ midnite run empty.mn
+  empty.mn:1:1: error: `empty` is a List(a), but nothing says what `a` is
+  
+   1 | empty = []
+     | ^^^^^
+  
+  hint: a value has one type: annotate it, as in `empty : List(Int) = …`, or write `[]` where it is needed
+  
+  midnite: could not compile empty.mn
+  [123]
+
 A type that carries a function cannot be tested for being equal.
 
   $ midnite run handlers.mn
@@ -342,6 +426,56 @@ Operators that Midnite spells differently are pointed out.
   midnite: could not compile slash.mn
   [123]
 
+So are strings and lists written the way another language writes them:
+single quotes, a value put into a string, `+` to join two strings, semicolons
+between the elements of a list and one colon in front of a list. A column
+counts characters, so text that is not ASCII does not move the marker.
+
+  $ midnite run quotes.mn
+  quotes.mn:1:8: error: `'hello'` is not a string in Midnite; write `"hello"`, with double quotes
+  
+   1 | main = 'hello'
+     |        ^^^^^^^
+  
+  midnite: could not compile quotes.mn
+  [123]
+  $ midnite run interpolation.mn
+  interpolation.mn:3:16: error: `${` does not put a value into a string; join the parts with `<>`, as in `"hello, " <> name`, or write `\u{24}{` for the two characters themselves
+  
+   3 | main = "héllo, ${name}"
+     |                ^^
+  
+  midnite: could not compile interpolation.mn
+  [123]
+  $ midnite run plus.mn
+  plus.mn:3:8: error: `+` needs an Int on each side, but this is a String
+  
+   3 | main = "hello, " + name
+     |        ^^^^^^^^^
+  
+  hint: `+` works on Ints; use `<>` to join Strings
+  
+  midnite: could not compile plus.mn
+  [123]
+  $ midnite run semicolons.mn
+  semicolons.mn:1:10: error: the elements of a list are separated by `,`, not `;`
+  
+   1 | main = [1; 2; 3]
+     |          ^
+  
+  hint: write a comma, as in `[1, 2, 3]`
+  
+  midnite: could not compile semicolons.mn
+  [123]
+  $ midnite run colon.mn
+  colon.mn:4:22: error: `:` is not an operator in Midnite; write `::` to put an element in front of a list
+  
+   4 |   | x :: xs -> x * 2 : double(xs)
+     |                      ^
+  
+  midnite: could not compile colon.mn
+  [123]
+
 So is a match written the way another language writes it.
 
   $ midnite run case_of.mn
@@ -357,6 +491,15 @@ A failure while the program runs is reported in one line.
 
   $ midnite run crash.mn
   runtime error: mod by zero
+  midnite: the program exited with code 1
+  [123]
+
+A function that calls itself once for every element of a list goes as deep as
+the list is long, and the JavaScript stack has an end. Reaching it is reported
+in one line as well.
+
+  $ midnite run deep.mn
+  runtime error: the recursion went too deep for the JavaScript stack
   midnite: the program exited with code 1
   [123]
 

@@ -42,7 +42,7 @@ let juxtaposed ~up_to_binding parser =
       loop (tok.lexeme :: taken)
     in
     match tok.kind with
-    | Int _ | Float _ | UpperIdent _ -> take ()
+    | Int _ | Float _ | String _ | UpperIdent _ -> take ()
     | LowerIdent _ when not up_to_binding -> take ()
     | LowerIdent _ -> (
         match (peek_second parser).kind with
@@ -72,10 +72,10 @@ let reads_as_foreign_match parser (tok : Token.token) =
           match (Lexer.next_token lexer).kind with
           | Equals | Colon -> false
           | _ -> true)
-      | LParen -> scan (depth + 1) ~after_operand:false
-      | RParen -> depth > 0 && scan (depth - 1) ~after_operand:true
+      | LParen | LBracket -> scan (depth + 1) ~after_operand:false
+      | RParen | RBracket -> depth > 0 && scan (depth - 1) ~after_operand:true
       | (Comma | Equals | Colon) when depth = 0 -> false
-      | Int _ | Float _ | LowerIdent _ | UpperIdent _ | End ->
+      | Int _ | Float _ | String _ | LowerIdent _ | UpperIdent _ | End ->
           scan depth ~after_operand:true
       | _ -> scan depth ~after_operand:false
   in
@@ -92,7 +92,9 @@ let expect ?hint parser kind expected =
 (* Binding powers. A binary operator is [(operator, left, right)]: it takes
    over the expression on its left when [left] is at least the power its
    context asked for, and parses its right operand asking for [right]. Giving
-   [right] the larger number makes an operator left-associative. *)
+   [right] the larger number makes an operator left-associative, and the
+   smaller one makes it group from the right, as [^], [::], [++] and [<>]
+   do. *)
 
 let infix_operator (kind : Token.token_kind) =
   match kind with
@@ -105,22 +107,25 @@ let infix_operator (kind : Token.token_kind) =
   | LessEqual -> Some (Ast.LtEq, 9, 10)
   | Greater -> Some (Ast.Gt, 9, 10)
   | GreaterEqual -> Some (Ast.GtEq, 9, 10)
-  | Plus -> Some (Ast.Add, 11, 12)
-  | Minus -> Some (Ast.Sub, 11, 12)
-  | PlusDot -> Some (Ast.AddFloat, 11, 12)
-  | MinusDot -> Some (Ast.SubFloat, 11, 12)
-  | Times -> Some (Ast.Mul, 13, 14)
-  | Div -> Some (Ast.Div, 13, 14)
-  | Mod -> Some (Ast.Mod, 13, 14)
-  | TimesDot -> Some (Ast.MulFloat, 13, 14)
-  | DivDot -> Some (Ast.DivFloat, 13, 14)
-  | Power -> Some (Ast.Pow, 18, 17)
-  | PowerDot -> Some (Ast.PowFloat, 18, 17)
+  | ColonColon -> Some (Ast.Cons, 12, 11)
+  | PlusPlus -> Some (Ast.Append, 12, 11)
+  | LessGreater -> Some (Ast.Concat, 14, 13)
+  | Plus -> Some (Ast.Add, 15, 16)
+  | Minus -> Some (Ast.Sub, 15, 16)
+  | PlusDot -> Some (Ast.AddFloat, 15, 16)
+  | MinusDot -> Some (Ast.SubFloat, 15, 16)
+  | Times -> Some (Ast.Mul, 17, 18)
+  | Div -> Some (Ast.Div, 17, 18)
+  | Mod -> Some (Ast.Mod, 17, 18)
+  | TimesDot -> Some (Ast.MulFloat, 17, 18)
+  | DivDot -> Some (Ast.DivFloat, 17, 18)
+  | Power -> Some (Ast.Pow, 22, 21)
+  | PowerDot -> Some (Ast.PowFloat, 22, 21)
   | _ -> None
 
 let not_power = 7
-let negate_power = 15
-let call_power = 19
+let negate_power = 19
+let call_power = 23
 
 let is_comparison (op : Ast.binary_op) =
   match op with Eq | NotEq | Lt | LtEq | Gt | GtEq -> true | _ -> false
@@ -139,6 +144,35 @@ let comma_separated parser item =
       | _ -> List.rev (next :: items)
     in
     loop []
+
+(* The arguments of a type as other languages write them, between [<] and
+   [>], each as it is written here: [List<Option<Int>>] gives [Option(Int)].
+   The next token is the [<]. This is only called on the way to an error, so
+   the tokens are consumed, and they are read directly. *)
+let rec angle_arguments parser =
+  let next () = parser.current <- Lexer.next_token parser.lexer in
+  next ();
+  let rec loop taken =
+    match parser.current.kind with
+    | UpperIdent name | LowerIdent name ->
+        next ();
+        let written =
+          match parser.current.kind with
+          | Less ->
+              Printf.sprintf "%s(%s)" name
+                (String.concat ", " (angle_arguments parser))
+          | _ -> name
+        in
+        loop (written :: taken)
+    | Comma ->
+        next ();
+        loop taken
+    | Greater ->
+        next ();
+        List.rev taken
+    | _ -> List.rev taken
+  in
+  loop []
 
 let rec parse_type parser : Ast.type_expr =
   let tok = peek parser in
@@ -179,6 +213,20 @@ let rec parse_type parser : Ast.type_expr =
             (* [Option a], as Elm and OCaml apply a type. *)
             let at = parser.current.location in
             let arguments = juxtaposed ~up_to_binding:false parser in
+            Diagnostics.fail at
+              ~hint:
+                (Printf.sprintf "write `%s(%s)`" name
+                   (String.concat ", " arguments))
+              "the arguments of a type go in parentheses"
+        | Less ->
+            (* [List<Int>], as Rust, Java and TypeScript apply a type. Nothing
+               that follows a type is a [<]. *)
+            let at = parser.current.location in
+            let arguments =
+              match angle_arguments parser with
+              | [] -> [ "…" ]
+              | arguments -> arguments
+            in
             Diagnostics.fail at
               ~hint:
                 (Printf.sprintf "write `%s(%s)`" name
@@ -229,8 +277,28 @@ let rec parse_type parser : Ast.type_expr =
              so `->` has to follow them")
   | _ ->
       Diagnostics.fail tok.location
+        ?hint:
+          (match tok.kind with
+          | LBracket -> (
+              (* [[Int]], as Haskell and Swift write the type of a list. *)
+              match (peek_second parser).kind with
+              | UpperIdent element | LowerIdent element ->
+                  Some
+                    (Printf.sprintf "the type of a list is written `List(%s)`"
+                       element)
+              | _ ->
+                  Some
+                    "the type of a list is written with its name, as in \
+                     `List(Int)`")
+          | _ -> None)
         (Printf.sprintf "expected a type such as `Int`, but found %s"
            (found tok))
+
+(* What to say where a pattern reaches for the rest of a list the way another
+   language does. *)
+let rest_of_a_list =
+  "the pattern for a first element and the rest of a list is `first :: rest`; \
+   brackets hold a fixed number of elements"
 
 let rec parse_expr parser min_power : Ast.expr =
   let left = parse_prefix parser in
@@ -247,6 +315,34 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
   let tok = parser.current in
   match tok.kind with
   | Error _ -> left
+  | Colon
+    when match (peek_second parser).kind with
+         | LowerIdent _ | LBracket | Int _ | Float _ | String _ -> true
+         | _ -> false ->
+      (* [first : rest], as Haskell writes it. Nothing that follows an
+         expression is a [:], and what comes after this one is not a type. *)
+      Diagnostics.fail tok.location
+        "`:` is not an operator in Midnite; write `::` to put an element in \
+         front of a list"
+  | LBracket when left.location.span.stop = tok.location.span.start ->
+      (* [list[0]]. Nothing that follows an expression is a [[]. *)
+      Diagnostics.fail tok.location
+        ~hint:
+          "take the list apart with `match`, as in `match list with | first :: \
+           rest -> … | [] -> … end`"
+        "an element of a list cannot be taken by its position"
+  | LBracket
+    when match left.node with Var _ | Constructor _ -> true | _ -> false ->
+      (* [sum [1, 2]], as Elm and OCaml call a function. *)
+      let name, what =
+        match left.node with
+        | Constructor name -> (name, "constructor")
+        | Var name -> (name, "function")
+        | _ -> ("f", "function")
+      in
+      Diagnostics.fail tok.location
+        ~hint:(Printf.sprintf "write `%s([…])`" name)
+        (Printf.sprintf "the arguments of a %s go in parentheses" what)
   | LParen when call_power >= min_power ->
       ignore (advance parser);
       let arguments = parse_arguments parser in
@@ -291,6 +387,10 @@ and parse_prefix parser : Ast.expr =
   | Float f ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.Float f)
+  | String text ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.String text)
+  | LBracket -> parse_list parser
   | LowerIdent name when name = Ast.unused ->
       Diagnostics.fail tok.location
         ~hint:
@@ -313,7 +413,7 @@ and parse_prefix parser : Ast.expr =
          read directly: [peek] would report invalid input before this. *)
       let side_by_side =
         match parser.current.kind with
-        | Int _ | Float _ | UpperIdent _ -> true
+        | Int _ | Float _ | String _ | UpperIdent _ -> true
         | LowerIdent _ -> (
             match (peek_second parser).kind with
             | Equals | Colon -> false
@@ -373,6 +473,59 @@ and parse_prefix parser : Ast.expr =
 
 and parse_arguments parser : Ast.expr list =
   comma_separated parser (fun parser -> parse_expr parser 0)
+
+(* A list literal. The next token is the [[]. *)
+and parse_list parser : Ast.expr =
+  let open_tok = advance parser in
+  let rec elements parsed =
+    let parsed = parse_expr parser 0 :: parsed in
+    (* The token is read directly: [peek] would only say that a [;] is
+       unexpected. *)
+    match parser.current with
+    | { kind = Comma; _ } -> (
+        ignore (advance parser);
+        match parser.current with
+        | { kind = RBracket; location; _ } ->
+            Diagnostics.fail location
+              ~hint:"a list has no comma after its last element"
+              "expected an element after `,`, but found `]`"
+        | _ -> elements parsed)
+    | { kind = RBracket; _ } -> (List.rev parsed, advance parser)
+    | { kind = Error _; lexeme = ";"; location } ->
+        (* [[1; 2]], as OCaml writes it. *)
+        Diagnostics.fail location ~hint:"write a comma, as in `[1, 2, 3]`"
+          "the elements of a list are separated by `,`, not `;`"
+    | _ ->
+        let tok = peek parser in
+        Diagnostics.fail tok.location
+          ?hint:
+            (match tok.kind with
+            | Bar ->
+                (* [[first | rest]], as Elixir writes it, and a comprehension
+                   as Haskell does. *)
+                Some
+                  "to put an element in front of a list, write `first :: \
+                   rest`; there are no list comprehensions"
+            | LowerIdent "for" ->
+                Some
+                  "there are no list comprehensions; write a function that \
+                   takes the list apart with `match`"
+            | Int _ | Float _ | String _ | LowerIdent _ | UpperIdent _
+            | LBracket ->
+                Some "the elements of a list are separated by `,`"
+            | _ -> None)
+          (Printf.sprintf "expected `,` or `]` in this list, but found %s"
+             (found tok))
+  in
+  match parser.current.kind with
+  | RBracket ->
+      let close = advance parser in
+      Ast.mk (Location.merge open_tok.location close.location) (Ast.List [])
+  | _ ->
+      let elements, close = elements [] in
+      Ast.mk
+        (Location.merge open_tok.location close.location)
+        (Ast.List elements)
 
 (* An anonymous function. Like [if] and [let], its body extends as far to the
    right as it can. *)
@@ -485,6 +638,24 @@ and parse_match parser : Ast.expr =
               "expected `->` after this pattern, but found `|`"
         | _ ->
             Diagnostics.fail tok.location
+              ?hint:
+                (match tok.kind with
+                | Colon ->
+                    (* [first : rest], as Haskell writes it. *)
+                    Some
+                      "the pattern for a first element and the rest of a list \
+                       takes two colons: `first :: rest`"
+                | PlusPlus ->
+                    Some
+                      "a pattern cannot split a list where two were appended; \
+                       match its first element and the rest with `first :: \
+                       rest`"
+                | LessGreater ->
+                    (* ["http://" <> rest], as Elixir writes it. *)
+                    Some
+                      "a pattern matches a whole String; there is no pattern \
+                       for a part of one"
+                | _ -> None)
               (Printf.sprintf "expected `->` after this pattern, but found %s"
                  (found tok)));
         let body = parse_expr parser 0 in
@@ -511,7 +682,23 @@ and parse_match parser : Ast.expr =
     (Location.merge match_tok.location end_tok.location)
     (Ast.Match { keyword = match_tok.location; subject; branches })
 
+(* A pattern. [::] groups from the right, as it does in an expression, so the
+   pattern after it is a whole pattern. *)
 and parse_pattern parser : Ast.pattern =
+  let first = parse_pattern_operand parser in
+  (* The token is read directly: what follows a pattern is for the caller to
+     report. *)
+  match parser.current.kind with
+  | ColonColon ->
+      ignore (advance parser);
+      let rest = parse_pattern parser in
+      Ast.mk
+        (Location.merge first.location rest.location)
+        (Ast.PatternCons (first, rest))
+  | _ -> first
+
+(* A pattern that [::] can stand next to. *)
+and parse_pattern_operand parser : Ast.pattern =
   let tok = peek parser in
   let no_floats (at : Location.t) =
     Diagnostics.fail at
@@ -545,7 +732,7 @@ and parse_pattern parser : Ast.pattern =
       | LowerIdent "when" ->
           (* A guard, which the caller reports. *)
           Ast.mk tok.location (Ast.PatternConstructor (constructor, []))
-      | Int _ | Float _ | UpperIdent _ | LowerIdent _ ->
+      | Int _ | Float _ | String _ | UpperIdent _ | LowerIdent _ ->
           (* [Circle radius], as Elm and OCaml write it. Nothing that follows
              a pattern is a name or a number. *)
           let at = parser.current.location in
@@ -575,18 +762,91 @@ and parse_pattern parser : Ast.pattern =
                "expected a number after `-` in this pattern, but found %s"
                (found number)))
   | Float _ -> no_floats tok.location
+  | String text ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.PatternString text)
+  | LBracket -> parse_list_pattern parser
+  | LParen -> (
+      (* Parentheses group, as they do in an expression. They leave no node
+         behind, but the location covers them. *)
+      ignore (advance parser);
+      let inner = parse_pattern parser in
+      let close = peek parser in
+      match close.kind with
+      | RParen ->
+          ignore (advance parser);
+          Ast.mk (Location.merge tok.location close.location) inner.node
+      | _ ->
+          Diagnostics.fail close.location
+            ?hint:
+              (match close.kind with
+              | Comma ->
+                  Some
+                    "parentheses in a pattern only group, as in `(first :: \
+                     rest) :: others`; there are no tuples yet"
+              | _ -> None)
+            (Printf.sprintf "expected `)` to close this `(`, but found %s"
+               (found close)))
   | _ ->
       Diagnostics.fail tok.location
         ?hint:
           (match tok.kind with
-          | LParen ->
-              Some
-                "a pattern is a constructor such as `Some(x)`, a name, `_` or \
-                 an Int; it takes no parentheses of its own, and there are no \
-                 tuples yet"
           | Else -> Some "the branch that matches everything else is `| _ -> …`"
+          | Times -> Some rest_of_a_list
           | _ -> None)
         (Printf.sprintf "expected a pattern, but found %s" (found tok))
+
+(* The pattern for a list of a fixed number of elements. The next token is the
+   [[]. *)
+and parse_list_pattern parser : Ast.pattern =
+  let open_tok = advance parser in
+  let rec elements parsed =
+    (* [[first, ...rest]], as JavaScript writes it, and [[first, ..]], as Rust
+       does. The token is read directly: the lexer has its own message for
+       the dots, which is about an expression. *)
+    (match parser.current with
+    | { kind = Error _; lexeme = ".." | "..."; location } ->
+        Diagnostics.fail location ~hint:rest_of_a_list
+          (Printf.sprintf "expected a pattern, but found `%s`"
+             parser.current.lexeme)
+    | _ -> ());
+    let parsed = parse_pattern parser :: parsed in
+    match parser.current with
+    | { kind = Comma; _ } -> (
+        ignore (advance parser);
+        match parser.current with
+        | { kind = RBracket; location; _ } ->
+            Diagnostics.fail location
+              ~hint:"a list has no comma after its last element"
+              "expected a pattern after `,`, but found `]`"
+        | _ -> elements parsed)
+    | { kind = RBracket; _ } -> (List.rev parsed, advance parser)
+    | { kind = Error _; lexeme = ";"; location } ->
+        Diagnostics.fail location ~hint:"write a comma, as in `[first, second]`"
+          "the elements of a list are separated by `,`, not `;`"
+    | _ ->
+        let tok = peek parser in
+        Diagnostics.fail tok.location
+          ?hint:
+            (match tok.kind with
+            | Bar ->
+                (* [[first | rest]], as Elixir writes it. *)
+                Some rest_of_a_list
+            | _ -> None)
+          (Printf.sprintf "expected `,` or `]` in this pattern, but found %s"
+             (found tok))
+  in
+  match parser.current.kind with
+  | RBracket ->
+      let close = advance parser in
+      Ast.mk
+        (Location.merge open_tok.location close.location)
+        (Ast.PatternList [])
+  | _ ->
+      let elements, close = elements [] in
+      Ast.mk
+        (Location.merge open_tok.location close.location)
+        (Ast.PatternList elements)
 
 and parse_let parser : Ast.expr =
   let let_tok = advance parser in

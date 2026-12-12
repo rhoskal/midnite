@@ -41,6 +41,12 @@
     - A [type] declaration introduces a type and its constructors. The types of
       a file can mention each other in any order, and a constructor belongs to
       one type. [Bool] is such a type, declared before the file starts.
+    - [List] is another, with two constructors that have no names: the empty
+      list, and an element in front of a list. A list literal, [::] and the
+      patterns for lists are those constructors under their own syntax, so a
+      list is checked, compared and covered the way a declared type is.
+    - [String] is not: like [Int] and [Float] it is a type that no declaration
+      could describe. A [String] can be tested for being equal and has no order.
     - A constructor is generic in the parameters of its type, like a [fun]: each
       use of [None] or of [Some] gets its own copy of the type.
     - A pattern says what type it matches, so it settles the type of the value
@@ -49,7 +55,8 @@
     - A [match] has to cover every value, and each branch has to be reachable;
       {!Coverage} decides both.
     - Two values of a declared type can be tested for being equal unless the
-      type carries a function, directly or through another type.
+      type carries a function, directly or through another type. Two lists can
+      be when their elements can, and no list has an order.
 
     Rules that do not depend on inference:
 
@@ -73,9 +80,10 @@ open Frontend
 type ty =
   | Int
   | Float
+  | String
   | Named of string * ty list
       (** A declared type with the types it is applied to: [Bool], [Shape],
-          [Option(Int)]. *)
+          [Option(Int)]. A list is one of these: [List(Int)]. *)
   | Function of ty list * ty
       (** The parameter types, then the result type: [(Int, Float) -> Bool]. *)
   | Variable of string
@@ -93,6 +101,9 @@ type builtin =
   | Floor  (** [floor : (Float) -> Int], towards negative infinity *)
   | Ceiling  (** [ceiling : (Float) -> Int], towards positive infinity *)
   | Truncate  (** [truncate : (Float) -> Int], towards zero *)
+  | Int_to_string  (** [int_to_string : (Int) -> String], in digits *)
+  | Float_to_string
+      (** [float_to_string : (Float) -> String], the way a [Float] is printed *)
 
 val builtin : string -> builtin option
 (** [builtin name] is the built-in function called [name], if there is one. *)
@@ -115,7 +126,7 @@ type type_declaration = {
 type checked = {
   type_declarations : type_declaration list;
       (** The types the program declares, in source order. The built-in [Bool]
-          is not among them. *)
+          and [List] are not among them. *)
   functions : Ast.decl list;  (** Top-level functions, in source order. *)
   values : Ast.decl list;
       (** Top-level values, ordered so that each one comes after every value its
@@ -133,10 +144,10 @@ type checked = {
           variables. *)
   structural_equalities : Location.t list;
       (** The location of every [==] and [/=] expression that compares two
-          values of a declared type other than [Bool], or of a type that its
-          function leaves open, which can be such a type when the program runs.
-          Those values are equal when they are built the same way, which a
-          backend has to work out. *)
+          values of a declared type other than [Bool], two lists, or two values
+          of a type that its function leaves open, which can be either when the
+          program runs. Those values are equal when they are built the same way,
+          which a backend has to work out. *)
 }
 (** A program that passed type checking. *)
 

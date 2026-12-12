@@ -73,17 +73,38 @@ let standard_names =
 
 let reserved name = List.mem name reserved_words || List.mem name standard_names
 
+(* [text] is UTF-8, and so is the module. Only what would end the literal or
+   be invisible in it is escaped: quotes, backslashes, control characters and
+   the two line separators that JavaScript once treated as line breaks. *)
 let string_literal text =
   let buffer = Buffer.create (String.length text + 2) in
+  let length = String.length text in
+  let rec copy index =
+    if index < length then
+      match text.[index] with
+      | '"' -> escaped "\\\"" index 1
+      | '\\' -> escaped "\\\\" index 1
+      | '\n' -> escaped "\\n" index 1
+      | '\r' -> escaped "\\r" index 1
+      | '\t' -> escaped "\\t" index 1
+      | c when Char.code c < 0x20 || c = '\x7F' ->
+          escaped (Printf.sprintf "\\u%04X" (Char.code c)) index 1
+      | '\xE2'
+        when index + 2 < length
+             && text.[index + 1] = '\x80'
+             && (text.[index + 2] = '\xA8' || text.[index + 2] = '\xA9') ->
+          escaped
+            (if text.[index + 2] = '\xA8' then "\\u2028" else "\\u2029")
+            index 3
+      | c ->
+          Buffer.add_char buffer c;
+          copy (index + 1)
+  and escaped written index width =
+    Buffer.add_string buffer written;
+    copy (index + width)
+  in
   Buffer.add_char buffer '"';
-  String.iter
-    (fun c ->
-      match c with
-      | '"' -> Buffer.add_string buffer "\\\""
-      | '\\' -> Buffer.add_string buffer "\\\\"
-      | '\n' -> Buffer.add_string buffer "\\n"
-      | c -> Buffer.add_char buffer c)
-    text;
+  copy 0;
   Buffer.add_char buffer '"';
   Buffer.contents buffer
 

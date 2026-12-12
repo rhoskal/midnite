@@ -1,10 +1,10 @@
 # Midnite language reference
 
 This describes what the compiler implements today: named and anonymous
-functions over `Int`, `Float`, `Bool` and the types a program declares, with
-pattern matching, inferred types, generic functions and constraints on what
-they are generic in, compiled to JavaScript. Features that are designed but
-not built yet, such as lists and strings, are
+functions over `Int`, `Float`, `Bool`, `String`, lists and the types a program
+declares, with pattern matching, inferred types, generic functions and
+constraints on what they are generic in, compiled to JavaScript. Features that
+are designed but not built yet, such as a standard library, are
 [at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -46,8 +46,10 @@ main : Int
 
 ## Source text
 
-- Source files end in `.mn`.
-- Whitespace, including newlines and indentation, is not significant.
+- Source files end in `.mn` and are UTF-8 text. An error message counts a
+  column in characters, not in bytes.
+- Whitespace, including newlines and indentation, is not significant. A
+  [string](#strings) is one token, and it ends on the line it starts on.
 - `#` starts a comment that runs to the end of the line.
 - Names of values, functions and parameters start with a lowercase letter or
   `_` and continue with letters, digits and `_`. The convention is
@@ -66,9 +68,11 @@ main : Int
 | `Int` | `42`, `1_000_000`, `-7` | Underscores may sit between digits. |
 | `Float` | `3.14`, `1_000.5`, `-1.5` | Needs digits on both sides of the point. No exponent form yet. |
 | `Bool` | `True`, `False` | Declared as `type Bool = True \| False` before every program. |
+| `String` | `"hello"`, `""`, `"a\nb"` | Text. See [strings](#strings). |
+| `List(a)` | `[1, 2, 3]`, `[]` | Any number of values of one type. See [lists](#lists). |
 
-`Int` and `Float` never mix implicitly. The
-[built-in functions](#built-in-functions) convert between them.
+`Int` and `Float` never mix implicitly, and neither becomes a `String` by
+itself. The [built-in functions](#built-in-functions) convert between them.
 
 A program declares further types with [`type`](#type-declarations). `Bool` is
 one of those in every way but where it is written: `True` and `False` are its
@@ -111,21 +115,26 @@ The last form declares a type, and has [a section of its own](#type-declarations
 - A parameter that the body does not use can be written
   [`_`](#underscore): `fun first(x, _) = x`.
 - Every file must define a value named `main`. It is the program's entry
-  point, and it cannot be a function. For now `midnite run` prints it the way
-  it would be written: an `Int` as digits, a `Float` always with a decimal
-  point, and a value of a declared type as its constructor and what that
-  carries, as in `True` or `Some(Circle(1.0))`. A function inside such a value
-  is printed as `<function>`.
+  point, and it cannot be a function. For now `midnite run` prints it. A
+  `main` that is a `String` is what the program has to say, so its text is
+  printed as it is. Anything else is printed the way it would be written: an
+  `Int` as digits, a `Float` the way
+  [`float_to_string`](#built-in-functions) writes it, a list in brackets, and
+  a value of a declared type as its constructor and what that carries, as in
+  `True` or `Some(Circle(1.0))`. A `String` inside such a value keeps its
+  quotes and escapes, as in `["a", "two\nlines"]`, and a function is printed
+  as `<function>`.
 
 ## Expressions
 
 | Form | Example |
 |---|---|
-| Literal | `42`, `3.14` |
+| Literal | `42`, `3.14`, `"hello"` |
+| List | `[1, 2, 3]`, `[]` |
 | Name | `total` |
 | Constructor | `True`, `None`, `Circle(1.0)` |
 | Function call | `add(1, 2)`, `one()`, `adder(3)(10)` |
-| Operator | `a + b`, `not ready`, `-n` |
+| Operator | `a + b`, `not ready`, `-n`, `first :: rest` |
 | Parentheses | `(a + b) * c` |
 | Conditional | `if n < 0 then 0 else n` |
 | Local declarations | `let a = 1 b = a + 1 in a + b` |
@@ -385,7 +394,7 @@ main = max(1, 2) + round(max(0.5, 1.5))    # 4
   type that [`==` works on](#comparing), which is every type that holds no
   function. `Comparable` holds for `Int` and `Float`, the types that `<`
   works on, and a `Comparable` type is `Eq` as well. Declared types get no
-  order.
+  order, and neither do `String` and lists.
 - **A `where` clause** comes after the return type, or after the parameters
   where no return type is written, and before the `=`. It lists one
   constraint for each type variable that needs one, separated by commas:
@@ -506,10 +515,10 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
 - **Using a type.** A type with parameters is applied the way a function is
   called: `Option(Int)`, `Tree(a)`, `Option(Option(Float))`. It takes all of
   its arguments every time, so `Option` on its own is not a type.
-- **Names.** A file declares a type once, and `Int`, `Float` and `Bool` are
-  taken. A constructor belongs to one type: two types in a file cannot both
-  have a `None`. A constructor can have the name of its own type, as in
-  `type Meters = Meters(Float)`.
+- **Names.** A file declares a type once, and `Int`, `Float`, `Bool`,
+  `String` and `List` are taken. A constructor belongs to one type: two types
+  in a file cannot both have a `None`. A constructor can have the name of its
+  own type, as in `type Meters = Meters(Float)`.
 - **There are no type aliases.** `type Meters = Float` reads like one and is an
   error: a constructor without data cannot have the name of another type.
   `type Meters = Meters(Float)` gives a `Float` a type of its own.
@@ -531,6 +540,139 @@ The only way to get at what a value carries is to
 - **A value still has one type.** At the top level, `empty = None` is an
   error, because nothing says what `empty` is an `Option` of. Annotate it, as
   in `empty : Option(Int) = None`, or write `None` where it is needed.
+
+## Strings
+
+A `String` is text: a sequence of Unicode characters, of any length. How a
+backend stores it cannot be observed.
+
+```
+fun greeting(name) =
+  match name with
+  | "" -> "hello, stranger"
+  | _ -> "hello, " <> name
+  end
+
+main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
+```
+
+- **A literal** is written between double quotes and ends on the line it
+  starts on. Any character can stand in it as it is, except a `"`, a `\`, a
+  line break and the other control characters, which are written as escapes:
+
+  | Escape | Character |
+  |---|---|
+  | `\n` | Line break |
+  | `\t` | Tab |
+  | `\r` | Carriage return |
+  | `\"` | Double quote |
+  | `\\` | Backslash |
+  | `\u{…}` | The character with that number, in one to six hexadecimal digits: `\u{e9}` is `é` and `\u{1F600}` is `😀` |
+
+  Any other escape is an error, and so is a number that is no character: one
+  above `10FFFF`, one from `D800` to `DFFF`, or one with more than six digits.
+- **`<>` joins two `String`s.** Nothing else does: `+` is for `Int`s and `++`
+  for lists.
+- **Nothing becomes a `String` by itself.** `"n = " <> 1` is an error;
+  [`int_to_string` and `float_to_string`](#built-in-functions) convert a
+  number.
+- **`==` and `/=` compare two `String`s** character by character. Nothing is
+  normalised, so an `é` written as one character is not equal to an `e`
+  followed by a combining accent, `"e\u{301}"`.
+- **A `String` has no order.** `<` and the other three are errors on it, and a
+  `String` does not meet [`Comparable`](#constraints).
+- **A `String` pattern** matches that text and nothing else. There is no
+  pattern for a part of a `String`.
+- **Nothing takes a `String` apart yet.** There is no type for a single
+  character, and no operation counts the characters of a `String` or reaches
+  one of them. A `String` is not a list of characters.
+- **A value is not written into a `String`.** `${` and `#{` are errors inside
+  a literal, so that either can come to mean that later without changing a
+  program. The two characters themselves are written `\u{24}{` and
+  `\u{23}{`. Until then, join the parts with `<>`.
+- **`"""` is an error.** It is kept for a
+  [string that spans lines](#strings-that-span-lines).
+
+## Lists
+
+A `List(a)` holds any number of values of one type, in order.
+
+```
+fun length(list) =
+  match list with
+  | [] -> 0
+  | _ :: rest -> 1 + length(rest)
+  end
+
+fun map(list, f) =
+  match list with
+  | [] -> []
+  | first :: rest -> f(first) :: map(rest, f)
+  end
+
+fun contains(list, wanted) =
+  match list with
+  | [] -> False
+  | first :: rest -> first == wanted or contains(rest, wanted)
+  end
+
+fun join(words, separator) =
+  match words with
+  | [] -> ""
+  | [only] -> only
+  | first :: rest -> first <> separator <> join(rest, separator)
+  end
+
+fun greeting(name) =
+  match name with
+  | "" -> "hello, stranger"
+  | _ -> "hello, " <> name
+  end
+
+main =
+  join(map(["Ada", "", "Grace"], greeting), "; ")
+    <> (if contains([1, 2, 3], length(["a", "b"])) then "!" else "?")
+```
+
+`midnite run` prints `hello, Ada; hello, stranger; hello, Grace!`, and
+`midnite check` prints
+
+```
+fun length(list : List(a)) : Int
+fun map(list : List(a), f : (a) -> b) : List(b)
+fun contains(list : List(a), wanted : a) : Bool where a : Eq
+fun join(words : List(String), separator : String) : String
+fun greeting(name : String) : String
+main : String
+```
+
+- **A literal** lists its elements in brackets, separated by commas, with no
+  comma after the last: `[1, 2, 3]`, `[[1], []]`, `[]`. Every element has the
+  type of the first.
+- **`first :: rest` puts an element in front of a list.** It does not copy
+  the list, so it takes the same time whatever the length. `::` groups from
+  the right: `1 :: 2 :: []` is `[1, 2]`.
+- **`left ++ right` appends two lists** of one type. It copies `left`, so it
+  takes time in proportion to the length of `left`. To add one element at the
+  end, append a list of one: `list ++ [element]`.
+- **A list is built like a value of a declared type** with two constructors
+  that have their own syntax and no names: `[]`, the empty list, and `::`, an
+  element in front of a list. `[1, 2]` is another way to write
+  `1 :: 2 :: []`. Everything a declared type has follows from that: a list is
+  taken apart with [`match`](#patterns), a `match` on one has to
+  [cover both](#every-case-is-covered), and each `[]` that is written is a
+  `List(a)` for an `a` of its own, which the code around it settles.
+- **A value still has one type.** At the top level, `empty = []` is an error,
+  because nothing says what `empty` is a list of. Annotate it, as in
+  `empty : List(Int) = []`, or write `[]` where it is needed.
+- **`==` and `/=` compare two lists** of one type: they are equal when they
+  have the same length and equal elements in the same order. A list of
+  functions cannot be compared, and a list has no order.
+- **There is no way to reach an element by its position,** no range such as
+  `1..5`, and no list comprehension. A function that takes the list apart
+  with `match` does the work.
+- **There is no library yet.** `length`, `map` and the like are functions a
+  program writes for itself, as above.
 
 ## Pattern matching
 
@@ -563,10 +705,24 @@ end
 |---|---|
 | `Circle(radius)`, `Leaf`, `True` | A value built by that constructor, if each pattern in the parentheses matches the part in its place |
 | `0`, `42`, `-1` | That `Int` |
+| `"hello"`, `""` | That `String` |
+| `[]` | The empty list |
+| `[first, second]`, `[only]` | A list of exactly as many elements as there are patterns, if each pattern matches the element in its place |
+| `first :: rest` | A list that has a first element, if `first` matches it and `rest` matches the list of the others |
 | `name` | Anything, which has that name in the branch |
 | `_` | Anything, without naming it |
+| `(pattern)` | What the pattern inside matches |
 
-- Patterns nest to any depth: `Node(Leaf, here, _)`, `Some(Some(0))`.
+- Patterns nest to any depth: `Node(Leaf, here, _)`, `Some(Some(0))`,
+  `Some(first :: _)`, `[[only]]`.
+- **`::` groups from the right,** as it does in an expression:
+  `first :: second :: rest` matches a list of two or more. Parentheses group
+  the other way, as in `(first :: _) :: others` for a list whose first element
+  is itself a list that is not empty. They only group: `(a, b)` is an error,
+  and there are no tuples.
+- **Brackets hold a fixed number of elements.** The pattern for a first
+  element and whatever follows it is `first :: rest`, not `[first, ...rest]`
+  or `[first | rest]`.
 - A constructor in a pattern takes as many patterns as it carries data, and
   none if it carries nothing.
 - **A pattern says what it matches,** so it settles types the way any other
@@ -601,7 +757,10 @@ fun area(shape : Shape) : Float =
 - The check looks inside nested patterns: with the branches `Some(Circle(_))`
   and `None`, nothing matches `Some(Rectangle(_, _))`.
 - No list of numbers covers every `Int`, so a `match` on an `Int` ends with a
-  name or with `_`.
+  name or with `_`. The same goes for a `String`.
+- A list is covered by `[]` and `_ :: _` between them. Patterns in brackets
+  each match one length, so they never cover a list on their own: with the
+  branches `[]` and `[only]`, nothing matches `_ :: _ :: _`.
 - **A branch that can never be chosen is an error too:** one that comes after
   a `_`, or after branches that between them match everything it does.
 
@@ -610,7 +769,9 @@ A `match` therefore never fails while the program runs.
 ## Operators
 
 Arithmetic follows one rule: a plain operator takes `Int`s and gives an `Int`,
-and the same operator with a dot takes `Float`s and gives a `Float`.
+and the same operator with a dot takes `Float`s and gives a `Float`. Text and
+lists have operators of their own: `<>` joins two [`String`s](#strings), `::`
+puts an element in front of a [list](#lists) and `++` appends two lists.
 
 | | `Int` | `Float` |
 |---|---|---|
@@ -641,6 +802,9 @@ group from the left unless noted.
 | `not` (prefix) | `Bool` | `Bool` | `not a == b` means `not (a == b)` |
 | `==` `/=` | two values of one type that holds no function | `Bool` | Cannot be chained |
 | `<` `<=` `>` `>=` | two `Int`s or two `Float`s | `Bool` | Cannot be chained |
+| `::` | an element and a list of its type | that list type | Groups from the right: `1 :: 2 :: []` |
+| `++` | two lists of one type | that list type | Groups from the right, and with `::`: `a :: b ++ c` is `a :: (b ++ c)` |
+| `<>` | `String` | `String` | Groups from the right |
 | `+` `-` | `Int` | `Int` | |
 | `+.` `-.` | `Float` | `Float` | |
 | `*` `div` `mod` | `Int` | `Int` | |
@@ -655,12 +819,32 @@ group from the left unless noted.
 `if c then 1 else 2 + 3` adds inside the `else` branch. A `match` ends at its
 `end`, so `match … end + 3` adds to the whole `match`.
 
+`<>` binds tighter than `::` and `++`, and all three sit between arithmetic and
+the comparisons: `first <> separator :: rest` puts a joined `String` in front
+of a list, `n + 1 :: rest` puts a sum in front of one, and
+`a ++ b == c` compares the appended list.
+
 Spellings from other languages are reported with the Midnite one: `/`, `//`,
 `%`, `**`, `!=`, `&&`, `||`, `=>`, a `\` in front of a function's parameters
 and a function type without parentheses, such as `Int -> Int`, are errors that
 say what to write instead. So are `case … of` and `switch` for a `match`,
 `data`, `enum` and `type alias` for a `type`, a guard on a branch, and
 arguments written side by side, as in `Circle 1.0` or `Option a`.
+
+The same goes for text and lists:
+
+- single quotes and backticks around a string, `"""`, an escape that is not
+  one, such as `\x41`, and a value put into a string with `${…}`, `#{…}` or
+  `\(…)`;
+- `+`, `+.`, `^` or `++` between two `String`s, `<>` or `+` between two lists,
+  and `<>` between two values that are not `String`s, where `/=` was meant;
+- `[1; 2]`, a comma after the last element, `[first | rest]`, a list
+  comprehension, `x : xs`, `[first, ...rest]`, `a @ b` and `1..5`;
+- `list[0]`, and a list beside a function or a constructor, as in
+  `sum [1, 2]`;
+- `[Int]` and `List<Int>` for the type `List(Int)`, a type variable with a
+  quote, `'a`, the types `Char`, `Str`, `Text`, `Array` and `Vec`, and the
+  constructors `Nil` and `Cons`.
 
 ### Comparing
 
@@ -669,16 +853,20 @@ arguments written side by side, as in `Circle 1.0` or `Option a`.
 - Two values of a declared type are equal when the same constructor built
   them from equal parts. That goes for `Bool` and for types inside types, so
   `Some(Circle(1.0)) == Some(Circle(1.0))` is `True`.
+- Two `String`s are equal when they hold the same characters in the same
+  order, and two lists when they have the same length and equal elements in
+  the same order.
 - A `NaN` is not equal to itself, on its own or inside another value.
 - **A function cannot be compared, and neither can a value of a type that
   holds one:** a type with a constructor that carries a function, directly or
   through another type, and a type applied to one, such as
-  `Option((Int) -> Int)`. The error names the constructor. Everything else
-  works on such a type, `match` included.
+  `Option((Int) -> Int)` or a list of functions. The error names the
+  constructor. Everything else works on such a type, `match` included.
 
 `<` `<=` `>` `>=` compare two `Int`s or two `Float`s and nothing else. A
-declared type has no order, and `Bool` has none either. To order two values of
-a declared type, take them apart with `match` and compare the numbers inside.
+declared type has no order, and neither have `Bool`, `String` and a list. To
+order two values of a declared type or two lists, take them apart with `match`
+and compare the numbers inside.
 
 What is compared is either known by the end of the declaration the comparison
 is written in, or it is a type that the `fun` around the comparison is
@@ -711,11 +899,22 @@ a `(Float) -> Int` is expected.
 | `floor(x)` | `(Float) -> Int` | The nearest `Int` at or below `x`: `floor(-2.5)` is `-3` |
 | `ceiling(x)` | `(Float) -> Int` | The nearest `Int` at or above `x`: `ceiling(-2.5)` is `-2` |
 | `truncate(x)` | `(Float) -> Int` | `x` without its fraction: `truncate(-2.5)` is `-2` |
+| `int_to_string(n)` | `(Int) -> String` | The digits of `n`, with a `-` in front of a negative one: `"42"`, `"-7"` |
+| `float_to_string(x)` | `(Float) -> String` | The fewest digits that read back as the same `Float`, with a decimal point: `"2.0"`, `"-0.5"`, `"0.30000000000000004"` |
 
 ```
 fun average(a : Int, b : Int) : Float =
   to_float(a + b) /. 2.0
+
+fun report(a : Int, b : Int) : String =
+  "the average of " <> int_to_string(a) <> " and " <> int_to_string(b)
+    <> " is " <> float_to_string(average(a, b))
 ```
+
+`float_to_string` writes a `Float` the way `midnite run` prints one. A `Float`
+that is not a number is `"NaN"`, and the infinite ones are `"Infinity"` and
+`"-Infinity"`. A very large or very small one is written with an exponent,
+[as the backend writes it](#javascript-output).
 
 ## Grammar
 
@@ -742,15 +941,27 @@ expr        = "if" expr "then" expr "else" expr
             | expr binary-op expr
             | expr "(" [ expr { "," expr } ] ")"
             | "(" expr ")"
-            | int | float | lower | upper ;
+            | "[" [ expr { "," expr } ] "]"
+            | int | float | string | lower | upper ;
 branch      = "|" pattern "->" expr ;
-pattern     = upper [ "(" pattern { "," pattern } ")" ]
+pattern     = pattern "::" pattern
+            | upper [ "(" pattern { "," pattern } ")" ]
+            | "[" [ pattern { "," pattern } ] "]"
+            | "(" pattern ")"
             | lower
             | "_"
-            | [ "-" ] int ;
+            | [ "-" ] int
+            | string ;
+
+string      = '"' { character | escape } '"' ;
+escape      = "\n" | "\t" | "\r" | '\"' | "\\" | "\u{" hex { hex } "}" ;
 ```
 
-Operator precedence is given by the table above rather than by the grammar.
+Operator precedence is given by the table above rather than by the grammar,
+and `::` groups from the right in a `pattern` as it does in an `expr`. A
+`character` is any character but `"`, `\`, a line break and the other control
+characters, and `$` or `#` cannot be followed by `{`. The number in a `\u{…}`
+has six digits at most and is the number of a Unicode character.
 The `expr` of a `value` cannot be an `fn` on its own, with or without
 parentheses around it. A `lower` is never `_` on its own, which the grammar
 names where it can stand. A `lower` in a `type` or in a `constraint`, and one
@@ -773,6 +984,12 @@ with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
 | `if` | `? :`, or an `if` statement when a branch holds a `let` or a `match` |
 | `Int`, `Float` | JavaScript number |
 | `True`, `False` | `true`, `false` |
+| `String` | JavaScript string, with a literal written in double quotes |
+| `a <> b` | `a + b` |
+| `[]` | `$empty`, which is `{ $: "[]" }`, built once |
+| `first :: rest` | `$cons(first, rest)`, which is `{ $: "::", $0: first, $1: rest }` |
+| `[1, 2, 3]` | `$list([1, 2, 3])`: a helper that builds the cells from a JavaScript array |
+| `left ++ right` | `$append(left, right)`: a helper that copies the cells of `left` in front of `right` |
 | `type` declaration | Nothing but its constructors, which come first in the module and are exported like every other declaration |
 | A constructor that carries data, `Circle(Float)` | `function Circle($0) { return { $: "Circle", $0: $0 }; }` |
 | A constructor that carries none, `None` | `const None = { $: "None" };` |
@@ -780,9 +997,11 @@ with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
 | `match` on something other than a name | The same, after a `const $m1 = …` that computes it once |
 | `match` inside a larger expression | An arrow function that is called on the spot |
 | An `Int` pattern, `True`, `False` | `n === 0`, `b`, `!b` |
+| A `String` pattern | `s === "hello"` |
+| The patterns `[]`, `first :: rest`, `[only]` | Tests of `$` along the cells, as for the constructors of a declared type: `l.$ === "[]"`, `l.$ === "::"`, `l.$ === "::" && l.$1.$ === "[]"` |
 | A parameter written `_` | `_`, then `_$1`, `_$2`, … when there are several |
-| `==` `/=` on `Int`, `Float` and `Bool`, and `xor` | `===` `!==` `!==` |
-| `==` `/=` on any other declared type, and on a type that a function leaves open | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part, and numbers and `Bool`s with `===` |
+| `==` `/=` on `Int`, `Float`, `Bool` and `String`, and `xor` | `===` `!==` `!==` |
+| `==` `/=` on a list, on any other declared type, and on a type that a function leaves open | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part, and numbers, `Bool`s and `String`s with `===`. It goes along the last part in a loop |
 | `<` `<=` `>` `>=` | The same operators, also on a type that a function leaves open: both `Int` and `Float` are JavaScript numbers |
 | `and` `or` `not` | `&&` `\|\|` `!` |
 | `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
@@ -790,6 +1009,8 @@ with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
 | `to_float(n)` | `n + 0` |
 | `round(x)` | `$round(x)` |
 | `floor(x)`, `ceiling(x)`, `truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
+| `int_to_string(n)` | `String(n)` |
+| `float_to_string(x)` | `$float_to_string(x)`: `String(x)`, with `.0` after a whole number that JavaScript writes without an exponent |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
 | A constructor with the name of a JavaScript global, such as `Error` | `Error$`, still exported as `Error`, so that the module keeps JavaScript's own |
 
@@ -802,15 +1023,27 @@ Limits that come from the JavaScript backend, not from the language:
   error; arithmetic that grows past it silently loses precision, which `^`
   makes easy to reach (`10 ^ 21` prints as `1e+21`).
 - An `Int` pattern follows the same limit as an `Int` literal.
-- Deep recursion can overflow the JavaScript stack. There is no tail-call
-  optimisation yet. Comparing two values with `==`, and printing `main`, go as
-  deep as the values are nested, so a very long chain of constructors can
-  overflow it as well.
+- **Recursion is as deep as the JavaScript stack allows.** A function that
+  calls itself is a JavaScript function that calls itself, and there is no
+  tail-call optimisation yet. A function that walks a list calls itself once
+  for each element, so the stack bounds the length of the list it can walk:
+  on Node.js 24 with its default stack, the `length` above works up to about
+  15,000 elements and `map` up to about 6,800. Past that the program stops
+  with `runtime error: the recursion went too deep for the JavaScript stack`.
+- What the helpers do is not bounded that way. A list literal, `++`, `==` and
+  printing go along a list in a loop, however long it is. `==` loops along
+  the last part of any value and calls itself for the other parts, and
+  printing calls itself for everything but a list, so a value that is nested
+  very deeply in another way can still overflow the stack.
+- A `String` is held as UTF-16. Nothing in the language can observe that
+  today.
+- `float_to_string` and `midnite run` write a `Float` at or beyond `1e21`, and
+  a very small one, the way JavaScript does: `1e+21`, `1e-7`.
 
-`midnite run` adds a few lines to the module that print `main`. For a value of
-a declared type they hold a `$show` helper and a description of the program's
-types, because JavaScript cannot tell an `Int` from a `Float`. `midnite build`
-emits neither.
+`midnite run` adds a few lines to the module that print `main` and that report
+a failure in one line. For a list or a value of a declared type they hold a
+`$show` helper and a description of the program's types, because JavaScript
+cannot tell an `Int` from a `Float`. `midnite build` emits neither.
 
 ## Failures at run time
 
@@ -821,6 +1054,9 @@ no answer stops the program with a one-line error:
 - `^` with a negative exponent;
 - `round`, `floor`, `ceiling` or `truncate` of a `Float` that is not a number,
   is infinite, or is too large for an `Int`.
+
+So does a recursion that is too deep for the backend, which is
+[a limit of the backend](#javascript-output) and not of the language.
 
 `Float` arithmetic never stops the program: `1.0 /. 0.0` is `Infinity` and
 `0.0 /. 0.0` is `NaN`. Neither does a `match`, whose branches
@@ -845,16 +1081,28 @@ type Option(a) = Some(a) | None
 
 Until then a program declares the ones it uses.
 
-### Lists and strings
+### Functions over strings and lists
 
-| Operator | Meaning |
-|---|---|
-| `::` | Put an element in front of a list |
-| `++` | Append two lists |
-| `<>` | Append two strings |
-| `..` | Range |
+[Strings](#strings) and [lists](#lists) are built, with their literals,
+operators and patterns, and with no library: a program writes its own
+`length` and `map`. The functions will come with modules, data first, as in
+`List.map(list, f)`.
 
-Membership is a function such as `List.contains(xs, x)`, not an operator.
+- Membership is a function such as `List.contains(list, x)`, not an operator.
+- A run of numbers is a function such as `List.range(1, 5)`, not an operator.
+  `..` means nothing and is kept free.
+- Taking a `String` apart waits for a decision on
+  [what one character is](decisions.md). Until then nothing counts the
+  characters of a `String` or reaches one of them, so that no answer is given
+  that the decision would change.
+- A `String` will get an order, the order of the numbers of its characters,
+  when something needs one, such as sorting or the keys of a dictionary.
+
+### Strings that span lines
+
+A string that spans lines will be written between `"""`, as in Elixir. Today
+a string ends on the line it starts on, and `"""` is an error that says so.
+What happens to the indentation of the lines is not decided.
 
 ### Failures and effects
 
@@ -879,8 +1127,9 @@ a function type has. The syntax is [not decided](decisions.md).
 
 ### Not designed yet
 
-Strings, records, type aliases, patterns in a `let` or in place of a
-parameter, conditions and alternatives on a branch of a `match`, modules and
-visibility, foreign functions, and how numbers are represented. Tuples may
-never come, since a record can do their work. The early sketches and open
-questions for some of these are in [decisions.md](decisions.md).
+Records, type aliases, patterns in a `let` or in place of a parameter,
+conditions and alternatives on a branch of a `match`, modules and visibility,
+a type for a single character, putting a value into a string literal, foreign
+functions, and how numbers are represented. Tuples may never come, since a
+record can do their work. The early sketches and open questions for some of
+these are in [decisions.md](decisions.md).

@@ -1,0 +1,34 @@
+fun length(list) =
+  match list with
+  | [] -> 0
+  | _ :: rest -> 1 + length(rest)
+  end
+
+fun map(list, f) =
+  match list with
+  | [] -> []
+  | first :: rest -> f(first) :: map(rest, f)
+  end
+
+fun contains(list, wanted) =
+  match list with
+  | [] -> False
+  | first :: rest -> first == wanted or contains(rest, wanted)
+  end
+
+fun join(words, separator) =
+  match words with
+  | [] -> ""
+  | [only] -> only
+  | first :: rest -> first <> separator <> join(rest, separator)
+  end
+
+fun greeting(name) =
+  match name with
+  | "" -> "hello, stranger"
+  | _ -> "hello, " <> name
+  end
+
+main =
+  join(map(["Ada", "", "Grace"], greeting), "; ")
+    <> (if contains([1, 2, 3], length(["a", "b"])) then "!" else "?")
