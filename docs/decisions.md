@@ -40,6 +40,13 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   here, so it is a compile error. It also keeps how a function is represented
   unobservable, which is what lets a built-in function passed as a value be a
   fresh wrapper each time.
+- **Argument names will not be part of a function's type.** When named
+  arguments arrive, a name belongs to the `fun` that declares it: it can be
+  used where that function is called by name, and a function passed as a value
+  takes its arguments by position, as in Gleam and Swift. OCaml puts labels in
+  the type, which complicates both its inference and passing functions around.
+  This way `(Int, Int) -> Int` stays the only shape a function type has, and
+  inference never sees a name.
 - **The parameter of an `fn` gets its type only from a type that is already
   stated** where the `fn` is written: never from its body, from the other
   branch of an `if`, or from later uses. This is the part of inference that
@@ -129,12 +136,20 @@ without conflicts. These are the walls nearby:
   defined by the native target. Undecided: whether overflow wraps or stops the
   program. `^` makes this pressing, since on JavaScript `10 ^ 21` is already
   inexact.
+- **Named arguments.** Wanted, because without currying a library function
+  takes all its arguments in one call, and several of them often have the
+  same type, as in `String.pad(text, 10, " ")`. Open: the syntax, and whether
+  a name is required at the call. The early sketch is
+  `fun add(~x : Int, ~y : Int)`, called as `add(~x: 1, ~y: 2)`, and the worry
+  is that passing an argument then looks like annotating a type. To be
+  designed together with records, which write the same pairs of a name and a
+  value, and with a pipe operator if there is one, since it decides which
+  argument stays unnamed. It has to happen before the first library function
+  is published: if names are required, adding one to an existing function
+  breaks its callers.
 
 Sketched in early notes and not discussed since:
 
-- **Named arguments:** `fun add(~x : Int, ~y : Int)`, called as
-  `add(~x: 1, ~y: 2)`. The worry is that passing an argument then looks like
-  annotating a type.
 - **Foreign functions:**
   `foreign fun bitwise_and(x : Bool, y : Bool) : Bool = "zig_bitwise_and"`.
 - **Visibility:** whether functions are public or private by default, and how

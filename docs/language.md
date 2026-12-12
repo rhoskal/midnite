@@ -393,9 +393,17 @@ Membership is a function such as `List.contains(xs, x)`, not an operator.
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
 
+### Named arguments
+
+Only one point is designed: the name of an argument will not be part of a
+function's type. A name belongs to the `fun` that declares it and can be used
+where that function is called by name. A function that is passed as a value
+takes its arguments by position, so `(Int, Int) -> Int` stays the only shape
+a function type has. The syntax is [not decided](decisions.md).
+
 ### Not designed yet
 
 Strings, tuples, pattern matching, types whose constructors carry data,
-modules and visibility, named arguments, foreign functions, and how numbers
-are represented. The early sketches and open questions for some of these are
-in [decisions.md](decisions.md).
+modules and visibility, foreign functions, and how numbers are represented.
+The early sketches and open questions for some of these are in
+[decisions.md](decisions.md).
