@@ -143,6 +143,17 @@ A failure while the program runs is reported in one line.
   midnite: the program exited with code 1
   [123]
 
+A program can give its own values and functions the names that Node.js
+defines globally, such as `console` and `process`. Printing `main` and
+reporting a failure both still work.
+
+  $ midnite run node_names.mn
+  42
+  $ midnite run node_names_crash.mn
+  runtime error: mod by zero
+  midnite: the program exited with code 1
+  [123]
+
 Only Midnite source files are accepted.
 
   $ midnite run math.mjs

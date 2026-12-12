@@ -1,0 +1,6 @@
+fun console(n : Int) : Int =
+  n + 1
+
+process = 41
+
+main = console(process)

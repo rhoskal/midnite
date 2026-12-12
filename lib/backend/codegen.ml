@@ -183,20 +183,30 @@ let generate checked =
   Diagnostics.catch (fun () -> Js.to_string (program checked))
 
 (* Node.js glue around the module. A failure while the module loads would
-   otherwise print a stack trace into the generated file. *)
+   otherwise print a stack trace into the generated file.
+
+   The glue shares a scope with the program, and a top-level Midnite name can
+   spell any lowercase JavaScript global: a value named [console] replaces the
+   real one for the whole script. So the glue reaches Node.js only through
+   names that start with [$], which cannot appear in a Midnite name. The
+   capitalised globals it uses, such as [String], cannot be Midnite values
+   either. *)
 let runner_prelude =
-  {|process.on("uncaughtException", (error) => {
-  console.error("runtime error: " + error.message);
-  process.exit(1);
+  {|import $console from "node:console";
+import $process from "node:process";
+
+$process.on("uncaughtException", (error) => {
+  $console.error("runtime error: " + error.message);
+  $process.exit(1);
 });
 |}
 
 let print_main (ty : Type_checker.ty) =
   match ty with
-  | Int -> {|console.log(String(main));|}
-  | Bool -> {|console.log(main ? "True" : "False");|}
+  | Int -> {|$console.log(String(main));|}
+  | Bool -> {|$console.log(main ? "True" : "False");|}
   | Float ->
-      {|console.log(Number.isInteger(main) ? main.toFixed(1) : String(main));|}
+      {|$console.log(Number.isInteger(main) ? main.toFixed(1) : String(main));|}
 
 let generate_runnable (checked : Type_checker.checked) =
   Result.map
