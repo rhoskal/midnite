@@ -1,0 +1,12 @@
+fun identity(x) = x
+
+fun compose(f, g) = fn (x) -> f(g(x))
+
+fun twice(f, x) = f(f(x))
+
+fun apply(f : (a) -> b, x : a) : b = f(x)
+
+main : Int =
+  twice(compose(fn (x) -> x + 1, fn (x) -> x * 2), 5)
+  + (if identity(True) then identity(1) else 0)
+  + round(apply(to_float, 2))

@@ -70,6 +70,29 @@ Functions are values. They can be passed, returned and written in place with
   $ node --input-type=module -e 'import { adder, twice } from "./functions.mjs"; console.log(adder(1)(2), twice((x) => x * 3, 2));'
   3 18
 
+Type annotations are optional, and a function can work for more than one
+type. In JavaScript it is an ordinary function.
+
+  $ midnite run generic.mn
+  26
+  $ midnite build generic.mn
+  Compiled generic.mn to generic.mjs
+  $ node --input-type=module -e 'import { identity, twice, compose } from "./generic.mjs"; console.log(identity("any"), twice((x) => x + "!", "hi"), compose((x) => x + 1, (x) => x * 2)(5));'
+  any hi!! 11
+
+Checking a program prints what was inferred, written the way annotations are.
+Nothing is compiled.
+
+  $ rm generic.mjs
+  $ midnite check generic.mn
+  fun identity(x : a) : a
+  fun compose(f : (a) -> b, g : (c) -> a) : (c) -> b
+  fun twice(f : (a) -> a, x : a) : a
+  fun apply(f : (a) -> b, x : a) : b
+  main : Int
+  $ test -e generic.mjs
+  [1]
+
 The built-in functions can be passed like any other.
 
   $ midnite run conversions.mn
@@ -143,17 +166,17 @@ A type error is reported with the offending source, and nothing is run.
   midnite: could not compile type_error.mn
   [123]
 
-So is a parameter of an `fn` whose type nothing says.
+So is a type that the program leaves open, with what to write.
 
-  $ midnite run no_type.mn
-  no_type.mn:2:8: error: the parameter `x` needs a type
+  $ midnite run compare.mn
+  compare.mn:2:6: error: `>` compares two Ints or two Floats, but nothing in `max` says which these are
   
-   2 |   (fn (x) -> x * 2)(21)
-     |        ^
+   2 |   if a > b then a else b
+     |      ^
   
-  hint: nothing around this `fn` says what `x` is; write `x : Int`, for example
+  hint: how `max` is called does not count; write `a : Int`, for example
   
-  midnite: could not compile no_type.mn
+  midnite: could not compile compare.mn
   [123]
 
 A parse error can carry a hint.

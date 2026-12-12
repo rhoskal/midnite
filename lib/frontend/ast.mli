@@ -43,6 +43,9 @@ type binary_op =
 (** A type as written in an annotation. *)
 type type_expr_node =
   | TypeName of string  (** A named type such as [Int]. *)
+  | TypeVariable of string
+      (** A type variable such as [a]: a lowercase name that stands for any
+          type. *)
   | TypeFunction of type_expr list * type_expr
       (** A function type: its parameter types, then its result type, as in
           [(Int, Float) -> Bool]. *)
@@ -60,7 +63,7 @@ type expr_node =
   | Call of expr * expr list  (** [callee(arguments)] *)
   | If of expr * expr * expr  (** [if condition then a else b] *)
   | Let of decl list * expr  (** [let declarations in body] *)
-  | Lambda of lambda_param list * expr
+  | Lambda of param list * expr
       (** An anonymous function: [fn (params) -> body] *)
 
 and expr = expr_node located
@@ -77,18 +80,15 @@ and decl_node =
   | Function of {
       name : string located;
       params : param list;
-      return_type : type_expr;
+      return_type : type_expr option;
       body : expr;
-    }  (** [fun name(params) : Type = body] *)
+    }  (** [fun name(params) = body] or [fun name(params) : Type = body] *)
 
 and decl = decl_node located
 
-and param = { name : string located; annotation : type_expr }
-(** A parameter of a [fun]: [name : Type]. *)
-
-and lambda_param = { name : string located; annotation : type_expr option }
-(** A parameter of an [fn]: [name] or [name : Type]. Without an annotation, the
-    type comes from where the [fn] is used. *)
+and param = { name : string located; annotation : type_expr option }
+(** A parameter of a [fun] or of an [fn]: [name] or [name : Type]. Without an
+    annotation, the type is inferred. *)
 
 type program = {
   declarations : decl list;

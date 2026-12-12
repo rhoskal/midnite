@@ -27,6 +27,7 @@ type binary_op =
 
 type type_expr_node =
   | TypeName of string
+  | TypeVariable of string
   | TypeFunction of type_expr list * type_expr
 
 and type_expr = type_expr_node located
@@ -41,7 +42,7 @@ type expr_node =
   | Call of expr * expr list
   | If of expr * expr * expr
   | Let of decl list * expr
-  | Lambda of lambda_param list * expr
+  | Lambda of param list * expr
 
 and expr = expr_node located
 
@@ -54,13 +55,12 @@ and decl_node =
   | Function of {
       name : string located;
       params : param list;
-      return_type : type_expr;
+      return_type : type_expr option;
       body : expr;
     }
 
 and decl = decl_node located
-and param = { name : string located; annotation : type_expr }
-and lambda_param = { name : string located; annotation : type_expr option }
+and param = { name : string located; annotation : type_expr option }
 
 type program = { declarations : decl list; eof : Location.t }
 

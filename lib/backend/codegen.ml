@@ -151,9 +151,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       Js.Call (Js.Arrow ([], Js.Block (body context expr)), [])
   | Lambda (params, definition) ->
       Js.Arrow
-        ( List.map
-            (fun (param : Ast.lambda_param) -> name param.name.node)
-            params,
+        ( List.map (fun (param : Ast.param) -> name param.name.node) params,
           if needs_statements definition then Js.Block (body context definition)
           else Js.Expression (expression context definition) )
 
@@ -231,6 +229,7 @@ let print_main (ty : Type_checker.ty) =
   | Float ->
       {|$console.log(Number.isInteger(main) ? main.toFixed(1) : String(main));|}
   | Function _ -> invalid_arg "Codegen: main cannot be a function"
+  | Variable _ -> invalid_arg "Codegen: the type of main is not known"
 
 let generate_runnable (checked : Type_checker.checked) =
   Result.map

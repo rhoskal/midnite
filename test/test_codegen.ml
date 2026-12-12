@@ -348,6 +348,30 @@ export { twice, adder, square, main };
                 2, 5)");
           test_case "an fn called on the spot is parenthesized" `Quick
             (compiles_to "((x) => x + 1)(5)" "(fn (x : Int) -> x + 1)(5)");
+          test_case "annotations leave no trace" `Quick
+            (compiles_to "((x) => x + 1)(5)" "(fn (x) -> x + 1)(5)");
+          test_case "a generic function is an ordinary function" `Quick
+            (generates
+               {|function identity(x) {
+  return x;
+}
+
+function compose(f, g) {
+  return (x) => f(g(x));
+}
+
+function apply(f, x) {
+  return f(x);
+}
+
+const main = compose(identity, (x) => x + 0)(apply(identity, 2));
+
+export { identity, compose, apply, main };
+|}
+               "fun identity(x) = x\n\
+                fun compose(f, g) = fn (x) -> f(g(x))\n\
+                fun apply(f : (a) -> b, x : a) : b = f(x)\n\
+                main = compose(identity, to_float)(apply(identity, 2))");
           test_case "an fn with several parameters, and with none" `Quick
             (compiles_to "((a, b) => a + b)(1, 2) + (() => 42)()"
                "(fn (a : Int, b : Int) -> a + b)(1, 2) + (fn () -> 42)()");

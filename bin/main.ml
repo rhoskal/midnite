@@ -14,6 +14,7 @@ let info =
 let cmds =
   [
     Cmd_build.cmd;
+    Cmd_check.cmd;
     Cmd_docs.cmd;
     Cmd_format.cmd;
     Cmd_init.cmd;

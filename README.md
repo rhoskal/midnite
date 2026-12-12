@@ -23,6 +23,8 @@ main : Int =
 - `just run run factorial.mn` compiles the file and runs it with Node.js,
   printing `main`.
 - `just run build factorial.mn` writes `factorial.mjs`, an ES module.
+- `just run check factorial.mn` type checks the file and prints the type of
+  every declaration.
 
 See [docs/language.md](docs/language.md) for what the language supports so far
 and [docs/decisions.md](docs/decisions.md) for the reasoning behind it.

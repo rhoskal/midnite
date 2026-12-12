@@ -16,10 +16,11 @@ Use `nix develop` or direnv for the development environment.
 
 ## Layout
 
-- `bin/` — command-line interface. `build` and `run` work; `fmt` and `repl`
-  are stubs until the syntax settles.
+- `bin/` — command-line interface. `build`, `run` and `check` work; `fmt` and
+  `repl` are stubs until the syntax settles.
 - `lib/` — compiler implementation: `frontend` (lexer, parser), `semantics`
-  (type checker), `backend` (JavaScript), and shared locations and diagnostics.
+  (type inference and checking), `backend` (JavaScript), and shared locations
+  and diagnostics.
 - `test/` — Alcotest tests, plus a cram test for the CLI in `test/cli.t` that
   needs Node.js.
 - `docs/language.md` — the language reference: what is implemented, and what
@@ -48,8 +49,9 @@ raise it instead of working around the rule.
   capitalised, type variables are lowercase, and type parameters go in
   parentheses: `List(a)`.
 - **No shadowing.**
-- **Full type inference is the goal.** Functions must be annotated for now.
-  Do not add anything that inference could not handle later.
+- **Types are inferred.** Every annotation is optional, a `fun` is generic in
+  what its definition leaves open, and a type comes from the definition, never
+  from its uses. Do not add anything that inference could not handle.
 - **Failures are values:** `Result` and `Option`, eventually. Until they
   exist, an operation with no answer stops the program.
 - **When unsure, pick the stricter rule.** Loosening a rule later breaks no
