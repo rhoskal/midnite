@@ -175,6 +175,68 @@ without conflicts. These are the walls nearby:
   argument stays unnamed. It has to happen before the first library function
   is published: if names are required, adding one to an existing function
   breaks its callers.
+- **Showing where a type was settled.** A parameter or a local value without
+  an annotation gets its type from the first use that needs one, and the
+  error lands on a later use that disagrees. The hint says so in words,
+  "`n` has no annotation, so its type comes from how it is used, and an
+  earlier use made it an Int", but not where the earlier use is. Sometimes
+  it cannot say even that:
+
+  ```
+  fun total(f, x) =
+    f(x) + f(1.5) + x
+  ```
+
+  The error is at the last `x`, "`+` needs an Int on each side, but this is a
+  Float", and nothing says that `f(1.5)` is what made `x` a `Float`. Showing
+  the place is two pieces of work, and they can land separately.
+
+  The first is a diagnostic with a second location. `Diagnostics.t` holds one
+  location, one message and one hint, and `render` shows one source line. A
+  second location with a source line of its own changes what every phase
+  prints, and other messages are waiting for it: "`x` is already defined"
+  could show the first definition, a call with the wrong number of arguments
+  could show the `fun`, and a result that does not fit its annotation could
+  show the annotation. All there is to design is how the output looks.
+
+  The second is the type checker remembering where, and that has questions:
+
+  - *Which use.* A type is often settled in steps and through other names.
+    Above, `f(x)` ties `x` to the parameter of `f` and `f(1.5)` makes that
+    parameter a `Float`: the first settles nothing and the second does not
+    mention `x`. Showing only the use that made the type concrete is simple
+    and sometimes puzzling. Showing the whole chain explains it and can get
+    long.
+  - *Whose mistake.* The first use wins only because of the order of
+    checking: left to right, and a declaration after what it mentions. The
+    reader may well have meant the later use. The message has to show two
+    uses that disagree, not a rule and the code that broke it, and "must be
+    a Bool, but this is an Int" leans towards the first.
+  - *Where to keep it.* On each type variable when it is solved, which means
+    either that `Types.unify` learns about locations or that the checker
+    keeps a table beside it. Or nowhere: once an error is found, the
+    declaration is checked a second time with a trace. That costs a correct
+    program nothing, because a phase stops at its first error.
+
+  One fact bounds all of it. A type never comes from a use outside the
+  declaration, or outside the group of functions that call each other, so
+  the place to show is always nearby and in the same file.
+
+  When: on a branch of its own, because it changes no accepted program, after
+  custom types and pattern matching and before lists and strings. The
+  branches of a pattern match have to agree, and a pattern settles the type
+  of what it matches, so pattern matching is the largest new source of "an
+  earlier use" and the questions above should be answered with it in view.
+  Lists and strings are when functions get long enough for the missing place
+  to cost time. The second location can come sooner, with the first message
+  that wants it.
+- **Reporting more than one error.** Each phase stops at its first error. The
+  type checker reports a comparison whose type was never settled only when
+  its declaration ends, so a mistake further down in the same declaration is
+  reported first, although it comes second in the file. Putting the two in
+  order means checking on after an error, which is most of the way to
+  reporting several errors in one run. That is a decision about every phase,
+  and nothing needs it yet.
 
 Sketched in early notes and not discussed since:
 
