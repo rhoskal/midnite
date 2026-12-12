@@ -21,9 +21,8 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **A value is never just an `fn`.** `double = fn (x : Int) -> x * 2` is an
   error that points to `fun`. Allowing it would bring back two idioms for
   defining a function, and they would differ in power: a value cannot refer to
-  itself, so only the `fun` form could recurse. That is `let` versus `let rec`
-  again. Allowing it later breaks no program. The cost today is a full
-  signature on a local helper, which goes away with inference.
+  itself, so only the `fun` form could recurse or be generic. That is `let`
+  versus `let rec` again. Allowing it later breaks no program.
 - **Top-level values have no keyword,** as in Elm. A file and a `let` block
   then hold exactly the same declarations.
 - **A value cannot use itself, even inside an `fn`.** The order of top-level
@@ -47,20 +46,44 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   the type, which complicates both its inference and passing functions around.
   This way `(Int, Int) -> Int` stays the only shape a function type has, and
   inference never sees a name.
-- **The parameter of an `fn` gets its type only from a type that is already
-  stated** where the `fn` is written: never from its body, from the other
-  branch of an `if`, or from later uses. This is the part of inference that
-  needs no engine, and everything it accepts, full inference accepts with the
-  same types. Do not extend it case by case; the next step is inference
-  itself.
+- **A declaration's type comes from its own definition, never from its
+  uses.** Inference could let the first call of `max` decide whether it
+  compares `Int`s or `Float`s, or the first use of `keep = identity` decide
+  what `keep` works on, as OCaml's weak type variables do. A type would then
+  depend on code far from the definition, and on the order that code is
+  checked in. So what a definition leaves open is either generic, for a `fun`,
+  or an error.
+- **Only a `fun` is generic; a value has one type.** Making values generic
+  would be sound, since the language is pure, and Elm does it. It would also
+  be a second way to define a generic function, `id2 = compose(id, id)`, and
+  on a native backend a generic value has to be either boxed or computed again
+  for each type it is used at. Loosening this later breaks no program. Lists
+  will raise it again with `empty = []`.
+- **A type variable in a signature is a promise, not a wish.**
+  `fun f(x : a) : a = x + 1` is an error. OCaml accepts the same thing and
+  quietly makes it `int -> int`, so an annotation there cannot be trusted to
+  say that a function is generic. A type variable stays in scope through the
+  body for the same reason that names are not shadowed: one name means one
+  thing while it is in scope. And `x : int` is an error rather than a variable
+  called `int`, which would make a function generic by a slip of the shift
+  key.
+- **Every inferred type can be written as an annotation.** This is what rules
+  out giving `max` a type that needs a constraint before there is a way to
+  write the constraint.
 - **`List(a)`, not `List a` or `'a`.** Type application looks like a call, to
   match the rest of the language. OCaml needs the apostrophe only because its
   type names are lowercase too; here a capital letter already tells a type
   from a type variable.
 - **Separate operators for `Int` and `Float`.** The operator alone tells the
-  types, and the type checker needs no overloading, which matters once
-  inference arrives. A `/` from two `Int`s to a `Float` would break that rule,
-  so there is no plain `/` at all.
+  types, and the type checker needs no overloading. Inference depends on it:
+  `fun double(x) = x * 2` needs no annotation because `*` can only mean
+  `Int`s. A `/` from two `Int`s to a `Float` would break that rule, so there
+  is no plain `/` at all.
+- **Prefix `-` negates an `Int` and nothing else;** a `Float` that is not a
+  literal takes `-.`. Letting `-` negate either was an open question while
+  every function was annotated, because allowing it later broke no program.
+  That is no longer true: `fun f(x, y) = -x < -y` compiles because `-` says
+  `Int`, and would stop compiling the day `-` could mean both.
 - **`div` and `mod` round down** rather than towards zero. The sign of `mod`
   then follows the right operand, so `n mod 2 == 1` finds odd numbers and
   `i mod length` stays in range when `n` or `i` is negative.
@@ -113,23 +136,28 @@ without conflicts. These are the walls nearby:
 
 ## Open questions
 
-- **Comparisons accept both number types.** `<` works on two `Int`s or on two
-  `Float`s, and `==` on any two values of one type that is not a function
-  type. That is easy while every function is annotated, but inference needs an
-  answer. The leaning is towards something like `Eq` and `Comparable`, to be
-  explored when inference is designed. Functions would be the first type
-  without an `Eq`.
+- **Generic comparisons.** `<` works on two `Int`s or on two `Float`s, and
+  `==` on any two values of one type that is not a function type. For now the
+  type has to be known inside the declaration that compares, so
+  `fun max(a, b) = if a > b then a else b` is an error until a parameter is
+  annotated, and there is one `max` per number type. The leaning is still
+  towards something like `Eq` and `Comparable`, where functions would be the
+  first type without an `Eq`. Every program accepted today compares at a known
+  type, so constraints would only accept more. What has to be designed first:
+  how a constraint is written in a signature; what it costs on a native
+  backend, where a generic `max` needs either a dictionary passed to it or one
+  copy per type, neither of which JavaScript makes visible; and whether a
+  custom type gets equality by itself or has to ask for it. The last one makes
+  this a question to settle together with custom types. Two shortcuts were
+  rejected: defaulting to `Int`, as Standard ML does, which is silent and
+  makes `max(1.5, 2.5)` fail far from its cause; and `==` on any type, as in
+  Elm, which would let a generic function compare functions.
 - **No shadowing and the parameters of an `fn`.** The rule covers them, so
   `fn (x) -> …` is an error wherever an `x` is in scope. A parameter also
   cannot share a name with any top-level declaration, which higher-order
   functions make easier to hit: a file with `fun twice(f : (Int) -> Int, …)`
   cannot declare a top-level `f`. If the rule chafes, it will be here first.
   Letting parameters shadow, and nothing else, would be the smallest way out.
-- **Negating a `Float` that is not a literal** takes `-.`, as in `-.x`. Prefix
-  `-` could negate either number type instead. It would be the only arithmetic
-  operator that accepts both, and adding it later breaks no program. The cost
-  comes with inference, where `-x` on an unannotated `x` has no single type, so
-  this waits for the answer to the question above.
 - **Numbers.** The goal is math that is not slow the way JavaScript's is,
   about "80% of the way" to fast, and not designed around JavaScript.
   Proposed: `Int` is a 64-bit signed integer and `Float` a 64-bit IEEE double,

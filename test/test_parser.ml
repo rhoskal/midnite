@@ -171,7 +171,7 @@ let test_multiple_unary () =
 
 let rec show_type (annotation : Ast.type_expr) =
   match annotation.node with
-  | Ast.TypeName name -> name
+  | Ast.TypeName name | Ast.TypeVariable name -> name
   | Ast.TypeFunction (params, result) ->
       Printf.sprintf "((%s) -> %s)"
         (String.concat ", " (List.map show_type params))
@@ -198,15 +198,16 @@ let rec show (expr : Ast.expr) =
         (String.concat " " (List.map show_decl declarations))
         (show body)
   | Ast.Lambda (params, body) ->
-      let param (param : Ast.lambda_param) =
-        match param.annotation with
-        | None -> param.name.node
-        | Some annotation ->
-            Printf.sprintf "%s : %s" param.name.node (show_type annotation)
-      in
-      Printf.sprintf "(fn (%s) %s)"
-        (String.concat ", " (List.map param params))
-        (show body)
+      Printf.sprintf "(fn (%s) %s)" (show_params params) (show body)
+
+and show_params (params : Ast.param list) =
+  let param (param : Ast.param) =
+    match param.annotation with
+    | None -> param.name.node
+    | Some annotation ->
+        Printf.sprintf "%s : %s" param.name.node (show_type annotation)
+  in
+  String.concat ", " (List.map param params)
 
 and show_decl (decl : Ast.decl) =
   match decl.node with
@@ -216,12 +217,11 @@ and show_decl (decl : Ast.decl) =
       Printf.sprintf "(%s : %s = %s)" name.node (show_type annotation)
         (show body)
   | Ast.Function { name; params; return_type; body } ->
-      let param (param : Ast.param) =
-        Printf.sprintf "%s : %s" param.name.node (show_type param.annotation)
-      in
-      Printf.sprintf "(fun %s (%s) : %s = %s)" name.node
-        (String.concat ", " (List.map param params))
-        (show_type return_type) (show body)
+      Printf.sprintf "(fun %s (%s)%s = %s)" name.node (show_params params)
+        (match return_type with
+        | None -> ""
+        | Some return_type -> " : " ^ show_type return_type)
+        (show body)
 
 let parses_as expected source () =
   check string source expected (show (parse source))
@@ -408,6 +408,9 @@ let () =
           test_case "let with several bindings needs no separators" `Quick
             (parses_as "(let [(a = (call f x)) (b : Int = (* a 2))] (+ a b))"
                "let a = f(x) b : Int = a * 2 in a + b");
+          test_case "let with a local function without annotations" `Quick
+            (parses_as "(let [(fun twice (n) = (+ n n))] (call twice 2))"
+               "let fun twice(n) = n + n in twice(2)");
           test_case "let with a local function" `Quick
             (parses_as
                "(let [(fun twice (n : Int) : Int = (+ n n)) (t = (call twice \
@@ -469,6 +472,22 @@ let () =
             (program_parses_as "(f : ((((Int) -> Int), Int) -> Int) = g)"
                "f : ((Int) -> Int, Int) -> Int = g");
         ] );
+      ( "type variables",
+        [
+          test_case "in the signature of a fun" `Quick
+            (program_parses_as
+               "(fun apply (f : ((a) -> b), x : a) : b = (call f x))"
+               "fun apply(f : (a) -> b, x : a) : b = f(x)");
+          test_case "with longer names" `Quick
+            (program_parses_as
+               "(fun first (x : left_side, y : other2) : left_side = x)"
+               "fun first(x : left_side, y : other2) : left_side = x");
+          test_case "on an fn parameter and on a value" `Quick
+            (parses_as "(let [(y : a = x)] (fn (z : a) z))"
+               "let y : a = x in fn (z : a) -> z");
+          test_case "a lowercase name is a variable, whatever it spells" `Quick
+            (program_parses_as "(fun f (x : int) = x)" "fun f(x : int) = x");
+        ] );
       ( "declarations",
         [
           test_case "function" `Quick
@@ -476,6 +495,21 @@ let () =
                "fun add(x : Int, y : Int) : Int = x + y");
           test_case "function without parameters" `Quick
             (program_parses_as "(fun one () : Int = 1)" "fun one() : Int = 1");
+          test_case "function without annotations" `Quick
+            (program_parses_as "(fun add (x, y) = (+ x y))"
+               "fun add(x, y) = x + y");
+          test_case "function without parameters or annotations" `Quick
+            (program_parses_as "(fun one () = 1)" "fun one() = 1");
+          test_case "annotations are optional one by one" `Quick
+            (program_parses_as
+               "(fun f (a : Int, b) = a) (fun g (a, b) : Int = a) (fun h (a, b \
+                : Bool) = b)"
+               "fun f(a : Int, b) = a\n\
+                fun g(a, b) : Int = a\n\
+                fun h(a, b : Bool) = b");
+          test_case "a body that starts on the next line" `Quick
+            (program_parses_as "(fun f (x) = (call g x)) (main = (call f 1))"
+               "fun f(x) =\n  g(x)\nmain = f(1)");
           test_case "value with and without annotation" `Quick
             (program_parses_as "(a = 1) (b : Bool = True)"
                "a = 1 b : Bool = True");
@@ -532,15 +566,42 @@ let () =
                "1:1: `square(` looks like the start of a function, but \
                 functions are declared with `fun`"
                "square(n : Int) : Int = n * n");
-          test_case "parameter without a type" `Quick
-            (fails_with "1:7: the parameter `x` needs a type"
-               "fun f(x) : Int = x");
-          test_case "function without a return type" `Quick
-            (fails_with "1:16: the function `f` needs a return type"
-               "fun f(x : Int) = x");
-          test_case "lowercase type" `Quick
-            (fails_with "1:11: expected a type, but found the name `int`"
-               "fun f(x : int) : Int = x");
+          test_case "function without `=`" `Quick
+            (fails_with
+               "1:10: expected `=` before the body of `f`, but found the name \
+                `x`"
+               "fun f(x) x");
+          test_case "return type after an arrow" `Quick
+            (fails_with
+               "1:16: expected `=` before the body of `f`, but found `->`"
+               "fun f(x : Int) -> Int = x");
+          test_case "return type after an arrow is pointed to the colon" `Quick
+            (hints
+               "a return type is written after `:`, as in `fun f(…) : Int = …`"
+               "fun f(x : Int) -> Int = x");
+          test_case "fat arrow before the body" `Quick
+            (fails_with
+               "1:10: expected `=` before the body of `f`, but found `=>`"
+               "fun f(x) => x");
+          test_case "fat arrow before the body, after a return type" `Quick
+            (fails_with
+               "1:16: expected `=` before the body of `f`, but found `=>`"
+               "fun f(x) : Int => x");
+          test_case "fat arrow before the body is pointed to `=`" `Quick
+            (hints "the body of a `fun` follows `=`, as in `fun f(…) = …`"
+               "fun f(x) => x");
+          test_case "an arrow after a return type gets no such hint" `Quick
+            (fails_with
+               "1:18: the parameters of a function type go in parentheses"
+               "fun f(x : Int) : Int -> Int = x");
+          test_case "underscore as a type" `Quick
+            (fails_with "1:11: expected a type, but found the name `_`"
+               "fun f(x : _) = x");
+          test_case "underscore as a type is told to leave it out" `Quick
+            (hints
+               "a type variable starts with a lowercase letter, as in `a`; to \
+                have a type inferred, leave the annotation out"
+               "fun f(x : _rest) = x");
           test_case "fun without a name" `Quick
             (fails_with "1:5: expected a function name after `fun`"
                "fun (x : Int) : Int = x");
@@ -642,6 +703,14 @@ let () =
           test_case "function type without parentheses gets them in the hint"
             `Quick
             (hints "write `(Int) -> …`" "fun f(g : Int -> Int) : Int = g(1)");
+          test_case "function type from a type variable, without parentheses"
+            `Quick
+            (fails_with
+               "1:11: the parameters of a function type go in parentheses"
+               "fun f(g : a -> a) = g");
+          test_case "type variable without parentheses gets them in the hint"
+            `Quick
+            (hints "write `(a) -> …`" "fun f(g : a -> a) = g");
           test_case "returned function type without parentheses" `Quick
             (fails_with
                "1:20: the parameters of a function type go in parentheses"

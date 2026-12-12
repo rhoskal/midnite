@@ -6,6 +6,7 @@
   main
   cli
   cmd_build
+  cmd_check
   cmd_docs
   cmd_format
   cmd_init

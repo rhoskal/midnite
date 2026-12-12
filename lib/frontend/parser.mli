@@ -21,7 +21,12 @@
     as far to the right as they can.
 
     In a type, parentheses hold the parameters of a function type and are always
-    followed by [->], which groups to the right.
+    followed by [->], which groups to the right. A lowercase name in a type is a
+    type variable.
+
+    Type annotations are optional everywhere they can be written: on the
+    parameters of a [fun] or an [fn], after the parameters of a [fun], and on a
+    value.
 
     A value whose whole definition is an [fn] is rejected here: a function with
     a name is declared with [fun].

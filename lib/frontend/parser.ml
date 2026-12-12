@@ -85,16 +85,30 @@ let comma_separated parser item =
 
 let rec parse_type parser : Ast.type_expr =
   let tok = peek parser in
+  (* [Int -> Int], as Elm and OCaml write it. The token is read directly:
+     [peek] would report invalid input after the name before this. *)
+  let not_a_parameter_list name =
+    if parser.current.kind = Token.Arrow then
+      Diagnostics.fail tok.location
+        ~hint:(Printf.sprintf "write `(%s) -> …`" name)
+        "the parameters of a function type go in parentheses"
+  in
   match tok.kind with
   | UpperIdent name ->
       ignore (advance parser);
-      (* [Int -> Int], as Elm and OCaml write it. The token is read directly:
-         [peek] would report invalid input after the name before this. *)
-      if parser.current.kind = Token.Arrow then
-        Diagnostics.fail tok.location
-          ~hint:(Printf.sprintf "write `(%s) -> …`" name)
-          "the parameters of a function type go in parentheses";
+      not_a_parameter_list name;
       Ast.mk tok.location (Ast.TypeName name)
+  | LowerIdent name when name.[0] = '_' ->
+      (* Kept free, in case [_] comes to mean "infer this part". *)
+      Diagnostics.fail tok.location
+        ~hint:
+          "a type variable starts with a lowercase letter, as in `a`; to have \
+           a type inferred, leave the annotation out"
+        (Printf.sprintf "expected a type, but found %s" (found tok))
+  | LowerIdent name ->
+      ignore (advance parser);
+      not_a_parameter_list name;
+      Ast.mk tok.location (Ast.TypeVariable name)
   | LParen -> (
       ignore (advance parser);
       let params = comma_separated parser parse_type in
@@ -125,10 +139,6 @@ let rec parse_type parser : Ast.type_expr =
                    there are no tuple types yet")
             "parentheses in a type are only for the parameters of a function, \
              so `->` has to follow them")
-  | LowerIdent _ ->
-      Diagnostics.fail tok.location
-        ~hint:"type names start with an uppercase letter, like `Int`"
-        (Printf.sprintf "expected a type, but found %s" (found tok))
   | _ ->
       Diagnostics.fail tok.location
         (Printf.sprintf "expected a type such as `Int`, but found %s"
@@ -253,7 +263,7 @@ and parse_lambda parser : Ast.expr =
       Diagnostics.fail tok.location
         ~hint:"an anonymous function looks like `fn (x) -> x + 1`"
         (Printf.sprintf "expected `(` after `fn`, but found %s" (found tok)));
-  let params = comma_separated parser parse_lambda_param in
+  let params = comma_separated parser parse_param in
   ignore (expect parser Token.RParen "`,` or `)` in this parameter list");
   let tok = peek parser in
   (match tok.kind with
@@ -273,7 +283,8 @@ and parse_lambda parser : Ast.expr =
   let location = Location.merge fn_tok.location body.location in
   Ast.mk location (Ast.Lambda (params, body))
 
-and parse_lambda_param parser : Ast.lambda_param =
+(* A parameter of a [fun] or of an [fn]. Its type annotation is optional. *)
+and parse_param parser : Ast.param =
   let tok = peek parser in
   match tok.kind with
   | LowerIdent name ->
@@ -410,50 +421,49 @@ and parse_function parser : Ast.decl =
   ignore
     (expect parser Token.LParen
        (Printf.sprintf "`(` after the function name `%s`" name));
-  let params = parse_params parser in
+  let params = comma_separated parser parse_param in
   ignore (expect parser Token.RParen "`,` or `)` in this parameter list");
-  let return_type =
-    let tok = peek parser in
-    match tok.kind with
-    | Colon ->
-        ignore (advance parser);
-        parse_type parser
-    | _ ->
-        Diagnostics.fail tok.location
+  (* [=>] is not a token: the lexer reports it with advice to write [->],
+     which is no better where the body of a [fun] should start. The token is
+     read directly, before [peek] gives that advice. *)
+  let not_a_fat_arrow () =
+    match parser.current with
+    | { kind = Error _; lexeme = "=>"; location } ->
+        Diagnostics.fail location
           ~hint:
             (Printf.sprintf
-               "write it after the parameters: `fun %s(…) : Int = …`" name)
-          (Printf.sprintf "the function `%s` needs a return type" name)
+               "the body of a `fun` follows `=`, as in `fun %s(…) = …`" name)
+          (Printf.sprintf "expected `=` before the body of `%s`, but found `=>`"
+             name)
+    | _ -> ()
+  in
+  not_a_fat_arrow ();
+  let return_type =
+    match (peek parser).kind with
+    | Colon ->
+        ignore (advance parser);
+        Some (parse_type parser)
+    | _ -> None
+  in
+  not_a_fat_arrow ();
+  let hint =
+    (* The return type as Rust, Python and others write it. *)
+    match (return_type, (peek parser).kind) with
+    | None, Arrow ->
+        Some
+          (Printf.sprintf
+             "a return type is written after `:`, as in `fun %s(…) : Int = …`"
+             name)
+    | _ -> None
   in
   ignore
-    (expect parser Token.Equals
+    (expect ?hint parser Token.Equals
        (Printf.sprintf "`=` before the body of `%s`" name));
   let body = parse_expr parser 0 in
   let location = Location.merge fun_tok.location body.location in
   Ast.mk location
     (Ast.Function
        { name = Ast.mk name_tok.location name; params; return_type; body })
-
-and parse_params parser : Ast.param list =
-  let parse_param parser : Ast.param =
-    let tok = peek parser in
-    match tok.kind with
-    | LowerIdent name -> (
-        ignore (advance parser);
-        match (peek parser).kind with
-        | Colon ->
-            ignore (advance parser);
-            let annotation = parse_type parser in
-            { name = Ast.mk tok.location name; annotation }
-        | _ ->
-            Diagnostics.fail tok.location
-              ~hint:(Printf.sprintf "write `%s : Int`, for example" name)
-              (Printf.sprintf "the parameter `%s` needs a type" name))
-    | _ ->
-        Diagnostics.fail tok.location
-          (Printf.sprintf "expected a parameter name, but found %s" (found tok))
-  in
-  comma_separated parser parse_param
 
 let program parser : Ast.program =
   let rec loop declarations =
