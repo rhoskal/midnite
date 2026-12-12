@@ -147,6 +147,46 @@ is not on its own.
   > '
   true true false true
 
+A function can compare values of a type that it leaves open. What it needs of
+that type is a constraint, written in a `where` clause or inferred, and
+`check` prints it either way.
+
+  $ midnite run constraints.mn
+  14
+  $ midnite check constraints.mn
+  type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+  fun max(a : t, b : t) : t where t : Comparable
+  fun insert(tree : Tree(a), value : a) : Tree(a) where a : Comparable
+  fun contains(tree : Tree(a), value : a) : Bool where a : Eq
+  main : Int
+
+In JavaScript nothing is passed for a constraint: `<` is the one JavaScript
+has, and `==` at an open type goes through the helper that compares part by
+part.
+
+  $ midnite build constraints.mn
+  Compiled constraints.mn to constraints.mjs
+  $ grep -c "\$equal(here, value)" constraints.mjs
+  1
+  $ grep -c "a > b ? a : b" constraints.mjs
+  1
+  $ node --input-type=module -e '
+  > import { max, insert, contains, Leaf } from "./constraints.mjs";
+  > console.log(max(1, 2), max(2.5, 1.5), contains(insert(insert(Leaf, 3), 1), 1), contains(insert(Leaf, 3), 4));
+  > '
+  2 2.5 true false
+
+A use that does not meet a constraint is a type error.
+
+  $ midnite run unmet.mn
+  unmet.mn:4:12: error: argument 1 of `max` must be an Int or a Float, but this is a Bool
+  
+   4 | main = max(True, False)
+     |            ^^^^
+  
+  midnite: could not compile unmet.mn
+  [123]
+
 A constructor can have the name of a JavaScript global, such as `Error`. The
 module exports it under its own name, and JavaScript keeps its global.
 
@@ -235,15 +275,16 @@ A type error is reported with the offending source, and nothing is run.
   midnite: could not compile type_error.mn
   [123]
 
-So is a type that the program leaves open, with what to write.
+So is a comparison of a type that nothing in the program settles, with what
+to write.
 
   $ midnite run compare.mn
-  compare.mn:2:6: error: `>` compares two Ints or two Floats, but nothing in `max` says which these are
+  compare.mn:3:11: error: `==` needs to know the type of what it compares, but nothing in `main` says what `a` is in `Option(a)`
   
-   2 |   if a > b then a else b
-     |      ^
+   3 | main = if None == None then 1 else 0
+     |           ^^^^
   
-  hint: how `max` is called does not count; write `a : Int`, for example
+  hint: use `match` instead of comparing, or compare with a value whose type is known
   
   midnite: could not compile compare.mn
   [123]

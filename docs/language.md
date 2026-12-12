@@ -2,9 +2,10 @@
 
 This describes what the compiler implements today: named and anonymous
 functions over `Int`, `Float`, `Bool` and the types a program declares, with
-pattern matching, inferred types and generic functions, compiled to
-JavaScript. Features that are designed but not built yet, such as constraints,
-lists and strings, are [at the end](#designed-not-implemented-yet). For why
+pattern matching, inferred types, generic functions and constraints on what
+they are generic in, compiled to JavaScript. Features that are designed but
+not built yet, such as lists and strings, are
+[at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
 
@@ -56,7 +57,7 @@ main : Int
 - Names of types and constructors start with an uppercase letter. A lowercase
   name where a type is expected is a [type variable](#type-variables).
 - Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
-  `xor` `div` `mod` `type` `match` `with` `end`.
+  `xor` `div` `mod` `type` `match` `with` `end` `where`.
 
 ## Types and literals
 
@@ -364,6 +365,59 @@ function accepts, and returns what the function returns.
 - An error message calls the types that nothing names `a`, `b`, `c` and so
   on.
 
+### Constraints
+
+A function can compare values of a type that it leaves open. What it needs of
+that type is a constraint on a type variable, written in a `where` clause
+after the signature:
+
+```
+fun max(a : t, b : t) : t where t : Comparable =
+  if a > b then a else b
+
+fun same(x : a, y : a) : Bool where a : Eq =
+  x == y
+
+main = max(1, 2) + round(max(0.5, 1.5))    # 4
+```
+
+- **There are two constraints,** and both are built in. `Eq` holds for every
+  type that [`==` works on](#comparing), which is every type that holds no
+  function. `Comparable` holds for `Int` and `Float`, the types that `<`
+  works on, and a `Comparable` type is `Eq` as well. Declared types get no
+  order.
+- **A `where` clause** comes after the return type, or after the parameters
+  where no return type is written, and before the `=`. It lists one
+  constraint for each type variable that needs one, separated by commas:
+  `where a : Eq, b : Comparable`. A type variable takes one constraint, and
+  it has to be a variable that this signature introduces: a local `fun`
+  cannot add a constraint to a type variable of the function around it.
+- **A type variable that is written states its constraint.** It is a promise
+  to the callers, and what the type can do is part of the promise:
+  `fun same(x : a, y : a) : Bool = x == y` is an error until it says
+  `where a : Eq`. A constraint that the body does not need is allowed, and it
+  binds the callers all the same, the way an annotation can make a type
+  narrower than the body requires.
+- **What is not written is inferred, constraint included.**
+  `fun max(a, b) = if a > b then a else b` works for anything that has an
+  order, and `midnite check` prints
+  `fun max(a : a, b : a) : a where a : Comparable`. A constraint travels with
+  the type: a function that hands its parameter to `max` has the constraint
+  too.
+- **Each use has to meet the constraint.** `max(True, False)` is an error at
+  the first argument, and so is `same(round, round)`. Inside a function, a
+  type variable meets a constraint only if its own signature states it.
+- **A comparison of a type that is known adds no constraint.**
+  `fun is_zero(n) = n == 0` is an `(Int) -> Bool`.
+- **A constraint is always on a type variable in the type of a `fun`,** so
+  that each use says what the variable stands for. Nothing else is generic,
+  so where a comparison is left open and no function is generic in it,
+  nothing would ever say what is compared, and that is an error.
+  `main = None == None` does not say what the `Option` holds, and neither do
+  `same(None, None)` and `fun f() = same(None, None)`. An annotation on a
+  value settles it, as in `empty : Option(Int) = None`, and so does a
+  `match`, which needs to know none of this.
+
 ## Type declarations
 
 A `type` declaration names a type and lists its constructors, which are the
@@ -424,8 +478,10 @@ fun with_default(option : Option(a), fallback : a) : a
 main : Int
 ```
 
-The one annotation, on `value`, tells `insert` that its `<` compares `Int`s:
-[comparisons are not generic](#comparing).
+The one annotation, on `value`, makes this a tree of `Int`s. Without it
+`insert` works for anything that has an order, and `midnite check` prints
+`fun insert(tree : Tree(a), value : a) : Tree(a) where a : Comparable`, with
+the [constraint](#constraints) that its `<` and `>` put on `a`.
 
 - **Where.** A type is declared at the top level of a file, not in a `let`
   block. Like other declarations, types can be used above the line that
@@ -624,25 +680,23 @@ arguments written side by side, as in `Circle 1.0` or `Option a`.
 declared type has no order, and `Bool` has none either. To order two values of
 a declared type, take them apart with `match` and compare the numbers inside.
 
-**Comparisons are not generic.** What is compared has to be known by the end
-of the declaration the comparison is written in: two `Int`s or two `Float`s
-for `<` `<=` `>` `>=`, and for `==` and `/=` a type with nothing left open in
-it, so a `Tree(Int)` and not a `Tree(a)`. A
-[type variable](#type-variables) does not count as known.
+What is compared is either known by the end of the declaration the comparison
+is written in, or it is a type that the `fun` around the comparison is
+generic in, and the comparison then gives that function a
+[constraint](#constraints):
 
 ```
-fun max(a, b) = if a > b then a else b           # error: nothing in `max` says which
+fun is_zero(n) = n == 0                          # (Int) -> Bool: `0` is an Int
 fun max(a : Int, b) = if a > b then a else b     # (Int, Int) -> Int
-fun is_zero(n) = n == 0                          # fine: `0` is an Int
-fun same(x : a, y : a) = x == y                  # error: `a` can be any type
-fun is_empty(tree) = tree == Leaf                # error: nothing says what `a` is in `Tree(a)`
-fun is_empty(tree : Tree(Int)) = tree == Leaf    # (Tree(Int)) -> Bool
+fun max(a, b) = if a > b then a else b           # (a, a) -> a where a : Comparable
+fun is_empty(tree) = tree == Leaf                # (Tree(a)) -> Bool where a : Eq
+fun same(x : a, y : a) = x == y                  # error: the signature has to say `where a : Eq`
+main = None == None                              # error: nothing says what `a` is in `Option(a)`
 ```
 
 A `match` needs to know none of this:
-`match tree with | Leaf -> True | _ -> False end` works for every tree.
-[Constraints](#constraints), which are designed and not built, will let a
-function compare values of a type it leaves open.
+`match tree with | Leaf -> True | _ -> False end` works for every tree and
+asks nothing of what the tree holds.
 
 ## Built-in functions
 
@@ -671,7 +725,9 @@ type-decl   = "type" upper [ "(" lower { "," lower } ")" ]
               "=" constructor { "|" constructor } ;
 constructor = upper [ "(" type { "," type } ")" ] ;
 declaration = function | value ;
-function    = "fun" lower "(" [ param { "," param } ] ")" [ ":" type ] "=" expr ;
+function    = "fun" lower "(" [ param { "," param } ] ")" [ ":" type ]
+              [ "where" constraint { "," constraint } ] "=" expr ;
+constraint  = lower ":" upper ;
 param       = ( lower | "_" ) [ ":" type ] ;
 value       = lower [ ":" type ] "=" expr ;
 type        = upper [ "(" type { "," type } ")" ]
@@ -697,8 +753,9 @@ pattern     = upper [ "(" pattern { "," pattern } ")" ]
 Operator precedence is given by the table above rather than by the grammar.
 The `expr` of a `value` cannot be an `fn` on its own, with or without
 parentheses around it. A `lower` is never `_` on its own, which the grammar
-names where it can stand. A `lower` in a `type`, and one that is a parameter
-of a `type-decl`, is a type variable and cannot start with `_`.
+names where it can stand. A `lower` in a `type` or in a `constraint`, and one
+that is a parameter of a `type-decl`, is a type variable and cannot start
+with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
 
 ## JavaScript output
 
@@ -706,7 +763,7 @@ of a `type-decl`, is a type variable and cannot start with `_`.
 |---|---|
 | File | ES module; every top-level declaration is exported |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
-| Type annotations, generic functions | Nothing: types are checked and dropped, and a generic function is one JavaScript function |
+| Type annotations, generic functions, constraints | Nothing: types are checked and dropped, a generic function is one JavaScript function, and nothing is passed for a constraint |
 | Top-level value | `const`, emitted after the functions, in the order the values need each other |
 | `let` in a function body | `const` declarations, then `return` |
 | `let` inside a larger expression | An arrow function that is called on the spot |
@@ -725,7 +782,8 @@ of a `type-decl`, is a type variable and cannot start with `_`.
 | An `Int` pattern, `True`, `False` | `n === 0`, `b`, `!b` |
 | A parameter written `_` | `_`, then `_$1`, `_$2`, … when there are several |
 | `==` `/=` on `Int`, `Float` and `Bool`, and `xor` | `===` `!==` `!==` |
-| `==` `/=` on any other declared type | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part |
+| `==` `/=` on any other declared type, and on a type that a function leaves open | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part, and numbers and `Bool`s with `===` |
+| `<` `<=` `>` `>=` | The same operators, also on a type that a function leaves open: both `Int` and `Float` are JavaScript numbers |
 | `and` `or` `not` | `&&` `\|\|` `!` |
 | `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
 | `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers that keep the result a whole number and throw where there is no answer |
@@ -773,34 +831,6 @@ no answer stops the program with a one-line error:
 The compiler rejects everything in this section today. The design is settled
 enough to write down, so that new work heads the same way. The points still
 open are in [decisions.md](decisions.md).
-
-### Constraints
-
-[Comparisons are not generic](#comparing) today: a function can only compare
-values whose type it knows. A constraint will let it say what it needs of a
-type that it leaves open:
-
-```
-fun max(a : t, b : t) : t where t : Comparable =
-  if a > b then a else b
-```
-
-- **There are two constraints,** and both are built in. `Eq` holds for every
-  type that `==` works on today, which is every type that holds no function.
-  `Comparable` holds for `Int` and `Float`, the types that `<` works on, and
-  a `Comparable` type is `Eq` as well. Declared types get no order.
-- **A constraint is written in a `where` clause** after the signature of a
-  `fun`, the one place that introduces type variables.
-- **A type variable that is written states its constraint.** It is a promise
-  to the callers, and what the type can do is part of the promise:
-  `fun same(x : a, y : a) : Bool = x == y` stays an error until it says
-  `where a : Eq`.
-- **What is not written is inferred, constraint included.** The `insert` of
-  the [example above](#type-declarations) can drop its `: Int`, and
-  `midnite check` then prints
-  `fun insert(tree : Tree(a), value : a) : Tree(a) where a : Comparable`.
-- A comparison at a type that is known needs no constraint and costs nothing,
-  as today. Every program that compiles today keeps its types.
 
 ### Standard types
 

@@ -22,10 +22,19 @@
       signature leaves nothing out has its type before anything is checked.
     - The definition of a top-level value has to settle its whole type. A local
       value can leave part of it to the rest of the declaration it is in.
-    - A comparison has to know what it compares by the end of the declaration it
-      is written in: two [Int]s or two [Float]s for [<] and its relatives, and
-      for [==] and [/=] two values of one type that is known in full and holds
-      no function. There are no generic comparisons.
+    - A comparison works on two values of one type: an [Int] or a [Float] for
+      [<] and its relatives, and for [==] and [/=] any type that holds no
+      function. Where the type is known by the end of the declaration the
+      comparison is written in, that is all there is to it.
+    - Where a [fun] leaves that type open, the comparison becomes a constraint
+      on a type variable of the function, [Eq] or [Comparable], and every use of
+      the function has to give it a type that meets the constraint. A type
+      variable that is written in a signature has only the constraint that the
+      [where] clause of that signature states.
+    - A constraint is always on a type variable that the type of the function
+      mentions, so each use decides what it stands for. A comparison, or a use
+      of a function with a constraint, whose type nothing settles and no
+      function is generic in is an error.
 
     Types and matching:
 
@@ -88,6 +97,11 @@ type builtin =
 val builtin : string -> builtin option
 (** [builtin name] is the built-in function called [name], if there is one. *)
 
+(** A constraint: what a function asks of a type that it leaves open. *)
+type need = Types.need =
+  | Eq  (** Two values of the type can be tested for being equal. *)
+  | Comparable  (** The values of the type have an order. *)
+
 type type_declaration = {
   name : string;
   parameters : string list;  (** The type variables it takes. *)
@@ -109,13 +123,20 @@ type checked = {
   types : (string * ty) list;
       (** The type of every top-level declaration, in source order. Only the
           type of a [fun] can have variables in it. *)
+  constraints : (string * (string * need) list) list;
+      (** The top-level functions that ask something of their type variables, in
+          source order. Each comes with those variables, by the names they have
+          in its type and in the order they first appear there, and with what is
+          asked of each. *)
   main_type : ty;
       (** The type of [main], which is never a function type and has no
           variables. *)
   structural_equalities : Location.t list;
       (** The location of every [==] and [/=] expression that compares two
-          values of a declared type other than [Bool]. Those are equal when they
-          are built the same way, which a backend has to work out. *)
+          values of a declared type other than [Bool], or of a type that its
+          function leaves open, which can be such a type when the program runs.
+          Those values are equal when they are built the same way, which a
+          backend has to work out. *)
 }
 (** A program that passed type checking. *)
 
@@ -127,4 +148,5 @@ val signatures : checked -> string list
     with all of its annotations, without its definition and in source order:
     ["fun twice(f : (a) -> a, x : a) : a"] for a function, ["main : Int"] for a
     value, and a type declaration whole, on one line:
-    ["type Option(a) = Some(a) | None"]. *)
+    ["type Option(a) = Some(a) | None"]. A function that has constraints ends
+    with them: ["fun max(a : t, b : t) : t where t : Comparable"]. *)

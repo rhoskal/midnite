@@ -1,0 +1,27 @@
+type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+
+fun max(a : t, b : t) : t where t : Comparable =
+  if a > b then a else b
+
+fun insert(tree, value) =
+  match tree with
+  | Leaf -> Node(Leaf, value, Leaf)
+  | Node(left, here, right) ->
+      if value < here then Node(insert(left, value), here, right)
+      else if value > here then Node(left, here, insert(right, value))
+      else tree
+  end
+
+fun contains(tree, value) =
+  match tree with
+  | Leaf -> False
+  | Node(left, here, right) ->
+      here == value or contains(left, value) or contains(right, value)
+  end
+
+main =
+  let ints = insert(insert(insert(Leaf, 5), 3), 8)
+      floats = insert(insert(Leaf, 2.5), 0.5)
+  in
+  max(1, 2) + round(max(0.5, 1.5))
+  + (if contains(ints, 8) and not contains(floats, 8.0) then 10 else 0)

@@ -1249,6 +1249,68 @@ fun same(a : Shape, b : Shape) : Bool = a == b
 fun differ(a : Shape, b : Shape) : Bool = a /= b
 main = same(Circle(1.0), Circle(1.0)) and not differ(Circle(1.0), Circle(1.0)) and 1 == 1 and True == True|});
         ] );
+      ( "constraints",
+        [
+          test_case "an order at a type left open is the one JavaScript has"
+            `Quick
+            (generates
+               {|function max(a, b) {
+  return a > b ? a : b;
+}
+
+const main = max(3, 7);
+
+export { max, main };
+|}
+               {|fun max(a : t, b : t) : t where t : Comparable = if a > b then a else b
+main = max(3, 7)|});
+          test_case "an equality at a type left open is compared part by part"
+            `Quick
+            (generates
+               {|function $equal(a, b) {
+  if (typeof a !== "object") {
+    return a === b;
+  }
+  if (a.$ !== b.$) {
+    return false;
+  }
+  for (const key in a) {
+    if (key !== "$" && !$equal(a[key], b[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function same(a, b) {
+  return $equal(a, b);
+}
+
+function differ(a, b) {
+  return !$equal(a, b);
+}
+
+const main = same(1, 1) && differ(true, false);
+
+export { same, differ, main };
+|}
+               {|fun same(a, b) = a == b
+fun differ(a : t, b : t) : Bool where t : Eq = a /= b
+main = same(1, 1) and differ(True, False)|});
+          test_case "what is known beside a constraint is compared with ==="
+            `Quick
+            (generates
+               {|function f(x, n) {
+  return x < x || n === 0;
+}
+
+const main = f(1.5, 0);
+
+export { f, main };
+|}
+               {|fun f(x, n) = x < x or n == 0
+main = f(1.5, 0)|});
+        ] );
       ( "underscore",
         [
           test_case "parameters that are not used get names of their own" `Quick

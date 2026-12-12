@@ -1,3 +1,5 @@
+type need = Eq | Comparable
+
 type t =
   | Int
   | Float
@@ -6,35 +8,45 @@ type t =
   | Variable of variable ref
 
 and variable =
-  | Unsolved of int
+  | Unsolved of int * need option
   | Solved of t
-  | Rigid of string * int
-  | Quantified of string option
+  | Rigid of string * int * need option
+  | Quantified of string option * need option
 
 let bool = Named ("Bool", [])
-let fresh ~level = Variable (ref (Unsolved level))
-let rigid ~level name = Variable (ref (Rigid (name, level)))
-let quantified name = Variable (ref (Quantified (Some name)))
+let fresh ~level = Variable (ref (Unsolved (level, None)))
+let rigid ~level name = Variable (ref (Rigid (name, level, None)))
+let quantified name = Variable (ref (Quantified (Some name, None)))
+
+let covers held need =
+  match (held, need) with
+  | Some Comparable, _ | Some Eq, Eq -> true
+  | Some Eq, Comparable | None, _ -> false
 
 let rec resolve ty =
   match ty with Variable { contents = Solved ty } -> resolve ty | _ -> ty
 
-type failure = Mismatch | Infinite of t * t
+type failure =
+  | Mismatch
+  | Infinite of t * t
+  | Unmet of { need : need; needed_by : t; lacking : t }
 
 exception Failed of failure
 
-let unify expected actual =
+let unify ~has_equality expected actual =
   (* Every change made so far, most recent first, with what it replaced. *)
   let trail = ref [] in
   let set variable state =
     trail := (variable, !variable) :: !trail;
     variable := state
   in
-  (* Solve [variable], which lives at [level], as [ty]. Everything in [ty] is
-     now reachable from wherever [variable] is, so its unsolved variables move
-     up to [level]. A rigid variable from deeper down cannot follow them: it
-     means something only inside its own [fun]. *)
-  let solve variable level ty =
+  (* Solve [variable], which lives at [level] and has [need], as [ty].
+     Everything in [ty] is now reachable from wherever [variable] is, so its
+     unsolved variables move up to [level]. A rigid variable from deeper down
+     cannot follow them: it means something only inside its own [fun]. And
+     [ty] has to meet the need, which is passed on to what is still unknown
+     in it. *)
+  let solve variable level need ty =
     let rec absorb part =
       match resolve part with
       | Int | Float -> ()
@@ -46,22 +58,47 @@ let unify expected actual =
           raise (Failed (Infinite (Variable variable, ty)))
       | Variable other -> (
           match !other with
-          | Unsolved other_level ->
-              if other_level > level then set other (Unsolved level)
-          | Rigid (_, rigid_level) ->
+          | Unsolved (other_level, held) ->
+              if other_level > level then set other (Unsolved (level, held))
+          | Rigid (_, rigid_level, _) ->
               if rigid_level > level then raise (Failed Mismatch)
           | Solved _ | Quantified _ ->
               invalid_arg "Types.unify: a type that was not instantiated")
     in
+    let rec require need part =
+      let part = resolve part in
+      let unmet () =
+        raise
+          (Failed
+             (Unmet { need; needed_by = Variable variable; lacking = part }))
+      in
+      match part with
+      | Int | Float -> ()
+      | Function _ -> unmet ()
+      | Named (name, arguments) ->
+          (* A declared type has no order. It has equality when it holds no
+             function, and then what it is applied to has to have it too. *)
+          if need = Comparable || not (has_equality name) then unmet ();
+          List.iter (require need) arguments
+      | Variable other -> (
+          match !other with
+          | Unsolved (other_level, held) ->
+              if not (covers held need) then
+                set other (Unsolved (other_level, Some need))
+          | Rigid (_, _, stated) -> if not (covers stated need) then unmet ()
+          | Solved _ | Quantified _ ->
+              invalid_arg "Types.unify: a type that was not instantiated")
+    in
     absorb ty;
+    Option.iter (fun need -> require need ty) need;
     set variable (Solved ty)
   in
   let rec same expected actual =
     match (resolve expected, resolve actual) with
     | Variable one, Variable other when one == other -> ()
-    | Variable ({ contents = Unsolved level } as variable), ty
-    | ty, Variable ({ contents = Unsolved level } as variable) ->
-        solve variable level ty
+    | Variable ({ contents = Unsolved (level, need) } as variable), ty
+    | ty, Variable ({ contents = Unsolved (level, need) } as variable) ->
+        solve variable level need ty
     | Int, Int | Float, Float -> ()
     | Named (name, arguments), Named (other_name, other_arguments)
       when name = other_name
@@ -88,31 +125,44 @@ let generalize ~level ty =
         visit result
     | Variable variable -> (
         match !variable with
-        | Unsolved own when own > level -> variable := Quantified None
-        | Rigid (name, own) when own > level ->
-            variable := Quantified (Some name)
+        | Unsolved (own, need) when own > level ->
+            variable := Quantified (None, need)
+        | Rigid (name, own, need) when own > level ->
+            variable := Quantified (Some name, need)
         | Unsolved _ | Rigid _ | Quantified _ | Solved _ -> ())
   in
   visit ty
 
 let instantiate ~level ty =
-  (* The fresh variable that stands in for each quantified one. *)
+  (* The fresh variable that stands in for each quantified one, most recent
+     first, and the need that it takes over. *)
   let replacements = ref [] in
   let rec copy ty =
     match resolve ty with
     | (Int | Float) as ty -> ty
     | Named (name, arguments) -> Named (name, List.map copy arguments)
-    | Function (params, result) -> Function (List.map copy params, copy result)
-    | Variable ({ contents = Quantified _ } as variable) -> (
+    | Function (params, result) ->
+        (* The parameters first, so that the needs come out in the order the
+           type is read. *)
+        let params = List.map copy params in
+        Function (params, copy result)
+    | Variable ({ contents = Quantified (_, need) } as variable) -> (
         match List.assq_opt variable !replacements with
-        | Some replacement -> replacement
+        | Some (replacement, _) -> replacement
         | None ->
-            let replacement = fresh ~level in
-            replacements := (variable, replacement) :: !replacements;
+            let replacement = Variable (ref (Unsolved (level, need))) in
+            replacements := (variable, (replacement, need)) :: !replacements;
             replacement)
     | Variable _ as ty -> ty
   in
-  copy ty
+  let copied = copy ty in
+  let needing =
+    List.filter_map
+      (fun (_, (replacement, need)) ->
+        Option.map (fun need -> (replacement, need)) need)
+      (List.rev !replacements)
+  in
+  (copied, needing)
 
 (* The variables of [ty] that are not solved, added to [found], which holds the
    most recently found first. *)
@@ -132,6 +182,28 @@ let unsolved ty =
       | Unsolved _ -> Some (Variable variable)
       | Solved _ | Rigid _ | Quantified _ -> None)
 
+let needs ty =
+  variables [] ty |> List.rev
+  |> List.filter_map (fun variable ->
+      match !variable with
+      | Unsolved (_, Some need)
+      | Rigid (_, _, Some need)
+      | Quantified (_, Some need) ->
+          Some (Variable variable, need)
+      | Unsolved (_, None)
+      | Rigid (_, _, None)
+      | Quantified (_, None)
+      | Solved _ ->
+          None)
+
+let add_need ty need =
+  match resolve ty with
+  | Variable ({ contents = Unsolved (level, held) } as variable) ->
+      if not (covers held need) then variable := Unsolved (level, Some need)
+  | Variable ({ contents = Rigid (name, level, held) } as variable) ->
+      if not (covers held need) then variable := Rigid (name, level, Some need)
+  | _ -> invalid_arg "Types.add_need: neither an unsolved nor a rigid variable"
+
 (* [a] to [z], then [a1] to [z1], and so on. *)
 let letter index =
   let name = String.make 1 (Char.chr (Char.code 'a' + (index mod 26))) in
@@ -140,8 +212,8 @@ let letter index =
 let printer types =
   let written variable =
     match !variable with
-    | Rigid (name, _) | Quantified (Some name) -> Some name
-    | Unsolved _ | Solved _ | Quantified None -> None
+    | Rigid (name, _, _) | Quantified (Some name, _) -> Some name
+    | Unsolved _ | Solved _ | Quantified (None, _) -> None
   in
   let all = List.rev (List.fold_left variables [] types) in
   let names = ref [] in

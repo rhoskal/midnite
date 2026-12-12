@@ -24,6 +24,7 @@ type token_kind =
   | Match
   | With
   | End  (** The keyword [end], which closes a [match]. *)
+  | Where  (** The keyword [where], which starts the constraints of a [fun]. *)
   | And
   | Or
   | Not

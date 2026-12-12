@@ -228,11 +228,21 @@ and show_decl (decl : Ast.decl) =
   | Ast.Value { name; annotation = Some annotation; body } ->
       Printf.sprintf "(%s : %s = %s)" name.node (show_type annotation)
         (show body)
-  | Ast.Function { name; params; return_type; body } ->
-      Printf.sprintf "(fun %s (%s)%s = %s)" name.node (show_params params)
+  | Ast.Function { name; params; return_type; constraints; body } ->
+      Printf.sprintf "(fun %s (%s)%s%s = %s)" name.node (show_params params)
         (match return_type with
         | None -> ""
         | Some return_type -> " : " ^ show_type return_type)
+        (match constraints with
+        | [] -> ""
+        | _ ->
+            " where "
+            ^ String.concat ", "
+                (List.map
+                   (fun (constraint_ : Ast.constraint_decl) ->
+                     Printf.sprintf "%s : %s" constraint_.variable.node
+                       constraint_.constraint_name.node)
+                   constraints))
         (show body)
 
 let parses_as expected source () =
@@ -285,6 +295,12 @@ let hints expected source () =
   | Ok _ -> fail ("expected a parse error for: " ^ source)
   | Error diagnostic ->
       check (option string) source (Some expected) diagnostic.hint
+
+(* [source], parsed as a whole file, is rejected without a hint. *)
+let has_no_hint source () =
+  match Parser.parse_program ~filename:"test.mn" source with
+  | Ok _ -> fail ("expected a parse error for: " ^ source)
+  | Error diagnostic -> check (option string) source None diagnostic.hint
 
 let test_expression_must_end () =
   match Parser.parse_expression ~filename:"test.mn" "1 2" with
@@ -1036,6 +1052,17 @@ let () =
                "main = with");
           test_case "end" `Quick
             (fails_with "1:1: expected a declaration, but found `end`" "end = 1");
+          test_case "where" `Quick
+            (fails_with "1:1: expected a declaration, but found `where`"
+               "where = 1");
+          test_case "where as a name is not taken for a clause" `Quick
+            (hints
+               "a file is a list of declarations: `type Name = …`, `fun \
+                name(…) : Type = …` or `name = …`"
+               "where : Int = 1");
+          test_case "where as a parameter" `Quick
+            (fails_with "1:7: expected a parameter name, but found `where`"
+               "fun f(where) = 1");
           test_case "case and of are names" `Quick
             (program_parses_as "(fun f (case, of) = (+ case of))"
                "fun f(case, of) = case + of");
@@ -1451,6 +1478,208 @@ let () =
             (fails_with
                "1:30: expected `,` or `)` in this pattern, but found `->`"
                "main = match x with | Some(y -> 1 end");
+        ] );
+      ( "where clauses",
+        [
+          test_case "one constraint" `Quick
+            (program_parses_as
+               "(fun max (a : t, b : t) : t where t : Comparable = a)"
+               "fun max(a : t, b : t) : t where t : Comparable = a");
+          test_case "several constraints" `Quick
+            (program_parses_as
+               "(fun f (a : t, b : u) : Bool where t : Eq, u : Comparable = \
+                True)"
+               "fun f(a : t, b : u) : Bool where t : Eq, u : Comparable = True");
+          test_case "without a return type" `Quick
+            (program_parses_as "(fun f (a : t) where t : Eq = a)"
+               "fun f(a : t) where t : Eq = a");
+          test_case "over several lines" `Quick
+            (program_parses_as
+               "(fun f (a : t, b : u) : Bool where t : Eq, u : Comparable = \
+                True)"
+               "fun f(a : t, b : u) : Bool\n\
+               \  where t : Eq,\n\
+               \        u : Comparable\n\
+               \  = True");
+          test_case "on a fun in a let block" `Quick
+            (parses_as
+               "(let [(fun same (x : a, y : a) : Bool where a : Eq = (== x \
+                y))] (call same 1 2))"
+               "let fun same(x : a, y : a) : Bool where a : Eq = x == y in \
+                same(1, 2)");
+          test_case "the next declaration starts after the body" `Quick
+            (program_parses_as "(fun f (a : t) where t : Eq = a) (main = 1)"
+               "fun f(a : t) where t : Eq = a main = 1");
+          test_case "any capitalised name is taken for a constraint" `Quick
+            (program_parses_as "(fun f (a : t) where t : Whatever = a)"
+               "fun f(a : t) where t : Whatever = a");
+          test_case "a type variable with digits and underscores" `Quick
+            (program_parses_as "(fun f (a : key_1) where key_1 : Eq = a)"
+               "fun f(a : key_1) where key_1 : Eq = a");
+        ] );
+      ( "where clause errors",
+        [
+          test_case "nothing after where" `Quick
+            (fails_with
+               "1:27: expected a constraint such as `a : Eq`, but found `=`"
+               "fun f(x : a) : Bool where = True");
+          test_case "a type variable without a constraint" `Quick
+            (fails_with
+               "1:29: expected `:` after the type variable `a`, but found `=`"
+               "fun f(x : a) : Bool where a = True");
+          test_case "a type variable without a constraint gets a hint" `Quick
+            (hints
+               "a constraint says what a type variable has to be, as in `a : \
+                Eq`"
+               "fun f(x : a) : Bool where a = True");
+          test_case "nothing after the colon" `Quick
+            (fails_with
+               "1:31: expected a constraint such as `Eq`, but found `=`"
+               "fun f(x : a) : Bool where a : = True");
+          test_case "a constraint in lowercase" `Quick
+            (fails_with "1:31: expected a constraint, but found the name `eq`"
+               "fun f(x : a) : Bool where a : eq = True");
+          test_case "a constraint in lowercase gets a hint" `Quick
+            (hints
+               "the name of a constraint starts with an uppercase letter, like \
+                `Eq`"
+               "fun f(x : a) : Bool where a : eq = True");
+          test_case "comparable, as in Elm" `Quick
+            (hints
+               "the name of a constraint starts with an uppercase letter, like \
+                `Comparable`"
+               "fun f(x : a) : Bool where a : comparable = True");
+          test_case "the constraint first, as in Haskell" `Quick
+            (fails_with
+               "1:27: expected a type variable, but found the name `Eq`"
+               "fun f(x : a) : Bool where Eq a = True");
+          test_case "the constraint first gets a hint" `Quick
+            (hints "a constraint names the type variable first: write `a : Eq`"
+               "fun f(x : a) : Bool where Eq a = True");
+          test_case "the constraint applied to the type variable" `Quick
+            (hints "a constraint names the type variable first: write `a : Eq`"
+               "fun f(x : a) : Bool where Eq(a) = True");
+          test_case "a constraint on its own" `Quick
+            (hints "a constraint names the type variable first, as in `a : Eq`"
+               "fun f(x : a) : Bool where Eq = True");
+          test_case "a capitalised type variable, as in Rust" `Quick
+            (fails_with "1:27: expected a type variable, but found the name `T`"
+               "fun f(x : T) : Bool where T : Eq = True");
+          test_case "a capitalised type variable gets a hint" `Quick
+            (hints "a type variable starts with a lowercase letter, as in `t`"
+               "fun f(x : T) : Bool where T : Eq = True");
+          test_case "constraints without a comma" `Quick
+            (fails_with
+               "1:41: expected `=` before the body of `f`, but found the name \
+                `b`"
+               "fun f(x : a, y : b) : Bool where a : Eq b : Eq = True");
+          test_case "constraints without a comma get a hint" `Quick
+            (hints
+               "constraints are separated by commas, as in `where a : Eq, b : \
+                Comparable`"
+               "fun f(x : a, y : b) : Bool where a : Eq b : Eq = True");
+          test_case "constraints joined by and" `Quick
+            (fails_with
+               "1:41: expected `=` before the body of `f`, but found `and`"
+               "fun f(x : a, y : b) : Bool where a : Eq and b : Eq = True");
+          test_case "constraints joined by and get a hint" `Quick
+            (hints
+               "one `where` lists every constraint, separated by commas, as in \
+                `where a : Eq, b : Comparable`"
+               "fun f(x : a, y : b) : Bool where a : Eq and b : Eq = True");
+          test_case "where twice" `Quick
+            (hints
+               "one `where` lists every constraint, separated by commas, as in \
+                `where a : Eq, b : Comparable`"
+               "fun f(x : a, y : b) : Bool where a : Eq where b : Eq = True");
+          test_case "two constraints joined by a plus, as in Rust" `Quick
+            (fails_with
+               "1:34: expected `=` before the body of `f`, but found `+`"
+               "fun f(x : a) : Bool where a : Eq + Comparable = True");
+          test_case "two constraints joined by a plus get a hint" `Quick
+            (hints
+               "a type variable takes one constraint, and `Comparable` \
+                includes `Eq`"
+               "fun f(x : a) : Bool where a : Eq + Comparable = True");
+          test_case "where before the return type" `Quick
+            (fails_with
+               "1:27: expected `=` before the body of `f`, but found `:`"
+               "fun f(x : a) where a : Eq : Bool = True");
+          test_case "where before the return type gets a hint" `Quick
+            (hints
+               "the return type goes before `where`, as in `fun f(…) : Int \
+                where a : Eq = …`"
+               "fun f(x : a) where a : Eq : Bool = True");
+          test_case "two type variables for one constraint" `Quick
+            (fails_with
+               "1:35: expected `:` after the type variable `a`, but found `,`"
+               "fun f(x : a, y : b) : Bool where a, b : Eq = True");
+          test_case "two type variables for one constraint get a hint" `Quick
+            (hints
+               "each type variable takes its own constraint, as in `a : Eq, b \
+                : Eq`"
+               "fun f(x : a, y : b) : Bool where a, b : Eq = True");
+          test_case "a comma after the last constraint" `Quick
+            (fails_with
+               "1:42: expected a constraint such as `a : Eq`, but found `=`"
+               "fun f(x : a, y : b) : Bool where a : Eq, = True");
+          test_case "a fat arrow after the constraints" `Quick
+            (fails_with
+               "1:34: expected `=` before the body of `f`, but found `=>`"
+               "fun f(x : a) : Bool where a : Eq => True");
+          test_case "a fat arrow after the constraints gets a hint" `Quick
+            (hints "the body of a `fun` follows `=`, as in `fun f(…) = …`"
+               "fun f(x : a) : Bool where a : Eq => True");
+          test_case "an underscore for the type variable" `Quick
+            (fails_with
+               "1:27: expected a constraint such as `a : Eq`, but found the \
+                name `_`"
+               "fun f(x : a) : Bool where _ : Eq = True");
+          test_case "a body without its equals sign" `Quick
+            (fails_with
+               "1:34: expected `=` before the body of `f`, but found the name \
+                `x`"
+               "fun f(x : a) : Bool where a : Eq x == x");
+          test_case "a constraint with an argument" `Quick
+            (fails_with
+               "1:33: expected `=` before the body of `f`, but found `(`"
+               "fun f(x : a) : Bool where a : Eq(Int) = True");
+          test_case "on an annotated value" `Quick
+            (fails_with "1:9: the value `x` cannot have a `where` clause"
+               "x : Int where a : Eq = 1");
+          test_case "on an annotated value gets a hint" `Quick
+            (hints
+               "a constraint is about a type variable, and a value has one \
+                type, so it has none; only a `fun` takes a `where` clause"
+               "x : Int where a : Eq = 1");
+          test_case "on a value" `Quick
+            (fails_with "1:3: the value `x` cannot have a `where` clause"
+               "x where a : Eq = 1");
+          test_case "on an fn" `Quick
+            (fails_with "1:21: an anonymous function takes no `where` clause"
+               "main = apply(fn (x) where x : Eq -> x, 1)");
+          test_case "on an fn gets a hint" `Quick
+            (hints
+               "a constraint is about a type variable, and only the signature \
+                of a `fun` introduces one; write the constraint there"
+               "main = apply(fn (x) where x : Eq -> x, 1)");
+          test_case "after an expression, as in Haskell" `Quick
+            (fails_with "1:15: expected a declaration, but found `where`"
+               "total = a + b where a = 1");
+          test_case "after an expression gets a hint" `Quick
+            (hints
+               "`where` states the constraints of a `fun`, between its \
+                signature and its `=`; local declarations go before the \
+                expression, in a `let … in` block"
+               "total = a + b where a = 1");
+          test_case "after an expression, on the next line" `Quick
+            (fails_with "2:3: expected a declaration, but found `where`"
+               "total = a + b\n  where\n    a = 1");
+          test_case "nothing after where has no hint" `Quick
+            (has_no_hint "fun f(x : a) : Bool where = True");
+          test_case "a body without its equals sign is not told about commas"
+            `Quick
+            (has_no_hint "fun f(x : a) : Bool where a : Eq x == x");
         ] );
       ( "locations",
         [

@@ -400,6 +400,12 @@ and parse_lambda parser : Ast.expr =
           "the body decides what it returns; to state the type, declare the \
            function with `fun`"
         "an anonymous function takes no return type"
+  | Where ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "a constraint is about a type variable, and only the signature of a \
+           `fun` introduces one; write the constraint there"
+        "an anonymous function takes no `where` clause"
   | _ ->
       Diagnostics.fail tok.location
         (Printf.sprintf
@@ -658,6 +664,12 @@ and parse_value parser : Ast.decl =
            "`%s(` looks like the start of a function, but functions are \
             declared with `fun`"
            name)
+  | Where ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "a constraint is about a type variable, and a value has one type, so \
+           it has none; only a `fun` takes a `where` clause"
+        (Printf.sprintf "the value `%s` cannot have a `where` clause" name)
   | _ ->
       (* [total = a b] reads as a binding [total = a] followed by a broken
          binding [b]. When [b] sits on the same line as what came before, a
@@ -740,14 +752,36 @@ and parse_function parser : Ast.decl =
     | _ -> None
   in
   not_a_fat_arrow ();
+  let constraints =
+    match (peek parser).kind with Where -> parse_constraints parser | _ -> []
+  in
+  not_a_fat_arrow ();
   let hint =
-    (* The return type as Rust, Python and others write it. *)
-    match (return_type, (peek parser).kind) with
-    | None, Arrow ->
+    match (return_type, constraints, (peek parser).kind) with
+    | None, [], Arrow ->
+        (* The return type as Rust, Python and others write it. *)
         Some
           (Printf.sprintf
              "a return type is written after `:`, as in `fun %s(…) : Int = …`"
              name)
+    | _, _ :: _, Colon ->
+        Some
+          (Printf.sprintf
+             "the return type goes before `where`, as in `fun %s(…) : Int \
+              where a : Eq = …`"
+             name)
+    | _, _ :: _, LowerIdent _ when (peek_second parser).kind = Token.Colon ->
+        Some
+          "constraints are separated by commas, as in `where a : Eq, b : \
+           Comparable`"
+    | _, _ :: _, (And | Where) ->
+        Some
+          "one `where` lists every constraint, separated by commas, as in \
+           `where a : Eq, b : Comparable`"
+    | _, _ :: _, Plus ->
+        (* [T: Eq + Ord], as Rust writes it. *)
+        Some
+          "a type variable takes one constraint, and `Comparable` includes `Eq`"
     | _ -> None
   in
   ignore
@@ -757,7 +791,97 @@ and parse_function parser : Ast.decl =
   let location = Location.merge fun_tok.location body.location in
   Ast.mk location
     (Ast.Function
-       { name = Ast.mk name_tok.location name; params; return_type; body })
+       {
+         name = Ast.mk name_tok.location name;
+         params;
+         return_type;
+         constraints;
+         body;
+       })
+
+(* The [where] clause of a [fun]: its constraints, separated by commas. What
+   follows the last one is left for the caller, which expects the [=] of the
+   function. That token is read directly, so that the caller is the one to
+   report invalid input there. *)
+and parse_constraints parser : Ast.constraint_decl list =
+  ignore (advance parser);
+  let rec loop parsed =
+    let next = parse_constraint parser in
+    match parser.current.kind with
+    | Comma ->
+        ignore (advance parser);
+        loop (next :: parsed)
+    | _ -> List.rev (next :: parsed)
+  in
+  loop []
+
+and parse_constraint parser : Ast.constraint_decl =
+  let tok = peek parser in
+  match tok.kind with
+  | LowerIdent name when name.[0] <> '_' -> (
+      ignore (advance parser);
+      let hint =
+        match (peek parser).kind with
+        | Comma ->
+            Printf.sprintf
+              "each type variable takes its own constraint, as in `%s : Eq, b \
+               : Eq`"
+              name
+        | _ ->
+            Printf.sprintf
+              "a constraint says what a type variable has to be, as in `%s : \
+               Eq`"
+              name
+      in
+      ignore
+        (expect ~hint parser Token.Colon
+           (Printf.sprintf "`:` after the type variable `%s`" name));
+      let named = peek parser in
+      match named.kind with
+      | UpperIdent constraint_name ->
+          ignore (advance parser);
+          {
+            variable = Ast.mk tok.location name;
+            constraint_name = Ast.mk named.location constraint_name;
+          }
+      | LowerIdent written ->
+          Diagnostics.fail named.location
+            ~hint:
+              (Printf.sprintf
+                 "the name of a constraint starts with an uppercase letter, \
+                  like `%s`"
+                 (String.capitalize_ascii written))
+            (Printf.sprintf "expected a constraint, but found %s" (found named))
+      | _ ->
+          Diagnostics.fail named.location
+            (Printf.sprintf "expected a constraint such as `Eq`, but found %s"
+               (found named)))
+  | UpperIdent name ->
+      (* [Eq a], as Haskell writes it, [Eq(a)], or [T : Eq], as Rust does. The
+         tokens after the name are read from a copy of the lexer. *)
+      let lexer = Lexer.copy parser.lexer in
+      let second = Lexer.next_token lexer in
+      let third = Lexer.next_token lexer in
+      let variable_first variable =
+        Printf.sprintf
+          "a constraint names the type variable first: write `%s : %s`" variable
+          name
+      in
+      Diagnostics.fail tok.location
+        ~hint:
+          (match (second.kind, third.kind) with
+          | Colon, _ ->
+              Printf.sprintf
+                "a type variable starts with a lowercase letter, as in `%s`"
+                (String.uncapitalize_ascii name)
+          | LowerIdent variable, _ | LParen, LowerIdent variable ->
+              variable_first variable
+          | _ -> "a constraint names the type variable first, as in `a : Eq`")
+        (Printf.sprintf "expected a type variable, but found %s" (found tok))
+  | _ ->
+      Diagnostics.fail tok.location
+        (Printf.sprintf "expected a constraint such as `a : Eq`, but found %s"
+           (found tok))
 
 let parse_type_parameter parser : string Ast.located =
   let tok = peek parser in
@@ -988,6 +1112,18 @@ let program parser : Ast.program =
                "a type is declared with `type`, as in `type %s = …`; the names \
                 of values and functions start with a lowercase letter"
                name)
+          (Printf.sprintf "expected a declaration, but found %s" (found tok))
+    | Where
+      when match (peek_second parser).kind with
+           | Equals | Colon -> false
+           | _ -> true ->
+        (* [total = a + b where a = 1], as Haskell writes it. A [where] that
+           is followed by [=] or [:] was meant as a name. *)
+        Diagnostics.fail tok.location
+          ~hint:
+            "`where` states the constraints of a `fun`, between its signature \
+             and its `=`; local declarations go before the expression, in a \
+             `let … in` block"
           (Printf.sprintf "expected a declaration, but found %s" (found tok))
     | _ ->
         Diagnostics.fail tok.location

@@ -91,10 +91,10 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   thing while it is in scope. And `x : int` is an error rather than a variable
   called `int`, which would make a function generic by a slip of the shift
   key.
-- **Every inferred type can be written as an annotation.** This is what rules
-  out giving `max` a type that needs a constraint before there is a way to
-  write the constraint, and why constraints are not half-built: a comparison
-  at a type that is still open stays an error until `where` exists.
+- **Every inferred type can be written as an annotation.** `midnite check`
+  prints nothing that the parser would not take back. It is why `max` could
+  not be generic before there was a `where` clause to write its constraint
+  in, and the rule to hold the next feature of the type checker to.
 - **`List(a)`, not `List a` or `'a`.** Type application looks like a call, to
   match the rest of the language. OCaml needs the apostrophe only because its
   type names are lowercase too; here a capital letter already tells a type
@@ -161,11 +161,22 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   at a new type each time, as in
   `fun depth(x : a, n : Int) : Int = if n == 0 then 0 else 1 + depth(fn () -> x, n - 1)`,
   which compiles today, so the set of types is not known before the program
-  runs. Copies remain an optimisation for the calls where it is.
+  runs. Copies remain an optimisation for the calls where it is. The
+  JavaScript backend passes nothing, because its `<` and `$equal` look at the
+  values, and that is a property of the backend, not of the language.
+- **A use that leaves a constrained type open is an error,** as in
+  `same(None, None)`. JavaScript could run it, and Elm accepts the like. But
+  there would be nothing to pass: no one comparison is right for an `Option`
+  of a type that was never chosen, and choosing one quietly, as Haskell does
+  for numbers, is a type that comes from nowhere.
 - **A type variable that is written has to state its constraint.** Inferring
   it would be less to type, and it would make
   `fun same(x : a, y : a) : Bool` promise less than it says. This is the
-  "promise, not a wish" rule again.
+  "promise, not a wish" rule again. Only the signature that introduces a
+  variable can constrain it, or a local `fun` could change what the function
+  around it promised. A constraint that the body does not use is allowed, as
+  a parameter that the body does not use is: the signature is what callers
+  are promised, and it can ask for more than today's body needs.
 - **`round` takes halves away from zero,** as in OCaml, Rust and C.
   JavaScript and Elm round `-2.5` to `-2`.
 - **Built-in names cannot be redefined.** That falls out of no shadowing, and
@@ -207,19 +218,20 @@ parses without conflicts. These are the walls nearby:
 - **Room that `end` leaves.** Each of these parses without conflicts, alone
   and all together: a leading `|` in a type declaration, a first branch
   without `|`, several patterns in a branch (`| A | B -> …`), an `if`
-  condition on a branch, a constructor pattern on the left of `=` in a `let`,
-  and a `where` clause after a signature, written `where a : Comparable` or
-  `where Comparable(a)`.
+  condition on a branch, and a constructor pattern on the left of `=` in a
+  `let`. The `where` clause was on this list, and the rest still parses with
+  it in place.
 
 ## Open questions
 
-- **Constraints: what is left.** The design is in language.md and nothing of
-  it is built. Still open: how a `where` clause lists more than one
-  constraint; whether a program will ever declare a constraint of its own,
-  which nothing needs yet; and what a collection with keys does, since a
-  dictionary keyed by a declared type wants an order and declared types have
-  none. Modules add one more, a type that hides how it is built and so wants
-  to opt out of `==`.
+- **Constraints: what is left.** `Eq` and `Comparable` are built in and are
+  the only two. Still open: whether a program will ever declare a constraint
+  of its own, which nothing needs yet; and what a collection with keys does,
+  since a dictionary keyed by a declared type wants an order and declared
+  types have none. Modules add one more, a type that hides how it is built
+  and so wants to opt out of `==`. A type variable takes one constraint
+  today, which is enough only because `Comparable` includes `Eq`; a third
+  constraint that neither includes would need a way to write two.
 - **No shadowing and the parameters of an `fn`.** The rule covers them, so
   `fn (x) -> …` is an error wherever an `x` is in scope. A parameter also
   cannot share a name with any top-level declaration, which higher-order
@@ -272,8 +284,11 @@ parses without conflicts. These are the walls nearby:
   show the annotation. Matching added more that name a line in words: a
   branch that can never be chosen and the branch that hides it, a constructor
   or a type declared twice, a `match` that is still open at the end of the
-  file, and a branch whose type differs from the first. All there is to
-  design is how the output looks.
+  file, and a branch whose type differs from the first. Constraints added
+  one that has nothing to name: where a constraint was inferred, as for
+  `fun max(a, b) = if a > b then a else b`, the error at `max(True, False)`
+  can say that an `Int` or a `Float` is needed and cannot show the `>` that
+  needs it. All there is to design is how the output looks.
 
   The second is the type checker remembering where, and that has questions:
 
@@ -307,9 +322,10 @@ parses without conflicts. These are the walls nearby:
   to cost time. The second location can come sooner, with the first message
   that wants it.
 - **Reporting more than one error.** Each phase stops at its first error. The
-  type checker reports a comparison whose type was never settled only when
-  its declaration ends, so a mistake further down in the same declaration is
-  reported first, although it comes second in the file. Putting the two in
+  type checker reports a comparison whose type was never settled, or a use of
+  a constrained function, only when its declaration ends, so a mistake
+  further down in the same declaration is reported first, although it comes
+  second in the file. Putting the two in
   order means checking on after an error, which is most of the way to
   reporting several errors in one run. That is a decision about every phase,
   and nothing needs it yet.
