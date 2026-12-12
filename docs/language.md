@@ -521,7 +521,12 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
   own type, as in `type Meters = Meters(Float)`.
 - **There are no type aliases.** `type Meters = Float` reads like one and is an
   error: a constructor without data cannot have the name of another type.
-  `type Meters = Meters(Float)` gives a `Float` a type of its own.
+  `type Names = List(String)` reads like one too, and is an error for the same
+  reason: a constructor cannot be written the way another type is, with its
+  name and as many arguments as it takes. `type Meters = Meters(Float)` and
+  `type Names = Names(List(String))` give a `Float` and a list a type of
+  their own. A constructor that cannot be read as the type keeps the name:
+  `type Thing = Shape(Shape)`, where `Shape` takes no arguments.
 
 The only way to get at what a value carries is to
 [match](#pattern-matching) on it.
@@ -585,7 +590,8 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   pattern for a part of a `String`.
 - **Nothing takes a `String` apart yet.** There is no type for a single
   character, and no operation counts the characters of a `String` or reaches
-  one of them. A `String` is not a list of characters.
+  one of them. A `String` is not a list of characters. What a character
+  [will be](#functions-over-strings-and-lists) is settled.
 - **A value is not written into a `String`.** `${` and `#{` are errors inside
   a literal, so that either can come to mean that later without changing a
   program. The two characters themselves are written `\u{24}{` and
@@ -974,6 +980,7 @@ with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
 |---|---|
 | File | ES module; every top-level declaration is exported |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
+| A `fun` that calls itself as the last thing it does | `function f(a, b) { while (true) { … } }`: such a call assigns the parameters their next values, `a = …; b = …;`, and goes round with `continue` |
 | Type annotations, generic functions, constraints | Nothing: types are checked and dropped, a generic function is one JavaScript function, and nothing is passed for a constraint |
 | Top-level value | `const`, emitted after the functions, in the order the values need each other |
 | `let` in a function body | `const` declarations, then `return` |
@@ -981,7 +988,7 @@ with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
 | `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` or a `match` |
 | A function used as a value | The JavaScript function itself |
 | A built-in function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
-| `if` | `? :`, or an `if` statement when a branch holds a `let` or a `match` |
+| `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
 | `Int`, `Float` | JavaScript number |
 | `True`, `False` | `true`, `false` |
 | `String` | JavaScript string, with a literal written in double quotes |
@@ -1003,7 +1010,7 @@ with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
 | `==` `/=` on `Int`, `Float`, `Bool` and `String`, and `xor` | `===` `!==` `!==` |
 | `==` `/=` on a list, on any other declared type, and on a type that a function leaves open | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part, and numbers, `Bool`s and `String`s with `===`. It goes along the last part in a loop |
 | `<` `<=` `>` `>=` | The same operators, also on a type that a function leaves open: both `Int` and `Float` are JavaScript numbers |
-| `and` `or` `not` | `&&` `\|\|` `!` |
+| `and` `or` `not` | `&&` `\|\|` `!`. An `and` or an `or` that is the last thing a function does becomes an `if` statement when its right side holds a `let`, a `match` or a call that goes round the loop |
 | `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
 | `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers that keep the result a whole number and throw where there is no answer |
 | `to_float(n)` | `n + 0` |
@@ -1023,13 +1030,41 @@ Limits that come from the JavaScript backend, not from the language:
   error; arithmetic that grows past it silently loses precision, which `^`
   makes easy to reach (`10 ^ 21` prints as `1e+21`).
 - An `Int` pattern follows the same limit as an `Int` literal.
-- **Recursion is as deep as the JavaScript stack allows.** A function that
-  calls itself is a JavaScript function that calls itself, and there is no
-  tail-call optimisation yet. A function that walks a list calls itself once
-  for each element, so the stack bounds the length of the list it can walk:
-  on Node.js 24 with its default stack, the `length` above works up to about
-  15,000 elements and `map` up to about 6,800. Past that the program stops
-  with `runtime error: the recursion went too deep for the JavaScript stack`.
+- **A function that calls itself as the last thing it does is a loop,** and
+  takes no stack however often it goes round. The last thing a function does
+  is its body, and from there the branches of an `if` or a `match`, what
+  follows the `in` of a `let`, and the right side of an `and` or an `or`. The
+  `contains` in [Lists](#lists) ends that way, and so does any function that
+  carries its answer along in a parameter:
+
+  ```
+  fun length_from(list, count) =
+    match list with
+    | [] -> count
+    | _ :: rest -> length_from(rest, count + 1)
+    end
+  ```
+
+  A function that an `fn` or a local `fun` makes in one turn of the loop
+  keeps the parameters as they were in that turn. This is what the backend
+  does with such a call, not something the language promises yet; a function
+  that calls itself this way for ever runs for ever. Two functions that call
+  each other are not loops.
+- **Any other recursion is as deep as the JavaScript stack allows.** The
+  `length` and the `map` in [Lists](#lists) call themselves once for each
+  element and have work left to do afterwards, so the stack bounds the list
+  they can walk. `midnite run` runs the program on a thread with 256 MB of
+  stack: on Node.js 24, `length` works up to about 2.4 million elements and
+  `map` up to about 1.9 million, and past that the program stops with
+  `runtime error: the recursion went too deep for the JavaScript stack`. A
+  module from `midnite build` runs on the stack of whatever imports it, and
+  on the default stack of Node.js 24 the same two functions work up to about
+  8,700 and 6,800 elements.
+- An expression nested more than about 1,700 levels deep, such as a `::`
+  chain of 2,000 elements written out one by one, is more than Node.js reads
+  on its default stack: the module from `midnite build` does not load there.
+  `midnite run` reads the program on the larger stack. A list literal is not
+  nested, however many elements it has.
 - What the helpers do is not bounded that way. A list literal, `++`, `==` and
   printing go along a list in a loop, however long it is. `==` loops along
   the last part of any value and calls itself for the other parts, and
@@ -1040,10 +1075,12 @@ Limits that come from the JavaScript backend, not from the language:
 - `float_to_string` and `midnite run` write a `Float` at or beyond `1e21`, and
   a very small one, the way JavaScript does: `1e+21`, `1e-7`.
 
-`midnite run` adds a few lines to the module that print `main` and that report
-a failure in one line. For a list or a value of a declared type they hold a
-`$show` helper and a description of the program's types, because JavaScript
-cannot tell an `Int` from a `Float`. `midnite build` emits neither.
+`midnite run` adds a few lines to the module that print `main`. For a list or
+a value of a declared type they hold a `$show` helper and a description of the
+program's types, because JavaScript cannot tell an `Int` from a `Float`. It
+starts the result from a second script, which runs it on the thread with the
+larger stack and reports a failure in one line. `midnite build` emits none of
+this.
 
 ## Failures at run time
 
@@ -1056,7 +1093,8 @@ no answer stops the program with a one-line error:
   is infinite, or is too large for an `Int`.
 
 So does a recursion that is too deep for the backend, which is
-[a limit of the backend](#javascript-output) and not of the language.
+[a limit of the backend](#javascript-output) and not of the language, and so
+does running out of memory: `runtime error: the program ran out of memory`.
 
 `Float` arithmetic never stops the program: `1.0 /. 0.0` is `Infinity` and
 `0.0 /. 0.0` is `NaN`. Neither does a `match`, whose branches
@@ -1091,10 +1129,12 @@ operators and patterns, and with no library: a program writes its own
 - Membership is a function such as `List.contains(list, x)`, not an operator.
 - A run of numbers is a function such as `List.range(1, 5)`, not an operator.
   `..` means nothing and is kept free.
-- Taking a `String` apart waits for a decision on
-  [what one character is](decisions.md). Until then nothing counts the
-  characters of a `String` or reaches one of them, so that no answer is given
-  that the decision would change.
+- A character is a Unicode scalar value, which is what `\u{…}` writes, and it
+  will have a type of its own, `Char`. The functions that count the
+  characters of a `String` or take one apart will count those. What a reader
+  sees as one character, a grapheme cluster, can be more than one of them,
+  and will be a function in a library. How a `Char` is written, and what can
+  be done with one, is not designed.
 - A `String` will get an order, the order of the numbers of its characters,
   when something needs one, such as sorting or the keys of a dictionary.
 
@@ -1129,7 +1169,7 @@ a function type has. The syntax is [not decided](decisions.md).
 
 Records, type aliases, patterns in a `let` or in place of a parameter,
 conditions and alternatives on a branch of a `match`, modules and visibility,
-a type for a single character, putting a value into a string literal, foreign
-functions, and how numbers are represented. Tuples may never come, since a
+putting a value into a string literal, foreign functions, and how numbers are
+represented. Tuples may never come, since a
 record can do their work. The early sketches and open questions for some of
 these are in [decisions.md](decisions.md).

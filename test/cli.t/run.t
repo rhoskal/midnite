@@ -494,11 +494,47 @@ A failure while the program runs is reported in one line.
   midnite: the program exited with code 1
   [123]
 
-A function that calls itself once for every element of a list goes as deep as
-the list is long, and the JavaScript stack has an end. Reaching it is reported
-in one line as well.
+A function that calls itself as the last thing it does is compiled to a loop,
+so it goes round as often as it has to: ten million times here, and once for
+each of a million elements. A function that is made in one turn of a loop
+keeps what that turn gave it.
+
+  $ midnite run loop.mn
+  Summary(50000005000000, True, [13, 12, 11])
+
+The loop is in the module, so it does not depend on what runs the module.
+
+  $ midnite build loop.mn
+  Compiled loop.mn to loop.mjs
+  $ node --input-type=module -e '
+  > import { sum_to } from "./loop.mjs";
+  > console.log(sum_to.toString());
+  > console.log(sum_to(1000000, 0));
+  > '
+  function sum_to(n, total) {
+    while (true) {
+      if (n === 0) {
+        return total;
+      } else {
+        const $next_n = n - 1;
+        total = total + n;
+        n = $next_n;
+        continue;
+      }
+    }
+  }
+  500000500000
+
+A function that calls itself and then does something with the answer goes as
+deep as it is called. `midnite run` gives the program a stack that is large
+enough for a million calls inside one another.
 
   $ midnite run deep.mn
+  1000000
+
+That stack has an end too, and reaching it is reported in one line as well.
+
+  $ midnite run endless.mn
   runtime error: the recursion went too deep for the JavaScript stack
   midnite: the program exited with code 1
   [123]

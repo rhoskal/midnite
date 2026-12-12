@@ -37,6 +37,9 @@ and stmt =
   | Return of expr
   | Evaluate of expr
   | If of expr * stmt list * stmt list
+  | Loop of stmt list
+  | Assign of string * expr
+  | Continue
   | Export of (string * string) list
   | Comment of string
   | Raw of string
@@ -146,131 +149,212 @@ let binary_info op =
      directly on its left: [-a ** b] is a syntax error. *)
   | Exponent -> ("**", 8, primary_level, 8)
 
-let pad indent = String.make (2 * indent) ' '
+(* How loosely the outermost part of [expression] binds. *)
+let level expression =
+  match expression with
+  | Number _ | Bool _ | String _ | Ident _ | Array _ | Object _ | Member _
+  | Call _ ->
+      primary_level
+  | Unary _ -> unary_level
+  | Binary (op, _, _) ->
+      let _, level, _, _ = binary_info op in
+      level
+  | Conditional _ -> conditional_level
+  | Arrow _ -> arrow_level
+
+let pad buffer indent = Buffer.add_string buffer (String.make (2 * indent) ' ')
+
+(* The printer writes into one buffer. Making the text of an expression out of
+   the texts of its parts would copy the innermost part once for every level
+   around it, and a chain of operators is as deep as it is long: the time
+   would grow with the square of its length. *)
 
 (* Print [expression] for a position that requires at least [required]. *)
-let rec expr indent required expression =
-  let arguments list =
-    String.concat ", " (List.map (expr indent arrow_level) list)
-  in
-  let text, level =
-    match expression with
-    | Number literal -> (literal, primary_level)
-    | Bool value -> (string_of_bool value, primary_level)
-    | String text -> (string_literal text, primary_level)
-    | Ident name -> (name, primary_level)
-    | Array items -> ("[" ^ arguments items ^ "]", primary_level)
-    | Object [] -> ("{}", primary_level)
-    | Object properties ->
-        let property (key, value) =
-          Printf.sprintf "%s: %s"
-            (if is_identifier key then key else string_literal key)
-            (expr indent arrow_level value)
-        in
-        ( Printf.sprintf "{ %s }"
-            (String.concat ", " (List.map property properties)),
-          primary_level )
-    | Member (target, property) ->
-        (expr indent primary_level target ^ "." ^ property, primary_level)
-    | Unary (op, operand) ->
-        let printed = expr indent unary_level operand in
-        let printed =
-          (* [-(-x)] must not be printed as the decrement operator [--x]. *)
-          match (op, operand) with
-          | Negate, Unary (Negate, _) -> "(" ^ printed ^ ")"
-          | _ -> printed
-        in
-        ((match op with Negate -> "-" | Not -> "!") ^ printed, unary_level)
-    | Binary (op, left, right) ->
-        let symbol, level, left_level, right_level = binary_info op in
-        ( Printf.sprintf "%s %s %s"
-            (expr indent left_level left)
-            symbol
-            (expr indent right_level right),
-          level )
-    | Conditional (condition, when_true, when_false) ->
-        (* A conditional nested in the "true" branch is legal without
-           parentheses but hard to read, so that branch asks for one level
-           more. In the "false" branch it reads as an else-if chain. An arrow
-           function is legal in either branch and hard to read in both, so
-           both parenthesize it. *)
-        ( Printf.sprintf "%s ? %s : %s"
-            (expr indent (conditional_level + 1) condition)
-            (expr indent (conditional_level + 1) when_true)
-            (expr indent conditional_level when_false),
-          conditional_level )
-    | Call (callee, list) ->
-        ( Printf.sprintf "%s(%s)"
-            (expr indent primary_level callee)
-            (arguments list),
-          primary_level )
-    | Arrow (params, body) ->
-        (* An arrow function binds loosest of all. It stands bare as an
-           argument, a definition or a returned value, and is parenthesized
-           anywhere else, such as where it is called on the spot. *)
-        let params = String.concat ", " params in
-        ( (match body with
-          | Expression (Object _ as value) ->
-              (* A brace after the arrow would start a block. *)
-              Printf.sprintf "(%s) => (%s)" params
-                (expr indent arrow_level value)
-          | Expression value ->
-              Printf.sprintf "(%s) => %s" params (expr indent arrow_level value)
-          | Block statements ->
-              Printf.sprintf "(%s) => {\n%s%s}" params
-                (block (indent + 1) statements)
-                (pad indent)),
-          arrow_level )
-  in
-  if level < required then "(" ^ text ^ ")" else text
+let rec expr buffer indent required expression =
+  let add = Buffer.add_string buffer in
+  let parenthesized = level expression < required in
+  if parenthesized then add "(";
+  (match expression with
+  | Number literal -> add literal
+  | Bool value -> add (string_of_bool value)
+  | String text -> add (string_literal text)
+  | Ident name -> add name
+  | Array items ->
+      add "[";
+      arguments buffer indent items;
+      add "]"
+  | Object [] -> add "{}"
+  | Object properties ->
+      add "{ ";
+      List.iteri
+        (fun index (key, value) ->
+          if index > 0 then add ", ";
+          add (if is_identifier key then key else string_literal key);
+          add ": ";
+          expr buffer indent arrow_level value)
+        properties;
+      add " }"
+  | Member (target, property) ->
+      expr buffer indent primary_level target;
+      add ".";
+      add property
+  | Unary (op, operand) ->
+      add (match op with Negate -> "-" | Not -> "!");
+      (* [-(-x)] must not be printed as the decrement operator [--x]. *)
+      let apart =
+        match (op, operand) with
+        | Negate, Unary (Negate, _) -> true
+        | _ -> false
+      in
+      if apart then add "(";
+      expr buffer indent unary_level operand;
+      if apart then add ")"
+  | Binary (op, left, right) ->
+      let symbol, _, left_level, right_level = binary_info op in
+      expr buffer indent left_level left;
+      add " ";
+      add symbol;
+      add " ";
+      expr buffer indent right_level right
+  | Conditional (condition, when_true, when_false) ->
+      (* A conditional nested in the "true" branch is legal without
+         parentheses but hard to read, so that branch asks for one level more.
+         In the "false" branch it reads as an else-if chain. An arrow function
+         is legal in either branch and hard to read in both, so both
+         parenthesize it. *)
+      expr buffer indent (conditional_level + 1) condition;
+      add " ? ";
+      expr buffer indent (conditional_level + 1) when_true;
+      add " : ";
+      expr buffer indent conditional_level when_false
+  | Call (callee, list) ->
+      expr buffer indent primary_level callee;
+      add "(";
+      arguments buffer indent list;
+      add ")"
+  | Arrow (params, body) -> (
+      (* An arrow function binds loosest of all. It stands bare as an
+         argument, a definition or a returned value, and is parenthesized
+         anywhere else, such as where it is called on the spot. *)
+      add "(";
+      add (String.concat ", " params);
+      add ") => ";
+      match body with
+      | Expression (Object _ as value) ->
+          (* A brace after the arrow would start a block. *)
+          add "(";
+          expr buffer indent arrow_level value;
+          add ")"
+      | Expression value -> expr buffer indent arrow_level value
+      | Block statements ->
+          add "{\n";
+          block buffer (indent + 1) statements;
+          pad buffer indent;
+          add "}"));
+  if parenthesized then add ")"
 
-and stmt indent statement =
-  let pad = pad indent in
+(* The items of an array or the arguments of a call, between commas. *)
+and arguments buffer indent list =
+  List.iteri
+    (fun index item ->
+      if index > 0 then Buffer.add_string buffer ", ";
+      expr buffer indent arrow_level item)
+    list
+
+and stmt buffer indent statement =
+  let add = Buffer.add_string buffer in
   match statement with
   | Const (name, value) ->
-      Printf.sprintf "%sconst %s = %s;\n" pad name
-        (expr indent arrow_level value)
+      pad buffer indent;
+      add "const ";
+      add name;
+      add " = ";
+      expr buffer indent arrow_level value;
+      add ";\n"
   | Function (name, params, body) ->
-      Printf.sprintf "%sfunction %s(%s) {\n%s%s}\n" pad name
-        (String.concat ", " params)
-        (block (indent + 1) body)
-        pad
+      pad buffer indent;
+      add "function ";
+      add name;
+      add "(";
+      add (String.concat ", " params);
+      add ") {\n";
+      block buffer (indent + 1) body;
+      pad buffer indent;
+      add "}\n"
   | Return value ->
-      Printf.sprintf "%sreturn %s;\n" pad (expr indent arrow_level value)
+      pad buffer indent;
+      add "return ";
+      expr buffer indent arrow_level value;
+      add ";\n"
   | Evaluate value ->
-      Printf.sprintf "%s%s;\n" pad (expr indent arrow_level value)
-  | If _ -> pad ^ if_chain indent statement
+      pad buffer indent;
+      expr buffer indent arrow_level value;
+      add ";\n"
+  | If _ ->
+      pad buffer indent;
+      if_chain buffer indent statement
+  | Loop body ->
+      pad buffer indent;
+      add "while (true) {\n";
+      block buffer (indent + 1) body;
+      pad buffer indent;
+      add "}\n"
+  | Assign (name, value) ->
+      pad buffer indent;
+      add name;
+      add " = ";
+      expr buffer indent arrow_level value;
+      add ";\n"
+  | Continue ->
+      pad buffer indent;
+      add "continue;\n"
   | Export names ->
       let name (local, exported) =
         if local = exported then local
         else Printf.sprintf "%s as %s" local exported
       in
-      Printf.sprintf "%sexport { %s };\n" pad
-        (String.concat ", " (List.map name names))
-  | Comment text -> Printf.sprintf "%s// %s\n" pad text
-  | Raw text -> text
+      pad buffer indent;
+      add "export { ";
+      add (String.concat ", " (List.map name names));
+      add " };\n"
+  | Comment text ->
+      pad buffer indent;
+      add "// ";
+      add text;
+      add "\n"
+  | Raw text -> add text
 
 (* An [if] statement without its leading indentation, so that an [else] holding
    only another [if] can continue on the same line as [else if]. *)
-and if_chain indent statement =
+and if_chain buffer indent statement =
+  let add = Buffer.add_string buffer in
   match statement with
   | If (condition, when_true, when_false) -> (
-      let head =
-        Printf.sprintf "if (%s) {\n%s%s}"
-          (expr indent arrow_level condition)
-          (block (indent + 1) when_true)
-          (pad indent)
-      in
+      add "if (";
+      expr buffer indent arrow_level condition;
+      add ") {\n";
+      block buffer (indent + 1) when_true;
+      pad buffer indent;
+      add "}";
       match when_false with
-      | [] -> head ^ "\n"
-      | [ (If _ as nested) ] -> head ^ " else " ^ if_chain indent nested
+      | [] -> add "\n"
+      | [ (If _ as nested) ] ->
+          add " else ";
+          if_chain buffer indent nested
       | _ ->
-          Printf.sprintf "%s else {\n%s%s}\n" head
-            (block (indent + 1) when_false)
-            (pad indent))
-  | other -> stmt indent other
+          add " else {\n";
+          block buffer (indent + 1) when_false;
+          pad buffer indent;
+          add "}\n")
+  | other -> stmt buffer indent other
 
-and block indent statements =
-  String.concat "" (List.map (stmt indent) statements)
+and block buffer indent statements = List.iter (stmt buffer indent) statements
 
-let to_string program = String.concat "\n" (List.map (stmt 0) program)
+let to_string program =
+  let buffer = Buffer.create 4096 in
+  List.iteri
+    (fun index statement ->
+      if index > 0 then Buffer.add_char buffer '\n';
+      stmt buffer 0 statement)
+    program;
+  Buffer.contents buffer

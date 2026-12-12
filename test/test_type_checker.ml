@@ -244,6 +244,34 @@ let test_type_declarations () =
       check int "where it is declared" 2 shape.declared_at.position.line
   | _ -> fail "expected two type declarations"
 
+(* The processor time that [work] takes, in seconds. *)
+let seconds work =
+  let start = Sys.time () in
+  ignore (work ());
+  Sys.time () -. start
+
+(* The time to check a program has to grow in step with its size. Each of
+   these took over twenty seconds while the time grew with the square of the
+   size, and takes well under one second now, so five tells the two apart on
+   any machine. *)
+let checks_in_time source () =
+  check bool "in less than five seconds" true
+    (seconds (fun () -> Type_checker.signatures (checked source)) < 5.0)
+
+let many_declarations =
+  String.concat ""
+    (List.init 40_000 (fun index -> Printf.sprintf "v%d = %d\n" index index))
+  ^ "main = v0"
+
+(* Each type holds the one after it, and only the last one holds a function:
+   that is found out one type at a time, from the last to the first. *)
+let chain_of_types =
+  String.concat ""
+    (List.init 10_000 (fun index ->
+         Printf.sprintf "type T%d = A%d | B%d(T%d)\n" index index index
+           (index + 1)))
+  ^ "type T10000 = A10000 | B10000((Int) -> Int)\nmain = 1"
+
 let () =
   run "Type checker tests"
     [
@@ -1696,6 +1724,56 @@ let () =
             (accepts "Thing"
                (shape_type
               ^ "type Thing = Shape(Shape)\nmain = Shape(Circle(1.0))"));
+          test_case "a list on the right of `=`" `Quick
+            (rejects
+               "1:14: `List(String)` is how the type is written, so a \
+                constructor cannot be written the same way"
+               "type Names = List(String)\nmain = 1");
+          test_case "a list on the right of `=` is not an alias" `Quick
+            (hints
+               "there are no type aliases; to give `List(String)` a type of \
+                its own, wrap it in a constructor: `type Names = \
+                Names(List(String))`"
+               "type Names = List(String)\nmain = 1");
+          test_case "a declared type with its arguments on the right of `=`"
+            `Quick
+            (rejects
+               "2:14: `Option(Int)` is how the type is written, so a \
+                constructor cannot be written the same way"
+               "type Option(a) = Some(a) | None\n\
+                type Maybe = Option(Int)\n\
+                main = 1");
+          test_case "a type that is declared further down" `Quick
+            (rejects
+               "1:14: `Option(Int)` is how the type is written, so a \
+                constructor cannot be written the same way"
+               "type Maybe = Option(Int)\n\
+                type Option(a) = Some(a) | None\n\
+                main = 1");
+          test_case "a type with its arguments among other constructors" `Quick
+            (rejects
+               "1:27: `List(a)` is how the type is written, so a constructor \
+                cannot be written the same way"
+               "type Chain(a) = Nothing | List(a)\nmain = 1");
+          test_case "the wrapper keeps the parameters of the type" `Quick
+            (hints
+               "there are no type aliases; to give `List(a)` a type of its \
+                own, wrap it in a constructor: `type Chain(a) = \
+                Chain(List(a))`"
+               "type Chain(a) = Nothing | List(a)\nmain = 1");
+          test_case "a type with several arguments on the right of `=`" `Quick
+            (rejects
+               "2:14: `Both(Int, Float)` is how the type is written, so a \
+                constructor cannot be written the same way"
+               "type Both(a, b) = Two(a, b)\n\
+                type Point = Both(Int, Float)\n\
+                main = 1");
+          test_case "a constructor that carries more than the type takes" `Quick
+            (accepts "Pile" "type Pile = List(Int, Int)\nmain = List(1, 2)");
+          test_case "a constructor with the name and the data of its own type"
+            `Quick
+            (accepts "Pair(Int, Int)"
+               "type Pair(a, b) = Pair(a, b)\nmain = Pair(1, 2)");
           test_case "an unknown type in the data of a constructor" `Quick
             (rejects "1:24: there is no type named `Missing`"
                "type Wrapper = Wrapper(Missing)\nmain = 1");
@@ -4513,5 +4591,11 @@ main = f(None)|}
           test_case "of a type that nothing settles is told to annotate" `Quick
             (hints "a value has one type: annotate it, as in `main : Int = …`"
                (loop ^ "main = loop()"));
+        ] );
+      ( "long programs",
+        [
+          test_case "many declarations" `Slow (checks_in_time many_declarations);
+          test_case "types that hold a function through one another" `Slow
+            (checks_in_time chain_of_types);
         ] );
     ]

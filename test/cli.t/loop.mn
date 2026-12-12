@@ -1,0 +1,31 @@
+# Functions that call themselves as the last thing they do. Each is a loop.
+fun sum_to(n, total) =
+  if n == 0 then total else sum_to(n - 1, total + n)
+
+fun range_from(low, high, found) =
+  if high < low then found else range_from(low, high - 1, high :: found)
+
+fun contains(list, wanted) =
+  match list with
+  | [] -> False
+  | first :: rest -> first == wanted or contains(rest, wanted)
+  end
+
+# Each function is made in one turn of the loop and reads the `n` of that turn.
+fun adders(n, made) =
+  if n == 0 then made else adders(n - 1, (fn(x) -> x + n) :: made)
+
+fun apply_all(functions, value, results) =
+  match functions with
+  | [] -> results
+  | f :: rest -> apply_all(rest, value, f(value) :: results)
+  end
+
+type Summary = Summary(Int, Bool, List(Int))
+
+main =
+  Summary(
+    sum_to(10000000, 0),
+    contains(range_from(1, 1000000, []), 1000000),
+    apply_all(adders(3, []), 10, [])
+  )

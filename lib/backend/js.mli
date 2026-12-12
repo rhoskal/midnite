@@ -52,6 +52,12 @@ and stmt =
   | If of expr * stmt list * stmt list
       (** [if (condition) { … } else { … }]; an empty second list means no
           [else]. *)
+  | Loop of stmt list
+      (** [while (true) { … }]: the statements over and over, until one of them
+          returns. *)
+  | Assign of string * expr
+      (** [name = value;], for a parameter of the function around it. *)
+  | Continue  (** [continue;]: on to the next turn of the innermost {!Loop}. *)
   | Export of (string * string) list  (** [export { local as exported, … }] *)
   | Comment of string
   | Raw of string
