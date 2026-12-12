@@ -63,7 +63,8 @@ let binary_op (op : Ast.binary_op) : compiled_op =
   | And -> Operator And
   | Or -> Operator Or
 
-(* Built-in functions are compiled in place rather than called by name. *)
+(* A call to a built-in function is compiled in place rather than as a call by
+   name. *)
 let builtin_call context (builtin : Type_checker.builtin) arguments : Js.expr =
   let whole math_function =
     Js.Call
@@ -80,6 +81,15 @@ let builtin_call context (builtin : Type_checker.builtin) arguments : Js.expr =
   | Floor, _ -> whole "floor"
   | Ceiling, _ -> whole "ceil"
   | Truncate, _ -> whole "trunc"
+
+(* A built-in function used as a value. It has no JavaScript function of its
+   own to refer to, so one is written on the spot around the code that a call
+   compiles to. Every built-in takes one argument so far. *)
+let builtin_value context (builtin : Type_checker.builtin) : Js.expr =
+  let parameter = "x" in
+  Js.Arrow
+    ( [ parameter ],
+      Js.Expression (builtin_call context builtin [ Js.Ident parameter ]) )
 
 (* Whether an expression in return position has to be compiled as statements. *)
 let rec needs_statements (expr : Ast.expr) =
@@ -103,7 +113,11 @@ let rec expression context (expr : Ast.expr) : Js.expr =
              "the integer %Ld is too large for the JavaScript backend" n);
       Js.Number (Int64.to_string n)
   | Float value -> Js.Number (float_literal value)
-  | Var identifier -> Js.Ident (name identifier)
+  | Var identifier -> (
+      (* A built-in name cannot be redefined, so the name alone tells. *)
+      match Type_checker.builtin identifier with
+      | Some builtin -> builtin_value context builtin
+      | None -> Js.Ident (name identifier))
   | Constructor "True" -> Js.Bool true
   | Constructor "False" -> Js.Bool false
   | Constructor other -> invalid_arg ("Codegen: unknown constructor " ^ other)
@@ -119,7 +133,6 @@ let rec expression context (expr : Ast.expr) : Js.expr =
   | Call (callee, arguments) -> (
       let arguments = List.map (expression context) arguments in
       let builtin =
-        (* A built-in name cannot be redefined, so the name alone tells. *)
         match callee.node with
         | Var identifier -> Type_checker.builtin identifier
         | _ -> None
@@ -132,10 +145,20 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         ( expression context condition,
           expression context then_branch,
           expression context else_branch )
-  | Let _ -> Js.Iife (body context expr)
+  | Let _ ->
+      (* Statements standing in for an expression: an arrow function that is
+         called on the spot. *)
+      Js.Call (Js.Arrow ([], Js.Block (body context expr)), [])
+  | Lambda (params, definition) ->
+      Js.Arrow
+        ( List.map
+            (fun (param : Ast.lambda_param) -> name param.name.node)
+            params,
+          if needs_statements definition then Js.Block (body context definition)
+          else Js.Expression (expression context definition) )
 
 (* Compile an expression whose value is returned: the body of a function, or
-   of an immediately-invoked arrow function. *)
+   of an arrow function with a block for a body. *)
 and body context (expr : Ast.expr) : Js.stmt list =
   match expr.node with
   | Let (declarations, rest) ->
@@ -207,6 +230,7 @@ let print_main (ty : Type_checker.ty) =
   | Bool -> {|$console.log(main ? "True" : "False");|}
   | Float ->
       {|$console.log(Number.isInteger(main) ? main.toFixed(1) : String(main));|}
+  | Function _ -> invalid_arg "Codegen: main cannot be a function"
 
 let generate_runnable (checked : Type_checker.checked) =
   Result.map

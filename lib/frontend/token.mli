@@ -44,6 +44,7 @@ type token_kind =
   | RParen
   | Comma
   | Colon
+  | Arrow  (** [->], in function types and after the parameters of an [fn] *)
   | Equals  (** [=] *)
   | EOF  (** End-of-input marker. *)
   | Error of string

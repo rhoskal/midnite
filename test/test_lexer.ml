@@ -410,7 +410,22 @@ let test_comparison_operators () =
     (kinds "== /= < <= > >=")
 
 let test_punctuation () =
-  check (list string) "kinds" [ "Comma"; "Colon"; "Equals" ] (kinds ", : =")
+  check (list string) "kinds"
+    [ "Comma"; "Colon"; "Equals"; "Arrow" ]
+    (kinds ", : = ->")
+
+let test_arrow () =
+  (* [->] is one token, with or without spaces around it. *)
+  check (list string) "lexemes"
+    [ "fn"; "("; "x"; ")"; "->"; "-"; "x" ]
+    (lexemes "fn(x)->-x");
+  (* The operators that share its characters are unaffected. *)
+  check (list string) "kinds"
+    [ "Minus"; "Greater"; "MinusDot"; "GreaterEqual"; "Arrow" ]
+    (kinds "- > -. >= ->");
+  check (list string) "lexemes"
+    [ "a"; ">"; "-"; "b"; "<"; "-"; "c" ]
+    (lexemes "a>-b<-c")
 
 let test_operators_without_spaces () =
   check (list string) "lexemes"
@@ -475,6 +490,18 @@ let test_misspelled_operators () =
     (error_message "||");
   check string "remainder"
     "`%` is not an operator in Midnite; write `mod` instead" (error_message "%")
+
+let test_function_spellings () =
+  check string "fat arrow" "`=>` is not an arrow in Midnite; write `->` instead"
+    (error_message "=>");
+  check string "backslash"
+    "`\\` is not the start of a function in Midnite; write `fn (x) -> …` \
+     instead"
+    (error_message "\\");
+  (* The operators that start the same way are unaffected. *)
+  check (list string) "kinds"
+    [ "EqualEqual"; "Equals"; "GreaterEqual" ]
+    (kinds "== = >=")
 
 let test_division_and_power_spellings () =
   (* A plain [/] would have to pick between Int and Float division, so it is
@@ -577,12 +604,15 @@ let () =
           test_case "float operators" `Quick test_float_operators;
           test_case "comparison operators" `Quick test_comparison_operators;
           test_case "punctuation" `Quick test_punctuation;
+          test_case "arrow" `Quick test_arrow;
           test_case "operators without spaces" `Quick
             test_operators_without_spaces;
           test_case "operators from other languages" `Quick
             test_misspelled_operators;
           test_case "plain / and ** are not operators" `Quick
             test_division_and_power_spellings;
+          test_case "function syntax from other languages" `Quick
+            test_function_spellings;
         ] );
       ( "numbers",
         [

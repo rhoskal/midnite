@@ -68,12 +68,63 @@ let call_power = 19
 let is_comparison (op : Ast.binary_op) =
   match op with Eq | NotEq | Lt | LtEq | Gt | GtEq -> true | _ -> false
 
-let parse_type parser : Ast.type_expr =
+(* The [item]s of a parenthesized list, separated by commas. The opening
+   parenthesis has been consumed, and the closing one is left for the caller. *)
+let comma_separated parser item =
+  if (peek parser).kind = Token.RParen then []
+  else
+    let rec loop items =
+      let next = item parser in
+      match (peek parser).kind with
+      | Comma ->
+          ignore (advance parser);
+          loop (next :: items)
+      | _ -> List.rev (next :: items)
+    in
+    loop []
+
+let rec parse_type parser : Ast.type_expr =
   let tok = peek parser in
   match tok.kind with
   | UpperIdent name ->
       ignore (advance parser);
+      (* [Int -> Int], as Elm and OCaml write it. The token is read directly:
+         [peek] would report invalid input after the name before this. *)
+      if parser.current.kind = Token.Arrow then
+        Diagnostics.fail tok.location
+          ~hint:(Printf.sprintf "write `(%s) -> …`" name)
+          "the parameters of a function type go in parentheses";
       Ast.mk tok.location (Ast.TypeName name)
+  | LParen -> (
+      ignore (advance parser);
+      let params = comma_separated parser parse_type in
+      let close =
+        expect parser Token.RParen "`,` or `)` in this list of parameter types"
+      in
+      match (peek parser).kind with
+      | Arrow ->
+          ignore (advance parser);
+          (* The result is a whole type, so [->] groups to the right. *)
+          let result = parse_type parser in
+          Ast.mk
+            (Location.merge tok.location result.location)
+            (Ast.TypeFunction (params, result))
+      | _ ->
+          Diagnostics.fail
+            (Location.merge tok.location close.location)
+            ~hint:
+              (match params with
+              | [] ->
+                  "a function that takes nothing is written with a result, as \
+                   in `() -> Int`"
+              | [ _ ] ->
+                  "write the type without parentheses, or finish the function \
+                   type, as in `(Int) -> Int`"
+              | _ ->
+                  "finish the function type, as in `(Int, Float) -> Bool`; \
+                   there are no tuple types yet")
+            "parentheses in a type are only for the parameters of a function, \
+             so `->` has to follow them")
   | LowerIdent _ ->
       Diagnostics.fail tok.location
         ~hint:"type names start with an uppercase letter, like `Int`"
@@ -166,13 +217,18 @@ and parse_prefix parser : Ast.expr =
       prefix Ast.Not not_power
   | If -> parse_if parser
   | Let -> parse_let parser
-  | Fn ->
-      Diagnostics.fail tok.location
-        "anonymous functions (`fn`) are not supported yet"
+  | Fn -> parse_lambda parser
   | Fun ->
+      ignore (advance parser);
       Diagnostics.fail tok.location
         ~hint:
-          "to define a local helper, put the `fun` inside a `let … in` block"
+          (* The token is read directly: [peek] would report invalid input
+             after the [fun] before this error. *)
+          (match parser.current.kind with
+          | LParen -> "anonymous functions are written with `fn`, not `fun`"
+          | _ ->
+              "to define a local helper, put the `fun` inside a `let … in` \
+               block")
         "`fun` declares a named function, so it cannot appear inside an \
          expression"
   | _ ->
@@ -180,17 +236,59 @@ and parse_prefix parser : Ast.expr =
         (Printf.sprintf "expected an expression, but found %s" (found tok))
 
 and parse_arguments parser : Ast.expr list =
-  if (peek parser).kind = Token.RParen then []
-  else
-    let rec loop arguments =
-      let argument = parse_expr parser 0 in
-      match (peek parser).kind with
-      | Comma ->
-          ignore (advance parser);
-          loop (argument :: arguments)
-      | _ -> List.rev (argument :: arguments)
-    in
-    loop []
+  comma_separated parser (fun parser -> parse_expr parser 0)
+
+(* An anonymous function. Like [if] and [let], its body extends as far to the
+   right as it can. *)
+and parse_lambda parser : Ast.expr =
+  let fn_tok = advance parser in
+  let tok = peek parser in
+  (match tok.kind with
+  | LParen -> ignore (advance parser)
+  | LowerIdent name ->
+      Diagnostics.fail tok.location
+        ~hint:(Printf.sprintf "write `fn (%s) -> …`" name)
+        "the parameters of an anonymous function go in parentheses"
+  | _ ->
+      Diagnostics.fail tok.location
+        ~hint:"an anonymous function looks like `fn (x) -> x + 1`"
+        (Printf.sprintf "expected `(` after `fn`, but found %s" (found tok)));
+  let params = comma_separated parser parse_lambda_param in
+  ignore (expect parser Token.RParen "`,` or `)` in this parameter list");
+  let tok = peek parser in
+  (match tok.kind with
+  | Arrow -> ignore (advance parser)
+  | Colon ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "the body decides what it returns; to state the type, declare the \
+           function with `fun`"
+        "an anonymous function takes no return type"
+  | _ ->
+      Diagnostics.fail tok.location
+        (Printf.sprintf
+           "expected `->` after the parameters of this `fn`, but found %s"
+           (found tok)));
+  let body = parse_expr parser 0 in
+  let location = Location.merge fn_tok.location body.location in
+  Ast.mk location (Ast.Lambda (params, body))
+
+and parse_lambda_param parser : Ast.lambda_param =
+  let tok = peek parser in
+  match tok.kind with
+  | LowerIdent name ->
+      ignore (advance parser);
+      let annotation =
+        match (peek parser).kind with
+        | Colon ->
+            ignore (advance parser);
+            Some (parse_type parser)
+        | _ -> None
+      in
+      { name = Ast.mk tok.location name; annotation }
+  | _ ->
+      Diagnostics.fail tok.location
+        (Printf.sprintf "expected a parameter name, but found %s" (found tok))
 
 and parse_if parser : Ast.expr =
   let if_tok = advance parser in
@@ -275,6 +373,17 @@ and parse_value parser : Ast.decl =
                name)
       else Diagnostics.fail tok.location message);
   let body = parse_expr parser 0 in
+  (* One way to define a function: a value that is nothing but an [fn] would
+     be a second one, and one that cannot call itself. *)
+  (match body.node with
+  | Lambda _ ->
+      Diagnostics.fail name_tok.location
+        ~hint:(Printf.sprintf "write `fun %s(…) : Type = …`" name)
+        (Printf.sprintf
+           "`%s` is defined as an anonymous function, but a function with a \
+            name is declared with `fun`"
+           name)
+  | _ -> ());
   let location = Location.merge name_tok.location body.location in
   Ast.mk location
     (Ast.Value { name = Ast.mk name_tok.location name; annotation; body })
@@ -326,36 +435,25 @@ and parse_function parser : Ast.decl =
        { name = Ast.mk name_tok.location name; params; return_type; body })
 
 and parse_params parser : Ast.param list =
-  if (peek parser).kind = Token.RParen then []
-  else
-    let parse_param () : Ast.param =
-      let tok = peek parser in
-      match tok.kind with
-      | LowerIdent name -> (
-          ignore (advance parser);
-          match (peek parser).kind with
-          | Colon ->
-              ignore (advance parser);
-              let annotation = parse_type parser in
-              { name = Ast.mk tok.location name; annotation }
-          | _ ->
-              Diagnostics.fail tok.location
-                ~hint:(Printf.sprintf "write `%s : Int`, for example" name)
-                (Printf.sprintf "the parameter `%s` needs a type" name))
-      | _ ->
-          Diagnostics.fail tok.location
-            (Printf.sprintf "expected a parameter name, but found %s"
-               (found tok))
-    in
-    let rec loop params =
-      let param = parse_param () in
-      match (peek parser).kind with
-      | Comma ->
-          ignore (advance parser);
-          loop (param :: params)
-      | _ -> List.rev (param :: params)
-    in
-    loop []
+  let parse_param parser : Ast.param =
+    let tok = peek parser in
+    match tok.kind with
+    | LowerIdent name -> (
+        ignore (advance parser);
+        match (peek parser).kind with
+        | Colon ->
+            ignore (advance parser);
+            let annotation = parse_type parser in
+            { name = Ast.mk tok.location name; annotation }
+        | _ ->
+            Diagnostics.fail tok.location
+              ~hint:(Printf.sprintf "write `%s : Int`, for example" name)
+              (Printf.sprintf "the parameter `%s` needs a type" name))
+    | _ ->
+        Diagnostics.fail tok.location
+          (Printf.sprintf "expected a parameter name, but found %s" (found tok))
+  in
+  comma_separated parser parse_param
 
 let program parser : Ast.program =
   let rec loop declarations =

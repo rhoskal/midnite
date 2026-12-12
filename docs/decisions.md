@@ -18,8 +18,34 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   keyword in front of a declaration; this is for the reader. Standard ML uses
   the same pair, and it leaves `let` to mean local values only, with no
   `let` versus `let rec` and no two idioms for defining a function.
+- **A value is never just an `fn`.** `double = fn (x : Int) -> x * 2` is an
+  error that points to `fun`. Allowing it would bring back two idioms for
+  defining a function, and they would differ in power: a value cannot refer to
+  itself, so only the `fun` form could recurse. That is `let` versus `let rec`
+  again. Allowing it later breaks no program. The cost today is a full
+  signature on a local helper, which goes away with inference.
 - **Top-level values have no keyword,** as in Elm. A file and a `let` block
   then hold exactly the same declarations.
+- **A value cannot use itself, even inside an `fn`.** The order of top-level
+  values comes from what each definition mentions, not from what it calls: a
+  function that is passed along can be called anywhere, so mentioning one
+  counts as running it, and the body of an `fn` counts as part of the
+  definition it is written in. That rejects programs that would run, where a
+  function is built but not called until later. Allowing self-reference only
+  when the definition is literally an `fn`, as OCaml's `let rec` does, would
+  be sound, but it would be `fun` under a second spelling.
+- **Functions cannot be compared.** No answer to `adder(3) == adder(3)` holds
+  on every backend: JavaScript would compare identities and say `False`. Elm
+  has the same problem and stops the program at run time; every type is known
+  here, so it is a compile error. It also keeps how a function is represented
+  unobservable, which is what lets a built-in function passed as a value be a
+  fresh wrapper each time.
+- **The parameter of an `fn` gets its type only from a type that is already
+  stated** where the `fn` is written: never from its body, from the other
+  branch of an `if`, or from later uses. This is the part of inference that
+  needs no engine, and everything it accepts, full inference accepts with the
+  same types. Do not extend it case by case; the next step is inference
+  itself.
 - **`List(a)`, not `List a` or `'a`.** Type application looks like a call, to
   match the rest of the language. OCaml needs the apostrophe only because its
   type names are lowercase too; here a capital letter already tells a type
@@ -65,20 +91,33 @@ without conflicts. These are the walls nearby:
   and would be the one place a newline matters. This needs settling when
   tuples arrive.
 - **`let x = …` with no `in`** (F# and Gleam style) conflicts on `(` and `-`.
-- **A lambda with `->` and a return annotation** conflicts once a type can
+- **A lambda with `->` and a return annotation** conflicts because a type can
   start with a parenthesised list: `fn (a : Int) : (Int, Int) -> …` could be a
   function type. There is no conflict without the annotation, and none with
   `=>` as the lambda arrow.
+- **A parenthesised type that is not followed by `->`** is rejected, so
+  `(Int)` and `(Int, Float)` mean nothing on their own today. That leaves
+  tuples free to take `(Int, Float)`, and `(Int)` to become grouping or stay
+  an error. Whatever tuples do, `(Int, Float) -> Bool` keeps meaning two
+  parameters: a function of one tuple is `((Int, Float)) -> Bool`, as its call
+  is `f((a, b))`.
 - **A standalone signature line** (`square : (Int) -> Int`) conflicts with
   juxtaposed type application (`List a`). It parses cleanly with `List(a)`.
 
 ## Open questions
 
 - **Comparisons accept both number types.** `<` works on two `Int`s or on two
-  `Float`s, and `==` on any two values of one type. That is easy while every
-  function is annotated, but inference needs an answer. The leaning is towards
-  something like `Eq` and `Comparable`, to be explored when inference is
-  designed.
+  `Float`s, and `==` on any two values of one type that is not a function
+  type. That is easy while every function is annotated, but inference needs an
+  answer. The leaning is towards something like `Eq` and `Comparable`, to be
+  explored when inference is designed. Functions would be the first type
+  without an `Eq`.
+- **No shadowing and the parameters of an `fn`.** The rule covers them, so
+  `fn (x) -> …` is an error wherever an `x` is in scope. A parameter also
+  cannot share a name with any top-level declaration, which higher-order
+  functions make easier to hit: a file with `fun twice(f : (Int) -> Int, …)`
+  cannot declare a top-level `f`. If the rule chafes, it will be here first.
+  Letting parameters shadow, and nothing else, would be the smallest way out.
 - **Negating a `Float` that is not a literal** takes `-.`, as in `-.x`. Prefix
   `-` could negate either number type instead. It would be the only arithmetic
   operator that accepts both, and adding it later breaks no program. The cost

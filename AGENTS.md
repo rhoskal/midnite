@@ -41,7 +41,8 @@ raise it instead of working around the rule.
   dotted twin on `Float`s; the two types never mix implicitly. Prefer a
   function to a new operator.
 - **Whitespace is not significant.**
-- **`fun` declares a named function and `fn` an anonymous one.** Top-level
+- **`fun` declares a named function and `fn` an anonymous one.** A function
+  with a name is always a `fun`: a value is never just an `fn`. Top-level
   values take no keyword. Local declarations go in one `let … in` block.
 - **Names.** `snake_case` for values and functions. Types and constructors are
   capitalised, type variables are lowercase, and type parameters go in

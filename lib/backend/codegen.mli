@@ -9,6 +9,12 @@
     declarations followed by a [return]. A [let] in the middle of a larger
     expression becomes an immediately-invoked arrow function.
 
+    A function is a value in JavaScript too. An [fn] becomes an arrow function,
+    and a [fun] that is passed along is referred to by name. A built-in function
+    has no JavaScript function behind it: a call to one is compiled in place,
+    and one that is used as a value becomes an arrow function around the same
+    code.
+
     Both [Int] and [Float] are JavaScript numbers for now, so an [Int] is only
     exact up to 2^53 - 1. Integer literals beyond that are rejected here.
 
