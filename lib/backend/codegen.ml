@@ -50,9 +50,14 @@ let parameters (params : Ast.param list) =
   List.rev names
 
 (* A value of a declared type is an object: its constructor under [$], and the
-   arguments of that constructor under [$0], [$1] and so on. *)
+   arguments of that constructor under [$0], [$1] and so on. A list is one of
+   those, built by the two constructors that {!Semantics.Coverage} names. *)
 let tag = "$"
 let field index = Printf.sprintf "$%d" index
+
+(* Whether [target] was built by [constructor]. *)
+let built_by target constructor =
+  Js.Binary (Js.StrictEqual, Js.Member (target, tag), Js.String constructor)
 
 (* An integer literal. [n] can only be negative in a pattern. *)
 let integer (location : Location.t) n : Js.expr =
@@ -105,6 +110,9 @@ let binary_op (op : Ast.binary_op) : compiled_op =
   | GtEq -> Operator GreaterEqual
   | And -> Operator And
   | Or -> Operator Or
+  | Concat -> Operator Add
+  | Cons -> Helper Cons
+  | Append -> Helper Append
 
 (* A call to a built-in function is compiled in place rather than as a call by
    name. *)
@@ -124,6 +132,12 @@ let builtin_call context (builtin : Type_checker.builtin) arguments : Js.expr =
   | Floor, _ -> whole "floor"
   | Ceiling, _ -> whole "ceil"
   | Truncate, _ -> whole "trunc"
+  | Int_to_string, _ ->
+      (* The digits of a whole number, and [0] for the negative zero that Int
+         arithmetic can produce. *)
+      Js.Call (Js.Ident "String", arguments)
+  | Float_to_string, _ ->
+      Js.Call (helper context Runtime.Float_to_string, arguments)
 
 (* A built-in function used as a value. It has no JavaScript function of its
    own to refer to, so one is written on the spot around the code that a call
@@ -152,33 +166,47 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
   | PatternName identifier -> ([], [ Js.Const (name identifier, target) ])
   | PatternInt n ->
       ([ Js.Binary (Js.StrictEqual, target, integer pattern.location n) ], [])
+  | PatternString text ->
+      ([ Js.Binary (Js.StrictEqual, target, Js.String text) ], [])
   | PatternConstructor ({ node = "True"; _ }, _) -> ([ target ], [])
   | PatternConstructor ({ node = "False"; _ }, _) ->
       ([ Js.Unary (Js.Not, target) ], [])
   | PatternConstructor (constructor, arguments) ->
-      let built_by =
-        if List.mem constructor.node context.alone then []
-        else
-          [
-            Js.Binary
-              ( Js.StrictEqual,
-                Js.Member (target, tag),
-                Js.String constructor.node );
-          ]
+      parts context target
+        (if List.mem constructor.node context.alone then []
+         else [ built_by target constructor.node ])
+        arguments
+  | PatternList [] -> ([ built_by target Coverage.empty_list ], [])
+  | PatternList (first :: rest) ->
+      (* A first element, and a list of the others. *)
+      parts context target
+        [ built_by target Coverage.cons ]
+        [ first; Ast.mk pattern.location (Ast.PatternList rest) ]
+  | PatternCons (first, rest) ->
+      parts context target [ built_by target Coverage.cons ] [ first; rest ]
+
+(* The tests and the names for a value that passes [tests] and whose parts
+   are matched by [patterns], in order. *)
+and parts context target tests (patterns : Ast.pattern list) =
+  List.fold_left
+    (fun (tests, names) (index, pattern) ->
+      let more_tests, more_names =
+        pattern_tests context (Js.Member (target, field index)) pattern
       in
-      List.fold_left
-        (fun (tests, names) (index, argument) ->
-          let more_tests, more_names =
-            pattern_tests context (Js.Member (target, field index)) argument
-          in
-          (tests @ more_tests, names @ more_names))
-        (built_by, [])
-        (List.mapi (fun index argument -> (index, argument)) arguments)
+      (tests @ more_tests, names @ more_names))
+    (tests, [])
+    (List.mapi (fun index pattern -> (index, pattern)) patterns)
 
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
   | Int n -> integer expr.location n
   | Float value -> Js.Number (float_literal value)
+  | String text -> Js.String text
+  | List [] -> helper context Runtime.Empty
+  | List elements ->
+      Js.Call
+        ( helper context Runtime.List,
+          [ Js.Array (List.map (expression context) elements) ] )
   | Var identifier -> (
       (* A built-in name cannot be redefined, so the name alone tells. *)
       match Type_checker.builtin identifier with
@@ -203,6 +231,21 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             [ expression context left; expression context right ] )
       in
       if op = Eq then equal else Js.Unary (Js.Not, equal)
+  | Binary (Concat, _, _) -> (
+      (* [<>] groups from the right and JavaScript's [+] from the left.
+         Joining strings gives the same text either way, so the parts are
+         joined in the order they are written, without parentheses. *)
+      let rec joined (expr : Ast.expr) =
+        match expr.node with
+        | Binary (Concat, left, right) -> joined left @ joined right
+        | _ -> [ expression context expr ]
+      in
+      match joined expr with
+      | first :: rest ->
+          List.fold_left
+            (fun text part -> Js.Binary (Js.Add, text, part))
+            first rest
+      | [] -> invalid_arg "Codegen: nothing to join")
   | Binary (op, left, right) -> (
       let left = expression context left in
       let right = expression context right in
@@ -309,7 +352,7 @@ let constructor ((identifier, arguments) : string * Type_checker.ty list) :
                  :: List.map (fun field -> (field, Js.Ident field)) fields));
           ] )
 
-let program (checked : Type_checker.checked) : Js.stmt list =
+let program ?(needs = []) (checked : Type_checker.checked) : Js.stmt list =
   let context =
     {
       helpers = [];
@@ -342,6 +385,8 @@ let program (checked : Type_checker.checked) : Js.stmt list =
         declaration context decl)
       declarations
   in
+  (* What is wrapped around the module can call helpers too. *)
+  List.iter (fun wanted -> ignore (helper context wanted)) needs;
   let helpers =
     Runtime.all
     |> List.filter (fun helper -> List.mem helper context.helpers)
@@ -361,6 +406,9 @@ let program (checked : Type_checker.checked) : Js.stmt list =
 let generate checked =
   Diagnostics.catch (fun () -> Js.to_string (program checked))
 
+(* What JavaScript says when the stack is full, and what to say instead. *)
+let stack_is_full = "the recursion went too deep for the JavaScript stack"
+
 (* Node.js glue around the module. A failure while the module loads would
    otherwise print a stack trace into the generated file.
 
@@ -376,7 +424,9 @@ let runner_prelude =
 import $process from "node:process";
 
 $process.on("uncaughtException", (error) => {
-  $console.error("runtime error: " + error.message);
+  const full = error instanceof RangeError && /call stack/.test(error.message);
+  $console.error("runtime error: " + (full ? "|}
+  ^ stack_is_full ^ {|" : error.message));
   $process.exit(1);
 });
 |}
@@ -385,20 +435,38 @@ $process.on("uncaughtException", (error) => {
    [Int] from a [Float] or say what a constructor carries, so the type comes
    along, as {!described} puts it, with what every type of the program
    declares. The type of what a constructor carries can mention the parameters
-   of its type by number; [fill] puts the arguments of [type] in their place. *)
+   of its type by number; [fill] puts the arguments of [type] in their place.
+
+   A string is written as a literal, with its quotes and with the escapes that
+   {!Frontend.Token.string_literal} writes. A list is walked in a loop, so
+   that its length costs no stack. *)
 let show =
   {|function $show(value, type, types) {
   if (type === "Int") {
     return String(value);
   }
   if (type === "Float") {
-    return Number.isInteger(value) ? value.toFixed(1) : String(value);
+    return $float_to_string(value);
   }
   if (type === "Bool") {
     return value ? "True" : "False";
   }
+  if (type === "String") {
+    const escapes = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+    const escape = (character) =>
+      escapes[character] ??
+      "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
+    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
+  }
   if (type === "Function") {
     return "<function>";
+  }
+  if (type[0] === "List") {
+    const elements = [];
+    for (let rest = value; rest.$ === "::"; rest = rest.$1) {
+      elements.push($show(rest.$0, type[1], types));
+    }
+    return "[" + elements.join(", ") + "]";
   }
   const fill = (part) => {
     if (typeof part === "number") {
@@ -417,12 +485,13 @@ let show =
 |}
 
 (* A type as [$show] reads it: a string for a type that is built in, a list of
-   the name and the arguments for a declared type, and for a parameter of the
-   type being declared, its place among [parameters]. *)
+   the name and the arguments for a declared type or for a list, and for a
+   parameter of the type being declared, its place among [parameters]. *)
 let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
   match ty with
   | Int -> Js.String "Int"
   | Float -> Js.String "Float"
+  | String -> Js.String "String"
   | Named ("Bool", []) -> Js.String "Bool"
   | Function _ -> Js.String "Function"
   | Named (identifier, arguments) ->
@@ -433,12 +502,15 @@ let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
       | Some index -> Js.Number (string_of_int index)
       | None -> invalid_arg "Codegen: a type variable that is not a parameter")
 
+(* A [main] that is a [String] is what the program has to say, so the text
+   itself is printed. Anything else is printed the way it is written, a string
+   inside it included. *)
 let print_main (checked : Type_checker.checked) =
   match checked.main_type with
   | Int -> {|$console.log(String(main));|}
   | Named ("Bool", []) -> {|$console.log(main ? "True" : "False");|}
-  | Float ->
-      {|$console.log(Number.isInteger(main) ? main.toFixed(1) : String(main));|}
+  | Float -> {|$console.log($float_to_string(main));|}
+  | String -> {|$console.log(main);|}
   | Named _ as ty ->
       let types =
         Js.Object
@@ -478,7 +550,14 @@ let print_main (checked : Type_checker.checked) =
   | Variable _ -> invalid_arg "Codegen: the type of main is not known"
 
 let generate_runnable (checked : Type_checker.checked) =
+  (* Printing a [Float], on its own or inside another value, goes through the
+     helper that [float_to_string] compiles to. *)
+  let needs =
+    match checked.main_type with
+    | Named ("Bool", []) | Int | String | Function _ | Variable _ -> []
+    | Float | Named _ -> [ Runtime.Float_to_string ]
+  in
   Result.map
     (fun javascript ->
       String.concat "\n" [ runner_prelude; javascript; print_main checked; "" ])
-    (generate checked)
+    (Diagnostics.catch (fun () -> Js.to_string (program ~needs checked)))

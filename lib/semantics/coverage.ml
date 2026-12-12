@@ -1,9 +1,13 @@
 type pattern =
   | Anything
   | Number of int64
+  | Text of string
   | Constructed of string * pattern list
 
 type siblings = string -> (string * int) list
+
+let empty_list = "[]"
+let cons = "::"
 
 (* The work is done on rows of patterns: a row matches a list of values when
    each pattern matches the value in its place. A match starts as one row of
@@ -28,16 +32,17 @@ let specialize constructor arity rows =
       | Constructed (name, arguments), rest ->
           if name = constructor then Some (arguments @ rest) else None
       | Anything, rest -> Some (anything arity @ rest)
-      | Number _, _ -> None)
+      | (Number _ | Text _), _ -> None)
     rows
 
-(* The rows that can still match when the first value is [number], without
-   that value. *)
-let specialize_number number rows =
+(* The rows that can still match when the first value is the one that
+   [literal] stands for, a [Number] or a [Text], without that value. *)
+let specialize_literal literal rows =
   List.filter_map
     (fun row ->
       match first_of row with
-      | Number other, rest -> if other = number then Some rest else None
+      | ((Number _ | Text _) as other), rest ->
+          if other = literal then Some rest else None
       | Anything, rest -> Some rest
       | Constructed _, _ -> None)
     rows
@@ -48,20 +53,22 @@ let default rows =
     (fun row ->
       match first_of row with
       | Anything, rest -> Some rest
-      | (Number _ | Constructed _), _ -> None)
+      | (Number _ | Text _ | Constructed _), _ -> None)
     rows
 
-(* The constructors that the first patterns of [rows] name, and the numbers. *)
+(* The constructors that the first patterns of [rows] name, and the numbers
+   and strings. *)
 let named rows =
   List.fold_left
-    (fun (constructors, numbers) row ->
+    (fun (constructors, literals) row ->
       match first_of row with
       | Constructed (name, _), _ ->
           ( (if List.mem name constructors then constructors
              else name :: constructors),
-            numbers )
-      | Number number, _ -> (constructors, number :: numbers)
-      | Anything, _ -> (constructors, numbers))
+            literals )
+      | ((Number _ | Text _) as literal), _ ->
+          (constructors, literal :: literals)
+      | Anything, _ -> (constructors, literals))
     ([], []) rows
 
 (* Every constructor of the type that the first patterns of [rows] are about,
@@ -83,8 +90,8 @@ let rec useful ~siblings rows row =
       useful ~siblings
         (specialize name (List.length arguments) rows)
         (arguments @ rest)
-  | Number number :: rest ->
-      useful ~siblings (specialize_number number rows) rest
+  | ((Number _ | Text _) as literal) :: rest ->
+      useful ~siblings (specialize_literal literal rows) rest
   | Anything :: rest -> (
       match constructors ~siblings rows with
       | Some (all, None) ->
@@ -99,7 +106,8 @@ let rec useful ~siblings rows row =
       | Some (_, Some _) | None ->
           (* Some value starts with none of what the rows name: a constructor
              that is left out or, since no list of them is complete, another
-             number. Only the rows that take anything can stop it. *)
+             number or another string. Only the rows that take anything can
+             stop it. *)
           useful ~siblings (default rows) rest)
 
 (* A list of [width] values that no row matches, as patterns. *)
@@ -129,10 +137,19 @@ let rec uncovered ~siblings rows width =
         let first =
           match snd (named rows) with
           | [] -> Anything
+          | Text _ :: _ as texts ->
+              (* The empty string, or else the shortest run of the letter [a]
+                 that no row names. *)
+              let rec unused candidate =
+                if List.mem (Text candidate) texts then unused (candidate ^ "a")
+                else candidate
+              in
+              Text (unused "")
           | numbers ->
               (* The smallest number from zero up that no row names. *)
               let rec unused candidate =
-                if List.mem candidate numbers then unused (Int64.succ candidate)
+                if List.mem (Number candidate) numbers then
+                  unused (Int64.succ candidate)
                 else candidate
               in
               Number (unused 0L)
@@ -155,10 +172,35 @@ let unreachable ~siblings ~earlier pattern =
        (List.map (fun pattern -> [ pattern ]) earlier)
        [ pattern ])
 
+(* The patterns for the elements at the front of the list that [pattern]
+   matches, and the pattern for the list that is left after them. *)
+let rec front found pattern =
+  match pattern with
+  | Constructed (name, [ first; rest ]) when name = cons ->
+      front (first :: found) rest
+  | _ -> (List.rev found, pattern)
+
 let rec to_string pattern =
   match pattern with
   | Anything -> "_"
   | Number number -> Int64.to_string number
+  | Text text -> Frontend.Token.string_literal text
+  | Constructed (name, [ _; _ ]) when name = cons -> (
+      match front [] pattern with
+      | elements, Constructed (name, []) when name = empty_list ->
+          (* Every element is accounted for. *)
+          Printf.sprintf "[%s]"
+            (String.concat ", " (List.map to_string elements))
+      | elements, rest ->
+          (* [::] groups from the right, so only an element that is itself
+             written with [::] needs parentheses. *)
+          let element pattern =
+            match front [] pattern with
+            | _ :: _, rest when rest <> Constructed (empty_list, []) ->
+                Printf.sprintf "(%s)" (to_string pattern)
+            | _ -> to_string pattern
+          in
+          String.concat " :: " (List.map element elements @ [ to_string rest ]))
   | Constructed (name, []) -> name
   | Constructed (name, arguments) ->
       Printf.sprintf "%s(%s)" name

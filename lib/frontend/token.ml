@@ -1,6 +1,7 @@
 type token_kind =
   | Int of int64
   | Float of float
+  | String of string
   | LowerIdent of string
   | UpperIdent of string
   | Fun
@@ -30,6 +31,9 @@ type token_kind =
   | DivDot
   | Power
   | PowerDot
+  | ColonColon
+  | PlusPlus
+  | LessGreater
   | EqualEqual
   | NotEqual
   | Less
@@ -38,6 +42,8 @@ type token_kind =
   | GreaterEqual
   | LParen
   | RParen
+  | LBracket
+  | RBracket
   | Comma
   | Colon
   | Arrow
@@ -76,11 +82,30 @@ let keywords =
 
 let keyword name = List.assoc_opt name keywords
 
+let string_literal text =
+  let buffer = Buffer.create (String.length text + 2) in
+  Buffer.add_char buffer '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buffer "\\\""
+      | '\\' -> Buffer.add_string buffer "\\\\"
+      | '\n' -> Buffer.add_string buffer "\\n"
+      | '\t' -> Buffer.add_string buffer "\\t"
+      | '\r' -> Buffer.add_string buffer "\\r"
+      | c when Char.code c < 0x20 || Char.code c = 0x7F ->
+          Printf.bprintf buffer "\\u{%X}" (Char.code c)
+      | c -> Buffer.add_char buffer c)
+    text;
+  Buffer.add_char buffer '"';
+  Buffer.contents buffer
+
 (* The name of the constructor and, for fixed tokens, the text that spells it. *)
 let name_and_spelling kind =
   match kind with
   | Int _ -> ("Int", None)
   | Float _ -> ("Float", None)
+  | String _ -> ("String", None)
   | LowerIdent _ -> ("LowerIdent", None)
   | UpperIdent _ -> ("UpperIdent", None)
   | Fun -> ("Fun", Some "fun")
@@ -110,6 +135,9 @@ let name_and_spelling kind =
   | DivDot -> ("DivDot", Some "/.")
   | Power -> ("Power", Some "^")
   | PowerDot -> ("PowerDot", Some "^.")
+  | ColonColon -> ("ColonColon", Some "::")
+  | PlusPlus -> ("PlusPlus", Some "++")
+  | LessGreater -> ("LessGreater", Some "<>")
   | EqualEqual -> ("EqualEqual", Some "==")
   | NotEqual -> ("NotEqual", Some "/=")
   | Less -> ("Less", Some "<")
@@ -118,6 +146,8 @@ let name_and_spelling kind =
   | GreaterEqual -> ("GreaterEqual", Some ">=")
   | LParen -> ("LParen", Some "(")
   | RParen -> ("RParen", Some ")")
+  | LBracket -> ("LBracket", Some "[")
+  | RBracket -> ("RBracket", Some "]")
   | Comma -> ("Comma", Some ",")
   | Colon -> ("Colon", Some ":")
   | Arrow -> ("Arrow", Some "->")
@@ -132,6 +162,7 @@ let describe kind =
   match (kind, name_and_spelling kind) with
   | Int n, _ -> Printf.sprintf "the number `%Ld`" n
   | Float f, _ -> Printf.sprintf "the number `%g`" f
+  | String text, _ -> Printf.sprintf "the string `%s`" (string_literal text)
   | LowerIdent name, _ | UpperIdent name, _ ->
       Printf.sprintf "the name `%s`" name
   | EOF, _ -> "the end of the file"
@@ -146,6 +177,8 @@ let to_string (tok : token) : string =
   | EOF -> Printf.sprintf "EOF @ %s" location
   | Int n -> Printf.sprintf "Int(%Ld) [%s] @ %s" n tok.lexeme location
   | Float f -> Printf.sprintf "Float(%g) [%s] @ %s" f tok.lexeme location
+  | String text ->
+      Printf.sprintf "String(%s) [%s] @ %s" text tok.lexeme location
   | Error message ->
       Printf.sprintf "Error(%s) [%s] @ %s" message tok.lexeme location
   | _ -> Printf.sprintf "%s [%s] @ %s" name tok.lexeme location

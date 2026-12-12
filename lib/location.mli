@@ -15,7 +15,9 @@ type span = { start : int; stop : int }
 type position = { line : int; column : int }
 (** Human-readable source position.
 
-    Both [line] and [column] are 1-based. *)
+    Both [line] and [column] are 1-based. A column is a character, not a byte:
+    text that is not ASCII, which a string or a comment can hold, moves what
+    follows it by one column for each character. *)
 
 type t = { filename : string; span : span; position : position }
 (** Full source location for a syntactic element.

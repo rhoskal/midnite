@@ -484,6 +484,257 @@ let test_float_literals () =
       check (float 0.0) "second" 1000.5 b
   | _ -> fail "expected two floats"
 
+(* The text that the only token of [source] stands for, which must be a
+   string. *)
+let string_value source =
+  match tokens source with
+  | [ { kind = Token.String text; _ } ] -> text
+  | _ -> fail ("expected a single string token for: " ^ source)
+
+(* The error among the tokens of [source], as "column: `lexeme`: message". *)
+let string_error source =
+  match
+    List.filter
+      (fun (tok : Token.token) ->
+        match tok.kind with Token.Error _ -> true | _ -> false)
+      (tokens source)
+  with
+  | [ ({ kind = Token.Error message; _ } as tok) ] ->
+      Printf.sprintf "%d: `%s`: %s" tok.location.position.column tok.lexeme
+        message
+  | _ -> fail ("expected a single error token for: " ^ source)
+
+let test_string_literals () =
+  check string "plain" "hello" (string_value {|"hello"|});
+  check string "empty" "" (string_value {|""|});
+  check string "spaces and a hash" "a # b" (string_value {|"a # b"|});
+  check string "single quotes inside" "it's" (string_value {|"it's"|});
+  check string "not ASCII" "h\xc3\xa9llo \xf0\x9f\x98\x80"
+    (string_value "\"h\xc3\xa9llo \xf0\x9f\x98\x80\"");
+  check (list string) "kinds"
+    [ "LowerIdent"; "LessGreater"; "String"; "RParen" ]
+    (kinds {|name <> "!")|});
+  check (list string) "the lexeme keeps the quotes" [ {|"a\nb"|} ]
+    (lexemes {|"a\nb"|})
+
+let test_string_escapes () =
+  check string "newline, tab and return" "a\nb\tc\rd"
+    (string_value {|"a\nb\tc\rd"|});
+  check string "quote and backslash" {|say "hi" \ bye|}
+    (string_value {|"say \"hi\" \\ bye"|});
+  check string "a character by its number" "A\xc3\xa9\xf0\x9f\x98\x80"
+    (string_value {|"\u{41}\u{e9}\u{1F600}"|});
+  check string "leading zeros" "A" (string_value {|"\u{000041}"|});
+  check string "the first and the last character" "\x00\xf4\x8f\xbf\xbf"
+    (string_value {|"\u{0}\u{10FFFF}"|})
+
+let test_string_escape_errors () =
+  check string "an unknown escape"
+    "4: `\\q`: `\\q` is not an escape in a string; the escapes are `\\n`, \
+     `\\t`, `\\r`, `\\\"`, `\\\\` and `\\u{…}`"
+    (string_error {|"ab\q"|});
+  check string "a single quote needs none"
+    "4: `\\'`: `\\'` is not an escape in a string; a `'` needs no `\\` in \
+     front of it"
+    (string_error {|"it\'s"|});
+  check string "a byte in hexadecimal, as in C"
+    "2: `\\x41`: `\\x41` is not an escape in a string; a character is written \
+     by its number as `\\u{41}`"
+    (string_error {|"\x41"|});
+  check string "four digits without braces, as in JavaScript"
+    "2: `\\u00e9`: `\\u00e9` is not an escape in a string; the number of a \
+     character goes in braces, as `\\u{00e9}`"
+    (string_error {|"\u00e9"|});
+  check string "nothing between the braces"
+    "2: `\\u{}`: `\\u{}` is not a character; the number of one goes between \
+     the braces in hexadecimal, as in `\\u{1F600}`"
+    (string_error {|"\u{}"|});
+  check string "not hexadecimal"
+    "2: `\\u{smile}`: `\\u{smile}` is not a character; the number of one goes \
+     between the braces in hexadecimal, as in `\\u{1F600}`"
+    (string_error {|"\u{smile}"|});
+  check string "too large"
+    "2: `\\u{110000}`: `\\u{110000}` is not a character; the largest one is \
+     `\\u{10FFFF}`"
+    (string_error {|"\u{110000}"|});
+  check string "too many digits"
+    "2: `\\u{0000041}`: `\\u{0000041}` has more than six digits; the number of \
+     a character has six at most, and the largest one is `\\u{10FFFF}`"
+    (string_error {|"\u{0000041}"|});
+  check string "half of a character in UTF-16"
+    "2: `\\u{D800}`: `\\u{D800}` is not a character; the numbers from D800 to \
+     DFFF are set aside for UTF-16 and never stand for a character of their \
+     own"
+    (string_error {|"\u{D800}"|});
+  check string "no closing brace"
+    "3: `\\u{41`: `\\u{41` is missing its closing `}`, as in `\\u{1F600}`"
+    (string_error {|"a\u{41"|});
+  check string "only the first flaw is reported"
+    "2: `\\q`: `\\q` is not an escape in a string; the escapes are `\\n`, \
+     `\\t`, `\\r`, `\\\"`, `\\\\` and `\\u{…}`"
+    (string_error {|"\q\w"|})
+
+let test_string_interpolation () =
+  check string "a dollar and a brace, as in JavaScript"
+    "9: `${`: `${` does not put a value into a string; join the parts with \
+     `<>`, as in `\"hello, \" <> name`, or write `\\u{24}{` for the two \
+     characters themselves"
+    (string_error {|"hello, ${name}"|});
+  check string "a hash and a brace, as in Elixir"
+    "9: `#{`: `#{` does not put a value into a string; join the parts with \
+     `<>`, as in `\"hello, \" <> name`, or write `\\u{23}{` for the two \
+     characters themselves"
+    (string_error {|"hello, #{name}"|});
+  check string "a backslash and a parenthesis, as in Swift"
+    "9: `\\(`: `\\(` does not put a value into a string; join the parts with \
+     `<>`, as in `\"hello, \" <> name`"
+    (string_error {|"hello, \(name)"|});
+  check string "either sign alone is itself" "$5 #1 {x}"
+    (string_value {|"$5 #1 {x}"|});
+  check string "the two characters, with an escape" "${name}"
+    (string_value {|"\u{24}{name}"|})
+
+let test_string_that_is_not_closed () =
+  let not_closed =
+    "this string is not closed; a string ends on the line it starts on, and a \
+     line break in it is written `\\n`"
+  in
+  check string "at the end of the file"
+    (Printf.sprintf "8: `\"hello`: %s" not_closed)
+    (string_error {|name = "hello|});
+  check (list string) "the next line is lexed as usual"
+    [ "LowerIdent"; "Equals"; "Error"; "LowerIdent"; "Equals"; "Int" ]
+    (kinds "a = \"hello\nb = 1");
+  check (list string) "a carriage return ends the line as well"
+    [ "Error"; "Int" ] (kinds "\"hello\r\n1");
+  check string "a backslash at the end of the line"
+    (Printf.sprintf "1: `\"hello\\`: %s" not_closed)
+    (string_error "\"hello\\\n");
+  check string "three quotes, for a string that spans lines"
+    "1: `\"\"\"`: a string that spans lines, written with `\"\"\"`, is not \
+     built yet; a string ends on the line it starts on, and a line break in it \
+     is written `\\n`"
+    (match tokens "\"\"\"" with
+    | [ ({ kind = Token.Error message; _ } as tok) ] ->
+        Printf.sprintf "%d: `%s`: %s" tok.location.position.column tok.lexeme
+          message
+    | _ -> fail "expected a single error token")
+
+let test_string_raw_characters () =
+  check string "a tab" "3: `\t`: a tab in a string is written `\\t`"
+    (string_error "\"a\tb\"");
+  check string "another control character"
+    "2: `\x07`: the control character U+0007 in a string is written `\\u{7}`"
+    (string_error "\"\x07\"");
+  check string "a byte that is not UTF-8"
+    "3: `\xff`: this string holds a byte that is not UTF-8 text"
+    (string_error "\"a\xffb\"")
+
+let test_quotes_of_other_languages () =
+  check string "single quotes"
+    "`'hello'` is not a string in Midnite; write `\"hello\"`, with double \
+     quotes"
+    (error_message "'hello'");
+  check string "an empty string"
+    "`''` is not a string in Midnite; write `\"\"`, with double quotes"
+    (error_message "''");
+  check string "a double quote inside"
+    "`'say \"hi\"'` is not a string in Midnite; write `\"say \\\"hi\\\"\"`, \
+     with double quotes"
+    (error_message {|'say "hi"'|});
+  check string "an escaped single quote inside"
+    "`'it\\'s'` is not a string in Midnite; write `\"it's\"`, with double \
+     quotes"
+    (error_message {|'it\'s'|});
+  check string "a character"
+    "`'a'` is not a character in Midnite, which has no type for one; write the \
+     String `\"a\"`"
+    (error_message "'a'");
+  check string "a character that is not ASCII"
+    "`'\xc3\xa9'` is not a character in Midnite, which has no type for one; \
+     write the String `\"\xc3\xa9\"`"
+    (error_message "'\xc3\xa9'");
+  check string "an escaped character"
+    "`'\\n'` is not a character in Midnite, which has no type for one; write \
+     the String `\"\\n\"`"
+    (error_message {|'\n'|});
+  check string "backticks"
+    "a string takes double quotes, not backticks; write `\"hello\"`"
+    (error_message "`hello`");
+  check (list string) "a quote that is not closed is one character"
+    [ "LowerIdent"; "Colon"; "Error"; "LowerIdent" ]
+    (kinds "x : 'a");
+  check string "and says what it could have been"
+    "5: `'`: `'` means nothing on its own in Midnite; a string takes double \
+     quotes, and a type variable is a plain lowercase name such as `a`"
+    (string_error "x : 'a");
+  (* Two type variables, as OCaml writes them: the second quote does not close
+     a string that the first one opened. *)
+  check (list string) "a quoted name before another is a token of its own"
+    [ "LowerIdent"; "Colon"; "Error"; "Arrow"; "Error"; "LowerIdent" ]
+    (kinds "f : 'a -> 'b");
+  (match tokens "f : 'elem, 'b" with
+  | [ _; _; { kind = Token.Error message; lexeme; location }; _; _; _ ] ->
+      check string "its text" "'elem" lexeme;
+      check int "its column" 5 location.position.column;
+      check string "its message"
+        "`'elem` is not a type variable in Midnite; write `elem`, without the \
+         quote"
+        message
+  | _ -> fail "expected six tokens");
+  check string "a string in single quotes before a closing parenthesis is one"
+    "1: `'a b'`: `'a b'` is not a string in Midnite; write `\"a b\"`, with \
+     double quotes"
+    (string_error "'a b')")
+
+let test_columns_count_characters () =
+  match tokens "\"h\xc3\xa9llo \xf0\x9f\x98\x80\" <> 1" with
+  | [ text; op; number ] ->
+      check int "the string" 1 text.location.position.column;
+      check (pair int int) "its bytes" (0, 13)
+        (text.location.span.start, text.location.span.stop);
+      check int "the operator" 11 op.location.position.column;
+      check int "the number" 14 number.location.position.column
+  | _ -> fail "expected three tokens"
+
+let test_list_tokens () =
+  check (list string) "kinds"
+    [ "LBracket"; "Int"; "Comma"; "Int"; "RBracket" ]
+    (kinds "[1, 2]");
+  check (list string) "an empty list" [ "LBracket"; "RBracket" ] (kinds "[]");
+  check (list string) "operators"
+    [ "LowerIdent"; "ColonColon"; "LowerIdent"; "PlusPlus"; "LowerIdent" ]
+    (kinds "x :: xs ++ ys");
+  check (list string) "without spaces"
+    [ "x"; "::"; "xs"; "++"; "ys" ]
+    (lexemes "x::xs++ys");
+  check (list string) "a colon alone is still a colon"
+    [ "LowerIdent"; "Colon"; "UpperIdent" ]
+    (kinds "x : Int");
+  check (list string) "the comparisons are unaffected"
+    [ "Less"; "LessEqual"; "LessGreater"; "Greater"; "GreaterEqual" ]
+    (kinds "< <= <> > >=");
+  check (list string) "and so are the Float operators"
+    [ "Plus"; "PlusDot"; "PlusPlus" ]
+    (kinds "+ +. ++")
+
+let test_list_spellings () =
+  check string "append, as in OCaml"
+    "`@` is not an operator in Midnite; write `++` to append two lists"
+    (error_message "@");
+  check string "a range"
+    "`..` is not an operator in Midnite; a function builds a run of numbers, \
+     as in `fun range(low, high) = if low > high then [] else low :: range(low \
+     + 1, high)`"
+    ( string_error "1..5" |> fun text ->
+      String.sub text
+        (String.index text ':' + 8)
+        (String.length text - String.index text ':' - 8) );
+  check string "three dots"
+    "`...` is not an operator in Midnite; write `first :: rest` for a first \
+     element and the rest of a list, or `++` to append two lists"
+    (error_message "...")
+
 let test_dot_needs_a_digit_after_it () =
   (* [1.] is not a float, so the dot stays free for other syntax later. *)
   check (list string) "kinds" [ "Int"; "Error"; "LowerIdent" ] (kinds "1.x");
@@ -670,6 +921,27 @@ let () =
           test_case "underscores in the fraction" `Quick
             test_underscores_in_fraction;
           test_case "integer too large" `Quick test_integer_too_large;
+        ] );
+      ( "strings",
+        [
+          test_case "literals" `Quick test_string_literals;
+          test_case "escapes" `Quick test_string_escapes;
+          test_case "escapes that do not exist" `Quick test_string_escape_errors;
+          test_case "interpolation from other languages" `Quick
+            test_string_interpolation;
+          test_case "a string that is not closed" `Quick
+            test_string_that_is_not_closed;
+          test_case "characters that need an escape" `Quick
+            test_string_raw_characters;
+          test_case "quotes from other languages" `Quick
+            test_quotes_of_other_languages;
+          test_case "columns count characters" `Quick
+            test_columns_count_characters;
+        ] );
+      ( "lists",
+        [
+          test_case "brackets and operators" `Quick test_list_tokens;
+          test_case "spellings from other languages" `Quick test_list_spellings;
         ] );
       ( "comments and locations",
         [

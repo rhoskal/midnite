@@ -39,6 +39,9 @@ type binary_op =
   | And  (** [and] *)
   | Or  (** [or] *)
   | Xor  (** [xor] *)
+  | Concat  (** [<>]: joins two [String]s *)
+  | Cons  (** [::]: puts an element in front of a list *)
+  | Append  (** [++]: appends two lists *)
 
 (** A type as written in an annotation. *)
 type type_expr_node =
@@ -59,16 +62,29 @@ type pattern_node =
   | PatternWildcard  (** [_]: matches anything and names nothing. *)
   | PatternName of string  (** A name: matches anything and names it. *)
   | PatternInt of int64  (** An [Int] literal, such as [0] or [-1]. *)
+  | PatternString of string
+      (** A [String] literal, given as the text it stands for. *)
+  | PatternList of pattern list
+      (** A list of exactly as many elements as there are patterns, with a
+          pattern for each: [[]], [[only]], [[first, second]]. *)
+  | PatternCons of pattern * pattern
+      (** [first :: rest]: a list that has a first element, with a pattern for
+          it and one for the list of the others. *)
   | PatternConstructor of string located * pattern list
       (** A constructor with a pattern for each of its arguments: [None],
           [Node(left, _, Leaf)]. *)
 
 and pattern = pattern_node located
+(** A pattern. Parentheses around one leave no node behind, but its location
+    covers them. *)
 
 (** Represents the structure of expressions before location annotation. *)
 type expr_node =
   | Int of int64
   | Float of float
+  | String of string
+      (** A string literal, given as the text it stands for, in UTF-8. *)
+  | List of expr list  (** A list literal: [[]], [[1, 2, 3]]. *)
   | Var of string  (** A reference to a value, parameter or function. *)
   | Constructor of string
       (** A constructor such as [True] or [Some]. One that carries data is
@@ -169,4 +185,4 @@ val type_expr_source : type_expr -> string
 
 val pattern_source : pattern -> string
 (** [pattern_source pattern] is the pattern as it is written in source, such as
-    ["Node(left, _, Leaf)"]. *)
+    ["Node(left, _, Leaf)"] or ["first :: rest"]. *)

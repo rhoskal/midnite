@@ -126,9 +126,9 @@ let test_runnable_prints_main () =
   in
   ends_with "export { main };\n\n$console.log(String(main));\n" "main = 1";
   ends_with "$console.log(main ? \"True\" : \"False\");\n" "main = True";
-  ends_with
-    "$console.log(Number.isInteger(main) ? main.toFixed(1) : String(main));\n"
-    "main = 1.5"
+  ends_with "$console.log($float_to_string(main));\n" "main = 1.5";
+  (* A String is what the program has to say, so it is printed as it is. *)
+  ends_with "$console.log(main);\n" {|main = "hello"|}
 
 let test_runnable_reports_failures () =
   check bool "handler comes first" true
@@ -159,7 +159,8 @@ let test_runnable_leaves_node_names_to_the_program () =
 import $process from "node:process";
 
 $process.on("uncaughtException", (error) => {
-  $console.error("runtime error: " + error.message);
+  const full = error instanceof RangeError && /call stack/.test(error.message);
+  $console.error("runtime error: " + (full ? "the recursion went too deep for the JavaScript stack" : error.message));
   $process.exit(1);
 });
 
@@ -189,13 +190,27 @@ function $show(value, type, types) {
     return String(value);
   }
   if (type === "Float") {
-    return Number.isInteger(value) ? value.toFixed(1) : String(value);
+    return $float_to_string(value);
   }
   if (type === "Bool") {
     return value ? "True" : "False";
   }
+  if (type === "String") {
+    const escapes = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+    const escape = (character) =>
+      escapes[character] ??
+      "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
+    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
+  }
   if (type === "Function") {
     return "<function>";
+  }
+  if (type[0] === "List") {
+    const elements = [];
+    for (let rest = value; rest.$ === "::"; rest = rest.$1) {
+      elements.push($show(rest.$0, type[1], types));
+    }
+    return "[" + elements.join(", ") + "]";
   }
   const fill = (part) => {
     if (typeof part === "number") {
@@ -233,15 +248,15 @@ let shown source =
 
 let shows expected source () = check string source expected (shown source)
 
-let test_module_has_no_show () =
-  let contains needle text =
-    let rec search index =
-      index + String.length needle <= String.length text
-      && (String.sub text index (String.length needle) = needle
-         || search (index + 1))
-    in
-    search 0
+let contains needle text =
+  let rec search index =
+    index + String.length needle <= String.length text
+    && (String.sub text index (String.length needle) = needle
+       || search (index + 1))
   in
+  search 0
+
+let test_module_has_no_show () =
   check bool "the module does not print" false
     (contains "$show"
        (javascript "type Option(a) = Some(a) | None\nmain = Some(1.5)"));
@@ -250,6 +265,48 @@ let test_module_has_no_show () =
        (runnable
           "type Option(a) = Some(a) | None\n\
            main = match Some(1) with | Some(n) -> n | None -> 0 end"))
+
+(* A [main] that is a String is the text itself, and a String inside another
+   value is written the way it is in Midnite. *)
+let test_runnable_prints_strings_and_lists () =
+  check bool "a String is printed as it is" true
+    (String.ends_with ~suffix:"$console.log(main);\n" (runnable {|main = "a"|}));
+  check bool "which takes no helper" false
+    (contains "$show" (runnable {|main = "a"|}));
+  check string "a list goes through the helper, with the type of its elements"
+    {|$console.log($show(main, ["List", "String"], {}));|}
+    (shown {|main = ["a"]|});
+  check string "a list of lists"
+    {|$console.log($show(main, ["List", ["List", "Int"]], {}));|}
+    (shown "main = [[1]]");
+  check string "a list inside a declared type"
+    {|$console.log($show(main, ["Option", ["List", "Int"]], { Option: { Some: [0], None: [] } }));|}
+    (shown "type Option(a) = Some(a) | None\nmain = Some([1])");
+  check string "a declared type that carries a list and a String"
+    {|$console.log($show(main, ["Team"], { Team: { Team: ["String", ["List", "String"]] } }));|}
+    (shown {|type Team = Team(String, List(String))
+main = Team("a", ["b"])|})
+
+(* A Float is printed by the helper that [float_to_string] compiles to, so the
+   script brings it along even when the program does not use it. *)
+let test_runnable_brings_the_float_helper () =
+  let has_helper source =
+    contains "function $float_to_string(value) {" (runnable source)
+  in
+  check bool "a Float" true (has_helper "main = 1.5");
+  check bool "a list, which may hold one" true (has_helper "main = [1.5]");
+  check bool "an Int" false (has_helper "main = 1");
+  check bool "a Bool" false (has_helper "main = True");
+  check bool "a String" false (has_helper {|main = "a"|});
+  check bool "the module on its own" false
+    (contains "$float_to_string" (javascript "main = 1.5"))
+
+let test_runnable_reports_a_full_stack () =
+  check bool "a full stack gets a message of its own" true
+    (contains
+       {|const full = error instanceof RangeError && /call stack/.test(error.message);
+  $console.error("runtime error: " + (full ? "the recursion went too deep for the JavaScript stack" : error.message));|}
+       (runnable "main = 1"))
 
 let () =
   run "Code generator tests"
@@ -659,6 +716,279 @@ export { widen, main };
             test_integer_too_large_for_javascript;
           test_case "integer pattern too large for JavaScript" `Quick
             test_integer_pattern_too_large_for_javascript;
+        ] );
+      ( "strings",
+        [
+          test_case "a string" `Quick (compiles_to {|"hello"|} {|"hello"|});
+          test_case "the empty string" `Quick (compiles_to {|""|} {|""|});
+          test_case "escapes are written the way JavaScript reads them" `Quick
+            (compiles_to {|"a\tb\"c\\d\n\r😀\u0007\u007F\u2028\u2029é"|}
+               {|"a\tb\"c\\d\n\r\u{1F600}\u{7}\u{7f}\u{2028}\u{2029}é"|});
+          test_case "a dollar and a brace are two characters" `Quick
+            (compiles_to {|"${x}"|} {|"\u{24}{x}"|});
+          test_case "<> is +" `Quick (compiles_to {|"a" + "b"|} {|"a" <> "b"|});
+          test_case "a chain of <> needs no parentheses" `Quick
+            (compiles_to {|"a" + "b" + "c" + "d"|} {|"a" <> "b" <> "c" <> "d"|});
+          test_case "nor do parentheses in the source" `Quick
+            (compiles_to {|"a" + "b" + "c" + "d"|}
+               {|("a" <> "b") <> ("c" <> "d")|});
+          test_case "an if beside <> keeps its parentheses" `Quick
+            (compiles_to {|"a" + (true ? "b" : "c")|}
+               {|"a" <> (if True then "b" else "c")|});
+          test_case "equality of strings is strict" `Quick
+            (compiles_to {|"a" === "b" && "a" !== "c"|}
+               {|"a" == "b" and "a" /= "c"|});
+          test_case "int_to_string" `Quick
+            (compiles_to {|"n = " + String(1 + 2)|}
+               {|"n = " <> int_to_string(1 + 2)|});
+          test_case "float_to_string has a helper" `Quick
+            (generates
+               {|function $float_to_string(value) {
+  const text = String(value);
+  return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
+}
+
+const main = $float_to_string(1.5);
+
+export { main };
+|}
+               "main = float_to_string(1.5)");
+          test_case "the two as values" `Quick
+            (generates
+               {|function $float_to_string(value) {
+  const text = String(value);
+  return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
+}
+
+function apply(f, x) {
+  return f(x);
+}
+
+const main = apply((x) => String(x), 1) + apply((x) => $float_to_string(x), 2.5);
+
+export { apply, main };
+|}
+               "fun apply(f, x) = f(x)\n\
+                main = apply(int_to_string, 1) <> apply(float_to_string, 2.5)");
+        ] );
+      ( "lists",
+        [
+          test_case "the empty list is one value" `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+const main = $empty;
+
+export { main };
+|}
+               "main : List(Int) = []");
+          test_case "a list is built from its elements" `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+function $cons(first, rest) {
+  return { $: "::", $0: first, $1: rest };
+}
+
+function $list(elements) {
+  let list = $empty;
+  for (let index = elements.length - 1; index >= 0; index--) {
+    list = $cons(elements[index], list);
+  }
+  return list;
+}
+
+const main = $list([1, 2 + 3, 4]);
+
+export { main };
+|}
+               "main = [1, 2 + 3, 4]");
+          test_case "lists nest" `Quick
+            (compiles_to {|$list([$list(["a"]), $empty])|} {|[["a"], []]|});
+          test_case ":: builds one cell" `Quick
+            (generates
+               {|function $cons(first, rest) {
+  return { $: "::", $0: first, $1: rest };
+}
+
+function push(list, element) {
+  return $cons(element, list);
+}
+
+const main = 1;
+
+export { push, main };
+|}
+               "fun push(list, element) = element :: list\nmain = 1");
+          test_case ":: groups from the right" `Quick
+            (compiles_to "$cons(1, $cons(2, $empty))" "1 :: 2 :: []");
+          test_case "++ copies the left list in front of the right one" `Quick
+            (generates
+               {|function $cons(first, rest) {
+  return { $: "::", $0: first, $1: rest };
+}
+
+function $append(left, right) {
+  const elements = [];
+  for (let rest = left; rest.$ === "::"; rest = rest.$1) {
+    elements.push(rest.$0);
+  }
+  let list = right;
+  for (let index = elements.length - 1; index >= 0; index--) {
+    list = $cons(elements[index], list);
+  }
+  return list;
+}
+
+function join(a, b) {
+  return $append(a, b);
+}
+
+const main = 1;
+
+export { join, main };
+|}
+               "fun join(a : List(Int), b) = a ++ b\nmain = 1");
+          test_case "++ groups from the right" `Quick
+            (compiles_to "$append($list([1]), $append($empty, $list([2])))"
+               "[1] ++ [] ++ [2]");
+          test_case ":: and ++ together" `Quick
+            (compiles_to "$cons(1, $append($list([2]), $list([3])))"
+               "1 :: [2] ++ [3]");
+          test_case "lists are compared part by part" `Quick
+            (compiles_to
+               "$equal($list([1]), $empty) && !$equal($empty, $list([1]))"
+               "[1] == [] and [] /= [1]");
+        ] );
+      ( "list and string patterns",
+        [
+          test_case "the empty list and a first element" `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+function $cons(first, rest) {
+  return { $: "::", $0: first, $1: rest };
+}
+
+function $list(elements) {
+  let list = $empty;
+  for (let index = elements.length - 1; index >= 0; index--) {
+    list = $cons(elements[index], list);
+  }
+  return list;
+}
+
+function length(list) {
+  if (list.$ === "[]") {
+    return 0;
+  } else {
+    const rest = list.$1;
+    return 1 + length(rest);
+  }
+}
+
+const main = length($list([1, 2]));
+
+export { length, main };
+|}
+               "fun length(list) = match list with | [] -> 0 | _ :: rest -> 1 \
+                + length(rest) end\n\
+                main = length([1, 2])");
+          test_case "lists of a fixed length" `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+function f(l) {
+  if (l.$ === "[]") {
+    return 0;
+  } else if (l.$ === "::" && l.$0 === 1 && l.$1.$ === "::" && l.$1.$1.$ === "[]") {
+    const x = l.$1.$0;
+    return x;
+  } else if (l.$ === "::" && l.$1.$ === "[]") {
+    return 1;
+  } else {
+    const a = l.$0;
+    const b = l.$1.$0;
+    return a + b;
+  }
+}
+
+const main = f($empty);
+
+export { f, main };
+|}
+               "fun f(l) = match l with | [] -> 0 | [1, x] -> x | [_] -> 1 | a \
+                :: b :: _ -> a + b end\n\
+                main = f([])");
+          test_case "a list in front of a list" `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+function f(l) {
+  if (l.$ === "::" && l.$0.$ === "::") {
+    const a = l.$0.$0;
+    return a;
+  } else if (l.$ === "::" && l.$0.$ === "[]") {
+    return 1;
+  } else {
+    return 2;
+  }
+}
+
+const main = f($empty);
+
+export { f, main };
+|}
+               "fun f(l) = match l with | (a :: _) :: _ -> a | [] :: _ -> 1 | \
+                [] -> 2 end\n\
+                main = f([])");
+          test_case "a String is tested with ===" `Quick
+            (generates
+               {|function f(s) {
+  if (s === "a") {
+    return 1;
+  } else if (s === "é\n\"") {
+    return 2;
+  } else {
+    return 0;
+  }
+}
+
+const main = f("a");
+
+export { f, main };
+|}
+               {|fun f(s) = match s with | "a" -> 1 | "é\n\"" -> 2 | _ -> 0 end
+main = f("a")|});
+          test_case "a String and a list inside a constructor" `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+function Some($0) {
+  return { $: "Some", $0: $0 };
+}
+
+const None = { $: "None" };
+
+function f(o) {
+  if (o.$ === "Some" && o.$0.$ === "::" && o.$0.$0 === "x") {
+    const rest = o.$0.$1;
+    return rest;
+  } else if (o.$ === "Some") {
+    const other = o.$0;
+    return other;
+  } else {
+    return $empty;
+  }
+}
+
+const main = f(None);
+
+export { Some, None, f, main };
+|}
+               {|type Option(a) = Some(a) | None
+fun f(o) = match o with | Some("x" :: rest) -> rest | Some(other) -> other | None -> [] end
+main = f(None)|});
         ] );
       ( "custom types",
         [
@@ -1210,18 +1540,24 @@ main = f(Some(1)) + g(2)|});
             "declared types are compared part by part, the rest with ===" `Quick
             (generates
                {|function $equal(a, b) {
-  if (typeof a !== "object") {
-    return a === b;
-  }
-  if (a.$ !== b.$) {
-    return false;
-  }
-  for (const key in a) {
-    if (key !== "$" && !$equal(a[key], b[key])) {
+  while (typeof a === "object") {
+    if (a.$ !== b.$) {
       return false;
     }
+    let last = "$";
+    for (const key in a) {
+      if (last !== "$" && !$equal(a[last], b[last])) {
+        return false;
+      }
+      last = key;
+    }
+    if (last === "$") {
+      return true;
+    }
+    a = a[last];
+    b = b[last];
   }
-  return true;
+  return a === b;
 }
 
 function Circle($0) {
@@ -1268,18 +1604,24 @@ main = max(3, 7)|});
             `Quick
             (generates
                {|function $equal(a, b) {
-  if (typeof a !== "object") {
-    return a === b;
-  }
-  if (a.$ !== b.$) {
-    return false;
-  }
-  for (const key in a) {
-    if (key !== "$" && !$equal(a[key], b[key])) {
+  while (typeof a === "object") {
+    if (a.$ !== b.$) {
       return false;
     }
+    let last = "$";
+    for (const key in a) {
+      if (last !== "$" && !$equal(a[last], b[last])) {
+        return false;
+      }
+      last = key;
+    }
+    if (last === "$") {
+      return true;
+    }
+    a = a[last];
+    b = b[last];
   }
-  return true;
+  return a === b;
 }
 
 function same(a, b) {
@@ -1338,6 +1680,12 @@ main = first(1, 2.0, True) + (fn (_) -> 1)(2)|});
             test_runnable_shows_declared_types;
           test_case "the helper for that is only in scripts that need it" `Quick
             test_module_has_no_show;
+          test_case "prints a String as it is and a list the way it is written"
+            `Quick test_runnable_prints_strings_and_lists;
+          test_case "brings the helper that writes a Float" `Quick
+            test_runnable_brings_the_float_helper;
+          test_case "reports a full stack in its own words" `Quick
+            test_runnable_reports_a_full_stack;
           test_case "a type without parameters" `Quick
             (shows
                {|$console.log($show(main, ["Shape"], { Shape: { Circle: ["Float"], Dot: [] } }));|}

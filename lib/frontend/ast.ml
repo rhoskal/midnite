@@ -24,6 +24,9 @@ type binary_op =
   | And
   | Or
   | Xor
+  | Concat
+  | Cons
+  | Append
 
 type type_expr_node =
   | TypeName of string * type_expr list
@@ -36,6 +39,9 @@ type pattern_node =
   | PatternWildcard
   | PatternName of string
   | PatternInt of int64
+  | PatternString of string
+  | PatternList of pattern list
+  | PatternCons of pattern * pattern
   | PatternConstructor of string located * pattern list
 
 and pattern = pattern_node located
@@ -43,6 +49,8 @@ and pattern = pattern_node located
 type expr_node =
   | Int of int64
   | Float of float
+  | String of string
+  | List of expr list
   | Var of string
   | Constructor of string
   | Unary of unary_op * expr
@@ -121,6 +129,9 @@ let binary_op_symbol op =
   | And -> "and"
   | Or -> "or"
   | Xor -> "xor"
+  | Concat -> "<>"
+  | Cons -> "::"
+  | Append -> "++"
 
 let decl_name (decl : decl) =
   match decl.node with Value { name; _ } | Function { name; _ } -> name
@@ -148,5 +159,18 @@ let rec pattern_source (pattern : pattern) =
   | PatternWildcard -> unused
   | PatternName name -> name
   | PatternInt n -> Int64.to_string n
+  | PatternString text -> Token.string_literal text
   | PatternConstructor (name, arguments) ->
       applied name.node (List.map pattern_source arguments)
+  | PatternList elements ->
+      Printf.sprintf "[%s]"
+        (String.concat ", " (List.map pattern_source elements))
+  | PatternCons (first, rest) ->
+      (* [::] groups from the right, so only a first element that is itself
+         taken apart with [::] needs parentheses. *)
+      let first_source =
+        match first.node with
+        | PatternCons _ -> Printf.sprintf "(%s)" (pattern_source first)
+        | _ -> pattern_source first
+      in
+      Printf.sprintf "%s :: %s" first_source (pattern_source rest)

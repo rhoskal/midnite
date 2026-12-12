@@ -1,0 +1,1 @@
+main = "caf\u{e9} \u{1F600}\n  a second line, with a \"quote\", a \\ and a tab:\t."

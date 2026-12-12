@@ -32,16 +32,19 @@ type need =
           except a function type and a type that holds a function. *)
   | Comparable
       (** Its values have an order. [Int] and [Float] have one, and nothing else
-          does. A type with an order has [Eq] as well. *)
+          does: not a [String], and not a list. A type with an order has [Eq] as
+          well. *)
 
 type t =
   | Int
   | Float
+  | String
   | Named of string * t list
-      (** A type that a [type] declaration introduces, with the types it is
-          applied to: [Shape], [Option(Int)]. [Bool] is one of these. Two of
-          them are the same when they have the same name and the same arguments;
-          what the declaration says is {!Type_checker}'s business. *)
+      (** A type that has a name and is applied to types: one that a [type]
+          declaration introduces, such as [Shape] or [Option(Int)], or a list,
+          [List(Int)]. [Bool] is one of these. Two of them are the same when
+          they have the same name and the same arguments; what the type is made
+          of is {!Type_checker}'s business. *)
   | Function of t list * t
       (** The parameter types, then the result type. Nothing is curried, so two
           function types only match when they take the same number of
@@ -67,6 +70,10 @@ and variable =
 
 val bool : t
 (** The type of [True] and [False]: [Named ("Bool", [])]. *)
+
+val list : t -> t
+(** [list element] is the type of a list of [element]s:
+    [Named ("List", [ element ])]. *)
 
 val fresh : level:int -> t
 (** [fresh ~level] is a new unsolved variable, with no need. *)

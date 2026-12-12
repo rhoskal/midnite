@@ -1,0 +1,7 @@
+fun double(list) =
+  match list with
+  | [] -> []
+  | x :: xs -> x * 2 : double(xs)
+  end
+
+main = double([1, 2])

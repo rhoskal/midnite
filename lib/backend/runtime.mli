@@ -2,9 +2,10 @@
 
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] operations that must stay whole numbers and must fail rather
-    than produce [NaN] or [Infinity], conversions from [Float] to [Int], and the
-    test for two values of a declared type being equal. A module only includes
-    the helpers it uses.
+    than produce [NaN] or [Infinity], conversions from [Float] to [Int], the
+    text of a [Float], the test for two values of a declared type or two lists
+    being equal, and what builds a list. A module only includes the helpers it
+    uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -16,10 +17,21 @@ type helper =
       (** [$int(value)]: a whole [Float] as an [Int]; fails when it is not one,
           as for [NaN], an infinity, or a value too large to be exact. *)
   | Round  (** [$round(value)]: the nearest [Int], halves away from zero. *)
+  | Float_to_string
+      (** [$float_to_string(value)]: a [Float] as text, always with a decimal
+          point or an exponent. *)
   | Equal
       (** [$equal(a, b)]: whether two values of one type are built the same way,
           all the way down. The type checker only allows it where nothing inside
-          is a function. *)
+          is a function. It loops along the last part of a value, so the length
+          of a list costs it no stack. *)
+  | Empty  (** [$empty]: the empty list. *)
+  | Cons
+      (** [$cons(first, rest)]: the list [rest] with [first] in front of it. *)
+  | List  (** [$list(elements)]: a list of the elements of an array. *)
+  | Append
+      (** [$append(left, right)]: the elements of [left] followed by those of
+          [right]. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

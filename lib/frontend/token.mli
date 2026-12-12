@@ -7,6 +7,9 @@
 type token_kind =
   | Int of int64  (** An integer literal such as [42] or [1_000]. *)
   | Float of float  (** A float literal such as [3.14]. *)
+  | String of string
+      (** A string literal such as ["hello"]. The payload is the text it stands
+          for, as UTF-8, with every escape replaced by its character. *)
   | LowerIdent of string
       (** A name starting with a lowercase letter or [_]: values, functions and
           parameters. A [_] on its own is lexed as a name too; the parser gives
@@ -40,6 +43,9 @@ type token_kind =
   | DivDot  (** [/.] *)
   | Power  (** [^] *)
   | PowerDot  (** [^.] *)
+  | ColonColon  (** [::], which puts an element in front of a list *)
+  | PlusPlus  (** [++], which appends two lists *)
+  | LessGreater  (** [<>], which joins two strings *)
   | EqualEqual  (** [==] *)
   | NotEqual  (** [/=] *)
   | Less
@@ -48,6 +54,8 @@ type token_kind =
   | GreaterEqual
   | LParen
   | RParen
+  | LBracket  (** [\[], which opens a list *)
+  | RBracket  (** [\]] *)
   | Comma
   | Colon
   | Arrow
@@ -71,6 +79,11 @@ type token = {
 
 val keyword : string -> token_kind option
 (** [keyword name] is the keyword token for [name], if [name] is reserved. *)
+
+val string_literal : string -> string
+(** [string_literal text] is the literal that stands for [text], quotes
+    included: a quote, a backslash and every control character are written as
+    escapes, and everything else as it is. *)
 
 val kind_name : token_kind -> string
 (** [kind_name kind] is the name of the constructor, without its payload, for

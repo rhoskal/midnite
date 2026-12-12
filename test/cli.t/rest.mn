@@ -1,0 +1,7 @@
+fun total(list) =
+  match list with
+  | [] -> 0
+  | [only] -> only
+  end
+
+main = total([1, 2])

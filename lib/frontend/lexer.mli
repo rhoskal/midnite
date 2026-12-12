@@ -10,8 +10,16 @@
     The lexer never fails. Input it cannot make sense of becomes a [Token.Error]
     token carrying a message, and lexing continues after it.
 
+    A string literal is one token that holds the text its escapes stand for. A
+    literal with a mistake in it is one error token, located at the mistake: at
+    the escape that is not one, at the [$\{] that tries to put a value into the
+    text, or at the opening quote when the line ends before the string does.
+    Operators and quotes that other languages use for strings and lists, such as
+    ['a'], [@] and [..], are error tokens with messages of their own.
+
     The lexer maintains position information (byte offset, line, column) to
-    support accurate error reporting. *)
+    support accurate error reporting. The source is read as UTF-8, and a column
+    counts characters, not bytes. *)
 
 type t
 (** The lexer state.

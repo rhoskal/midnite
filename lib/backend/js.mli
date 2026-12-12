@@ -24,7 +24,9 @@ type binary_op =
 type expr =
   | Number of string  (** A non-negative numeric literal, already formatted. *)
   | Bool of bool
-  | String of string  (** A string literal, given without its quotes. *)
+  | String of string
+      (** A string literal, given as the text it stands for, in UTF-8. The
+          printer adds the quotes and the escapes. *)
   | Ident of string
   | Array of expr list  (** [[a, b]] *)
   | Object of (string * expr) list  (** [{ key: value, … }] *)

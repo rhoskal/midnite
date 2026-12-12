@@ -25,6 +25,13 @@ let line_at source offset =
     String.sub line 0 (String.length line - 1)
   else line
 
+(* The number of characters in [text], which is UTF-8: every byte except the
+   ones that continue a character. *)
+let characters text =
+  String.fold_left
+    (fun count c -> if Char.code c land 0xC0 = 0x80 then count else count + 1)
+    0 text
+
 let render ~source diagnostic =
   let { location; message; hint } = diagnostic in
   let buffer = Buffer.create 256 in
@@ -32,11 +39,15 @@ let render ~source diagnostic =
 
   let line = line_at source location.span.start in
   let column = location.position.column in
-  (* Underline the part of the span that sits on its first line. *)
-  let available = max 1 (String.length line - column + 1) in
-  let width =
-    max 1 (min (location.span.stop - location.span.start) available)
+  (* Underline the part of the span that sits on its first line. A column is
+     a character, so the underline is measured in characters too. *)
+  let available = max 1 (characters line - column + 1) in
+  let spanned =
+    let start = max 0 (min location.span.start (String.length source)) in
+    let stop = max start (min location.span.stop (String.length source)) in
+    String.sub source start (stop - start)
   in
+  let width = max 1 (min (characters spanned) available) in
   let gutter = string_of_int location.position.line in
   let padding = String.make (String.length gutter) ' ' in
   (* Tabs would throw off the underline, so show them as single spaces. *)
