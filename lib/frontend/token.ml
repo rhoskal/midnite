@@ -14,6 +14,7 @@ type token_kind =
   | Match
   | With
   | End
+  | Where
   | And
   | Or
   | Not
@@ -64,6 +65,7 @@ let keywords =
     ("match", Match);
     ("with", With);
     ("end", End);
+    ("where", Where);
     ("and", And);
     ("or", Or);
     ("not", Not);
@@ -92,6 +94,7 @@ let name_and_spelling kind =
   | Match -> ("Match", Some "match")
   | With -> ("With", Some "with")
   | End -> ("End", Some "end")
+  | Where -> ("Where", Some "where")
   | And -> ("And", Some "and")
   | Or -> ("Or", Some "or")
   | Not -> ("Not", Some "not")

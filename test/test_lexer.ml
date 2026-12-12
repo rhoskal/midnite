@@ -392,9 +392,11 @@ let test_keywords () =
       "Match";
       "With";
       "End";
+      "Where";
     ]
     (kinds
-       "fun fn let in if then else and or not xor div mod type match with end")
+       "fun fn let in if then else and or not xor div mod type match with end \
+        where")
 
 let test_keyword_prefixes_are_names () =
   check (list string) "kinds"
@@ -405,7 +407,10 @@ let test_keyword_prefixes_are_names () =
     (kinds "divide diverge");
   check (list string) "kinds"
     [ "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent"; "UpperIdent" ]
-    (kinds "types matches without ending End")
+    (kinds "types matches without ending End");
+  check (list string) "kinds"
+    [ "LowerIdent"; "LowerIdent"; "UpperIdent" ]
+    (kinds "whereas somewhere Where")
 
 (* Keywords of a match in other languages are ordinary names here. The parser
    is what recognises them where they are used as keywords. *)

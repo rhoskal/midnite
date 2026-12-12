@@ -104,10 +104,23 @@ and decl_node =
       name : string located;
       params : param list;
       return_type : type_expr option;
+      constraints : constraint_decl list;
       body : expr;
-    }  (** [fun name(params) = body] or [fun name(params) : Type = body] *)
+    }
+      (** [fun name(params) = body], with a return type and a [where] clause
+          where they are written: [fun name(params) : Type where a : Eq = body]
+      *)
 
 and decl = decl_node located
+
+and constraint_decl = {
+  variable : string located;  (** The type variable it is about. *)
+  constraint_name : string located;
+      (** What the variable has to be, such as [Eq]. The parser takes any
+          capitalised name; the type checker knows which constraints there are.
+      *)
+}
+(** One constraint in the [where] clause of a [fun]: [a : Eq]. *)
 
 and param = { name : string located; annotation : type_expr option }
 (** A parameter of a [fun] or of an [fn]: [name] or [name : Type]. Without an

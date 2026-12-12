@@ -46,6 +46,18 @@ let has_type name expected source () =
 let signatures expected source () =
   check (list string) source expected (Type_checker.signatures (checked source))
 
+(* [source] type checks, and [midnite check] prints [expected] for its
+   function [name]: the signature in full, constraints included. *)
+let has_signature name expected source () =
+  let prefix = Printf.sprintf "fun %s(" name in
+  match
+    List.find_opt
+      (String.starts_with ~prefix)
+      (Type_checker.signatures (checked source))
+  with
+  | Some line -> check string source expected line
+  | None -> fail ("there is no function named " ^ name)
+
 let test_initialization_order () =
   let checked =
     checked
@@ -102,6 +114,18 @@ let tree_type = "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n"
 let pair_type = "type Pair(a, b) = Pair(a, b)\n"
 let handler_type = "type Handler = Handler((Int) -> Int)\n"
 
+(* Functions that compare values of a type their definitions leave open. *)
+let generic_max = "fun max(a, b) = if a > b then a else b\n"
+let generic_same = "fun same(a, b) = a == b\n"
+
+let generic_contains =
+  "fun contains(tree, value) =\n\
+  \  match tree with\n\
+  \  | Leaf -> False\n\
+  \  | Node(left, here, right) ->\n\
+  \      here == value or contains(left, value) or contains(right, value)\n\
+  \  end\n"
+
 (* The program that custom types were built for. *)
 let shapes =
   "type Shape = Circle(Float) | Rectangle(Float, Float)\n\
@@ -137,9 +161,26 @@ let shapes =
   \  + (if Some(Circle(1.0)) == Some(Circle(1.0)) then 1 else 0)"
 
 (* How many of the [==] and [/=] of [source] compare values of a declared
-   type, which the backend compares part by part. *)
+   type, or of a type that is left open, which the backend compares part by
+   part. *)
 let compares_structurally expected source () =
   check int source expected (List.length (checked source).structural_equalities)
+
+(* What the functions of [source] ask of their type variables, written the
+   way a [where] clause is. *)
+let constrains expected source () =
+  check
+    (list (pair string (list string)))
+    source expected
+    (List.map
+       (fun (name, constraints) ->
+         ( name,
+           List.map
+             (fun (variable, (need : Type_checker.need)) ->
+               Printf.sprintf "%s : %s" variable
+                 (match need with Eq -> "Eq" | Comparable -> "Comparable"))
+             constraints ))
+       (checked source).constraints)
 
 let test_type_declarations () =
   let checked = checked (option_type ^ shape_type ^ "main = 1") in
@@ -946,42 +987,49 @@ let () =
                 main = outer(0)");
           test_case "equality of bools settled later" `Quick
             (accepts "Bool" (apply ^ "main = apply(fn (x) -> x /= x, True)"));
-          test_case "ordering that nothing settles" `Quick
+          test_case "ordering that the function is not generic in" `Quick
             (rejects
-               "1:20: `>` compares two Ints or two Floats, but nothing in \
-                `max` says which these are"
-               "fun max(a, b) = if a > b then a else b\nmain = max(1, 2)");
-          test_case "ordering that nothing settles says what to write" `Quick
+               "1:45: `<` compares two Ints or two Floats, but nothing in `f` \
+                says which these are"
+               "fun f() = let h = if True then fn (a, b) -> a < b else fn (c, \
+                d) -> c > d in 1\n\
+                main = 1");
+          test_case
+            "ordering that the function is not generic in says what to write"
+            `Quick
             (hints
-               "how `max` is called does not count; write `a : Int`, for \
-                example"
-               "fun max(a, b) = if a > b then a else b\nmain = max(1, 2)");
-          test_case "equality that nothing settles" `Quick
+               "how `f` is called does not count; write `a : Int`, for example"
+               "fun f() = let h = if True then fn (a, b) -> a < b else fn (c, \
+                d) -> c > d in 1\n\
+                main = 1");
+          test_case "equality that the function is not generic in" `Quick
             (rejects
-               "1:18: `==` needs to know the type of what it compares, but \
-                nothing in `same` says what these are"
-               "fun same(a, b) = a == b\nmain = same(1, 2)");
-          test_case "equality that nothing settles says what to write" `Quick
+               "1:42: `==` needs to know the type of what it compares, but \
+                nothing in `g` says what these are"
+               "fun g() = let h = if True then fn (a) -> a == a else fn (b) -> \
+                True in 1\n\
+                main = 1");
+          test_case
+            "equality that the function is not generic in says what to write"
+            `Quick
             (hints
-               "how `same` is called does not count; write `a : Int`, for \
-                example"
-               "fun same(a, b) = a == b\nmain = same(1, 2)");
+               "how `g` is called does not count; write `a : Int`, for example"
+               "fun g() = let h = if True then fn (a) -> a == a else fn (b) -> \
+                True in 1\n\
+                main = 1");
           test_case "the name can be on the right" `Quick
             (hints
                "how `f` is called does not count; write `b : Int`, for example"
-               "fun f(g, b) = g(b) <= b\nmain = 1");
+               "fun f() = let h = if True then fn (b) -> (if True then b else \
+                b) <= b else fn (c) -> True in 1\n\
+                main = 1");
           test_case "with no name to annotate" `Quick
             (hints
                "how `f` is called does not count; an annotation has to say, as \
                 in `x : Int` on a parameter"
-               "fun f(g) = g(1) < g(2)\nmain = 1");
-          test_case "in a local fun, the surrounding function does not count"
-            `Quick
-            (rejects
-               "1:41: `<` compares two Ints or two Floats, but nothing in `lt` \
-                says which these are"
-               "fun outer(n : Int) = let fun lt(a, b) = a < b in lt(n, 1)\n\
-                main = outer(0)");
+               "fun f() = let h = if True then fn (g) -> g(1) < g(2) else fn \
+                (k) -> True in 1\n\
+                main = 1");
           test_case "in a value" `Quick
             (rejects
                "2:37: `<` compares two Ints or two Floats, but nothing in \
@@ -1002,18 +1050,19 @@ let () =
           test_case "ordering of a type variable says what to write" `Quick
             (hints
                "`t` is a type variable of `max`, so it can stand for any type; \
-                write `Int` or `Float` instead of `t`"
+                add `where t : Comparable` to the signature of `max`, or write \
+                `Int` or `Float` instead of `t`"
                "fun max(a : t, b : t) : t = if a > b then a else b\nmain = 1");
           test_case "equality of a type variable" `Quick
             (rejects
-               "1:33: `==` needs to know the type of what it compares, but \
-                this is a value of type `t`"
+               "1:33: `==` cannot compare functions, but this is a value of \
+                type `t`, which can stand for one"
                "fun same(a : t, b : t) : Bool = a == b\nmain = 1");
           test_case "equality of a type variable says what to write" `Quick
             (hints
                "`t` is a type variable of `same`, so it can stand for any \
-                type, even a function; write a type such as `Int` instead of \
-                `t`"
+                type, even a function; to leave functions out, add `where t : \
+                Eq` to the signature of `same`"
                "fun same(a : t, b : t) : Bool = a == b\nmain = 1");
           test_case "a type variable on the right" `Quick
             (rejects
@@ -2398,21 +2447,23 @@ let () =
               ^ "main = Some(Circle(1.0)) == Some(Circle(1.0))"));
           test_case "a type that nothing settles" `Quick
             (rejects
-               "2:22: `==` needs to know the type of what it compares, but \
-                nothing in `is_empty` says what `a` is in `Tree(a)`"
-               (tree_type ^ "fun is_empty(tree) = tree == Leaf\nmain = 1"));
+               "2:30: `==` needs to know the type of what it compares, but \
+                nothing in `f` says what `a` is in `Tree(a)`"
+               (tree_type
+              ^ "fun f() = let tree = Leaf in tree == Leaf\nmain = 1"));
           test_case "a type that nothing settles is told to say or to match"
             `Quick
             (hints
-               "how `is_empty` is called does not count; write `tree : \
-                Tree(Int)`, for example, or use `match` instead of comparing"
-               (tree_type ^ "fun is_empty(tree) = tree == Leaf\nmain = 1"));
+               "how `f` is called does not count; write `tree : Tree(Int)`, \
+                for example, or use `match` instead of comparing"
+               (tree_type
+              ^ "fun f() = let tree = Leaf in tree == Leaf\nmain = 1"));
           test_case "a type that nothing settles, with the name on the right"
             `Quick
             (hints
-               "how `is_empty` is called does not count; write `tree : \
-                Tree(Int)`, for example, or use `match` instead of comparing"
-               (tree_type ^ "fun is_empty(tree) = Leaf == tree\nmain = 1"));
+               "write `tree : Tree(Int)`, for example, or use `match` instead \
+                of comparing"
+               (tree_type ^ "main = let tree = Leaf in Leaf == tree"));
           test_case "two constructors without data" `Quick
             (rejects
                "2:8: `==` needs to know the type of what it compares, but \
@@ -2432,23 +2483,23 @@ let () =
               ^ "main = Pair(None, None) /= Pair(None, None)"));
           test_case "a type variable inside a declared type" `Quick
             (rejects
-               "2:49: `==` needs to know the type of what it compares, but \
-                this is an Option(t)"
+               "2:49: `==` cannot compare functions, but this is an Option(t), \
+                and `t` can stand for one"
                (option_type
               ^ "fun same(a : Option(t), b : Option(t)) : Bool = a == b\n\
                  main = 1"));
           test_case "a type variable inside a declared type gets a hint" `Quick
             (hints
                "`t` is a type variable of `same`, so it can stand for any \
-                type, even a function; write a type such as `Int` instead of \
-                `t`"
+                type, even a function; to leave functions out, add `where t : \
+                Eq` to the signature of `same`"
                (option_type
               ^ "fun same(a : Option(t), b : Option(t)) : Bool = a == b\n\
                  main = 1"));
           test_case "a type variable inside a constructor" `Quick
             (rejects
-               "2:33: `==` needs to know the type of what it compares, but \
-                this is an Option(t)"
+               "2:33: `==` cannot compare functions, but this is an Option(t), \
+                and `t` can stand for one"
                (option_type
               ^ "fun same(a : t, b : t) : Bool = Some(a) == Some(b)\nmain = 1"));
           test_case "a type that carries a function" `Quick
@@ -2567,6 +2618,861 @@ let () =
             (compares_structurally 0
                "fun f(a, b : Int) = a == b\nmain = f(1, 2) == True");
         ] );
+      ( "inferred constraints",
+        [
+          test_case
+            "an ordering makes the function generic in what has an order" `Quick
+            (has_signature "max"
+               "fun max(a : a, b : a) : a where a : Comparable"
+               (generic_max ^ "main = max(1, 2)"));
+          test_case "an equality makes it generic in what can be compared"
+            `Quick
+            (has_signature "same" "fun same(a : a, b : a) : Bool where a : Eq"
+               (generic_same ^ "main = same(1, 2)"));
+          test_case "one function is used at an Int and at a Float" `Quick
+            (accepts "Int"
+               (generic_max ^ "main = max(3, 7) + round(max(1.5, 2.5))"));
+          test_case "equality is used at a number, a Bool and a declared type"
+            `Quick
+            (accepts "Bool"
+               (shape_type ^ generic_same
+              ^ "main = same(1, 2) or same(True, False) or same(Circle(1.0), \
+                 Circle(1.0))"));
+          test_case "the constraint is on the type inside a declared type"
+            `Quick
+            (has_signature "contains"
+               "fun contains(tree : Tree(a), value : a) : Bool where a : Eq"
+               (tree_type ^ generic_contains
+              ^ "main = contains(Node(Leaf, 1, Leaf), 1)"));
+          test_case "a comparison with a constructor without data" `Quick
+            (has_signature "is_empty"
+               "fun is_empty(tree : Tree(a)) : Bool where a : Eq"
+               (tree_type
+              ^ "fun is_empty(tree) = tree == Leaf\n\
+                 empty : Tree(Int) = Leaf\n\
+                 main = is_empty(empty)"));
+          test_case "each type variable has its own constraint" `Quick
+            (has_signature "f"
+               "fun f(x : a, y : b) : Bool where a : Eq, b : Comparable"
+               "fun f(x, y) = x == x and y < y\nmain = f(True, 1)");
+          test_case "an order includes equality" `Quick
+            (has_signature "f" "fun f(x : a, y : a) : Bool where a : Comparable"
+               "fun f(x, y) = x == y or x < y\nmain = f(1, 2)");
+          test_case "either order of the two comparisons" `Quick
+            (has_signature "f" "fun f(x : a, y : a) : Bool where a : Comparable"
+               "fun f(x, y) = x < y or x == y\nmain = f(1, 2)");
+          test_case "a comparison of something known adds no constraint" `Quick
+            (has_signature "is_zero" "fun is_zero(n : Int) : Bool"
+               "fun is_zero(n) = n == 0\nmain = is_zero(1)");
+          test_case "a function called with a parameter" `Quick
+            (has_signature "f"
+               "fun f(g : (a) -> a, b : a) : Bool where a : Comparable"
+               "fun f(g, b) = g(b) <= b\nmain = 1");
+          test_case "the result of a parameter that is called" `Quick
+            (has_signature "f"
+               "fun f(g : (Int) -> a) : Bool where a : Comparable"
+               "fun f(g) = g(1) < g(2)\nmain = 1");
+          test_case "a comparison inside a local value" `Quick
+            (has_signature "f" "fun f(x : a) : Bool where a : Eq"
+               "fun f(x) = let y = x == x in y\nmain = f(1)");
+          test_case "a comparison inside an fn" `Quick
+            (has_signature "g" "fun g(x : a) : Bool where a : Eq"
+               (apply ^ "fun g(x) = apply(fn (y) -> y == x, x)\nmain = g(1.5)"));
+          test_case "a constraint is passed on by a caller" `Quick
+            (has_signature "g" "fun g(x : a) : Bool where a : Eq"
+               (generic_same ^ "fun g(x) = same(x, x)\nmain = g(1)"));
+          test_case "a constraint is passed on through a declared type" `Quick
+            (has_signature "g" "fun g(x : a, y : b) : Bool where a : Eq, b : Eq"
+               (pair_type ^ generic_same
+              ^ "fun g(x, y) = same(Pair(x, y), Pair(x, y))\nmain = g(1, True)"
+               ));
+          test_case "a constraint is passed on through a local value" `Quick
+            (has_signature "f" "fun f(x : a) : Bool where a : Eq"
+               (generic_same ^ "fun f(x) = let g = same in g(x, x)\nmain = f(1)"));
+          test_case "the result can be built from what is compared" `Quick
+            (has_signature "pair_max"
+               "fun pair_max(a : a, b : a) : Pair(a, a) where a : Comparable"
+               (pair_type
+              ^ "fun pair_max(a, b) = if a > b then Pair(a, b) else Pair(b, a)\n\
+                 main = pair_max(1, 2)"));
+          test_case "a function that calls itself" `Quick
+            (has_signature "insert"
+               "fun insert(tree : Tree(a), value : a) : Tree(a) where a : \
+                Comparable"
+               (tree_type
+              ^ "fun insert(tree, value) =\n\
+                \  match tree with\n\
+                \  | Leaf -> Node(Leaf, value, Leaf)\n\
+                \  | Node(left, here, right) ->\n\
+                \      if value < here then Node(insert(left, value), here, \
+                 right)\n\
+                \      else if value > here then Node(left, here, \
+                 insert(right, value))\n\
+                \      else tree\n\
+                \  end\n\
+                 main = insert(insert(Leaf, 2.5), 1.5)"));
+          test_case "functions that call each other" `Quick
+            (has_signature "odd" "fun odd(n : a, k : Int) : Bool where a : Eq"
+               (option_type
+              ^ "fun even(n, k) = if k == 0 then n == n else odd(n, k - 1)\n\
+                 fun odd(n, k) = if k == 0 then False else even(n, k - 1)\n\
+                 main = even(Some(1), 3)"));
+          test_case "a local fun is generic in what it compares" `Quick
+            (has_signature "outer" "fun outer(n : Int) : Bool"
+               "fun outer(n : Int) = let fun lt(a, b) = a < b in lt(n, 1) and \
+                lt(1.5, 2.5)\n\
+                main = outer(0)");
+          test_case "a local fun that compares with a parameter around it"
+            `Quick
+            (has_signature "outer"
+               "fun outer(n : a) : Bool where a : Comparable"
+               "fun outer(n) = let fun below(b) = n < b in below(n)\n\
+                main = outer(0)");
+          test_case "a local fun used at several types leaves one constraint"
+            `Quick
+            (has_signature "outer" "fun outer(n : a) : Bool where a : Eq"
+               (option_type
+              ^ "fun outer(n) = let fun eq(a, b) = a == b in eq(n, n) and \
+                 eq(1, 1) and eq(True, False)\n\
+                 main = outer(Some(2))"));
+          test_case "a local fun in a value" `Quick
+            (accepts "Bool"
+               "main = let fun eq(a, b) = a == b in eq(1, 1) and eq(True, \
+                False)");
+          test_case "a function with a constraint is passed as a value" `Quick
+            (accepts "Bool"
+               (generic_same
+              ^ "fun apply2(f : (a, a) -> Bool, x : a) : Bool = f(x, x)\n\
+                 main = apply2(same, 1)"));
+          test_case "a value that an annotation settles" `Quick
+            (accepts "Int"
+               (generic_max
+              ^ "pick : (Int, Int) -> Int = max\nmain = pick(1, 2)"));
+        ] );
+      ( "where clauses",
+        [
+          test_case "a constraint that is written" `Quick
+            (has_signature "max"
+               "fun max(a : t, b : t) : t where t : Comparable"
+               "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
+                a else b\n\
+                main = max(1, 2)");
+          test_case "is met by an Int" `Quick
+            (accepts "Int"
+               "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
+                a else b\n\
+                main = max(1, 2)");
+          test_case "is met by a Float" `Quick
+            (accepts "Float"
+               "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
+                a else b\n\
+                main = max(1.5, 2.5)");
+          test_case "Eq" `Quick
+            (has_signature "same" "fun same(a : t, b : t) : Bool where t : Eq"
+               "fun same(a : t, b : t) : Bool where t : Eq = a == b\n\
+                main = same(True, False)");
+          test_case "Eq is met by a declared type" `Quick
+            (accepts "Bool"
+               (shape_type ^ option_type
+              ^ "fun same(a : t, b : t) : Bool where t : Eq = a == b\n\
+                 main = same(Some(Circle(1.0)), None)"));
+          test_case "Comparable allows equality" `Quick
+            (accepts "Bool"
+               "fun same(a : t, b : t) : Bool where t : Comparable = a == b\n\
+                main = same(1, 2)");
+          test_case "Comparable stays Comparable when only equality is used"
+            `Quick
+            (has_signature "same"
+               "fun same(a : t, b : t) : Bool where t : Comparable"
+               "fun same(a : t, b : t) : Bool where t : Comparable = a == b\n\
+                main = same(1, 2)");
+          test_case "two constraints" `Quick
+            (has_signature "f"
+               "fun f(a : t, b : u) : Bool where t : Eq, u : Comparable"
+               "fun f(a : t, b : u) : Bool where t : Eq, u : Comparable = a == \
+                a and b < b\n\
+                main = f(True, 2)");
+          test_case "constraints are printed in the order of the type variables"
+            `Quick
+            (has_signature "f"
+               "fun f(a : t, b : u) : Bool where t : Eq, u : Comparable"
+               "fun f(a : t, b : u) : Bool where u : Comparable, t : Eq = a == \
+                a and b < b\n\
+                main = f(True, 2)");
+          test_case "a constraint on one type variable of two" `Quick
+            (has_signature "f" "fun f(a : t, b : u) : u where t : Eq"
+               "fun f(a : t, b : u) : u where t : Eq = if a == a then b else b\n\
+                main = f(1, fn (x) -> x)(2)");
+          test_case "a constraint that the body does not need is kept" `Quick
+            (has_signature "f" "fun f(x : a) : a where a : Eq"
+               "fun f(x : a) : a where a : Eq = x\nmain = f(1)");
+          test_case
+            "a constraint that the body does not need still binds the callers"
+            `Quick
+            (rejects
+               "2:10: argument 1 of `f` must be a value that `==` can compare, \
+                but this is a function of type `(a) -> a`"
+               "fun f(x : a) : a where a : Eq = x\nmain = f(fn (y) -> y)(1)");
+          test_case "a signature that leaves a parameter out" `Quick
+            (has_signature "f" "fun f(x : a, y : a) : Bool where a : Comparable"
+               "fun f(x : a, y) where a : Comparable = x < y\nmain = f(1, 2)");
+          test_case "a signature without a return type" `Quick
+            (has_signature "f" "fun f(x : a, y : a) : Bool where a : Eq"
+               "fun f(x : a, y : a) where a : Eq = x == y\nmain = f(1, 2)");
+          test_case "over several lines" `Quick
+            (has_signature "f"
+               "fun f(x : a, y : b) : Bool where a : Eq, b : Comparable"
+               "fun f(x : a, y : b) : Bool\n\
+               \  where a : Eq,\n\
+               \        b : Comparable\n\
+               \  = x == x and y < y\n\
+                main = f(True, 1)");
+          test_case "on a local fun" `Quick
+            (accepts "Bool"
+               "main = let fun same(x : a, y : a) : Bool where a : Eq = x == y \
+                in same(1, 2)");
+          test_case
+            "a local fun can compare what the function around it constrains"
+            `Quick
+            (has_signature "outer" "fun outer(x : a) : Bool where a : Eq"
+               "fun outer(x : a) : Bool where a : Eq = let fun inner(y : a) : \
+                Bool = y == x in inner(x)\n\
+                main = outer(1)");
+          test_case "an fn can compare what the function around it constrains"
+            `Quick
+            (accepts "Bool"
+               (apply
+              ^ "fun g(x : a) : Bool where a : Eq = apply(fn (y : a) -> y == \
+                 x, x)\n\
+                 main = g(1)"));
+          test_case
+            "a function with a complete signature calls itself at another type"
+            `Quick
+            (accepts "Bool"
+               (option_type
+              ^ "fun deep(x : t, n : Int) : Bool where t : Eq = if n == 0 then \
+                 x == x else deep(Some(x), n - 1)\n\
+                 main = deep(1, 3)"));
+          test_case "functions with complete signatures that call each other"
+            `Quick
+            (has_signature "even" "fun even(n : a, k : Int) : Bool where a : Eq"
+               (option_type
+              ^ "fun even(n : a, k : Int) : Bool where a : Eq = if k == 0 then \
+                 n == n else odd(Some(n), k - 1)\n\
+                 fun odd(n : a, k : Int) : Bool where a : Eq = if k == 0 then \
+                 False else even(n, k - 1)\n\
+                 main = even(1, 3)"));
+          test_case
+            "a parameter without annotation takes the type variable and its \
+             constraint"
+            `Quick
+            (has_signature "f" "fun f(a : t, b : t, c : t) : t where t : Eq"
+               "fun f(a : t, b, c) : t where t : Eq = if b == c then a else b\n\
+                main = f(1, 2, 3)");
+        ] );
+      ( "where clause errors",
+        [
+          test_case "a type variable that the signature does not mention" `Quick
+            (rejects
+               "1:27: there is no type variable named `b` in the signature of \
+                `f`"
+               "fun f(x : a) : Bool where b : Eq = True\nmain = 1");
+          test_case
+            "a type variable that the signature does not mention gets a hint"
+            `Quick
+            (hints
+               "a constraint is about a type variable that a parameter or the \
+                return type of `f` mentions"
+               "fun f(x : a) : Bool where b : Eq = True\nmain = 1");
+          test_case "a signature without type variables" `Quick
+            (rejects
+               "1:16: there is no type variable named `a` in the signature of \
+                `f`"
+               "fun f(x) where a : Eq = True\nmain = 1");
+          test_case "the second of two constraints" `Quick
+            (rejects
+               "1:42: there is no type variable named `c` in the signature of \
+                `f`"
+               "fun f(x : a, y : b) : Bool where b : Eq, c : Eq = True\n\
+                main = 1");
+          test_case "a type variable of the function around" `Quick
+            (rejects
+               "1:61: `a` is a type variable of `outer`, so `inner` cannot \
+                state a constraint for it"
+               "fun outer(x : a) : Bool = let fun inner(y : a) : Bool where a \
+                : Eq = y == x in inner(x)\n\
+                main = 1");
+          test_case
+            "a type variable of the function around is told where to state it"
+            `Quick
+            (hints
+               "a constraint is stated where its type variable is introduced: \
+                add `where a : Eq` to the signature of `outer`"
+               "fun outer(x : a) : Bool = let fun inner(y : a) : Bool where a \
+                : Eq = y == x in inner(x)\n\
+                main = 1");
+          test_case
+            "a type variable of a function around that has a where clause"
+            `Quick
+            (hints
+               "a constraint is stated where its type variable is introduced: \
+                add `a : Eq` to the `where` clause of `outer`"
+               "fun outer(x : a, z : b) : Bool where b : Eq = let fun inner(y \
+                : a) : Bool where a : Eq = y == x in inner(x)\n\
+                main = 1");
+          test_case "an unknown constraint" `Quick
+            (rejects "1:31: there is no constraint named `Foo`"
+               "fun f(x : a) : Bool where a : Foo = True\nmain = 1");
+          test_case "an unknown constraint is told which there are" `Quick
+            (hints
+               "the constraints are `Eq`, for a type whose values can be \
+                tested for being equal, and `Comparable`, for a type whose \
+                values have an order"
+               "fun f(x : a) : Bool where a : Foo = True\nmain = 1");
+          test_case "Ord is Comparable" `Quick
+            (hints
+               "the constraint for a type whose values have an order is \
+                `Comparable`"
+               "fun f(x : a) : Bool where a : Ord = True\nmain = 1");
+          test_case "PartialEq is Eq" `Quick
+            (hints
+               "the constraint for a type whose values can be tested for being \
+                equal is `Eq`"
+               "fun f(x : a) : Bool where a : PartialEq = True\nmain = 1");
+          test_case "a built-in type is not a constraint" `Quick
+            (hints
+               "`Int` is a type, not a constraint; the constraints are `Eq` \
+                and `Comparable`"
+               "fun f(x : a) : Bool where a : Int = True\nmain = 1");
+          test_case "a declared type is not a constraint" `Quick
+            (hints
+               "`Shape` is a type, not a constraint; the constraints are `Eq` \
+                and `Comparable`"
+               (shape_type
+              ^ "fun f(x : a) : Bool where a : Shape = True\nmain = 1"));
+          test_case "a constraint stated twice" `Quick
+            (rejects "1:35: `a` already has a constraint"
+               "fun f(x : a) : Bool where a : Eq, a : Eq = True\nmain = 1");
+          test_case "a constraint stated twice gets a hint" `Quick
+            (hints "`a : Eq` is stated twice"
+               "fun f(x : a) : Bool where a : Eq, a : Eq = True\nmain = 1");
+          test_case "two constraints on one type variable" `Quick
+            (hints
+               "a type variable takes one constraint, and `Comparable` \
+                includes `Eq`; keep `a : Comparable`"
+               "fun f(x : a) : Bool where a : Eq, a : Comparable = True\n\
+                main = 1");
+          test_case "two constraints on one type variable, the other way round"
+            `Quick
+            (hints
+               "a type variable takes one constraint, and `Comparable` \
+                includes `Eq`; keep `a : Comparable`"
+               "fun f(x : a) : Bool where a : Comparable, a : Eq = True\n\
+                main = 1");
+          test_case "the type variable is looked at before the constraint"
+            `Quick
+            (rejects
+               "1:27: there is no type variable named `b` in the signature of \
+                `f`"
+               "fun f(x : a) : Bool where b : Foo = True\nmain = 1");
+          test_case "a signature with a mistake in a type comes first" `Quick
+            (rejects "1:11: there is no type named `Foo`"
+               "fun f(x : Foo) : Bool where b : Eq = True\nmain = 1");
+        ] );
+      ( "comparing a type variable",
+        [
+          test_case "an order with a where clause that lacks the type variable"
+            `Quick
+            (hints
+               "`u` is a type variable of `f`, so it can stand for any type; \
+                add `u : Comparable` to the `where` clause of `f`, or write \
+                `Int` or `Float` instead of `u`"
+               "fun f(a : t, b : u) : Bool where t : Eq = a == a and b < b\n\
+                main = 1");
+          test_case
+            "an equality with a where clause that lacks the type variable"
+            `Quick
+            (hints
+               "`u` is a type variable of `f`, so it can stand for any type, \
+                even a function; to leave functions out, add `u : Eq` to the \
+                `where` clause of `f`"
+               "fun f(a : t, b : u) : Bool where t : Eq = a == a and b == b\n\
+                main = 1");
+          test_case "an order of a type variable that is only Eq" `Quick
+            (rejects
+               "1:43: `<` compares two Ints or two Floats, but this is a value \
+                of type `t`"
+               "fun f(a : t, b : t) : Bool where t : Eq = a < b\nmain = 1");
+          test_case "an order of a type variable that is only Eq gets a hint"
+            `Quick
+            (hints
+               "`t : Eq` says that values of type `t` can be tested for being \
+                equal, not that they have an order; write `t : Comparable`, \
+                which says both"
+               "fun f(a : t, b : t) : Bool where t : Eq = a < b\nmain = 1");
+          test_case "an order of a declared type that holds a type variable"
+            `Quick
+            (rejects "2:59: `<` compares numbers, but this is an Option(t)"
+               (option_type
+              ^ "fun f(a : t, b : Option(t)) : Bool where t : Comparable = \
+                 Some(a) < b\n\
+                 main = 1"));
+          test_case "a comparison that is settled later as a type variable"
+            `Quick
+            (rejects
+               "1:29: `<` compares two Ints or two Floats, but this is a value \
+                of type `t`"
+               "fun f(a : t, b, c) : t = if b < c then a else b\nmain = 1");
+          test_case "a comparison that is settled later names the function"
+            `Quick
+            (hints
+               "`t` is a type variable of `f`, so it can stand for any type; \
+                add `where t : Comparable` to the signature of `f`, or write \
+                `Int` or `Float` instead of `t`"
+               "fun f(a : t, b, c) : t = if b < c then a else b\nmain = 1");
+          test_case "an equality that is settled later as a type variable"
+            `Quick
+            (rejects
+               "1:29: `==` cannot compare functions, but this is a value of \
+                type `t`, which can stand for one"
+               "fun f(a : t, b, c) : t = if b == c then a else b\nmain = 1");
+          test_case "an equality that is settled later names the function"
+            `Quick
+            (hints
+               "`t` is a type variable of `f`, so it can stand for any type, \
+                even a function; to leave functions out, add `where t : Eq` to \
+                the signature of `f`"
+               "fun f(a : t, b, c) : t = if b == c then a else b\nmain = 1");
+          test_case "a type variable that is only Eq, settled later" `Quick
+            (hints
+               "`t : Eq` says that values of type `t` can be tested for being \
+                equal, not that they have an order; write `t : Comparable`, \
+                which says both"
+               "fun f(a : t, b, c) : t where t : Eq = if b < c then a else b\n\
+                main = 1");
+        ] );
+      ( "a constraint that a use does not meet",
+        [
+          test_case "a Bool where an order is needed" `Quick
+            (rejects
+               "2:12: argument 1 of `max` must be an Int or a Float, but this \
+                is a Bool"
+               (generic_max ^ "main = max(True, False)"));
+          test_case "a Bool where an order is needed gets no hint" `Quick
+            (has_no_hint (generic_max ^ "main = max(True, False)"));
+          test_case "a declared type where an order is needed" `Quick
+            (rejects
+               "3:12: argument 1 of `max` must be an Int or a Float, but this \
+                is a Shape"
+               (shape_type ^ generic_max
+              ^ "main = max(Circle(1.0), Circle(2.0))"));
+          test_case "the two arguments still have to agree" `Quick
+            (rejects
+               "2:15: argument 2 of `max` must be an Int, but this is a Float"
+               (generic_max ^ "main = max(1, 2.5)"));
+          test_case "a function where equality is needed" `Quick
+            (rejects
+               "2:13: argument 1 of `same` must be a value that `==` can \
+                compare, but this is a function of type `(Int) -> Int`"
+               (generic_same ^ "main = same(fn (x) -> x + 1, fn (x) -> x + 1)"));
+          test_case "a function where equality is needed gets a hint" `Quick
+            (hints "two functions cannot be tested for being the same"
+               (generic_same ^ "main = same(fn (x) -> x + 1, fn (x) -> x + 1)"));
+          test_case "a constraint that is written is checked the same way"
+            `Quick
+            (rejects
+               "2:12: argument 1 of `max` must be an Int or a Float, but this \
+                is a Bool"
+               "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
+                a else b\n\
+                main = max(True, False)");
+          test_case "a constructor that was not given its arguments" `Quick
+            (rejects
+               "3:13: argument 1 of `same` must be a value that `==` can \
+                compare, but this is a function of type `(a) -> Option(a)`"
+               (option_type ^ generic_same ^ "main = same(Some, Some)"));
+          test_case "a constructor that was not given its arguments gets a hint"
+            `Quick
+            (hints
+               "`Some` is a constructor that takes 1 argument, so on its own \
+                it is a function; write `Some(…)` to build a value"
+               (option_type ^ generic_same ^ "main = same(Some, Some)"));
+          test_case "a type that carries a function" `Quick
+            (rejects
+               "3:27: argument 1 of `same` must be a value that `==` can \
+                compare, but this is a Handler"
+               (handler_type ^ generic_same
+              ^ "fun f(h : Handler) = same(h, h)\nmain = 1"));
+          test_case "a type that carries a function is told which constructor"
+            `Quick
+            (hints
+               "the constructor `Handler` of `Handler` carries a function, and \
+                two functions cannot be tested for being the same"
+               (handler_type ^ generic_same
+              ^ "fun f(h : Handler) = same(h, h)\nmain = 1"));
+          test_case "a type that holds a type that carries a function" `Quick
+            (rejects
+               "4:27: argument 1 of `same` must be a value that `==` can \
+                compare, but this is an Option(Handler)"
+               (option_type ^ handler_type ^ generic_same
+              ^ "fun f(h : Handler) = same(Some(h), None)\nmain = 1"));
+          test_case
+            "a type that carries a type that carries a function is told the \
+             path"
+            `Quick
+            (hints
+               "the constructor `Wrap` of `Wrap` carries a value of `Handler`, \
+                which holds a function, and two functions cannot be tested for \
+                being the same"
+               (option_type ^ handler_type ^ generic_same
+              ^ "type Wrap = Wrap(Handler)\n\
+                 fun f(w : Wrap) = same(Some(w), None)\n\
+                 main = 1"));
+          test_case "inside a declared type, an order" `Quick
+            (rejects
+               "9:15: argument 1 of `insert` must be a Tree(a), but this is a \
+                Tree(Bool)"
+               (tree_type
+              ^ "fun insert(tree, value) =\n\
+                \  match tree with\n\
+                \  | Leaf -> Node(Leaf, value, Leaf)\n\
+                \  | Node(left, here, right) ->\n\
+                \      if value < here then Node(insert(left, value), here, \
+                 right) else tree\n\
+                \  end\n\
+                 bools : Tree(Bool) = Leaf\n\
+                 main = insert(bools, False)"));
+          test_case "inside a declared type, an order names the type variable"
+            `Quick
+            (hints "`a` has to be `Comparable`, and only `Int` and `Float` are"
+               (tree_type
+              ^ "fun insert(tree, value) =\n\
+                \  match tree with\n\
+                \  | Leaf -> Node(Leaf, value, Leaf)\n\
+                \  | Node(left, here, right) ->\n\
+                \      if value < here then Node(insert(left, value), here, \
+                 right) else tree\n\
+                \  end\n\
+                 bools : Tree(Bool) = Leaf\n\
+                 main = insert(bools, False)"));
+          test_case "inside a declared type, an equality" `Quick
+            (rejects
+               "9:17: argument 1 of `contains` must be a Tree(a), but this is \
+                a Tree((Int) -> Int)"
+               (tree_type ^ generic_contains
+              ^ "fun inc(n) = n + 1\n\
+                 main = contains(Node(Leaf, inc, Leaf), inc)"));
+          test_case
+            "inside a declared type, an equality names the type variable" `Quick
+            (hints
+               "`a` has to be `Eq`, but two functions cannot be tested for \
+                being the same"
+               (tree_type ^ generic_contains
+              ^ "fun inc(n) = n + 1\n\
+                 main = contains(Node(Leaf, inc, Leaf), inc)"));
+          test_case "inside a declared type, a type that carries a function"
+            `Quick
+            (hints
+               "`a` has to be `Eq`, but the constructor `Handler` of `Handler` \
+                carries a function, and two functions cannot be tested for \
+                being the same"
+               (tree_type ^ handler_type ^ generic_contains
+              ^ "fun f(tree : Tree(Handler), h : Handler) = contains(tree, h)\n\
+                 main = 1"));
+          test_case "a type variable without a constraint" `Quick
+            (rejects
+               "2:35: argument 1 of `same` must be a value that `==` can \
+                compare, but this is a value of type `t`"
+               (generic_same
+              ^ "fun f(x : t, y : t) : Bool = same(x, y)\nmain = 1"));
+          test_case "a type variable without a constraint is told what to add"
+            `Quick
+            (hints
+               "`t` is a type variable of `f`, so it can stand for any type, \
+                even a function; to leave functions out, add `where t : Eq` to \
+                the signature of `f`"
+               (generic_same
+              ^ "fun f(x : t, y : t) : Bool = same(x, y)\nmain = 1"));
+          test_case
+            "a type variable without a constraint where an order is needed"
+            `Quick
+            (rejects
+               "2:31: argument 1 of `max` must be an Int or a Float, but this \
+                is a value of type `t`"
+               (generic_max ^ "fun f(x : t, y : t) : t = max(x, y)\nmain = 1"));
+          test_case
+            "a type variable without a constraint where an order is needed \
+             gets a hint"
+            `Quick
+            (hints
+               "`t` is a type variable of `f`, so it can stand for any type; \
+                add `where t : Comparable` to the signature of `f`, or write \
+                `Int` or `Float` instead of `t`"
+               (generic_max ^ "fun f(x : t, y : t) : t = max(x, y)\nmain = 1"));
+          test_case "a type variable that is only Eq where an order is needed"
+            `Quick
+            (hints
+               "`t : Eq` says that values of type `t` can be tested for being \
+                equal, not that they have an order; write `t : Comparable`, \
+                which says both"
+               (generic_max
+              ^ "fun f(x : t, y : t) : t where t : Eq = max(x, y)\nmain = 1"));
+          test_case "a type variable with the constraint" `Quick
+            (accepts "Int"
+               (generic_max
+              ^ "fun f(x : t, y : t) : t where t : Comparable = max(x, y)\n\
+                 main = f(1, 2)"));
+          test_case
+            "a type variable that is Comparable where equality is needed" `Quick
+            (accepts "Bool"
+               (generic_same
+              ^ "fun f(x : t, y : t) : Bool where t : Comparable = same(x, y)\n\
+                 main = f(1, 2)"));
+          test_case "a type variable inside a declared type" `Quick
+            (hints
+               "`t` is a type variable of `f`, so it can stand for any type, \
+                even a function; to leave functions out, add `where t : Eq` to \
+                the signature of `f`"
+               (option_type ^ generic_same
+              ^ "fun f(x : t) : Bool = same(Some(x), None)\nmain = 1"));
+          test_case
+            "a type variable under a type variable of the function called"
+            `Quick
+            (rejects
+               "8:48: argument 1 of `contains` must be a Tree(a), but this is \
+                a Tree(t)"
+               (tree_type ^ generic_contains
+              ^ "fun f(tree : Tree(t), x : t) : Bool = contains(tree, x)\n\
+                 main = 1"));
+          test_case
+            "a type variable under a type variable of the function called gets \
+             a hint"
+            `Quick
+            (hints
+               "`a` has to be `Eq`, but `t` is a type variable of `f`, so it \
+                can stand for any type, even a function; to leave functions \
+                out, add `where t : Eq` to the signature of `f`"
+               (tree_type ^ generic_contains
+              ^ "fun f(tree : Tree(t), x : t) : Bool = contains(tree, x)\n\
+                 main = 1"));
+          test_case "one type variable of two is missing from the where clause"
+            `Quick
+            (hints
+               "`t` is a type variable of `f`, so it can stand for any type, \
+                even a function; to leave functions out, add `t : Eq` to the \
+                `where` clause of `f`"
+               (pair_type ^ generic_same
+              ^ "fun f(x : t, y : u) : Bool where u : Eq = same(Pair(x, y), \
+                 Pair(x, y))\n\
+                 main = 1"));
+          test_case "an annotation that the constraint rules out" `Quick
+            (rejects
+               "2:31: `pick` is annotated as a function of type `(Bool, Bool) \
+                -> Bool`, but its definition is a function of type `(a, a) -> \
+                a`"
+               (generic_max
+              ^ "pick : (Bool, Bool) -> Bool = max\nmain = pick(True, False)"));
+          test_case "an annotation that the constraint rules out gets a hint"
+            `Quick
+            (hints "`a` has to be `Comparable`, and only `Int` and `Float` are"
+               (generic_max
+              ^ "pick : (Bool, Bool) -> Bool = max\nmain = pick(True, False)"));
+          test_case "an annotation with functions where equality is needed"
+            `Quick
+            (hints
+               "`a` has to be `Eq`, but two functions cannot be tested for \
+                being the same"
+               (generic_same
+              ^ "pick : ((Int) -> Int, (Int) -> Int) -> Bool = same\nmain = 1"));
+          test_case "a function passed where the parameter is compared" `Quick
+            (rejects
+               "3:21: argument 2 of `apply2` must be a value that `==` can \
+                compare, but this is a function of type `(a) -> a`"
+               (generic_same
+              ^ "fun apply2(f : (a, a) -> Bool, x : a) : Bool = f(x, x)\n\
+                 main = apply2(same, fn (x) -> x)"));
+          test_case "a parameter that was compared is called" `Quick
+            (rejects
+               "2:31: `x` is a value that `==` can compare, not a function, so \
+                it cannot be called"
+               (generic_same
+              ^ "fun f(x) = if same(x, x) then x(1) else 0\nmain = 1"));
+          test_case "a parameter that was compared is called gets a hint" `Quick
+            (hints
+               "`x` has no annotation, so its type comes from how it is used, \
+                and an earlier use made it a value that `==` can compare"
+               (generic_same
+              ^ "fun f(x) = if same(x, x) then x(1) else 0\nmain = 1"));
+          test_case "a parameter that was ordered is used as a Bool" `Quick
+            (rejects "2:38: `not` needs a Bool, but this is an Int or a Float"
+               (generic_max
+              ^ "fun f(x) = if max(x, x) > x then not x else True\nmain = 1"));
+          test_case "a parameter that was ordered is used as a Bool gets a hint"
+            `Quick
+            (hints
+               "`x` has no annotation, so its type comes from how it is used, \
+                and an earlier use made it an Int or a Float"
+               (generic_max
+              ^ "fun f(x) = if max(x, x) > x then not x else True\nmain = 1"));
+          test_case "what was ordered is matched against a constructor" `Quick
+            (rejects
+               "3:35: `Some` is a constructor of `Option`, but the value \
+                matched here is an Int or a Float"
+               (option_type ^ generic_max
+              ^ "fun f(x) = match max(x, x) with | Some(y) -> y | None -> 0 end\n\
+                 main = 1"));
+          test_case "the branches of an if" `Quick
+            (rejects
+               "2:40: both branches of an `if` must have the same type, but \
+                the `then` branch is an Int or a Float and the `else` branch \
+                is a Bool"
+               (generic_max
+              ^ "fun f(x) = if True then max(x, x) else True\nmain = 1"));
+          test_case "a comparison of something ordered with a Bool" `Quick
+            (rejects
+               "2:25: `==` compares two values of the same type, but the left \
+                side is an Int or a Float and the right side is a Bool"
+               (generic_max ^ "fun f(x) = max(x, x) == True\nmain = 1"));
+          test_case
+            "a function with a complete signature that calls itself with a \
+             function"
+            `Quick
+            (rejects
+               "1:80: argument 1 of `deep` must be a value that `==` can \
+                compare, but this is a function of type `() -> t`"
+               "fun deep(x : t, n : Int) : Bool where t : Eq = if n == 0 then \
+                x == x else deep(fn () -> x, n - 1)\n\
+                main = deep(1, 3)");
+        ] );
+      ( "types that a constraint needs and nothing settles",
+        [
+          test_case "two constructors without data" `Quick
+            (rejects
+               "3:8: `same` needs to know the type of what it compares, but \
+                nothing in `main` says what `a` is in `(Option(a), Option(a)) \
+                -> Bool`"
+               (option_type ^ generic_same ^ "main = same(None, None)"));
+          test_case "two constructors without data are told to annotate" `Quick
+            (hints "an annotation has to say, as in `x : Option(Int)`"
+               (option_type ^ generic_same ^ "main = same(None, None)"));
+          test_case "in a function" `Quick
+            (rejects
+               "3:11: `same` needs to know the type of what it compares, but \
+                nothing in `f` says what `a` is in `(Option(a), Option(a)) -> \
+                Bool`"
+               (option_type ^ generic_same
+              ^ "fun f() = same(None, None)\nmain = f()"));
+          test_case "in a function, how it is called does not count" `Quick
+            (hints
+               "how `f` is called does not count; an annotation has to say, as \
+                in `x : Option(Int)`"
+               (option_type ^ generic_same
+              ^ "fun f() = same(None, None)\nmain = f()"));
+          test_case
+            "a constructor without data, passed to a function that compares"
+            `Quick
+            (rejects
+               "3:8: `is_empty` needs to know the type of what it compares, \
+                but nothing in `main` says what `a` is in `(Tree(a)) -> Bool`"
+               (tree_type
+              ^ "fun is_empty(tree) = tree == Leaf\nmain = is_empty(Leaf)"));
+          test_case "a constructor without data is told what to annotate" `Quick
+            (hints "an annotation has to say, as in `x : Tree(Int)`"
+               (tree_type
+              ^ "fun is_empty(tree) = tree == Leaf\nmain = is_empty(Leaf)"));
+          test_case "an order" `Quick
+            (rejects
+               "2:42: `max` needs to know whether it compares Ints or Floats, \
+                but nothing in `f` says what `a` is in `(a, a) -> a`"
+               (generic_max
+              ^ "fun f() = let h = if True then fn (x) -> max(x, x) else fn \
+                 (y) -> y in 1\n\
+                 main = 1"));
+          test_case "an order is told to annotate" `Quick
+            (hints
+               "how `f` is called does not count; an annotation has to say, as \
+                in `x : Int`"
+               (generic_max
+              ^ "fun f() = let h = if True then fn (x) -> max(x, x) else fn \
+                 (y) -> y in 1\n\
+                 main = 1"));
+          test_case "a local value that is never used" `Quick
+            (rejects
+               "2:16: `same` needs to know the type of what it compares, but \
+                nothing in `main` says what `a` is in `(a, a) -> Bool`"
+               (generic_same ^ "main = let g = same in 1"));
+          test_case "a local value in a function" `Quick
+            (rejects
+               "2:19: `same` needs to know the type of what it compares, but \
+                nothing in `f` says what `a` is in `(a, a) -> Bool`"
+               (generic_same ^ "fun f() = let g = same in 1\nmain = f()"));
+          test_case
+            "a value that keeps the function open is reported as the value"
+            `Quick
+            (rejects
+               "2:1: `pick` is a function of type `(a, a) -> a`, but nothing \
+                says what `a` is"
+               (generic_max ^ "pick = max\nmain = pick(1, 2)"));
+          test_case "a value that keeps the function open is told to annotate"
+            `Quick
+            (hints
+               "a value has one type: annotate it, as in `pick : (Int, Int) -> \
+                Int = …`, or declare it with `fun`, which can work for any \
+                type"
+               (generic_max ^ "pick = max\nmain = pick(1, 2)"));
+          test_case "main cannot be the function" `Quick
+            (rejects "2:1: `main` must be a value, not a function"
+               (generic_max ^ "main = max"));
+          test_case "several types that nothing settles" `Quick
+            (rejects
+               "4:8: `same` needs to know the type of what it compares, but \
+                nothing in `main` says what `a` and `b` are in \
+                `(Pair(Option(a), Option(b)), Pair(Option(a), Option(b))) -> \
+                Bool`"
+               (option_type ^ pair_type ^ generic_same
+              ^ "main = same(Pair(None, None), Pair(None, None))"));
+          test_case
+            "a type that the function is generic in and one that it is not"
+            `Quick
+            (rejects
+               "3:15: `==` needs to know the type of what it compares, but \
+                nothing in `f` says what `b` is in `Pair(a, Option(b))`"
+               (option_type ^ pair_type
+              ^ "fun f(x, y) = Pair(x, None) == Pair(y, None)\nmain = 1"));
+          test_case "a local value that a later use settles" `Quick
+            (accepts "Bool" (generic_same ^ "main = let g = same in g(1, 2)"));
+          test_case "an annotation on a value settles it" `Quick
+            (accepts "Bool"
+               (option_type ^ generic_same
+              ^ "empty : Option(Int) = None\nmain = same(empty, None)"));
+        ] );
+      ( "what the backend is told about constraints",
+        [
+          test_case "the functions that have constraints" `Quick
+            (constrains
+               [
+                 ("max", [ "a : Comparable" ]);
+                 ("both", [ "t : Eq"; "a : Comparable" ]);
+               ]
+               (generic_max
+              ^ "fun plain(x) = x\n\
+                 fun both(x : t, y) where t : Eq = x == x and y < y\n\
+                 main = max(1, 2)"));
+          test_case "a program without constraints" `Quick
+            (constrains [] "fun is_zero(n) = n == 0\nmain = is_zero(1)");
+          test_case "an equality at a type left open goes part by part" `Quick
+            (compares_structurally 1 (generic_same ^ "main = same(1, 2)"));
+          test_case "so does one at a type variable that is written" `Quick
+            (compares_structurally 1
+               "fun same(a : t, b : t) : Bool where t : Eq = a /= b\n\
+                main = same(1, 2)");
+          test_case "and one at a declared type that holds a type left open"
+            `Quick
+            (compares_structurally 1
+               (option_type ^ "fun f(x) = Some(x) == None\nmain = f(1)"));
+          test_case "an order does not" `Quick
+            (compares_structurally 0 (generic_max ^ "main = max(1, 2)"));
+        ] );
       ( "underscore",
         [
           test_case "a parameter that is not used" `Quick
@@ -2615,11 +3521,10 @@ let () =
                shapes);
           test_case "its one comparison of a declared type" `Quick
             (compares_structurally 1 shapes);
-          test_case "without the annotation, nothing says what is ordered"
-            `Quick
-            (rejects
-               "6:10: `<` compares two Ints or two Floats, but nothing in \
-                `insert` says which these are"
+          test_case "without the annotation, insert works for any order" `Quick
+            (has_signature "insert"
+               "fun insert(tree : Tree(a), value : a) : Tree(a) where a : \
+                Comparable"
                (tree_type
               ^ "fun insert(tree, value) =\n\
                 \  match tree with\n\

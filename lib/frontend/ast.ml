@@ -66,10 +66,17 @@ and decl_node =
       name : string located;
       params : param list;
       return_type : type_expr option;
+      constraints : constraint_decl list;
       body : expr;
     }
 
 and decl = decl_node located
+
+and constraint_decl = {
+  variable : string located;
+  constraint_name : string located;
+}
+
 and param = { name : string located; annotation : type_expr option }
 
 type constructor_decl = { name : string located; fields : type_expr list }
