@@ -98,6 +98,14 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **A constructor belongs to one type.** Two types that shared a `None` would
   need the expected type to choose between them, and a type would then come
   from a use. Modules are the way to have two.
+- **A constructor cannot be written the way another type is, and can
+  otherwise have its name.** `type Names = List(String)` is an error because
+  it reads as an alias and is not one: it declares a constructor `List`, and
+  `Names` and `List(String)` stay different types. `type Thing = Shape(Shape)`
+  cannot be read that way, since `Shape` takes no arguments, and naming a
+  constructor after the type it wraps is common enough to keep. Forbidding
+  every constructor that has the name of another type would be the simpler
+  rule and the stricter one.
 - **A parameter that no constructor uses is an error,** and so is a
   constructor without data that has the name of another type. Both are the
   stricter rule. The first leaves phantom types for later. The second is

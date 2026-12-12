@@ -521,7 +521,12 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
   own type, as in `type Meters = Meters(Float)`.
 - **There are no type aliases.** `type Meters = Float` reads like one and is an
   error: a constructor without data cannot have the name of another type.
-  `type Meters = Meters(Float)` gives a `Float` a type of its own.
+  `type Names = List(String)` reads like one too, and is an error for the same
+  reason: a constructor cannot be written the way another type is, with its
+  name and as many arguments as it takes. `type Meters = Meters(Float)` and
+  `type Names = Names(List(String))` give a `Float` and a list a type of
+  their own. A constructor that cannot be read as the type keeps the name:
+  `type Thing = Shape(Shape)`, where `Shape` takes no arguments.
 
 The only way to get at what a value carries is to
 [match](#pattern-matching) on it.

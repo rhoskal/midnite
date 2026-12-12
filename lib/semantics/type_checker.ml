@@ -2669,6 +2669,40 @@ let declare_types (declarations : Ast.type_decl list) =
                  "`%s` is a type, so a constructor without data cannot have \
                   its name"
                  name.node);
+          (* [type Names = List(String)] reads as an alias as well, and
+             declares a constructor called [List] that carries a [String]. A
+             constructor named after a type that takes something else, as in
+             [type Thing = Shape(Shape)], cannot be read that way. *)
+          (match Names.find_opt name.node types with
+          | Some { parameters = _ :: _ as parameters; _ }
+            when name.node <> type_name
+                 && List.compare_lengths parameters constructor.fields = 0 ->
+              let written =
+                Printf.sprintf "%s(%s)" name.node
+                  (String.concat ", "
+                     (List.map Ast.type_expr_source constructor.fields))
+              in
+              let declared =
+                match decl.params with
+                | [] -> type_name
+                | params ->
+                    Printf.sprintf "%s(%s)" type_name
+                      (String.concat ", "
+                         (List.map
+                            (fun (param : string Ast.located) -> param.node)
+                            params))
+              in
+              Diagnostics.fail name.location
+                ~hint:
+                  (Printf.sprintf
+                     "there are no type aliases; to give `%s` a type of its \
+                      own, wrap it in a constructor: `type %s = %s(%s)`"
+                     written declared type_name written)
+                (Printf.sprintf
+                   "`%s` is how the type is written, so a constructor cannot \
+                    be written the same way"
+                   written)
+          | _ -> ());
           let arguments =
             List.map
               (resolve_type ~in_a_type:true ~types ~owner_of ~variable)
