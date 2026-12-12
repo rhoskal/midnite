@@ -15,7 +15,9 @@
     the escape that is not one, at the [$\{] that tries to put a value into the
     text, or at the opening quote when the line ends before the string does.
     Operators and quotes that other languages use for strings and lists, such as
-    ['a'], [@] and [..], are error tokens with messages of their own.
+    ['a'], [@] and [...], are error tokens with messages of their own. A [.] and
+    a [..] are tokens wherever they stand; the parser knows the two places where
+    they belong.
 
     The lexer maintains position information (byte offset, line, column) to
     support accurate error reporting. The source is read as UTF-8, and a column

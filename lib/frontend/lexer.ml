@@ -106,8 +106,8 @@ let number lexer =
   let start = mark lexer in
   let is_digit_or_underscore c = is_digit c || c = '_' in
   advance_while lexer is_digit_or_underscore;
-  (* A [.] only belongs to the number when a digit follows it, which keeps
-     [1..5] and [x.y] free for later. *)
+  (* A [.] only belongs to the number when a digit follows it, which leaves
+     [1..5] and [1.max] to the parser. *)
   let is_float =
     match (peek lexer 0, peek lexer 1) with
     | Some '.', Some c when is_digit c ->
@@ -523,10 +523,8 @@ let next_token lexer =
       misspelled lexer 3
         "write `first :: rest` for a first element and the rest of a list, or \
          `++` to append two lists"
-  | Some '.', Some '.' ->
-      misspelled lexer 2
-        "a function builds a run of numbers, as in `fun range(low, high) = if \
-         low > high then [] else low :: range(low + 1, high)`"
+  | Some '.', Some '.' -> fixed lexer 2 Token.DotDot
+  | Some '.', _ -> fixed lexer 1 Token.Dot
   | Some '%', _ -> misspelled lexer 1 "write `mod` instead"
   | Some '!', Some '=' -> misspelled lexer 2 "write `/=` instead"
   | Some '&', Some '&' -> misspelled lexer 2 "write `and` instead"

@@ -41,6 +41,7 @@ and stmt =
   | Assign of string * expr
   | Continue
   | Export of (string * string) list
+  | Import of (string * string) list
   | Comment of string
   | Raw of string
 
@@ -317,6 +318,16 @@ and stmt buffer indent statement =
       add "export { ";
       add (String.concat ", " (List.map name names));
       add " };\n"
+  | Import modules ->
+      List.iter
+        (fun (name, path) ->
+          pad buffer indent;
+          add "import * as ";
+          add name;
+          add " from ";
+          add (string_literal path);
+          add ";\n")
+        modules
   | Comment text ->
       pad buffer indent;
       add "// ";

@@ -1,0 +1,3 @@
+import UserId
+
+main = UserId.UserId(7)

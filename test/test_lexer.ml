@@ -410,14 +410,25 @@ let test_keyword_prefixes_are_names () =
     (kinds "types matches without ending End");
   check (list string) "kinds"
     [ "LowerIdent"; "LowerIdent"; "UpperIdent" ]
-    (kinds "whereas somewhere Where")
+    (kinds "whereas somewhere Where");
+  check (list string) "kinds"
+    [ "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent"; "UpperIdent" ]
+    (kinds "modules imports exposings ask Module")
+
+let test_module_keywords () =
+  check (list string) "kinds"
+    [ "Module"; "Import"; "Exposing"; "As" ]
+    (kinds "module import exposing as")
 
 (* Keywords of a match in other languages are ordinary names here. The parser
    is what recognises them where they are used as keywords. *)
 let test_foreign_keywords_are_names () =
   check (list string) "kinds"
     [ "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent" ]
-    (kinds "case of switch data enum")
+    (kinds "case of switch data enum");
+  check (list string) "the words other languages import with"
+    [ "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent" ]
+    (kinds "open use include hiding foreign")
 
 let test_underscore_is_a_name () =
   (* The parser gives a lone [_] its meaning. *)
@@ -722,23 +733,51 @@ let test_list_spellings () =
   check string "append, as in OCaml"
     "`@` is not an operator in Midnite; write `++` to append two lists"
     (error_message "@");
-  check string "a range"
-    "`..` is not an operator in Midnite; a function builds a run of numbers, \
-     as in `fun range(low, high) = if low > high then [] else low :: range(low \
-     + 1, high)`"
-    ( string_error "1..5" |> fun text ->
-      String.sub text
-        (String.index text ':' + 8)
-        (String.length text - String.index text ':' - 8) );
   check string "three dots"
     "`...` is not an operator in Midnite; write `first :: rest` for a first \
      element and the rest of a list, or `++` to append two lists"
     (error_message "...")
 
 let test_dot_needs_a_digit_after_it () =
-  (* [1.] is not a float, so the dot stays free for other syntax later. *)
-  check (list string) "kinds" [ "Int"; "Error"; "LowerIdent" ] (kinds "1.x");
+  (* [1.] is not a float. The dot is a token of its own, which the parser
+     reports here. *)
+  check (list string) "kinds" [ "Int"; "Dot"; "LowerIdent" ] (kinds "1.x");
   check (list string) "lexemes" [ "1"; "."; "x" ] (lexemes "1.x")
+
+(* A dot and two dots are tokens wherever they stand. The parser knows where
+   each belongs: between a module and a name, and in [Shape(..)]. *)
+let test_dots () =
+  check (list string) "a name of a module"
+    [ "UpperIdent"; "Dot"; "LowerIdent" ]
+    (kinds "Shape.area");
+  check (list string) "lexemes" [ "Shape"; "."; "area" ] (lexemes "Shape.area");
+  check (list string) "a dotted module"
+    [ "UpperIdent"; "Dot"; "UpperIdent"; "Dot"; "UpperIdent" ]
+    (kinds "Geometry.Shape.Circle");
+  check (list string) "spaces do not change the tokens"
+    [ "UpperIdent"; "Dot"; "LowerIdent" ]
+    (kinds "Shape . area");
+  check (list string) "every constructor of a type"
+    [ "UpperIdent"; "LParen"; "DotDot"; "RParen" ]
+    (kinds "Shape(..)");
+  check (list string) "two dots between numbers" [ "Int"; "DotDot"; "Int" ]
+    (kinds "1..5");
+  check (list string) "next to a Float operator"
+    [
+      "Float";
+      "TimesDot";
+      "UpperIdent";
+      "Dot";
+      "LowerIdent";
+      "MinusDot";
+      "UpperIdent";
+      "Dot";
+      "LowerIdent";
+    ]
+    (kinds "2.0*.Float.pi-.Float.e");
+  check (list string) "a Float keeps its point"
+    [ "Float"; "Dot"; "LowerIdent" ]
+    (kinds "1.5.x")
 
 let test_number_followed_by_letters () =
   check string "letters"
@@ -888,6 +927,7 @@ let () =
         [
           test_case "names" `Quick test_names;
           test_case "keywords" `Quick test_keywords;
+          test_case "the keywords of modules" `Quick test_module_keywords;
           test_case "keyword prefixes are names" `Quick
             test_keyword_prefixes_are_names;
           test_case "keywords of other languages are names" `Quick
@@ -914,6 +954,7 @@ let () =
       ( "numbers",
         [
           test_case "float literals" `Quick test_float_literals;
+          test_case "dots" `Quick test_dots;
           test_case "a dot needs a digit after it" `Quick
             test_dot_needs_a_digit_after_it;
           test_case "number followed by letters" `Quick

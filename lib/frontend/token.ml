@@ -16,6 +16,10 @@ type token_kind =
   | With
   | End
   | Where
+  | Module
+  | Import
+  | Exposing
+  | As
   | And
   | Or
   | Not
@@ -49,6 +53,8 @@ type token_kind =
   | Arrow
   | Equals
   | Bar
+  | Dot
+  | DotDot
   | EOF
   | Error of string
 
@@ -72,6 +78,10 @@ let keywords =
     ("with", With);
     ("end", End);
     ("where", Where);
+    ("module", Module);
+    ("import", Import);
+    ("exposing", Exposing);
+    ("as", As);
     ("and", And);
     ("or", Or);
     ("not", Not);
@@ -120,6 +130,10 @@ let name_and_spelling kind =
   | With -> ("With", Some "with")
   | End -> ("End", Some "end")
   | Where -> ("Where", Some "where")
+  | Module -> ("Module", Some "module")
+  | Import -> ("Import", Some "import")
+  | Exposing -> ("Exposing", Some "exposing")
+  | As -> ("As", Some "as")
   | And -> ("And", Some "and")
   | Or -> ("Or", Some "or")
   | Not -> ("Not", Some "not")
@@ -153,6 +167,8 @@ let name_and_spelling kind =
   | Arrow -> ("Arrow", Some "->")
   | Equals -> ("Equals", Some "=")
   | Bar -> ("Bar", Some "|")
+  | Dot -> ("Dot", Some ".")
+  | DotDot -> ("DotDot", Some "..")
   | EOF -> ("EOF", None)
   | Error _ -> ("Error", None)
 

@@ -1,0 +1,12 @@
+module UserId exposing (UserId, from_int, to_int)
+
+# The constructor is private, so only this file builds a UserId or takes one
+# apart. Other files pass one along and compare two of them.
+type UserId = UserId(Int)
+
+fun from_int(number) = UserId(number)
+
+fun to_int(id) =
+  match id with
+  | UserId(number) -> number
+  end

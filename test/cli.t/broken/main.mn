@@ -1,0 +1,3 @@
+import Wrong
+
+main = Wrong.double(21)

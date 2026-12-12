@@ -43,11 +43,19 @@ type binary_op =
   | Cons  (** [::]: puts an element in front of a list *)
   | Append  (** [++]: appends two lists *)
 
+type qualified = { qualifier : string located; name : string located }
+(** A name with a module in front of it, as in [Shape.area]: the module as it is
+    written, which is [Geometry.Shape] for a dotted one, and the name after the
+    last dot. There is no whitespace in one. *)
+
 (** A type as written in an annotation. *)
 type type_expr_node =
   | TypeName of string * type_expr list
       (** A named type with the types it is applied to: [Int] has none,
           [Option(a)] has one. *)
+  | TypeQualified of qualified * type_expr list
+      (** A type of another module, by the module's name: [Shape.Shape],
+          [Option.Option(Int)]. *)
   | TypeVariable of string
       (** A type variable such as [a]: a lowercase name that stands for any
           type. *)
@@ -73,6 +81,9 @@ type pattern_node =
   | PatternConstructor of string located * pattern list
       (** A constructor with a pattern for each of its arguments: [None],
           [Node(left, _, Leaf)]. *)
+  | PatternQualified of qualified * pattern list
+      (** The same for a constructor of another module, by the module's name:
+          [Shape.Circle(radius)]. *)
 
 and pattern = pattern_node located
 (** A pattern. Parentheses around one leave no node behind, but its location
@@ -89,6 +100,13 @@ type expr_node =
   | Constructor of string
       (** A constructor such as [True] or [Some]. One that carries data is
           applied with a [Call]. *)
+  | QualifiedVar of qualified
+      (** A value or a function of another module, by the module's name:
+          [Shape.area]. It is a node of its own, so a [Var] is always a name of
+          the file it is written in. *)
+  | QualifiedConstructor of qualified
+      (** A constructor of another module, by the module's name: [Shape.Circle].
+      *)
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
   | Call of expr * expr list  (** [callee(arguments)] *)
@@ -157,7 +175,44 @@ type type_decl = {
 (** [type Name(params) = Constructor(fields) | …]. A type is declared at the top
     level of a file. *)
 
+(** A name in the list that follows [exposing], in a header or in an import. *)
+type exposed =
+  | ExposedValue of string located
+      (** A lowercase name: a value or a function. *)
+  | ExposedType of {
+      name : string located;
+      constructors : bool;
+          (** Whether [(..)] follows the name, which brings every constructor of
+              the type along. *)
+      location : Location.t;  (** The name with its [(..)]. *)
+    }  (** A capitalised name: a type. *)
+
+type header = {
+  module_name : string located;
+      (** The name of the module, with its dots if it has any. *)
+  exposing : exposed list;  (** What the module exposes; never empty. *)
+  location : Location.t;
+}
+(** The header of a file that can be imported: [module Shape exposing (…)]. *)
+
+type import = {
+  module_name : string located;
+      (** The name of the module, with its dots if it has any. *)
+  alias : string located option;
+      (** The name that [as] gives the module in this file. *)
+  exposing : exposed list;
+      (** The names to use without the module's name; empty when the import has
+          no [exposing]. *)
+  location : Location.t;
+}
+(** [import Shape], [import Geometry.Angle as Angle] or
+    [import Shape exposing (Shape(..), area)]. *)
+
 type program = {
+  header : header option;
+      (** The header, for a file that has one. A file without one is a script:
+          nothing can import it. *)
+  imports : import list;  (** The imports, in source order. *)
   types : type_decl list;  (** The type declarations, in source order. *)
   declarations : decl list;  (** The functions and values, in source order. *)
   eof : Location.t;  (** Where the file ends; used to report a missing [main]. *)
@@ -187,6 +242,18 @@ val children : expr -> expr list
 
 val unused : string
 (** The name that marks a parameter as not used: ["_"]. *)
+
+val qualified_source : qualified -> string
+(** [qualified_source name] is the name as it is written in source, such as
+    ["Shape.area"]. *)
+
+val exposed_name : exposed -> string located
+(** [exposed_name item] is the name that an item of an exposing list gives,
+    without its [(..)]. *)
+
+val exposed_source : exposed -> string
+(** [exposed_source item] is the item as it is written in source, such as
+    ["area"] or ["Shape(..)"]. *)
 
 val type_expr_source : type_expr -> string
 (** [type_expr_source ty] is the type as it is written in source, such as

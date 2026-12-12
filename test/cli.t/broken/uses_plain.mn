@@ -1,0 +1,3 @@
+import Plain
+
+main = Plain.answer

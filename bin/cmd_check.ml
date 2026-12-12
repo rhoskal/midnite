@@ -1,8 +1,14 @@
 open Cmdliner
 
 let run file : (unit, string) result =
-  let emit checked =
-    Ok (String.concat "\n" (Semantics.Type_checker.signatures checked))
+  (* The declarations of the file that the command names, and of no other. *)
+  let emit (program : Semantics.Type_checker.program) =
+    Ok
+      (String.concat "\n"
+         (List.concat_map Semantics.Type_checker.signatures
+            (match List.rev program.modules with
+            | entry :: _ -> [ entry ]
+            | [] -> [])))
   in
   match Cli.compile ~emit file with
   | Error message -> Error message

@@ -4,6 +4,29 @@
     the first problem it finds. Type annotations are optional: what a program
     leaves out is inferred, with the unification in {!Types}.
 
+    A program is one file or several:
+
+    - The files are checked one at a time, each after the modules it imports. A
+      module that has been checked offers the types of what its header exposes
+      and nothing else, so no type is ever inferred across two files.
+    - [import Shape] makes what [Shape] exposes available as [Shape.area],
+      [Shape.Circle] and [Shape.Shape]. A name that the import lists after
+      [exposing] is in scope on its own as well, and counts as a top-level name
+      of the file: nothing in the file can define it again.
+    - A type that a header lists without [(..)] keeps its constructors to its
+      own file. Another file can name the type, pass its values along and
+      compare them with [==], and can match one only with a name or [_].
+    - Everything that a header exposes has to be usable without the rest of the
+      file: the type of an exposed value, and the data of an exposed
+      constructor, mention no type of the file that the header leaves out.
+    - A module does not write its own name in front of its names, and a file
+      does not use a module it has not imported.
+    - A type is written the way the file being checked would write it,
+      everywhere a type or a constructor is shown: [Shape] if the file declares
+      it or lists it in an import, and [Shape.Shape] otherwise. So what a
+      message shows can be written in that file, and two types never look alike.
+    - The [main] of a module belongs to its file: no other module can use it.
+
     How inference is arranged:
 
     - A [fun] is generic in whatever its definition leaves open, wherever it is
@@ -71,7 +94,8 @@
       inside an [fn] counts.
     - The built-in functions are in scope everywhere, so their names cannot be
       redefined either.
-    - The file must define a value named [main], and it cannot be a function. *)
+    - A file without a header must define a value named [main]. A [main] cannot
+      be a function, in whatever file it is. *)
 
 open Common
 open Frontend
@@ -123,10 +147,29 @@ type type_declaration = {
 }
 (** A [type] declaration of the program. *)
 
+type import = {
+  module_name : string;  (** The module that the file imports. *)
+  values : string list;
+      (** The values and functions of the module that the file writes without
+          the module's name in front: the ones its import lists. *)
+  constructors : string list;
+      (** The constructors of the module that the file writes that way: those of
+          the types its import lists with [(..)]. *)
+}
+(** An import of a file. *)
+
 type checked = {
+  name : string option;
+      (** The name of the module, or [None] for a file without a header. *)
+  imports : import list;  (** In the order the file writes them. *)
+  exposed : string list option;
+      (** What the header exposes of the things that exist when the program
+          runs: values, functions, and the constructors of the types it lists
+          with [(..)]. [None] for a file without a header, of which nothing is
+          hidden. *)
   type_declarations : type_declaration list;
-      (** The types the program declares, in source order. The built-in [Bool]
-          and [List] are not among them. *)
+      (** The types the file declares, in source order. The built-in [Bool] and
+          [List] are not among them. *)
   functions : Ast.decl list;  (** Top-level functions, in source order. *)
   values : Ast.decl list;
       (** Top-level values, ordered so that each one comes after every value its
@@ -139,9 +182,10 @@ type checked = {
           source order. Each comes with those variables, by the names they have
           in its type and in the order they first appear there, and with what is
           asked of each. *)
-  main_type : ty;
+  main_type : ty option;
       (** The type of [main], which is never a function type and has no
-          variables. *)
+          variables. A file with a header can do without a [main]; a file
+          without one cannot. *)
   structural_equalities : Location.t list;
       (** The location of every [==] and [/=] expression that compares two
           values of a declared type other than [Bool], two lists, or two values
@@ -149,10 +193,43 @@ type checked = {
           program runs. Those values are equal when they are built the same way,
           which a backend has to work out. *)
 }
+(** A file that passed type checking. Every type in it is named the way the file
+    would write it. *)
+
+type printed_type = {
+  written : string;  (** The type, as the entry writes it. *)
+  type_parameters : string list;  (** The type variables it takes. *)
+  built_by : (string * string * ty list) list;
+      (** Each of its constructors: the name it has in its own module, which is
+          what a value built by it carries when the program runs, then the way
+          the entry writes it, and the types of its arguments. A constructor
+          that the entry cannot write, because its module keeps it private or is
+          not imported there, is written with its module in front. *)
+}
+(** A declared type of a program, as [midnite run] needs it to print a value. *)
+
+type program = {
+  modules : checked list;
+      (** The files of the program, each after the modules it imports. The entry
+          is the last. *)
+  printed : printed_type list;
+      (** Every declared type of every file, under the name that the entry has
+          for it. No two have the same name. *)
+}
 (** A program that passed type checking. *)
 
+val check_program :
+  ?runs:bool -> Ast.program list -> (program, Diagnostics.t) result
+(** [check_program files] type checks a program. [files] are its files, each
+    after the modules it imports and the entry last, which is the order
+    {!Frontend.Loader.load} returns them in.
+
+    [runs] says that the program is going to be run, and defaults to [false]. An
+    entry with a header then has to define a [main] and list it. An entry
+    without a header has to define one either way. *)
+
 val check : Ast.program -> (checked, Diagnostics.t) result
-(** [check program] type checks a whole file. *)
+(** [check file] type checks a program of one file. *)
 
 val signatures : checked -> string list
 (** [signatures checked] is every top-level declaration as it would be written

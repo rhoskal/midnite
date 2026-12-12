@@ -175,6 +175,11 @@ let rec show_type (annotation : Ast.type_expr) =
   | Ast.TypeName (name, arguments) ->
       Printf.sprintf "%s(%s)" name
         (String.concat ", " (List.map show_type arguments))
+  | Ast.TypeQualified (name, []) -> Ast.qualified_source name
+  | Ast.TypeQualified (name, arguments) ->
+      Printf.sprintf "%s(%s)"
+        (Ast.qualified_source name)
+        (String.concat ", " (List.map show_type arguments))
   | Ast.TypeFunction (params, result) ->
       Printf.sprintf "((%s) -> %s)"
         (String.concat ", " (List.map show_type params))
@@ -188,6 +193,8 @@ let rec show (expr : Ast.expr) =
   | Ast.List elements ->
       Printf.sprintf "[%s]" (String.concat " " (List.map show elements))
   | Ast.Var name | Ast.Constructor name -> name
+  | Ast.QualifiedVar name | Ast.QualifiedConstructor name ->
+      Ast.qualified_source name
   | Ast.Unary (op, operand) ->
       Printf.sprintf "(%s %s)" (Ast.unary_op_symbol op) (show operand)
   | Ast.Binary (op, left, right) ->
@@ -269,12 +276,30 @@ let show_type_decl (decl : Ast.type_decl) =
                   (String.concat ", " (List.map show_type fields)))
           decl.constructors))
 
-(* The types of a file, then its functions and values. *)
+let show_exposing (exposing : Ast.exposed list) =
+  Printf.sprintf "[%s]"
+    (String.concat " " (List.map Ast.exposed_source exposing))
+
+let show_header (header : Ast.header) =
+  Printf.sprintf "(module %s %s)" header.module_name.node
+    (show_exposing header.exposing)
+
+let show_import (import : Ast.import) =
+  Printf.sprintf "(import %s%s%s)" import.module_name.node
+    (match import.alias with None -> "" | Some alias -> " as " ^ alias.node)
+    (match import.exposing with
+    | [] -> ""
+    | exposing -> " " ^ show_exposing exposing)
+
+(* The header of a file and its imports, then its types, then its functions
+   and values. *)
 let program source =
   match Parser.parse_program ~filename:"test.mn" source with
   | Ok program ->
       String.concat " "
-        (List.map show_type_decl program.types
+        (List.map show_header (Option.to_list program.header)
+        @ List.map show_import program.imports
+        @ List.map show_type_decl program.types
         @ List.map show_decl program.declarations)
   | Error diagnostic -> fail diagnostic.message
 
@@ -334,6 +359,103 @@ let test_fn_location () =
       check (pair int int) "fn" (2, 17)
         (lambda.location.span.start, lambda.location.span.stop)
   | _ -> fail "expected a call with two arguments"
+
+(* The span of a node: where it starts and where it stops. *)
+let span (location : Common.Location.t) =
+  (location.span.start, location.span.stop)
+
+let test_module_locations () =
+  let source =
+    "module Shape exposing (Shape(..), area)\n\
+     import Geometry.Point as Point exposing (Point, origin)\n\
+     import Palette\n\
+     area = 1"
+  in
+  match Parser.parse_program ~filename:"test.mn" source with
+  | Error diagnostic -> fail diagnostic.message
+  | Ok { header = Some header; imports = [ point; palette ]; _ } -> (
+      check (pair int int) "the header" (0, 39) (span header.location);
+      check (pair int int) "its name" (7, 12) (span header.module_name.location);
+      (match header.exposing with
+      | [
+       (Ast.ExposedType { location; name; constructors = true } as shape);
+       (Ast.ExposedValue area as value);
+      ] ->
+          check (pair int int) "a type with its constructors" (23, 32)
+            (span location);
+          check (pair int int) "the name of the type" (23, 28)
+            (span name.location);
+          check (pair int int) "the same, as a name" (23, 28)
+            (span (Ast.exposed_name shape).location);
+          check (pair int int) "a value" (34, 38) (span area.location);
+          check string "a value, as a name" "area" (Ast.exposed_name value).node
+      | _ -> fail "expected a type and a value");
+      check (pair int int) "an import with a list" (40, 95)
+        (span point.location);
+      check (pair int int) "a dotted name" (47, 61)
+        (span point.module_name.location);
+      (match point.alias with
+      | Some alias ->
+          check (pair int int) "an alias" (65, 70) (span alias.location)
+      | None -> fail "expected an alias");
+      check (pair int int) "an import on its own" (96, 110)
+        (span palette.location);
+      match palette.alias with None -> () | Some _ -> fail "expected no alias")
+  | Ok _ -> fail "expected a header and two imports"
+
+let test_qualified_locations () =
+  let expr = parse "Geometry.Shape.area(Shape.Circle)" in
+  match expr.node with
+  | Ast.Call
+      ( { node = Ast.QualifiedVar area; location },
+        [ { node = Ast.QualifiedConstructor circle; location = argument } ] ) ->
+      check (pair int int) "the whole name" (0, 19) (span location);
+      check string "the module" "Geometry.Shape" area.qualifier.node;
+      check (pair int int) "where the module is" (0, 14)
+        (span area.qualifier.location);
+      check (pair int int) "the name" (15, 19) (span area.name.location);
+      check (pair int int) "a constructor" (20, 32) (span argument);
+      check string "its module" "Shape" circle.qualifier.node;
+      check (pair int int) "its name" (26, 32) (span circle.name.location)
+  | _ -> fail "expected a call of a qualified name"
+
+let test_qualified_type_and_pattern_locations () =
+  let source =
+    "fun f(s : Shape.Shape, o : Option.Option(Int)) =\n\
+    \  match s with | Shape.Circle(r) -> r | Shape.Dot -> 0 end"
+  in
+  match Parser.parse_program ~filename:"test.mn" source with
+  | Ok
+      {
+        declarations =
+          [
+            {
+              node =
+                Ast.Function
+                  {
+                    params =
+                      [
+                        { annotation = Some shape; _ };
+                        { annotation = Some option; _ };
+                      ];
+                    body =
+                      { node = Ast.Match { branches = [ circle; dot ]; _ }; _ };
+                    _;
+                  };
+              _;
+            };
+          ];
+        _;
+      } ->
+      check (pair int int) "a type" (10, 21) (span shape.location);
+      check (pair int int) "a type with arguments" (27, 45)
+        (span option.location);
+      check (pair int int) "a pattern with arguments" (66, 81)
+        (span circle.pattern.location);
+      check (pair int int) "a pattern alone" (89, 98)
+        (span dot.pattern.location)
+  | Ok _ -> fail "expected one function with a match"
+  | Error diagnostic -> fail diagnostic.message
 
 let test_hint_for_missing_operator () =
   match
@@ -2156,6 +2278,690 @@ let () =
           test_case "a body without its equals sign is not told about commas"
             `Quick
             (has_no_hint "fun f(x : a) : Bool where a : Eq x == x");
+        ] );
+      ( "modules",
+        [
+          test_case "a header" `Quick
+            (program_parses_as "(module Shape [area]) (area = 1)"
+               "module Shape exposing (area)\narea = 1");
+          test_case "a header with types" `Quick
+            (program_parses_as
+               "(module Shape [Shape(..) Size area]) (type Shape = Circle) \
+                (type Size = Size) (area = 1)"
+               "module Shape exposing (Shape(..), Size, area)\n\
+                type Shape = Circle\n\
+                type Size = Size\n\
+                area = 1");
+          test_case "a header on several lines" `Quick
+            (program_parses_as "(module Shape [Shape area]) (area = 1)"
+               "module Shape\n  exposing\n  ( Shape\n  , area\n  )\narea = 1");
+          test_case "a header and nothing else" `Quick
+            (program_parses_as "(module Shape [area])"
+               "module Shape exposing (area)");
+          test_case "a header with a dotted name" `Quick
+            (program_parses_as "(module Geometry.Shape [area]) (area = 1)"
+               "module Geometry.Shape exposing (area)\narea = 1");
+          test_case "a header that lists main" `Quick
+            (program_parses_as "(module App [main]) (main = 1)"
+               "module App exposing (main)\nmain = 1");
+          test_case "an import" `Quick
+            (program_parses_as "(import Shape) (main = 1)"
+               "import Shape\nmain = 1");
+          test_case "an import with a list" `Quick
+            (program_parses_as
+               "(import Palette [Colour(..) Swatch mix]) (main = 1)"
+               "import Palette exposing (Colour(..), Swatch, mix)\nmain = 1");
+          test_case "an import under another name" `Quick
+            (program_parses_as "(import Geometry.Angle as Angle) (main = 1)"
+               "import Geometry.Angle as Angle\nmain = 1");
+          test_case "an import under another name with a list" `Quick
+            (program_parses_as
+               "(import Geometry.Point as Point [Point]) (main = 1)"
+               "import Geometry.Point as Point exposing (Point)\nmain = 1");
+          test_case "a deeper module" `Quick
+            (program_parses_as "(import A.B.C.D) (main = 1)"
+               "import A.B.C.D\nmain = 1");
+          test_case "several imports" `Quick
+            (program_parses_as
+               "(import Shape) (import Palette [mix]) (import Style as S) \
+                (main = 1)"
+               "import Shape\n\
+                import Palette exposing (mix)\n\
+                import Style as S\n\
+                main = 1");
+          test_case "imports on one line" `Quick
+            (program_parses_as "(import Shape) (import Palette) (main = 1)"
+               "import Shape import Palette main = 1");
+          test_case "a header and imports" `Quick
+            (program_parses_as
+               "(module App [main]) (import Shape [Shape(..)]) (type T = T) \
+                (main = 1)"
+               "module App exposing (main)\n\
+                import Shape exposing (Shape(..))\n\
+                type T = T\n\
+                main = 1");
+          test_case "a comment before the header" `Quick
+            (program_parses_as "(module Shape [area]) (area = 1)"
+               "# Shapes.\nmodule Shape exposing (area)\narea = 1");
+          test_case "imports and nothing else" `Quick
+            (program_parses_as "(import Shape)" "import Shape");
+          test_case "a file without a header has none" `Quick
+            (program_parses_as "(main = 1)" "main = 1");
+          test_case "locations" `Quick test_module_locations;
+        ] );
+      ( "qualified names",
+        [
+          test_case "a value" `Quick (parses_as "Shape.unit" "Shape.unit");
+          test_case "a call" `Quick
+            (parses_as "(call Shape.area shape)" "Shape.area(shape)");
+          test_case "a constructor" `Quick
+            (parses_as "Option.None" "Option.None");
+          test_case "a constructor with data" `Quick
+            (parses_as "(call Shape.Circle 1.)" "Shape.Circle(1.0)");
+          test_case "a dotted module" `Quick
+            (parses_as "(call Geometry.Shape.area s)" "Geometry.Shape.area(s)");
+          test_case "a constructor of a dotted module" `Quick
+            (parses_as "Geometry.Shape.Circle" "Geometry.Shape.Circle");
+          test_case "in an operation" `Quick
+            (parses_as "(+ Shape.unit (* Shape.unit 2))"
+               "Shape.unit + Shape.unit * 2");
+          test_case "next to Float operators" `Quick
+            (parses_as "(-. (*. 2. Float.pi) Float.e)" "2.0*.Float.pi-.Float.e");
+          test_case "as an argument and in a list" `Quick
+            (parses_as "(call f Shape.area [Shape.unit Shape.Dot])"
+               "f(Shape.area, [Shape.unit, Shape.Dot])");
+          test_case "a pattern" `Quick
+            (parses_as "(match s [Shape.Circle(r) -> r] [Shape.Dot -> 0])"
+               "match s with | Shape.Circle(r) -> r | Shape.Dot -> 0 end");
+          test_case "a pattern inside a pattern" `Quick
+            (parses_as "(match s [Some(Shape.Circle(_)) :: rest -> 1] [_ -> 0])"
+               "match s with | Some(Shape.Circle(_)) :: rest -> 1 | _ -> 0 end");
+          test_case "a pattern of a dotted module" `Quick
+            (parses_as "(match s [Geometry.Shape.Dot -> 0])"
+               "match s with | Geometry.Shape.Dot -> 0 end");
+          test_case "a type" `Quick
+            (program_parses_as "(fun f (s : Shape.Shape) : Shape.Shape = s)"
+               "fun f(s : Shape.Shape) : Shape.Shape = s");
+          test_case "a type with arguments" `Quick
+            (program_parses_as
+               "(type T = T(Tree.Tree(a, Int))) (x : \
+                Option.Option(Shape.Shape) = y)"
+               "x : Option.Option(Shape.Shape) = y\n\
+                type T = T(Tree.Tree(a, Int))");
+          test_case "a type of a dotted module" `Quick
+            (program_parses_as "(x : List(Geometry.Shape.Shape) = y)"
+               "x : List(Geometry.Shape.Shape) = y");
+          test_case "a type in a function type" `Quick
+            (program_parses_as "(x : ((Shape.Shape) -> Shape.Size) = y)"
+               "x : (Shape.Shape) -> Shape.Size = y");
+          test_case "locations" `Quick test_qualified_locations;
+          test_case "locations of types and patterns" `Quick
+            test_qualified_type_and_pattern_locations;
+        ] );
+      ( "header errors",
+        [
+          test_case "no exposing" `Quick
+            (fails_with
+               "2:1: expected `exposing` after `module Shape`, but found the \
+                name `main`"
+               "module Shape\nmain = 1");
+          test_case "no exposing gets a hint" `Quick
+            (hints
+               "a header says what the module exposes, as in `module Shape \
+                exposing (area, Shape)`"
+               "module Shape\nmain = 1");
+          test_case "the names without exposing" `Quick
+            (fails_with
+               "1:14: the names that a module exposes follow the word \
+                `exposing`"
+               "module Shape (area)\nmain = 1");
+          test_case "the names without exposing get a hint" `Quick
+            (hints "write `module Shape exposing (…)`"
+               "module Shape (area)\nmain = 1");
+          test_case "a module as a declaration, as in OCaml" `Quick
+            (fails_with
+               "1:14: expected `exposing` after `module Shape`, but found `=`"
+               "module Shape = struct end");
+          test_case "a module as a declaration gets a hint" `Quick
+            (hints
+               "a module is a file, not a declaration: its header is `module \
+                Shape exposing (…)`, and the declarations of the file follow"
+               "module Shape = struct end");
+          test_case "where, as in Haskell" `Quick
+            (fails_with
+               "1:14: expected `exposing` after `module Shape`, but found \
+                `where`"
+               "module Shape where\nmain = 1");
+          test_case "where gets a hint" `Quick
+            (hints
+               "a header says what the module exposes, as in `module Shape \
+                exposing (area, Shape)`"
+               "module Shape where\nmain = 1");
+          test_case "a lowercase name" `Quick
+            (fails_with "1:8: module names start with an uppercase letter"
+               "module shape exposing (area)");
+          test_case "a lowercase name gets a hint" `Quick
+            (hints "write `module Shape`" "module shape exposing (area)");
+          test_case "a lowercase part of a name" `Quick
+            (fails_with
+               "1:17: every part of a module's name starts with an uppercase \
+                letter"
+               "module Geometry.shape exposing (area)");
+          test_case "a lowercase part of a name gets a hint" `Quick
+            (hints "write `module Geometry.Shape`"
+               "module Geometry.shape exposing (area)");
+          test_case "spaces in a dotted name" `Quick
+            (fails_with
+               "1:17: the name of a module is written without spaces around \
+                its dots"
+               "module Geometry . Shape exposing (area)");
+          test_case "spaces in a dotted name get a hint" `Quick
+            (hints "write `Geometry.Shape`"
+               "module Geometry . Shape exposing (area)");
+          test_case "a name that ends in a dot" `Quick
+            (fails_with
+               "1:18: expected a name after `Geometry.`, but found `exposing`"
+               "module Geometry. exposing (area)");
+          test_case "a path in quotes" `Quick
+            (fails_with
+               "1:8: a module goes by its name, not by a path in quotes"
+               "module \"shape\" exposing (a)");
+          test_case "no name" `Quick
+            (fails_with
+               "1:8: expected a module name after `module`, but found \
+                `exposing`"
+               "module exposing (area)");
+          test_case "no parentheses" `Quick
+            (fails_with
+               "1:23: expected `(` after `exposing`, but found the name `area`"
+               "module Shape exposing area");
+          test_case "no parentheses gets a hint" `Quick
+            (hints
+               "the names go in parentheses, as in `module Shape exposing \
+                (area, Shape)`"
+               "module Shape exposing area");
+          test_case "an empty list" `Quick
+            (fails_with "1:23: this list of names is empty"
+               "module Shape exposing ()");
+          test_case "an empty list gets a hint" `Quick
+            (hints
+               "list what other modules can use, as in `module Shape exposing \
+                (area, Shape)`; a file that nothing imports needs no header"
+               "module Shape exposing ()");
+          test_case "everything, as in Elm" `Quick
+            (fails_with "1:24: a module lists every name it exposes"
+               "module Shape exposing (..)");
+          test_case "everything gets a hint" `Quick
+            (hints
+               "list the names that other modules can use, as in `module Shape \
+                exposing (area, Shape)`; what is not listed stays private"
+               "module Shape exposing (..)");
+          test_case "a comma after the last name" `Quick
+            (fails_with "1:29: expected a name in this list, but found `)`"
+               "module Shape exposing (area,)");
+          test_case "a comma after the last name gets a hint" `Quick
+            (hints "a list has no comma after its last name"
+               "module Shape exposing (area,)");
+          test_case "another name for an exposed name" `Quick
+            (fails_with "1:29: a name in this list cannot be given another name"
+               "module Shape exposing (area as size)");
+          test_case "another name for an exposed name gets a hint" `Quick
+            (hints
+               "a module exposes a name as it is declared; rename the \
+                declaration of `area` instead"
+               "module Shape exposing (area as size)");
+          test_case "one constructor of a type" `Quick
+            (fails_with
+               "1:30: a type comes with all of its constructors or with none"
+               "module Shape exposing (Shape(Circle))");
+          test_case "one constructor of a type gets a hint" `Quick
+            (hints
+               "write `Shape(..)` for the type with all of its constructors, \
+                or `Shape` for the type alone"
+               "module Shape exposing (Shape(Circle))");
+          test_case "no constructors between the parentheses" `Quick
+            (fails_with
+               "1:30: a type comes with all of its constructors or with none"
+               "module Shape exposing (Shape())");
+          test_case "something else between the parentheses" `Quick
+            (fails_with
+               "1:30: expected `..` after `Shape(`, but found the name `circle`"
+               "module Shape exposing (Shape(circle))");
+          test_case "three dots between the parentheses" `Quick
+            (fails_with "1:30: expected `..` after `Shape(`, but found `...`"
+               "module Shape exposing (Shape(...))");
+          test_case "three dots between the parentheses get a hint" `Quick
+            (hints
+               "write `Shape(..)` for the type with all of its constructors, \
+                or `Shape` for the type alone"
+               "module Shape exposing (Shape(...))");
+          test_case "the dots without their closing parenthesis" `Quick
+            (fails_with "1:32: expected `)` after `Shape(..`, but found `,`"
+               "module Shape exposing (Shape(.., area)");
+          test_case "a list that does not end" `Quick
+            (fails_with
+               "1:28: expected `,` or `)` in this list of names, but found the \
+                end of the file"
+               "module Shape exposing (area");
+          test_case "no comma between two names" `Quick
+            (fails_with
+               "1:29: expected `,` or `)` in this list of names, but found the \
+                name `b`"
+               "module Shape exposing (area b)");
+          test_case "a number in the list" `Quick
+            (fails_with
+               "1:24: expected a name in this list, but found the number `1`"
+               "module Shape exposing (1)");
+          test_case "a qualified name in the list" `Quick
+            (fails_with "1:29: unexpected character `.`"
+               "module Shape exposing (Other.area)");
+          test_case "a second header" `Quick
+            (fails_with "2:1: this file already has a header, on line 1"
+               "module Foo exposing (a)\nmodule Bar exposing (b)");
+          test_case "a second header gets a hint" `Quick
+            (hints "a file holds one module; put this one in a file of its own"
+               "module Foo exposing (a)\nmodule Bar exposing (b)");
+          test_case "a header after a declaration" `Quick
+            (fails_with
+               "2:1: the header of a module comes before everything else in \
+                its file"
+               "main = 1\nmodule Foo exposing (a)");
+          test_case "a header after an import" `Quick
+            (fails_with
+               "2:1: the header of a module comes before everything else in \
+                its file"
+               "import Shape\nmodule Foo exposing (a)");
+          test_case "a late header gets a hint" `Quick
+            (hints "move it to the top: a file that has a header starts with it"
+               "import Shape\nmodule Foo exposing (a)");
+          test_case "an end that closes a module" `Quick
+            (fails_with "3:1: expected a declaration, but found `end`"
+               "module Foo exposing (a)\na = 1\nend");
+          test_case "an end that closes a module gets a hint" `Quick
+            (hints
+               "a module runs to the end of its file, and nothing closes it; \
+                remove this `end`"
+               "module Foo exposing (a)\na = 1\nend");
+        ] );
+      ( "import errors",
+        [
+          test_case "a lowercase name" `Quick
+            (fails_with "1:8: module names start with an uppercase letter"
+               "import shape");
+          test_case "a lowercase name gets a hint" `Quick
+            (hints "write `import Shape`" "import shape");
+          test_case "a path in quotes, as in Go" `Quick
+            (fails_with
+               "1:8: a module goes by its name, not by a path in quotes"
+               "import \"shape\"");
+          test_case "a path in quotes gets a hint" `Quick
+            (hints "write `import Shape` for the module in the file `Shape.mn`"
+               "import \"shape\"");
+          test_case "no name" `Quick
+            (fails_with
+               "1:7: expected a module name after `import`, but found the end \
+                of the file"
+               "import");
+          test_case "a name of a module, not a module" `Quick
+            (fails_with
+               "1:17: every part of a module's name starts with an uppercase \
+                letter"
+               "import Geometry.shape");
+          test_case "a name of a module gets a hint" `Quick
+            (hints
+               "`Geometry.shape` is a name of the module `Geometry`; write \
+                `import Geometry`, and then `Geometry.shape` where it is used"
+               "import Geometry.shape");
+          test_case "everything, as in Java" `Quick
+            (fails_with "1:13: an import lists every name it brings in"
+               "import Shape.*");
+          test_case "everything, as in Java, gets a hint" `Quick
+            (hints
+               "write `import Shape` and then `Shape.name`, or list the names \
+                to use on their own, as in `import Shape exposing (area, \
+                Shape)`"
+               "import Shape.*");
+          test_case "everything, as in Elm" `Quick
+            (fails_with "1:24: an import lists every name it brings in"
+               "import Shape exposing (..)");
+          test_case "everything, as in Elm, gets a hint" `Quick
+            (hints
+               "list the names to use without `Shape.` in front, as in `import \
+                Shape exposing (area, Shape)`; every other name of the module \
+                is written `Shape.name`"
+               "import Shape exposing (..)");
+          test_case "an empty list" `Quick
+            (fails_with "1:23: this list of names is empty"
+               "import Shape exposing ()");
+          test_case "an empty list gets a hint" `Quick
+            (hints
+               "write `import Shape` on its own to use its names as \
+                `Shape.name`"
+               "import Shape exposing ()");
+          test_case "no name after as" `Quick
+            (fails_with
+               "1:16: expected a name for the module after `as`, but found the \
+                end of the file"
+               "import Shape as");
+          test_case "a lowercase name after as" `Quick
+            (fails_with
+               "1:17: the name that `as` gives a module starts with an \
+                uppercase letter"
+               "import Shape as shape");
+          test_case "a lowercase name after as gets a hint" `Quick
+            (hints "write `as Shape`" "import Shape as shape");
+          test_case "a dotted name after as" `Quick
+            (fails_with
+               "1:17: the name that `as` gives a module has no dots in it"
+               "import Shape as Geometry.Shape");
+          test_case "a dotted name after as gets a hint" `Quick
+            (hints
+               "`as` gives the module a short name for this file, such as the \
+                last part of its own"
+               "import Shape as Geometry.Shape");
+          test_case "the names without exposing, as in Haskell" `Quick
+            (fails_with
+               "1:14: the names that an import brings in follow the word \
+                `exposing`"
+               "import Shape (area)");
+          test_case "the names without exposing get a hint" `Quick
+            (hints "write `import Shape exposing (…)`" "import Shape (area)");
+          test_case "hiding" `Quick
+            (fails_with "1:14: an import cannot leave names out"
+               "import Shape hiding (area)");
+          test_case "hiding gets a hint" `Quick
+            (hints
+               "an import brings in the names it lists and no others: write \
+                `import Shape exposing (…)`, or `Shape.name` where a name is \
+                used"
+               "import Shape hiding (area)");
+          test_case "hiding after as is told the name in this file" `Quick
+            (hints
+               "an import brings in the names it lists and no others: write \
+                `import Shape exposing (…)`, or `S.name` where a name is used"
+               "import Shape as S hiding (area)");
+          test_case "hiding is still a name" `Quick
+            (program_parses_as "(import Shape) (hiding = 2) (main = hiding)"
+               "import Shape\nhiding = 2\nmain = hiding");
+          test_case "as after exposing" `Quick
+            (fails_with "1:30: `as` comes before `exposing`"
+               "import Shape exposing (area) as S");
+          test_case "as after exposing gets a hint" `Quick
+            (hints "write `import Shape as … exposing (…)`"
+               "import Shape exposing (area) as S");
+          test_case "another name for an imported name" `Quick
+            (fails_with "1:29: a name in this list cannot be given another name"
+               "import Shape exposing (area as size)");
+          test_case "another name for an imported name gets a hint" `Quick
+            (hints
+               "leave `area` out of the list and write `Shape.area` where it \
+                is used"
+               "import Shape exposing (area as size)");
+          test_case "another name for a name of a renamed module" `Quick
+            (hints
+               "leave `area` out of the list and write `S.area` where it is \
+                used"
+               "import Shape as S exposing (area as size)");
+          test_case "one constructor of a type" `Quick
+            (fails_with
+               "1:30: a type comes with all of its constructors or with none"
+               "import Shape exposing (Shape(Circle))");
+          test_case "two modules in one import, as in Python" `Quick
+            (fails_with "1:13: an `import` names one module"
+               "import Shape, Palette\nmain = 1");
+          test_case "two modules in one import get a hint" `Quick
+            (hints
+               "write one `import` for each module, each on a line of its own, \
+                starting with `import Shape`"
+               "import Shape, Palette\nmain = 1");
+          test_case "a semicolon after an import" `Quick
+            (fails_with "1:13: unexpected character `;`" "import Shape;");
+          test_case "an import after a declaration" `Quick
+            (fails_with
+               "2:1: an `import` comes before the declarations of its file"
+               "main = 1\nimport Shape");
+          test_case "an import after a type" `Quick
+            (fails_with
+               "2:1: an `import` comes before the declarations of its file"
+               "type T = T\nimport Shape\nmain = 1");
+          test_case "an import after a declaration gets a hint" `Quick
+            (hints
+               "move it up: the imports of a file follow its header, if it has \
+                one, and come before its first declaration"
+               "main = 1\nimport Shape");
+          test_case "an import inside an expression" `Quick
+            (fails_with "1:8: expected an expression, but found `import`"
+               "main = import Shape");
+        ] );
+      ( "qualified name errors",
+        [
+          test_case "spaces around the dot" `Quick
+            (fails_with
+               "1:14: a name from a module is written without spaces around \
+                the dot"
+               "main = Shape . area");
+          test_case "spaces around the dot get a hint" `Quick
+            (hints "write `Shape.area`" "main = Shape . area");
+          test_case "a space before the dot" `Quick
+            (fails_with
+               "1:14: a name from a module is written without spaces around \
+                the dot"
+               "main = Shape .area");
+          test_case "a space after the dot" `Quick
+            (fails_with
+               "1:13: a name from a module is written without spaces around \
+                the dot"
+               "main = Shape. area");
+          test_case "a line break after the dot" `Quick
+            (fails_with
+               "1:13: a name from a module is written without spaces around \
+                the dot"
+               "main = Shape.\n  area");
+          test_case "a space in a dotted module" `Quick
+            (hints "write `Geometry.Shape.area`" "main = Geometry.Shape .area");
+          test_case "nothing after the dot" `Quick
+            (fails_with
+               "1:14: expected a name after `Shape.`, but found the end of the \
+                file"
+               "main = Shape.");
+          test_case "nothing after the dot gets a hint" `Quick
+            (hints
+               "a dot after a capitalised name joins a module to one of its \
+                names, as in `Shape.name`"
+               "main = Shape.");
+          test_case "a number after the dot" `Quick
+            (fails_with
+               "1:14: expected a name after `Shape.`, but found the number `1`"
+               "main = Shape.1");
+          test_case "an underscore after the dot" `Quick
+            (fails_with
+               "1:14: expected a name after `Shape.`, but found the name `_`"
+               "main = Shape._");
+          test_case "a dot after a value" `Quick
+            (fails_with "1:18: unexpected character `.`" "main = Shape.area.x");
+          test_case "a dot after a lowercase name" `Quick
+            (fails_with "1:9: unexpected character `.`" "main = a.b");
+          test_case "a dot after a call" `Quick
+            (fails_with "1:12: unexpected character `.`" "main = f(x).y");
+          test_case "a dot after a number" `Quick
+            (fails_with "1:9: unexpected character `.`" "main = 1.x");
+          test_case "two dots, with spaces" `Quick
+            (fails_with
+               "1:10: `..` is not an operator in Midnite; a function builds a \
+                run of numbers, as in `fun range(low, high) = if low > high \
+                then [] else low :: range(low + 1, high)`"
+               "main = 1 .. 2");
+          test_case "two dots after a module" `Quick
+            (fails_with
+               "1:13: `..` is not an operator in Midnite; a function builds a \
+                run of numbers, as in `fun range(low, high) = if low > high \
+                then [] else low :: range(low + 1, high)`"
+               "main = Shape..area");
+          test_case "a constructor with its argument beside it" `Quick
+            (fails_with "1:21: the arguments of a constructor go in parentheses"
+               "main = Shape.Circle 1.0");
+          test_case "a constructor with its argument beside it gets a hint"
+            `Quick
+            (hints "write `Shape.Circle(1.0)`" "main = Shape.Circle 1.0");
+          test_case "a function with a list beside it" `Quick
+            (fails_with "1:18: the arguments of a function go in parentheses"
+               "main = Shape.sum [1]");
+          test_case "a function with a list beside it gets a hint" `Quick
+            (hints "write `Shape.sum([…])`" "main = Shape.sum [1]");
+          test_case "a value where a type belongs" `Quick
+            (fails_with "1:11: type names start with an uppercase letter"
+               "x : Shape.area = 1");
+          test_case "a value where a type belongs gets a hint" `Quick
+            (hints
+               "`area` is a value or a function of `Shape`, and a type is \
+                wanted here"
+               "x : Shape.area = 1");
+          test_case "a type with its argument beside it" `Quick
+            (fails_with "1:18: the arguments of a type go in parentheses"
+               "x : Shape.Option a = 1");
+          test_case "a type with its argument beside it gets a hint" `Quick
+            (hints "write `Shape.Option(a)`" "x : Shape.Option a = 1");
+          test_case "a type with empty parentheses" `Quick
+            (fails_with
+               "1:5: `Shape.Shape()` has nothing between its parentheses"
+               "x : Shape.Shape() = 1");
+          test_case "a space in a type" `Quick
+            (fails_with
+               "1:11: a name from a module is written without spaces around \
+                the dot"
+               "x : Shape . Shape = 1");
+          test_case "a value as a pattern" `Quick
+            (fails_with
+               "1:29: `Shape.circle` is not a constructor, so it cannot be a \
+                pattern"
+               "main = match s with | Shape.circle -> 1 end");
+          test_case "a value as a pattern gets a hint" `Quick
+            (hints
+               "a pattern takes a value apart by its constructor, which starts \
+                with an uppercase letter; to compare with a value, match a \
+                name and compare the two in the branch"
+               "main = match s with | Shape.circle -> 1 end");
+          test_case "a pattern with its argument beside it" `Quick
+            (fails_with "1:36: the arguments of a constructor go in parentheses"
+               "main = match s with | Shape.Circle r -> 1 end");
+          test_case "a pattern with its argument beside it gets a hint" `Quick
+            (hints "write `Shape.Circle(r)`"
+               "main = match s with | Shape.Circle r -> 1 end");
+          test_case "a pattern with empty parentheses" `Quick
+            (fails_with
+               "1:23: a constructor without data is written without parentheses"
+               "main = match s with | Shape.Circle() -> 1 end");
+          test_case "a pattern with empty parentheses gets a hint" `Quick
+            (hints "write `Shape.Circle`"
+               "main = match s with | Shape.Circle() -> 1 end");
+          test_case "a space in a pattern" `Quick
+            (fails_with
+               "1:29: a name from a module is written without spaces around \
+                the dot"
+               "main = match s with | Shape . Circle -> 1 end");
+          test_case "nothing after the dot in a pattern" `Quick
+            (fails_with "1:30: expected a name after `Shape.`, but found `->`"
+               "main = match s with | Shape. -> 1 end");
+        ] );
+      ( "modules as other languages write them",
+        [
+          test_case "open, as in OCaml" `Quick
+            (fails_with
+               "1:1: `open` is not a keyword in Midnite; a module is imported \
+                with `import`"
+               "open Shape\nmain = 1");
+          test_case "open gets a hint" `Quick
+            (hints
+               "write `import Shape` above the first declaration of the file, \
+                and then `Shape.name` for a name of the module"
+               "open Shape\nmain = 1");
+          test_case "use, as in Rust" `Quick
+            (fails_with
+               "1:1: `use` is not a keyword in Midnite; a module is imported \
+                with `import`"
+               "use Shape\nmain = 1");
+          test_case "using, as in C#" `Quick
+            (fails_with
+               "1:1: `using` is not a keyword in Midnite; a module is imported \
+                with `import`"
+               "using Shape\nmain = 1");
+          test_case "require, as in Elixir" `Quick
+            (fails_with
+               "1:1: `require` is not a keyword in Midnite; a module is \
+                imported with `import`"
+               "require Shape\nmain = 1");
+          test_case "include" `Quick
+            (fails_with
+               "1:1: `include` is not a keyword in Midnite; a module is \
+                imported with `import`"
+               "include Shape\nmain = 1");
+          test_case "include gets a hint" `Quick
+            (hints
+               "a module exposes only what it declares; write `import Shape` \
+                in each file that uses it"
+               "include Shape\nmain = 1");
+          test_case "from, as in Python" `Quick
+            (fails_with
+               "1:1: `from` is not a keyword in Midnite; a module is imported \
+                with `import`"
+               "from Shape import area\nmain = 1");
+          test_case "from gets a hint" `Quick
+            (hints "write `import Shape exposing (…)`"
+               "from Shape import area\nmain = 1");
+          test_case "defmodule, as in Elixir" `Quick
+            (fails_with
+               "1:1: `defmodule` is not a keyword in Midnite; a module is a \
+                file"
+               "defmodule Shape do\nend");
+          test_case "defmodule gets a hint" `Quick
+            (hints
+               "the module `Shape` is the file `Shape.mn`, which starts with \
+                `module Shape exposing (…)`"
+               "defmodule Shape do\nend");
+          test_case "pub, as in Rust" `Quick
+            (fails_with
+               "1:1: `pub` is not a keyword in Midnite; a module exposes the \
+                names that its header lists"
+               "pub fun f(x) = x");
+          test_case "pub gets a hint" `Quick
+            (hints
+               "leave it out, and list the name in the header of the file: \
+                `module Name exposing (…)`"
+               "pub fun f(x) = x");
+          test_case "public on a type" `Quick
+            (fails_with
+               "1:1: `public` is not a keyword in Midnite; a module exposes \
+                the names that its header lists"
+               "public type A = B");
+          test_case "export on a value" `Quick
+            (fails_with
+               "1:1: `export` is not a keyword in Midnite; a module exposes \
+                the names that its header lists"
+               "export main = 1");
+          test_case "private" `Quick
+            (fails_with
+               "1:1: `private` is not a keyword in Midnite; everything in a \
+                module is private unless its header lists it"
+               "private fun f(x) = x");
+          test_case "private gets a hint" `Quick
+            (hints "leave it out" "private fun f(x) = x");
+          test_case "opaque type" `Quick
+            (fails_with
+               "1:1: `opaque` is not a keyword in Midnite; a type is opaque \
+                when the header lists it without its constructors"
+               "opaque type A = B");
+          test_case "opaque type gets a hint" `Quick
+            (hints
+               "leave it out, and list the type alone in the header, as in \
+                `exposing (Name)`; `Name(..)` would expose its constructors \
+                too"
+               "opaque type A = B");
+          test_case "these words are still names" `Quick
+            (program_parses_as
+               "(open = 1) (use = 2) (include = 3) (from = 4) (pub = 5) \
+                (private = 6) (opaque = 7) (export = 8) (foreign = 9)"
+               "open = 1 use = 2 include = 3 from = 4 pub = 5 private = 6 \
+                opaque = 7 export = 8 foreign = 9");
         ] );
       ( "locations",
         [

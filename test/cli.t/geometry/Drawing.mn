@@ -1,0 +1,23 @@
+module Drawing exposing (Drawing, by, of_shapes, total_area, main)
+
+import Shape
+import UserId exposing (UserId)
+
+type Drawing = Drawing(UserId, List(Shape.Shape))
+
+fun by(owner : UserId, shapes) = Drawing(owner, shapes)
+
+fun of_shapes(drawing) =
+  match drawing with
+  | Drawing(_, shapes) -> shapes
+  end
+
+fun total_area(drawing) = sum(of_shapes(drawing), 0.0)
+
+fun sum(shapes, total) =
+  match shapes with
+  | [] -> total
+  | shape :: rest -> sum(rest, total +. Shape.area(shape))
+  end
+
+main = by(UserId.from_int(1), [Shape.Circle(1.0)])

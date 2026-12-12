@@ -550,6 +550,181 @@ reporting a failure both still work.
   midnite: the program exited with code 1
   [123]
 
+A program can be several files. A file that starts with a header is a module,
+and a file reaches the names of a module it imports. A type that the import
+lists is printed by its own name, and any other with its module in front.
+
+  $ midnite run geometry/report.mn
+  Report(UserId.UserId(7), [Circle(1.0), Rectangle(2.0, 3.0)], ["a circle", "a rectangle"], 9.0, True)
+  $ midnite check geometry/report.mn
+  type Report = Report(UserId.UserId, List(Shape), List(String), Float, Bool)
+  owner : UserId.UserId
+  shapes : List(Shape)
+  drawing : Drawing.Drawing
+  fun names(remaining : List(Shape)) : List(String)
+  main : Report
+
+A module is found beside the file that the command names, wherever the
+command runs.
+
+  $ (cd geometry && midnite run report.mn)
+  Report(UserId.UserId(7), [Circle(1.0), Rectangle(2.0, 3.0)], ["a circle", "a rectangle"], 9.0, True)
+
+Building writes a JavaScript module for each file. One module imports another
+by the name of its file, and exports what its header exposes.
+
+  $ mkdir out
+  $ midnite build geometry/report.mn -o out/app.mjs
+  Compiled geometry/report.mn to out/app.mjs
+  $ ls out | LC_ALL=C sort
+  Drawing.mjs
+  Shape.mjs
+  UserId.mjs
+  app.mjs
+  $ grep -e '^import' -e '^export' out/app.mjs out/Drawing.mjs out/Shape.mjs out/UserId.mjs
+  out/app.mjs:import * as $Drawing from "./Drawing.mjs";
+  out/app.mjs:import * as $Shape from "./Shape.mjs";
+  out/app.mjs:import * as $UserId from "./UserId.mjs";
+  out/app.mjs:export { Report, names, owner, shapes, drawing, main };
+  out/Drawing.mjs:import * as $Shape from "./Shape.mjs";
+  out/Drawing.mjs:import * as $UserId from "./UserId.mjs";
+  out/Drawing.mjs:export { by, of_shapes, total_area, main };
+  out/Shape.mjs:export { Circle, Rectangle, area, describe };
+  out/UserId.mjs:export { from_int, to_int };
+  $ node --input-type=module -e '
+  > import { Circle, area } from "./out/Shape.mjs";
+  > import * as Shape from "./out/Shape.mjs";
+  > import { main } from "./out/app.mjs";
+  > console.log(area(Circle(2)), Object.keys(Shape).join(" "), main.$);
+  > '
+  12 Circle Rectangle area describe Report
+
+The module of the entry cannot take the place of another module's.
+
+  $ midnite build geometry/report.mn -o out/shape.mjs
+  midnite: out/shape.mjs is where the module `Shape` of this program goes; choose another name with -o
+  [123]
+
+A module can be checked, built and run on its own. `midnite check` lists what
+it keeps private too, and `midnite run` prints the `main` that it exposes.
+
+  $ midnite check geometry/Drawing.mn
+  type Drawing = Drawing(UserId, List(Shape.Shape))
+  fun by(owner : UserId, shapes : List(Shape.Shape)) : Drawing
+  fun of_shapes(drawing : Drawing) : List(Shape.Shape)
+  fun total_area(drawing : Drawing) : Float
+  fun sum(shapes : List(Shape.Shape), total : Float) : Float
+  main : Drawing
+  $ midnite run geometry/Drawing.mn
+  Drawing(UserId.UserId(1), [Shape.Circle(1.0)])
+  $ midnite build geometry/Shape.mn -o out/alone.mjs
+  Compiled geometry/Shape.mn to out/alone.mjs
+  $ midnite run geometry/UserId.mn
+  geometry/UserId.mn:13:1: error: this file has no `main`
+  
+   13 | 
+      | ^
+  
+  hint: add an entry point, for example `main : Int = 42`, and list `main` in the header: `midnite run` prints the `main` that a module exposes
+  
+  midnite: could not compile geometry/UserId.mn
+  [123]
+
+What a module does not expose stays inside it: a value it keeps private, and
+the constructors of a type it exposes by name only.
+
+  $ midnite run geometry/private.mn
+  geometry/private.mn:3:14: error: `Shape` does not expose `three`
+  
+   3 | main = Shape.three
+     |              ^^^^^
+  
+  hint: `three` is private to `Shape`; to use it in another file, add it to the list in `module Shape exposing (…)`
+  
+  midnite: could not compile geometry/private.mn
+  [123]
+  $ midnite run geometry/opaque.mn
+  geometry/opaque.mn:3:15: error: the constructor `UserId` is private to `UserId`
+  
+   3 | main = UserId.UserId(7)
+     |               ^^^^^^
+  
+  hint: `UserId` exposes the type `UserId` without its constructors, so only `UserId` can build a value of it or take one apart; use the functions that `UserId` exposes for that
+  
+  midnite: could not compile geometry/opaque.mn
+  [123]
+
+An error in a module is reported with the source of its own file.
+
+  $ midnite run broken/main.mn
+  broken/Wrong.mn:5:16: error: argument 1 of `double` must be an Int, but this is a String
+  
+   5 | limit = double("ten")
+     |                ^^^^^
+  
+  midnite: could not compile broken/main.mn
+  [123]
+  $ test -e broken/main.mjs
+  [1]
+
+A module that is not there is reported with where it would be, and so is a
+file whose name differs only in its capitals.
+
+  $ midnite run geometry/missing.mn
+  geometry/missing.mn:1:8: error: there is no module named `Colour`
+  
+   1 | import Colour
+     |        ^^^^^^
+  
+  hint: it would be the file `geometry/Colour.mn`: a module is looked for in the directory of the file that the command names
+  
+  midnite: could not compile geometry/missing.mn
+  [123]
+  $ midnite run casing/main.mn
+  casing/main.mn:1:8: error: there is no module named `Shape`
+  
+   1 | import Shape
+     |        ^^^^^
+  
+  hint: there is a file `casing/shape.mn`, but a module has the name of its file letter for letter: rename the file to `Shape.mn`
+  
+  midnite: could not compile casing/main.mn
+  [123]
+
+A file with no header cannot be imported, a header has to name its file, and
+two modules cannot import each other.
+
+  $ midnite run broken/uses_plain.mn
+  broken/uses_plain.mn:1:8: error: `broken/Plain.mn` has no header, so it cannot be imported
+  
+   1 | import Plain
+     |        ^^^^^
+  
+  hint: a file that others import starts with what it exposes: add `module Plain exposing (…)` as its first line
+  
+  midnite: could not compile broken/uses_plain.mn
+  [123]
+  $ midnite run broken/misnamed.mn
+  broken/Named.mn:1:8: error: this header names the module `Name`, but the file is `Named.mn`
+  
+   1 | module Name exposing (name)
+     |        ^^^^
+  
+  hint: a module has the name of its file: write `module Named`, or rename the file to `Name.mn`
+  
+  midnite: could not compile broken/misnamed.mn
+  [123]
+  $ midnite run broken/cycle.mn
+  broken/Pong.mn:3:8: error: this import closes a cycle: `Ping` imports `Pong` and `Pong` imports `Ping`
+  
+   3 | import Ping
+     |        ^^^^
+  
+  hint: modules cannot import each other: declare what needs each other in one module, or move what both need into a module that both import
+  
+  midnite: could not compile broken/cycle.mn
+  [123]
+
 Only Midnite source files are accepted.
 
   $ midnite run math.mjs

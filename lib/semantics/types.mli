@@ -97,6 +97,12 @@ val resolve : t -> t
     parameters and the result of a function type, and the arguments of a named
     type, may still be solved variables. *)
 
+val rename : (string -> string) -> t -> t
+(** [rename name ty] is [ty] with every named type called what [name] makes of
+    its name. Two files can know one type under two names, and this is how a
+    type goes from one to the other. The variables of [ty] are kept as they are,
+    not copied, so the result is generic in the same variables. *)
+
 (** Why two types cannot be the same. *)
 type failure =
   | Mismatch  (** They differ. *)

@@ -1,0 +1,3 @@
+import Ping
+
+main = Ping.ping

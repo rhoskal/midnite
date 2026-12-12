@@ -13,7 +13,12 @@ type context = {
           type start and stop in the source. *)
   alone : (string, unit) Hashtbl.t;
       (** The constructors that are the only one of their type. A value of such
-          a type needs no test to know how it was built. *)
+          a type needs no test to know how it was built. A constructor of this
+          file is here by its name, and one of another module with the module in
+          front: [Shape.Circle]. *)
+  elsewhere : (string, string) Hashtbl.t;
+      (** The names that the file writes on their own and that another module
+          declares, each with that module: what its imports list. *)
   mutable temporaries : int;
       (** How many names have been made up in the declaration being compiled. *)
 }
@@ -48,6 +53,32 @@ let parameters (params : Ast.param list) =
       (0, []) params
   in
   List.rev names
+
+(* What a file calls the ES module of [module_name]. Its exports are reached
+   through this one name. A Midnite name has no [$] in it, so no name of the
+   file can be the same, and no helper starts with a capital. *)
+let namespace module_name = "$" ^ module_name
+
+(* Where the ES module of [module_name] is, seen from another module of the
+   program: they all go into one directory. *)
+let module_file module_name = module_name ^ ".mjs"
+
+(* Something that [module_name] exports, under its Midnite name. *)
+let exported_by module_name identifier =
+  Js.Member (Js.Ident (namespace module_name), identifier)
+
+(* A top-level name of the file or of a module it imports, as the file writes
+   it on its own. *)
+let reference context identifier =
+  match Hashtbl.find_opt context.elsewhere identifier with
+  | Some module_name -> exported_by module_name identifier
+  | None -> Js.Ident (name identifier)
+
+(* The name of a constructor in {!field-alone}. *)
+let constructor_key context identifier =
+  match Hashtbl.find_opt context.elsewhere identifier with
+  | Some module_name -> module_name ^ "." ^ identifier
+  | None -> identifier
 
 (* A value of a declared type is an object: its constructor under [$], and the
    arguments of that constructor under [$0], [$1] and so on. A list is one of
@@ -231,8 +262,15 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
       ([ Js.Unary (Js.Not, target) ], [])
   | PatternConstructor (constructor, arguments) ->
       parts context target
-        (if Hashtbl.mem context.alone constructor.node then []
+        (if Hashtbl.mem context.alone (constructor_key context constructor.node)
+         then []
          else [ built_by target constructor.node ])
+        arguments
+  | PatternQualified (constructor, arguments) ->
+      (* A value carries the name its constructor has in its own module. *)
+      parts context target
+        (if Hashtbl.mem context.alone (Ast.qualified_source constructor) then []
+         else [ built_by target constructor.name.node ])
         arguments
   | PatternList [] -> ([ built_by target Coverage.empty_list ], [])
   | PatternList (first :: rest) ->
@@ -258,6 +296,9 @@ and parts context target tests (patterns : Ast.pattern list) =
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
   | Int n -> integer expr.location n
+  | QualifiedVar { qualifier; name } | QualifiedConstructor { qualifier; name }
+    ->
+      exported_by qualifier.node name.node
   | Float value -> Js.Number (float_literal value)
   | String text -> Js.String text
   | List [] -> helper context Runtime.Empty
@@ -269,13 +310,13 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       (* A built-in name cannot be redefined, so the name alone tells. *)
       match Type_checker.builtin identifier with
       | Some builtin -> builtin_value context builtin
-      | None -> Js.Ident (name identifier))
+      | None -> reference context identifier)
   | Constructor "True" -> Js.Bool true
   | Constructor "False" -> Js.Bool false
   | Constructor identifier ->
       (* A function when it takes arguments and a value when it does not, as
          in Midnite. *)
-      Js.Ident (name identifier)
+      reference context identifier
   | Unary ((Negate | NegateFloat), operand) ->
       Js.Unary (Js.Negate, expression context operand)
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
@@ -376,7 +417,7 @@ and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
       let target, named =
         match subject.node with
         | Var identifier when Type_checker.builtin identifier = None ->
-            (Js.Ident (name identifier), [])
+            (reference context identifier, [])
         | _ ->
             context.temporaries <- context.temporaries + 1;
             let temporary = Printf.sprintf "$m%d" context.temporaries in
@@ -527,12 +568,25 @@ let constructor ((identifier, arguments) : string * Type_checker.ty list) :
                  :: List.map (fun field -> (field, Js.Ident field)) fields));
           ] )
 
-let program ?(needs = []) (checked : Type_checker.checked) : Js.stmt list =
+(* The constructors among [declarations] that are the only one of their
+   type. *)
+let only_constructors (declarations : Type_checker.type_declaration list) =
+  List.filter_map
+    (fun (declaration : Type_checker.type_declaration) ->
+      match declaration.constructors with
+      | [ (only, _) ] -> Some only
+      | _ -> None)
+    declarations
+
+(* The ES module for one file. [others] is the files of its program, which
+   say how the values it gets from them are built. *)
+let program ?(others = []) (checked : Type_checker.checked) : Js.stmt list =
   let context =
     {
       helpers = [];
       structural = Hashtbl.create 16;
       alone = Hashtbl.create 16;
+      elsewhere = Hashtbl.create 16;
       temporaries = 0;
     }
   in
@@ -543,11 +597,25 @@ let program ?(needs = []) (checked : Type_checker.checked) : Js.stmt list =
         ())
     checked.structural_equalities;
   List.iter
-    (fun (declaration : Type_checker.type_declaration) ->
-      match declaration.constructors with
-      | [ (only, _) ] -> Hashtbl.replace context.alone only ()
-      | _ -> ())
-    checked.type_declarations;
+    (fun only -> Hashtbl.replace context.alone only ())
+    (only_constructors checked.type_declarations);
+  List.iter
+    (fun (other : Type_checker.checked) ->
+      Option.iter
+        (fun module_name ->
+          List.iter
+            (fun only ->
+              Hashtbl.replace context.alone (module_name ^ "." ^ only) ())
+            (only_constructors other.type_declarations))
+        other.name)
+    others;
+  List.iter
+    (fun (import : Type_checker.import) ->
+      List.iter
+        (fun identifier ->
+          Hashtbl.replace context.elsewhere identifier import.module_name)
+        (import.values @ import.constructors))
+    checked.imports;
   let constructors =
     List.concat_map
       (fun (declaration : Type_checker.type_declaration) ->
@@ -562,38 +630,80 @@ let program ?(needs = []) (checked : Type_checker.checked) : Js.stmt list =
         declaration context decl)
       declarations
   in
-  (* What is wrapped around the module can call helpers too. *)
-  List.iter (fun wanted -> ignore (helper context wanted)) needs;
+  let imports =
+    match checked.imports with
+    | [] -> []
+    | imports ->
+        [
+          Js.Import
+            (List.map
+               (fun (import : Type_checker.import) ->
+                 ( namespace import.module_name,
+                   "./" ^ module_file import.module_name ))
+               imports);
+        ]
+  in
   let helpers =
     Runtime.all
     |> List.filter (fun helper -> List.mem helper context.helpers)
     |> List.map (fun helper -> Js.Raw (Runtime.source helper))
   in
+  (* A module exports what its header exposes, and a file without a header
+     everything. *)
+  let is_exposed =
+    match checked.exposed with
+    | None -> fun _ -> true
+    | Some exposed ->
+        let listed = Hashtbl.create 16 in
+        List.iter
+          (fun identifier -> Hashtbl.replace listed identifier ())
+          exposed;
+        Hashtbl.mem listed
+  in
   let exports =
-    List.map
-      (fun identifier -> (name identifier, identifier))
+    List.filter_map
+      (fun identifier ->
+        if is_exposed identifier then Some (name identifier, identifier)
+        else None)
       (List.map fst constructors
       @ List.map (fun decl -> (Ast.decl_name decl).node) declarations)
   in
   [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
-  @ helpers
+  @ imports @ helpers
   @ List.map constructor constructors
-  @ compiled @ [ Js.Export exports ]
+  @ compiled
+  @ match exports with [] -> [] | exports -> [ Js.Export exports ]
 
 let generate checked =
   Diagnostics.catch (fun () -> Js.to_string (program checked))
 
-(* Node.js glue around the module.
+type compiled = { entry : string; modules : (string * string) list }
 
-   The glue shares a scope with the program, and a top-level Midnite name can
-   spell any lowercase JavaScript global: a value named [console] replaces the
-   real one for the whole script. So the glue reaches Node.js only through
-   names that start with [$], which cannot appear in a Midnite name. The
-   capitalised globals it uses, such as [String], could only be taken by a
-   constructor, and {!Js.reserved} has a constructor of such a name compiled
-   under another one. *)
-let runner_prelude = {|import $console from "node:console";
-|}
+let generate_program (checked : Type_checker.program) =
+  Diagnostics.catch (fun () ->
+      (* In the order the files were checked in, so that the first problem
+         reported is in the first file that has one. *)
+      let sources =
+        List.map
+          (fun (file : Type_checker.checked) ->
+            (file, Js.to_string (program ~others:checked.modules file)))
+          checked.modules
+      in
+      match List.rev sources with
+      | [] -> invalid_arg "Codegen: a program has at least one file"
+      | (_, entry) :: others ->
+          {
+            entry;
+            modules =
+              List.rev_map
+                (fun ((file : Type_checker.checked), source) ->
+                  match file.name with
+                  | Some module_name -> (module_file module_name, source)
+                  | None ->
+                      invalid_arg
+                        "Codegen: only the entry can be without a header")
+                others;
+          })
 
 let stack_megabytes = 256
 
@@ -636,8 +746,10 @@ program.on("error", (error) => {
 (* Writes a value the way it is written in Midnite. JavaScript cannot tell an
    [Int] from a [Float] or say what a constructor carries, so the type comes
    along, as {!described} puts it, with what every type of the program
-   declares. The type of what a constructor carries can mention the parameters
-   of its type by number; [fill] puts the arguments of [type] in their place.
+   declares: for each constructor, by the name a value carries, the way it is
+   written and the types of what it carries. Those types can mention the
+   parameters of their type by number; [fill] puts the arguments of [type] in
+   their place.
 
    A string is written as a literal, with its quotes and with the escapes that
    {!Frontend.Token.string_literal} writes. A list is walked in a loop, so
@@ -676,13 +788,14 @@ let show =
     }
     return typeof part === "string" ? part : part.map(fill);
   };
-  const carried = types[type[0]][value.$].map((part, index) =>
+  const [written, parts] = types[type[0]][value.$];
+  const carried = parts.map((part, index) =>
     $show(value["$" + index], fill(part), types),
   );
   if (carried.length === 0) {
-    return value.$;
+    return written;
   }
-  return value.$ + "(" + carried.join(", ") + ")";
+  return written + "(" + carried.join(", ") + ")";
 }
 |}
 
@@ -704,62 +817,76 @@ let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
       | Some index -> Js.Number (string_of_int index)
       | None -> invalid_arg "Codegen: a type variable that is not a parameter")
 
-(* A [main] that is a [String] is what the program has to say, so the text
-   itself is printed. Anything else is printed the way it is written, a string
-   inside it included. *)
-let print_main (checked : Type_checker.checked) =
-  match checked.main_type with
-  | Int -> {|$console.log(String(main));|}
-  | Named ("Bool", []) -> {|$console.log(main ? "True" : "False");|}
-  | Float -> {|$console.log($float_to_string(main));|}
-  | String -> {|$console.log(main);|}
-  | Named _ as ty ->
-      let types =
-        Js.Object
-          (List.map
-             (fun (declaration : Type_checker.type_declaration) ->
-               ( declaration.name,
-                 Js.Object
-                   (List.map
-                      (fun (identifier, arguments) ->
-                        ( identifier,
-                          Js.Array
-                            (List.map
-                               (described ~parameters:declaration.parameters)
-                               arguments) ))
-                      declaration.constructors) ))
-             checked.type_declarations)
-      in
-      (* The printer ends a module with a newline, and so does the script. *)
-      show ^ "\n"
-      ^ String.trim
-          (Js.to_string
-             [
-               Js.Evaluate
-                 (Js.Call
-                    ( Js.Member (Js.Ident "$console", "log"),
-                      [
-                        Js.Call
-                          ( Js.Ident "$show",
-                            [
-                              Js.Ident "main";
-                              described ~parameters:[] ty;
-                              types;
-                            ] );
-                      ] ));
-             ])
-  | Function _ -> invalid_arg "Codegen: main cannot be a function"
-  | Variable _ -> invalid_arg "Codegen: the type of main is not known"
+(* What the runner calls the ES module of the entry. *)
+let entry_namespace = "$entry"
 
-let generate_runnable (checked : Type_checker.checked) =
-  (* Printing a [Float], on its own or inside another value, goes through the
-     helper that [float_to_string] compiles to. *)
-  let needs =
-    match checked.main_type with
-    | Named ("Bool", []) | Int | String | Function _ | Variable _ -> []
-    | Float | Named _ -> [ Runtime.Float_to_string ]
+let runner ~entry (checked : Type_checker.program) =
+  let main_type =
+    match List.rev checked.modules with
+    | { main_type = Some main_type; _ } :: _ -> main_type
+    | _ -> invalid_arg "Codegen: the entry has no main to print"
   in
-  Result.map
-    (fun javascript ->
-      String.concat "\n" [ runner_prelude; javascript; print_main checked; "" ])
-    (Diagnostics.catch (fun () -> Js.to_string (program ~needs checked)))
+  let main = Js.Member (Js.Ident entry_namespace, "main") in
+  let float_to_string = Js.Ident (Runtime.name Runtime.Float_to_string) in
+  (* A [main] that is a [String] is what the program has to say, so the text
+     itself is printed. Anything else is printed the way it is written, a
+     string inside it included. Printing a [Float], on its own or inside
+     another value, goes through the helper that [float_to_string] compiles
+     to. *)
+  let printed, needs, helpers =
+    match main_type with
+    | Int -> (Js.Call (Js.Ident "String", [ main ]), [], [])
+    | Named ("Bool", []) ->
+        (Js.Conditional (main, Js.String "True", Js.String "False"), [], [])
+    | Float ->
+        (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ], [])
+    | String -> (main, [], [])
+    | Named _ as ty ->
+        let types =
+          Js.Object
+            (List.map
+               (fun (printed : Type_checker.printed_type) ->
+                 ( printed.written,
+                   Js.Object
+                     (List.map
+                        (fun (carried, written, arguments) ->
+                          ( carried,
+                            Js.Array
+                              [
+                                Js.String written;
+                                Js.Array
+                                  (List.map
+                                     (described
+                                        ~parameters:printed.type_parameters)
+                                     arguments);
+                              ] ))
+                        printed.built_by) ))
+               checked.printed)
+        in
+        ( Js.Call
+            (Js.Ident "$show", [ main; described ~parameters:[] ty; types ]),
+          [ Runtime.Float_to_string ],
+          [ Js.Raw show ] )
+    | Function _ -> invalid_arg "Codegen: main cannot be a function"
+    | Variable _ -> invalid_arg "Codegen: the type of main is not known"
+  in
+  let rec with_required needed helper =
+    if List.mem helper needed then needed
+    else
+      List.fold_left with_required (helper :: needed) (Runtime.requires helper)
+  in
+  let needed = List.fold_left with_required [] needs in
+  Js.to_string
+    ([
+       Js.Comment
+         "Prints the `main` of a program that the Midnite compiler made.";
+       Js.Import [ (entry_namespace, "./" ^ entry) ];
+     ]
+    @ (Runtime.all
+      |> List.filter (fun helper -> List.mem helper needed)
+      |> List.map (fun helper -> Js.Raw (Runtime.source helper)))
+    @ helpers
+    @ [
+        Js.Evaluate
+          (Js.Call (Js.Member (Js.Ident "console", "log"), [ printed ]));
+      ])

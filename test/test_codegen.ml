@@ -134,20 +134,112 @@ let test_integer_pattern_too_large_for_javascript () =
         diagnostic.message;
       check int "column" 27 diagnostic.location.position.column
 
-let runnable source =
-  match Codegen.generate_runnable (checked source) with
-  | Ok javascript -> javascript
-  | Error diagnostic -> fail diagnostic.message
+(* The files of a program, parsed: each is its name and its text, in the
+   order they are checked in, so the entry is the last. *)
+let parsed files =
+  List.map
+    (fun (filename, source) ->
+      match Parser.parse_program ~filename source with
+      | Error diagnostic -> fail ("parse error: " ^ diagnostic.message)
+      | Ok program -> program)
+    files
 
-let test_runnable_prints_main () =
-  let ends_with suffix source =
-    check bool source true (String.ends_with ~suffix (runnable source))
+let checked_program ?runs files =
+  match Type_checker.check_program ?runs (parsed files) with
+  | Error diagnostic -> fail ("type error: " ^ diagnostic.message)
+  | Ok program -> program
+
+(* The ES modules of a program without their header comments: each module
+   under the name of its file, and the entry under ["entry"]. *)
+let modules files =
+  let body javascript =
+    check bool "starts with the header" true
+      (String.starts_with ~prefix:header javascript);
+    String.sub javascript (String.length header)
+      (String.length javascript - String.length header)
   in
-  ends_with "export { main };\n\n$console.log(String(main));\n" "main = 1";
-  ends_with "$console.log(main ? \"True\" : \"False\");\n" "main = True";
-  ends_with "$console.log($float_to_string(main));\n" "main = 1.5";
+  match Codegen.generate_program (checked_program files) with
+  | Error diagnostic -> fail diagnostic.message
+  | Ok compiled ->
+      List.map
+        (fun (file, javascript) -> (file, body javascript))
+        compiled.modules
+      @ [ ("entry", body compiled.entry) ]
+
+(* The ES module that the program [files] has under [name]. *)
+let generates_module name expected files () =
+  check string name expected (List.assoc name (modules files))
+
+let shape =
+  ( "Shape.mn",
+    "module Shape exposing (Shape(..), Size, area, unit)\n\
+     type Shape = Circle(Float) | Dot\n\
+     type Size = Small | Big\n\
+     unit = Circle(1.0)\n\
+     secret = Small\n\
+     fun area(shape) =\n\
+    \  match shape with\n\
+    \  | Circle(radius) -> 3.0 *. radius *. radius\n\
+    \  | Dot -> 0.0\n\
+    \  end" )
+
+(* A program whose entry is [source] and imports {!shape}. *)
+let with_shape source = [ shape; ("main.mn", source) ]
+
+let test_program_is_a_module_for_each_file () =
+  let files =
+    [
+      ("A.mn", "module A exposing (a)\na = 1");
+      ("B.mn", "module B exposing (b)\nimport A\nb = A.a");
+      ("main.mn", "import B\nimport A\nmain = A.a + B.b");
+    ]
+  in
+  check (list string) "files"
+    [ "A.mjs"; "B.mjs"; "entry" ]
+    (List.map fst (modules files));
+  check string "a module imports what its file does"
+    {|import * as $A from "./A.mjs";
+
+const b = $A.a;
+
+export { b };
+|}
+    (List.assoc "B.mjs" (modules files));
+  check string "one line for each import, in the order of the file"
+    {|import * as $B from "./B.mjs";
+import * as $A from "./A.mjs";
+
+const main = $A.a + $B.b;
+
+export { main };
+|}
+    (List.assoc "entry" (modules files))
+
+(* What the runner passes to [$show] for the [main] of the program
+   [files]. *)
+let shows_program expected files () =
+  let script =
+    Codegen.runner ~entry:"entry.mjs" (checked_program ~runs:true files)
+  in
+  check bool
+    (Printf.sprintf "ends with %s in: %s" expected script)
+    true
+    (String.ends_with ~suffix:(expected ^ "\n") script)
+
+(* The module that prints the [main] of [source]. *)
+let runner source =
+  Codegen.runner ~entry:"entry.mjs"
+    (checked_program ~runs:true [ ("test.mn", source) ])
+
+let test_runner_prints_main () =
+  let ends_with suffix source =
+    check bool source true (String.ends_with ~suffix (runner source))
+  in
+  ends_with "console.log(String($entry.main));\n" "main = 1";
+  ends_with "console.log($entry.main ? \"True\" : \"False\");\n" "main = True";
+  ends_with "console.log($float_to_string($entry.main));\n" "main = 1.5";
   (* A String is what the program has to say, so it is printed as it is. *)
-  ends_with "$console.log(main);\n" {|main = "hello"|}
+  ends_with "console.log($entry.main);\n" {|main = "hello"|}
 
 let contains needle text =
   let rec search index =
@@ -157,53 +249,43 @@ let contains needle text =
   in
   search 0
 
-(* Reporting a failure is the launcher's work, so the script is the module
-   with one import in front of it and one line after it. *)
-let test_runnable_is_the_module_and_a_line () =
-  check string "script"
-    {|import $console from "node:console";
+(* Reporting a failure is the launcher's work, so the runner is one import
+   and one line. *)
+let test_runner_is_an_import_and_a_line () =
+  check string "runner"
+    {|// Prints the `main` of a program that the Midnite compiler made.
 
-// Generated by the Midnite compiler. Do not edit.
+import * as $entry from "./entry.mjs";
 
-const main = 1;
-
-export { main };
-
-$console.log(String(main));
+console.log(String($entry.main));
 |}
-    (runnable "main = 1");
+    (runner "main = 1");
   (* The plain module must stay free of Node-specific code. *)
   check bool "module has no Node glue" false
     (contains "node:" (javascript "main = 1"))
 
-(* The script and the program share one scope, so the script must not rely on
-   a name the program is free to define. *)
-let test_runnable_leaves_node_names_to_the_program () =
-  check string "script"
-    {|import $console from "node:console";
-
-// Generated by the Midnite compiler. Do not edit.
-
-const console = 1;
+(* The runner is a module of its own, so it shares no name with the program:
+   whatever the program defines, the runner reaches [console] all the same. *)
+let test_runner_leaves_node_names_to_the_program () =
+  check string "module"
+    {|const console = 1;
 
 const process = 2;
 
 const main = console + process;
 
 export { console, process, main };
-
-$console.log(String(main));
 |}
-    (runnable "console = 1\nprocess = 2\nmain = console + process")
+    (javascript "console = 1\nprocess = 2\nmain = console + process");
+  check string "runner" (runner "main = 3")
+    (runner "console = 1\nprocess = 2\nmain = console + process")
 
 (* A [main] of a declared type is written the way it is in Midnite, which
    takes its type and the types of the program. *)
-let test_runnable_shows_declared_types () =
-  let script = runnable "type Option(a) = Some(a) | None\nmain = Some(1.5)" in
+let test_runner_shows_declared_types () =
+  let script = runner "type Option(a) = Some(a) | None\nmain = Some(1.5)" in
   let suffix =
-    {|export { Some, None, main };
-
-function $show(value, type, types) {
+    {|function $show(value, type, types) {
   if (type === "Int") {
     return String(value);
   }
@@ -236,25 +318,26 @@ function $show(value, type, types) {
     }
     return typeof part === "string" ? part : part.map(fill);
   };
-  const carried = types[type[0]][value.$].map((part, index) =>
+  const [written, parts] = types[type[0]][value.$];
+  const carried = parts.map((part, index) =>
     $show(value["$" + index], fill(part), types),
   );
   if (carried.length === 0) {
-    return value.$;
+    return written;
   }
-  return value.$ + "(" + carried.join(", ") + ")";
+  return written + "(" + carried.join(", ") + ")";
 }
 
-$console.log($show(main, ["Option", "Float"], { Option: { Some: [0], None: [] } }));
+console.log($show($entry.main, ["Option", "Float"], { Option: { Some: ["Some", [0]], None: ["None", []] } }));
 |}
   in
   check bool "ends with the helper and the call" true
     (String.ends_with ~suffix script)
 
-(* What the script passes to [$show] for the [main] of [source]. *)
+(* What the runner passes to [$show] for the [main] of [source]. *)
 let shown source =
-  let script = runnable source in
-  let prefix = "$console.log($show(main, " in
+  let script = runner source in
+  let prefix = "console.log($show($entry.main, " in
   let rec find index =
     if index + String.length prefix > String.length script then
       fail ("no call of $show in: " ^ script)
@@ -272,36 +355,37 @@ let test_module_has_no_show () =
        (javascript "type Option(a) = Some(a) | None\nmain = Some(1.5)"));
   check bool "an Int needs no helper to be printed" false
     (contains "$show"
-       (runnable
+       (runner
           "type Option(a) = Some(a) | None\n\
            main = match Some(1) with | Some(n) -> n | None -> 0 end"))
 
 (* A [main] that is a String is the text itself, and a String inside another
    value is written the way it is in Midnite. *)
-let test_runnable_prints_strings_and_lists () =
+let test_runner_prints_strings_and_lists () =
   check bool "a String is printed as it is" true
-    (String.ends_with ~suffix:"$console.log(main);\n" (runnable {|main = "a"|}));
+    (String.ends_with ~suffix:"console.log($entry.main);\n"
+       (runner {|main = "a"|}));
   check bool "which takes no helper" false
-    (contains "$show" (runnable {|main = "a"|}));
+    (contains "$show" (runner {|main = "a"|}));
   check string "a list goes through the helper, with the type of its elements"
-    {|$console.log($show(main, ["List", "String"], {}));|}
+    {|console.log($show($entry.main, ["List", "String"], {}));|}
     (shown {|main = ["a"]|});
   check string "a list of lists"
-    {|$console.log($show(main, ["List", ["List", "Int"]], {}));|}
+    {|console.log($show($entry.main, ["List", ["List", "Int"]], {}));|}
     (shown "main = [[1]]");
   check string "a list inside a declared type"
-    {|$console.log($show(main, ["Option", ["List", "Int"]], { Option: { Some: [0], None: [] } }));|}
+    {|console.log($show($entry.main, ["Option", ["List", "Int"]], { Option: { Some: ["Some", [0]], None: ["None", []] } }));|}
     (shown "type Option(a) = Some(a) | None\nmain = Some([1])");
   check string "a declared type that carries a list and a String"
-    {|$console.log($show(main, ["Team"], { Team: { Team: ["String", ["List", "String"]] } }));|}
+    {|console.log($show($entry.main, ["Team"], { Team: { Team: ["Team", ["String", ["List", "String"]]] } }));|}
     (shown {|type Team = Team(String, List(String))
 main = Team("a", ["b"])|})
 
 (* A Float is printed by the helper that [float_to_string] compiles to, so the
-   script brings it along even when the program does not use it. *)
-let test_runnable_brings_the_float_helper () =
+   runner brings it along, whether the program uses it or not. *)
+let test_runner_brings_the_float_helper () =
   let has_helper source =
-    contains "function $float_to_string(value) {" (runnable source)
+    contains "function $float_to_string(value) {" (runner source)
   in
   check bool "a Float" true (has_helper "main = 1.5");
   check bool "a list, which may hold one" true (has_helper "main = [1.5]");
@@ -2148,50 +2232,296 @@ export { first, main };
                {|fun first(x, _, _) = x
 main = first(1, 2.0, True) + (fn (_) -> 1)(2)|});
         ] );
-      ( "runnable script",
+      ( "programs of several files",
+        [
+          test_case "a module exports what its header lists" `Quick
+            (generates_module "entry"
+               {|function Circle($0) {
+  return { $: "Circle", $0: $0 };
+}
+
+const Dot = { $: "Dot" };
+
+const Small = { $: "Small" };
+
+const Big = { $: "Big" };
+
+function area(shape) {
+  if (shape.$ === "Circle") {
+    const radius = shape.$0;
+    return 3.0 * radius * radius;
+  } else {
+    return 0.0;
+  }
+}
+
+const unit = Circle(1.0);
+
+const secret = Small;
+
+export { Circle, Dot, area, unit };
+|}
+               [ shape ]);
+          test_case "a module that exposes only a type exports nothing" `Quick
+            (generates_module "entry"
+               {|function T($0) {
+  return { $: "T", $0: $0 };
+}
+
+const x = T(1);
+|}
+               [ ("A.mn", "module A exposing (T)\ntype T = T(Int)\nx = T(1)") ]);
+          test_case "a file without a header exports everything" `Quick
+            (generates_module "entry"
+               {|const Red = { $: "Red" };
+
+const x = Red;
+
+const main = 1;
+
+export { Red, x, main };
+|}
+               [ ("main.mn", "type Colour = Red\nx = Red\nmain = 1") ]);
+          test_case "a name with its module is a member of the import" `Quick
+            (generates_module "entry"
+               {|import * as $Shape from "./Shape.mjs";
+
+const main = $Shape.area($Shape.unit);
+
+export { main };
+|}
+               (with_shape "import Shape\nmain = Shape.area(Shape.unit)"));
+          test_case "so is a name that the import lists" `Quick
+            (generates_module "entry"
+               {|import * as $Shape from "./Shape.mjs";
+
+const main = $Shape.area($Shape.unit);
+
+export { main };
+|}
+               (with_shape
+                  "import Shape exposing (area, unit)\nmain = area(unit)"));
+          test_case "a constructor of another module" `Quick
+            (generates_module "entry"
+               {|import * as $Shape from "./Shape.mjs";
+
+const build = $Shape.Circle;
+
+const other = $Shape.Circle;
+
+const main = $Shape.area(build(2.0)) + $Shape.area($Shape.Dot) + $Shape.area($Shape.Dot);
+
+export { build, other, main };
+|}
+               (with_shape
+                  "import Shape exposing (Shape(..))\n\
+                   build = Circle\n\
+                   other = Shape.Circle\n\
+                   main = Shape.area(build(2.0)) +. Shape.area(Dot) +. \
+                   Shape.area(Shape.Dot)"));
+          test_case "a pattern of another module tests the same name" `Quick
+            (generates_module "entry"
+               {|import * as $Shape from "./Shape.mjs";
+
+function is_round(shape) {
+  if (shape.$ === "Circle") {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+function flat(shape) {
+  if (shape.$ === "Dot") {
+    return true;
+  } else {
+    const radius = shape.$0;
+    return radius === 0.0;
+  }
+}
+
+const main = is_round($Shape.unit) && flat($Shape.unit);
+
+export { is_round, flat, main };
+|}
+               (with_shape
+                  "import Shape exposing (Shape(..))\n\
+                   fun is_round(shape) =\n\
+                  \  match shape with\n\
+                  \  | Shape.Circle(_) -> True\n\
+                  \  | Shape.Dot -> False\n\
+                  \  end\n\
+                   fun flat(shape) =\n\
+                  \  match shape with\n\
+                  \  | Dot -> True\n\
+                  \  | Circle(radius) -> radius == 0.0\n\
+                  \  end\n\
+                   main = is_round(Shape.unit) and flat(Shape.unit)"));
+          test_case "a file's own name is not the import's" `Quick
+            (generates_module "entry"
+               {|import * as $Shape from "./Shape.mjs";
+
+function area(x) {
+  return x;
+}
+
+const unit = 2;
+
+const main = area(unit) === 2 && $Shape.area($Shape.unit) === 3.0;
+
+export { area, unit, main };
+|}
+               (with_shape
+                  "import Shape\n\
+                   fun area(x) = x\n\
+                   unit = 2\n\
+                   main = area(unit) == 2 and Shape.area(Shape.unit) == 3.0"));
+          test_case "a value of another module's type is compared part by part"
+            `Quick
+            (generates_module "entry"
+               {|import * as $Shape from "./Shape.mjs";
+
+function $equal(a, b) {
+  while (typeof a === "object") {
+    if (a.$ !== b.$) {
+      return false;
+    }
+    let last = "$";
+    for (const key in a) {
+      if (last !== "$" && !$equal(a[last], b[last])) {
+        return false;
+      }
+      last = key;
+    }
+    if (last === "$") {
+      return true;
+    }
+    a = a[last];
+    b = b[last];
+  }
+  return a === b;
+}
+
+const main = $equal($Shape.unit, $Shape.unit);
+
+export { main };
+|}
+               (with_shape "import Shape\nmain = Shape.unit == Shape.unit"));
+          test_case "a name that JavaScript reserves keeps its name outside"
+            `Quick
+            (generates_module "A.mjs"
+               {|function delete$(class$) {
+  return class$;
+}
+
+const new$ = 1;
+
+export { delete$ as delete, new$ as new };
+|}
+               [
+                 ( "A.mn",
+                   "module A exposing (new, delete)\n\
+                    new = 1\n\
+                    fun delete(class) = class" );
+                 ("main.mn", "import A\nmain = A.delete(A.new)");
+               ]);
+          test_case "and is reached under that name" `Quick
+            (generates_module "entry"
+               {|import * as $A from "./A.mjs";
+
+const main = $A.delete($A.new) + $A.new;
+
+export { main };
+|}
+               [
+                 ( "A.mn",
+                   "module A exposing (new, delete)\n\
+                    new = 1\n\
+                    fun delete(class) = class" );
+                 ( "main.mn",
+                   "import A exposing (new)\nmain = A.delete(A.new) + new" );
+               ]);
+          test_case "an import that is not used is still an import" `Quick
+            (generates_module "entry"
+               {|import * as $Shape from "./Shape.mjs";
+
+const main = 1;
+
+export { main };
+|}
+               (with_shape "import Shape\nmain = 1"));
+          test_case "a program is a module for each file" `Quick
+            test_program_is_a_module_for_each_file;
+          test_case "the runner writes a type of a module with its module"
+            `Quick
+            (shows_program
+               {|console.log($show($entry.main, ["List", ["Shape.Shape"]], { "Shape.Shape": { Circle: ["Shape.Circle", ["Float"]], Dot: ["Shape.Dot", []] }, "Shape.Size": { Small: ["Shape.Small", []], Big: ["Shape.Big", []] } }));|}
+               (with_shape "import Shape\nmain = [Shape.unit, Shape.Dot]"));
+          test_case "and without it where the import lists it" `Quick
+            (shows_program
+               {|console.log($show($entry.main, ["List", ["Shape"]], { Shape: { Circle: ["Circle", ["Float"]], Dot: ["Dot", []] }, "Shape.Size": { Small: ["Shape.Small", []], Big: ["Shape.Big", []] } }));|}
+               (with_shape
+                  "import Shape exposing (Shape(..))\nmain = [Shape.unit, Dot]"));
+          test_case "a type that keeps its constructors is written all the same"
+            `Quick
+            (shows_program
+               {|console.log($show($entry.main, ["Size"], { "Shape.Shape": { Circle: ["Shape.Circle", ["Float"]], Dot: ["Shape.Dot", []] }, Size: { Small: ["Shape.Small", []], Big: ["Shape.Big", []] } }));|}
+               [
+                 ( "Shape.mn",
+                   "module Shape exposing (Shape(..), Size, big)\n\
+                    type Shape = Circle(Float) | Dot\n\
+                    type Size = Small | Big\n\
+                    big = Big" );
+                 ("main.mn", "import Shape exposing (Size)\nmain = Shape.big");
+               ]);
+          test_case "the runner of a module prints the main it exposes" `Quick
+            (shows_program {|console.log(String($entry.main));|}
+               [ ("A.mn", "module A exposing (main)\nx = 1\nmain = x + 1") ]);
+        ] );
+      ( "runner",
         [
           test_case "prints main according to its type" `Quick
-            test_runnable_prints_main;
-          test_case "is the module, an import and a line" `Quick
-            test_runnable_is_the_module_and_a_line;
+            test_runner_prints_main;
+          test_case "is an import and a line" `Quick
+            test_runner_is_an_import_and_a_line;
           test_case "leaves `console` and `process` to the program" `Quick
-            test_runnable_leaves_node_names_to_the_program;
+            test_runner_leaves_node_names_to_the_program;
           test_case "writes a declared type the way Midnite does" `Quick
-            test_runnable_shows_declared_types;
-          test_case "the helper for that is only in scripts that need it" `Quick
+            test_runner_shows_declared_types;
+          test_case "the helper for that is only in runners that need it" `Quick
             test_module_has_no_show;
           test_case "prints a String as it is and a list the way it is written"
-            `Quick test_runnable_prints_strings_and_lists;
+            `Quick test_runner_prints_strings_and_lists;
           test_case "brings the helper that writes a Float" `Quick
-            test_runnable_brings_the_float_helper;
+            test_runner_brings_the_float_helper;
           test_case "the launcher asks for a larger stack" `Quick
             test_launcher_asks_for_a_stack;
           test_case "the launcher reports a failure in one line" `Quick
             test_launcher_reports_failures;
           test_case "a type without parameters" `Quick
             (shows
-               {|$console.log($show(main, ["Shape"], { Shape: { Circle: ["Float"], Dot: [] } }));|}
+               {|console.log($show($entry.main, ["Shape"], { Shape: { Circle: ["Circle", ["Float"]], Dot: ["Dot", []] } }));|}
                "type Shape = Circle(Float) | Dot\nmain = Dot");
           test_case "every type of the program comes along" `Quick
             (shows
-               {|$console.log($show(main, ["Option", ["Pair", "Int", "Bool"]], { Option: { Some: [0], None: [] }, Pair: { Pair: [0, 1] } }));|}
+               {|console.log($show($entry.main, ["Option", ["Pair", "Int", "Bool"]], { Option: { Some: ["Some", [0]], None: ["None", []] }, Pair: { Pair: ["Pair", [0, 1]] } }));|}
                "type Option(a) = Some(a) | None\n\
                 type Pair(a, b) = Pair(a, b)\n\
                 main = Some(Pair(1, True))");
           test_case "a type that refers to itself and to another" `Quick
             (shows
-               {|$console.log($show(main, ["Tree", "Int"], { Tree: { Leaf: [], Node: [["Tree", 0], 0, ["Tree", 0]] } }));|}
+               {|console.log($show($entry.main, ["Tree", "Int"], { Tree: { Leaf: ["Leaf", []], Node: ["Node", [["Tree", 0], 0, ["Tree", 0]]] } }));|}
                "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n\
                 main = Node(Leaf, 1, Leaf)");
           test_case "a function is not written out" `Quick
             (shows
-               {|$console.log($show(main, ["Handler"], { Handler: { Handler: ["Function", "Bool"] } }));|}
+               {|console.log($show($entry.main, ["Handler"], { Handler: { Handler: ["Handler", ["Function", "Bool"]] } }));|}
                "type Handler = Handler((Int) -> Int, Bool)\n\
                 main = Handler(fn (x) -> x, True)");
           test_case
             "a constructor named like a JavaScript global keeps its name" `Quick
             (shows
-               {|$console.log($show(main, ["Result"], { Result: { Error: ["Int"], Ok: ["Int"] } }));|}
+               {|console.log($show($entry.main, ["Result"], { Result: { Error: ["Error", ["Int"]], Ok: ["Ok", ["Int"]] } }));|}
                "type Result = Error(Int) | Ok(Int)\nmain = Error(3)");
         ] );
     ]
