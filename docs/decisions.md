@@ -129,8 +129,8 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   is a list of branches, and the other list in the language, the declarations
   of a `let`, is closed by `in`. Without a closing word a `|` after a `match`
   inside a branch could belong to either `match` (see the grammar
-  constraints), and until there are tuples, matching on two values means
-  exactly that nesting. The price is a line for each `match` and a reserved
+  constraints), and without tuples, matching on two values means exactly
+  that nesting. The price is a line for each `match` and a reserved
   word that would have made a good parameter name.
 - **Every branch starts with `|`, the first one too.** The branches then line
   up and can be reordered a line at a time. A type declaration takes no
@@ -193,8 +193,8 @@ parses without conflicts. These are the walls nearby:
 - **A binding that starts with `(`** inside a `let` block, such as
   `(a, b) = pair`, reads as a call on the previous binding's value. A rule
   like "a `(` at the start of a line never continues a call" would resolve it,
-  and would be the one place a newline matters. This needs settling when
-  tuples arrive.
+  and would be the one place a newline matters. This needs settling if
+  tuples arrive, and it is one of the reasons they may not.
 - **`let x = …` with no `in`** (F# and Gleam style) conflicts on `(` and `-`.
 - **A lambda with `->` and a return annotation** conflicts because a type can
   start with a parenthesised list: `fn (a : Int) : (Int, Int) -> …` could be a
@@ -232,6 +232,15 @@ parses without conflicts. These are the walls nearby:
   and so wants to opt out of `==`. A type variable takes one constraint
   today, which is enough only because `Comparable` includes `Eq`; a third
   constraint that neither includes would need a way to write two.
+- **Tuples, or none.** Leaning towards none. A declared type does the work
+  today, `type Pair(a, b) = Pair(a, b)`, and a record will do it with names,
+  which read better than positions. What only a tuple gives is a pair with no
+  declaration: two results from one function, two values in one `match`. What
+  it costs is a binding that starts with `(` (see the grammar constraints), a
+  second meaning for parentheses in a type, and a largest size to pick. To be
+  decided with records. Until then nothing is designed so that it needs a
+  tuple, and the functions that return one in Elm, such as `partition` and
+  `unzip` on lists, are the test of whether records are enough.
 - **No shadowing and the parameters of an `fn`.** The rule covers them, so
   `fn (x) -> …` is an error wherever an `x` is in scope. A parameter also
   cannot share a name with any top-level declaration, which higher-order
@@ -313,14 +322,15 @@ parses without conflicts. These are the walls nearby:
   declaration, or outside the group of functions that call each other, so
   the place to show is always nearby and in the same file.
 
-  When: on a branch of its own, because it changes no accepted program,
-  before lists and strings. The branches of a `match` have to agree, and a
-  pattern settles the type of what it matches, so matching is now the largest
-  source of "an earlier use" and the questions above should be answered with
-  it in view.
+  When: not scheduled. Whether a second location earns its place is being
+  watched as features are added: a message that would be better with one is
+  added to the list above, and the length of that list is the argument. If
+  it is built, it gets a branch of its own, because it changes no accepted
+  program. The branches of a `match` have to agree, and a pattern settles the
+  type of what it matches, so matching is the largest source of "an earlier
+  use" so far, and the questions above should be answered with it in view.
   Lists and strings are when functions get long enough for the missing place
-  to cost time. The second location can come sooner, with the first message
-  that wants it.
+  to cost time.
 - **Reporting more than one error.** Each phase stops at its first error. The
   type checker reports a comparison whose type was never settled, or a use of
   a constrained function, only when its declaration ends, so a mistake

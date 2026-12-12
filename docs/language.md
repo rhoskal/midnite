@@ -879,8 +879,8 @@ a function type has. The syntax is [not decided](decisions.md).
 
 ### Not designed yet
 
-Strings, tuples, records, type aliases, patterns in a `let` or in place of a
+Strings, records, type aliases, patterns in a `let` or in place of a
 parameter, conditions and alternatives on a branch of a `match`, modules and
-visibility, foreign functions, and how numbers are represented. The early
-sketches and open questions for some of these are in
-[decisions.md](decisions.md).
+visibility, foreign functions, and how numbers are represented. Tuples may
+never come, since a record can do their work. The early sketches and open
+questions for some of these are in [decisions.md](decisions.md).
