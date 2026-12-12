@@ -8,10 +8,10 @@ let max_safe_integer = 9007199254740991L
 type context = {
   mutable helpers : Runtime.helper list;
       (** The runtime helpers the program needs. *)
-  structural : (int * int) list;
+  structural : (int * int, unit) Hashtbl.t;
       (** Where the [==] and [/=] expressions that compare values of a declared
           type start and stop in the source. *)
-  alone : string list;
+  alone : (string, unit) Hashtbl.t;
       (** The constructors that are the only one of their type. A value of such
           a type needs no test to know how it was built. *)
   mutable temporaries : int;
@@ -173,7 +173,7 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
       ([ Js.Unary (Js.Not, target) ], [])
   | PatternConstructor (constructor, arguments) ->
       parts context target
-        (if List.mem constructor.node context.alone then []
+        (if Hashtbl.mem context.alone constructor.node then []
          else [ built_by target constructor.node ])
         arguments
   | PatternList [] -> ([ built_by target Coverage.empty_list ], [])
@@ -222,9 +222,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       Js.Unary (Js.Negate, expression context operand)
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
   | Binary (((Eq | NotEq) as op), left, right)
-    when List.mem
-           (expr.location.span.start, expr.location.span.stop)
-           context.structural ->
+    when Hashtbl.mem context.structural
+           (expr.location.span.start, expr.location.span.stop) ->
       let equal =
         Js.Call
           ( helper context Runtime.Equal,
@@ -235,12 +234,12 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
          joined in the order they are written, without parentheses. *)
-      let rec joined (expr : Ast.expr) =
+      let rec parts (expr : Ast.expr) after =
         match expr.node with
-        | Binary (Concat, left, right) -> joined left @ joined right
-        | _ -> [ expression context expr ]
+        | Binary (Concat, left, right) -> parts left (parts right after)
+        | _ -> expr :: after
       in
-      match joined expr with
+      match List.map (expression context) (parts expr []) with
       | first :: rest ->
           List.fold_left
             (fun text part -> Js.Binary (Js.Add, text, part))
@@ -356,21 +355,23 @@ let program ?(needs = []) (checked : Type_checker.checked) : Js.stmt list =
   let context =
     {
       helpers = [];
-      structural =
-        List.map
-          (fun (location : Location.t) ->
-            (location.span.start, location.span.stop))
-          checked.structural_equalities;
-      alone =
-        List.filter_map
-          (fun (declaration : Type_checker.type_declaration) ->
-            match declaration.constructors with
-            | [ (only, _) ] -> Some only
-            | _ -> None)
-          checked.type_declarations;
+      structural = Hashtbl.create 16;
+      alone = Hashtbl.create 16;
       temporaries = 0;
     }
   in
+  List.iter
+    (fun (location : Location.t) ->
+      Hashtbl.replace context.structural
+        (location.span.start, location.span.stop)
+        ())
+    checked.structural_equalities;
+  List.iter
+    (fun (declaration : Type_checker.type_declaration) ->
+      match declaration.constructors with
+      | [ (only, _) ] -> Hashtbl.replace context.alone only ()
+      | _ -> ())
+    checked.type_declarations;
   let constructors =
     List.concat_map
       (fun (declaration : Type_checker.type_declaration) ->

@@ -244,6 +244,34 @@ let test_type_declarations () =
       check int "where it is declared" 2 shape.declared_at.position.line
   | _ -> fail "expected two type declarations"
 
+(* The processor time that [work] takes, in seconds. *)
+let seconds work =
+  let start = Sys.time () in
+  ignore (work ());
+  Sys.time () -. start
+
+(* The time to check a program has to grow in step with its size. Each of
+   these took over twenty seconds while the time grew with the square of the
+   size, and takes well under one second now, so five tells the two apart on
+   any machine. *)
+let checks_in_time source () =
+  check bool "in less than five seconds" true
+    (seconds (fun () -> Type_checker.signatures (checked source)) < 5.0)
+
+let many_declarations =
+  String.concat ""
+    (List.init 40_000 (fun index -> Printf.sprintf "v%d = %d\n" index index))
+  ^ "main = v0"
+
+(* Each type holds the one after it, and only the last one holds a function:
+   that is found out one type at a time, from the last to the first. *)
+let chain_of_types =
+  String.concat ""
+    (List.init 10_000 (fun index ->
+         Printf.sprintf "type T%d = A%d | B%d(T%d)\n" index index index
+           (index + 1)))
+  ^ "type T10000 = A10000 | B10000((Int) -> Int)\nmain = 1"
+
 let () =
   run "Type checker tests"
     [
@@ -4513,5 +4541,11 @@ main = f(None)|}
           test_case "of a type that nothing settles is told to annotate" `Quick
             (hints "a value has one type: annotate it, as in `main : Int = …`"
                (loop ^ "main = loop()"));
+        ] );
+      ( "long programs",
+        [
+          test_case "many declarations" `Slow (checks_in_time many_declarations);
+          test_case "types that hold a function through one another" `Slow
+            (checks_in_time chain_of_types);
         ] );
     ]

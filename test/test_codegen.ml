@@ -308,6 +308,32 @@ let test_runnable_reports_a_full_stack () =
   $console.error("runtime error: " + (full ? "the recursion went too deep for the JavaScript stack" : error.message));|}
        (runnable "main = 1"))
 
+(* The processor time that [work] takes, in seconds. *)
+let seconds work =
+  let start = Sys.time () in
+  ignore (work ());
+  Sys.time () -. start
+
+(* The time to compile a program has to grow in step with its size. Each of
+   these took over fifteen seconds while the time grew with the square of the
+   size, and takes well under one second now, so five tells the two apart on
+   any machine. *)
+let compiles_in_time source () =
+  check bool "in less than five seconds" true
+    (seconds (fun () -> javascript source) < 5.0)
+
+(* [1 :: 2 :: … :: []]: an expression as deep as it is long. *)
+let long_chain =
+  "main = " ^ String.concat " :: " (List.init 50_000 string_of_int) ^ " :: []"
+
+(* Comparisons of a declared type, each of which the generator looks up. *)
+let many_comparisons =
+  "type T = A | B(Int)\n"
+  ^ String.concat ""
+      (List.init 60_000 (fun index ->
+           Printf.sprintf "v%d = B(%d) == A\n" index index))
+  ^ "main = v0"
+
 let () =
   run "Code generator tests"
     [
@@ -1533,6 +1559,13 @@ export { Some, None, f, g, main };
 fun f(o) = match o with | _ -> 1 end
 fun g(o) = match o with | whole -> whole end
 main = f(Some(1)) + g(2)|});
+        ] );
+      ( "long programs",
+        [
+          test_case "an expression that is as deep as it is long" `Slow
+            (compiles_in_time long_chain);
+          test_case "many comparisons of a declared type" `Slow
+            (compiles_in_time many_comparisons);
         ] );
       ( "equality",
         [

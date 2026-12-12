@@ -2225,6 +2225,25 @@ let mentions_inside_fn name (expr : Ast.expr) =
 let is_value (decl : Ast.decl) =
   match decl.node with Value _ -> true | Function _ -> false
 
+(* The top-level declarations by name, each with its place in the source. *)
+let places (declarations : Ast.decl list) =
+  let table = Hashtbl.create 16 in
+  List.iteri
+    (fun index (decl : Ast.decl) ->
+      Hashtbl.replace table (Ast.decl_name decl).node (index, decl))
+    declarations;
+  table
+
+(* The declarations called [names], in the order they are written in. Going
+   through the names that one declaration mentions, rather than through every
+   declaration to see whether it is mentioned, keeps the work in proportion to
+   the size of the program. *)
+let in_source_order places names =
+  Name_set.elements names
+  |> List.map (Hashtbl.find places)
+  |> List.sort (fun (first, _) (second, _) -> Int.compare first second)
+  |> List.map snd
+
 (* Order the top-level values so that each comes after the values it needs.
 
    A value needs every value its definition mentions, and every value mentioned
@@ -2264,13 +2283,15 @@ let initialization_order ~mentions (declarations : Ast.decl list) =
     in
     values
   in
+  let places = places declarations in
   let ordered = ref [] in
   let finished = ref Name_set.empty in
+  let on_the_path = Hashtbl.create 16 in
   (* [path] holds the values currently being placed, innermost first. *)
   let rec place path (decl : Ast.decl) =
     let name = Ast.decl_name decl in
     if not (Name_set.mem name.node !finished) then begin
-      if List.mem name.node path then begin
+      if Hashtbl.mem on_the_path name.node then begin
         let rec cycle_from path members =
           match path with
           | [] -> members
@@ -2303,13 +2324,10 @@ let initialization_order ~mentions (declarations : Ast.decl list) =
                  (String.concat ", " (List.map (Printf.sprintf "`%s`") members)))
       end;
       let path = name.node :: path in
+      Hashtbl.replace on_the_path name.node ();
       (* Visit dependencies in source order to keep the result stable. *)
-      let needed = needs name.node in
-      List.iter
-        (fun (other : Ast.decl) ->
-          if Name_set.mem (Ast.decl_name other).node needed then
-            place path other)
-        (List.filter is_value declarations);
+      List.iter (place path) (in_source_order places (needs name.node));
+      Hashtbl.remove on_the_path name.node;
       finished := Name_set.add name.node !finished;
       ordered := decl :: !ordered
     end
@@ -2332,27 +2350,28 @@ let dependency_groups ~needs (declarations : Ast.decl list) =
   let reached = Hashtbl.create 16 in
   let earliest = Hashtbl.create 16 in
   let stack = ref [] in
+  let on_the_stack = Hashtbl.create 16 in
+  let places = places declarations in
   let groups = ref [] in
   let rec visit (decl : Ast.decl) =
     let number = Hashtbl.length reached in
     Hashtbl.replace reached (name decl) number;
     Hashtbl.replace earliest (name decl) number;
     stack := decl :: !stack;
+    Hashtbl.replace on_the_stack (name decl) ();
     let gets_back_to number =
       if number < Hashtbl.find earliest (name decl) then
         Hashtbl.replace earliest (name decl) number
     in
-    let needed = needs (name decl) in
     List.iter
       (fun (other : Ast.decl) ->
-        if Name_set.mem (name other) needed then
-          if not (Hashtbl.mem reached (name other)) then begin
-            visit other;
-            gets_back_to (Hashtbl.find earliest (name other))
-          end
-          else if List.memq other !stack then
-            gets_back_to (Hashtbl.find reached (name other)))
-      declarations;
+        if not (Hashtbl.mem reached (name other)) then begin
+          visit other;
+          gets_back_to (Hashtbl.find earliest (name other))
+        end
+        else if Hashtbl.mem on_the_stack (name other) then
+          gets_back_to (Hashtbl.find reached (name other)))
+      (in_source_order places (needs (name decl)));
     if Hashtbl.find earliest (name decl) = number then begin
       (* Nothing above [decl] on the stack reaches further back than [decl],
          so together they are one group. *)
@@ -2361,13 +2380,13 @@ let dependency_groups ~needs (declarations : Ast.decl list) =
         | [] -> members
         | top :: rest ->
             stack := rest;
+            Hashtbl.remove on_the_stack (name top);
             if top == decl then top :: members else pop (top :: members)
       in
-      let members = pop [] in
-      let in_source_order =
-        List.filter (fun decl -> List.memq decl members) declarations
+      let members =
+        Name_set.of_list (List.map name (pop [])) |> in_source_order places
       in
-      groups := in_source_order :: !groups
+      groups := members :: !groups
     end
   in
   List.iter
@@ -2453,7 +2472,12 @@ let check_group env (group : Ast.decl list) : env =
 (* Which of the declared types carry a function, directly or through one
    another, and so have no [==]. A type is added once one of its constructors
    is found to carry a function or a type that was added before, until a
-   round adds nothing. *)
+   round adds nothing.
+
+   The first round looks at every type. After that, only a type that mentions
+   one that was just added can be added, so a round looks at those and no
+   others: going through every type each time would take a time that grows
+   with the square of how many there are, when each is held by the next. *)
 let functions_held (types : declared Names.t)
     (constructors : constructor Names.t) : declared Names.t =
   let rec held types ty =
@@ -2476,25 +2500,56 @@ let functions_held (types : declared Names.t)
         | _ -> None)
       declared.constructors
   in
-  let rec settle types =
+  (* The types whose constructors mention each type. *)
+  let mentioned_by = Hashtbl.create 16 in
+  let rec note owner ty =
+    match resolve ty with
+    | Int | Float | String | Variable _ | Function _ -> ()
+    | Named (name, arguments) ->
+        Hashtbl.add mentioned_by name owner;
+        List.iter (note owner) arguments
+  in
+  Names.iter
+    (fun owner (declared : declared) ->
+      List.iter
+        (fun name ->
+          match (Names.find name constructors).scheme with
+          | Function (arguments, _) -> List.iter (note owner) arguments
+          | _ -> ())
+        declared.constructors)
+    types;
+  let rec settle types candidates =
     let found =
-      Names.filter_map
-        (fun _ (declared : declared) ->
-          if Option.is_some declared.holds_function then None
-          else carried types declared)
-        types
+      Name_set.fold
+        (fun name found ->
+          let declared = Names.find name types in
+          if Option.is_some declared.holds_function then found
+          else
+            match carried types declared with
+            | Some holder -> (name, holder) :: found
+            | None -> found)
+        candidates []
     in
-    if Names.is_empty found then types
-    else
-      settle
-        (Names.mapi
-           (fun name (declared : declared) ->
-             match Names.find_opt name found with
-             | Some _ as holds_function -> { declared with holds_function }
-             | None -> declared)
-           types)
+    match found with
+    | [] -> types
+    | _ ->
+        settle
+          (List.fold_left
+             (fun added (name, holder) ->
+               Names.add name
+                 { (Names.find name types) with holds_function = Some holder }
+                 added)
+             types found)
+          (List.fold_left
+             (fun next (name, _) ->
+               List.fold_left
+                 (fun next owner -> Name_set.add owner next)
+                 next
+                 (Hashtbl.find_all mentioned_by name))
+             Name_set.empty found)
   in
   settle types
+    (Names.fold (fun name _ all -> Name_set.add name all) types Name_set.empty)
 
 (* What the [type] declarations of a file say: its types and its constructors,
    by name. A type can mention any type of the file, itself included, so the
@@ -2896,7 +2951,14 @@ let applied name arguments =
   | _ -> Printf.sprintf "%s(%s)" name (String.concat ", " arguments)
 
 let signatures (checked : checked) =
-  let declarations = checked.functions @ checked.values in
+  (* Found by name, so that a line costs the same in a long program as in a
+     short one. *)
+  let declarations = Hashtbl.create 16 in
+  List.iter
+    (fun (decl : Ast.decl) ->
+      Hashtbl.replace declarations (Ast.decl_name decl).node decl)
+    (checked.functions @ checked.values);
+  let constraints = Hashtbl.of_seq (List.to_seq checked.constraints) in
   (* Each line with where its declaration starts, to put them in source
      order: types are kept apart from functions and values until here. *)
   let of_types =
@@ -2929,20 +2991,18 @@ let signatures (checked : checked) =
                               (string_of_ty ty))
                           params param_types))
                     (string_of_ty result)
-                    (match List.assoc_opt name checked.constraints with
+                    (match Hashtbl.find_opt constraints name with
                     | None | Some [] -> ""
-                    | Some constraints ->
+                    | Some needs ->
                         " where "
                         ^ String.concat ", "
                             (List.map
                                (fun (variable, need) ->
                                  Printf.sprintf "%s : %s" variable
                                    (constraint_name need))
-                               constraints))
+                               needs))
               | _ -> Printf.sprintf "%s : %s" name (string_of_ty ty) ))
-          (List.find_opt
-             (fun decl -> (Ast.decl_name decl).node = name)
-             declarations))
+          (Hashtbl.find_opt declarations name))
       checked.types
   in
   List.map snd
