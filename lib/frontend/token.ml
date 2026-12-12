@@ -35,6 +35,7 @@ type token_kind =
   | RParen
   | Comma
   | Colon
+  | Arrow
   | Equals
   | EOF
   | Error of string
@@ -103,6 +104,7 @@ let name_and_spelling kind =
   | RParen -> ("RParen", Some ")")
   | Comma -> ("Comma", Some ",")
   | Colon -> ("Colon", Some ":")
+  | Arrow -> ("Arrow", Some "->")
   | Equals -> ("Equals", Some "=")
   | EOF -> ("EOF", None)
   | Error _ -> ("Error", None)

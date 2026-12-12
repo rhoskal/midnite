@@ -9,6 +9,12 @@
     declarations followed by a [return]. A [let] in the middle of a larger
     expression becomes an immediately-invoked arrow function.
 
+    A function is a value in JavaScript too. An [fn] becomes an arrow function,
+    and a [fun] that is passed along is referred to by name. A built-in function
+    has no JavaScript function behind it: a call to one is compiled in place,
+    and one that is used as a value becomes an arrow function around the same
+    code.
+
     Both [Int] and [Float] are JavaScript numbers for now, so an [Int] is only
     exact up to 2^53 - 1. Integer literals beyond that are rejected here.
 
@@ -26,4 +32,6 @@ val generate : Type_checker.checked -> (string, Diagnostics.t) result
 val generate_runnable : Type_checker.checked -> (string, Diagnostics.t) result
 (** [generate_runnable program] is [generate program] wrapped as a script for
     Node.js: it prints the value of [main], and reports a runtime failure as a
-    one-line message with a non-zero exit code. *)
+    one-line message with a non-zero exit code. The script shares a scope with
+    the program, so it refers to Node.js only through names that start with [$];
+    a program is free to define [console] or [process]. *)

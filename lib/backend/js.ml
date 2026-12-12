@@ -24,7 +24,9 @@ type expr =
   | Binary of binary_op * expr * expr
   | Conditional of expr * expr * expr
   | Call of expr * expr list
-  | Iife of stmt list
+  | Arrow of string list * arrow_body
+
+and arrow_body = Expression of expr | Block of stmt list
 
 and stmt =
   | Const of string * expr
@@ -51,6 +53,7 @@ let reserved name = List.mem name reserved_words
 
 (* Precedence levels, loosest first. An expression is parenthesized when its
    own level is lower than the level its position requires. *)
+let arrow_level = 0
 let conditional_level = 1
 let unary_level = 9
 let primary_level = 10
@@ -82,7 +85,7 @@ let pad indent = String.make (2 * indent) ' '
 (* Print [expression] for a position that requires at least [required]. *)
 let rec expr indent required expression =
   let arguments list =
-    String.concat ", " (List.map (expr indent conditional_level) list)
+    String.concat ", " (List.map (expr indent arrow_level) list)
   in
   let text, level =
     match expression with
@@ -110,7 +113,9 @@ let rec expr indent required expression =
     | Conditional (condition, when_true, when_false) ->
         (* A conditional nested in the "true" branch is legal without
            parentheses but hard to read, so that branch asks for one level
-           more. In the "false" branch it reads as an else-if chain. *)
+           more. In the "false" branch it reads as an else-if chain. An arrow
+           function is legal in either branch and hard to read in both, so
+           both parenthesize it. *)
         ( Printf.sprintf "%s ? %s : %s"
             (expr indent (conditional_level + 1) condition)
             (expr indent (conditional_level + 1) when_true)
@@ -121,11 +126,19 @@ let rec expr indent required expression =
             (expr indent primary_level callee)
             (arguments list),
           primary_level )
-    | Iife body ->
-        ( Printf.sprintf "(() => {\n%s%s})()"
-            (block (indent + 1) body)
-            (pad indent),
-          primary_level )
+    | Arrow (params, body) ->
+        (* An arrow function binds loosest of all. It stands bare as an
+           argument, a definition or a returned value, and is parenthesized
+           anywhere else, such as where it is called on the spot. *)
+        let params = String.concat ", " params in
+        ( (match body with
+          | Expression value ->
+              Printf.sprintf "(%s) => %s" params (expr indent arrow_level value)
+          | Block statements ->
+              Printf.sprintf "(%s) => {\n%s%s}" params
+                (block (indent + 1) statements)
+                (pad indent)),
+          arrow_level )
   in
   if level < required then "(" ^ text ^ ")" else text
 
@@ -134,14 +147,14 @@ and stmt indent statement =
   match statement with
   | Const (name, value) ->
       Printf.sprintf "%sconst %s = %s;\n" pad name
-        (expr indent conditional_level value)
+        (expr indent arrow_level value)
   | Function (name, params, body) ->
       Printf.sprintf "%sfunction %s(%s) {\n%s%s}\n" pad name
         (String.concat ", " params)
         (block (indent + 1) body)
         pad
   | Return value ->
-      Printf.sprintf "%sreturn %s;\n" pad (expr indent conditional_level value)
+      Printf.sprintf "%sreturn %s;\n" pad (expr indent arrow_level value)
   | If _ -> pad ^ if_chain indent statement
   | Export names ->
       let name (local, exported) =
@@ -160,7 +173,7 @@ and if_chain indent statement =
   | If (condition, when_true, when_false) -> (
       let head =
         Printf.sprintf "if (%s) {\n%s%s}"
-          (expr indent conditional_level condition)
+          (expr indent arrow_level condition)
           (block (indent + 1) when_true)
           (pad indent)
       in

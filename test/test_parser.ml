@@ -169,8 +169,13 @@ let test_multiple_unary () =
 (* The remaining tests compare against a compact prefix notation, which keeps
    the shape of a tree readable: [1 - 2 + 3] is [(+ (- 1 2) 3)]. *)
 
-let show_type (annotation : Ast.type_expr) =
-  match annotation.node with Ast.TypeName name -> name
+let rec show_type (annotation : Ast.type_expr) =
+  match annotation.node with
+  | Ast.TypeName name -> name
+  | Ast.TypeFunction (params, result) ->
+      Printf.sprintf "((%s) -> %s)"
+        (String.concat ", " (List.map show_type params))
+        (show_type result)
 
 let rec show (expr : Ast.expr) =
   match expr.node with
@@ -191,6 +196,16 @@ let rec show (expr : Ast.expr) =
   | Ast.Let (declarations, body) ->
       Printf.sprintf "(let [%s] %s)"
         (String.concat " " (List.map show_decl declarations))
+        (show body)
+  | Ast.Lambda (params, body) ->
+      let param (param : Ast.lambda_param) =
+        match param.annotation with
+        | None -> param.name.node
+        | Some annotation ->
+            Printf.sprintf "%s : %s" param.name.node (show_type annotation)
+      in
+      Printf.sprintf "(fn (%s) %s)"
+        (String.concat ", " (List.map param params))
         (show body)
 
 and show_decl (decl : Ast.decl) =
@@ -230,6 +245,13 @@ let program_error source =
 let fails_with expected source () =
   check string source expected (program_error source)
 
+(* The hint of the diagnostic for [source] parsed as a whole file. *)
+let hints expected source () =
+  match Parser.parse_program ~filename:"test.mn" source with
+  | Ok _ -> fail ("expected a parse error for: " ^ source)
+  | Error diagnostic ->
+      check (option string) source (Some expected) diagnostic.hint
+
 let test_expression_must_end () =
   match Parser.parse_expression ~filename:"test.mn" "1 2" with
   | Ok _ -> fail "trailing input was accepted"
@@ -250,6 +272,15 @@ let test_locations () =
       check (pair int int) "parenthesized" (7, 14)
         (product.location.span.start, product.location.span.stop)
   | _ -> fail "expected a binary expression"
+
+let test_fn_location () =
+  let expr = parse "f(fn (x) -> x + 1, 2)" in
+  match expr.node with
+  | Ast.Call (_, [ lambda; _ ]) ->
+      (* From the keyword to the end of the body. *)
+      check (pair int int) "fn" (2, 17)
+        (lambda.location.span.start, lambda.location.span.stop)
+  | _ -> fail "expected a call with two arguments"
 
 let test_hint_for_missing_operator () =
   match
@@ -386,6 +417,58 @@ let () =
             (parses_as "(let [(x = (let [(y = 1)] y))] x)"
                "let x = let y = 1 in y in x");
         ] );
+      ( "anonymous functions",
+        [
+          test_case "one parameter" `Quick
+            (parses_as "(fn (x) (* x 2))" "fn (x) -> x * 2");
+          test_case "annotated parameters" `Quick
+            (parses_as "(fn (a : Int, b : Int) (+ a b))"
+               "fn (a : Int, b : Int) -> a + b");
+          test_case "annotations are optional one by one" `Quick
+            (parses_as "(fn (a : Int, b) (+ a b))" "fn (a : Int, b) -> a + b");
+          test_case "no parameters" `Quick
+            (parses_as "(fn () 42)" "fn () -> 42");
+          test_case "a parameter that is a function" `Quick
+            (parses_as "(fn (f : ((Int) -> Int)) (call f 1))"
+               "fn (f : (Int) -> Int) -> f(1)");
+          test_case "the body extends as far as it can" `Quick
+            (parses_as "(fn (x) (== (+ x 1) (* y 2)))"
+               "fn (x) -> x + 1 == y * 2");
+          test_case "a call after the body belongs to the body" `Quick
+            (parses_as "(fn (x) (call x 1))" "fn (x) -> x(1)");
+          test_case "called on the spot when parenthesized" `Quick
+            (parses_as "(call (fn (x) x) 1)" "(fn (x) -> x)(1)");
+          test_case "as an argument, the body stops at the comma" `Quick
+            (parses_as "(call twice (fn (x) (* x 2)) 5)"
+               "twice(fn (x) -> x * 2, 5)");
+          test_case "returning an fn" `Quick
+            (parses_as "(fn (a) (fn (b) (+ a b)))" "fn (a) -> fn (b) -> a + b");
+          test_case "in both branches of an if" `Quick
+            (parses_as "(if c (fn (x) x) (fn (x) (+ x 1)))"
+               "if c then fn (x) -> x else fn (x) -> x + 1");
+          test_case "a minus right after the arrow" `Quick
+            (parses_as "(fn (x) (- x))" "fn (x) ->-x");
+        ] );
+      ( "function types",
+        [
+          test_case "as a parameter and as a return type" `Quick
+            (program_parses_as
+               "(fun twice (f : ((Int) -> Int), x : Int) : Int = (call f (call \
+                f x))) (fun adder (n : Int) : ((Int) -> Int) = (fn (x) (+ x \
+                n)))"
+               "fun twice(f : (Int) -> Int, x : Int) : Int = f(f(x))\n\
+                fun adder(n : Int) : (Int) -> Int = fn (x) -> x + n");
+          test_case "several parameters, and none" `Quick
+            (program_parses_as
+               "(f : ((Int, Float) -> Bool) = g) (h : (() -> Int) = k)"
+               "f : (Int, Float) -> Bool = g\nh : () -> Int = k");
+          test_case "the arrow groups to the right" `Quick
+            (program_parses_as "(f : ((Int) -> ((Int) -> Int)) = g)"
+               "f : (Int) -> (Int) -> Int = g");
+          test_case "a function that takes a function" `Quick
+            (program_parses_as "(f : ((((Int) -> Int), Int) -> Int) = g)"
+               "f : ((Int) -> Int, Int) -> Int = g");
+        ] );
       ( "declarations",
         [
           test_case "function" `Quick
@@ -467,9 +550,107 @@ let () =
           test_case "expression at the top level" `Quick
             (fails_with "1:1: expected a declaration, but found the number `1`"
                "1 + 2");
-          test_case "anonymous function" `Quick
-            (fails_with "1:8: anonymous functions (`fn`) are not supported yet"
-               "main = fn (x) -> x");
+          test_case "value that is only an fn" `Quick
+            (fails_with
+               "1:1: `double` is defined as an anonymous function, but a \
+                function with a name is declared with `fun`"
+               "double = fn (x) -> x * 2");
+          test_case "value that is only an fn, annotated" `Quick
+            (fails_with
+               "1:1: `double` is defined as an anonymous function, but a \
+                function with a name is declared with `fun`"
+               "double : (Int) -> Int = fn (x) -> x * 2");
+          test_case "binding that is only an fn, in parentheses" `Quick
+            (fails_with
+               "1:12: `double` is defined as an anonymous function, but a \
+                function with a name is declared with `fun`"
+               "main = let double = (fn (x) -> x * 2) in double(1)");
+          test_case "value that is only an fn gets the fun to write" `Quick
+            (hints "write `fun double(…) : Type = …`" "double = fn (x) -> x * 2");
+          test_case "fn without parentheses" `Quick
+            (fails_with
+               "1:13: the parameters of an anonymous function go in parentheses"
+               "main = f(fn x -> x)");
+          test_case "fn without parentheses gets them in the hint" `Quick
+            (hints "write `fn (x) -> …`" "main = f(fn x -> x)");
+          test_case "fn without parameters" `Quick
+            (fails_with "1:13: expected `(` after `fn`, but found `->`"
+               "main = f(fn -> 1)");
+          test_case "fn parameter that is not a name" `Quick
+            (fails_with
+               "1:14: expected a parameter name, but found the number `1`"
+               "main = f(fn (1) -> 1)");
+          test_case "fn without an arrow" `Quick
+            (fails_with
+               "1:17: expected `->` after the parameters of this `fn`, but \
+                found the name `x`"
+               "main = f(fn (x) x)");
+          test_case "fn with a return type" `Quick
+            (fails_with "1:17: an anonymous function takes no return type"
+               "main = f(fn (x) : Int -> x)");
+          test_case "fn with a return type is pointed to fun" `Quick
+            (hints
+               "the body decides what it returns; to state the type, declare \
+                the function with `fun`"
+               "main = f(fn (x) : Int -> x)");
+          test_case "fn with a fat arrow" `Quick
+            (fails_with
+               "1:17: `=>` is not an arrow in Midnite; write `->` instead"
+               "main = f(fn (x) => x)");
+          test_case "backslash function" `Quick
+            (fails_with
+               "1:10: `\\` is not the start of a function in Midnite; write \
+                `fn (x) -> …` instead"
+               "main = f(\\x -> x)");
+          test_case "fun inside an expression" `Quick
+            (fails_with
+               "1:10: `fun` declares a named function, so it cannot appear \
+                inside an expression"
+               "main = f(fun (x) -> x)");
+          test_case "anonymous fun is pointed to fn" `Quick
+            (hints "anonymous functions are written with `fn`, not `fun`"
+               "main = f(fun (x) -> x)");
+          test_case "named fun in an expression is pointed to let" `Quick
+            (hints
+               "to define a local helper, put the `fun` inside a `let … in` \
+                block"
+               "main = 1 + fun one() : Int = 1");
+          test_case "parenthesized type on its own" `Quick
+            (fails_with
+               "1:5: parentheses in a type are only for the parameters of a \
+                function, so `->` has to follow them"
+               "x : (Int) = 1");
+          test_case "parenthesized type on its own can drop them" `Quick
+            (hints
+               "write the type without parentheses, or finish the function \
+                type, as in `(Int) -> Int`"
+               "x : (Int) = 1");
+          test_case "several parenthesized types are not a tuple" `Quick
+            (hints
+               "finish the function type, as in `(Int, Float) -> Bool`; there \
+                are no tuple types yet"
+               "x : (Int, Float) = 1");
+          test_case "empty parentheses are not a type" `Quick
+            (hints
+               "a function that takes nothing is written with a result, as in \
+                `() -> Int`"
+               "x : () = 1");
+          test_case "function type without parentheses" `Quick
+            (fails_with
+               "1:11: the parameters of a function type go in parentheses"
+               "fun f(g : Int -> Int) : Int = g(1)");
+          test_case "function type without parentheses gets them in the hint"
+            `Quick
+            (hints "write `(Int) -> …`" "fun f(g : Int -> Int) : Int = g(1)");
+          test_case "returned function type without parentheses" `Quick
+            (fails_with
+               "1:20: the parameters of a function type go in parentheses"
+               "fun f(g : (Int) -> Int -> Int) : Int = 1");
+          test_case "unclosed parameter types" `Quick
+            (fails_with
+               "1:15: expected `,` or `)` in this list of parameter types, but \
+                found `=`"
+               "x : (Int, Int = 1");
           test_case "lexer errors are reported where they occur" `Quick
             (fails_with "2:3: unexpected character `@`" "main = 1 +\n  @ 2");
           test_case "plain division" `Quick
@@ -486,5 +667,8 @@ let () =
             test_hint_for_missing_operator;
         ] );
       ( "locations",
-        [ test_case "spans cover the whole node" `Quick test_locations ] );
+        [
+          test_case "spans cover the whole node" `Quick test_locations;
+          test_case "an fn runs to the end of its body" `Quick test_fn_location;
+        ] );
     ]

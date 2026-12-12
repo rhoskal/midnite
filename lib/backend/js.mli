@@ -30,9 +30,11 @@ type expr =
   | Binary of binary_op * expr * expr
   | Conditional of expr * expr * expr  (** [condition ? a : b] *)
   | Call of expr * expr list
-  | Iife of stmt list
-      (** An arrow function that is called on the spot, used where a block of
-          statements has to stand in for an expression. *)
+  | Arrow of string list * arrow_body  (** [(params) => body] *)
+
+and arrow_body =
+  | Expression of expr  (** [(x) => x + 1] *)
+  | Block of stmt list  (** [(x) => { … }] *)
 
 and stmt =
   | Const of string * expr

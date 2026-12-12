@@ -1,0 +1,5 @@
+console = 5
+
+process = 0
+
+main = console mod process

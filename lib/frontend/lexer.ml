@@ -156,14 +156,15 @@ let unexpected lexer =
   finish lexer start (fun lexeme ->
       Token.Error (Printf.sprintf "unexpected character `%s`" lexeme))
 
-(* Operators from other languages that are spelled differently here. [advice]
-   says what to write instead. *)
-let misspelled lexer length advice =
+(* Spellings from other languages that are written differently here. [what] is
+   the thing the text is in those languages, and [advice] says what to write
+   instead. *)
+let misspelled ?(what = "an operator") lexer length advice =
   let start = mark lexer in
   advance lexer length;
   finish lexer start (fun lexeme ->
       Token.Error
-        (Printf.sprintf "`%s` is not an operator in Midnite; %s" lexeme advice))
+        (Printf.sprintf "`%s` is not %s in Midnite; %s" lexeme what advice))
 
 let next_token lexer =
   skip_trivia lexer;
@@ -174,6 +175,7 @@ let next_token lexer =
   | Some '+', Some '.' -> fixed lexer 2 Token.PlusDot
   | Some '+', _ -> fixed lexer 1 Token.Plus
   | Some '-', Some '.' -> fixed lexer 2 Token.MinusDot
+  | Some '-', Some '>' -> fixed lexer 2 Token.Arrow
   | Some '-', _ -> fixed lexer 1 Token.Minus
   | Some '*', Some '.' -> fixed lexer 2 Token.TimesDot
   | Some '*', Some '*' ->
@@ -188,6 +190,8 @@ let next_token lexer =
   | Some '^', Some '.' -> fixed lexer 2 Token.PowerDot
   | Some '^', _ -> fixed lexer 1 Token.Power
   | Some '=', Some '=' -> fixed lexer 2 Token.EqualEqual
+  | Some '=', Some '>' ->
+      misspelled lexer 2 ~what:"an arrow" "write `->` instead"
   | Some '=', _ -> fixed lexer 1 Token.Equals
   | Some '<', Some '=' -> fixed lexer 2 Token.LessEqual
   | Some '<', _ -> fixed lexer 1 Token.Less
@@ -201,4 +205,7 @@ let next_token lexer =
   | Some '!', Some '=' -> misspelled lexer 2 "write `/=` instead"
   | Some '&', Some '&' -> misspelled lexer 2 "write `and` instead"
   | Some '|', Some '|' -> misspelled lexer 2 "write `or` instead"
+  | Some '\\', _ ->
+      misspelled lexer 1 ~what:"the start of a function"
+        "write `fn (x) -> …` instead"
   | Some _, _ -> unexpected lexer

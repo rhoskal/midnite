@@ -1,0 +1,11 @@
+fun twice(f : (Int) -> Int, x : Int) : Int =
+  f(f(x))
+
+fun adder(n : Int) : (Int) -> Int =
+  fn (x) -> x + n
+
+fun square(n : Int) : Int =
+  n * n
+
+main : Int =
+  twice(adder(3), 10) + twice(square, 2) + twice(fn (x) -> x * 2, 5)

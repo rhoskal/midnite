@@ -41,7 +41,11 @@ type binary_op =
   | Xor  (** [xor] *)
 
 (** A type as written in an annotation. *)
-type type_expr_node = TypeName of string  (** A named type such as [Int]. *)
+type type_expr_node =
+  | TypeName of string  (** A named type such as [Int]. *)
+  | TypeFunction of type_expr list * type_expr
+      (** A function type: its parameter types, then its result type, as in
+          [(Int, Float) -> Bool]. *)
 
 and type_expr = type_expr_node located
 
@@ -56,6 +60,8 @@ type expr_node =
   | Call of expr * expr list  (** [callee(arguments)] *)
   | If of expr * expr * expr  (** [if condition then a else b] *)
   | Let of decl list * expr  (** [let declarations in body] *)
+  | Lambda of lambda_param list * expr
+      (** An anonymous function: [fn (params) -> body] *)
 
 and expr = expr_node located
 (** An expression annotated with its source [location]. *)
@@ -78,7 +84,11 @@ and decl_node =
 and decl = decl_node located
 
 and param = { name : string located; annotation : type_expr }
-(** A function parameter: [name : Type]. *)
+(** A parameter of a [fun]: [name : Type]. *)
+
+and lambda_param = { name : string located; annotation : type_expr option }
+(** A parameter of an [fn]: [name] or [name : Type]. Without an annotation, the
+    type comes from where the [fn] is used. *)
 
 type program = {
   declarations : decl list;

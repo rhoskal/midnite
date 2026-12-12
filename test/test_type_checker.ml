@@ -50,6 +50,20 @@ let test_initialization_order () =
     (names checked.values);
   check (list string) "functions" [ "helper" ] (names checked.functions)
 
+(* The names of the top-level values of [source], in the order they are
+   computed. *)
+let value_order source =
+  List.map
+    (fun decl -> (Ast.decl_name decl).node)
+    (checked source).Type_checker.values
+
+let orders expected source () =
+  check (list string) source expected (value_order source)
+
+let twice = "fun twice(f : (Int) -> Int, x : Int) : Int = f(f(x))\n"
+let adder = "fun adder(n : Int) : (Int) -> Int = fn (x) -> x + n\n"
+let square = "fun square(n : Int) : Int = n * n\n"
+
 let () =
   run "Type checker tests"
     [
@@ -197,11 +211,17 @@ let () =
           test_case "wrong number of arguments" `Quick
             (rejects "1:8: `round` takes 1 argument, but this call passes 2"
                "main = round(2.5, 1)");
-          test_case "used as a value" `Quick
+          test_case "passed as a value" `Quick
+            (accepts "Int"
+               "fun convert(f : (Float) -> Int, x : Float) : Int = f(x)\n\
+                main = convert(round, 2.5) + convert(floor, 2.5)");
+          test_case "bound to a name" `Quick
+            (accepts "Float" "widen = to_float\nmain = widen(2)");
+          test_case "passed where another function type is needed" `Quick
             (rejects
-               "1:8: `round` is a function, and functions cannot be used as \
-                values yet"
-               "main = round");
+               "2:14: argument 1 of `twice` must be a function of type `(Int) \
+                -> Int`, but this is a function of type `(Int) -> Float`"
+               (twice ^ "main = twice(to_float, 2)"));
           test_case "cannot be redefined" `Quick
             (rejects "1:5: `round` is already defined"
                "fun round(x : Float) : Int = 1\nmain = 1");
@@ -272,14 +292,227 @@ let () =
             (rejects
                "2:8: `x` is an Int, not a function, so it cannot be called"
                "x = 1\nmain = x(2)");
-          test_case "function used as a value" `Quick
+          test_case "calling the result of a call that is not a function" `Quick
             (rejects
-               "2:8: `f` is a function, and functions cannot be used as values \
-                yet"
-               "fun f() : Int = 1\nmain = f");
-          test_case "calling the result of a call" `Quick
-            (rejects "2:8: only named functions can be called for now"
+               "2:8: this is an Int, not a function, so it cannot be called"
                "fun f() : Int = 1\nmain = f()()");
+        ] );
+      ( "functions as values",
+        [
+          test_case "passed, returned and written in place" `Quick
+            (accepts "Int"
+               (twice ^ adder ^ square
+              ^ "main : Int =\n\
+                \  twice(adder(3), 10) + twice(square, 2) + twice(fn (x) -> x \
+                 * 2, 5)"));
+          test_case "a returned function can be called at once" `Quick
+            (accepts "Int" (adder ^ "main = adder(3)(10)"));
+          test_case "bound to a top-level value" `Quick
+            (accepts "Int"
+               (adder ^ "add_three = adder(3)\nmain = add_three(10)"));
+          test_case "bound in a let block" `Quick
+            (accepts "Int"
+               (adder ^ "main = let add_three = adder(3) in add_three(10)"));
+          test_case "a local fun is a value too" `Quick
+            (accepts "Int"
+               (twice
+              ^ "fun start(n : Int) : Int =\n\
+                \  let fun step(x : Int) : Int = x + n in twice(step, n)\n\
+                 main = start(1)"));
+          test_case "chosen by an if" `Quick
+            (accepts "Int"
+               (adder ^ square
+              ^ "main = (if 1 < 2 then square else adder(1))(5)"));
+          test_case "a function that takes a function and returns one" `Quick
+            (accepts "Int"
+               "fun compose(f : (Int) -> Int, g : (Int) -> Int) : (Int) -> Int =\n\
+               \  fn (x) -> f(g(x))\n\
+                fun inc(n : Int) : Int = n + 1\n\
+                main = compose(inc, inc)(1)");
+          test_case "several parameters and none" `Quick
+            (accepts "Bool"
+               "fun both(f : (Int, Float) -> Bool, g : () -> Bool) : Bool =\n\
+               \  f(1, 2.0) and g()\n\
+                fun check(n : Int, x : Float) : Bool = to_float(n) < x\n\
+                fun yes() : Bool = True\n\
+                main = both(check, yes)");
+          test_case "a function that returns a function that returns one" `Quick
+            (accepts "Int"
+               "fun add(a : Int) : (Int) -> (Int) -> Int =\n\
+               \  fn (b) -> fn (c) -> a + b + c\n\
+                main = add(1)(2)(3)");
+          test_case "a function of another type" `Quick
+            (rejects
+               "3:14: argument 1 of `twice` must be a function of type `(Int) \
+                -> Int`, but this is a function of type `(Int) -> Bool`"
+               (twice ^ "fun even(n : Int) : Bool = n mod 2 == 0\n"
+              ^ "main = twice(even, 2)"));
+          test_case "a function with other parameters" `Quick
+            (rejects
+               "3:14: argument 1 of `twice` must be a function of type `(Int) \
+                -> Int`, but this is a function of type `(Int, Int) -> Int`"
+               (twice ^ "fun add(a : Int, b : Int) : Int = a + b\n"
+              ^ "main = twice(add, 2)"));
+          test_case "a value that is not a function" `Quick
+            (rejects
+               "2:14: argument 1 of `twice` must be a function of type `(Int) \
+                -> Int`, but this is an Int"
+               (twice ^ "main = twice(1, 2)"));
+          test_case "a function where a number is needed" `Quick
+            (rejects
+               "2:12: `+` needs an Int on each side, but this is a function of \
+                type `(Int) -> Int`"
+               (square ^ "main = 1 + square"));
+          test_case "returning something that is not the declared function"
+            `Quick
+            (rejects
+               "1:37: `adder` is declared to return a function of type `(Int) \
+                -> Int`, but its body is an Int"
+               "fun adder(n : Int) : (Int) -> Int = n\nmain = 1");
+          test_case "annotation that does not match" `Quick
+            (rejects
+               "2:23: `op` is annotated as a function of type `(Float) -> \
+                Int`, but its definition is a function of type `(Int) -> Int`"
+               (square
+              ^ "op : (Float) -> Int = if True then square else square\n"
+              ^ "main = 1"));
+          test_case "branches of different function types" `Quick
+            (rejects
+               "2:34: both branches of an `if` must have the same type, but \
+                the `then` branch is a function of type `(Int) -> Int` and the \
+                `else` branch is a function of type `(Float) -> Int`"
+               (square ^ "main = (if True then square else round)(1)"));
+          test_case "unknown type inside a function type" `Quick
+            (rejects "1:20: there is no type named `Foo`"
+               "fun f(g : (Int) -> Foo) : Int = 1\nmain = 1");
+          test_case "too many arguments for an unnamed function" `Quick
+            (rejects
+               "2:8: this function takes 1 argument, but this call passes 2"
+               (adder ^ "main = adder(3)(1, 2)"));
+          test_case "wrong argument for an unnamed function" `Quick
+            (rejects
+               "2:17: argument 1 of this function must be an Int, but this is \
+                a Bool"
+               (adder ^ "main = adder(3)(True)"));
+          test_case "calling a parameter that is not a function" `Quick
+            (rejects
+               "1:24: `x` is an Int, not a function, so it cannot be called"
+               "fun f(x : Int) : Int = x(1)\nmain = f(1)");
+          test_case "calling a parenthesized value" `Quick
+            (rejects
+               "1:8: this is an Int, not a function, so it cannot be called"
+               "main = (1 + 2)(3)");
+        ] );
+      ( "anonymous functions",
+        [
+          test_case "parameter types from the function that is called" `Quick
+            (accepts "Int" (twice ^ "main = twice(fn (x) -> x * 2, 5)"));
+          test_case "parameter types from the declared return type" `Quick
+            (accepts "Int" (adder ^ "main = adder(1)(2)"));
+          test_case "parameter types from an annotation, through an if" `Quick
+            (accepts "Int"
+               (square
+              ^ "op : (Int) -> Int = if True then fn (x) -> x + 1 else square\n\
+                 main = op(1)"));
+          test_case "parameter types through a let" `Quick
+            (accepts "Int"
+               "fun scaled(k : Int) : (Int) -> Int =\n\
+               \  let double = k * 2 in fn (x) -> x * double\n\
+                main = scaled(2)(3)");
+          test_case "parameter types through an enclosing fn" `Quick
+            (accepts "Int"
+               "fun add(a : Int) : (Int) -> (Int) -> Int =\n\
+               \  fn (b) -> fn (c) -> a + b + c\n\
+                main = add(1)(2)(3)");
+          test_case "annotated parameters need no context" `Quick
+            (accepts "Int" "main = (fn (x : Int) -> x + 1)(5)");
+          test_case "annotations are optional one by one" `Quick
+            (accepts "Int"
+               "fun fold(f : (Int, Int) -> Int) : Int = f(1, 2)\n\
+                main = fold(fn (a : Int, b) -> a + b)");
+          test_case "no parameters" `Quick
+            (accepts "Int"
+               "fun force(f : () -> Int) : Int = f()\nmain = force(fn () -> 42)");
+          test_case "the body can use its surroundings" `Quick
+            (accepts "Int"
+               (twice
+              ^ "base = 10\n\
+                 fun start(n : Int) : Int =\n\
+                \  let k = n + 1 in twice(fn (y) -> y + n + k + base, 0)\n\
+                 main = start(1)"));
+          test_case "the body can hold a let" `Quick
+            (accepts "Int"
+               (twice ^ "main = twice(fn (x) -> let y = x + 1 in y * 2, 5)"));
+          test_case "parameter with nothing to say its type" `Quick
+            (rejects "1:13: the parameter `x` needs a type"
+               "main = (fn (x) -> x + 1)(5)");
+          test_case "parameter with nothing to say its type gets a hint" `Quick
+            (hints
+               "nothing around this `fn` says what `x` is; write `x : Int`, \
+                for example"
+               "main = (fn (x) -> x + 1)(5)");
+          test_case "an unannotated value says nothing" `Quick
+            (rejects "1:22: the parameter `x` needs a type"
+               "f = if True then fn (x) -> x else fn (x) -> x\nmain = f(1)");
+          test_case "one branch of an if says nothing to the other" `Quick
+            (rejects "2:34: the parameter `x` needs a type"
+               (square ^ "f = if True then square else fn (x) -> x\nmain = f(1)"));
+          test_case "annotation that disagrees with the context" `Quick
+            (rejects
+               "2:14: argument 1 of `twice` must be a function of type `(Int) \
+                -> Int`, but this is a function of type `(Float) -> Float`"
+               (twice ^ "main = twice(fn (x : Float) -> x, 5)"));
+          test_case "body of the wrong type" `Quick
+            (rejects
+               "2:14: argument 1 of `twice` must be a function of type `(Int) \
+                -> Int`, but this is a function of type `(Int) -> Bool`"
+               (twice ^ "main = twice(fn (x) -> x == 1, 5)"));
+          test_case "annotated parameters, but too many" `Quick
+            (rejects
+               "2:14: argument 1 of `twice` must be a function of type `(Int) \
+                -> Int`, but this is a function of type `(Int, Int) -> Int`"
+               (twice ^ "main = twice(fn (a : Int, b : Int) -> a + b, 5)"));
+          test_case "unannotated parameters, but too many" `Quick
+            (rejects
+               "2:14: this function takes 2 parameters, but a function of type \
+                `(Int) -> Int` is expected here"
+               (twice ^ "main = twice(fn (a, b) -> a, 5)"));
+          test_case "an fn where something else is expected" `Quick
+            (rejects "2:27: this is a function, but an Int is expected here"
+               (twice ^ "main = twice(fn (a) -> a, fn (b) -> b)"));
+          test_case "a type error inside the body" `Quick
+            (rejects "2:28: `+` needs an Int on each side, but this is a Bool"
+               (twice ^ "main = twice(fn (x) -> x + True, 5)"));
+        ] );
+      ( "comparing functions",
+        [
+          test_case "equality" `Quick
+            (rejects
+               "2:8: `==` cannot compare functions, but this is a function of \
+                type `(Int) -> Int`"
+               (square ^ "main = square == square"));
+          test_case "inequality, with the function on the right" `Quick
+            (rejects
+               "2:13: `/=` cannot compare functions, but this is a function of \
+                type `(Int) -> Int`"
+               (square ^ "main = 1 /= square"));
+          test_case "equality of anonymous functions" `Quick
+            (rejects
+               "1:8: `==` cannot compare functions, but this is a function of \
+                type `(Int) -> Int`"
+               "main = (fn (x : Int) -> x) == (fn (x : Int) -> x)");
+          test_case "says to compare what they return" `Quick
+            (hints
+               "two functions cannot be tested for being the same; to compare \
+                what a function returns, call it first"
+               (square ^ "main = square == square"));
+          test_case "ordering" `Quick
+            (rejects
+               "2:8: `<` compares numbers, but this is a function of type \
+                `(Int) -> Int`"
+               (square ^ "main = square < square"));
+          test_case "what functions return can be compared" `Quick
+            (accepts "Bool" (square ^ "main = square(2) == square(-2)"));
         ] );
       ( "names and types",
         [
@@ -341,6 +574,27 @@ let () =
           test_case "binding named like an outer binding" `Quick
             (rejects "1:25: `x` is already defined"
                "main = let x = 1 in let x = 2 in x");
+          test_case "fn parameter named like an enclosing parameter" `Quick
+            (rejects "1:29: `x` is already defined"
+               "fun f(x : Int) : Int = (fn (x : Int) -> x)(x)\nmain = f(1)");
+          test_case "fn parameter named like a top-level value" `Quick
+            (rejects "3:18: `x` is already defined"
+               (twice ^ "x = 1\nmain = twice(fn (x) -> x, 2)"));
+          test_case "repeated fn parameter" `Quick
+            (rejects "1:22: `a` is already defined"
+               "main = (fn (a : Int, a : Int) -> a)(1, 2)");
+          test_case "fn parameter named like an enclosing fn parameter" `Quick
+            (rejects "2:17: `b` is already defined"
+               "fun f(a : Int) : (Int) -> (Int) -> Int =\n\
+               \  fn (b) -> fn (b) -> a + b\n\
+                main = 1");
+          test_case "fn parameter named like a built-in" `Quick
+            (rejects "2:18: `round` is already defined"
+               (twice ^ "main = twice(fn (round) -> round, 2)"));
+          test_case "sibling fns can reuse a name" `Quick
+            (accepts "Int"
+               (twice
+              ^ "main = twice(fn (x) -> x + 1, 1) + twice(fn (x) -> x * 2, 5)"));
           test_case "says where the other definition is" `Quick
             (hints
                "`a` is also defined on line 1, and a name cannot be redefined \
@@ -363,6 +617,56 @@ let () =
             (rejects
                "1:1: these values are defined in terms of each other: `a`, `b`"
                "a = b\nb = a\nmain = a");
+          test_case "a value used inside an fn comes first" `Quick
+            (orders
+               [ "flag"; "base"; "step"; "main" ]
+               "main = step(1)\n\
+                step = if flag then fn (x : Int) -> x + base else fn (x : Int) \
+                -> x\n\
+                flag = True\n\
+                base = 7");
+          test_case "a value used by a function that is only passed comes first"
+            `Quick
+            (orders
+               [ "base"; "total"; "main" ]
+               "total = force(get)\n\
+                fun force(f : () -> Int) : Int = f()\n\
+                fun get() : Int = base\n\
+                main = total\n\
+                base = 7");
+          test_case "a value used by a returned fn comes first" `Quick
+            (orders
+               [ "late"; "add_one"; "main" ]
+               "add_one = make(1)\n\
+                fun make(n : Int) : (Int) -> Int = fn (x) -> x + n + late\n\
+                main = add_one(1)\n\
+                late = 100");
+          test_case "value that uses itself inside an fn" `Quick
+            (rejects "2:1: the value `count` is defined in terms of itself"
+               "fun keep(f : (Int) -> Int) : (Int) -> Int = f\n\
+                count = keep(fn (n : Int) -> if n <= 0 then 0 else count(n - 1))\n\
+                main = count(3)");
+          test_case "value that uses itself inside an fn is pointed to fun"
+            `Quick
+            (hints
+               "`count` is used inside an `fn`, and that counts as using it \
+                straight away; a function that calls itself is declared with \
+                `fun`"
+               "fun keep(f : (Int) -> Int) : (Int) -> Int = f\n\
+                count = keep(fn (n : Int) -> if n <= 0 then 0 else count(n - 1))\n\
+                main = count(3)");
+          test_case "value that uses itself through a function keeps its hint"
+            `Quick
+            (hints
+               "computing `a` would need `a` itself, either directly or \
+                through a function it uses"
+               "a = f()\nfun f() : Int = a\nmain = a");
+          test_case "values that use each other inside an fn" `Quick
+            (rejects
+               "1:1: these values are defined in terms of each other: `a`, `b`"
+               "a = b(1)\n\
+                b = if True then fn (n : Int) -> a + n else fn (n : Int) -> n\n\
+                main = a");
         ] );
       ( "main",
         [
@@ -373,5 +677,22 @@ let () =
           test_case "must be a value" `Quick
             (rejects "1:5: `main` must be a value, not a function"
                "fun main() : Int = 1");
+          test_case "declared with fun gets the value to write" `Quick
+            (hints "write `main : Int = …` instead of `fun main() …`"
+               "fun main() : Int = 1");
+          test_case "cannot be a function that was passed along" `Quick
+            (rejects "2:1: `main` must be a value, not a function"
+               "fun f() : Int = 1\nmain = f");
+          test_case "cannot be a returned function" `Quick
+            (rejects "2:1: `main` must be a value, not a function"
+               (adder ^ "main : (Int) -> Int = adder(1)"));
+          test_case "cannot be a built-in function" `Quick
+            (rejects "1:1: `main` must be a value, not a function"
+               "main = round");
+          test_case "that is a function is told to call it" `Quick
+            (hints
+               "this `main` is a function of type `() -> Int`; call the \
+                function, so that `main` is what it returns"
+               "fun f() : Int = 1\nmain = f");
         ] );
     ]

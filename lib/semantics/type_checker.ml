@@ -3,7 +3,7 @@ open Frontend
 module Names = Map.Make (String)
 module Name_set = Set.Make (String)
 
-type ty = Int | Float | Bool
+type ty = Int | Float | Bool | Function of ty list * ty
 
 type checked = {
   functions : Ast.decl list;
@@ -11,7 +11,6 @@ type checked = {
   main_type : ty;
 }
 
-type signature = { params : ty list; result : ty }
 type builtin = To_float | Round | Floor | Ceiling | Truncate
 
 let builtins =
@@ -25,14 +24,14 @@ let builtins =
 
 let builtin name = List.assoc_opt name builtins
 
-let builtin_signature builtin =
+let builtin_type builtin =
   match builtin with
-  | To_float -> { params = [ Int ]; result = Float }
-  | Round | Floor | Ceiling | Truncate -> { params = [ Float ]; result = Int }
+  | To_float -> Function ([ Int ], Float)
+  | Round | Floor | Ceiling | Truncate -> Function ([ Float ], Int)
 
 type binding =
   | Value of ty
-  | Function of signature
+      (** Anything whose type is known. A function is a value like any other. *)
   | Unresolved  (** A top-level value whose type has not been worked out yet. *)
 
 type entry = { binding : binding; defined_at : Location.t }
@@ -41,16 +40,29 @@ type entry = { binding : binding; defined_at : Location.t }
    enough. *)
 type env = entry Names.t
 
-let string_of_ty ty =
-  match ty with Int -> "Int" | Float -> "Float" | Bool -> "Bool"
+(* The result of a function type is a whole type, so a function that returns
+   a function needs no parentheses: [(Int) -> (Int) -> Int]. *)
+let rec string_of_ty ty =
+  match ty with
+  | Int -> "Int"
+  | Float -> "Float"
+  | Bool -> "Bool"
+  | Function (params, result) ->
+      Printf.sprintf "(%s) -> %s"
+        (String.concat ", " (List.map string_of_ty params))
+        (string_of_ty result)
 
 (* A type with its article, for messages: "an Int", "a Float". *)
 let a ty =
-  match ty with Int -> "an Int" | Float -> "a Float" | Bool -> "a Bool"
+  match ty with
+  | Int -> "an Int"
+  | Float -> "a Float"
+  | Bool -> "a Bool"
+  | Function _ -> Printf.sprintf "a function of type `%s`" (string_of_ty ty)
 
 let plural count noun = if count = 1 then noun else noun ^ "s"
 
-let resolve_type (annotation : Ast.type_expr) : ty =
+let rec resolve_type (annotation : Ast.type_expr) : ty =
   match annotation.node with
   | TypeName "Int" -> Int
   | TypeName "Float" -> Float
@@ -59,13 +71,16 @@ let resolve_type (annotation : Ast.type_expr) : ty =
       Diagnostics.fail annotation.location
         ~hint:"the types available so far are `Int`, `Float` and `Bool`"
         (Printf.sprintf "there is no type named `%s`" name)
+  | TypeFunction (params, result) ->
+      let params = List.map resolve_type params in
+      Function (params, resolve_type result)
 
-let signature_of (params : Ast.param list) (return_type : Ast.type_expr) =
-  {
-    params =
-      List.map (fun (param : Ast.param) -> resolve_type param.annotation) params;
-    result = resolve_type return_type;
-  }
+(* The parameter types and the result type that a [fun] declares. *)
+let declared_type (params : Ast.param list) (return_type : Ast.type_expr) =
+  let params =
+    List.map (fun (param : Ast.param) -> resolve_type param.annotation) params
+  in
+  (params, resolve_type return_type)
 
 (* What [name] refers to: a declaration in scope or, failing that, a built-in
    function. Built-in names cannot be redefined, so the order is not
@@ -74,9 +89,7 @@ let lookup (env : env) name : binding option =
   match Names.find_opt name env with
   | Some entry -> Some entry.binding
   | None ->
-      Option.map
-        (fun builtin -> Function (builtin_signature builtin))
-        (builtin name)
+      Option.map (fun builtin -> Value (builtin_type builtin)) (builtin name)
 
 (* Fail if [name] is already in scope. *)
 let ensure_new (env : env) (name : string Ast.located) =
@@ -161,7 +174,36 @@ let operand_hint (op : Ast.binary_op) (operand : Ast.expr) ~expected ~actual =
            (to_float_advice operand))
   | _ -> None
 
-let rec infer (env : env) (expr : Ast.expr) : ty =
+(* Fail because [param], a parameter of the anonymous function [lambda], has
+   no annotation and the type that [lambda]'s context expects does not supply
+   one. *)
+let missing_parameter_type ?expected (lambda : Ast.expr)
+    (params : Ast.lambda_param list) (param : Ast.lambda_param) =
+  match expected with
+  | None ->
+      Diagnostics.fail param.name.location
+        ~hint:
+          (Printf.sprintf
+             "nothing around this `fn` says what `%s` is; write `%s : Int`, \
+              for example"
+             param.name.node param.name.node)
+        (Printf.sprintf "the parameter `%s` needs a type" param.name.node)
+  | Some (Function _ as expected) ->
+      let count = List.length params in
+      Diagnostics.fail lambda.location
+        (Printf.sprintf "this function takes %d %s, but %s is expected here"
+           count (plural count "parameter") (a expected))
+  | Some expected ->
+      Diagnostics.fail lambda.location
+        (Printf.sprintf "this is a function, but %s is expected here"
+           (a expected))
+
+(* The type of [expr]. [expected] is the type its context asks for, where the
+   context states one. Its only use is to give types to the parameters of an
+   [fn] that leaves them out: whoever passes [expected] still compares it with
+   the result, and words the mismatch. This is as far as inference goes for
+   now. *)
+let rec infer ?expected (env : env) (expr : Ast.expr) : ty =
   match expr.node with
   | Int _ -> Int
   | Float _ -> Float
@@ -173,12 +215,6 @@ let rec infer (env : env) (expr : Ast.expr) : ty =
   | Var name -> (
       match lookup env name with
       | Some (Value ty) -> ty
-      | Some (Function _) ->
-          Diagnostics.fail expr.location
-            ~hint:(Printf.sprintf "to call it, write `%s(…)`" name)
-            (Printf.sprintf
-               "`%s` is a function, and functions cannot be used as values yet"
-               name)
       | Some Unresolved ->
           (* Values are checked in dependency order, so this is unreachable
              unless that ordering is wrong. *)
@@ -214,8 +250,8 @@ let rec infer (env : env) (expr : Ast.expr) : ty =
           (Printf.sprintf
              "the condition of an `if` must be a Bool, but this is %s"
              (a condition_type));
-      let then_type = infer env then_branch in
-      let else_type = infer env else_branch in
+      let then_type = infer ?expected env then_branch in
+      let else_type = infer ?expected env else_branch in
       if then_type <> else_type then
         Diagnostics.fail else_branch.location
           (Printf.sprintf
@@ -225,7 +261,38 @@ let rec infer (env : env) (expr : Ast.expr) : ty =
       then_type
   | Let (declarations, body) ->
       let env = List.fold_left check_local env declarations in
-      infer env body
+      infer ?expected env body
+  | Lambda (params, body) -> infer_lambda ?expected env expr params body
+
+and infer_lambda ?expected env (lambda : Ast.expr)
+    (params : Ast.lambda_param list) (body : Ast.expr) : ty =
+  (* What the context says about each parameter and about the result. It says
+     nothing unless it expects a function with this many parameters. *)
+  let expected_params, expected_result =
+    match expected with
+    | Some (Function (expected_params, result))
+      when List.compare_lengths expected_params params = 0 ->
+        (List.map Option.some expected_params, Some result)
+    | _ -> (List.map (fun _ -> None) params, None)
+  in
+  let env, param_types =
+    List.fold_left2
+      (fun (env, types) (param : Ast.lambda_param) expected_param ->
+        ensure_new env param.name;
+        let ty =
+          match (param.annotation, expected_param) with
+          | Some annotation, _ -> resolve_type annotation
+          | None, Some ty -> ty
+          | None, None -> missing_parameter_type ?expected lambda params param
+        in
+        ( Names.add param.name.node
+            { binding = Value ty; defined_at = param.name.location }
+            env,
+          ty :: types ))
+      (env, []) params expected_params
+  in
+  let result = infer ?expected:expected_result env body in
+  Function (List.rev param_types, result)
 
 and infer_binary env op (left : Ast.expr) (right : Ast.expr) : ty =
   let symbol = Ast.binary_op_symbol op in
@@ -243,10 +310,30 @@ and infer_binary env op (left : Ast.expr) (right : Ast.expr) : ty =
       check_operand left left_type;
       check_operand right right_type;
       result
-  | Equality | Ordering ->
-      if rule_of op = Ordering && left_type = Bool then
-        Diagnostics.fail left.location
-          (Printf.sprintf "`%s` compares numbers, but this is a Bool" symbol);
+  | (Equality | Ordering) as rule ->
+      (if rule = Ordering then
+         match left_type with
+         | Int | Float -> ()
+         | Bool | Function _ ->
+             Diagnostics.fail left.location
+               (Printf.sprintf "`%s` compares numbers, but this is %s" symbol
+                  (a left_type)));
+      if rule = Equality then (
+        (* Whether two functions are the same has no answer that every
+            backend would agree on, so the question cannot be asked. *)
+        let can_be_compared (operand : Ast.expr) ty =
+          match ty with
+          | Int | Float | Bool -> ()
+          | Function _ ->
+              Diagnostics.fail operand.location
+                ~hint:
+                  "two functions cannot be tested for being the same; to \
+                   compare what a function returns, call it first"
+                (Printf.sprintf "`%s` cannot compare functions, but this is %s"
+                   symbol (a ty))
+        in
+        can_be_compared left left_type;
+        can_be_compared right right_type);
       if left_type <> right_type then
         Diagnostics.fail right.location
           (Printf.sprintf
@@ -256,56 +343,70 @@ and infer_binary env op (left : Ast.expr) (right : Ast.expr) : ty =
       Bool
 
 and infer_call env (call : Ast.expr) (callee : Ast.expr) arguments : ty =
-  match callee.node with
-  | Var name -> (
-      match lookup env name with
-      | Some (Function { params; result }) ->
-          let expected = List.length params in
-          let actual = List.length arguments in
-          if expected <> actual then
-            Diagnostics.fail call.location
-              (Printf.sprintf "`%s` takes %d %s, but this call passes %d" name
-                 expected
-                 (plural expected "argument")
-                 actual);
-          List.iteri
-            (fun index (param, (argument : Ast.expr)) ->
-              let argument_type = infer env argument in
-              if argument_type <> param then
-                Diagnostics.fail argument.location
-                  ?hint:
-                    (if builtin name <> None && argument_type = result then
-                       (* All the built-ins are conversions so far. *)
-                       Some
-                         (Printf.sprintf
-                            "this is already %s, so there is nothing to convert"
-                            (a result))
-                     else
-                       conversion_hint argument ~expected:param
-                         ~actual:argument_type)
-                  (Printf.sprintf
-                     "argument %d of `%s` must be %s, but this is %s"
-                     (index + 1) name (a param) (a argument_type)))
-            (List.combine params arguments);
-          result
-      | Some (Value ty) ->
-          Diagnostics.fail callee.location
-            (Printf.sprintf "`%s` is %s, not a function, so it cannot be called"
-               name (a ty))
-      | Some Unresolved | None ->
-          Diagnostics.fail callee.location
-            (Printf.sprintf "there is no function named `%s` in scope" name))
-  | _ ->
+  (* Anything that is a function can be called. Messages name it when it has a
+     name. *)
+  let name = match callee.node with Var name -> Some name | _ -> None in
+  let described =
+    match name with
+    | Some name -> Printf.sprintf "`%s`" name
+    | None -> "this function"
+  in
+  let callee_type =
+    match name with
+    | Some name when lookup env name = None ->
+        Diagnostics.fail callee.location
+          (Printf.sprintf "there is no function named `%s` in scope" name)
+    | _ -> infer env callee
+  in
+  match callee_type with
+  | Function (params, result) ->
+      let expected = List.length params in
+      let actual = List.length arguments in
+      if expected <> actual then
+        Diagnostics.fail call.location
+          (Printf.sprintf "%s takes %d %s, but this call passes %d" described
+             expected
+             (plural expected "argument")
+             actual);
+      let converts =
+        (* All the built-ins are conversions so far. *)
+        match name with
+        | Some name -> builtin name <> None
+        | None -> false
+      in
+      List.iteri
+        (fun index (param, (argument : Ast.expr)) ->
+          let argument_type = infer ~expected:param env argument in
+          if argument_type <> param then
+            Diagnostics.fail argument.location
+              ?hint:
+                (if converts && argument_type = result then
+                   Some
+                     (Printf.sprintf
+                        "this is already %s, so there is nothing to convert"
+                        (a result))
+                 else
+                   conversion_hint argument ~expected:param
+                     ~actual:argument_type)
+              (Printf.sprintf "argument %d of %s must be %s, but this is %s"
+                 (index + 1) described (a param) (a argument_type)))
+        (List.combine params arguments);
+      result
+  | ty ->
       Diagnostics.fail callee.location
-        "only named functions can be called for now"
+        (Printf.sprintf "%s is %s, not a function, so it cannot be called"
+           (match name with
+           | Some name -> Printf.sprintf "`%s`" name
+           | None -> "this")
+           (a ty))
 
 (* Check the definition of a value and return its type. *)
 and check_value env (name : string Ast.located) annotation (body : Ast.expr) =
-  let actual = infer env body in
   match annotation with
-  | None -> actual
+  | None -> infer env body
   | Some annotation ->
       let expected = resolve_type annotation in
+      let actual = infer ~expected env body in
       if actual <> expected then
         Diagnostics.fail body.location
           ?hint:(conversion_hint body ~expected ~actual)
@@ -316,7 +417,7 @@ and check_value env (name : string Ast.located) annotation (body : Ast.expr) =
 (* Check a function body. [env] must already contain the function itself, so
    that it can be recursive. *)
 and check_function env (name : string Ast.located) (params : Ast.param list)
-    signature (body : Ast.expr) =
+    (param_types, result) (body : Ast.expr) =
   let env =
     List.fold_left2
       (fun env (param : Ast.param) ty ->
@@ -324,14 +425,14 @@ and check_function env (name : string Ast.located) (params : Ast.param list)
         Names.add param.name.node
           { binding = Value ty; defined_at = param.name.location }
           env)
-      env params signature.params
+      env params param_types
   in
-  let actual = infer env body in
-  if actual <> signature.result then
+  let actual = infer ~expected:result env body in
+  if actual <> result then
     Diagnostics.fail body.location
-      ?hint:(conversion_hint body ~expected:signature.result ~actual)
+      ?hint:(conversion_hint body ~expected:result ~actual)
       (Printf.sprintf "`%s` is declared to return %s, but its body is %s"
-         name.node (a signature.result) (a actual))
+         name.node (a result) (a actual))
 
 (* Check a declaration inside a [let] block and bring it into scope. *)
 and check_local env (decl : Ast.decl) : env =
@@ -342,45 +443,57 @@ and check_local env (decl : Ast.decl) : env =
       Names.add name.node { binding = Value ty; defined_at = name.location } env
   | Function { name; params; return_type; body } ->
       ensure_new env name;
-      let signature = signature_of params return_type in
+      let param_types, result = declared_type params return_type in
       let env =
         Names.add name.node
-          { binding = Function signature; defined_at = name.location }
+          {
+            binding = Value (Function (param_types, result));
+            defined_at = name.location;
+          }
           env
       in
-      check_function env name params signature body;
+      check_function env name params (param_types, result) body;
       env
-
-(* The top-level names an expression mentions. *)
-let rec references (top_level : env) (expr : Ast.expr) found =
-  match expr.node with
-  | Int _ | Float _ | Constructor _ -> found
-  | Var name ->
-      if Names.mem name top_level then Name_set.add name found else found
-  | Unary (_, operand) -> references top_level operand found
-  | Binary (_, left, right) ->
-      references top_level right (references top_level left found)
-  | Call (callee, arguments) ->
-      List.fold_left
-        (fun found argument -> references top_level argument found)
-        (references top_level callee found)
-        arguments
-  | If (condition, then_branch, else_branch) ->
-      found
-      |> references top_level condition
-      |> references top_level then_branch
-      |> references top_level else_branch
-  | Let (declarations, body) ->
-      List.fold_left
-        (fun found (decl : Ast.decl) ->
-          match decl.node with
-          | Value { body; _ } | Function { body; _ } ->
-              references top_level body found)
-        (references top_level body found)
-        declarations
 
 let decl_body (decl : Ast.decl) =
   match decl.node with Value { body; _ } | Function { body; _ } -> body
+
+(* The expressions directly inside [expr]. *)
+let children (expr : Ast.expr) : Ast.expr list =
+  match expr.node with
+  | Int _ | Float _ | Var _ | Constructor _ -> []
+  | Unary (_, operand) -> [ operand ]
+  | Binary (_, left, right) -> [ left; right ]
+  | Call (callee, arguments) -> callee :: arguments
+  | If (condition, then_branch, else_branch) ->
+      [ condition; then_branch; else_branch ]
+  | Let (declarations, body) -> List.map decl_body declarations @ [ body ]
+  | Lambda (_, body) -> [ body ]
+
+(* The top-level names an expression mentions, in any position. Shadowing is
+   not allowed, so a name that exists at the top level always means that
+   declaration. *)
+let rec references (top_level : env) (expr : Ast.expr) found =
+  match expr.node with
+  | Var name when Names.mem name top_level -> Name_set.add name found
+  | _ ->
+      List.fold_left
+        (fun found child -> references top_level child found)
+        found (children expr)
+
+(* Whether [expr] mentions [name] in the body of an [fn]. *)
+let mentions_inside_fn name (expr : Ast.expr) =
+  let rec anywhere (expr : Ast.expr) =
+    match expr.node with
+    | Var other -> other = name
+    | _ -> List.exists anywhere (children expr)
+  in
+  let rec inside_fn (expr : Ast.expr) =
+    match expr.node with
+    | Lambda (_, body) -> anywhere body
+    | _ -> List.exists inside_fn (children expr)
+  in
+  inside_fn expr
 
 let is_value (decl : Ast.decl) =
   match decl.node with Value _ -> true | Function _ -> false
@@ -389,7 +502,15 @@ let is_value (decl : Ast.decl) =
 
    A value needs every value its definition mentions, and every value mentioned
    by a function it can reach, because evaluating the definition may call that
-   function. A value that needs itself can never be computed. *)
+   function. A value that needs itself can never be computed.
+
+   Mentioning a function counts as reaching it, called or not, and the body of
+   an [fn] counts as part of the definition it is written in. That is what
+   keeps the order right now that functions are values: a function can only be
+   called where it was passed to, and it can only be passed from somewhere
+   that mentions it, or that mentions the value or the [fn] it came from. The
+   price is that a function which is only passed along, and not called until
+   later, still has to come after everything it mentions. *)
 let initialization_order (top_level : env) (declarations : Ast.decl list) =
   let by_name =
     List.fold_left
@@ -439,10 +560,17 @@ let initialization_order (top_level : env) (declarations : Ast.decl list) =
         | [ _ ] | [] ->
             Diagnostics.fail name.location
               ~hint:
-                (Printf.sprintf
-                   "computing `%s` would need `%s` itself, either directly or \
-                    through a function it calls"
-                   name.node name.node)
+                (if mentions_inside_fn name.node (decl_body decl) then
+                   Printf.sprintf
+                     "`%s` is used inside an `fn`, and that counts as using it \
+                      straight away; a function that calls itself is declared \
+                      with `fun`"
+                     name.node
+                 else
+                   Printf.sprintf
+                     "computing `%s` would need `%s` itself, either directly \
+                      or through a function it uses"
+                     name.node name.node)
               (Printf.sprintf "the value `%s` is defined in terms of itself"
                  name.node)
         | members ->
@@ -479,7 +607,8 @@ let check_program (program : Ast.program) : checked =
           match decl.node with
           | Value _ -> Unresolved
           | Function { params; return_type; _ } ->
-              Function (signature_of params return_type)
+              let params, result = declared_type params return_type in
+              Value (Function (params, result))
         in
         Names.add name.node { binding; defined_at = name.location } env)
       Names.empty program.declarations
@@ -504,16 +633,26 @@ let check_program (program : Ast.program) : checked =
     (fun (decl : Ast.decl) ->
       match decl.node with
       | Function { name; params; return_type; body } ->
-          check_function env name params (signature_of params return_type) body
+          check_function env name params (declared_type params return_type) body
       | Value _ -> ())
     functions;
   let main_type =
     match Names.find_opt "main" env with
-    | Some { binding = Value ty; _ } -> ty
-    | Some { binding = Function _; defined_at } ->
+    | Some { binding = Value (Function _ as ty); defined_at } ->
+        let declared_with_fun =
+          List.exists (fun decl -> (Ast.decl_name decl).node = "main") functions
+        in
         Diagnostics.fail defined_at
-          ~hint:"write `main : Int = …` instead of `fun main() …`"
+          ~hint:
+            (if declared_with_fun then
+               "write `main : Int = …` instead of `fun main() …`"
+             else
+               Printf.sprintf
+                 "this `main` is %s; call the function, so that `main` is what \
+                  it returns"
+                 (a ty))
           "`main` must be a value, not a function"
+    | Some { binding = Value ty; _ } -> ty
     | Some { binding = Unresolved; _ } | None ->
         Diagnostics.fail program.eof
           ~hint:"add an entry point, for example `main : Int = 42`"

@@ -1,8 +1,8 @@
 (** Parser for the language.
 
-    Declarations, types, [if] and [let] are parsed by plain recursive descent.
-    Expressions are parsed with a Pratt parser: every operator has a binding
-    power, and one loop decides how far each operand extends.
+    Declarations, types, [if], [let] and [fn] are parsed by plain recursive
+    descent. Expressions are parsed with a Pratt parser: every operator has a
+    binding power, and one loop decides how far each operand extends.
 
     Operator precedence, loosest first:
 
@@ -17,8 +17,14 @@
     + [^] [^.] (right-associative)
     + function call
 
-    All other binary operators are left-associative. [if] and [let] extend as
-    far to the right as they can.
+    All other binary operators are left-associative. [if], [let] and [fn] extend
+    as far to the right as they can.
+
+    In a type, parentheses hold the parameters of a function type and are always
+    followed by [->], which groups to the right.
+
+    A value whose whole definition is an [fn] is rejected here: a function with
+    a name is declared with [fun].
 
     A prefix [-] written in front of a [Float] literal negates a [Float], so
     [-1.5] means the same as [-.1.5].
