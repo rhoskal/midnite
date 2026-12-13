@@ -78,16 +78,24 @@ type pattern_node =
   | PatternCons of pattern * pattern
       (** [first :: rest]: a list that has a first element, with a pattern for
           it and one for the list of the others. *)
-  | PatternConstructor of string located * pattern list
+  | PatternConstructor of string located * pattern_argument list
       (** A constructor with a pattern for each of its arguments: [None],
-          [Node(left, _, Leaf)]. *)
-  | PatternQualified of qualified * pattern list
+          [Node(left, _, Leaf)], [Rectangle(width = w, height)]. *)
+  | PatternQualified of qualified * pattern_argument list
       (** The same for a constructor of another module, by the module's name:
           [Shape.Circle(radius)]. *)
 
 and pattern = pattern_node located
 (** A pattern. Parentheses around one leave no node behind, but its location
     covers them. *)
+
+(** What stands between the parentheses of a constructor in a pattern. *)
+and pattern_argument =
+  | PatternPositional of pattern
+      (** A pattern on its own. Where the constructor names its data, a name on
+          its own is the field of that name: [Circle(radius)]. *)
+  | PatternField of string located * pattern
+      (** [name = pattern]: a pattern for the data of that name. *)
 
 (** Represents the structure of expressions before location annotation. *)
 type expr_node =
@@ -109,7 +117,7 @@ type expr_node =
       *)
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
-  | Call of expr * expr list  (** [callee(arguments)] *)
+  | Call of expr * argument list  (** [callee(arguments)] *)
   | If of expr * expr * expr  (** [if condition then a else b] *)
   | Let of decl list * expr  (** [let declarations in body] *)
   | Lambda of param list * expr
@@ -122,6 +130,14 @@ type expr_node =
 
 and expr = expr_node located
 (** An expression annotated with its source [location]. *)
+
+(** What stands between the parentheses of a call. *)
+and argument =
+  | Positional of expr
+      (** A value on its own. Where the callee is a constructor that names its
+          data, a name on its own is the field of that name: [Point(x, y)]. *)
+  | Field of string located * expr
+      (** [name = value]: a value for the data of a constructor, by its name. *)
 
 and branch = { pattern : pattern; body : expr }
 (** One branch of a [match]: [| pattern -> body]. *)
@@ -161,9 +177,18 @@ and param = { name : string located; annotation : type_expr option }
     annotation, the type is inferred. A parameter named [_] is not used: it
     names nothing, and several parameters can be written that way. *)
 
-type constructor_decl = { name : string located; fields : type_expr list }
-(** A constructor in a type declaration, with the types of the data it carries:
-    [Circle(Float)], or [None] with no data. *)
+type field_decl = {
+  name : string located option;
+      (** The name of the data, where the constructor names its data. *)
+  field_type : type_expr;
+}
+(** One piece of the data of a constructor: [Float], or [radius : Float]. *)
+
+type constructor_decl = { name : string located; fields : field_decl list }
+(** A constructor in a type declaration, with the data it carries:
+    [Circle(Float)], [Circle(radius : Float)], or [None] with no data. A
+    constructor names all of its data or none of it, which the parser sees to.
+*)
 
 type type_decl = {
   name : string located;
@@ -254,6 +279,18 @@ val decl_name : decl -> string located
 val decl_body : decl -> expr
 (** [decl_body decl] is the definition of a value or of a function. *)
 
+val argument_value : argument -> expr
+(** [argument_value argument] is the value that an argument gives, with or
+    without a name. *)
+
+val pattern_argument_value : pattern_argument -> pattern
+(** [pattern_argument_value argument] is the pattern that an argument of a
+    constructor pattern gives, with or without a name. *)
+
+val field_names : constructor_decl -> string list
+(** [field_names constructor] is the names of the data of a constructor, in
+    order, and empty for a constructor that does not name its data. *)
+
 val children : expr -> expr list
 (** [children expr] is the expressions directly inside [expr], in source order:
     the operands of an operator, the callee and the arguments of a call, the
@@ -285,4 +322,8 @@ val type_expr_source : type_expr -> string
 
 val pattern_source : pattern -> string
 (** [pattern_source pattern] is the pattern as it is written in source, such as
-    ["Node(left, _, Leaf)"] or ["first :: rest"]. *)
+    ["Node(left, _, Leaf)"], ["Circle(radius = r)"] or ["first :: rest"]. *)
+
+val pattern_argument_source : pattern_argument -> string
+(** [pattern_argument_source argument] is an argument of a constructor pattern
+    as it is written in source, such as ["radius = r"]. *)

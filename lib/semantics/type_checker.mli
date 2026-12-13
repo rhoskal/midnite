@@ -140,12 +140,22 @@ type need = Types.need =
   | Eq  (** Two values of the type can be tested for being equal. *)
   | Comparable  (** The values of the type have an order. *)
 
+type constructor_declaration = {
+  name : string;
+  fields : string list;
+      (** The names of its data, in the order they are declared, and none for a
+          constructor that does not name its data. *)
+  arguments : ty list;
+      (** The types of its data, in the order they are declared. A parameter of
+          the type is a [Variable]. *)
+}
+(** A constructor of a [type] declaration. *)
+
 type type_declaration = {
   name : string;
   parameters : string list;  (** The type variables it takes. *)
-  constructors : (string * ty list) list;
-      (** Each constructor with the types of its arguments, in the order they
-          are declared. A parameter of the type is a [Variable]. *)
+  constructors : constructor_declaration list;
+      (** In the order they are declared. *)
   declared_at : Location.t;
 }
 (** A [type] declaration of the program. *)
@@ -210,16 +220,27 @@ type checked = {
 (** A file that passed type checking. Every type in it is named the way the file
     would write it. *)
 
+type printed_constructor = {
+  carried : string;
+      (** The name it has in its own module, which is what a value built by it
+          carries when the program runs. *)
+  written : string;
+      (** The way the entry writes it. A constructor that the entry cannot
+          write, because its module keeps it private or is not imported there,
+          is written with its module in front, under the name that the entry
+          calls the module if it imports it. *)
+  fields : string list;
+      (** The names of its data, and none for a constructor that does not name
+          its data. *)
+  arguments : ty list;  (** The types of its data. *)
+}
+(** A constructor of a declared type, as [midnite run] needs it to print a
+    value. *)
+
 type printed_type = {
   written : string;  (** The type, as the entry writes it. *)
   type_parameters : string list;  (** The type variables it takes. *)
-  built_by : (string * string * ty list) list;
-      (** Each of its constructors: the name it has in its own module, which is
-          what a value built by it carries when the program runs, then the way
-          the entry writes it, and the types of its arguments. A constructor
-          that the entry cannot write, because its module keeps it private or is
-          not imported there, is written with its module in front, under the
-          name that the entry calls the module if it imports it. *)
+  built_by : printed_constructor list;  (** Each of its constructors. *)
 }
 (** A declared type of a program, as [midnite run] needs it to print a value. *)
 
@@ -254,5 +275,7 @@ val signatures : checked -> string list
     with all of its annotations, without its definition and in source order:
     ["fun twice(f : (a) -> a, x : a) : a"] for a function, ["main : Int"] for a
     value, and a type declaration whole, on one line:
-    ["type Option(a) = Some(a) | None"]. A function that has constraints ends
-    with them: ["fun max(a : t, b : t) : t where t : Comparable"]. *)
+    ["type Option(a) = Some(a) | None"], with the names of the data of a
+    constructor that has them: ["type Point = Point(x : Float, y : Float)"]. A
+    function that has constraints ends with them:
+    ["fun max(a : t, b : t) : t where t : Comparable"]. *)

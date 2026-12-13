@@ -45,10 +45,14 @@ type pattern_node =
   | PatternString of string
   | PatternList of pattern list
   | PatternCons of pattern * pattern
-  | PatternConstructor of string located * pattern list
-  | PatternQualified of qualified * pattern list
+  | PatternConstructor of string located * pattern_argument list
+  | PatternQualified of qualified * pattern_argument list
 
 and pattern = pattern_node located
+
+and pattern_argument =
+  | PatternPositional of pattern
+  | PatternField of string located * pattern
 
 type expr_node =
   | Int of int64
@@ -61,13 +65,14 @@ type expr_node =
   | QualifiedConstructor of qualified
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
-  | Call of expr * expr list
+  | Call of expr * argument list
   | If of expr * expr * expr
   | Let of decl list * expr
   | Lambda of param list * expr
   | Match of { keyword : Location.t; subject : expr; branches : branch list }
 
 and expr = expr_node located
+and argument = Positional of expr | Field of string located * expr
 and branch = { pattern : pattern; body : expr }
 
 and decl_node =
@@ -93,7 +98,8 @@ and constraint_decl = {
 
 and param = { name : string located; annotation : type_expr option }
 
-type constructor_decl = { name : string located; fields : type_expr list }
+type field_decl = { name : string located option; field_type : type_expr }
+type constructor_decl = { name : string located; fields : field_decl list }
 
 type type_decl = {
   name : string located;
@@ -179,6 +185,19 @@ let decl_name (decl : decl) =
 let decl_body (decl : decl) =
   match decl.node with Value { body; _ } | Function { body; _ } -> body
 
+let argument_value (argument : argument) =
+  match argument with Positional value | Field (_, value) -> value
+
+let pattern_argument_value (argument : pattern_argument) =
+  match argument with
+  | PatternPositional pattern | PatternField (_, pattern) -> pattern
+
+let field_names (constructor : constructor_decl) =
+  List.filter_map
+    (fun (field : field_decl) ->
+      Option.map (fun (name : string located) -> name.node) field.name)
+    constructor.fields
+
 let children (expr : expr) : expr list =
   match expr.node with
   | Int _ | Float _ | String _ | Var _ | Constructor _ | QualifiedVar _
@@ -187,7 +206,7 @@ let children (expr : expr) : expr list =
   | List elements -> elements
   | Unary (_, operand) -> [ operand ]
   | Binary (_, left, right) -> [ left; right ]
-  | Call (callee, arguments) -> callee :: arguments
+  | Call (callee, arguments) -> callee :: List.map argument_value arguments
   | If (condition, then_branch, else_branch) ->
       [ condition; then_branch; else_branch ]
   | Let (declarations, body) -> List.map decl_body declarations @ [ body ]
@@ -235,9 +254,10 @@ let rec pattern_source (pattern : pattern) =
   | PatternInt n -> Int64.to_string n
   | PatternString text -> Token.string_literal text
   | PatternConstructor (name, arguments) ->
-      applied name.node (List.map pattern_source arguments)
+      applied name.node (List.map pattern_argument_source arguments)
   | PatternQualified (name, arguments) ->
-      applied (qualified_source name) (List.map pattern_source arguments)
+      applied (qualified_source name)
+        (List.map pattern_argument_source arguments)
   | PatternList elements ->
       Printf.sprintf "[%s]"
         (String.concat ", " (List.map pattern_source elements))
@@ -250,3 +270,9 @@ let rec pattern_source (pattern : pattern) =
         | _ -> pattern_source first
       in
       Printf.sprintf "%s :: %s" first_source (pattern_source rest)
+
+and pattern_argument_source (argument : pattern_argument) =
+  match argument with
+  | PatternPositional pattern -> pattern_source pattern
+  | PatternField (name, pattern) ->
+      Printf.sprintf "%s = %s" name.node (pattern_source pattern)

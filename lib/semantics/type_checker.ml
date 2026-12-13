@@ -38,6 +38,10 @@ type declared = {
 type constructor = {
   of_type : string;
   arity : int;  (** How many arguments it takes. *)
+  fields : string list;
+      (** The names of its data, in the order the type declares them: one for
+          each argument, or none for a constructor that does not name its data.
+      *)
   scheme : Types.t;
       (** [Function (arguments, result)], also for a constructor that takes no
           arguments. The parameters of the type are quantified variables in it,
@@ -84,6 +88,7 @@ let builtin_constructors =
         {
           of_type = "Bool";
           arity = 0;
+          fields = [];
           scheme = Function ([], Types.bool);
           declared_at = None;
           from_module = None;
@@ -94,6 +99,7 @@ let builtin_constructors =
        {
          of_type = "List";
          arity = 0;
+         fields = [];
          scheme = Function ([], list);
          declared_at = None;
          from_module = None;
@@ -102,6 +108,7 @@ let builtin_constructors =
        {
          of_type = "List";
          arity = 2;
+         fields = [];
          scheme = Function ([ element; list ], list);
          declared_at = None;
          from_module = None;
@@ -1113,8 +1120,11 @@ let lookup (env : env) name : binding option =
     (Names.find_opt name env.names)
 
 (* Fail if [name] is already in scope. A name in a pattern gets a hint of its
-   own: in some languages it would compare with the value in scope. *)
-let ensure_new ?(in_pattern = false) (env : env) (name : string Ast.located) =
+   own: in some languages it would compare with the value in scope. So does
+   one that a pattern takes from a field, [as_field]: the part can be called
+   something else. *)
+let ensure_new ?(in_pattern = false) ?(as_field = false) (env : env)
+    (name : string Ast.located) =
   match Names.find_opt name.node env.names with
   | None -> ()
   | Some existing ->
@@ -1129,7 +1139,12 @@ let ensure_new ?(in_pattern = false) (env : env) (name : string Ast.located) =
       in
       Diagnostics.fail name.location
         ~hint:
-          (if in_pattern then
+          (if as_field then
+             Printf.sprintf
+               "%s, and a field on its own gives its value the name of the \
+                field; give it another name here, as in `%s = other`"
+               other name.node
+           else if in_pattern then
              Printf.sprintf
                "%s, and a name in a pattern always introduces a new value; to \
                 test for being equal to `%s`, match another name and compare \
@@ -1914,6 +1929,114 @@ let takes_no_arguments (at : Location.t) name =
     (Printf.sprintf
        "`%s` is a constructor without data, so it takes no arguments" name)
 
+(* What is written for one piece of the data of a constructor that names its
+   data, in a call or in a pattern. *)
+type given =
+  | Names of string Ast.located * string
+      (** A field: [name = …], or its name on its own. With it, the whole as it
+          is written. *)
+  | Blank  (** [_], in a pattern. *)
+  | Unnamed of { at : Location.t; written : string; is_a_name : bool }
+      (** Anything else: where it is, how it is written, and whether it is a
+          name on its own, which is then the name of no field. *)
+
+(* The constructor [name] with every one of [fields], as a hint writes it:
+   [Point(x = …, y = …)]. *)
+let by_name name fields =
+  Printf.sprintf "%s(%s)" name
+    (String.concat ", " (List.map (fun field -> field ^ " = …") fields))
+
+(* Fail unless [given], what stands between the parentheses of the constructor
+   [name], is each of [fields] once, in the order the type declares them.
+   [whole] is the call or the pattern, and [in_pattern] says which of the two
+   it is: only a pattern can have a [_] for a field. *)
+let line_up ~in_pattern (whole : Location.t) name fields (given : given list) =
+  let count = List.length fields in
+  let too_many () =
+    Diagnostics.fail whole
+      (Printf.sprintf "`%s` has %d %s, but this %s %d" name count
+         (plural count "field")
+         (if in_pattern then "pattern has" else "gives")
+         (List.length given))
+  in
+  List.iteri
+    (fun index item ->
+      match (item, List.nth_opt fields index) with
+      | Unnamed { at; _ }, Some _ when not in_pattern ->
+          Diagnostics.fail at
+            ~hint:(Printf.sprintf "write `%s`" (by_name name fields))
+            (Printf.sprintf "the data of `%s` is given by name" name)
+      | Unnamed { at; written; is_a_name }, Some field ->
+          Diagnostics.fail at
+            ~hint:
+              (if is_a_name then
+                 Printf.sprintf "write `%s = %s`, or `%s` alone to call it that"
+                   field written field
+               else Printf.sprintf "write `%s = %s`" field written)
+            (Printf.sprintf "the data of `%s` is matched by name" name)
+      | Unnamed _, None -> too_many ()
+      | (Names _ | Blank), _ -> ())
+    given;
+  (* [remaining] is the fields that nothing was written for yet, in order.
+     Each item takes the next of them that it can, and what it passes over is
+     left out. The result is the whole with a [_] for each of those. *)
+  let rec place seen remaining given =
+    match (given, remaining) with
+    | [], _ -> (remaining, List.map (fun _ -> Ast.unused) remaining)
+    | Blank :: _, [] -> too_many ()
+    | Blank :: rest, _ :: remaining ->
+        let left_out, written = place seen remaining rest in
+        (left_out, Ast.unused :: written)
+    | Unnamed _ :: _, _ ->
+        invalid_arg "Type_checker: data without a name got past the check"
+    | Names (field, as_written) :: rest, _ ->
+        if not (List.mem field.node fields) then
+          Diagnostics.fail field.location
+            ~hint:
+              (match fields with
+              | [ only ] -> Printf.sprintf "its only field is `%s`" only
+              | _ -> Printf.sprintf "its fields are %s" (listed fields))
+            (Printf.sprintf "`%s` has no field named `%s`" name field.node);
+        if List.mem field.node seen then
+          Diagnostics.fail field.location
+            (Printf.sprintf "`%s` is %s twice" field.node
+               (if in_pattern then "matched" else "given"));
+        let rec upto passed remaining =
+          match remaining with
+          | [] ->
+              Diagnostics.fail field.location
+                ~hint:(Printf.sprintf "write `%s`" (by_name name fields))
+                (Printf.sprintf
+                   "the fields of `%s` are written in the order that the type \
+                    declares them"
+                   name)
+          | next :: remaining when next = field.node ->
+              (List.rev passed, remaining)
+          | next :: remaining -> upto (next :: passed) remaining
+        in
+        let passed, remaining = upto [] remaining in
+        let left_out, written = place (field.node :: seen) remaining rest in
+        ( passed @ left_out,
+          List.map (fun _ -> Ast.unused) passed @ (as_written :: written) )
+  in
+  match place [] fields given with
+  | [], _ -> ()
+  | left_out, written ->
+      Diagnostics.fail whole
+        ~hint:
+          (if in_pattern then
+             Printf.sprintf
+               "write `_` for a field that the branch does not use: `%s(%s)`"
+               name
+               (String.concat ", " written)
+           else
+             Printf.sprintf "a value is built with every field: write `%s`"
+               (by_name name fields))
+        (Printf.sprintf "this %sleaves out the %s %s of `%s`"
+           (if in_pattern then "pattern " else "")
+           (plural (List.length left_out) "field")
+           (listed left_out) name)
+
 (* Check [pattern] against [matched], the type of the value it takes apart,
    and bring the names it introduces into scope. A pattern says what type it
    matches, so this is also where an unknown [matched] is settled. [subject]
@@ -2037,12 +2160,47 @@ let rec check_pattern ?subject env (pattern : Ast.pattern) matched : env =
                (String.concat ", " (List.init takes (fun _ -> Ast.unused))))
           (Printf.sprintf "`%s` takes %d %s, but this pattern has none"
              name.node takes (plural takes "argument"));
+      (match constructor.fields with
+      | [] ->
+          List.iter
+            (fun (argument : Ast.pattern_argument) ->
+              match argument with
+              | PatternPositional _ -> ()
+              | PatternField (field, _) ->
+                  Diagnostics.fail field.location
+                    ~hint:"write the pattern on its own"
+                    (Printf.sprintf "the data of `%s` has no names" name.node))
+            arguments
+      | fields ->
+          line_up ~in_pattern:true pattern.location name.node fields
+            (List.map
+               (fun (argument : Ast.pattern_argument) ->
+                 match argument with
+                 | PatternField (field, _) ->
+                     Names (field, Ast.pattern_argument_source argument)
+                 | PatternPositional { node = PatternWildcard; _ } -> Blank
+                 | PatternPositional { node = PatternName field; location }
+                   when List.mem field fields ->
+                     ensure_new ~as_field:true env (Ast.mk location field);
+                     Names (Ast.mk location field, field)
+                 | PatternPositional part ->
+                     Unnamed
+                       {
+                         at = part.location;
+                         written = Ast.pattern_source part;
+                         is_a_name =
+                           (match part.node with
+                           | PatternName _ -> true
+                           | _ -> false);
+                       })
+               arguments));
       if given <> takes then
         Diagnostics.fail pattern.location
           (Printf.sprintf "`%s` takes %d %s, but this pattern has %d" name.node
              takes (plural takes "argument") given);
       List.fold_left2
-        (fun env argument ty -> check_pattern env argument ty)
+        (fun env argument ty ->
+          check_pattern env (Ast.pattern_argument_value argument) ty)
         env arguments argument_types
 
 (* A pattern as {!Coverage} sees it. A constructor goes by the name that
@@ -2057,7 +2215,11 @@ let rec simplified env (pattern : Ast.pattern) : Coverage.pattern =
   | PatternInt number -> Number number
   | PatternString text -> Text text
   | PatternConstructor (name, arguments) ->
-      Constructed (name.node, List.map simplified arguments)
+      Constructed
+        ( name.node,
+          List.map
+            (fun argument -> simplified (Ast.pattern_argument_value argument))
+            arguments )
   | PatternList elements ->
       List.fold_right
         (fun element rest ->
@@ -2537,8 +2699,8 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
         env.equalities := (whole.location, left_type) :: !(env.equalities);
       Types.bool
 
-and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr) arguments :
-    Types.t =
+and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
+    (arguments : Ast.argument list) : Types.t =
   let callee = unqualified env callee in
   (* Anything that is a function can be called. Messages name it when it has a
      name. *)
@@ -2606,6 +2768,43 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr) arguments :
         takes_no_arguments call.location (Option.get name)
     | _ -> not_a_function ()
   in
+  (* The names of the data, where the callee is a constructor that names its
+     data. Only such a call gives anything by name. *)
+  let fields =
+    match callee.node with
+    | Constructor name -> (Names.find name env.constructors).fields
+    | _ -> []
+  in
+  (match fields with
+  | [] ->
+      List.iter
+        (fun (argument : Ast.argument) ->
+          match (argument, callee.node) with
+          | Positional _, _ -> ()
+          | Field (field, _), Constructor name ->
+              Diagnostics.fail field.location ~hint:"write the value on its own"
+                (Printf.sprintf "the data of `%s` has no names" name)
+          | Field (field, _), _ ->
+              Diagnostics.fail field.location
+                ~hint:
+                  "write the value on its own; only the data of a constructor \
+                   is given by name"
+                "the arguments of a function have no names")
+        arguments
+  | fields ->
+      line_up ~in_pattern:false call.location (Option.get name) fields
+        (List.map
+           (fun (argument : Ast.argument) ->
+             match argument with
+             | Field (field, _) -> Names (field, field.node ^ " = …")
+             | Positional { node = Var field; location }
+               when List.mem field fields ->
+                 Names (Ast.mk location field, field)
+             | Positional value ->
+                 Unnamed
+                   { at = value.location; written = "…"; is_a_name = false })
+           arguments));
+  let arguments = List.map Ast.argument_value arguments in
   let expected = List.length params in
   let actual = List.length arguments in
   if expected <> actual then
@@ -2674,8 +2873,13 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr) arguments :
                      settled_hint env callee;
                      in_progress_hint env callee index param;
                    ])
-            (Printf.sprintf "argument %d of %s must be %s, but this is %s"
-               (index + 1) described (a param) (a argument_type))))
+            (match List.nth_opt fields index with
+            | Some field ->
+                Printf.sprintf "the field `%s` of %s must be %s, but this is %s"
+                  field described (a param) (a argument_type)
+            | None ->
+                Printf.sprintf "argument %d of %s must be %s, but this is %s"
+                  (index + 1) described (a param) (a argument_type))))
     (List.combine params arguments);
   result
 
@@ -3392,11 +3596,15 @@ let declare_types ~modules ~(types : declared Names.t)
           (match Names.find_opt name.node types with
           | Some { parameters = _ :: _ as parameters; _ }
             when name.node <> type_name
+                 && Ast.field_names constructor = []
                  && List.compare_lengths parameters constructor.fields = 0 ->
               let written =
                 Printf.sprintf "%s(%s)" name.node
                   (String.concat ", "
-                     (List.map Ast.type_expr_source constructor.fields))
+                     (List.map
+                        (fun (field : Ast.field_decl) ->
+                          Ast.type_expr_source field.field_type)
+                        constructor.fields))
               in
               let declared =
                 match decl.params with
@@ -3419,15 +3627,32 @@ let declare_types ~modules ~(types : declared Names.t)
                     be written the same way"
                    written)
           | _ -> ());
+          ignore
+            (List.fold_left
+               (fun seen (field : Ast.field_decl) ->
+                 match field.name with
+                 | Some field_name when List.mem field_name.node seen ->
+                     Diagnostics.fail field_name.location
+                       ~hint:
+                         "a constructor uses each name once; give this one \
+                          another name"
+                       (Printf.sprintf "`%s` already has a field named `%s`"
+                          name.node field_name.node)
+                 | Some field_name -> field_name.node :: seen
+                 | None -> seen)
+               [] constructor.fields);
           let arguments =
             List.map
-              (resolve_type ~in_a_type:true ~modules ~types ~owner_of ~variable)
+              (fun (field : Ast.field_decl) ->
+                resolve_type ~in_a_type:true ~modules ~types ~owner_of ~variable
+                  field.field_type)
               constructor.fields
           in
           Names.add name.node
             {
               of_type = type_name;
               arity = List.length arguments;
+              fields = Ast.field_names constructor;
               scheme = Function (arguments, result);
               declared_at = Some name.location;
               from_module = None;
@@ -3776,6 +4001,7 @@ let open_imports ~standard ~(interfaces : interface Names.t)
                   {
                     of_type = view (module_name ^ "." ^ constructor.of_type);
                     arity = constructor.arity;
+                    fields = constructor.fields;
                     scheme = Types.rename view constructor.scheme;
                     declared_at =
                       (match Names.find_opt name imported.bare_constructors with
@@ -4143,10 +4369,16 @@ type ty =
   | Function of ty list * ty
   | Variable of string
 
+type constructor_declaration = {
+  name : string;
+  fields : string list;
+  arguments : ty list;
+}
+
 type type_declaration = {
   name : string;
   parameters : string list;
-  constructors : (string * ty list) list;
+  constructors : constructor_declaration list;
   declared_at : Location.t;
 }
 
@@ -4174,10 +4406,17 @@ type checked = {
   structural_equalities : Location.t list;
 }
 
+type printed_constructor = {
+  carried : string;
+  written : string;
+  fields : string list;
+  arguments : ty list;
+}
+
 type printed_type = {
   written : string;
   type_parameters : string list;
-  built_by : (string * string * ty list) list;
+  built_by : printed_constructor list;
 }
 
 type program = { modules : checked list; printed : printed_type list }
@@ -4312,9 +4551,13 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
           constructors =
             List.map
               (fun (constructor : Ast.constructor_decl) ->
-                ( constructor.name.node,
-                  exported_arguments
-                    (Names.find constructor.name.node env.constructors) ))
+                {
+                  name = constructor.name.node;
+                  fields = Ast.field_names constructor;
+                  arguments =
+                    exported_arguments
+                      (Names.find constructor.name.node env.constructors);
+                })
               decl.constructors;
           declared_at = decl.location;
         })
@@ -4471,7 +4714,8 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
             type_parameters = declaration.parameters;
             built_by =
               List.map
-                (fun (name, arguments) -> (name, name, arguments))
+                (fun ({ name; fields; arguments } : constructor_declaration) ->
+                  { carried = name; written = name; fields; arguments })
                 declaration.constructors;
           })
         type_declarations
@@ -4488,26 +4732,32 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
                 built_by =
                   List.map
                     (fun constructor ->
-                      ( constructor,
-                        (match imported with
-                        | Some imported
-                          when Names.mem constructor imported.bare_constructors
-                          ->
-                            constructor
-                        | Some imported -> imported.called ^ "." ^ constructor
-                        | None -> module_name ^ "." ^ constructor),
-                        match
-                          (Names.find constructor interface.constructors).scheme
-                        with
-                        | Types.Function (arguments, _) ->
-                            List.map
-                              (fun argument ->
-                                export (Types.rename view argument))
-                              arguments
-                        | _ ->
-                            invalid_arg
-                              "Type_checker: the type of a constructor is not \
-                               a function" ))
+                      let declared =
+                        Names.find constructor interface.constructors
+                      in
+                      {
+                        carried = constructor;
+                        written =
+                          (match imported with
+                          | Some imported
+                            when Names.mem constructor
+                                   imported.bare_constructors ->
+                              constructor
+                          | Some imported -> imported.called ^ "." ^ constructor
+                          | None -> module_name ^ "." ^ constructor);
+                        fields = declared.fields;
+                        arguments =
+                          (match declared.scheme with
+                          | Types.Function (arguments, _) ->
+                              List.map
+                                (fun argument ->
+                                  export (Types.rename view argument))
+                                arguments
+                          | _ ->
+                              invalid_arg
+                                "Type_checker: the type of a constructor is \
+                                 not a function");
+                      })
                     declared.constructors;
               })
             (Names.bindings interface.types))
@@ -4585,8 +4835,16 @@ let signatures (checked : checked) =
             (applied declaration.name declaration.parameters)
             (String.concat " | "
                (List.map
-                  (fun (name, arguments) ->
-                    applied name (List.map string_of_ty arguments))
+                  (fun ({ name; fields; arguments } : constructor_declaration)
+                     ->
+                    let types = List.map string_of_ty arguments in
+                    applied name
+                      (match fields with
+                      | [] -> types
+                      | _ ->
+                          List.map2
+                            (fun field ty -> Printf.sprintf "%s : %s" field ty)
+                            fields types))
                   declaration.constructors)) ))
       checked.type_declarations
   in

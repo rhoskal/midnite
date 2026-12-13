@@ -306,7 +306,7 @@ let next_value parameter = "$next_" ^ parameter
 let rec tail_calls callee (expr : Ast.expr) : Ast.expr list list =
   match expr.node with
   | Call ({ node = Var identifier; _ }, arguments) when identifier = callee ->
-      [ arguments ]
+      [ List.map Ast.argument_value arguments ]
   | If (_, then_branch, else_branch) ->
       tail_calls callee then_branch @ tail_calls callee else_branch
   | Let (_, rest) -> tail_calls callee rest
@@ -359,14 +359,14 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
   | PatternConstructor ({ node = "False"; _ }, _) ->
       ([ Js.Unary (Js.Not, target) ], [])
   | PatternConstructor (constructor, arguments) ->
-      parts context target
+      constructed context target
         (if Hashtbl.mem context.alone (constructor_key context constructor.node)
          then []
          else [ built_by target constructor.node ])
         arguments
   | PatternQualified (constructor, arguments) ->
       (* A value carries the name its constructor has in its own module. *)
-      parts context target
+      constructed context target
         (if
            Hashtbl.mem context.alone
              (module_called context constructor.qualifier.node
@@ -382,6 +382,12 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
         [ first; Ast.mk pattern.location (Ast.PatternList rest) ]
   | PatternCons (first, rest) ->
       parts context target [ built_by target Coverage.cons ] [ first; rest ]
+
+(* The same for a value built by a constructor. The type checker has seen to
+   it that a pattern with the name of a field is in the place of that field,
+   so the names say nothing more here. *)
+and constructed context target tests (arguments : Ast.pattern_argument list) =
+  parts context target tests (List.map Ast.pattern_argument_value arguments)
 
 (* The tests and the names for a value that passes [tests] and whose parts
    are matched by [patterns], in order. *)
@@ -456,7 +462,13 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       | Operator op -> Js.Binary (op, left, right)
       | Helper wanted -> Js.Call (helper context wanted, [ left; right ]))
   | Call (callee, arguments) -> (
-      let arguments = List.map (expression context) arguments in
+      (* An argument with a name is in the place of its field, which the type
+         checker has seen to. *)
+      let arguments =
+        List.map
+          (fun argument -> expression context (Ast.argument_value argument))
+          arguments
+      in
       match foreign_function context callee with
       | Some (key, _) -> foreign_call context key arguments
       | None -> Js.Call (expression context callee, arguments))
@@ -488,7 +500,7 @@ and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
   match (expr.node, loop) with
   | Call ({ node = Var identifier; _ }, arguments), Some loop
     when identifier = loop.callee ->
-      turn context loop arguments
+      turn context loop (List.map Ast.argument_value arguments)
   | Let (declarations, rest), _ ->
       let declared = List.map (declaration context) declarations in
       declared @ body context loop rest
@@ -651,8 +663,9 @@ and declaration context (decl : Ast.decl) : Js.stmt =
 
 (* A constructor that takes arguments is a function that builds the object. One
    that takes none is that object, built once. *)
-let constructor ((identifier, arguments) : string * Type_checker.ty list) :
-    Js.stmt =
+let constructor
+    ({ name = identifier; arguments; _ } : Type_checker.constructor_declaration)
+    : Js.stmt =
   let built_by = (tag, Js.String identifier) in
   match arguments with
   | [] -> Js.Const (name identifier, Js.Object [ built_by ])
@@ -674,7 +687,7 @@ let only_constructors (declarations : Type_checker.type_declaration list) =
   List.filter_map
     (fun (declaration : Type_checker.type_declaration) ->
       match declaration.constructors with
-      | [ (only, _) ] -> Some only
+      | [ only ] -> Some only.name
       | _ -> None)
     declarations
 
@@ -813,7 +826,10 @@ let program ~(others : Type_checker.checked list) ~down
       (fun identifier ->
         if is_exposed identifier then Some (name identifier, exported identifier)
         else None)
-      (List.map fst constructors
+      (List.map
+         (fun (constructor : Type_checker.constructor_declaration) ->
+           constructor.name)
+         constructors
       @ List.map (fun decl -> (Ast.decl_name decl).node) declarations)
   in
   let exports =
@@ -941,9 +957,9 @@ program.on("error", (error) => {
    [Int] from a [Float] or say what a constructor carries, so the type comes
    along, as {!described} puts it, with what every type of the program
    declares: for each constructor, by the name a value carries, the way it is
-   written and the types of what it carries. Those types can mention the
-   parameters of their type by number; [fill] puts the arguments of [type] in
-   their place.
+   written, the types of what it carries and, if that has names, the names.
+   Those types can mention the parameters of their type by number; [fill] puts
+   the arguments of [type] in their place.
 
    A string is written as a literal, with its quotes and with the escapes that
    {!Frontend.Token.string_literal} writes. A list is walked in a loop, so
@@ -982,9 +998,11 @@ let show =
     }
     return typeof part === "string" ? part : part.map(fill);
   };
-  const [written, parts] = types[type[0]][value.$];
-  const carried = parts.map((part, index) =>
-    $show(value["$" + index], fill(part), types),
+  const [written, parts, names] = types[type[0]][value.$];
+  const carried = parts.map(
+    (part, index) =>
+      (names ? names[index] + " = " : "") +
+      $show(value["$" + index], fill(part), types),
   );
   if (carried.length === 0) {
     return written;
@@ -1053,7 +1071,8 @@ let runner ~entry (checked : Type_checker.program) =
                   (fun (printed : Type_checker.printed_type) ->
                     if printed.written = identifier then
                       List.iter
-                        (fun (_, _, arguments) -> List.iter reach arguments)
+                        (fun (constructor : Type_checker.printed_constructor) ->
+                          List.iter reach constructor.arguments)
                         printed.built_by)
                   checked.printed
               end
@@ -1069,17 +1088,28 @@ let runner ~entry (checked : Type_checker.program) =
                      ( printed.written,
                        Js.Object
                          (List.map
-                            (fun (carried, written, arguments) ->
+                            (fun ({ carried; written; fields; arguments } :
+                                   Type_checker.printed_constructor) ->
                               ( carried,
                                 Js.Array
-                                  [
-                                    Js.String written;
-                                    Js.Array
-                                      (List.map
-                                         (described
-                                            ~parameters:printed.type_parameters)
-                                         arguments);
-                                  ] ))
+                                  ([
+                                     Js.String written;
+                                     Js.Array
+                                       (List.map
+                                          (described
+                                             ~parameters:printed.type_parameters)
+                                          arguments);
+                                   ]
+                                  @
+                                  match fields with
+                                  | [] -> []
+                                  | _ ->
+                                      [
+                                        Js.Array
+                                          (List.map
+                                             (fun field -> Js.String field)
+                                             fields);
+                                      ]) ))
                             printed.built_by) ))
                checked.printed)
         in

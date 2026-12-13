@@ -133,6 +133,46 @@ inside it is not written out.
   $ midnite run show.nite
   Report(Some(Rectangle(2.0, 3.5)), -2, True, <function>)
 
+The data of a constructor can have names. A value is then built and matched
+by name, in the order the type declares the names, and a variable with the
+name of a field stands for both. It is printed with the names.
+
+  $ midnite run records.nite
+  Report(shapes = [Circle(centre = Point(x = 0.0, y = 0.0), radius = 1.5), Box(from = Point(x = 0.0, y = 0.0), to = Point(x = 4.0, y = 0.0))], widths = [3.0, 4.0])
+  $ midnite check records.nite
+  type Point = Point(x : Float, y : Float)
+  type Shape = Circle(centre : Point, radius : Float) | Box(from : Point, to : Point)
+  fun moved(point : Point, dx : Float) : Point
+  fun width(shape : Shape) : Float
+  origin : Point
+  shapes : List(Shape)
+  main : Report
+  type Report = Report(shapes : List(Shape), widths : List(Float))
+
+Without the names it is an error.
+
+  $ midnite run unnamed.nite
+  unnamed.nite:3:14: error: the data of `Point` is given by name
+  
+   3 | main = Point(0.0, 0.0)
+     |              ^^^
+  
+  hint: write `Point(x = …, y = …)`
+  
+  midnite: could not compile unnamed.nite
+  [123]
+
+In JavaScript the names are gone: the value is the object it would be without
+them, and its constructor takes the data in order.
+
+  $ midnite build records.nite
+  Compiled records.nite to records.mjs
+  $ node --input-type=module -e '
+  > import { Point, Box, moved, width } from "./records.mjs";
+  > console.log(JSON.stringify(moved(Point(1, 2), 3)), width(Box(Point(0, 0), Point(4, 1))));
+  > '
+  {"$":"Point","$0":4,"$1":2} 4
+
 Two values of a declared type are equal when they were built by the same
 constructor from equal parts. A `NaN` inside one is not equal to itself, as it
 is not on its own.

@@ -6,7 +6,7 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-records and named arguments, are
+reading a field with a dot and named arguments, are
 [at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -132,7 +132,8 @@ The last form declares a type, and has [a section of its own](#type-declarations
   `Int` as digits, a `Float` the way
   [`Float.to_string`](#int-and-float) writes it, a list in brackets, and
   a value of a declared type as its constructor and what that carries, as in
-  `True` or `Some(Circle(1.0))`. A `String` inside such a value keeps its
+  `True`, `Some(Circle(1.0))` or `Point(x = 0.0, y = 0.0)`. A `String` inside
+  such a value keeps its
   quotes and escapes, as in `["a", "two\nlines"]`, and a function is printed
   as `<function>`.
 
@@ -556,9 +557,10 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
     | Rectangle(Float, Float)
   ```
 
-- **Data.** What a constructor carries is a list of types in parentheses.
-  They are told apart by position and have no names. A constructor that
-  carries nothing has no parentheses: `Leaf`, not `Leaf()`.
+- **Data.** What a constructor carries is a list of types in parentheses,
+  told apart by position, or a list of types that each have a
+  [name](#named-data). A constructor that carries nothing has no parentheses:
+  `Leaf`, not `Leaf()`.
 - **Parameters.** A type can take parameters, which are
   [type variables](#type-variables) in parentheses after its name. Every type
   variable in the data of a constructor has to be a parameter, and every
@@ -599,6 +601,86 @@ The only way to get at what a value carries is to
 - **A value still has one type.** At the top level, `empty = None` is an
   error, because nothing says what `empty` is an `Option` of. Annotate it, as
   in `empty : Option(Int) = None`, or write `None` where it is needed.
+
+### Named data
+
+The data of a constructor can have names. A type with one such constructor is
+what other languages call a record.
+
+```
+type Point = Point(x : Float, y : Float)
+
+type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
+
+origin = Point(x = 0.0, y = 0.0)
+
+fun at(x, y) = Point(x, y)
+
+fun area(shape) =
+  match shape with
+  | Circle(radius) -> 3.0 *. radius *. radius
+  | Rectangle(width = w, height = h) -> w *. h
+  end
+
+main = area(Rectangle(width = 2.0, height = 3.5))
+```
+
+`midnite check` prints
+
+```
+type Point = Point(x : Float, y : Float)
+type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
+origin : Point
+fun at(x : Float, y : Float) : Point
+fun area(shape : Shape) : Float
+main : Float
+```
+
+and `midnite run` prints a value with its names: `Point(x = 0.0, y = 0.0)`
+for `origin`.
+
+- **The data of a constructor has names or it has none.**
+  `Circle(radius : Float)` names it and `Circle(Float)` does not, and a
+  constructor cannot name some of its data and leave the rest. A name is
+  lowercase, cannot end in `?` and cannot be `_`, and a constructor uses each
+  name once. Two constructors can use the same name, in one type or in two.
+- **There is no other way to declare a record:** no braces, and no keyword of
+  its own. `Point` is a type like `Shape`. It is printed as `Point`, compared
+  with `==`, and exposed with its constructor or without.
+- **A field is not a value.** Its name stands in front of a `=` between the
+  parentheses of its constructor, or on its own there, and nowhere else. So
+  a field `x` takes no name from the file: a parameter or a value can be
+  called `x` as well.
+- **A value is built by name:** `Point(x = 0.0, y = 0.0)`, with every field,
+  in the order the type declares them. `x = 0.0` gives a value where
+  `x : Float` gives a type. `Point(0.0, 0.0)` is an error that says to write
+  the names, and so is a name that is out of order.
+- **A variable with the name of a field needs no `=`.** `Point(x, y)` means
+  `Point(x = x, y = y)`. Only a name on its own is read that way, so
+  `Point(y, x)` is an error, not two fields that changed places.
+- **A pattern is written the same way:** every field, in order, each as
+  `name = pattern`, as the name alone, or as `_`. With `width = w` the part
+  is called `w`, and with `width` alone it is called `width`, as `radius` is
+  in `Circle(radius)` above. A field that the branch does not use still has
+  its `_`: `Rectangle(width, _)`.
+- **A name alone follows the [no-shadowing rule](#expressions):** where a
+  `width` is already in scope, `Rectangle(width, _)` is an error, and the
+  part gets another name with `width = other`.
+- **Passed as a value, the constructor takes its data by position,** like any
+  function: `Point` is a `(Float, Float) -> Point`, and `apply(Point, …)`
+  calls it without names. A name belongs to the constructor and not to its
+  type.
+- **A constructor without names is what it always was:** built and matched by
+  position. A name there is an error, and so is one in the call of a
+  function.
+- **The fields are exposed with the constructor.** `exposing (Point(..))`
+  gives another module the constructor and its fields, and `exposing (Point)`
+  gives it neither: the type is then [opaque](#what-a-module-exposes).
+
+Reading one field with a dot, `point.x`, and building a value from another
+one with some fields changed are
+[designed and not built](#reading-and-updating-a-field). Until then a field
+is read with a `match`.
 
 ## Strings
 
@@ -769,6 +851,7 @@ end
 | Pattern | Matches |
 |---|---|
 | `Circle(radius)`, `Leaf`, `True` | A value built by that constructor, if each pattern in the parentheses matches the part in its place |
+| `Rectangle(width = w, height)`, `Rectangle(width, _)` | The same for a constructor that [names its data](#named-data): each part by the name of its field, in order |
 | `0`, `42`, `-1` | That `Int` |
 | `"hello"`, `""` | That `String` |
 | `[]` | The empty list |
@@ -1514,7 +1597,9 @@ module-name = upper { "." upper } ;
 exposed     = lower | upper [ "(" ".." ")" ] ;
 type-decl   = "type" upper [ "(" lower { "," lower } ")" ]
               "=" constructor { "|" constructor } ;
-constructor = upper [ "(" type { "," type } ")" ] ;
+constructor = upper [ "(" type { "," type } ")" ]
+            | upper "(" field { "," field } ")" ;
+field       = lower ":" type ;
 declaration = function | value ;
 function    = "fun" lower "(" [ param { "," param } ] ")" [ ":" type ]
               [ "where" constraint { "," constraint } ] "=" expr ;
@@ -1533,20 +1618,22 @@ expr        = "if" expr "then" expr "else" expr
             | "match" expr "with" branch { branch } "end"
             | prefix-op expr
             | expr binary-op expr
-            | expr "(" [ expr { "," expr } ] ")"
+            | expr "(" [ argument { "," argument } ] ")"
             | "(" expr ")"
             | "[" [ expr { "," expr } ] "]"
             | int | float | string
             | [ module-name "." ] lower | [ module-name "." ] upper ;
+argument    = [ lower "=" ] expr ;
 branch      = "|" pattern "->" expr ;
 pattern     = pattern "::" pattern
-            | [ module-name "." ] upper [ "(" pattern { "," pattern } ")" ]
+            | [ module-name "." ] upper [ "(" part { "," part } ")" ]
             | "[" [ pattern { "," pattern } ] "]"
             | "(" pattern ")"
             | lower
             | "_"
             | [ "-" ] int
             | string ;
+part        = [ lower "=" ] pattern ;
 
 string      = '"' { character | escape } '"' ;
 escape      = "\n" | "\t" | "\r" | '\"' | "\\" | "\u{" hex { hex } "}" ;
@@ -1563,7 +1650,9 @@ names where it can stand. A `lower` in a `type` or in a `constraint`, and one
 that is a parameter of a `type-decl`, is a type variable and cannot start
 with `_`. A `lower` can end in one `?` where it is the name of a `function`
 or of a `foreign`, where it stands in an `expr`, and where it is an `exposed`,
-and nowhere else. The `upper` of a `constraint` is `Eq` or `Comparable`. A
+and nowhere else. An `argument` or a `part` has a name only where the
+[constructor names its data](#named-data). The `upper` of a `constraint` is
+`Eq` or `Comparable`. A
 `module-name` is written with no whitespace around its dots, and neither is
 there any around the dot between it and the name that follows. Every `upper`
 of such a run but the last belongs to the `module-name`. A `foreign` stands
@@ -1603,6 +1692,7 @@ and `foreign` is a `lower` everywhere else.
 | `type` declaration | Nothing but its constructors, which come first in the module and are exported like any other declaration |
 | A constructor that carries data, `Circle(Float)` | `function Circle($0) { return { $: "Circle", $0: $0 }; }` |
 | A constructor that carries none, `None` | `const None = { $: "None" };` |
+| A constructor that names its data, `Point(x : Float, y : Float)` | The same function and the same object as without the names: `Point(x = 1.0, y = 2.0)` is `Point(1.0, 2.0)`, which is `{ $: "Point", $0: 1.0, $1: 2.0 }` |
 | `match` in a function body | An `if` … `else if` chain that tests `$` and reads `$0`, `$1`, … into `const`s. The last branch is not tested, and neither is the only constructor of a type |
 | `match` on something other than a name | The same, after a `const $m1 = …` that computes it once |
 | `match` inside a larger expression | An arrow function that is called on the spot |
@@ -1797,79 +1887,17 @@ What happens to the indentation of the lines is not decided.
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
 
-### Records
-
-A record is a type with one constructor whose data has names. It is declared
-with `type` like any other type, it is built and matched with its
-constructor, and a dot reads one of its fields.
-
-```
-type Point = Point(x : Float, y : Float)
-
-type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
-
-origin = Point(x = 0.0, y = 0.0)
-
-fun x_of(point) = point.x
-
-fun moved(point, dx) = Point(..point, x = point.x +. dx)
-
-fun area(shape) =
-  match shape with
-  | Circle(radius) -> 3.0 *. radius *. radius
-  | Rectangle(width = w, height = h) -> w *. h
-  end
-```
-
-`midnite check` prints
-
-```
-type Point = Point(x : Float, y : Float)
-type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
-origin : Point
-fun x_of(point : Point) : Float
-fun moved(point : Point, dx : Float) : Point
-fun area(shape : Shape) : Float
-```
-
-and `midnite run` prints a `Point` the way it is written:
-`Point(x = 0.0, y = 0.0)`.
-
-- **The data of a constructor has names or it has none.**
-  `Circle(radius : Float)` names it and `Circle(Float)` does not, and a
-  constructor cannot name some of its data and leave the rest. A name is
-  lowercase, cannot end in `?` and cannot be `_`, and a constructor uses each
-  name once. Two constructors can use the same name, in one type or in two.
-- **There is no other way to declare a record:** no braces, and no keyword of
-  its own. `Point` is a type like `Shape`. It is printed as `Point`, compared
-  with `==`, and exposed with its constructor or without.
-- **A field is not a value.** Its name stands after a dot, or in front of a
-  `=` between the parentheses of its constructor, and nowhere else. So a
-  field `x` takes no name from the file: a parameter or a value can be called
-  `x` as well.
-- **A value is built by name:** `Point(x = 0.0, y = 0.0)`, with every field,
-  in the order the type declares them. `x = 0.0` gives a value where
-  `x : Float` gives a type. `Point(0.0, 0.0)` is an error that says to write
-  the names, and so is a name that is out of order.
-- **A variable with the name of a field needs no `=`.** `Point(x, y)` means
-  `Point(x = x, y = y)`. Only a name on its own is read that way, so
-  `Point(y, x)` is an error, not two fields that changed places.
-- **A pattern is written the same way:** every field, in order, each as
-  `name = pattern`, as the name alone, or as `_`. With `width = w` the part
-  is called `w`, and with `width` alone it is called `width`, as `radius` is
-  in `Circle(radius)` above.
-- **Passed as a value, the constructor takes its data by position,** like any
-  function: `Point` is a `(Float, Float) -> Point`. A name belongs to the
-  constructor and not to its type.
-- **A constructor without names is what it always was:** built and matched by
-  position.
-- **The fields are exposed with the constructor.** `exposing (Point(..))`
-  gives another module the constructor and its fields, and `exposing (Point)`
-  gives it neither: the type is then
-  [opaque](#what-a-module-exposes), and nothing outside its module can build
-  one, read a field of one or update one.
-
 ### Reading and updating a field
+
+A type with one constructor that [names its data](#named-data) is a record,
+and a dot will read one of its fields.
+
+```
+type Point = Point(x : Float, y : Float)
+
+fun x_of(point) = point.x                                 # (Point) -> Float
+fun moved(point, dx) = Point(..point, x = point.x +. dx)  # (Point, Float) -> Point
+```
 
 ```
 type User = User(name : String, active : Bool, count : Int)
@@ -1916,6 +1944,9 @@ fun name_of(it : User) = it.name                          # (User) -> String
 - **A new record type can make an old function an error:** a second type with
   a field called `active` leaves `label` without an answer until `user` is
   annotated. It never changes what a function means.
+- **Only a module that has the constructor can read a field.** A type that is
+  exposed without its constructor is opaque, and nothing outside its module
+  reads a field of one or updates one.
 
 An update builds a new value from an old one:
 
@@ -1960,8 +1991,9 @@ main = pad("7", ~width = 3, ~fill = "0")
 - **A `foreign fun` can have named parameters, and an `fn` cannot:** it has
   no name to be called by.
 - **A use is written the way its declaration is.** A parameter is declared
-  `~width : Int` and passed `~width = 3`. The data of a constructor is
-  declared `x : Float` and given `x = 0.0`, with no `~` in either place.
+  `~width : Int` and passed `~width = 3`. The
+  [data of a constructor](#named-data) is declared `x : Float` and given
+  `x = 0.0`, with no `~` in either place.
 - **The library takes every argument by position until this is built.**
   Which of its functions get names is decided then: `List.range(low, high)`,
   `List.take(list, count)` and the searches in a `String` are the ones in
@@ -1996,7 +2028,7 @@ fun merge(left, right) =
   Both come with it.
 - **There is nothing larger, and no syntax of its own.** `(1, "one")` stays an
   error, which will say to write `Pair(1, "one")`. Three values or more
-  belong in a [record](#records), where each has a name.
+  belong in a [record](#named-data), where each has a name.
 - **`Pair` becomes a name that every file has,** as `Option` is: a program
   cannot declare a type, a constructor or a module called `Pair`.
 
@@ -2035,7 +2067,7 @@ are represented. In the library: sorting a list, the functions that chain one
 `Option` or `Result` onto the next, reading a number from a `String`, and
 splitting a `String`, replacing a part of one, trimming it or changing its
 case. There are no tuples: a [pair](#pairs) holds two values, and more belong
-in a [record](#records). `midnite lint` does nothing
+in a [record](#named-data). `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a
 [function that returns a `Bool`](#predicates). The open questions for some of
 these are in [decisions.md](decisions.md).

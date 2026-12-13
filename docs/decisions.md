@@ -611,10 +611,12 @@ that someone will want to reopen.
 
 ## Why records, names and pairs are this way
 
-Records, named arguments, pairs and patterns in a `let` are designed and not
-built: [language.md](language.md#records) has them under what is designed.
-They were designed as one thing, because each writes a name beside a value.
-These are the choices in them that someone will want to reopen.
+Names for the data of a constructor are built. Reading a field with a dot,
+updating a value, named arguments, pairs and patterns in a `let` are designed
+and not built: [language.md](language.md#designed-not-implemented-yet) has
+them under what is designed. They were designed as one thing, because each
+writes a name beside a value. These are the choices in them that someone will
+want to reopen.
 
 - **A record is a constructor whose data has names, not a new kind of type.**
   Elm's records are structural: `{ x = 1.0 }` needs no declaration, and
