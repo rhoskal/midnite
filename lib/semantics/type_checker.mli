@@ -96,6 +96,11 @@
       branches of a [match] must all have the type of the first.
     - A [match] has to cover every value, and each branch has to be reachable;
       {!Coverage} decides both.
+    - A parameter with a [~] takes its argument by name. The name is a check on
+      a call that names the function, a [fun] or a [foreign fun] of this file or
+      of another module: every such argument is there, under its name, in the
+      order of the declaration. It is no part of the type of the function, so
+      one that is passed along or held in a value is called by position.
     - A dot reads a field of a value whose type has one constructor that names
       its data, and the type says which field is meant. Where nothing has said
       the type at the dot, the read waits for the end of the declaration it is

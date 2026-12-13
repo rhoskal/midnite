@@ -136,6 +136,14 @@ let is_unknown ty =
   | Variable { contents = Unsolved _ } -> true
   | _ -> false
 
+(* The parameters of a function as a call sees them, in order: the name of
+   each, and whether its argument is given by that name. A name is a check on
+   the call and nothing more, so it is no part of the type of the function. *)
+type parameters = (string * bool) list
+
+let parameters_of (params : Ast.param list) : parameters =
+  List.map (fun (param : Ast.param) -> (param.name.node, param.named)) params
+
 type binding =
   | Value of Types.t
       (** Anything whose type is known. A function is a value like any other,
@@ -162,6 +170,9 @@ type entry = {
   origin : origin;
   imported_from : string option;
       (** The module that declares it, unless that is this file. *)
+  parameters : parameters option;
+      (** For a [fun] and a [foreign fun], what a call that names it goes by.
+          Anything else that is a function is called by position. *)
 }
 
 (* What a module that has been checked offers to the files that are checked
@@ -176,6 +187,8 @@ type interface = {
   values : Types.t Names.t;
       (** The values and functions it exposes, by name. Its [main] is never one
           of them. *)
+  parameters : parameters Names.t;
+      (** The parameters of each function among them. *)
   private_values : Name_set.t;
       (** The values and functions it declares and does not expose. *)
   types : declared Names.t;
@@ -1184,7 +1197,7 @@ let ensure_new ?(in_pattern = false) ?(as_field = false) (env : env)
         (Printf.sprintf "`%s` is already defined" name.node)
 
 (* Bring [name] into scope with a type. *)
-let bind (env : env) (name : string Ast.located) ty origin =
+let bind ?parameters (env : env) (name : string Ast.located) ty origin =
   {
     env with
     names =
@@ -1194,6 +1207,7 @@ let bind (env : env) (name : string Ast.located) ty origin =
           defined_at = name.location;
           origin;
           imported_from = None;
+          parameters;
         }
         env.names;
   }
@@ -2257,6 +2271,173 @@ let takes_no_arguments (at : Location.t) name =
     (Printf.sprintf
        "`%s` is a constructor without data, so it takes no arguments" name)
 
+(* Fail because the data of a constructor is given with a [~]. The parser
+   reports that where it sees a constructor; this is for anything it let by. *)
+let no_tilde_in_data (name : string Ast.located) =
+  Diagnostics.fail name.location
+    ~hint:
+      (Printf.sprintf
+         "write `%s = …`, or `%s` on its own for a variable of that name"
+         name.node name.node)
+    "the data of a constructor is given by name without a `~`"
+
+(* How a call of the function [name] is written, as far as the names of its
+   arguments go: [pad(…, ~width = …, ~fill = …)]. *)
+let call_shape name (parameters : parameters) =
+  Printf.sprintf "%s(%s)" name
+    (String.concat ", "
+       (List.map
+          (fun (parameter, by_name) ->
+            if by_name then Printf.sprintf "~%s = …" parameter else "…")
+          parameters))
+
+(* See that a call of a function gives by name the arguments that its
+   declaration says, and no others. [parameters] is what the declaration says,
+   for a [fun] that is called by its own name, [name]; anything else is called
+   by position. The names are a check on what is written: once it passes, the
+   arguments stand in the order of the parameters. *)
+let named_as_declared (call : Location.t) ~name ~described
+    (parameters : parameters option) (arguments : Ast.argument list) =
+  let named =
+    List.filter_map
+      (fun (parameter, by_name) -> if by_name then Some parameter else None)
+      (Option.value parameters ~default:[])
+  in
+  let with_tilde names = listed (List.map (fun name -> "~" ^ name) names) in
+  let no_such_parameter (given : string Ast.located) =
+    Diagnostics.fail given.location
+      ~hint:
+        (match named with
+        | [] ->
+            Printf.sprintf
+              "%s takes its arguments in order, without names; write the value \
+               on its own"
+              described
+        | [ only ] ->
+            Printf.sprintf "the argument that it takes by name is `~%s`" only
+        | named ->
+            Printf.sprintf "the arguments that it takes by name are %s"
+              (with_tilde named))
+      (Printf.sprintf "%s has no parameter named `%s`" described given.node)
+  in
+  let not_by_name (given : string Ast.located) =
+    Diagnostics.fail given.location
+      ~hint:"write the value on its own, in the place of that parameter"
+      (Printf.sprintf
+         "the parameter `%s` of %s has no `~`, so its argument is not given by \
+          name"
+         given.node described)
+  in
+  let given =
+    List.fold_left
+      (fun given (argument : Ast.argument) ->
+        match (argument, parameters) with
+        | Positional _, _ -> given
+        | Named (written, _), None ->
+            Diagnostics.fail written.location
+              ~hint:
+                (Printf.sprintf
+                   "the names of its parameters belong to the declaration of a \
+                    `fun`, not to the type of a function, and %s is not called \
+                    by the name of one; write the value on its own"
+                   described)
+              "an argument is passed by name only where a `fun` is called by \
+               its own name"
+        | Field (written, _), None ->
+            Diagnostics.fail written.location
+              ~hint:
+                "write the value on its own; a `fun` that takes an argument by \
+                 name says so with a `~`, and the call then gives it as `~name \
+                 = …`"
+              (Printf.sprintf
+                 "an argument of a function is not given as `%s = …`"
+                 written.node)
+        | Field (written, _), Some parameters ->
+            if List.mem written.node named then
+              Diagnostics.fail written.location
+                ~hint:(Printf.sprintf "write `~%s = …`" written.node)
+                (Printf.sprintf "the argument `%s` of %s is passed with a `~`"
+                   written.node described)
+            else if List.mem_assoc written.node parameters then
+              not_by_name written
+            else no_such_parameter written
+        | Named (written, _), Some parameters ->
+            if List.mem written.node given then
+              Diagnostics.fail written.location
+                (Printf.sprintf "`~%s` is given twice" written.node)
+            else if List.mem written.node named then written.node :: given
+            else if List.mem_assoc written.node parameters then
+              not_by_name written
+            else no_such_parameter written)
+      [] arguments
+    |> List.rev
+  in
+  match (parameters, name) with
+  | None, _ | _, None -> ()
+  | Some parameters, Some name -> (
+      let positional =
+        List.filter_map
+          (fun (argument : Ast.argument) ->
+            match argument with
+            | Positional value -> Some value
+            | Field _ | Named _ -> None)
+          arguments
+      in
+      let unnamed = List.length parameters - List.length named in
+      let missing =
+        List.filter (fun parameter -> not (List.mem parameter given)) named
+      in
+      let shape = Printf.sprintf "write `%s`" (call_shape name parameters) in
+      match (List.nth_opt positional unnamed, missing) with
+      | Some (extra : Ast.expr), parameter :: _ ->
+          (* A value on its own where an argument with a name belongs. *)
+          Diagnostics.fail extra.location
+            ~hint:
+              (match extra.node with
+              | Var variable when variable = parameter ->
+                  Printf.sprintf "write `~%s`" parameter
+              | _ -> Printf.sprintf "write `~%s = …`" parameter)
+            (Printf.sprintf "the argument `%s` of %s is passed by name"
+               parameter described)
+      | None, _ :: _ when List.length positional = unnamed ->
+          Diagnostics.fail call ~hint:shape
+            (Printf.sprintf "this call leaves out %s of %s" (with_tilde missing)
+               described)
+      | _ ->
+          (* The names that are given are all there is to put in order. A
+             call with too many arguments or too few is reported as that. *)
+          let rec after parameter = function
+            | [] -> None
+            | next :: declared when next = parameter -> Some declared
+            | _ :: declared -> after parameter declared
+          in
+          let rec in_order declared (written : string list) =
+            match written with
+            | [] -> ()
+            | next :: rest -> (
+                match after next declared with
+                | Some declared -> in_order declared rest
+                | None ->
+                    (* It is declared before one that is written before it. *)
+                    let at =
+                      List.find_map
+                        (fun (argument : Ast.argument) ->
+                          match argument with
+                          | Named (written, _) when written.node = next ->
+                              Some written.location
+                          | _ -> None)
+                        arguments
+                    in
+                    Diagnostics.fail
+                      (Option.value at ~default:call)
+                      ~hint:shape
+                      (Printf.sprintf
+                         "the arguments of %s that are passed by name are \
+                          written in the order that it declares them"
+                         described))
+          in
+          in_order named given)
+
 (* What is written for one piece of the data of a constructor that names its
    data, in a call or in a pattern. *)
 type given =
@@ -2394,6 +2575,7 @@ let given_value fields (argument : Ast.argument) =
       Names (Ast.mk location field, field)
   | Positional value ->
       Unnamed { at = value.location; written = "…"; is_a_name = false }
+  | Named (name, _) -> no_tilde_in_data name
 
 (* Check [pattern] against [matched], the type of the value it takes apart,
    and bring the names it introduces into scope. A pattern says what type it
@@ -3153,25 +3335,47 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
     | Constructor name -> (Names.find name env.constructors).fields
     | _ -> []
   in
-  (match fields with
-  | [] ->
+  (* What a call gives by name, where the callee is a [fun] that is called by
+     its own name. *)
+  let parameters =
+    match callee.node with
+    | Var name ->
+        Option.bind (Names.find_opt name env.names) (fun (entry : entry) ->
+            entry.parameters)
+    | _ -> None
+  in
+  (match (fields, callee.node) with
+  | [], Constructor name ->
       List.iter
         (fun (argument : Ast.argument) ->
-          match (argument, callee.node) with
-          | Positional _, _ -> ()
-          | Field (field, _), Constructor name ->
+          match argument with
+          | Positional _ -> ()
+          | Field (field, _) ->
               Diagnostics.fail field.location ~hint:"write the value on its own"
                 (Printf.sprintf "the data of `%s` has no names" name)
-          | Field (field, _), _ ->
-              Diagnostics.fail field.location
-                ~hint:
-                  "write the value on its own; only the data of a constructor \
-                   is given by name"
-                "the arguments of a function have no names")
+          | Named (field, _) -> no_tilde_in_data field)
         arguments
-  | fields ->
+  | [], _ ->
+      named_as_declared call.location ~name ~described parameters arguments
+  | fields, _ ->
       line_up In_call call.location (Option.get name) fields
         (List.map (given_value fields) arguments));
+  (* [~width] on its own passes the variable of that name. *)
+  List.iter
+    (fun (argument : Ast.argument) ->
+      match argument with
+      | Named (written, { node = Var variable; location })
+        when location = written.location && Option.is_none (lookup env variable)
+        ->
+          Diagnostics.fail written.location
+            ~hint:
+              (Printf.sprintf
+                 "`~%s` on its own passes the value named `%s`; to pass \
+                  another one, write `~%s = …`"
+                 variable variable variable)
+            (Printf.sprintf "there is no value named `%s` in scope" variable)
+      | _ -> ())
+    arguments;
   let arguments = List.map Ast.argument_value arguments in
   let expected = List.length params in
   let actual = List.length arguments in
@@ -3241,11 +3445,19 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
                      settled_hint env callee;
                      in_progress_hint env callee index param;
                    ])
-            (match List.nth_opt fields index with
-            | Some field ->
+            (match
+               ( List.nth_opt fields index,
+                 Option.bind parameters (fun parameters ->
+                     List.nth_opt parameters index) )
+             with
+            | Some field, _ ->
                 Printf.sprintf "the field `%s` of %s must be %s, but this is %s"
                   field described (a param) (a argument_type)
-            | None ->
+            | None, Some (parameter, true) ->
+                Printf.sprintf
+                  "the argument `%s` of %s must be %s, but this is %s" parameter
+                  described (a param) (a argument_type)
+            | None, (Some (_, false) | None) ->
                 Printf.sprintf "argument %d of %s must be %s, but this is %s"
                   (index + 1) described (a param) (a argument_type))))
     (List.combine params arguments);
@@ -3312,6 +3524,7 @@ and infer_update env (update : Ast.expr) (callee : Ast.expr) (from : Ast.expr)
         | Positional { node = Var field; _ } -> field
         | Positional _ ->
             invalid_arg "Type_checker: data without a name got past the check"
+        | Named (name, _) -> no_tilde_in_data name
       in
       let value = Ast.argument_value change in
       let expected =
@@ -3425,7 +3638,9 @@ and check_functions env (declarations : Ast.decl list) : env =
   in
   let with_functions =
     List.fold_left
-      (fun env (fn : unfinished) -> bind env fn.name fn.own_type fn.own_origin)
+      (fun env (fn : unfinished) ->
+        bind env fn.name fn.own_type fn.own_origin
+          ~parameters:(parameters_of fn.params))
       env functions
   in
   List.iter
@@ -3504,7 +3719,7 @@ and check_functions env (declarations : Ast.decl list) : env =
   List.fold_left
     (fun env (fn : unfinished) ->
       Types.generalize ~level:env.level fn.own_type;
-      bind env fn.name fn.own_type Stated)
+      bind env fn.name fn.own_type Stated ~parameters:(parameters_of fn.params))
     env functions
 
 (* Check a declaration inside a [let] block and bring it into scope. *)
@@ -4534,6 +4749,7 @@ let open_imports ~standard ~(interfaces : interface Names.t)
                 defined_at;
                 origin = Stated;
                 imported_from = Some imported.interface.module_name;
+                parameters = Names.find_opt name imported.interface.parameters;
               }
             in
             let names =
@@ -4794,6 +5010,7 @@ let check_declarations ~standard ~interfaces (program : Ast.program) =
                     defined_at = foreign.name.location;
                     origin = Stated;
                     imported_from = None;
+                    parameters = Some (parameters_of foreign.params);
                   }
                   env.names;
             }
@@ -4807,13 +5024,14 @@ let check_declarations ~standard ~interfaces (program : Ast.program) =
       (fun env (decl : Ast.decl) ->
         let name = Ast.decl_name decl in
         ensure_new env name;
-        let binding =
+        let binding, parameters =
           match decl.node with
-          | Value _ -> Unresolved
-          | Function { name; params; return_type; constraints; _ } -> (
-              match declared_type env name params return_type constraints with
-              | Some ty -> Value ty
-              | None -> Unresolved)
+          | Value _ -> (Unresolved, None)
+          | Function { name; params; return_type; constraints; _ } ->
+              ( (match declared_type env name params return_type constraints with
+                | Some ty -> Value ty
+                | None -> Unresolved),
+                Some (parameters_of params) )
         in
         {
           env with
@@ -4824,6 +5042,7 @@ let check_declarations ~standard ~interfaces (program : Ast.program) =
                 defined_at = name.location;
                 origin = Stated;
                 imported_from = None;
+                parameters;
               }
               env.names;
         })
@@ -5171,6 +5390,23 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
                     Names.add name (Types.rename known_as ty) values
                 | Some _ | None -> values)
               Names.empty declared_values;
+          parameters =
+            List.fold_left
+              (fun parameters (name, params) ->
+                if Name_set.mem name exposed_values then
+                  Names.add name (parameters_of params) parameters
+                else parameters)
+              Names.empty
+              (List.map
+                 (fun (foreign : Ast.foreign_decl) ->
+                   (foreign.name.node, foreign.params))
+                 program.foreign
+              @ List.filter_map
+                  (fun (decl : Ast.decl) ->
+                    match decl.node with
+                    | Function { name; params; _ } -> Some (name.node, params)
+                    | Value _ -> None)
+                  program.declarations);
           private_values =
             Name_set.of_list
               (List.filter
@@ -5372,8 +5608,9 @@ let signatures (checked : checked) =
                     (String.concat ", "
                        (List.map2
                           (fun (param : Ast.param) ty ->
-                            Printf.sprintf "%s : %s" param.name.node
-                              (string_of_ty ty))
+                            Printf.sprintf "%s%s : %s"
+                              (if param.named then "~" else "")
+                              param.name.node (string_of_ty ty))
                           params param_types))
                     (string_of_ty result)
                     (match Hashtbl.find_opt constraints name with

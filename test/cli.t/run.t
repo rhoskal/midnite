@@ -222,6 +222,40 @@ the old one is as it was.
     return { ...point, $0: point.$0 + dx };
   }
 
+A `~` in front of a parameter gives it a name that every call has to write,
+and a variable with that name is passed with the `~` alone.
+
+  $ midnite run padding.nite
+  ["007", "...total"]
+  $ midnite check padding.nite
+  fun pad(text : String, ~width : Int, ~fill : String) : String
+  fun column(text : String, ~width : Int) : String
+  main : List(String)
+
+A call that leaves the names out is an error.
+
+  $ midnite run positional.nite
+  positional.nite:4:17: error: the argument `width` of `pad` is passed by name
+  
+   4 | main = pad("7", 2, "0")
+     |                 ^
+  
+  hint: write `~width = …`
+  
+  midnite: could not compile positional.nite
+  [123]
+
+The names are a check on the call and no more: in JavaScript the function
+takes its arguments in order.
+
+  $ midnite build padding.nite
+  Compiled padding.nite to padding.mjs
+  $ node --input-type=module -e '
+  > import { pad } from "./padding.mjs";
+  > console.log(pad("7", 2, "0"));
+  > '
+  007
+
 Two values of a declared type are equal when they were built by the same
 constructor from equal parts. A `NaN` inside one is not equal to itself, as it
 is not on its own.

@@ -1,0 +1,4 @@
+fun pad(text : String, ~width : Int, ~fill : String) : String =
+  if width <= 0 then text else pad(fill <> text, ~width = width - 1, ~fill)
+
+main = pad("7", 2, "0")

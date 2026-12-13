@@ -79,6 +79,9 @@ type token_kind =
   | DotDot
       (** [..], which stands for every constructor in [Shape(..)]. It has no
           other use, and the parser reports one anywhere else. *)
+  | Tilde
+      (** [~], in front of a parameter that a call gives by name and in front of
+          the argument that gives it *)
   | EOF  (** End-of-input marker. *)
   | Error of string
       (** Invalid input. The payload is a message explaining what is wrong; the

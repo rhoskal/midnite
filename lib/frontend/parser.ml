@@ -157,6 +157,14 @@ let expect ?hint parser kind expected =
     Diagnostics.fail ?hint tok.location
       (Printf.sprintf "expected %s, but found %s" expected (found tok))
 
+(* Fail unless [tilde] is right in front of [name_tok], the name [name] that
+   it marks. *)
+let tilde_touches (tilde : Token.token) (name_tok : Token.token) name =
+  if tilde.location.span.stop <> name_tok.location.span.start then
+    Diagnostics.fail tilde.location
+      ~hint:(Printf.sprintf "write `~%s`" name)
+      "a `~` is written right in front of the name it marks"
+
 (* The rest of a name that has a module in front of it, as in [Shape.area] or
    [Geometry.Shape.Circle]. [first] is the capitalised name that has just been
    consumed, and the next token is the [.] after it, which is read directly:
@@ -572,6 +580,22 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
         | _ -> None
       in
       let arguments = parse_arguments parser ~constructs in
+      (* The arguments that are passed by name come last. *)
+      ignore
+        (List.fold_left
+           (fun named (argument : Ast.argument) ->
+             match (argument, named) with
+             | Named _, _ -> true
+             | (Positional { location; _ } | Field ({ location; _ }, _)), true
+               ->
+                 Diagnostics.fail location
+                   ~hint:
+                     "the arguments without a name come first, in the order of \
+                      the parameters, and then the ones with a `~`"
+                   "an argument without a name comes before the ones that are \
+                    passed by name"
+             | (Positional _ | Field _), false -> false)
+           false arguments);
       let close =
         expect parser Token.RParen "`,` or `)` in this argument list"
       in
@@ -742,6 +766,12 @@ and parse_prefix parser : Ast.expr =
   | If -> parse_if parser
   | Let -> parse_let parser
   | Fn -> parse_lambda parser
+  | Tilde ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "a `~` marks an argument that a call passes by name, as in \
+           `pad(text, ~width = 3)`, and the parameter that takes it"
+        "a `~` stands in front of the name of a parameter or of an argument"
   | Fun ->
       ignore (advance parser);
       Diagnostics.fail tok.location
@@ -789,6 +819,47 @@ and parse_arguments parser ~constructs : Ast.argument list =
                   `::`"
                  name)
             "a field is given its value with `=`, not `:`"
+      | LowerIdent name, Colon when name <> Ast.unused ->
+          (* [pad(text, width: 3)], as Swift passes an argument by name. *)
+          Diagnostics.fail (peek_second parser).location
+            ~hint:
+              (Printf.sprintf
+                 "an argument that is passed by name is written `~%s = …`" name)
+            "`:` is not an operator in Midnite; write `::` to put an element \
+             in front of a list"
+      | Tilde, _ -> (
+          ignore (advance parser);
+          let name_tok = peek parser in
+          match name_tok.kind with
+          | LowerIdent name when name <> Ast.unused -> (
+              tilde_touches tok name_tok name;
+              if constructs then
+                Diagnostics.fail tok.location
+                  ~hint:
+                    (Printf.sprintf
+                       "write `%s = …`, or `%s` on its own for a variable of \
+                        that name"
+                       name name)
+                  "the data of a constructor is given by name without a `~`";
+              ignore (advance parser);
+              let name = Ast.mk name_tok.location name in
+              match (peek parser).kind with
+              | Equals ->
+                  ignore (advance parser);
+                  Ast.Named (name, parse_expr parser 0)
+              | Colon ->
+                  (* [pad(text, ~width:3)], as OCaml passes one. *)
+                  Diagnostics.fail (peek parser).location
+                    ~hint:(Printf.sprintf "write `~%s = …`" name.node)
+                    "an argument is given its value with `=`, not `:`"
+              | _ ->
+                  (* The variable of that name. *)
+                  Ast.Named (name, Ast.mk name.location (Ast.Var name.node)))
+          | _ ->
+              Diagnostics.fail name_tok.location
+                (Printf.sprintf
+                   "expected the name of a parameter after `~`, but found %s"
+                   (found name_tok)))
       | _ -> Ast.Positional (parse_expr parser 0))
 
 (* A list literal. The next token is the [[]. *)
@@ -859,7 +930,7 @@ and parse_lambda parser : Ast.expr =
       Diagnostics.fail tok.location
         ~hint:"an anonymous function looks like `fn (x) -> x + 1`"
         (Printf.sprintf "expected `(` after `fn`, but found %s" (found tok)));
-  let params = comma_separated parser parse_param in
+  let params = comma_separated parser (parse_param ~of_fn:true) in
   ignore (expect parser Token.RParen "`,` or `)` in this parameter list");
   let tok = peek parser in
   (match tok.kind with
@@ -885,24 +956,74 @@ and parse_lambda parser : Ast.expr =
   let location = Location.merge fn_tok.location body.location in
   Ast.mk location (Ast.Lambda (params, body))
 
-(* A parameter of a [fun] or of an [fn]. Its type annotation is optional. *)
-and parse_param parser : Ast.param =
+(* A parameter of a [fun] or of an [fn]. Its type annotation is optional. A
+   [~] in front of it gives it a name at the call, which only a function with
+   a name of its own can have: [of_fn] says that this one has none. *)
+and parse_param ?(of_fn = false) parser : Ast.param =
   let tok = peek parser in
+  let plain ~named (tok : Token.token) name : Ast.param =
+    no_question_mark tok "a parameter";
+    ignore (advance parser);
+    let annotation =
+      match (peek parser).kind with
+      | Colon ->
+          ignore (advance parser);
+          Some (parse_type parser)
+      | _ -> None
+    in
+    { name = Ast.mk tok.location name; annotation; named }
+  in
   match tok.kind with
-  | LowerIdent name ->
-      no_question_mark tok "a parameter";
+  | LowerIdent name -> plain ~named:false tok name
+  | Tilde -> (
+      if of_fn then
+        Diagnostics.fail tok.location
+          ~hint:
+            "a `~` gives a parameter a name for the calls of its function, and \
+             an `fn` has no name to be called by; write the parameter on its \
+             own"
+          "a parameter of an `fn` has no `~`";
       ignore (advance parser);
-      let annotation =
-        match (peek parser).kind with
-        | Colon ->
-            ignore (advance parser);
-            Some (parse_type parser)
-        | _ -> None
-      in
-      { name = Ast.mk tok.location name; annotation }
+      let name_tok = peek parser in
+      match name_tok.kind with
+      | LowerIdent name when name = Ast.unused ->
+          Diagnostics.fail name_tok.location
+            ~hint:
+              "a call gives the argument by the name of the parameter; give it \
+               one, or leave out the `~`"
+            "a parameter with a `~` needs a name"
+      | LowerIdent name ->
+          tilde_touches tok name_tok name;
+          plain ~named:true name_tok name
+      | _ ->
+          Diagnostics.fail name_tok.location
+            (Printf.sprintf
+               "expected the name of a parameter after `~`, but found %s"
+               (found name_tok)))
   | _ ->
       Diagnostics.fail tok.location
         (Printf.sprintf "expected a parameter name, but found %s" (found tok))
+
+(* The parameters of a [fun] or of a [foreign fun], up to the [)]. The ones
+   that a call gives by name come after the others. *)
+and parse_params parser : Ast.param list =
+  let params = comma_separated parser parse_param in
+  let rec check ~named (params : Ast.param list) =
+    match (params, named) with
+    | [], _ -> ()
+    | ({ named = true; name; _ } : Ast.param) :: rest, None ->
+        check ~named:(Some name.node) rest
+    | ({ named = false; name; _ } : Ast.param) :: _, Some named ->
+        Diagnostics.fail name.location
+          ~hint:
+            (Printf.sprintf
+               "move `%s` in front of `~%s`, or give it a `~` as well" name.node
+               named)
+          "a parameter without a `~` comes before the ones that have one"
+    | _ :: rest, _ -> check ~named rest
+  in
+  check ~named:None params;
+  params
 
 and parse_if parser : Ast.expr =
   let if_tok = advance parser in
@@ -1074,6 +1195,14 @@ and parse_pattern_operand parser : Ast.pattern =
                 ignore (advance parser);
                 Ast.PatternField
                   (Ast.mk tok.location field, parse_pattern parser)
+            | Tilde, LowerIdent field ->
+                Diagnostics.fail tok.location
+                  ~hint:
+                    (Printf.sprintf
+                       "write `%s = …`, or `%s` on its own to give the part \
+                        that name"
+                       field field)
+                  "a field is matched by name without a `~`"
             | LowerIdent field, Colon when field <> Ast.unused ->
                 (* [Circle(radius: r)], as Swift and Gleam match a field. *)
                 Diagnostics.fail (peek_second parser).location
@@ -1424,7 +1553,7 @@ and parse_function parser : Ast.decl =
   ignore
     (expect parser Token.LParen
        (Printf.sprintf "`(` after the function name `%s`" name));
-  let params = comma_separated parser parse_param in
+  let params = parse_params parser in
   ignore (expect parser Token.RParen "`,` or `)` in this parameter list");
   (* [=>] is not a token: the lexer reports it with advice to write [->],
      which is no better where the body of a [fun] should start. The token is
@@ -1644,6 +1773,13 @@ let parse_constructor parser : Ast.constructor_decl * Location.t =
                     field_type = parse_type parser;
                   },
                   tok.location )
+            | Tilde, LowerIdent field ->
+                Diagnostics.fail tok.location
+                  ~hint:
+                    (Printf.sprintf
+                       "write `%s : …`; a `~` is for a parameter of a `fun`"
+                       field)
+                  "the data of a constructor is named without a `~`"
             | LowerIdent field, Equals ->
                 (* [Circle(radius = Float)] *)
                 Diagnostics.fail (peek_second parser).location
@@ -2202,7 +2338,7 @@ let parse_foreign parser : Ast.foreign_decl =
   ignore
     (expect parser Token.LParen
        (Printf.sprintf "`(` after the function name `%s`" name));
-  let params = comma_separated parser parse_param in
+  let params = parse_params parser in
   ignore (expect parser Token.RParen "`,` or `)` in this parameter list");
   List.iter
     (fun (param : Ast.param) ->

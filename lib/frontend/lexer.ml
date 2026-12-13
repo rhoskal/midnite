@@ -558,6 +558,8 @@ let next_token lexer =
   | Some '.', Some '.' -> fixed lexer 2 Token.DotDot
   | Some '.', _ -> fixed lexer 1 Token.Dot
   | Some '%', _ -> misspelled lexer 1 "write `mod` instead"
+  | Some '~', Some '=' -> misspelled lexer 2 "write `/=` instead"
+  | Some '~', _ -> fixed lexer 1 Token.Tilde
   | Some '?', _ ->
       (* A [?] that ends a name is part of that name's token, so this one
          stands alone: [a ? b : c], [a ?? b]. *)

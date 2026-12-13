@@ -145,6 +145,10 @@ and argument =
           data, a name on its own is the field of that name: [Point(x, y)]. *)
   | Field of string located * expr
       (** [name = value]: a value for the data of a constructor, by its name. *)
+  | Named of string located * expr
+      (** [~name = value]: a value for a parameter of a function, by its name.
+          [~name] on its own gives the variable of that name, and is the same
+          node with a [Var] where the name is. *)
 
 and branch = { pattern : pattern; body : expr }
 (** One branch of a [match]: [| pattern -> body]. *)
@@ -179,7 +183,14 @@ and constraint_decl = {
 }
 (** One constraint in the [where] clause of a [fun]: [a : Eq]. *)
 
-and param = { name : string located; annotation : type_expr option }
+and param = {
+  name : string located;
+  annotation : type_expr option;
+  named : bool;
+      (** Whether a [~] is in front of it, so that a call gives its argument by
+          name. Only a [fun] and a [foreign fun] have such parameters, and they
+          come after the others. *)
+}
 (** A parameter of a [fun] or of an [fn]: [name] or [name : Type]. Without an
     annotation, the type is inferred. A parameter named [_] is not used: it
     names nothing, and several parameters can be written that way. *)
