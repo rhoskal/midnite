@@ -21,9 +21,12 @@
     + function call
 
     All other binary operators are left-associative. [if], [let] and [fn] extend
-    as far to the right as they can. A [match] is a list of branches, each
-    starting with [|], and [end] closes it: what follows [end] can be an
-    operator or the arguments of a call, as after a parenthesis.
+    as far to the right as they can. A binding of a [let] that starts with a
+    capitalised name has a pattern on its left, which takes its value apart; no
+    expression goes on with such a name, so the binding before it has ended. A
+    [match] is a list of branches, each starting with [|], and [end] closes it:
+    what follows [end] can be an operator or the arguments of a call, as after a
+    parenthesis.
 
     A list literal is written in brackets, with commas between its elements and
     none after the last. Nothing that follows an expression starts with a

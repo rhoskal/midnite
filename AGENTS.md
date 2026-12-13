@@ -116,6 +116,11 @@ raise it instead of working around the rule.
   or its pattern, the type checker sees to the names and their order, and the
   backend goes by position: the names reach it only for the keys that an
   update changes, and so that `midnite run` can print them.
+- A `let` block holds declarations and bindings that take a value apart, and
+  the top level of a file only declarations, so the AST has a type for each.
+  The parser reads any pattern on the left of such a binding, the type
+  checker sees to it that the pattern matches every value, and the backend
+  tests nothing: it only names the parts.
 - The name of an argument is a check on the call and nothing else. The
   checker keeps the parameters of each `fun` beside its type, an interface
   carries those of the functions it exposes, and a call is checked against

@@ -65,7 +65,8 @@ type type_expr_node =
 
 and type_expr = type_expr_node located
 
-(** What a branch of a [match] takes apart. *)
+(** What a branch of a [match] takes apart, or a binding of a [let] block that
+    has a pattern on its left. *)
 type pattern_node =
   | PatternWildcard  (** [_]: matches anything and names nothing. *)
   | PatternName of string  (** A name: matches anything and names it. *)
@@ -126,7 +127,7 @@ type expr_node =
           [Constructor] or a [QualifiedConstructor], with the data of [from]
           except for [changes], of which there is at least one. *)
   | If of expr * expr * expr  (** [if condition then a else b] *)
-  | Let of decl list * expr  (** [let declarations in body] *)
+  | Let of local list * expr  (** [let locals in body] *)
   | Lambda of param list * expr
       (** An anonymous function: [fn (params) -> body] *)
   | Match of { keyword : Location.t; subject : expr; branches : branch list }
@@ -152,6 +153,16 @@ and argument =
 
 and branch = { pattern : pattern; body : expr }
 (** One branch of a [match]: [| pattern -> body]. *)
+
+(** What a [let] block holds, one after another. *)
+and local =
+  | Declared of decl
+      (** A value or a function, as at the top level of a file. *)
+  | TakenApart of { pattern : pattern; body : expr }
+      (** [Pair(evens, odds) = body]: the parts of a value, each under the name
+          that the pattern gives it. The pattern starts with a constructor, and
+          the type checker sees to it that it matches every value. Only a [let]
+          block has these: a definition at the top level gives one name. *)
 
 (** A declaration. The same forms appear at the top level of a file and inside a
     [let] block. *)
@@ -296,6 +307,10 @@ val decl_name : decl -> string located
 
 val decl_body : decl -> expr
 (** [decl_body decl] is the definition of a value or of a function. *)
+
+val local_body : local -> expr
+(** [local_body local] is the definition of a value or of a function of a [let]
+    block, or the value that a pattern there takes apart. *)
 
 val argument_value : argument -> expr
 (** [argument_value argument] is the value that an argument gives, with or

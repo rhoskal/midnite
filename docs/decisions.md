@@ -612,9 +612,8 @@ that someone will want to reopen.
 ## Why records, names and pairs are this way
 
 Names for the data of a constructor, reading a field with a dot, updating a
-value, named arguments and pairs are built. Patterns in a `let` are designed
-and not built: [language.md](language.md#designed-not-implemented-yet) has
-them under what is designed. They were designed as one thing, because each writes a name
+value, named arguments, pairs and patterns in a `let` are built. They were
+designed as one thing, because each writes a name
 beside a value. These are the choices in them that someone will want to
 reopen.
 
@@ -971,7 +970,8 @@ as chosen parses without conflicts. These are the walls nearby:
   that lists every field; a field that decides together with the other
   fields read; a pattern in place of a
   parameter, as in `fn (Pair(name, age)) -> …`; a pattern binding at the top
-  level; `(a, b)` as a way to write a pair; and a pair of three. Not on this
+  level; a pattern binding that names nothing; `(a, b)` as a way to write a
+  pair; and a pair of three. Not on this
   list, because nothing is designed: a value that an argument has when the
   call leaves it out.
 - **Showing where a type was settled.** A parameter or a local value without

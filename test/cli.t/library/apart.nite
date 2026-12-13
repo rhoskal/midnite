@@ -1,0 +1,24 @@
+type Point = Point(x : Float, y : Float)
+
+fun even?(n) = n mod 2 == 0
+
+# The numbers that are even and the ones that are not, each in their order.
+fun split(numbers, evens, odds) =
+  match numbers with
+  | [] -> Pair(List.reverse(evens), List.reverse(odds))
+  | n :: rest ->
+      if even?(n) then split(rest, n :: evens, odds)
+      else split(rest, evens, n :: odds)
+  end
+
+fun describe(numbers) =
+  let
+    Pair(evens, odds) = split(numbers, [], [])
+  in
+  Int.to_string(List.length(evens)) <> " even, "
+    <> Int.to_string(List.length(odds)) <> " odd"
+
+fun norm(point) =
+  let Point(x, y) = point in x *. x +. y *. y
+
+main = Pair(describe(List.range(1, 7)), norm(Point(x = 3.0, y = 4.0)))

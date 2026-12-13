@@ -1000,6 +1000,45 @@ Two values in parentheses are not a pair.
   midnite: could not compile tuple.nite
   [123]
 
+A binding in a `let` block takes a value apart with the pattern on its left,
+where that pattern matches every value: a pair, or a value of any type with
+one constructor.
+
+  $ midnite run library/apart.nite
+  Pair("3 even, 4 odd", 25.0)
+  $ midnite check library/apart.nite
+  type Point = Point(x : Float, y : Float)
+  fun even?(n : Int) : Bool
+  fun split(numbers : List(Int), evens : List(Int), odds : List(Int)) : Pair(List(Int), List(Int))
+  fun describe(numbers : List(Int)) : String
+  fun norm(point : Point) : Float
+  main : Pair(String, Float)
+
+A pattern that leaves a value out is for a `match`, so nothing fails while
+the program runs.
+
+  $ midnite run library/some.nite
+  library/some.nite:2:7: error: this pattern does not match every value: it leaves out `None`
+  
+   2 |   let Some(n) = List.first(numbers) in n
+     |       ^^^^^^^
+  
+  hint: a binding takes a value apart only where one pattern matches whatever the value is; use a `match`, which has a branch for each case
+  
+  midnite: could not compile library/some.nite
+  [123]
+
+The names are constants in JavaScript, and nothing is tested.
+
+  $ midnite build library/apart.nite -o apart/apart.mjs
+  Compiled library/apart.nite to apart/apart.mjs
+  $ grep -A 4 "^function norm" apart/apart.mjs
+  function norm(point) {
+    const x = point.$0;
+    const y = point.$1;
+    return x * x + y * y;
+  }
+
 They are written in Midnite, so a program that calls one gets the module it
 is in, and `List` answers with an `Option`. A search in a `String` is
 compiled where it is called.

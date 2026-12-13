@@ -96,6 +96,10 @@
       branches of a [match] must all have the type of the first.
     - A [match] has to cover every value, and each branch has to be reachable;
       {!Coverage} decides both.
+    - A binding of a [let] block with a pattern on its left takes a value apart.
+      Its pattern is checked like the pattern of a branch, and has to match
+      every value on its own, which {!Coverage} decides as well. Its names have
+      one type each, like the name of any value.
     - A parameter with a [~] takes its argument by name. The name is a check on
       a call that names the function, a [fun] or a [foreign fun] of this file or
       of another module: every such argument is there, under its name, in the
