@@ -1,10 +1,20 @@
 open Alcotest
 open Frontend
 
-(* A directory held in memory: the names of its files and their text. [reads]
-   collects the paths that the loader asks for. *)
+(* A path without the [./] that a path typed that way starts with. *)
+let plain path =
+  if String.starts_with ~prefix:"./" path then
+    String.sub path 2 (String.length path - 2)
+  else path
+
+(* A directory held in memory: the names of its files and their text. A name
+   with a [/] in it is a file in a directory inside this one. [reads] collects
+   the paths that the loader asks for. *)
 let files_in ?(reads = ref []) directory (texts : (string * string) list) :
     Loader.files =
+  let beside name =
+    if directory = "." then name else Filename.concat directory name
+  in
   {
     read =
       (fun path ->
@@ -18,7 +28,29 @@ let files_in ?(reads = ref []) directory (texts : (string * string) list) :
         | Some (_, text) when text = "<unreadable>" -> Error "Permission denied"
         | Some (_, text) -> Ok text
         | None -> Error "No such file or directory");
-    list = (fun asked -> if asked = directory then List.map fst texts else []);
+    list =
+      (fun asked ->
+        (* What is directly in [asked]: the files there, and the directories
+           that hold the files further down. *)
+        let asked = plain asked in
+        List.sort_uniq compare
+          (List.filter_map
+             (fun (name, _) ->
+               let path = plain (beside name) in
+               let inside =
+                 if asked = "." then Some path
+                 else
+                   let prefix = asked ^ "/" in
+                   if String.starts_with ~prefix path then
+                     Some
+                       (String.sub path (String.length prefix)
+                          (String.length path - String.length prefix))
+                   else None
+               in
+               Option.map
+                 (fun rest -> List.hd (String.split_on_char '/' rest))
+                 inside)
+             texts));
   }
 
 (* The program whose entry is the file [entry] of [texts], which are the files
@@ -75,6 +107,10 @@ let has_no_hint ?directory ?library entry texts () =
 
 let shape = ("Shape.mn", "module Shape exposing (area)\narea = 1")
 
+(* A module in a directory. *)
+let geometry =
+  ("Geometry/Shape.mn", "module Geometry.Shape exposing (area)\narea = 1")
+
 (* A library whose one module is not imported by default. *)
 let characters =
   [
@@ -110,12 +146,13 @@ let test_library_comes_first () =
        (fun (file : Loader.file) -> file.standard)
        (loaded "main.mn" [ ("main.mn", "import Shape\nmain = 1"); shape ]))
 
-(* An import as the tests write it: the module, what it lists, and a star in
-   front where the file did not write it. *)
+(* An import as the tests write it: the module, the other name it is given,
+   what it lists, and a star in front where the file did not write it. *)
 let imported (import : Ast.import) =
-  Printf.sprintf "%s%s%s"
+  Printf.sprintf "%s%s%s%s"
     (if import.by_default then "*" else "")
     import.module_name.node
+    (match import.alias with Some alias -> " as " ^ alias.node | None -> "")
     (match import.exposing with
     | [] -> ""
     | exposing ->
@@ -288,6 +325,29 @@ let test_programs_are_kept () =
               main.program.imports))
   | Ok _ -> fail "expected two files"
   | Error diagnostic -> fail diagnostic.message
+
+let test_other_names_are_kept () =
+  check (list string) "the imports of the entry"
+    [
+      "*Int";
+      "*Float";
+      "*String";
+      "*List";
+      "*Option (Option(..))";
+      "*Result (Result(..))";
+      "Shape as S (area)";
+      "Geometry.Shape as Form";
+    ]
+    (imports_of "main.mn"
+       (loaded "main.mn"
+          [
+            ( "main.mn",
+              "import Shape as S exposing (area)\n\
+               import Geometry.Shape as Form\n\
+               main = 1" );
+            shape;
+            geometry;
+          ]))
 
 let () =
   run "Loader tests"
@@ -740,17 +800,27 @@ let () =
                     import Float exposing (floor)\n\
                     main = 1" );
                ]);
-          test_case "another name for a default module is not built" `Quick
-            (fails_with
-               "main.mn:1:17: another name for a module is not built yet"
+          test_case "a default module keeps its name" `Quick
+            (fails_with "main.mn:1:17: `Float` cannot be given another name"
                "main.mn"
                [ ("main.mn", "import Float as F\nmain = 1") ]);
-          test_case "another name for a default module gets a hint" `Quick
+          test_case "a default module keeps its name, with a hint" `Quick
             (hints
-               "leave this line out, and write `Float.name` for a name of the \
-                module: every file has `Float` without an import"
+               "every file has `Float` without an import, and it would still \
+                be there beside `F`; leave this line out, and write \
+                `Float.name` for a name of the module"
                "main.mn"
                [ ("main.mn", "import Float as F\nmain = 1") ]);
+          test_case "a default module that lists names keeps its name" `Quick
+            (hints
+               "every file has `Float` without an import, and it would still \
+                be there beside `F`; leave `as F` out"
+               "main.mn"
+               [ ("main.mn", "import Float as F exposing (round)\nmain = 1") ]);
+          test_case "a default type's module keeps its name" `Quick
+            (fails_with "main.mn:1:18: `Option` cannot be given another name"
+               "main.mn"
+               [ ("main.mn", "import Option as Maybe\nmain = 1") ]);
         ] );
       ( "foreign functions",
         [
@@ -781,36 +851,581 @@ let () =
           test_case "the library declares them" `Quick
             test_library_declares_foreign_functions;
         ] );
-      ( "not built yet",
+      ( "modules in directories",
         [
-          test_case "an import with a dotted name" `Quick
-            (fails_with "main.mn:1:8: modules in directories are not built yet"
+          test_case "a dot in a name is a directory" `Quick
+            (loads
+               [ "Geometry/Shape.mn=Geometry.Shape"; "main.mn" ]
                "main.mn"
-               [ ("main.mn", "import Geometry.Shape\nmain = 1") ]);
-          test_case "an import with a dotted name gets a hint" `Quick
-            (hints
-               "`Geometry.Shape` would be the file `Geometry/Shape.mn`; for \
-                now every module of a program is a file in the directory of \
-                the one the command names, and its name has no dots"
+               [ ("main.mn", "import Geometry.Shape\nmain = 1"); geometry ]);
+          test_case "every dot is one" `Quick
+            (loads
+               [ "Geometry/Solid/Cube.mn=Geometry.Solid.Cube"; "main.mn" ]
                "main.mn"
-               [ ("main.mn", "import Geometry.Shape\nmain = 1") ]);
-          test_case "a header with a dotted name" `Quick
-            (fails_with "Shape.mn:1:8: modules in directories are not built yet"
-               "Shape.mn"
                [
+                 ("main.mn", "import Geometry.Solid.Cube\nmain = 1");
+                 ( "Geometry/Solid/Cube.mn",
+                   "module Geometry.Solid.Cube exposing (side)\nside = 1" );
+               ]);
+          test_case "a name is a path from the directory of the entry" `Quick
+            (loads
+               [
+                 "Geometry/Point.mn=Geometry.Point";
+                 "Style.mn=Style";
+                 "Geometry/Shape.mn=Geometry.Shape";
+                 "main.mn";
+               ]
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ( "Geometry/Shape.mn",
+                   "module Geometry.Shape exposing (area)\n\
+                    import Geometry.Point\n\
+                    import Style\n\
+                    area = 1" );
+                 ( "Geometry/Point.mn",
+                   "module Geometry.Point exposing (origin)\norigin = 0" );
+                 ("Style.mn", "module Style exposing (plain)\nplain = 1");
+               ]);
+          test_case "a module beside the importer is not found by its last name"
+            `Quick
+            (fails_with
+               "Geometry/Shape.mn:2:8: there is no module named `Point`"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ( "Geometry/Shape.mn",
+                   "module Geometry.Shape exposing (area)\n\
+                    import Point\n\
+                    area = 1" );
+                 ( "Geometry/Point.mn",
+                   "module Geometry.Point exposing (origin)\norigin = 0" );
+               ]);
+          test_case "a directory and a file can share a name" `Quick
+            (loads
+               [
+                 "Geometry.mn=Geometry";
+                 "Geometry/Shape.mn=Geometry.Shape";
+                 "main.mn";
+               ]
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry\nimport Geometry.Shape\nmain = 1");
+                 ("Geometry.mn", "module Geometry exposing (unit)\nunit = 1");
+                 geometry;
+               ]);
+          test_case "in the directory of the entry" `Quick
+            (loads
+               [ "src/Geometry/Shape.mn=Geometry.Shape"; "src/main.mn" ]
+               ~directory:"src" "main.mn"
+               [ ("main.mn", "import Geometry.Shape\nmain = 1"); geometry ]);
+          test_case "a path is written the way the entry's was" `Quick
+            (loads
+               [ "./Geometry/Shape.mn=Geometry.Shape"; "./main.mn" ]
+               ~typed:"./main.mn" "main.mn"
+               [ ("main.mn", "import Geometry.Shape\nmain = 1"); geometry ]);
+          test_case "no such directory" `Quick
+            (fails_with "main.mn:1:8: there is no module named `Geometry.Shape`"
+               "main.mn"
+               [ ("main.mn", "import Geometry.Shape\nmain = 1") ]);
+          test_case "no such directory gets a hint" `Quick
+            (hints
+               "it would be the file `Geometry/Shape.mn`: the dots in the name \
+                of a module are directories, from the directory of the file \
+                that the command names"
+               "main.mn"
+               [ ("main.mn", "import Geometry.Shape\nmain = 1") ]);
+          test_case "no such file in the directory" `Quick
+            (hints
+               "it would be the file `Geometry/Shape.mn`: the dots in the name \
+                of a module are directories, from the directory of the file \
+                that the command names"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ( "Geometry/Point.mn",
+                   "module Geometry.Point exposing (origin)\norigin = 0" );
+               ]);
+          test_case "a file is not a directory" `Quick
+            (hints
+               "it would be the file `Geometry/Shape.mn`: the dots in the name \
+                of a module are directories, from the directory of the file \
+                that the command names"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ("Geometry.mn", "module Geometry exposing (unit)\nunit = 1");
+               ]);
+          test_case "a directory spelled otherwise" `Quick
+            (fails_with "main.mn:1:8: there is no module named `Geometry.Shape`"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ( "geometry/Shape.mn",
+                   "module Geometry.Shape exposing (area)\narea = 1" );
+               ]);
+          test_case "a directory spelled otherwise gets a hint" `Quick
+            (hints
+               "there is a directory `geometry`, but a module has the names of \
+                its directories letter for letter: rename the directory to \
+                `Geometry`"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ( "geometry/Shape.mn",
+                   "module Geometry.Shape exposing (area)\narea = 1" );
+               ]);
+          test_case "a file spelled otherwise in a directory" `Quick
+            (hints
+               "there is a file `src/Geometry/shape.mn`, but a module has the \
+                name of its file letter for letter: rename the file to \
+                `Shape.mn`"
+               ~directory:"src" "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ( "Geometry/shape.mn",
+                   "module Geometry.Shape exposing (area)\narea = 1" );
+               ]);
+          test_case "a file that cannot be read" `Quick
+            (fails_with
+               "main.mn:1:8: could not read the module `Geometry.Shape`: \
+                Permission denied"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ("Geometry/Shape.mn", "<unreadable>");
+               ]);
+          test_case "a header without the directory" `Quick
+            (fails_with
+               "Geometry/Shape.mn:1:8: this header names the module `Shape`, \
+                but the file is `Geometry/Shape.mn`"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ("Geometry/Shape.mn", "module Shape exposing (area)\narea = 1");
+               ]);
+          test_case "a header without the directory gets a hint" `Quick
+            (hints
+               "a module has the name of its file, after the names of the \
+                directories it is in: write `module Geometry.Shape`, or move \
+                the file to `Shape.mn`"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ("Geometry/Shape.mn", "module Shape exposing (area)\narea = 1");
+               ]);
+          test_case "a header with a directory the file is not in" `Quick
+            (hints
+               "a module has the name of its file, after the names of the \
+                directories it is in: write `module Shape`, or move the file \
+                to `Geometry/Shape.mn`"
+               "main.mn"
+               [
+                 ("main.mn", "import Shape\nmain = 1");
                  ("Shape.mn", "module Geometry.Shape exposing (area)\narea = 1");
                ]);
-          test_case "another name for a module" `Quick
+          test_case "a file without a header" `Quick
             (fails_with
-               "main.mn:1:17: another name for a module is not built yet"
+               "main.mn:1:8: `Geometry/Shape.mn` has no header, so it cannot \
+                be imported"
                "main.mn"
-               [ ("main.mn", "import Shape as S\nmain = 1"); shape ]);
-          test_case "another name for a module gets a hint" `Quick
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ("Geometry/Shape.mn", "area = 1");
+               ]);
+          test_case "a file without a header gets a hint" `Quick
             (hints
-               "leave `as S` out, and write `Shape.name` for a name of the \
-                module"
+               "a file that others import starts with what it exposes: add \
+                `module Geometry.Shape exposing (…)` as its first line"
                "main.mn"
-               [ ("main.mn", "import Shape as S\nmain = 1"); shape ]);
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ("Geometry/Shape.mn", "area = 1");
+               ]);
+          test_case "a file that imports itself" `Quick
+            (hints
+               "this file is `Geometry/Shape.mn`; a file uses its own names \
+                without an import, and without `Geometry.Shape.` in front"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ( "Geometry/Shape.mn",
+                   "module Geometry.Shape exposing (area)\n\
+                    import Geometry.Shape\n\
+                    area = 1" );
+               ]);
+          test_case "a cycle" `Quick
+            (fails_with
+               "Geometry/Point.mn:2:8: this import closes a cycle: \
+                `Geometry.Shape` imports `Geometry.Point` and `Geometry.Point` \
+                imports `Geometry.Shape`"
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ( "Geometry/Shape.mn",
+                   "module Geometry.Shape exposing (area)\n\
+                    import Geometry.Point\n\
+                    area = 1" );
+                 ( "Geometry/Point.mn",
+                   "module Geometry.Point exposing (origin)\n\
+                    import Geometry.Shape\n\
+                    origin = 0" );
+               ]);
+          test_case "a module twice" `Quick
+            (fails_with "main.mn:2:8: `Geometry.Shape` is already imported"
+               "main.mn"
+               [
+                 ( "main.mn",
+                   "import Geometry.Shape\nimport Geometry.Shape\nmain = 1" );
+                 geometry;
+               ]);
+          test_case "a module twice gets a hint" `Quick
+            (hints
+               "`Geometry.Shape` is also imported on line 1, and a file \
+                imports a module once; one `exposing (…)` lists every name to \
+                use without `Geometry.Shape.` in front"
+               "main.mn"
+               [
+                 ( "main.mn",
+                   "import Geometry.Shape\nimport Geometry.Shape\nmain = 1" );
+                 geometry;
+               ]);
+        ] );
+      ( "names kept for the library",
+        [
+          test_case "an import under a standard name" `Quick
+            (fails_with "main.mn:1:8: there is no module named `List.Extra`"
+               "main.mn"
+               [
+                 ("main.mn", "import List.Extra\nmain = 1");
+                 ("List/Extra.mn", "module List.Extra exposing (a)\na = 1");
+               ]);
+          test_case "an import under a standard name gets a hint" `Quick
+            (hints
+               "the names that start with `List.` are kept for the standard \
+                library, which has no such module; a module of a program needs \
+                another name"
+               "main.mn"
+               [
+                 ("main.mn", "import List.Extra\nmain = 1");
+                 ("List/Extra.mn", "module List.Extra exposing (a)\na = 1");
+               ]);
+          test_case "a name that is not built yet is kept too" `Quick
+            (fails_with "main.mn:1:8: there is no module named `Char.Extra`"
+               "main.mn"
+               [ ("main.mn", "import Char.Extra\nmain = 1") ]);
+          test_case "an entry under a standard name" `Quick
+            (fails_with
+               "List/Extra.mn:1:8: `List` is the name of a standard module"
+               "List/Extra.mn"
+               [ ("List/Extra.mn", "module List.Extra exposing (a)\na = 1") ]);
+          test_case "an entry under a standard name gets a hint" `Quick
+            (hints
+               "the names that start with `List.` are kept for the standard \
+                library too; give the directory `List` another name"
+               "List/Extra.mn"
+               [ ("List/Extra.mn", "module List.Extra exposing (a)\na = 1") ]);
+          test_case "a standard name further in is free" `Quick
+            (loads
+               [ "Geometry/List.mn=Geometry.List"; "main.mn" ]
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.List\nmain = 1");
+                 ( "Geometry/List.mn",
+                   "module Geometry.List exposing (corners)\ncorners = 4" );
+               ]);
+        ] );
+      ( "an entry in directories",
+        [
+          test_case "its name says where the program is" `Quick
+            (loads
+               [
+                 "Geometry/Shape.mn=Geometry.Shape";
+                 "Style.mn=Style";
+                 "Geometry/Demo.mn=Geometry.Demo";
+               ]
+               "Geometry/Demo.mn"
+               [
+                 ( "Geometry/Demo.mn",
+                   "module Geometry.Demo exposing (main)\n\
+                    import Geometry.Shape\n\
+                    import Style\n\
+                    main = 1" );
+                 geometry;
+                 ("Style.mn", "module Style exposing (plain)\nplain = 1");
+               ]);
+          test_case "with directories above the program" `Quick
+            (loads
+               [
+                 "src/Geometry/Shape.mn=Geometry.Shape";
+                 "src/Geometry/Demo.mn=Geometry.Demo";
+               ]
+               ~directory:"src" "Geometry/Demo.mn"
+               [
+                 ( "Geometry/Demo.mn",
+                   "module Geometry.Demo exposing (main)\n\
+                    import Geometry.Shape\n\
+                    main = 1" );
+                 geometry;
+               ]);
+          test_case "typed with a dot in front" `Quick
+            (loads
+               [
+                 "./Geometry/Shape.mn=Geometry.Shape";
+                 "./Geometry/Demo.mn=Geometry.Demo";
+               ]
+               ~typed:"./Geometry/Demo.mn" "Geometry/Demo.mn"
+               [
+                 ( "Geometry/Demo.mn",
+                   "module Geometry.Demo exposing (main)\n\
+                    import Geometry.Shape\n\
+                    main = 1" );
+                 geometry;
+               ]);
+          test_case "under the name the directory lists" `Quick
+            (loads
+               [ "geometry/Demo.mn=Geometry.Demo" ]
+               ~typed:"geometry/Demo.mn" "Geometry/Demo.mn"
+               [
+                 ( "Geometry/Demo.mn",
+                   "module Geometry.Demo exposing (main)\nmain = 1" );
+               ]);
+          test_case "a module beside it is not found by its last name" `Quick
+            (fails_with "Geometry/Demo.mn:2:8: there is no module named `Shape`"
+               "Geometry/Demo.mn"
+               [
+                 ( "Geometry/Demo.mn",
+                   "module Geometry.Demo exposing (main)\n\
+                    import Shape\n\
+                    main = 1" );
+                 geometry;
+               ]);
+          test_case "a module beside it gets a hint" `Quick
+            (hints
+               "it would be the file `Shape.mn`: the entry is the module \
+                `Geometry.Demo`, so a module is looked for from the directory \
+                that holds `Geometry`"
+               "Geometry/Demo.mn"
+               [
+                 ( "Geometry/Demo.mn",
+                   "module Geometry.Demo exposing (main)\n\
+                    import Shape\n\
+                    main = 1" );
+                 geometry;
+               ]);
+          test_case "named without its directory" `Quick
+            (fails_with
+               "Demo.mn:1:8: this header names the module `Geometry.Demo`, but \
+                the file is `Demo.mn`"
+               "Demo.mn"
+               [ ("Demo.mn", "module Geometry.Demo exposing (main)\nmain = 1") ]);
+          test_case "named without its directory gets a hint" `Quick
+            (hints
+               "`Geometry.Demo` is the file `Geometry/Demo.mn` from the \
+                directory that holds the program: give the command the file as \
+                `Geometry/Demo.mn`, from that directory, or write `module \
+                Demo`"
+               "Demo.mn"
+               [ ("Demo.mn", "module Geometry.Demo exposing (main)\nmain = 1") ]);
+          test_case "in another directory" `Quick
+            (fails_with
+               "Shapes/Demo.mn:1:8: this header names the module \
+                `Geometry.Demo`, but the file is `Shapes/Demo.mn`"
+               "Shapes/Demo.mn"
+               [
+                 ( "Shapes/Demo.mn",
+                   "module Geometry.Demo exposing (main)\nmain = 1" );
+               ]);
+          test_case "under another name" `Quick
+            (fails_with
+               "Geometry/Show.mn:1:8: this header names the module \
+                `Geometry.Demo`, but the file is `Geometry/Show.mn`"
+               "Geometry/Show.mn"
+               [
+                 ( "Geometry/Show.mn",
+                   "module Geometry.Demo exposing (main)\nmain = 1" );
+               ]);
+          test_case "under another name gets a hint" `Quick
+            (hints
+               "a module has the name of its file, after the names of the \
+                directories it is in: write `module Geometry.Show`, or move \
+                the file to `Geometry/Demo.mn`"
+               "Geometry/Show.mn"
+               [
+                 ( "Geometry/Show.mn",
+                   "module Geometry.Demo exposing (main)\nmain = 1" );
+               ]);
+          test_case "under a name that is not a module's" `Quick
+            (hints
+               "a module has the name of its file, after the names of the \
+                directories it is in: move the file to `Geometry/Demo.mn`"
+               "Geometry/demo.mn"
+               [
+                 ( "Geometry/demo.mn",
+                   "module Geometry.Demo exposing (main)\nmain = 1" );
+               ]);
+          test_case "a plain name leaves the program where the entry is" `Quick
+            (loads
+               [ "Geometry/Shape.mn=Shape"; "Geometry/Demo.mn=Demo" ]
+               "Geometry/Demo.mn"
+               [
+                 ( "Geometry/Demo.mn",
+                   "module Demo exposing (main)\nimport Shape\nmain = 1" );
+                 ("Geometry/Shape.mn", "module Shape exposing (area)\narea = 1");
+               ]);
+        ] );
+      ( "another name for a module",
+        [
+          test_case "an import can give one" `Quick test_other_names_are_kept;
+          test_case "a module in a directory under its last name" `Quick
+            (loads
+               [ "Geometry/Shape.mn=Geometry.Shape"; "main.mn" ]
+               "main.mn"
+               [
+                 ( "main.mn",
+                   "import Geometry.Shape as Shape exposing (area)\nmain = 1" );
+                 geometry;
+               ]);
+          test_case "two files can give a module two names" `Quick
+            (loads
+               [ "Shape.mn=Shape"; "Style.mn=Style"; "main.mn" ]
+               "main.mn"
+               [
+                 ("main.mn", "import Shape as S\nimport Style\nmain = 1");
+                 ( "Style.mn",
+                   "module Style exposing (plain)\n\
+                    import Shape as Form\n\
+                    plain = 1" );
+                 shape;
+               ]);
+          test_case "a standard module that is not a default one" `Quick
+            (loads [ "main.mn" ] ~library:characters "main.mn"
+               [ ("main.mn", "import Char as C\nmain = 1") ]);
+          test_case "the name the module has" `Quick
+            (fails_with
+               "main.mn:1:17: `Shape` is the name of the module already"
+               "main.mn"
+               [ ("main.mn", "import Shape as Shape\nmain = 1"); shape ]);
+          test_case "the name the module has gets a hint" `Quick
+            (hints "leave `as Shape` out" "main.mn"
+               [ ("main.mn", "import Shape as Shape\nmain = 1"); shape ]);
+          test_case "the name of a standard module" `Quick
+            (fails_with "main.mn:1:17: `List` is the name of a standard module"
+               "main.mn"
+               [ ("main.mn", "import Shape as List\nmain = 1"); shape ]);
+          test_case "the name of a standard module gets a hint" `Quick
+            (hints
+               "every file has the standard modules under their own names; \
+                choose another name after `as`"
+               "main.mn"
+               [ ("main.mn", "import Shape as List\nmain = 1"); shape ]);
+          test_case "the name of a standard module that is not built" `Quick
+            (fails_with "main.mn:1:17: `Char` is the name of a standard module"
+               "main.mn"
+               [ ("main.mn", "import Shape as Char\nmain = 1"); shape ]);
+          test_case "a name that another import gave" `Quick
+            (fails_with
+               "main.mn:2:25: `Shape` is already the name of another module"
+               "main.mn"
+               [
+                 ( "main.mn",
+                   "import Geometry.Shape as Shape\n\
+                    import Drawing.Shape as Shape\n\
+                    main = 1" );
+                 geometry;
+                 ( "Drawing/Shape.mn",
+                   "module Drawing.Shape exposing (pen)\npen = 1" );
+               ]);
+          test_case "a name that another import gave gets a hint" `Quick
+            (hints
+               "`Shape` is the name of `Geometry.Shape` in this file, from \
+                line 1; choose another name after `as`"
+               "main.mn"
+               [
+                 ( "main.mn",
+                   "import Geometry.Shape as Shape\n\
+                    import Drawing.Shape as Shape\n\
+                    main = 1" );
+                 geometry;
+                 ( "Drawing/Shape.mn",
+                   "module Drawing.Shape exposing (pen)\npen = 1" );
+               ]);
+          test_case "a module twice under two names" `Quick
+            (fails_with "main.mn:2:8: `Shape` is already imported" "main.mn"
+               [
+                 ("main.mn", "import Shape as S\nimport Shape as T\nmain = 1");
+                 shape;
+               ]);
+          test_case "the name of a module the file imports" `Quick
+            (fails_with
+               "main.mn:2:26: `Shape` is the name of a module of this program"
+               "main.mn"
+               [
+                 ( "main.mn",
+                   "import Shape\nimport Geometry.Shape as Shape\nmain = 1" );
+                 shape;
+                 geometry;
+               ]);
+          test_case "the name of a module the file imports later" `Quick
+            (fails_with
+               "main.mn:1:26: `Shape` is the name of a module of this program"
+               "main.mn"
+               [
+                 ( "main.mn",
+                   "import Geometry.Shape as Shape\nimport Shape\nmain = 1" );
+                 shape;
+                 geometry;
+               ]);
+          test_case "the name of a module another file imports" `Quick
+            (fails_with
+               "main.mn:1:26: `Shape` is the name of a module of this program"
+               "main.mn"
+               [
+                 ( "main.mn",
+                   "import Geometry.Shape as Shape\nimport Style\nmain = 1" );
+                 ( "Style.mn",
+                   "module Style exposing (plain)\nimport Shape\nplain = 1" );
+                 shape;
+                 geometry;
+               ]);
+          test_case "the name of a module of the program gets a hint" `Quick
+            (hints
+               "`Shape` is the module in `src/Shape.mn`, and a name stands for \
+                one module in a file, whether the file imports the other or \
+                not; choose another name after `as`"
+               ~directory:"src" "main.mn"
+               [
+                 ( "main.mn",
+                   "import Geometry.Shape as Shape\nimport Style\nmain = 1" );
+                 ( "Style.mn",
+                   "module Style exposing (plain)\nimport Shape\nplain = 1" );
+                 shape;
+                 geometry;
+               ]);
+          test_case "the name of the file itself" `Quick
+            (fails_with
+               "Shape.mn:2:26: `Shape` is the name of a module of this program"
+               "Shape.mn"
+               [
+                 ( "Shape.mn",
+                   "module Shape exposing (area)\n\
+                    import Geometry.Shape as Shape\n\
+                    area = 1" );
+                 geometry;
+               ]);
+          test_case "a file that is not part of the program does not count"
+            `Quick
+            (loads
+               [ "Geometry/Shape.mn=Geometry.Shape"; "main.mn" ]
+               "main.mn"
+               [
+                 ("main.mn", "import Geometry.Shape as Shape\nmain = 1");
+                 shape;
+                 geometry;
+               ]);
+        ] );
+      ( "files that cannot be read",
+        [
           test_case "a file that cannot be read has no hint" `Quick
             (has_no_hint "main.mn"
                [

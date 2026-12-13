@@ -13,10 +13,22 @@ val write : string -> string -> unit
 
 val write_module : directory:string -> string -> string -> unit
 (** [write_module ~directory name text] writes a module of a compiled program to
-    where [name] says it goes under [directory]: beside the entry, as in
-    ["Shape.mjs"], or one directory down for a module of the standard library,
-    as in ["midnite/Option.mjs"]. That directory is made if it is not there. It
-    raises [Sys_error] if something cannot be written. *)
+    where [name] says it goes under [directory]: ["Shape.mjs"],
+    ["Geometry/Shape.mjs"] for a module with a dotted name, or
+    ["midnite/Option.mjs"] for a module of the standard library. The directories
+    on the way are made if they are not there. It raises [Sys_error] if
+    something cannot be written. *)
+
+val module_directories : string list -> string list
+(** [module_directories names] is every directory that {!write_module} makes for
+    the modules called [names], each once, and one inside another before the
+    other: [["Geometry/Solid"; "Geometry"]] for ["Geometry/Solid/Cube.mjs"]. *)
+
+val one_file : (string * 'a) list -> string option
+(** [one_file modules] is a message for the user if two of [modules], each given
+    with where its file goes, would be written to one file where the file system
+    ignores case. That is the module [Midnite.Option] of a program and the
+    [Option] of the standard library, which goes to ["midnite/Option.mjs"]. *)
 
 val compile :
   ?runs:bool ->

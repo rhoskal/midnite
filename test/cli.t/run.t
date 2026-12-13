@@ -928,6 +928,139 @@ Only the standard library declares a function that the compiler supplies.
   midnite: could not compile library/foreign.mn
   [123]
 
+A dot in the name of a module is a directory, from the directory of the file
+that the command names. An import can give a module another name, and the
+file then writes that one in front of the module's names.
+
+  $ midnite run nested/solids.mn
+  Report(Some(Circle(1.0)), [3.0, 4.0, 3.0], Geometry.Solid.Cube.Cube(2.0))
+  $ midnite check nested/solids.mn
+  type Report = Report(Option(Shape), List(Float), Geometry.Solid.Cube.Cube)
+  box : Geometry.Solid.Cube.Cube
+  shapes : List(Shape)
+  main : Report
+
+Building writes each module where its name puts it, and a module in a
+directory goes back up for what it imports.
+
+  $ midnite build nested/solids.mn -o nested_out/app.mjs
+  Compiled nested/solids.mn to nested_out/app.mjs
+  $ find nested_out -type f | LC_ALL=C sort
+  nested_out/Geometry/Shape.mjs
+  nested_out/Geometry/Solid/Cube.mjs
+  nested_out/app.mjs
+  nested_out/midnite/List.mjs
+  nested_out/midnite/Option.mjs
+  $ grep -e '^import' nested_out/app.mjs nested_out/Geometry/Solid/Cube.mjs
+  nested_out/app.mjs:import * as $List from "./midnite/List.mjs";
+  nested_out/app.mjs:import * as $Geometry$Shape from "./Geometry/Shape.mjs";
+  nested_out/app.mjs:import * as $Geometry$Solid$Cube from "./Geometry/Solid/Cube.mjs";
+  nested_out/Geometry/Solid/Cube.mjs:import * as $Geometry$Shape from "../../Geometry/Shape.mjs";
+  $ node --input-type=module -e '
+  > import { main } from "./nested_out/app.mjs";
+  > import { volume, Cube } from "./nested_out/Geometry/Solid/Cube.mjs";
+  > console.log(main.$, volume(Cube(3)));
+  > '
+  Report 27
+
+The output cannot have the name of a directory of the program.
+
+  $ midnite build nested/solids.mn -o nested_out/Geometry
+  midnite: nested_out/Geometry is the directory that the module `Geometry.Shape` of this program goes into; choose another name with -o
+  [123]
+
+Nor can a module of the program go where a module of the standard library
+does, which a file system that ignores case would make one file of.
+
+  $ midnite run nested/same_file.mn
+  midnite: midnite/Option.mjs and Midnite/Option.mjs would be one file where a file system ignores case; give the module `Midnite.Option` another name
+  [123]
+
+The entry can be in a directory too. Its name says how far down it is, so
+its path ends the way its name does, and the other modules are found from
+the directory above.
+
+  $ midnite run nested/Geometry/Demo.mn
+  8.0
+  $ (cd nested && midnite run ./Geometry/Demo.mn)
+  8.0
+  $ (cd nested/Geometry && midnite run Demo.mn)
+  Demo.mn:1:8: error: this header names the module `Geometry.Demo`, but the file is `Demo.mn`
+  
+   1 | module Geometry.Demo exposing (main)
+     |        ^^^^^^^^^^^^^
+  
+  hint: `Geometry.Demo` is the file `Geometry/Demo.mn` from the directory that holds the program: give the command the file as `Geometry/Demo.mn`, from that directory, or write `module Demo`
+  
+  midnite: could not compile Demo.mn
+  [123]
+
+Without `-o`, the JavaScript module of every file goes beside the file.
+
+  $ midnite build nested/Geometry/Demo.mn
+  Compiled nested/Geometry/Demo.mn to nested/Geometry/Demo.mjs
+  $ find nested -name '*.mjs' | LC_ALL=C sort
+  nested/Geometry/Demo.mjs
+  nested/Geometry/Shape.mjs
+  nested/Geometry/Solid/Cube.mjs
+  $ grep -e '^import' nested/Geometry/Demo.mjs
+  import * as $Geometry$Solid$Cube from "../Geometry/Solid/Cube.mjs";
+  $ node --input-type=module -e '
+  > import { main } from "./nested/Geometry/Demo.mjs";
+  > console.log(main);
+  > '
+  8
+
+The name that an import gives a module is its only name in the file, and the
+last part of a name is not a name for the module without one.
+
+  $ midnite run nested/full_name.mn
+  nested/full_name.mn:3:8: error: `Geometry.Shape` is called `Shape` in this file
+  
+   3 | main = Geometry.Shape.area(Shape.unit)
+     |        ^^^^^^^^^^^^^^
+  
+  hint: write `Shape.area`: the import gives the module that name, and it is its only name in this file
+  
+  midnite: could not compile nested/full_name.mn
+  [123]
+  $ midnite run nested/last_name.mn
+  nested/last_name.mn:3:8: error: the module `Shape` is not imported
+  
+   3 | main = Shape.area(Geometry.Shape.unit)
+     |        ^^^^^
+  
+  hint: this file imports `Geometry.Shape` under its whole name: write `Geometry.Shape.area`, or call the module `Shape` with `import Geometry.Shape as Shape`
+  
+  midnite: could not compile nested/last_name.mn
+  [123]
+
+A module that every file has keeps its name.
+
+  $ midnite run nested/renamed.mn
+  nested/renamed.mn:1:17: error: `Float` cannot be given another name
+  
+   1 | import Float as F
+     |                 ^
+  
+  hint: every file has `Float` without an import, and it would still be there beside `F`; leave this line out, and write `Float.name` for a name of the module
+  
+  midnite: could not compile nested/renamed.mn
+  [123]
+
+A module that is not there is reported with the directory it would be in.
+
+  $ midnite run nested/absent.mn
+  nested/absent.mn:1:8: error: there is no module named `Geometry.Circle`
+  
+   1 | import Geometry.Circle
+     |        ^^^^^^^^^^^^^^^
+  
+  hint: it would be the file `nested/Geometry/Circle.mn`: the dots in the name of a module are directories, from the directory of the file that the command names
+  
+  midnite: could not compile nested/absent.mn
+  [123]
+
 Only Midnite source files are accepted.
 
   $ midnite run math.mjs

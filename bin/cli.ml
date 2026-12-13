@@ -12,11 +12,54 @@ let write path source =
   Out_channel.with_open_bin path (fun channel ->
       Out_channel.output_string channel source)
 
+let rec make_directory path =
+  if not (Sys.file_exists path) then begin
+    make_directory (Filename.dirname path);
+    Sys.mkdir path 0o777
+  end
+
 let write_module ~directory name source =
   let path = Filename.concat directory name in
-  let subdirectory = Filename.dirname path in
-  if not (Sys.file_exists subdirectory) then Sys.mkdir subdirectory 0o777;
+  make_directory (Filename.dirname path);
   write path source
+
+let rec directories_of name =
+  match Filename.dirname name with
+  | "." -> []
+  | directory -> directory :: directories_of directory
+
+let module_directories names =
+  List.concat_map directories_of names
+  |> List.sort_uniq String.compare
+  |> List.sort (fun one other ->
+      Int.compare (String.length other) (String.length one))
+
+let one_file modules =
+  let in_library name =
+    List.mem Loader.standard_directory (directories_of name)
+  in
+  let module_of name =
+    String.concat "."
+      (String.split_on_char '/' (Filename.remove_extension name))
+  in
+  let rec first_two = function
+    | [] -> None
+    | name :: rest -> (
+        let same other =
+          String.lowercase_ascii other = String.lowercase_ascii name
+        in
+        match List.find_opt same rest with
+        | Some other ->
+            (* The one to rename is a module of the program. *)
+            let mine = if in_library name then other else name in
+            Some
+              (Printf.sprintf
+                 "%s and %s would be one file where a file system ignores \
+                  case; give the module `%s` another name"
+                 name other (module_of mine))
+        | None -> first_two rest)
+  in
+  first_two (List.map fst modules)
 
 let compile ?runs ~emit path =
   if not (Filename.check_suffix path extension) then

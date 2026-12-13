@@ -19,6 +19,9 @@ type context = {
   elsewhere : (string, string) Hashtbl.t;
       (** The names that the file writes on their own and that another module
           declares, each with that module: what its imports list. *)
+  called : (string, string) Hashtbl.t;
+      (** The modules that the file imports, by what it calls them: the name
+          that an [as] gives one, and otherwise its own. *)
   own : string option;  (** The module that the file is, if it has a header. *)
   foreign : (string, int) Hashtbl.t;
       (** The foreign functions of the program, by module and name,
@@ -61,21 +64,35 @@ let parameters (params : Ast.param list) =
   in
   List.rev names
 
-(* What a file calls the ES module of [module_name]. Its exports are reached
-   through this one name. A Midnite name has no [$] in it, so no name of the
-   file can be the same, and no helper starts with a capital. *)
-let namespace module_name = "$" ^ module_name
+(* What a file calls the ES module of [module_name], whatever the Midnite
+   file calls the module. Its exports are reached through this one name. A
+   Midnite name has no [$] in it, so no name of the file can be the same, no
+   helper starts with a capital, and the dots of a module's name can be
+   written with it: [$Geometry$Shape]. *)
+let namespace module_name =
+  "$" ^ String.concat "$" (String.split_on_char '.' module_name)
+
+(* The directories that the module [module_name] is down from the directory
+   that holds the program: one for each dot in its name. *)
+let directories module_name =
+  List.length (String.split_on_char '.' module_name) - 1
 
 (* Where the ES module of a file goes, from the directory that holds the
-   program: a module of the program directly in it, under its own name, and a
-   module of the standard library in a directory of its own, which no module
-   of a program can be called. *)
+   program: a module of the program under its own name, in the directories
+   that the dots in the name spell, and a module of the standard library in a
+   directory of its own, which no module of a program can be called. *)
 let module_file (file : Type_checker.checked) =
   match file.name with
   | Some module_name when file.standard ->
       Loader.standard_directory ^ "/" ^ module_name ^ ".mjs"
-  | Some module_name -> module_name ^ ".mjs"
+  | Some module_name ->
+      String.concat "/" (String.split_on_char '.' module_name) ^ ".mjs"
   | None -> invalid_arg "Codegen: only the entry can be without a header"
+
+(* The module that the file means by [qualifier], which is what it writes in
+   front of a name of that module. *)
+let module_called context qualifier =
+  Option.value (Hashtbl.find_opt context.called qualifier) ~default:qualifier
 
 (* Something that [module_name] exports, under its Midnite name. *)
 let exported_by context module_name identifier =
@@ -219,7 +236,8 @@ let foreign_function context (expr : Ast.expr) =
       (Hashtbl.find_opt context.foreign key)
   in
   match expr.node with
-  | QualifiedVar { qualifier; name } -> found (qualifier.node ^ "." ^ name.node)
+  | QualifiedVar { qualifier; name } ->
+      found (module_called context qualifier.node ^ "." ^ name.node)
   | Var identifier -> (
       match (Hashtbl.find_opt context.elsewhere identifier, context.own) with
       | Some module_name, _ -> found (module_name ^ "." ^ identifier)
@@ -339,7 +357,11 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
   | PatternQualified (constructor, arguments) ->
       (* A value carries the name its constructor has in its own module. *)
       parts context target
-        (if Hashtbl.mem context.alone (Ast.qualified_source constructor) then []
+        (if
+           Hashtbl.mem context.alone
+             (module_called context constructor.qualifier.node
+             ^ "." ^ constructor.name.node)
+         then []
          else [ built_by target constructor.name.node ])
         arguments
   | PatternList [] -> ([ built_by target Coverage.empty_list ], [])
@@ -369,9 +391,10 @@ let rec expression context (expr : Ast.expr) : Js.expr =
   | QualifiedVar { qualifier; name } -> (
       match foreign_function context expr with
       | Some foreign -> foreign_value context foreign
-      | None -> exported_by context qualifier.node name.node)
+      | None ->
+          exported_by context (module_called context qualifier.node) name.node)
   | QualifiedConstructor { qualifier; name } ->
-      exported_by context qualifier.node name.node
+      exported_by context (module_called context qualifier.node) name.node
   | Float value -> Js.Number (float_literal value)
   | String text -> Js.String text
   | List [] -> helper context Runtime.Empty
@@ -647,8 +670,10 @@ let only_constructors (declarations : Type_checker.type_declaration list) =
 
 (* The ES module for one file, and the modules whose ES modules it imports.
    [others] is the files of its program, which say how the values it gets from
-   them are built. *)
-let program ~(others : Type_checker.checked list)
+   them are built. [down] is how many directories the ES module is written
+   below the one that holds the program, which is where its imports start
+   from. *)
+let program ~(others : Type_checker.checked list) ~down
     (checked : Type_checker.checked) : Js.stmt list * string list =
   let context =
     {
@@ -656,6 +681,7 @@ let program ~(others : Type_checker.checked list)
       structural = Hashtbl.create 16;
       alone = Hashtbl.create 16;
       elsewhere = Hashtbl.create 16;
+      called = Hashtbl.create 16;
       own = checked.name;
       foreign = Hashtbl.create 16;
       used = Hashtbl.create 16;
@@ -695,6 +721,7 @@ let program ~(others : Type_checker.checked list)
     others;
   List.iter
     (fun (import : Type_checker.import) ->
+      Hashtbl.replace context.called import.called import.module_name;
       List.iter
         (fun identifier ->
           Hashtbl.replace context.elsewhere identifier import.module_name)
@@ -736,6 +763,12 @@ let program ~(others : Type_checker.checked list)
     match imported with
     | [] -> []
     | imported ->
+        (* The way from this ES module to the directory that holds the
+           program. *)
+        let up =
+          if down = 0 then "./"
+          else String.concat "" (List.init down (fun _ -> "../"))
+        in
         [
           Js.Import
             (List.map
@@ -743,10 +776,8 @@ let program ~(others : Type_checker.checked list)
                  let module_name = Option.get other.name in
                  ( namespace module_name,
                    (* The modules of the standard library are side by side. *)
-                   "./"
-                   ^
-                   if checked.standard then module_name ^ ".mjs"
-                   else module_file other ))
+                   if checked.standard then "./" ^ module_name ^ ".mjs"
+                   else up ^ module_file other ))
                imported);
         ]
   in
@@ -786,16 +817,38 @@ let program ~(others : Type_checker.checked list)
       (fun (other : Type_checker.checked) -> Option.get other.name)
       imported )
 
-type compiled = { entry : string; modules : (string * string) list }
+type compiled = {
+  entry : string;
+  entry_down : int;
+  modules : (string * string) list;
+}
 
-let generate_program (checked : Type_checker.program) =
+let generate_program ?(entry_in_place = false) (checked : Type_checker.program)
+    =
   Diagnostics.catch (fun () ->
+      let entry_file =
+        match List.rev checked.modules with
+        | entry :: _ -> entry
+        | [] -> invalid_arg "Codegen: a program has at least one file"
+      in
+      (* How far down each ES module is written. A module is where the dots
+         in its name put it. The entry is where the command says, which is
+         with the other modules unless it is to be in its own place too. *)
+      let down (file : Type_checker.checked) =
+        match file.name with
+        | Some module_name
+          when (not file.standard) && (file != entry_file || entry_in_place) ->
+            directories module_name
+        | Some _ | None -> 0
+      in
       (* In the order the files were checked in, so that the first problem
          reported is in the first file that has one. *)
       let sources =
         List.map
           (fun (file : Type_checker.checked) ->
-            let statements, imported = program ~others:checked.modules file in
+            let statements, imported =
+              program ~others:checked.modules ~down:(down file) file
+            in
             (file, Js.to_string statements, imported))
           checked.modules
       in
@@ -828,6 +881,7 @@ let generate_program (checked : Type_checker.program) =
       | (_, entry) :: others ->
           {
             entry;
+            entry_down = down entry_file;
             modules =
               List.rev_map
                 (fun ((file : Type_checker.checked), source) ->

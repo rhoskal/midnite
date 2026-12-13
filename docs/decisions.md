@@ -289,11 +289,10 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 
 ## Why modules are this way
 
-Modules are built for the files of one program and for a first
+Modules are built, with a first
 [standard library](language.md#the-standard-library), and
-[described](language.md#modules) as they are. Modules in directories and `as`
-are [designed and not built](language.md#the-rest-of-modules). These are the
-choices in both that someone will want to reopen.
+[described](language.md#modules) as they are. These are the choices in them
+that someone will want to reopen.
 
 - **A module is a file with a header, not a block closed by `end`.** `end` is
   on a `match` because the grammar had a conflict without it. A module that
@@ -319,11 +318,55 @@ choices in both that someone will want to reopen.
   its name is never used and its exposing list has no reader. It would be a
   line on every script and every example. The entry is the file the command
   names, as in Elm, so no file has to be called `Main`.
-- **No project file yet.** A module is looked for beside the entry, or in the
-  standard library when it has a standard name, and that is enough until
-  there are packages:
-  dependencies from elsewhere are the first thing that needs a file to list
-  them.
+- **No project file yet.** A module is looked for from the directory of the
+  entry, or in the standard library when it has a standard name, and that is
+  enough until there are packages: dependencies from elsewhere are the first
+  thing that needs a file to list them.
+- **A dotted name is a path and nothing more.** OCaml nests modules, and in
+  Rust a module sees the private names of the ones around it. Here "private
+  unless the header lists it" has no second case: a directory groups files
+  for the reader, and `Geometry.Shape` is as far from `Geometry.Point` as
+  from any other module.
+- **The name in an import is the whole path, whichever file writes it.** A
+  module then has one name in the whole program, in its header, in every
+  import and in every message. A name that counted from the importing file
+  would give `Geometry.Point` a second one, `Point`, inside `Geometry`, and
+  moving a file would change the imports written in it as well as the
+  imports of it.
+- **The header of the entry says where the program is.** With no project
+  file, something has to say which directory the dotted names count from.
+  The directory the command runs in would make `midnite run ../app/main.mn`
+  find nothing. The header is there anyway and already has to agree with the
+  path: `module Geometry.Demo` in `Geometry/Demo.mn` puts the program one
+  directory up. The path is compared as it was typed, so
+  `cd Geometry && midnite run Demo.mn` is an error and not a guess; asking
+  the file system where the file really is would accept it, and can come
+  later.
+- **Without `as`, a module goes by its whole name.** Elixir's
+  `alias Geometry.Shape` and Rust's `use` give the last part as the short
+  name without anyone writing it. Here every module a file uses has an
+  import, so `Geometry.Shape` and `Drawing.Shape` would clash by being
+  imported, and what `Shape.` means in a file would be a convention and not
+  a line. Elm and Haskell make the file say `as Shape`, and so does this.
+  The error for the last part alone says both ways to write it.
+- **`as` gives a module its only name in the file,** as in Elm and Haskell;
+  in OCaml and Rust the long name stays. With both, one type has two
+  spellings in one file, `Shape.Shape` and `Geometry.Shape.Shape`, and a
+  message has to pick one. The rule for printing a type is that the file
+  could write what it reads, and here it reads exactly what it wrote.
+- **The name that `as` gives cannot be the name of a module of the program,
+  imported in that file or not.** A type of a module that a file does not
+  import still reaches it, as the result of a function of a third module,
+  and is printed under its module's whole name. If a file could call
+  `Geometry.Shape` by the name of a module `Shape` that it does not import,
+  `Shape.Shape` in its messages could be either type. The check needs the
+  whole program, so it comes after every file is loaded. It is stricter
+  than a program needs to compile, and it means that a program with both
+  modules calls neither `Shape` with `as`.
+- **A name that starts with a standard one is kept for the library:**
+  `List.Extra` as well as `List`. It costs a program nothing it can miss
+  yet, and it is the room the library has to grow in without taking a name
+  from a program (see "The names of future standard modules").
 - **A module is imported before its name is used.** OCaml and Elixir reach
   any module by its qualified name with no line at all. Here the imports of a
   file are everything it depends on, so the compiler finds the files of a
@@ -375,9 +418,9 @@ choices in both that someone will want to reopen.
   "pick the stricter rule": a file's imports are written one way, and
   accepting them later breaks no program. The cost comes when a module joins
   the defaults after programs import it by hand: its plain import has to be
-  accepted from then on, or those programs stop compiling. `as` will be an
-  error on a default module for the same reason an import cannot replace
-  one: `Float` would still be there beside the new name.
+  accepted from then on, or those programs stop compiling. `as` is an error
+  on a default module for the same reason an import cannot replace one:
+  `Float` would still be there beside the new name.
 - **A qualified name has no spaces in it.** "Whitespace is not significant"
   is about layout; which characters make one token already depends on what
   touches what, as in `+.`, `1.5` and `::`. It keeps a dot with a space
@@ -504,9 +547,19 @@ choices in both that someone will want to reopen.
   `$equal` already had to guarantee: two modules with a copy each exchange
   lists and agree on `==`, `match` and `++`. A module is imported as `$Shape`
   because JavaScript has one namespace where Midnite has several, and
-  `import * as Shape` beside a constructor `Shape` does not load. One file
+  `import * as Shape` beside a constructor `Shape` does not load. The dots of
+  a name become `$` too, `$Geometry$Shape`: an underscore there would give
+  `Geometry.Shape` and a module called `Geometry_Shape` one name. One file
   for a whole program, and one shared module of helpers, give smaller output
   and the same behaviour, so either can come at any time.
+- **Without `-o`, the output of a build is beside the source, file by
+  file; with it, the entry is at the top of the output.** The first is the
+  only layout in which an entry called `Geometry.Demo` and the
+  `Geometry.Shape` it imports both sit where their names say. The second is
+  for the entry that is given a name and a place of its own: it is written
+  there, whatever its module is called, and the other modules below it. So
+  the entry is compiled for one place or the other, and the JavaScript of
+  the same program differs in the paths of the entry's imports.
 - **A script exports everything to JavaScript.** Exporting only `main` would
   be stricter, and it would be a rule about nothing: to Midnite a script
   exposes nothing either way. A file meant to be used from JavaScript should
@@ -816,10 +869,12 @@ as chosen parses without conflicts. These are the walls nearby:
   word is noise. To be decided when such a library exists; adding it breaks
   no program.
 - **The names of future standard modules.** Nine names are reserved, the ones
-  that are planned. A later `Dict` or `Set` would take a name that a program
-  may already use for a module of its own, and that program would stop
-  compiling. Dotted names are the likely way out, with either the new
-  standard modules or a program's own under a prefix. Not designed.
+  that are planned, and every dotted name under them. A later `Dict` or `Set`
+  would take a name that a program may already use for a module of its own,
+  and that program would stop compiling. Open: whether the library grows
+  only under the names it has, whether it gets one more name of its own to
+  grow under, or whether a program's own modules go under a prefix once
+  there are packages.
 - **Reading `main` from another module.** It cannot be imported, so a test
   cannot look at `App.main` and has to test the functions that `main` is
   built from. Whether that is enough depends on what `main` becomes with

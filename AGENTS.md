@@ -54,6 +54,9 @@ raise it instead of working around the rule.
 - **A file is a module.** Everything in it is private unless its header
   exposes it. A name from another module is written with the module in front,
   `Shape.area`, unless the import lists it, and nothing imports everything.
+  A dot in the name of a module is a directory and nothing more, and a
+  module has one name in a file: the one its import gives it with `as`, or
+  else its whole name.
 - **The standard library is part of the compiler.** Every file has its
   `Int`, `Float`, `String`, `List`, `Option` and `Result` without an import.
   That brings capitalised names only: a function always has its module in
@@ -79,7 +82,11 @@ raise it instead of working around the rule.
   phase returns a `result` and stops at its first error.
 - The loader takes its file access as functions, so its tests run in memory.
   It returns the files in dependency order, the entry last, and the phases
-  after it rely on that order.
+  after it rely on that order. A module with dots in its name is a file in
+  directories, found from the directory that holds the program, which is
+  above the entry by as many directories as the entry's own name has dots.
+  The loader also checks the name that an `as` gives, since that needs no
+  types: no file calls a module what another module of the program is named.
 - The loader takes the standard library as an argument too, a list of names
   and sources, and a test can pass another one. It gives each file of a
   program the default imports, as imports that nobody wrote, and the phases
@@ -88,11 +95,14 @@ raise it instead of working around the rule.
 - The type checker checks one file at a time against the interfaces of the
   modules before it. While it checks a file, a type or a constructor goes by
   the name that file writes for it, `Shape` or `Shape.Shape`, which is what
-  makes every message print it that way. A qualified name is a node of its
-  own in the AST, so the code that reasons about local names (tail calls,
-  captured parameters, the order of values) keeps matching on `Var`. The
-  checker reads one as a plain node under the name above, and the backend
-  compiles it to a member of the import.
+  makes every message print it that way. A module goes by what the file
+  calls it too, the name from `as` or else its whole name: a message says
+  what to write with that name, and says which module it is about with the
+  module's own. A qualified name is a node of its own in the AST, so the
+  code that reasons about local names (tail calls, captured parameters, the
+  order of values) keeps matching on `Var`. The checker reads one as a plain
+  node under the name above, and the backend compiles it to a member of the
+  import.
 - The lexer never fails; invalid input becomes an error token that the parser
   reports. Expressions are parsed with a Pratt parser.
 - A diagnostic points at the exact source location, says what is wrong in
@@ -104,8 +114,14 @@ raise it instead of working around the rule.
   Runtime helpers live in `runtime.ml`, start with `$`, and are emitted only
   when used. A file becomes one ES module that imports the others as
   `$Shape`, and `midnite run` gets a module of its own that imports the entry
-  and prints `main`. A module of the standard library goes under `midnite/`,
-  and is written and imported only where something of it is used.
+  and prints `main`. A module with dots in its name is `$Geometry$Shape` in
+  `Geometry/Shape.mjs`, whatever a file calls it, and an import path goes
+  back up from where the importing module is written. A module of the
+  standard library goes under `midnite/`, and is written and imported only
+  where something of it is used.
+- The backend goes by spelling within a file, and by what the checker says
+  each import lists and what the file calls each module. The IR that
+  `lib/ir.ml` is empty for would replace both.
 - A `foreign fun` has no JavaScript of its own: the backend has a table of
   what a call to each compiles to, in place. A test checks that the table
   and the `foreign fun`s of the library name the same functions, so add to
@@ -122,30 +138,6 @@ raise it instead of working around the rule.
   the source of that file.
 - Every module except the `bin/main.ml` entry point has an `.mli` with doc
   comments.
-
-## Modules: what is left
-
-Modules are built for the files of one program, and the standard library has
-its first six modules, with the functions over lists and strings. One stage
-is designed and not built, dotted module names and `as`: the Designed section
-of `docs/language.md` has the design, and `docs/decisions.md` has the
-reasoning, the grammar probes and the open questions. Move what the stage
-builds out of "Designed, not implemented yet" as it lands. This is what each
-part of the compiler still has to change:
-
-- **`stdlib/`.** Nothing. A new file there is embedded without another rule,
-  and a program reaches it only under a reserved name.
-- **Parser and AST.** Nothing: dotted module names and `as` are parsed
-  already.
-- **Loader.** Dotted names and `as` are rejected here as not built yet, and a
-  reserved name without a module as not existing yet; each of those checks
-  goes with its stage.
-- **Type checker.** An alias is one more name that a file writes for a
-  module.
-- **Code generator.** A dotted module is written into its directory. The
-  backend still goes by spelling within a file, and by the lists of imported
-  names the checker gives it; the IR that `lib/ir.ml` is empty for would
-  replace both.
 
 ## Working here
 

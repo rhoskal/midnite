@@ -1,0 +1,17 @@
+module Geometry.Solid.Cube exposing (Cube(..), face, volume)
+
+# The name is a path from the directory that holds the program, also here,
+# two directories down.
+import Geometry.Shape as Shape exposing (Shape(..))
+
+type Cube = Cube(Float)
+
+fun face(cube) =
+  match cube with
+  | Cube(side) -> Rectangle(side, side)
+  end
+
+fun volume(cube) =
+  match cube with
+  | Cube(side) -> Shape.area(face(cube)) *. side
+  end

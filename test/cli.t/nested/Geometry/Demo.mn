@@ -1,0 +1,5 @@
+module Geometry.Demo exposing (main)
+
+import Geometry.Solid.Cube as Cube
+
+main = Cube.volume(Cube.Cube(2.0))

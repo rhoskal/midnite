@@ -19,7 +19,22 @@ let checked_program ?(library = Standard_library.modules) ?runs files =
                (fun path ->
                  Option.to_result ~none:"No such file or directory"
                    (List.assoc_opt path files));
-             list = (fun _ -> List.map fst files);
+             (* A name with a [/] in it is a file in a directory. *)
+             list =
+               (fun directory ->
+                 let prefix = if directory = "." then "" else directory ^ "/" in
+                 List.sort_uniq compare
+                   (List.filter_map
+                      (fun (name, _) ->
+                        if String.starts_with ~prefix name then
+                          let length = String.length prefix in
+                          Some
+                            (List.hd
+                               (String.split_on_char '/'
+                                  (String.sub name length
+                                     (String.length name - length))))
+                        else None)
+                      files));
            }
          ~path:entry ~source)
       (Type_checker.check_program ?runs ~library)
@@ -159,8 +174,10 @@ let test_integer_pattern_too_large_for_javascript () =
 
 (* The ES modules of a program without their header comments: each module
    under the name of its file, and the entry under ["entry"]. *)
-let modules ?library files =
-  match Codegen.generate_program (checked_program ?library files) with
+let modules ?library ?entry_in_place files =
+  match
+    Codegen.generate_program ?entry_in_place (checked_program ?library files)
+  with
   | Error diagnostic -> fail diagnostic.message
   | Ok compiled ->
       List.map
@@ -230,6 +247,77 @@ let shape =
 
 (* A program whose entry is [source] and imports {!shape}. *)
 let with_shape source = [ shape; ("main.mn", source) ]
+
+(* {!shape} in a directory, which puts a dot in its name. *)
+let geometry =
+  let header = "module Shape" in
+  let source = snd shape in
+  ( "Geometry/Shape.mn",
+    "module Geometry.Shape"
+    ^ String.sub source (String.length header)
+        (String.length source - String.length header) )
+
+(* A module two directories down that imports the one above, under another
+   name, and a module of the standard library. *)
+let cube =
+  ( "Geometry/Solid/Cube.mn",
+    "module Geometry.Solid.Cube exposing (Cube(..), face, smallest)\n\
+     import Geometry.Shape as Shape exposing (Shape(..))\n\
+     type Cube = Cube(Float)\n\
+     fun face(cube : Cube) : Shape =\n\
+    \  match cube with\n\
+    \  | Cube(side) -> Circle(side)\n\
+    \  end\n\
+     smallest = Some(Shape.unit)" )
+
+(* A program whose entry is [source] and imports those. *)
+let with_geometry source = [ geometry; cube; ("main.mn", source) ]
+
+(* An entry in a directory. *)
+let demo =
+  ( "Geometry/Demo.mn",
+    "module Geometry.Demo exposing (main)\n\
+     import Geometry.Shape as Shape\n\
+     main = Shape.area(Shape.unit)" )
+
+let test_entry_in_its_own_place () =
+  let compiled entry_in_place =
+    match
+      Codegen.generate_program ~entry_in_place
+        (checked_program [ geometry; demo ])
+    with
+    | Error diagnostic -> fail diagnostic.message
+    | Ok compiled -> compiled
+  in
+  let in_place = compiled true and at_the_top = compiled false in
+  check int "a directory down" 1 in_place.entry_down;
+  check int "with the other modules" 0 at_the_top.entry_down;
+  check string "it goes back up for what it imports"
+    {|import * as $Geometry$Shape from "../Geometry/Shape.mjs";
+
+const main = $Geometry$Shape.area($Geometry$Shape.unit);
+
+export { main };
+|}
+    (body in_place.entry);
+  check string "and not from the directory of the output"
+    {|import * as $Geometry$Shape from "./Geometry/Shape.mjs";
+
+const main = $Geometry$Shape.area($Geometry$Shape.unit);
+
+export { main };
+|}
+    (body at_the_top.entry);
+  check (list string) "the other modules are where they were"
+    (List.map fst at_the_top.modules)
+    (List.map fst in_place.modules);
+  (* An entry without dots is in the directory of the output either way. *)
+  match
+    Codegen.generate_program ~entry_in_place:true
+      (checked_program (with_geometry "import Geometry.Shape\nmain = 1"))
+  with
+  | Error diagnostic -> fail diagnostic.message
+  | Ok compiled -> check int "a plain entry" 0 compiled.entry_down
 
 let test_program_is_a_module_for_each_file () =
   let files =
@@ -2582,6 +2670,125 @@ export { main };
           test_case "the runner of a module prints the main it exposes" `Quick
             (shows_program {|console.log(String($entry.main));|}
                [ ("A.mn", "module A exposing (main)\nx = 1\nmain = x + 1") ]);
+        ] );
+      ( "modules in directories",
+        [
+          test_case "a module is written where its name says" `Quick
+            (is_written_as
+               [
+                 "midnite/Option.mjs";
+                 "Geometry/Shape.mjs";
+                 "Geometry/Solid/Cube.mjs";
+                 "entry";
+               ]
+               (with_geometry
+                  "import Geometry.Solid.Cube\nimport Geometry.Shape\nmain = 1"));
+          test_case "a name of it is a member of the import" `Quick
+            (generates_module "entry"
+               {|import * as $Geometry$Shape from "./Geometry/Shape.mjs";
+
+const main = $Geometry$Shape.area($Geometry$Shape.Circle(2.0));
+
+export { main };
+|}
+               (with_geometry
+                  "import Geometry.Shape\n\
+                   main = Geometry.Shape.area(Geometry.Shape.Circle(2.0))"));
+          test_case "another name for the module is the same import" `Quick
+            (generates_module "entry"
+               {|import * as $Geometry$Shape from "./Geometry/Shape.mjs";
+
+const main = $Geometry$Shape.area($Geometry$Shape.unit);
+
+export { main };
+|}
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   main = Shape.area(Shape.unit)"));
+          test_case "also for a module without dots" `Quick
+            (generates_module "entry"
+               {|import * as $Shape from "./Shape.mjs";
+
+const main = $Shape.area($Shape.unit);
+
+export { main };
+|}
+               (with_shape "import Shape as S\nmain = S.area(S.unit)"));
+          test_case "constructors, patterns and listed names under it" `Quick
+            (generates_module "entry"
+               {|import * as $Geometry$Shape from "./Geometry/Shape.mjs";
+
+function round(shape) {
+  if (shape.$ === "Circle") {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+const main = round($Geometry$Shape.Dot) && $Geometry$Shape.area($Geometry$Shape.unit) > 1.0;
+
+export { round, main };
+|}
+               (with_geometry
+                  "import Geometry.Shape as S exposing (area)\n\
+                   fun round(shape) =\n\
+                  \  match shape with\n\
+                  \  | S.Circle(_) -> True\n\
+                  \  | S.Dot -> False\n\
+                  \  end\n\
+                   main = round(S.Dot) and area(S.unit) > 1.0"));
+          test_case "the only constructor of a type is not tested under it"
+            `Quick
+            (generates_module "entry"
+               {|import * as $Geometry$Solid$Cube from "./Geometry/Solid/Cube.mjs";
+
+function edge(cube) {
+  const side = cube.$0;
+  return side;
+}
+
+const main = edge($Geometry$Solid$Cube.Cube(2.0));
+
+export { edge, main };
+|}
+               (with_geometry
+                  "import Geometry.Solid.Cube as Box\n\
+                   fun edge(cube) =\n\
+                  \  match cube with\n\
+                  \  | Box.Cube(side) -> side\n\
+                  \  end\n\
+                   main = edge(Box.Cube(2.0))"));
+          test_case "a module goes back up for what it imports" `Quick
+            (generates_module "Geometry/Solid/Cube.mjs"
+               {|import * as $Option from "../../midnite/Option.mjs";
+import * as $Geometry$Shape from "../../Geometry/Shape.mjs";
+
+function Cube($0) {
+  return { $: "Cube", $0: $0 };
+}
+
+function face(cube) {
+  const side = cube.$0;
+  return $Geometry$Shape.Circle(side);
+}
+
+const smallest = $Option.Some($Geometry$Shape.unit);
+
+export { Cube, face, smallest };
+|}
+               (with_geometry "import Geometry.Solid.Cube\nmain = 1"));
+          test_case "an entry in a directory" `Quick test_entry_in_its_own_place;
+          test_case "the runner writes a type under the other name" `Quick
+            (shows_program
+               {|console.log($show($entry.main, ["List", ["Box.Cube"]], { "Box.Cube": { Cube: ["Box.Cube", ["Float"]] } }));|}
+               (with_geometry
+                  "import Geometry.Solid.Cube as Box\nmain = [Box.Cube(2.0)]"));
+          test_case "and under the whole name of a module in a directory" `Quick
+            (shows_program
+               {|console.log($show($entry.main, ["Geometry.Shape.Shape"], { "Geometry.Shape.Shape": { Circle: ["Geometry.Shape.Circle", ["Float"]], Dot: ["Geometry.Shape.Dot", []] } }));|}
+               (with_geometry
+                  "import Geometry.Shape\nmain = Geometry.Shape.unit"));
         ] );
       ( "the standard library",
         [
