@@ -2,7 +2,7 @@ open Alcotest
 open Frontend
 
 let parse source =
-  match Parser.parse_expression ~filename:"test.mn" source with
+  match Parser.parse_expression ~filename:"test.nite" source with
   | Ok expr -> expr
   | Error diagnostic -> fail diagnostic.message
 
@@ -309,7 +309,7 @@ let show_foreign (foreign : Ast.foreign_decl) =
 (* The header of a file and its imports, then its types, then its foreign
    functions, then its functions and values. *)
 let program source =
-  match Parser.parse_program ~filename:"test.mn" source with
+  match Parser.parse_program ~filename:"test.nite" source with
   | Ok program ->
       String.concat " "
         (List.map show_header (Option.to_list program.header)
@@ -324,7 +324,7 @@ let program_parses_as expected source () =
 
 (* The diagnostic for [source] parsed as a whole file: "line:column: message". *)
 let program_error source =
-  match Parser.parse_program ~filename:"test.mn" source with
+  match Parser.parse_program ~filename:"test.nite" source with
   | Ok _ -> fail ("expected a parse error for: " ^ source)
   | Error diagnostic ->
       Printf.sprintf "%d:%d: %s" diagnostic.location.position.line
@@ -335,20 +335,20 @@ let fails_with expected source () =
 
 (* The hint of the diagnostic for [source] parsed as a whole file. *)
 let hints expected source () =
-  match Parser.parse_program ~filename:"test.mn" source with
+  match Parser.parse_program ~filename:"test.nite" source with
   | Ok _ -> fail ("expected a parse error for: " ^ source)
   | Error diagnostic ->
       check (option string) source (Some expected) diagnostic.hint
 
 (* [source], parsed as a whole file, is rejected without a hint. *)
 let has_no_hint source () =
-  match Parser.parse_program ~filename:"test.mn" source with
+  match Parser.parse_program ~filename:"test.nite" source with
   | Ok _ -> fail ("expected a parse error for: " ^ source)
   | Error diagnostic -> check (option string) source None diagnostic.hint
 
 let test_foreign_locations () =
   match
-    Parser.parse_program ~filename:"test.mn"
+    Parser.parse_program ~filename:"test.nite"
       "foreign fun same(a : t, b : t) : Bool where t : Eq\nx = 1"
   with
   | Ok { foreign = [ same ]; declarations = [ _ ]; _ } ->
@@ -362,7 +362,7 @@ let test_foreign_locations () =
   | Error diagnostic -> fail diagnostic.message
 
 let test_expression_must_end () =
-  match Parser.parse_expression ~filename:"test.mn" "1 2" with
+  match Parser.parse_expression ~filename:"test.nite" "1 2" with
   | Ok _ -> fail "trailing input was accepted"
   | Error diagnostic ->
       check string "message"
@@ -402,7 +402,7 @@ let test_module_locations () =
      import Palette\n\
      area = 1"
   in
-  match Parser.parse_program ~filename:"test.mn" source with
+  match Parser.parse_program ~filename:"test.nite" source with
   | Error diagnostic -> fail diagnostic.message
   | Ok { header = Some header; imports = [ point; palette ]; _ } -> (
       check (pair int int) "the header" (0, 39) (span header.location);
@@ -455,7 +455,7 @@ let test_qualified_type_and_pattern_locations () =
     "fun f(s : Shape.Shape, o : Option.Option(Int)) =\n\
     \  match s with | Shape.Circle(r) -> r | Shape.Dot -> 0 end"
   in
-  match Parser.parse_program ~filename:"test.mn" source with
+  match Parser.parse_program ~filename:"test.nite" source with
   | Ok
       {
         declarations =
@@ -490,7 +490,7 @@ let test_qualified_type_and_pattern_locations () =
 
 let test_hint_for_missing_operator () =
   match
-    Parser.parse_program ~filename:"test.mn" "main = let total = a b in total"
+    Parser.parse_program ~filename:"test.nite" "main = let total = a b in total"
   with
   | Ok _ -> fail "expected a parse error"
   | Error diagnostic ->
@@ -580,7 +580,7 @@ let test_list_and_string_locations () =
   (* A column counts characters, so text that is not ASCII moves what follows
      it by one column for each character, whatever its bytes. *)
   match
-    Parser.parse_program ~filename:"test.mn"
+    Parser.parse_program ~filename:"test.nite"
       "main = \"h\xC3\xA9 \xF0\x9F\x98\x80\" + $"
   with
   | Ok _ -> fail "expected a parse error"
@@ -589,7 +589,7 @@ let test_list_and_string_locations () =
 
 let test_type_declaration_location () =
   match
-    Parser.parse_program ~filename:"test.mn"
+    Parser.parse_program ~filename:"test.nite"
       "type Option(a)\n  = Some(a)\n  | None\nmain = 1"
   with
   | Ok { types = [ decl ]; _ } -> (
@@ -2626,7 +2626,8 @@ let () =
                "1:8: a module goes by its name, not by a path in quotes"
                "import \"shape\"");
           test_case "a path in quotes gets a hint" `Quick
-            (hints "write `import Shape` for the module in the file `Shape.mn`"
+            (hints
+               "write `import Shape` for the module in the file `Shape.nite`"
                "import \"shape\"");
           test_case "no name" `Quick
             (fails_with
@@ -3093,7 +3094,7 @@ let () =
                "defmodule Shape do\nend");
           test_case "defmodule gets a hint" `Quick
             (hints
-               "the module `Shape` is the file `Shape.mn`, which starts with \
+               "the module `Shape` is the file `Shape.nite`, which starts with \
                 `module Shape exposing (…)`"
                "defmodule Shape do\nend");
           test_case "pub, as in Rust" `Quick

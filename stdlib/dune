@@ -6,7 +6,7 @@
  (targets standard_library.ml)
  (deps
   (:sources
-   (glob_files *.mn)))
+   (glob_files *.nite)))
  (action
   (with-stdout-to
    %{targets}

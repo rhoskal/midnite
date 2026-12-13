@@ -5,7 +5,7 @@ open Semantics
 let extension = Loader.extension
 
 let source_file =
-  let doc = "The Midnite source file ($(b,.mn))." in
+  let doc = "The Midnite source file ($(b,.nite))." in
   Arg.(required & pos 0 (some non_dir_file) None & info [] ~docv:"FILE" ~doc)
 
 let write path source =

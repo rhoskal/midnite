@@ -4,7 +4,7 @@ open Frontend
 let string_of_kind = Token.kind_name
 
 let test_empty_input () =
-  let lexer = Lexer.create "" "test.mn" in
+  let lexer = Lexer.create "" "test.nite" in
 
   let tok = Lexer.next_token lexer in
   check string "kind" "EOF" (string_of_kind tok.kind);
@@ -13,7 +13,7 @@ let test_empty_input () =
   check int "column" 1 tok.location.position.column
 
 let test_only_whitespace () =
-  let lexer = Lexer.create "   \t  \n  \r\n   " "test.mn" in
+  let lexer = Lexer.create "   \t  \n  \r\n   " "test.nite" in
 
   let tok = Lexer.next_token lexer in
   check string "kind" "EOF" (string_of_kind tok.kind);
@@ -22,7 +22,7 @@ let test_only_whitespace () =
   check int "column" 4 tok.location.position.column
 
 let test_tabs_around_number () =
-  let lexer = Lexer.create "\t42\t" "test.mn" in
+  let lexer = Lexer.create "\t42\t" "test.nite" in
 
   let tok = Lexer.next_token lexer in
   check string "kind" "Int" (string_of_kind tok.kind);
@@ -34,7 +34,7 @@ let test_tabs_around_number () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_whitespace_around_numbers () =
-  let lexer = Lexer.create "  \t 42 \n  123  \r\n   " "test.mn" in
+  let lexer = Lexer.create "  \t 42 \n  123  \r\n   " "test.nite" in
 
   let tok1 = Lexer.next_token lexer in
   check string "kind" "Int" (string_of_kind tok1.kind);
@@ -52,7 +52,7 @@ let test_whitespace_around_numbers () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_single_integer () =
-  let lexer = Lexer.create "42" "test.mn" in
+  let lexer = Lexer.create "42" "test.nite" in
 
   let tok1 = Lexer.next_token lexer in
   check string "kind" "Int" (string_of_kind tok1.kind);
@@ -64,7 +64,7 @@ let test_single_integer () =
   check string "EOF" "EOF" (string_of_kind tok2.kind)
 
 let test_multiple_integers () =
-  let lexer = Lexer.create "10 20 30" "test.mn" in
+  let lexer = Lexer.create "10 20 30" "test.nite" in
 
   let tok1 = Lexer.next_token lexer in
   check string "kind" "Int" (string_of_kind tok1.kind);
@@ -88,7 +88,7 @@ let test_multiple_integers () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_unrecognized () =
-  let lexer = Lexer.create "42 @ 99" "test.mn" in
+  let lexer = Lexer.create "42 @ 99" "test.nite" in
 
   let tok1 = Lexer.next_token lexer in
   check string "kind" "Int" (string_of_kind tok1.kind);
@@ -112,7 +112,7 @@ let test_unrecognized () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_binary_operators () =
-  let lexer = Lexer.create "+ - * ^" "test.mn" in
+  let lexer = Lexer.create "+ - * ^" "test.nite" in
 
   let tok1 = Lexer.next_token lexer in
   check string "kind" "Plus" (string_of_kind tok1.kind);
@@ -142,7 +142,7 @@ let test_binary_operators () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_operators_with_numbers () =
-  let lexer = Lexer.create "42 + 17 * 3 div 9 - 5" "test.mn" in
+  let lexer = Lexer.create "42 + 17 * 3 div 9 - 5" "test.nite" in
 
   (* 42 *)
   let t1 = Lexer.next_token lexer in
@@ -193,7 +193,7 @@ let test_operators_with_numbers () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_parentheses () =
-  let lexer = Lexer.create "( )" "test.mn" in
+  let lexer = Lexer.create "( )" "test.nite" in
 
   let tok1 = Lexer.next_token lexer in
   check string "kind" "LParen" (string_of_kind tok1.kind);
@@ -209,7 +209,7 @@ let test_parentheses () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_parentheses_with_numbers () =
-  let lexer = Lexer.create "(42)" "test.mn" in
+  let lexer = Lexer.create "(42)" "test.nite" in
 
   let tok1 = Lexer.next_token lexer in
   check string "kind" "LParen" (string_of_kind tok1.kind);
@@ -227,7 +227,7 @@ let test_parentheses_with_numbers () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_parentheses_with_operators () =
-  let lexer = Lexer.create "(1 + 2) * 3" "test.mn" in
+  let lexer = Lexer.create "(1 + 2) * 3" "test.nite" in
 
   (* ( *)
   let tok1 = Lexer.next_token lexer in
@@ -268,7 +268,7 @@ let test_parentheses_with_operators () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_integer_with_underscores () =
-  let lexer = Lexer.create "1_000" "test.mn" in
+  let lexer = Lexer.create "1_000" "test.nite" in
 
   let tok = Lexer.next_token lexer in
   check string "kind" "Int" (string_of_kind tok.kind);
@@ -278,7 +278,7 @@ let test_integer_with_underscores () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_multiple_underscore_groups () =
-  let lexer = Lexer.create "10_20_30" "test.mn" in
+  let lexer = Lexer.create "10_20_30" "test.nite" in
 
   let tok = Lexer.next_token lexer in
   check string "kind" "Int" (string_of_kind tok.kind);
@@ -288,7 +288,7 @@ let test_multiple_underscore_groups () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_trailing_underscore_invalid () =
-  let lexer = Lexer.create "1000_" "test.mn" in
+  let lexer = Lexer.create "1000_" "test.nite" in
 
   let tok = Lexer.next_token lexer in
   check string "kind" "Error" (string_of_kind tok.kind);
@@ -298,7 +298,7 @@ let test_trailing_underscore_invalid () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_consecutive_underscores_invalid () =
-  let lexer = Lexer.create "1__000" "test.mn" in
+  let lexer = Lexer.create "1__000" "test.nite" in
 
   let tok = Lexer.next_token lexer in
   check string "kind" "Error" (string_of_kind tok.kind);
@@ -308,7 +308,7 @@ let test_consecutive_underscores_invalid () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_leading_underscore_is_a_name () =
-  let lexer = Lexer.create "_1000" "test.mn" in
+  let lexer = Lexer.create "_1000" "test.nite" in
 
   let tok = Lexer.next_token lexer in
   check string "kind" "LowerIdent" (string_of_kind tok.kind);
@@ -318,7 +318,7 @@ let test_leading_underscore_is_a_name () =
   check string "EOF" "EOF" (string_of_kind eof.kind)
 
 let test_underscores_with_operators () =
-  let lexer = Lexer.create "1_000 + 2_000 * 3" "test.mn" in
+  let lexer = Lexer.create "1_000 + 2_000 * 3" "test.nite" in
 
   let t1 = Lexer.next_token lexer in
   check string "kind" "Int" (string_of_kind t1.kind);
@@ -343,7 +343,7 @@ let test_underscores_with_operators () =
 
 (* Lex [source] to the end and return every token before EOF. *)
 let tokens source =
-  let lexer = Lexer.create source "test.mn" in
+  let lexer = Lexer.create source "test.nite" in
   let rec loop collected =
     let tok = Lexer.next_token lexer in
     match tok.kind with
@@ -442,7 +442,7 @@ let test_bar () =
   check (list string) "lexemes" [ "|"; "x"; "->"; "x" ] (lexemes "|x->x")
 
 let test_copy () =
-  let lexer = Lexer.create "one two three" "test.mn" in
+  let lexer = Lexer.create "one two three" "test.nite" in
   ignore (Lexer.next_token lexer);
   let ahead = Lexer.copy lexer in
   check string "the copy reads on from the same place" "two"

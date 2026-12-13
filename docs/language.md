@@ -31,11 +31,11 @@ main : Int =
   factorial(5) + sum_of_squares(3, 4)
 ```
 
-`midnite run math.mn` prints `145`. `midnite build math.mn` writes `math.mjs`,
+`midnite run math.nite` prints `145`. `midnite build math.nite` writes `math.mjs`,
 an ES module that exports every top-level declaration.
 
 Every type annotation in this program could be left out: types are
-[inferred](#type-inference). `midnite check math.mn` compiles nothing and
+[inferred](#type-inference). `midnite check math.nite` compiles nothing and
 prints the type of every declaration, written the way its annotations would
 be:
 
@@ -48,7 +48,7 @@ main : Int
 
 ## Source text
 
-- Source files end in `.mn` and are UTF-8 text. An error message counts a
+- Source files end in `.nite` and are UTF-8 text. An error message counts a
   column in characters, not in bytes.
 - Whitespace, including newlines and indentation, is not significant. A
   [string](#strings) is one token, and it ends on the line it starts on.
@@ -915,7 +915,7 @@ A program can span files. Each file is a module: it says what it exposes, and
 other files import it by name.
 
 ```
-# Shape.mn
+# Shape.nite
 module Shape exposing (Shape(..), area)
 
 type Shape = Circle(Float) | Rectangle(Float, Float)
@@ -928,23 +928,23 @@ fun area(shape) =
 ```
 
 ```
-# report.mn
+# report.nite
 import Shape exposing (Shape(..))
 
 main = Float.round(Shape.area(Circle(2.0)))
 ```
 
-`midnite run report.mn` prints `12`. `Float` is a module of the
+`midnite run report.nite` prints `12`. `Float` is a module of the
 [standard library](#the-standard-library), which every file has without an
 import.
 
 A module can be in a directory, which puts a dot in its name, and an import
-can give a module another name. With `Shape.mn` moved to `Geometry/Shape.mn`,
+can give a module another name. With `Shape.nite` moved to `Geometry/Shape.nite`,
 where its header says `module Geometry.Shape exposing (Shape(..), area)`,
 the report reads:
 
 ```
-# report.mn
+# report.nite
 import Geometry.Shape as Shape exposing (Shape(..))
 
 main = Float.round(Shape.area(Circle(2.0)))
@@ -956,31 +956,31 @@ main = Float.round(Shape.area(Circle(2.0)))
   `module Name exposing (…)`, and its declarations run to the end of the
   file. Nothing closes a module: there is no `end`. A file holds one module,
   and modules do not nest.
-- **A module has the name of its file.** `Shape` lives in `Shape.mn`, and the
+- **A module has the name of its file.** `Shape` lives in `Shape.nite`, and the
   compiler checks that the header and the file agree. The case of the letters
-  counts on every system: `shape.mn` is not the module `Shape`, also where
+  counts on every system: `shape.nite` is not the module `Shape`, also where
   the file system would open it under that name.
 - **A dot in the name of a module is a directory.** `Geometry.Shape` lives in
-  `Geometry/Shape.mn`, its header says `module Geometry.Shape exposing (…)`,
+  `Geometry/Shape.nite`, its header says `module Geometry.Shape exposing (…)`,
   and the case of each directory counts as the file's does. The name is a
   path and nothing more: the module is not inside a module called
   `Geometry`, and the two see no more of each other than any two modules do.
-  A file `Geometry.mn` can be there beside the directory.
+  A file `Geometry.nite` can be there beside the directory.
 - **A file with no header is a script.** It can import modules, nothing can
   import it, and it has to define `main`. Every program written before
   modules is a script.
 - **The entry is the file the command names,** as in
-  `midnite run report.mn`. No file name is special, `Main.mn` included.
+  `midnite run report.nite`. No file name is special, `Main.nite` included.
 - **An imported module is looked for from the directory of the entry file,**
   unless it has the name of a standard module. There is no project file and
   no search path. The name is the whole path from there, whichever file
-  writes the import: `Geometry/Shape.mn` imports the file beside it as
-  `Geometry.Point`, and `Point` would be `Point.mn` beside the entry.
+  writes the import: `Geometry/Shape.nite` imports the file beside it as
+  `Geometry.Point`, and `Point` would be `Point.nite` beside the entry.
 - **An entry with dots in its name is that many directories down.**
-  `midnite run Geometry/Demo.mn`, on a file that says `module Geometry.Demo`,
+  `midnite run Geometry/Demo.nite`, on a file that says `module Geometry.Demo`,
   looks for the other modules from the directory that holds `Geometry`. The
   path that the command is given ends the way the name says, so
-  `src/Geometry/Demo.mn` is fine, and `Demo.mn` from inside `Geometry` is an
+  `src/Geometry/Demo.nite` is fine, and `Demo.nite` from inside `Geometry` is an
   error that says how to name the file.
 - **Only the files that the entry reaches are read.** A broken file that
   nothing imports does not stop a build.
@@ -1055,9 +1055,9 @@ import Geometry.Point as Point exposing (Point)
   dot and after `module` and `import`. So after
   `import Shape exposing (Shape)` the type is `Shape` and the function is
   `Shape.area`.
-- **A module does not qualify its own names.** Inside `Shape.mn` the function
+- **A module does not qualify its own names.** Inside `Shape.nite` the function
   is `area`, and `Shape.area` is an error. So is `Geometry.Shape.area` inside
-  `Geometry/Shape.mn`.
+  `Geometry/Shape.nite`.
 
 ### Clashes
 
@@ -1080,7 +1080,7 @@ The [no-shadowing rule](#expressions) reads across modules like this:
 ### What a module exposes
 
 ```
-# UserId.mn
+# UserId.nite
 module UserId exposing (UserId, from_int, to_int)
 
 type UserId = UserId(Int)
@@ -1119,7 +1119,7 @@ fun to_int(id) =
 ### `main` in a module
 
 - **Any module can define a `main`,** and it is never a function.
-- **A module with a header lists `main` to be run.** `midnite run App.mn`
+- **A module with a header lists `main` to be run.** `midnite run App.nite`
   needs `main` in the exposing list of `App`.
 - **No module can use another module's `main`:** neither `App.main` nor
   `import App exposing (main)`.
@@ -1172,7 +1172,7 @@ matches `Shape.Rectangle(_, _)`", and for what `midnite run` prints, which
 goes by the entry. Two different types never print alike, which is why the
 name that `as` gives cannot be the name of another module of the program.
 
-- `midnite check Shape.mn` prints the declarations of that file and of no
+- `midnite check Shape.nite` prints the declarations of that file and of no
   other, the private ones included.
 - `midnite run` prints a value of an opaque type as it was built,
   constructors and all, as in `UserId.UserId(7)`. That is the tool's view; no
@@ -1223,7 +1223,7 @@ imports anything.
   works on.
 - **What a module of the library does not expose is not there.**
   `List.map_onto` is an error that says `List` has no such value, although
-  `List.mn` declares one for its own use.
+  `List.nite` declares one for its own use.
 
 ### Names in scope without an import
 
@@ -1300,8 +1300,8 @@ type Option(a) = Some(a) | None
 type Result(value, error) = Ok(value) | Err(error)
 ```
 
-- **They are ordinary declarations,** in the library's `Option.mn` and
-  `Result.mn`, and everything that holds for a
+- **They are ordinary declarations,** in the library's `Option.nite` and
+  `Result.nite`, and everything that holds for a
   [declared type](#type-declarations) holds for them: a `match` takes one
   apart and has to cover both constructors, `==` compares two, and `Some` is
   an `(a) -> Option(a)` that can be passed along.
@@ -1384,7 +1384,7 @@ main = describe(List.filter(List.range(1, 10), even))
 - **A list of any length.** Each function is written so that the backend
   [makes a loop of it](#javascript-output), and takes no more of the stack
   for a long list than for a short one.
-- **They are written in Midnite,** in `List.mn` and `String.mn`, apart from
+- **They are written in Midnite,** in `List.nite` and `String.nite`, apart from
   the three that look into a `String`, which are
   [foreign functions](#foreign-functions).
 - **What another language calls one of them is an error that names it:**
@@ -1401,7 +1401,7 @@ A function that Midnite cannot define is declared in the standard library
 with `foreign fun`, and each backend implements it:
 
 ```
-# Float.mn
+# Float.nite
 module Float exposing (round, floor, ceiling, truncate, to_string)
 
 foreign fun round(x : Float) : Int
@@ -1542,7 +1542,7 @@ and `foreign` is a `lower` everywhere else.
 Each ES module carries the `$` helpers it uses, and no others. A `$` cannot
 appear in a Midnite name, so they cannot clash with a program's own names.
 
-`midnite build report.mn` writes the JavaScript module of every file beside
+`midnite build report.nite` writes the JavaScript module of every file beside
 the file: `report.mjs`, `Shape.mjs`, `Geometry/Shape.mjs`. With `-o`, the
 entry is written to the path given, and every other module from the directory
 of that path, under its own name and in a directory for each dot before it.

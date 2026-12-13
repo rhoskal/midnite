@@ -312,7 +312,7 @@ that someone will want to reopen.
   `HTTPClient`, and taking the name from the file, as OCaml does, leaves it
   out of a header that is there anyway. The price is capitalised file names.
   The case is compared with the directory's own listing, because macOS would
-  open `geometry.mn` for `import Geometry` and Linux would not.
+  open `geometry.nite` for `import Geometry` and Linux would not.
 - **A file with no header is a script,** although every file having one is
   the stricter rule. The header of a file that nothing imports says nothing:
   its name is never used and its exposing list has no reader. It would be a
@@ -335,11 +335,11 @@ that someone will want to reopen.
   imports of it.
 - **The header of the entry says where the program is.** With no project
   file, something has to say which directory the dotted names count from.
-  The directory the command runs in would make `midnite run ../app/main.mn`
+  The directory the command runs in would make `midnite run ../app/main.nite`
   find nothing. The header is there anyway and already has to agree with the
-  path: `module Geometry.Demo` in `Geometry/Demo.mn` puts the program one
+  path: `module Geometry.Demo` in `Geometry/Demo.nite` puts the program one
   directory up. The path is compared as it was typed, so
-  `cd Geometry && midnite run Demo.mn` is an error and not a guess; asking
+  `cd Geometry && midnite run Demo.nite` is an error and not a guess; asking
   the file system where the file really is would accept it, and can come
   later.
 - **Without `as`, a module goes by its whole name.** Elixir's
@@ -490,7 +490,7 @@ that someone will want to reopen.
   function that fills the cells in place, in one walk; it was left because
   the library is the first program of any size in the language and should
   be written in it. If the language comes to promise loops for more shapes of
-  call (see "How deep a program can recurse"), `List.mn` can go back to the
+  call (see "How deep a program can recurse"), `List.nite` can go back to the
   natural definitions and nothing else changes.
 - **`List.fold` gives its function the value so far first,** as in OCaml;
   Elm and Elixir give it the element first. It is "data first" for the
@@ -520,7 +520,7 @@ that someone will want to reopen.
   is about and what the functions over it will work on, and the error is the
   rest. It is hard to change once annotations are written against it.
 - **A primitive is declared in the library's source and implemented by each
-  backend.** The alternative that keeps it in the compiler leaves `Float.mn`
+  backend.** The alternative that keeps it in the compiler leaves `Float.nite`
   without `round`, so the source of a module is not its listing.
   The one that names backend code in the declaration, as in the early sketch
   `foreign fun … = "zig_bitwise_and"` and in Elm's kernel files, cannot serve

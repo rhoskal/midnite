@@ -7,12 +7,12 @@
     from the name of its file, a cycle and a syntax error are all reported
     before any type is checked, and a file that nothing imports is never read.
 
-    A module is the file with its name: [Shape] is [Shape.mn], in the directory
-    of the entry. A dot in the name is a directory, so [Geometry.Shape] is
-    [Geometry/Shape.mn] from there, whichever file imports it. Each part of the
-    name is compared with what its directory lists, so its case counts on every
-    system, also where the file system would open [shape.mn] under either
-    spelling.
+    A module is the file with its name: [Shape] is [Shape.nite], in the
+    directory of the entry. A dot in the name is a directory, so
+    [Geometry.Shape] is [Geometry/Shape.nite] from there, whichever file imports
+    it. Each part of the name is compared with what its directory lists, so its
+    case counts on every system, also where the file system would open
+    [shape.nite] under either spelling.
 
     A file with a header is a module, and the header has to name it as its file
     does. A file without one is a script: it can be the entry, and nothing can
@@ -80,7 +80,7 @@ val parts : string -> string list
 
 val module_path : string -> string
 (** [module_path name] is where the file of the module [name] is, from the
-    directory that holds its program: ["Geometry/Shape.mn"] for
+    directory that holds its program: ["Geometry/Shape.nite"] for
     ["Geometry.Shape"]. *)
 
 val defaults : (string * string list) list
