@@ -1111,6 +1111,21 @@ and parse_arguments parser ~constructs : Ast.argument list =
               | _ ->
                   (* The variable of that name. *)
                   Ast.Named (name, Ast.mk name.location (Ast.Var name.node)))
+          | _ when Option.is_some (Token.keyword name_tok.lexeme) ->
+              (* [String.replace(text, ~each = "a", ~with = "b")]. No
+                 parameter has the name of a keyword, so this is a guess at a
+                 name of the library. *)
+              Diagnostics.fail name_tok.location
+                ?hint:
+                  (if name_tok.kind = With then
+                     Some
+                       "`String.replace` takes what it puts in as `~by`: \
+                        `String.replace(text, ~each = \"a\", ~by = \"b\")`"
+                   else None)
+                (Printf.sprintf
+                   "`%s` is a reserved word, so no argument is given by that \
+                    name"
+                   name_tok.lexeme)
           | _ ->
               Diagnostics.fail name_tok.location
                 (Printf.sprintf

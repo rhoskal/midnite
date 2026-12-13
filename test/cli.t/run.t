@@ -1155,6 +1155,88 @@ A `String` is not a list, and neither has methods.
   midnite: could not compile slice.nite
   [123]
 
+`String.split` gives the parts of a `String` between the places where a
+separator is found, one more than the times it is found, and `List.join`
+undoes it. `String.replace` is the two together, and the three that trim take
+white space off the ends.
+
+  $ midnite run library/scores.nite
+  Pair("Ada......12\nGrace.....7\nnot an entry: nobody\nnot an entry: Lin: 3: 4", Pair([["a", "b", "", "c"], [""], ["", "a"], ["", "a", "😀", "b", ""]], ["a+b+c", "-a-b-c-", "5 $&", "a  |", "  a|", "a b"]))
+  $ midnite check library/scores.nite
+  type Entry = Entry(name : String, score : String)
+  fun parse(line : String) : Option(Entry)
+  fun row(entry : Entry) : String
+  fun show(line : String) : String
+  table : String
+  main : Pair(String, Pair(List(List(String)), List(String)))
+
+White space is the 25 characters that `Char.whitespace?` says, for the
+functions that trim as well: the program asks about every character there is.
+
+  $ midnite run library/whitespace.nite
+  Pair(True, 25)
+
+In JavaScript a split is JavaScript's own but for the empty separator, and a
+trim goes by the white space of Midnite and not by JavaScript's.
+
+  $ midnite build library/scores.nite -o scores/scores.mjs
+  Compiled library/scores.nite to scores/scores.mjs
+  $ grep -A 2 -e '^function .split' scores/scores.mjs
+  function $split(text, separator) {
+    return $list(separator === "" ? ["", ...text, ""] : text.split(separator));
+  }
+  $ grep -e '^const table' scores/scores.mjs
+  const table = $List.join($List.map($split(" Ada : 12\nGrace:7\nnobody\nLin: 3: 4", "\n"), show), "\n");
+  $ grep -A 1 -e 'function replace' scores/midnite/String.mjs
+  function replace(text, each, by) {
+    return $List.join($split(text, each), by);
+  $ grep -A 1 -e 'function trim(' scores/midnite/String.mjs
+  function trim(text) {
+    return $trim_end($trim_start(text));
+
+What another language calls one of them, or one of their arguments, is an
+error that names it.
+
+  $ cat > swap.nite << EOF
+  > main = String.replace("a-b", ~each = "-", ~with = "+")
+  > EOF
+  $ midnite run swap.nite
+  swap.nite:1:44: error: `with` is a reserved word, so no argument is given by that name
+  
+   1 | main = String.replace("a-b", ~each = "-", ~with = "+")
+     |                                            ^^^^
+  
+  hint: `String.replace` takes what it puts in as `~by`: `String.replace(text, ~each = "a", ~by = "b")`
+  
+  midnite: could not compile swap.nite
+  [123]
+  $ cat > lines.nite << EOF
+  > main = String.lines("a\nb")
+  > EOF
+  $ midnite run lines.nite
+  lines.nite:1:15: error: the module `String` has no value named `lines`
+  
+   1 | main = String.lines("a\nb")
+     |               ^^^^^
+  
+  hint: split the text where a line ends: `String.split(text, ~separator = "\n")`
+  
+  midnite: could not compile lines.nite
+  [123]
+  $ cat > shout.nite << EOF
+  > main = String.to_upper("a")
+  > EOF
+  $ midnite run shout.nite
+  shout.nite:1:15: error: the module `String` has no value named `to_upper`
+  
+   1 | main = String.to_upper("a")
+     |               ^^^^^^^^
+  
+  hint: nothing changes the case of a String yet: that takes Unicode's tables
+  
+  midnite: could not compile shout.nite
+  [123]
+
 What a function of the library works on comes first, and every other value
 is given by name, so a call says what each of them is.
 

@@ -1,0 +1,23 @@
+# Whether the two that trim agree with `Char.whitespace?` about the character
+# with this number, if it is one.
+fun agrees?(number) =
+  match Int.to_char(number) with
+  | None -> True
+  | Some(char) ->
+      let
+        text = Char.to_string(char)
+        white = Char.whitespace?(char)
+      in
+      (String.trim_start(text) == "") == white
+        and (String.trim_end(text) == "") == white
+  end
+
+fun white?(number) =
+  match Int.to_char(number) with
+  | None -> False
+  | Some(char) -> Char.whitespace?(char)
+  end
+
+every = List.range(0, ~through = 1114111)
+
+main = Pair(List.all?(every, agrees?), List.length(List.filter(every, white?)))

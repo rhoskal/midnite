@@ -921,8 +921,12 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   are [`Char`s](#characters): [`String.length`](#the-characters-of-a-string),
   `String.at`, `String.take`, `String.drop`, and `String.to_list` for the
   list of them. A `String` is not itself a list of characters, and
-  `text.length` and `text[0]` are errors that name the function. What splits
-  one, trims it or reads a number from it is
+  `text.length` and `text[0]` are errors that name the function.
+- **`String.split` cuts a `String` at a separator,** `String.replace` puts
+  one `String` in the place of another, and `String.trim` takes the white
+  space off its ends: see
+  [splitting, replacing and trimming](#splitting-replacing-and-trimming).
+  What reads a number from a `String` is
   [designed and not built](#characters-and-the-rest-of-string).
 - **A value is not written into a `String`.** `${` and `#{` are errors inside
   a literal, so that either can come to mean that later without changing a
@@ -1889,7 +1893,7 @@ modules:
 |---|---|
 | `Int` | The functions `to_float`, `to_string` and `to_char` |
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
-| `String` | The functions `length`, `at`, `take`, `drop`, `pad_start`, `pad_end`, `to_list`, `contains?`, `starts_with?`, `ends_with?` and `repeat` |
+| `String` | The functions `length`, `at`, `take`, `drop`, `pad_start`, `pad_end`, `to_list`, `split`, `replace`, `trim`, `trim_start`, `trim_end`, `contains?`, `starts_with?`, `ends_with?` and `repeat` |
 | `Char` | The functions `to_int`, `to_string`, `digit?` and `whitespace?` |
 | `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `partition`, `fold`, `reverse`, `take`, `drop`, `flatten`, `zip`, `unzip`, `range`, `join` and `to_string` |
 | `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default`, `map` and `and_then` |
@@ -2208,6 +2212,11 @@ The functions over [lists](#lists) and [strings](#strings):
 | `String.pad_start(text, ~width, ~fill)` | `(String, Int, Char) -> String` | `text` with as many `fill` in front of it as bring it to `width` characters: `String.pad_start("7", ~width = 3, ~fill = '0')` is `"007"`. `text` as it is when it has `width` characters or more |
 | `String.pad_end(text, ~width, ~fill)` | `(String, Int, Char) -> String` | The same with the `fill` after it: `String.pad_end("ab", ~width = 4, ~fill = '.')` is `"ab.."` |
 | `String.to_list(text)` | `(String) -> List(Char)` | The characters, in order: `String.to_list("hé")` is `['h', 'é']`. `[]` for `""` |
+| `String.split(text, ~separator)` | `(String, String) -> List(String)` | The parts of `text` between the places where `separator` is found: `String.split("a,b,,c", ~separator = ",")` is `["a", "b", "", "c"]` |
+| `String.replace(text, ~each, ~by)` | `(String, String, String) -> String` | `text` with `by` in the place of every `each`: `String.replace("a-b-c", ~each = "-", ~by = "+")` is `"a+b+c"` |
+| `String.trim(text)` | `(String) -> String` | `text` without the white space at its start and at its end: `String.trim("  hello, world \n")` is `"hello, world"` |
+| `String.trim_start(text)` | `(String) -> String` | `text` without the white space at its start |
+| `String.trim_end(text)` | `(String) -> String` | `text` without the white space at its end |
 | `String.contains?(text, ~part)` | `(String, String) -> Bool` | Whether `part` is somewhere in `text`: `String.contains?("midnite", ~part = "nit")` is `True`. `""` is in every `String` |
 | `String.starts_with?(text, ~prefix)` | `(String, String) -> Bool` | Whether `text` begins with `prefix`: `String.starts_with?("midnite", ~prefix = "mid")` is `True` |
 | `String.ends_with?(text, ~suffix)` | `(String, String) -> Bool` | Whether `text` ends with `suffix`: `String.ends_with?("midnite", ~suffix = "nite")` is `True` |
@@ -2267,16 +2276,17 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
   for a long list than for a short one.
 - **They are written in Midnite,** in `List.nite` and `String.nite`, apart
   from the ones that look into a `String`, which are
-  [foreign functions](#foreign-functions): the three that search it, and
-  `String.length`, `String.take`, `String.drop` and `String.to_list`.
+  [foreign functions](#foreign-functions): the three that search it,
+  `String.length`, `String.take`, `String.drop` and `String.to_list`, and
+  `String.split`, `String.trim_start` and `String.trim_end`.
 - **What another language calls one of them is an error that names it:**
   `List.head` says `List.first`, `List.foldl` says `List.fold`,
   `List.combine` says `List.zip`, and `String.join` says `List.join`. That goes for a predicate written without
   its `?` too: `List.is_empty` says `List.empty?`, and `String.contains` says
   `String.contains?`.
-- **Not there yet:** what splits a `String`, trims it or reads a number from
-  it is [designed and not built](#characters-and-the-rest-of-string), and sorting a list is
-  [not designed](#not-designed-yet).
+- **Not there yet:** what reads a number from a `String` is
+  [designed and not built](#characters-and-the-rest-of-string), and sorting
+  a list is [not designed](#not-designed-yet).
 
 ### The characters of a `String`
 
@@ -2356,6 +2366,91 @@ main =
   | `String.toList`, `String.chars`, `String.to_chars`, `String.codepoints`, `String.to_charlist` | `String.to_list` |
   | `String.fromList`, `String.from_list`, `String.of_list`, `String.from_chars` | `List.to_string` |
   | `String.reverse` | `String.to_list`, `List.reverse` and `List.to_string` |
+
+### Splitting, replacing and trimming
+
+`String.split`, `String.replace` and the three that trim are in the
+[table above](#list-and-string) too:
+
+```
+fun fields(line) =
+  String.split(line, ~separator = ",") |> List.map(String.trim)
+
+main =
+  Pair(
+    fields(" Ada , 12 ,, x "),
+    String.replace("2026-12-13", ~each = "-", ~by = "/")
+  )
+```
+
+`midnite run` prints `Pair(["Ada", "12", "", "x"], "2026/12/13")`.
+
+Splitting:
+
+- **There is one part more than the times the separator is found,** so the
+  list is never empty. A `text` without the separator is the one part:
+  `String.split("abc", ~separator = ",")` is `["abc"]`, and
+  `String.split("", ~separator = ",")` is `[""]`.
+- **A separator at the start, at the end or next to another leaves an empty
+  part there:** `String.split(",a,", ~separator = ",")` is `["", "a", ""]`.
+  Nothing is left out, and `List.filter` drops the parts that a program does
+  not want.
+- **The separator is found from the left, and never in characters that an
+  earlier find has taken:** `String.split("aaa", ~separator = "aa")` is
+  `["", "a"]`.
+- **It can be of any length,** as in `", "` and `"\r\n"`. It is compared by
+  characters, as `==` does, and nothing is normalised. It is a `String`: a
+  `Char` there is an error that says how a `String` is written.
+- **The empty `String` is found before every character and at the end,**
+  which is where `String.contains?` and the two beside it say that it is. So
+  `String.split("abc", ~separator = "")` is `["", "a", "b", "c", ""]`, and
+  `String.split("", ~separator = "")` is `["", ""]`. The characters of a
+  `String` are `String.to_list(text)`.
+- **`List.join` undoes a split:**
+  `String.split(text, ~separator) |> List.join(~separator)` is `text`,
+  whatever the two are.
+- **The type is `List(String)`, and it stays that.** That the list is never
+  empty is said here and not by the type: there is no type for a list that
+  cannot be empty. A `match` that wants the first part writes a branch for
+  `[]` all the same. Where the number of parts matters, a pattern in
+  brackets reads it: `| [name, points] -> …`.
+- **The lines of a text are a split at `"\n"`.** `String.lines` is an error
+  that says so.
+
+Replacing:
+
+- **`String.replace` is a split and a join:**
+  `String.replace(text, ~each, ~by)` is
+  `String.split(text, ~separator = each) |> List.join(~separator = by)`.
+  That says the rest. Every `each` is replaced, from the left, and none is
+  found inside what an earlier one took. What is put in is not searched
+  again: `String.replace("aaa", ~each = "a", ~by = "aa")` is `"aaaaaa"`.
+- **An empty `each` puts `by` before every character and at the end:**
+  `String.replace("abc", ~each = "", ~by = "-")` is `"-a-b-c-"`.
+- **Nothing replaces the first one only.**
+- **What is put in is `~by`.** `with` is a reserved word, and `~with` is an
+  error that names `~by`.
+
+Trimming:
+
+- **White space is what [`Char.whitespace?`](#characters) says it is,** the
+  same 25 characters on every backend.
+- **Only the ends are trimmed.** `String.trim(" a  b ")` is `"a  b"`, and a
+  `String` of nothing but white space becomes `""`.
+- **`start` and `end` are those of the pads.**
+- **Nothing changes the case of a `String`.** That takes Unicode's tables
+  and is [not designed](#not-designed-yet), and `String.to_upper`,
+  `String.toLower` and the like are errors that say so.
+
+What another language calls one of them is an error that names it:
+
+| Written | The function |
+|---|---|
+| `String.split_on_char`, `String.split_on` | `String.split` |
+| `String.replace_all`, `String.replaceAll` | `String.replace` |
+| `String.strip` | `String.trim` |
+| `String.trim_left`, `String.trimLeft`, `String.trim_leading`, `String.trimStart`, `String.lstrip` | `String.trim_start` |
+| `String.trim_right`, `String.trimRight`, `String.trim_trailing`, `String.trimEnd`, `String.rstrip` | `String.trim_end` |
 
 ### Foreign functions
 
@@ -2538,6 +2633,8 @@ and `foreign` is a `lower` everywhere else.
 | `String.contains?(text, ~part)`, `String.starts_with?(text, ~prefix)`, `String.ends_with?(text, ~suffix)` | `text.includes(part)`, `text.startsWith(prefix)`, `text.endsWith(suffix)` |
 | `String.length(text)`, `String.take(text, ~count)`, `String.drop(text, ~count)` | `$length(text)`, `$take(text, count)`, `$drop(text, count)`: helpers that walk the `String` character by character, where JavaScript's own `length` and `slice` count UTF-16 units |
 | `String.to_list(text)` | `$list(Array.from(text, (char) => char.codePointAt(0)))`: `Array.from` goes character by character too |
+| `String.split(text, ~separator)` | `$split(text, separator)`: a list of what JavaScript's own `split` gives, which finds a separator where it would be found by characters. The empty separator is the helper's own: JavaScript cuts between UTF-16 units there and leaves out the two ends |
+| `String.trim_start(text)`, `String.trim_end(text)` | `$trim_start(text)`, `$trim_end(text)`: helpers with the 25 characters. JavaScript's `trim` takes `\u{FEFF}` and leaves `\u{85}` |
 | A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, ~times = 3)` | `$List.map(list, f)`, `$String.repeat(text, 3)`: a member of its module, as for any other module |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
 | A name that ends in `?`, such as `empty?` | `empty$q`, and exported under that name too: no JavaScript name holds a `?`. `List.empty?(list)` is `$List.empty$q(list)` |
@@ -2684,10 +2781,11 @@ Until then a program that needs one declares it.
 
 ### Characters and the rest of `String`
 
-A program will split a `String`, replace a part of it, trim it and read a
-number from it. One character has a type of its own, [`Char`](#characters),
-which is built, with its pattern and its order, and so is what
-[counts the characters of a `String` and reaches them](#the-characters-of-a-string).
+A program will read a number from a `String`. One character has a type of
+its own, [`Char`](#characters), which is built, with its pattern and its
+order, and so is what
+[counts the characters of a `String` and reaches them](#the-characters-of-a-string)
+and what [splits one, replaces a part of it and trims it](#splitting-replacing-and-trimming).
 A pattern will match the start of a `String` too, and a `String` gets an
 order.
 
@@ -2738,77 +2836,11 @@ not an entry: Lin: x
   the reader sees, a grapheme cluster, takes Unicode's tables to find, and
   will be a function in a library.
 - **The parts of the design:**
-  [splitting, replacing and trimming](#splitting-replacing-and-trimming),
   [reading a number](#reading-a-number),
   [a pattern for the start of a `String`](#a-pattern-for-the-start-of-a-string),
   [the order of a `String`](#the-order-of-a-string),
   [what all of it asks of a backend](#what-these-ask-of-a-backend) and
   [what other languages write for it](#what-other-languages-write-for-these).
-
-### Splitting, replacing and trimming
-
-The three that the [first program above](#characters-and-the-rest-of-string)
-reads its lines with:
-
-| Function | Type | Result |
-|---|---|---|
-| `String.split(text, ~separator)` | `(String, String) -> List(String)` | The parts of `text` between the places where `separator` is found: `String.split("a,b,,c", ~separator = ",")` is `["a", "b", "", "c"]` |
-| `String.replace(text, ~each, ~by)` | `(String, String, String) -> String` | `text` with `by` in the place of every `each`: `String.replace("a-b-c", ~each = "-", ~by = "+")` is `"a+b+c"` |
-| `String.trim(text)` | `(String) -> String` | `text` without the white space at its start and at its end: `String.trim("  hello, world \n")` is `"hello, world"` |
-| `String.trim_start(text)` | `(String) -> String` | `text` without the white space at its start |
-| `String.trim_end(text)` | `(String) -> String` | `text` without the white space at its end |
-
-Splitting:
-
-- **There is one part more than the times the separator is found,** so the
-  list is never empty. A `text` without the separator is the one part:
-  `String.split("abc", ~separator = ",")` is `["abc"]`, and
-  `String.split("", ~separator = ",")` is `[""]`.
-- **A separator at the start, at the end or next to another leaves an empty
-  part there:** `String.split(",a,", ~separator = ",")` is `["", "a", ""]`.
-  Nothing is left out, and `List.filter` drops the parts that a program does
-  not want.
-- **The separator is found from the left, and never in characters that an
-  earlier find has taken:** `String.split("aaa", ~separator = "aa")` is
-  `["", "a"]`.
-- **It can be of any length,** as in `", "` and `"\r\n"`. It is compared by
-  characters, as `==` does, and nothing is normalised.
-- **The empty `String` is found before every character and at the end,**
-  which is where [`String.contains?`](#list-and-string) and the two beside
-  it say today that it is. So `String.split("abc", ~separator = "")` is
-  `["", "a", "b", "c", ""]`, and `String.split("", ~separator = "")` is
-  `["", ""]`. The characters of a `String` are `String.to_list(text)`.
-- **`List.join` undoes a split:**
-  `String.split(text, ~separator) |> List.join(~separator)` is `text`,
-  whatever the two are.
-- **The type is `List(String)`, and it stays that.** That the list is never
-  empty is said here and not by the type: there is no type for a list that
-  cannot be empty. A `match` that wants the first part writes a branch for
-  `[]` all the same. Where the number of parts matters, a pattern in
-  brackets reads it, as `[name, points]` does
-  [above](#characters-and-the-rest-of-string).
-
-Replacing:
-
-- **`String.replace` is a split and a join:**
-  `String.replace(text, ~each, ~by)` is
-  `String.split(text, ~separator = each) |> List.join(~separator = by)`.
-  That says the rest. Every `each` is replaced, from the left, and none is
-  found inside what an earlier one took. What is put in is not searched
-  again: `String.replace("aaa", ~each = "a", ~by = "aa")` is `"aaaaaa"`.
-- **An empty `each` puts `by` before every character and at the end:**
-  `String.replace("abc", ~each = "", ~by = "-")` is `"-a-b-c-"`.
-- **Nothing replaces the first one only.**
-
-Trimming:
-
-- **White space is what [`Char.whitespace?`](#characters) says it is,** the same
-  25 characters on every backend.
-- **Only the ends are trimmed.** `String.trim(" a  b ")` is `"a  b"`, and a
-  `String` of nothing but white space becomes `""`.
-- **`start` and `end` are those of the pads.**
-- **Nothing changes the case of a `String`.** That takes Unicode's tables
-  and is [not designed](#not-designed-yet).
 
 ### Reading a number
 
@@ -3044,12 +3076,6 @@ answer:
 - **A `Char` is a JavaScript number** [already](#javascript-output), the
   number of the character, which is what makes `<` and a `Char` pattern
   JavaScript's own `<` and `c === 97`.
-- **A split uses JavaScript's own for a separator that is not empty,** which
-  finds it where it would be found by characters. The empty one gets a
-  helper: JavaScript cuts between UTF-16 units there. A replace needs
-  nothing of its own, being the split and the join.
-- **A trim gets a helper** with the 25 characters. JavaScript's `trim` takes
-  `\u{FEFF}` and leaves `\u{85}`.
 - **Reading a number checks the text first.** JavaScript's `Number` reads
   `""`, `" 12 "`, `"0x10"` and `"Infinity"` as numbers, and rounds an
   integer that is too large without saying so.
@@ -3065,30 +3091,15 @@ answer:
 
 ### What other languages write for these
 
-Each will be an error that says what to write:
-
-| Written | What the error will say |
-|---|---|
-| `text.trim()`, `text.split(",")` | The call it stands for, `String.trim(text)`, or the same piped, `text \|> String.trim()`, as [`text.length` is already](#the-characters-of-a-string) |
-| `String.split(text, ",")`, `String.replace(text, "a", "b")` | Which names to write, as for [every function of the library](#the-standard-library) |
-| `String.replace(text, ~each = "a", ~with = "b")` | That `with` is a reserved word, and that the name is `~by` |
-
 What another language calls one of the functions will be an error that names
 it, [as for the ones that are built](#list-and-string):
 
 | Written | The function |
 |---|---|
-| `String.split_on_char`, `String.split_on` | `String.split` |
-| `String.lines` | `String.split(text, ~separator = "\n")` |
-| `String.replace_all`, `String.replaceAll` | `String.replace` |
-| `String.strip` | `String.trim` |
-| `String.trim_left`, `String.trimLeft`, `String.trim_leading`, `String.trimStart`, `String.lstrip` | `String.trim_start` |
-| `String.trim_right`, `String.trimRight`, `String.trim_trailing`, `String.trimEnd`, `String.rstrip` | `String.trim_end` |
 | `String.toInt`, `String.to_integer`, `Int.parse`, `Int.from_string`, `Int.of_string` | `String.to_int` |
 | `String.toFloat`, `Float.parse`, `Float.from_string`, `Float.of_string` | `String.to_float` |
 | `int_of_string`, `parse_int`, `parseInt` | `String.to_int` |
 | `float_of_string`, `parse_float`, `parseFloat` | `String.to_float` |
-| `String.to_upper`, `String.toUpper`, `String.upcase` and the like | That nothing changes the case of a letter yet, as [for a `Char`](#characters) |
 
 ### Strings that span lines
 

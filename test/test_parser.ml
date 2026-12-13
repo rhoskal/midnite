@@ -2335,6 +2335,24 @@ let () =
                "1:19: expected the name of a parameter after `~`, but found \
                 the number `3`"
                "main = pad(text, ~3)");
+          test_case "an argument under the name of a keyword" `Quick
+            (fails_with
+               "1:42: `with` is a reserved word, so no argument is given by \
+                that name"
+               {|main = String.replace("a", ~each = "a", ~with = "b")|});
+          test_case "an argument named with is told the name of String.replace"
+            `Quick
+            (hints
+               "`String.replace` takes what it puts in as `~by`: \
+                `String.replace(text, ~each = \"a\", ~by = \"b\")`"
+               {|main = String.replace("a", ~each = "a", ~with = "b")|});
+          test_case "an argument under the name of another keyword" `Quick
+            (fails_with
+               "1:23: `end` is a reserved word, so no argument is given by \
+                that name"
+               "main = List.range(1, ~end = 5)");
+          test_case "another keyword gets no hint" `Quick
+            (has_no_hint "main = List.range(1, ~end = 5)");
           test_case "an argument by name without its value" `Quick
             (fails_with "1:26: expected an expression, but found `)`"
                "main = pad(text, ~width =)");

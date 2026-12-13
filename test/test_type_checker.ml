@@ -231,6 +231,14 @@ let test_library_calls_say_the_name () =
         "width",
         "String.pad_end(\"7\", 3, '0')",
         "String.pad_end(\"7\", ~width = 3, ~fill = '0')" );
+      ( "String.split",
+        "separator",
+        "String.split(\"a,b\", \",\")",
+        "String.split(\"a,b\", ~separator = \",\")" );
+      ( "String.replace",
+        "each",
+        "String.replace(\"ab\", \"a\", \"b\")",
+        "String.replace(\"ab\", ~each = \"a\", ~by = \"b\")" );
       ( "String.contains?",
         "part",
         "String.contains?(\"ab\", \"a\")",
@@ -413,9 +421,9 @@ let test_what_a_file_imports () =
       Some "Int";
       Some "Float";
       Some "Char";
-      Some "String";
       Some "Pair";
       Some "List";
+      Some "String";
       Some "Result";
     ]
     (names true);
@@ -1089,6 +1097,11 @@ let () =
                  ("pad_start", "(String, Int, Char) -> String");
                  ("pad_end", "(String, Int, Char) -> String");
                  ("to_list", "(String) -> List(Char)");
+                 ("split", "(String, String) -> List(String)");
+                 ("replace", "(String, String, String) -> String");
+                 ("trim", "(String) -> String");
+                 ("trim_start", "(String) -> String");
+                 ("trim_end", "(String) -> String");
                  ("contains?", "(String, String) -> Bool");
                  ("starts_with?", "(String, String) -> Bool");
                  ("ends_with?", "(String, String) -> Bool");
@@ -1287,8 +1300,9 @@ let () =
             `Quick
             (hints
                "`String` exposes `at`, `contains?`, `drop`, `ends_with?`, \
-                `length`, `pad_end`, `pad_start`, `repeat`, `starts_with?`, \
-                `take` and `to_list`"
+                `length`, `pad_end`, `pad_start`, `repeat`, `replace`, \
+                `split`, `starts_with?`, `take`, `to_list`, `trim`, `trim_end` \
+                and `trim_start`"
                "main = String.repeat_onto(\"a\", 1, \"\")");
           test_case "what a module of the library keeps to itself, in an import"
             `Quick
@@ -1368,6 +1382,21 @@ let () =
                   ("String.from_list", "List.to_string");
                   ("String.of_list", "List.to_string");
                   ("String.from_chars", "List.to_string");
+                  ("String.split_on_char", "String.split");
+                  ("String.split_on", "String.split");
+                  ("String.replace_all", "String.replace");
+                  ("String.replaceAll", "String.replace");
+                  ("String.strip", "String.trim");
+                  ("String.trim_left", "String.trim_start");
+                  ("String.trimLeft", "String.trim_start");
+                  ("String.trim_leading", "String.trim_start");
+                  ("String.trimStart", "String.trim_start");
+                  ("String.lstrip", "String.trim_start");
+                  ("String.trim_right", "String.trim_end");
+                  ("String.trimRight", "String.trim_end");
+                  ("String.trim_trailing", "String.trim_end");
+                  ("String.trimEnd", "String.trim_end");
+                  ("String.rstrip", "String.trim_end");
                   ("Char.toCode", "Char.to_int");
                   ("Char.to_code", "Char.to_int");
                   ("Char.code", "Char.to_int");
@@ -7354,6 +7383,104 @@ main = twice("a")|});
                     (Printf.sprintf "fun it() = String.%s\nmain = 1" written)
                     ())
                 [ "is_empty"; "isEmpty"; "empty?" ]);
+        ] );
+      ( "splitting, replacing and trimming",
+        [
+          test_case "String.split" `Quick
+            (accepts "List(String)"
+               {|main = String.split("a,b,,c", ~separator = ",")|});
+          test_case "String.replace" `Quick
+            (accepts "String"
+               {|main = String.replace("a-b-c", ~each = "-", ~by = "+")|});
+          test_case "the three that trim" `Quick
+            (accepts "List(String)"
+               {|main = [String.trim(" a "), String.trim_start(" a "), String.trim_end(" a ")]|});
+          test_case "a split and a join undo each other" `Quick
+            (has_signature "same?"
+               "fun same?(text : String, separator : String) : Bool"
+               "fun same?(text, separator) =\n\
+               \  (String.split(text, ~separator) |> List.join(~separator)) == \
+                text\n\
+                main = same?(\"a,b\", \",\")");
+          test_case "the parts of a split are read by a pattern in brackets"
+            `Quick
+            (has_signature "parse" "fun parse(line : String) : Option(String)"
+               "fun parse(line) =\n\
+               \  match String.split(line, ~separator = \":\") with\n\
+               \  | [name, _] -> Some(String.trim(name))\n\
+               \  | _ -> None\n\
+               \  end\n\
+                main = parse(\"a: 1\")");
+          test_case "a trim as a value" `Quick
+            (accepts "List(String)"
+               {|main = List.map([" a ", "b "], String.trim)|});
+          test_case "a separator that is a Char" `Quick
+            (rejects
+               "1:41: the argument `separator` of `String.split` must be a \
+                String, but this is a Char"
+               {|main = String.split("a,b", ~separator = ',')|});
+          test_case "a separator that is a Char is told the quotes of a String"
+            `Quick
+            (hints "a String is written between double quotes: `\",\"`"
+               {|main = String.split("a,b", ~separator = ',')|});
+          test_case "a separator under another name" `Quick
+            (rejects "1:29: `String.split` has no parameter named `on`"
+               {|main = String.split("a,b", ~on = ",")|});
+          test_case "a separator under another name is told the name" `Quick
+            (hints "the argument that it takes by name is `~separator`"
+               {|main = String.split("a,b", ~on = ",")|});
+          test_case "what is replaced under other names" `Quick
+            (hints "the arguments that it takes by name are `~each` and `~by`"
+               {|main = String.replace("a", ~from = "a", ~to = "b")|});
+          test_case "a method that trims is told the function" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `String.trim(text)`, or pipe \
+                the value into the call, `text |> String.trim()`"
+               "fun f(text : String) = text.trim()\nmain = 1");
+          test_case "a method that splits is told the function and its name"
+            `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `String.split(text, ~separator \
+                = …)`, or pipe the value into the call, `text |> \
+                String.split(~separator = …)`"
+               "fun f(text : String) = text.split(\",\")\nmain = 1");
+          test_case "String.lines" `Quick
+            (rejects "1:15: the module `String` has no value named `lines`"
+               {|main = String.lines("a")|});
+          test_case "String.lines is told to split" `Quick
+            (hints
+               "split the text where a line ends: `String.split(text, \
+                ~separator = \"\\n\")`"
+               {|main = String.lines("a")|});
+          test_case
+            "each name that changes the case of a String is told that nothing \
+             does"
+            `Quick (fun () ->
+              List.iter
+                (fun written ->
+                  hints
+                    "nothing changes the case of a String yet: that takes \
+                     Unicode's tables"
+                    (Printf.sprintf "fun it() = String.%s\nmain = 1" written)
+                    ())
+                [
+                  "toUpper";
+                  "to_upper";
+                  "to_uppercase";
+                  "uppercase";
+                  "uppercase_ascii";
+                  "upcase";
+                  "toLower";
+                  "to_lower";
+                  "to_lowercase";
+                  "lowercase";
+                  "lowercase_ascii";
+                  "downcase";
+                  "capitalize";
+                  "capitalize_ascii";
+                ]);
         ] );
       ( "characters",
         [
