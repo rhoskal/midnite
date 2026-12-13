@@ -520,9 +520,12 @@ let not_side_by_side parser name =
     match parser.current.kind with
     | UpperIdent _ -> not (takes_apart parser)
     | Int _ | Float _ | String _ | Char _ -> true
-    | LowerIdent _ -> (
+    | LowerIdent name -> (
         match (peek_second parser).kind with
         | Equals | Colon -> false
+        (* [foreign fun], which starts the next declaration of a file of the
+           standard library. *)
+        | Fun when name = "foreign" -> false
         | _ -> true)
     | _ -> false
   in

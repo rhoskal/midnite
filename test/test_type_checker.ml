@@ -1014,7 +1014,6 @@ let () =
                     (Printf.sprintf "main = %s" name)
                     ())
                 [
-                  ("to_float", "Int");
                   ("round", "Float");
                   ("floor", "Float");
                   ("ceiling", "Float");
@@ -1102,6 +1101,8 @@ let () =
                  ("trim", "(String) -> String");
                  ("trim_start", "(String) -> String");
                  ("trim_end", "(String) -> String");
+                 ("to_int", "(String) -> Option(Int)");
+                 ("to_float", "(String) -> Option(Float)");
                  ("contains?", "(String, String) -> Bool");
                  ("starts_with?", "(String, String) -> Bool");
                  ("ends_with?", "(String, String) -> Bool");
@@ -1301,8 +1302,8 @@ let () =
             (hints
                "`String` exposes `at`, `contains?`, `drop`, `ends_with?`, \
                 `length`, `pad_end`, `pad_start`, `repeat`, `replace`, \
-                `split`, `starts_with?`, `take`, `to_list`, `trim`, `trim_end` \
-                and `trim_start`"
+                `split`, `starts_with?`, `take`, `to_float`, `to_int`, \
+                `to_list`, `trim`, `trim_end` and `trim_start`"
                "main = String.repeat_onto(\"a\", 1, \"\")");
           test_case "what a module of the library keeps to itself, in an import"
             `Quick
@@ -1397,6 +1398,15 @@ let () =
                   ("String.trim_trailing", "String.trim_end");
                   ("String.trimEnd", "String.trim_end");
                   ("String.rstrip", "String.trim_end");
+                  ("String.toInt", "String.to_int");
+                  ("String.to_integer", "String.to_int");
+                  ("Int.parse", "String.to_int");
+                  ("Int.from_string", "String.to_int");
+                  ("Int.of_string", "String.to_int");
+                  ("String.toFloat", "String.to_float");
+                  ("Float.parse", "String.to_float");
+                  ("Float.from_string", "String.to_float");
+                  ("Float.of_string", "String.to_float");
                   ("Char.toCode", "Char.to_int");
                   ("Char.to_code", "Char.to_int");
                   ("Char.code", "Char.to_int");
@@ -7481,6 +7491,92 @@ main = twice("a")|});
                   "capitalize";
                   "capitalize_ascii";
                 ]);
+        ] );
+      ( "reading a number",
+        [
+          test_case "String.to_int" `Quick
+            (accepts "Option(Int)" {|main = String.to_int("42")|});
+          test_case "String.to_float" `Quick
+            (accepts "Option(Float)" {|main = String.to_float("2.5")|});
+          test_case "one of them handed to Option.and_then" `Quick
+            (accepts "Option(Int)"
+               {|main = List.first(["1"]) |> Option.and_then(String.to_int)|});
+          test_case "a text that is trimmed and then read" `Quick
+            (has_signature "read" "fun read(field : String) : Option(Int)"
+               "fun read(field) = field |> String.trim() |> String.to_int()\n\
+                main = read(\" 4 \")");
+          test_case "an Int given to String.to_int" `Quick
+            (rejects
+               "1:22: argument 1 of `String.to_int` must be a String, but this \
+                is an Int"
+               "main = String.to_int(5)");
+          test_case "an Int given to String.to_int is told it is one already"
+            `Quick
+            (hints "this is already an Int, so there is nothing to convert"
+               "main = String.to_int(5)");
+          test_case "a Float given to String.to_float is told it is one already"
+            `Quick
+            (hints "this is already a Float, so there is nothing to convert"
+               "main = String.to_float(2.5)");
+          test_case "a base is not an argument" `Quick
+            (rejects
+               "1:8: `String.to_int` takes 1 argument, but this call passes 2"
+               {|main = String.to_int("5", 10)|});
+          test_case "a String where an Int is needed" `Quick
+            (rejects
+               "1:48: the argument `count` of `List.take` must be an Int, but \
+                this is a String"
+               "fun f(text : String) = List.take([1], ~count = text)\nmain = 1");
+          test_case
+            "a String literal that writes an Int is told to drop the quotes"
+            `Quick
+            (hints "an Int is written without quotes: `3`"
+               {|main = List.take([1], ~count = "3")|});
+          test_case "so is one with a minus" `Quick
+            (hints "an Int is written without quotes: `-3`"
+               {|main = List.take([1], ~count = "-3")|});
+          test_case "a String literal that writes a Float is told the same"
+            `Quick
+            (hints "a Float is written without quotes: `2.5`"
+               {|main = Float.round("2.5")|});
+          test_case "a String literal that writes an Int beside an operator"
+            `Quick
+            (rejects "1:8: `*` needs an Int on each side, but this is a String"
+               "main = \"5\" * 2");
+          test_case
+            "such a literal beside an operator is told to drop the quotes"
+            `Quick
+            (hints "an Int is written without quotes: `5`" "main = \"5\" * 2");
+          test_case "any other String beside an operator of Ints gets no hint"
+            `Quick
+            (has_no_hint "fun f(text : String) = text * 2\nmain = 1");
+          test_case "a String beside + is still told about <>" `Quick
+            (hints "`+` works on Ints; use `<>` to join Strings"
+               "fun f(text : String) = text + 2\nmain = 1");
+          test_case "a name of another language without a module" `Quick
+            (rejects "1:8: there is no function named `parseInt` in scope"
+               {|main = parseInt("5")|});
+          test_case "each such name is told the function" `Quick (fun () ->
+              List.iter
+                (fun (written, function_name) ->
+                  hints
+                    (Printf.sprintf "the function is `%s`" function_name)
+                    (Printf.sprintf "main = %s(\"5\")" written)
+                    ())
+                [
+                  ("int_of_string", "String.to_int");
+                  ("parse_int", "String.to_int");
+                  ("parseInt", "String.to_int");
+                  ("float_of_string", "String.to_float");
+                  ("parse_float", "String.to_float");
+                  ("parseFloat", "String.to_float");
+                ]);
+          test_case "to_float without its module is told the two that have one"
+            `Quick
+            (hints
+               "`Int` and `String` each expose a `to_float`: write \
+                `Int.to_float` or `String.to_float`"
+               "main = to_float(1)");
         ] );
       ( "characters",
         [

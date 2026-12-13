@@ -6,7 +6,7 @@ a program declares, with pattern matching, inferred types, generic functions
 and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-the functions that take a `String` apart, are
+a pattern for the start of a `String`, are
 [at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -926,8 +926,9 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   one `String` in the place of another, and `String.trim` takes the white
   space off its ends: see
   [splitting, replacing and trimming](#splitting-replacing-and-trimming).
-  What reads a number from a `String` is
-  [designed and not built](#characters-and-the-rest-of-string).
+- **`String.to_int` and `String.to_float` read a number from a `String`,**
+  and each is `None` for a text that does not write one: see
+  [reading a number](#reading-a-number).
 - **A value is not written into a `String`.** `${` and `#{` are errors inside
   a literal, so that either can come to mean that later without changing a
   program. The two characters themselves are written `\u{24}{` and
@@ -1074,7 +1075,7 @@ main : Pair(List(Option(Int)), List(String))
   function given the wrong one of the three that convert says which to
   call: `Int.to_string('a')` names `Char.to_string`.
 - **A digit is one of ten.** `Char.digit?` is `True` for `'0'` to `'9'`,
-  which are the digits that [a number will be read from](#reading-a-number),
+  which are the digits that [a number is read from](#reading-a-number),
   and for no digit of another script.
 - **White space is one of 25 characters:** `\u{9}` to `\u{D}`, which are the
   tab, the line feed, the vertical tab, the form feed and the carriage
@@ -1893,7 +1894,7 @@ modules:
 |---|---|
 | `Int` | The functions `to_float`, `to_string` and `to_char` |
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
-| `String` | The functions `length`, `at`, `take`, `drop`, `pad_start`, `pad_end`, `to_list`, `split`, `replace`, `trim`, `trim_start`, `trim_end`, `contains?`, `starts_with?`, `ends_with?` and `repeat` |
+| `String` | The functions `length`, `at`, `take`, `drop`, `pad_start`, `pad_end`, `to_list`, `split`, `replace`, `trim`, `trim_start`, `trim_end`, `to_int`, `to_float`, `contains?`, `starts_with?`, `ends_with?` and `repeat` |
 | `Char` | The functions `to_int`, `to_string`, `digit?` and `whitespace?` |
 | `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `partition`, `fold`, `reverse`, `take`, `drop`, `flatten`, `zip`, `unzip`, `range`, `join` and `to_string` |
 | `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default`, `map` and `and_then` |
@@ -2217,6 +2218,8 @@ The functions over [lists](#lists) and [strings](#strings):
 | `String.trim(text)` | `(String) -> String` | `text` without the white space at its start and at its end: `String.trim("  hello, world \n")` is `"hello, world"` |
 | `String.trim_start(text)` | `(String) -> String` | `text` without the white space at its start |
 | `String.trim_end(text)` | `(String) -> String` | `text` without the white space at its end |
+| `String.to_int(text)` | `(String) -> Option(Int)` | The `Int` that `text` writes: `String.to_int("42")` is `Some(42)`. `None` when `text` is not an `Int` |
+| `String.to_float(text)` | `(String) -> Option(Float)` | The `Float` nearest to the number that `text` writes: `String.to_float("2.5")` is `Some(2.5)`. `None` when `text` is not a number |
 | `String.contains?(text, ~part)` | `(String, String) -> Bool` | Whether `part` is somewhere in `text`: `String.contains?("midnite", ~part = "nit")` is `True`. `""` is in every `String` |
 | `String.starts_with?(text, ~prefix)` | `(String, String) -> Bool` | Whether `text` begins with `prefix`: `String.starts_with?("midnite", ~prefix = "mid")` is `True` |
 | `String.ends_with?(text, ~suffix)` | `(String, String) -> Bool` | Whether `text` ends with `suffix`: `String.ends_with?("midnite", ~suffix = "nite")` is `True` |
@@ -2244,8 +2247,9 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
   `List.map(list, f)`. The function that `List.fold` takes follows the same
   rule, with the value so far in front of the element.
 - **A function that may have no answer returns an `Option`:** `List.first`,
-  `List.last`, `List.at` and `List.find`. No function here stops a program,
-  short of a [limit of the backend](#javascript-output).
+  `List.last`, `List.at` and `List.find`, and `String.at`, `String.to_int`
+  and `String.to_float`. No function here stops a program, short of a
+  [limit of the backend](#javascript-output).
 - **A function that returns a `Bool` ends in `?`,** every one of them: it is
   a [predicate](#predicates).
 - **A position counts from 0.**
@@ -2279,14 +2283,15 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
   [foreign functions](#foreign-functions): the three that search it,
   `String.length`, `String.take`, `String.drop` and `String.to_list`, and
   `String.split`, `String.trim_start` and `String.trim_end`.
+  `String.to_int` and `String.to_float` are each written around two foreign
+  functions that `String` keeps to itself: one says whether the text writes
+  a number, and the other reads it.
 - **What another language calls one of them is an error that names it:**
   `List.head` says `List.first`, `List.foldl` says `List.fold`,
   `List.combine` says `List.zip`, and `String.join` says `List.join`. That goes for a predicate written without
   its `?` too: `List.is_empty` says `List.empty?`, and `String.contains` says
   `String.contains?`.
-- **Not there yet:** what reads a number from a `String` is
-  [designed and not built](#characters-and-the-rest-of-string), and sorting
-  a list is [not designed](#not-designed-yet).
+- **Not there yet:** sorting a list is [not designed](#not-designed-yet).
 
 ### The characters of a `String`
 
@@ -2451,6 +2456,123 @@ What another language calls one of them is an error that names it:
 | `String.strip` | `String.trim` |
 | `String.trim_left`, `String.trimLeft`, `String.trim_leading`, `String.trimStart`, `String.lstrip` | `String.trim_start` |
 | `String.trim_right`, `String.trimRight`, `String.trim_trailing`, `String.trimEnd`, `String.rstrip` | `String.trim_end` |
+
+### Reading a number
+
+A `String` that writes a number is read with `String.to_int` or
+`String.to_float`, which are in the [table above](#list-and-string) as
+well, and each answers with an `Option`:
+
+```
+fun third_number(line) =
+  line
+  |> String.split(~separator = ",")
+  |> List.at(~index = 2)
+  |> Option.and_then(fn (field) -> field |> String.trim() |> String.to_int())
+
+main = [third_number("a, b, 30"), third_number("a, b, c"), third_number("a, b")]
+```
+
+`midnite run` prints `[Some(30), None, None]`.
+
+| Text | `String.to_int` | `String.to_float` |
+|---|---|---|
+| `"42"` | `Some(42)` | `Some(42.0)` |
+| `"-7"` | `Some(-7)` | `Some(-7.0)` |
+| `"007"` | `Some(7)` | `Some(7.0)` |
+| `"2.5"` | `None` | `Some(2.5)` |
+| `"1e3"`, `"1E+3"` | `None` | `Some(1000.0)` |
+| `".5"`, `"5."` | `None` | `None` |
+| `""`, `"-"`, `"+5"`, `" 42"`, `"42 "` | `None` | `None` |
+| `"1_000"`, `"1,000"`, `"0x1F"` | `None` | `None` |
+| `"\u{664}\u{662}"`, which is 42 in Arabic digits | `None` | `None` |
+| `"NaN"`, `"Infinity"` | `None` | `None` |
+
+- **`String.to_int` reads a `-` or none, then one digit or more from `0` to
+  `9`, and nothing else.** No `+`, no space, no `_` between the digits, no
+  `0x`, and no digit of another script. Zeros in front are read, and they
+  never mean another base.
+- **`String.to_float` reads the same, then a point with digits after it or
+  none, then an exponent or none.** A point has a digit on each side, as in
+  a literal. An exponent is an `e` or an `E`, a `+`, a `-` or neither, and
+  one digit or more. A text without a point is read too: `"2"` is
+  `Some(2.0)`.
+- **White space is not skipped.** A text that may have some is trimmed
+  first: `text |> String.trim() |> String.to_int()`.
+- **A number that is too large is `None`.** For `String.to_int` that is one
+  that does not fit an `Int`, and how large an `Int` can be is
+  [the backend's](#javascript-output) for now. For `String.to_float` it is
+  one beyond the largest `Float`, and one too small to tell from zero reads
+  as `0.0`.
+- **`"NaN"` and `"Infinity"` are `None`,** although `Float.to_string` writes
+  them. A text that is read is being checked, and neither is a number that
+  whoever wrote the text meant.
+- **What the language writes, it reads back.**
+  `String.to_int(Int.to_string(n))` is `Some(n)` for every `Int`, and
+  `String.to_float(Float.to_string(x))` is `Some(x)` for every `Float` that
+  is a number and not infinite. That is why an exponent is read, with a `+`
+  or without, though a literal has none yet.
+- **A `-` in front negates,** so `"-0"` reads as `Some(0)` and as the
+  `Float` that `-0.0` is.
+- **Each returns an `Option`.** There is one way to have no answer, and the
+  caller holds the text. [Failures and effects](#failures-and-effects) says
+  which failures are an `Option` and which a `Result`.
+- **Each is a function like any other,** so it is handed to
+  [`Option.and_then`](#chaining-an-option-or-a-result) as it is:
+  `List.first(fields) |> Option.and_then(String.to_int)`.
+- **They are in `String`,** the module of their first argument: not
+  `Int.parse` and not `Float.from_string`.
+- **Nothing reads a `String` as a number by itself.** A `String` where an
+  `Int` or a `Float` is needed is an error, and for a literal that writes a
+  number the error says to write it without its quotes: `3` for `"3"`.
+
+What another language calls one of them is an error that names it:
+
+| Written | The function |
+|---|---|
+| `String.toInt`, `String.to_integer`, `Int.parse`, `Int.from_string`, `Int.of_string`, `int_of_string`, `parse_int`, `parseInt` | `String.to_int` |
+| `String.toFloat`, `Float.parse`, `Float.from_string`, `Float.of_string`, `float_of_string`, `parse_float`, `parseFloat` | `String.to_float` |
+
+With the functions that split, trim and pad, the two read a text line by
+line and write it out again:
+
+```
+type Entry = Entry(name : String, score : Int)
+
+fun parse(line) =
+  match String.split(line, ~separator = ":") with
+  | [name, points] ->
+      points
+      |> String.trim()
+      |> String.to_int()
+      |> Option.map(fn (score) -> Entry(name = String.trim(name), score))
+  | _ -> None
+  end
+
+fun row(entry) =
+  String.pad_end(entry.name, ~width = 7, ~fill = '.')
+    <> String.pad_start(Int.to_string(entry.score), ~width = 4, ~fill = '.')
+
+fun show(line) =
+  parse(line)
+  |> Option.map(row)
+  |> Option.with_default(~fallback = "not an entry: " <> line)
+
+main =
+  " Ada : 12\nGrace:7\nnobody\nLin: x"
+  |> String.split(~separator = "\n")
+  |> List.map(show)
+  |> List.join(~separator = "\n")
+```
+
+`midnite run` prints
+
+```
+Ada......12
+Grace.....7
+not an entry: nobody
+not an entry: Lin: x
+```
 
 ### Foreign functions
 
@@ -2635,6 +2757,7 @@ and `foreign` is a `lower` everywhere else.
 | `String.to_list(text)` | `$list(Array.from(text, (char) => char.codePointAt(0)))`: `Array.from` goes character by character too |
 | `String.split(text, ~separator)` | `$split(text, separator)`: a list of what JavaScript's own `split` gives, which finds a separator where it would be found by characters. The empty separator is the helper's own: JavaScript cuts between UTF-16 units there and leaves out the two ends |
 | `String.trim_start(text)`, `String.trim_end(text)` | `$trim_start(text)`, `$trim_end(text)`: helpers with the 25 characters. JavaScript's `trim` takes `\u{FEFF}` and leaves `\u{85}` |
+| `String.to_int(text)`, `String.to_float(text)` | `$String.to_int(text)`, `$String.to_float(text)`, which are written in Midnite around `$is_int(text)` and `Number(text) + 0`, and `$is_float(text)` and `Number(text)`. The helpers check the text before `Number` reads it: `Number` reads `""`, `" 12 "`, `"0x10"` and `"Infinity"` as numbers, and rounds an integer that is too large without saying so |
 | A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, ~times = 3)` | `$List.map(list, f)`, `$String.repeat(text, 3)`: a member of its module, as for any other module |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
 | A name that ends in `?`, such as `empty?` | `empty$q`, and exported under that name too: no JavaScript name holds a `?`. `List.empty?(list)` is `$List.empty$q(list)` |
@@ -2666,7 +2789,9 @@ Limits that come from the JavaScript backend, not from the language:
 - An `Int` is exact only up to 2^53 - 1. A larger integer literal is a compile
   error; arithmetic that grows past it silently loses precision, which `^`
   makes easy to reach (`10 ^ 21` prints as `1e+21`).
-- An `Int` pattern follows the same limit as an `Int` literal.
+- An `Int` pattern follows the same limit as an `Int` literal, and so does
+  [`String.to_int`](#reading-a-number): a text that writes an integer beyond
+  2^53 - 1 reads as `None`.
 - **A function that calls itself as the last thing it does is a loop,** and
   takes no stack however often it goes round. The last thing a function does
   is its body, and from there the branches of an `if` or a `match`, what
@@ -2741,7 +2866,7 @@ failure in one line. `midnite build` emits none of this.
 
 ## Failures at run time
 
-A function over a list that may have no answer returns an
+A function of the library that may have no answer returns an
 [`Option`](#list-and-string). Nothing returns a
 [`Result`](#option-and-result) yet, so these operations with no answer stop
 the program with a one-line error:
@@ -2781,51 +2906,13 @@ Until then a program that needs one declares it.
 
 ### Characters and the rest of `String`
 
-A program will read a number from a `String`. One character has a type of
-its own, [`Char`](#characters), which is built, with its pattern and its
-order, and so is what
-[counts the characters of a `String` and reaches them](#the-characters-of-a-string)
-and what [splits one, replaces a part of it and trims it](#splitting-replacing-and-trimming).
-A pattern will match the start of a `String` too, and a `String` gets an
-order.
-
-```
-type Entry = Entry(name : String, score : Int)
-
-fun parse(line) =
-  match String.split(line, ~separator = ":") with
-  | [name, points] ->
-      points
-      |> String.trim()
-      |> String.to_int()
-      |> Option.map(fn (score) -> Entry(name = String.trim(name), score))
-  | _ -> None
-  end
-
-fun row(entry) =
-  String.pad_end(entry.name, ~width = 7, ~fill = '.')
-    <> String.pad_start(Int.to_string(entry.score), ~width = 4, ~fill = '.')
-
-fun show(line) =
-  parse(line)
-  |> Option.map(row)
-  |> Option.with_default(~fallback = "not an entry: " <> line)
-
-main =
-  " Ada : 12\nGrace:7\nnobody\nLin: x"
-  |> String.split(~separator = "\n")
-  |> List.map(show)
-  |> List.join(~separator = "\n")
-```
-
-`midnite run` will print
-
-```
-Ada......12
-Grace.....7
-not an entry: nobody
-not an entry: Lin: x
-```
+One character has a type of its own, [`Char`](#characters), which is built,
+with its pattern and its order, and so is what
+[counts the characters of a `String` and reaches them](#the-characters-of-a-string),
+what [splits one, replaces a part of it and trims it](#splitting-replacing-and-trimming)
+and what [reads a number from one](#reading-a-number). Two parts of the
+design are left: a pattern will match the start of a `String`, and a
+`String` gets an order.
 
 - **Everything counts characters.** A character is a Unicode scalar value,
   which is what `\u{…}` writes. No function counts the units that a backend
@@ -2836,79 +2923,9 @@ not an entry: Lin: x
   the reader sees, a grapheme cluster, takes Unicode's tables to find, and
   will be a function in a library.
 - **The parts of the design:**
-  [reading a number](#reading-a-number),
   [a pattern for the start of a `String`](#a-pattern-for-the-start-of-a-string),
-  [the order of a `String`](#the-order-of-a-string),
-  [what all of it asks of a backend](#what-these-ask-of-a-backend) and
-  [what other languages write for it](#what-other-languages-write-for-these).
-
-### Reading a number
-
-A `String` that writes a number is read with one of two functions, and each
-answers with an `Option`:
-
-| Function | Type | Result |
-|---|---|---|
-| `String.to_int(text)` | `(String) -> Option(Int)` | The `Int` that `text` writes: `String.to_int("42")` is `Some(42)`. `None` when `text` is not an `Int` |
-| `String.to_float(text)` | `(String) -> Option(Float)` | The `Float` nearest to the number that `text` writes: `String.to_float("2.5")` is `Some(2.5)`. `None` when `text` is not a number |
-
-```
-fun third_number(line) =
-  line
-  |> String.split(~separator = ",")
-  |> List.at(~index = 2)
-  |> Option.and_then(fn (field) -> field |> String.trim() |> String.to_int())
-
-main = [third_number("a, b, 30"), third_number("a, b, c"), third_number("a, b")]
-```
-
-`midnite run` will print `[Some(30), None, None]`.
-
-| Text | `String.to_int` | `String.to_float` |
-|---|---|---|
-| `"42"` | `Some(42)` | `Some(42.0)` |
-| `"-7"` | `Some(-7)` | `Some(-7.0)` |
-| `"007"` | `Some(7)` | `Some(7.0)` |
-| `"2.5"` | `None` | `Some(2.5)` |
-| `"1e3"`, `"1E+3"` | `None` | `Some(1000.0)` |
-| `".5"`, `"5."` | `None` | `None` |
-| `""`, `"-"`, `"+5"`, `" 42"`, `"42 "` | `None` | `None` |
-| `"1_000"`, `"1,000"`, `"0x1F"` | `None` | `None` |
-| `"\u{664}\u{662}"`, which is 42 in Arabic digits | `None` | `None` |
-| `"NaN"`, `"Infinity"` | `None` | `None` |
-
-- **`String.to_int` reads a `-` or none, then one digit or more from `0` to
-  `9`, and nothing else.** No `+`, no space, no `_` between the digits, no
-  `0x`, and no digit of another script. Zeros in front are read, and they
-  never mean another base.
-- **`String.to_float` reads the same, then a point with digits after it or
-  none, then an exponent or none.** A point has a digit on each side, as in
-  a literal. An exponent is an `e` or an `E`, a `+`, a `-` or neither, and
-  one digit or more. A text without a point is read too: `"2"` is
-  `Some(2.0)`.
-- **White space is not skipped.** A text that may have some is trimmed
-  first: `text |> String.trim() |> String.to_int()`.
-- **A number that is too large is `None`.** For `String.to_int` that is one
-  that does not fit an `Int`. For `String.to_float` it is one beyond the
-  largest `Float`, and one too small to tell from zero reads as `0.0`.
-- **`"NaN"` and `"Infinity"` are `None`,** although `Float.to_string` writes
-  them. A text that is read is being checked, and neither is a number that
-  whoever wrote the text meant.
-- **What the language writes, it reads back.**
-  `String.to_int(Int.to_string(n))` is `Some(n)` for every `Int`, and
-  `String.to_float(Float.to_string(x))` is `Some(x)` for every `Float` that
-  is a number and not infinite. That is why an exponent is read, with a `+`
-  or without, though a literal has none yet.
-- **A `-` in front negates,** so `"-0"` reads as `Some(0)` and as the
-  `Float` that `-0.0` is.
-- **Each returns an `Option`.** There is one way to have no answer, and the
-  caller holds the text. [Failures and effects](#failures-and-effects) says
-  which failures are an `Option` and which a `Result`.
-- **Each is a function like any other,** so it is handed to
-  [`Option.and_then`](#chaining-an-option-or-a-result) as it is:
-  `List.first(fields) |> Option.and_then(String.to_int)`.
-- **They are in `String`,** the module of their first argument: not
-  `Int.parse` and not `Float.from_string`.
+  [the order of a `String`](#the-order-of-a-string) and
+  [what all of it asks of a backend](#what-these-ask-of-a-backend).
 
 ### A pattern for the start of a `String`
 
@@ -3075,31 +3092,14 @@ answer:
 
 - **A `Char` is a JavaScript number** [already](#javascript-output), the
   number of the character, which is what makes `<` and a `Char` pattern
-  JavaScript's own `<` and `c === 97`.
-- **Reading a number checks the text first.** JavaScript's `Number` reads
-  `""`, `" 12 "`, `"0x10"` and `"Infinity"` as numbers, and rounds an
-  integer that is too large without saying so.
+  JavaScript's own `<` and `c === 97`. What reads a number is built too, and
+  checks the text before JavaScript's `Number` reads it.
 - **`<` on two `String`s, and on a type that a function leaves open, gets a
   helper** that compares by characters. JavaScript's `<` compares UTF-16
   units and puts `"\u{1F600}"` before `"\u{FF5E}"`.
 - **A pattern for the start of a `String`** is `text.startsWith("http:")`,
   and the name is `text.slice(5)`: the length of the literal in UTF-16
   units, which is known when the program is compiled.
-- **A limit of this backend:** `String.to_int` is `None` for a number beyond
-  2^53 - 1, which is where an [`Int` literal](#javascript-output) is an
-  error there.
-
-### What other languages write for these
-
-What another language calls one of the functions will be an error that names
-it, [as for the ones that are built](#list-and-string):
-
-| Written | The function |
-|---|---|
-| `String.toInt`, `String.to_integer`, `Int.parse`, `Int.from_string`, `Int.of_string` | `String.to_int` |
-| `String.toFloat`, `Float.parse`, `Float.from_string`, `Float.of_string` | `String.to_float` |
-| `int_of_string`, `parse_int`, `parseInt` | `String.to_int` |
-| `float_of_string`, `parse_float`, `parseFloat` | `String.to_float` |
 
 ### Strings that span lines
 

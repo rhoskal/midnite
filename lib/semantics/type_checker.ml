@@ -660,6 +660,15 @@ let other_names =
     (("String", "trim_trailing"), ("String", "trim_end"));
     (("String", "trimEnd"), ("String", "trim_end"));
     (("String", "rstrip"), ("String", "trim_end"));
+    (("String", "toInt"), ("String", "to_int"));
+    (("String", "to_integer"), ("String", "to_int"));
+    (("Int", "parse"), ("String", "to_int"));
+    (("Int", "from_string"), ("String", "to_int"));
+    (("Int", "of_string"), ("String", "to_int"));
+    (("String", "toFloat"), ("String", "to_float"));
+    (("Float", "parse"), ("String", "to_float"));
+    (("Float", "from_string"), ("String", "to_float"));
+    (("Float", "of_string"), ("String", "to_float"));
     (("Char", "toCode"), ("Char", "to_int"));
     (("Char", "to_code"), ("Char", "to_int"));
     (("Char", "code"), ("Char", "to_int"));
@@ -898,14 +907,20 @@ let import_line (imported : imported) =
 
 (* The functions that a program may call by a name without a module: the flat
    names that the standard library had once, and what other languages call
-   the parts of a pair. Each comes with the module of the function, and its
-   name there. *)
+   the parts of a pair and the reading of a number. Each comes with the module
+   of the function, and its name there. *)
 let former_names =
   [
     ("int_to_string", ("Int", "to_string"));
     ("float_to_string", ("Float", "to_string"));
     ("fst", ("Pair", "first"));
     ("snd", ("Pair", "second"));
+    ("int_of_string", ("String", "to_int"));
+    ("parse_int", ("String", "to_int"));
+    ("parseInt", ("String", "to_int"));
+    ("float_of_string", ("String", "to_float"));
+    ("parse_float", ("String", "to_float"));
+    ("parseFloat", ("String", "to_float"));
   ]
 
 (* What to say about a name that is not in scope and that an imported module
@@ -1486,6 +1501,25 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
          `Float.ceiling(…)` or `Float.truncate(…)`"
   | String, Int -> Some "convert this Int with `Int.to_string(…)`"
   | String, Float -> Some "convert this Float with `Float.to_string(…)`"
+  | ((Int | Float) as needed), String -> (
+      let digits text =
+        text <> ""
+        && String.for_all (fun digit -> '0' <= digit && digit <= '9') text
+      in
+      let unsigned text =
+        if String.starts_with ~prefix:"-" text then
+          String.sub text 1 (String.length text - 1)
+        else text
+      in
+      match (needed, expr.node) with
+      | Int, String text when digits (unsigned text) ->
+          Some (Printf.sprintf "an Int is written without quotes: `%s`" text)
+      | Float, String text
+        when match String.split_on_char '.' (unsigned text) with
+             | [ whole; fraction ] -> digits whole && digits fraction
+             | _ -> false ->
+          Some (Printf.sprintf "a Float is written without quotes: `%s`" text)
+      | _ -> None)
   | _ -> None
 
 (* What `<>` is for, and what to write where it was meant the way SQL and
@@ -1506,6 +1540,7 @@ let operand_hint (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
       Some
         (Printf.sprintf "`%s` works on %s; use `<>` to join Strings" symbol
            works_on)
+  | (Int | Float), String, _ -> conversion_hint operand ~expected ~actual
   | (Int | Float), Named ("List", _), _ when op = Add || op = AddFloat ->
       (* [+], as Python appends lists. *)
       Some
@@ -3851,6 +3886,12 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
             | Char, Named (_, [ made ]) ->
                 (* [Int.to_char], which gives an [Option]. *)
                 converts && resolve made = Char
+            | ((Int | Float) as given), Named (_, [ made ]) -> (
+                (* [String.to_int] and [String.to_float], which give one too. *)
+                match imported_function with
+                | Some ("String", ("to_int" | "to_float"), _) ->
+                    resolve made = given
+                | _ -> false)
             | _ -> false
           in
           let a = describing [ param; argument_type ] in

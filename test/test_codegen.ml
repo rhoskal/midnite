@@ -4208,6 +4208,14 @@ function $trim_end(text) {
   return text.slice(0, end);
 }
 
+function $is_int(text) {
+  return /^-?[0-9]+$/.test(text) && Number.isSafeInteger(Number(text));
+}
+
+function $is_float(text) {
+  return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
+}
+
 function at(text, index) {
   if (index < 0) {
     return $Option.None;
@@ -4238,6 +4246,14 @@ function trim(text) {
   return $trim_end($trim_start(text));
 }
 
+function to_int(text) {
+  return $is_int(text) ? $Option.Some(Number(text) + 0) : $Option.None;
+}
+
+function to_float(text) {
+  return $is_float(text) ? $Option.Some(Number(text)) : $Option.None;
+}
+
 function repeat(text, times) {
   return repeat_onto(text, times, "");
 }
@@ -4254,7 +4270,7 @@ function repeat_onto(text, times, repeated) {
   }
 }
 
-export { at, pad_start, pad_end, replace, trim, repeat };
+export { at, pad_start, pad_end, replace, trim, to_int, to_float, repeat };
 |}
                [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
           test_case "the length of a String counts its characters" `Quick
@@ -4422,6 +4438,38 @@ export { main };
                       (javascript
                          "fun both(f, g) = f(g(\"a,b \"), \",\")\n\
                           main = both(String.split, String.trim_end)"))));
+          test_case
+            "String.to_int and String.to_float are functions of their module"
+            `Quick
+            (compiles_to {|$list([$String.to_int("42"), $String.to_int("x")])|}
+               {|[String.to_int("42"), String.to_int("x")]|});
+          test_case "a text is checked before JavaScript reads the number"
+            `Quick (fun () ->
+              let library =
+                List.assoc "midnite/String.mjs"
+                  (modules [ ("main.nite", {|main = String.to_int("42")|}) ])
+              in
+              List.iter
+                (fun expected ->
+                  check bool expected true (contains expected library))
+                [
+                  {|function $is_int(text) {
+  return /^-?[0-9]+$/.test(text) && Number.isSafeInteger(Number(text));
+}
+|};
+                  {|function $is_float(text) {
+  return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
+}
+|};
+                  {|function to_int(text) {
+  return $is_int(text) ? $Option.Some(Number(text) + 0) : $Option.None;
+}
+|};
+                  {|function to_float(text) {
+  return $is_float(text) ? $Option.Some(Number(text)) : $Option.None;
+}
+|};
+                ]);
           test_case "the functions of the library are loops" `Quick
             test_library_functions_are_loops;
         ] );
