@@ -540,7 +540,7 @@ that someone will want to reopen.
   A sort has to say where a `Float` that is not a number goes, and a list of
   `String`s cannot be sorted before a `String` has an order. `sum` would be
   two functions, one for each type of number. `zip` and `partition` wait for
-  whatever a pair becomes. Splitting a `String` has to say what an empty
+  `Pair`, which is designed and not built. Splitting a `String` has to say what an empty
   separator does, which is a question about characters, and replacing takes
   three `String`s in one call, which is where named arguments are missed
   most. Trimming and changing case need Unicode's tables. Reading a number
@@ -609,18 +609,155 @@ that someone will want to reopen.
   exposes nothing either way. A file meant to be used from JavaScript should
   have a header.
 
+## Why records, names and pairs are this way
+
+Records, named arguments, pairs and patterns in a `let` are designed and not
+built: [language.md](language.md#records) has them under what is designed.
+They were designed as one thing, because each writes a name beside a value.
+These are the choices in them that someone will want to reopen.
+
+- **A record is a constructor whose data has names, not a new kind of type.**
+  Elm's records are structural: `{ x = 1.0 }` needs no declaration, and
+  `fun x_of(point) = point.x` is generic in every record that has an `x`.
+  That asks for no annotation anywhere and lets any two records share a
+  field, and it is paid for elsewhere. Every inferred type can be written, so
+  a type gets a second kind of variable, as in `{ r | x : a }`. A record type
+  is then spelled out in every annotation and every message, or it gets an
+  alias, and an alias is a second spelling of one type, which nothing else
+  here has. A type that is its own shape cannot be opaque. And on a native
+  backend a function that is generic in a record has to be told where the
+  field is, the way it is told how to compare. Declared, `Point` is a type
+  like `Shape`: one spelling, exposed with its constructor or without, one
+  layout, and a field that is misspelt is an error at the dot and not where
+  two shapes meet. The names serve the data of every constructor, which had
+  waited for this.
+- **No braces, and no `record` keyword.** `Point(x = 0.0, y = 0.0)` reads as
+  a call with named arguments, which is how Kotlin, Swift, Gleam and Python's
+  dataclasses build theirs. A literal in braces does not say what it builds.
+  With declared types the compiler would find that from the names of the
+  fields, or from where the value is going, and the second is a type that
+  comes from a use. `record Point(x : Float, y : Float)` would spare the name
+  that `type Point = Point(…)` writes twice. It would also be a second way to
+  declare one thing, it would leave the named data of a type with several
+  constructors to `type` all the same, and it collides with the parameters of
+  a type, which stand in parentheses in the same place (see the grammar
+  constraints). The price is that name written twice, as in
+  `type Meters = Meters(Float)`.
+- **The type of the value says which field a dot reads, and an annotation is
+  required where nothing says the type and the name is shared.** This is the
+  first place where a type decides what a name means; everywhere else the
+  spelling decides the type, as `*` says `Int`. Three other rules were
+  weighed. A field could belong to one type in a file, as a constructor
+  does, so that `value.x` says what `value` is. That needs no annotation
+  ever and is the stricter rule, and its price is more than names: `id` and
+  `name` would force a module for each type, two such modules could not
+  both be imported with `(..)`, and a field of a value from another module
+  would need an import or a module in the middle of the read, as in
+  `parts.List.rest`. OCaml and Haskell both began there and left. The type
+  could always have to be known, as in Gleam, and then
+  `fun x_of(point) = point.x` needs an annotation in every program. Or a
+  function could be generic in "any type with an `x`", through a constraint
+  that holds a field: structural records by the back door, passed on a native
+  backend like any other constraint. Going from the first of these to the
+  rule that was chosen breaks no program, so starting there would have been
+  safe. It was judged a stage to skip.
+- **A read waits for the end of its declaration.** The simpler rule is
+  reading order: the type has to be known at the dot. Then
+  `user.name <> describe(user)` is an error and
+  `describe(user) <> user.name` is not, and until now the order of two uses
+  decided only which of them a message blames, never whether a program
+  compiles. The checker already waits this way for a comparison.
+- **Each field decides alone.** The compiler could look for the one type that
+  has every field that is read. Then a field added to a type far from a
+  function could change what the function takes, without an error. Alone, a
+  field either belongs to one type in scope or decides nothing.
+- **The dot is for a type with one constructor.** A field that every
+  constructor of a type has, with one type, could be read as well. Allowing
+  it later breaks no program.
+- **`=` gives a value and `:` gives a type.** The early sketch of a named
+  argument was `add(~x: 1, ~y: 2)`, and the worry was that passing an
+  argument looked like annotating a type. `name : value` parses as well as
+  `name = value` does; the choice is for the reader. It holds in every place
+  that writes a name beside something: a field, a parameter, an argument.
+- **A name at a call is a check.** Named arguments are written in the order
+  the function declares them, after the others, and they are passed in the
+  order they are written. Nothing is matched up, so a name never reaches the
+  types or a backend, and passing a function as a value only drops the
+  check. Any order would be a loosening, and it would give the backend
+  arguments to move.
+- **A name is required where it is declared.** The author of a function
+  decides which arguments a call has to name. The other rule, that every
+  parameter can be named at any call and none has to be, keeps
+  `String.pad(text, 10, " ")` legal, which is the call that names exist to
+  prevent, and makes the name of every parameter of every exposed function a
+  thing that callers depend on. Making a required name optional later breaks
+  no program.
+- **`~` marks a named parameter where it is declared and where it is passed,
+  and the data of a constructor has none.** The declaration needs a mark,
+  because every parameter has a name and only some are for callers. The call
+  does not need one, since `width = 3` between the parentheses of a call can
+  be nothing else, and has it for now, as in OCaml (see the open questions).
+  A constructor's data is marked by having a name at all, so it is written
+  `x : Float` and `x = 0.0`. That keeps the mark that is on trial out of
+  every record and every pattern.
+- **The shorthand is the argument without its value.** `Point(x, y)` and
+  `pad(text, ~width)`. Without it the names that a pattern gives would nearly
+  always be written twice, `Rectangle(width = width, height = height)`,
+  because no shadowing leaves a part few other good names. Only a name on its
+  own is read this way, so that `Point(y, x)` is an error.
+- **A constructor names all of its data or none.** Unnamed data in front of
+  named, as in a `fun`, would work. All or none is the stricter rule and
+  leaves a constructor one of two things in every message.
+- **An update names its constructor,** as in Gleam: `Point(..point, x = 3.0)`.
+  Elm's `{ point | x = 3.0 }` would bring braces in for this alone, and it
+  does not say what `point` is, so it would have to wait for a type the way a
+  read does. `point with (x = 3.0)` conflicts with `match … with`. The `..`
+  is the one of `Shape(..)`, "all of them", and not a range: a run of
+  numbers is `List.range`.
+- **A pair is a declared type of the library, not syntax.** What a tuple
+  gives is two values with no declaration: two results from one function,
+  two values in one `match`. What it costs is a binding that starts with `(`
+  (see the grammar constraints), a second meaning for parentheses in a type,
+  and a largest size to pick. `Pair(a, b)` is declared once, in the library,
+  and costs none of the three: its binding starts with a capital, its type is
+  written like any other, and it holds two because its declaration says so.
+  The price is the word, as in `match Pair(left, right) with`. `(a, b)` as
+  another way to write one can be added without breaking a program.
+- **Two values, and no more.** Past two or three, which value stands where is
+  hard to remember, and a name for each reads better. Elm stops at three.
+  Two is the stricter rule, and what a function returns in threes has so far
+  always had names worth writing.
+- **A pattern on the left of a binding cannot fail, and stands only in a
+  `let`.** In Elixir `{:ok, value} = result` fails while the program runs
+  when the result is an error. Here nothing fails that way, so such a binding
+  takes only a pattern that covers every value, and anything else is a
+  `match`. At the top level a value is exposed, ordered and printed by its
+  name, and one definition with two names changes each of those. The cost is
+  that a file and a `let` block no longer hold exactly the same
+  declarations. Allowing it at the top level later breaks no program.
+- **There is no `match` on several values at once.** `match left, right with`
+  parses, with `| [], _ -> …` for a branch. It would be a second way to write
+  what `Pair` does, for the sake of one word.
+
 ## Grammar constraints
 
 Found with throwaway LALR(1) grammars covering declarations, calls, `if`,
 `let` blocks, lambdas, `match`, operators and types, and later modules,
-written without precedence declarations so that nothing is hidden. The syntax
+records and named arguments, written without precedence declarations so that
+nothing is hidden. The syntax
 as chosen parses without conflicts. These are the walls nearby:
 
 - **A binding that starts with `(`** inside a `let` block, such as
-  `(a, b) = pair`, reads as a call on the previous binding's value. A rule
-  like "a `(` at the start of a line never continues a call" would resolve it,
-  and would be the one place a newline matters. This needs settling if
-  tuples arrive, and it is one of the reasons they may not.
+  `(a, b) = pair`, reads as a call on the previous binding's value: 1
+  shift/reduce conflict. Allowed at the top level too it has 3 more, after
+  the last constructor of a `type` and after the return type of a
+  `foreign fun`. A rule like "a `(` at the start of a line never continues a
+  call" would resolve it, and would be the one place a newline matters.
+  Looking past the closing `)` resolves it as well: no expression is followed
+  by `=`, so `(…) =` can only start a binding, and every program has one
+  reading. LALR(1) cannot look that far, and a parser written by hand can.
+  Neither was needed, because a pair is `Pair(a, b)` and a binding that
+  starts with a capital has no conflict.
 - **`let x = …` with no `in`** (F# and Gleam style) conflicts on `(` and `-`.
 - **A lambda with `->` and a return annotation** conflicts because a type can
   start with a parenthesised list: `fn (a : Int) : (Int, Int) -> …` could be a
@@ -631,7 +768,9 @@ as chosen parses without conflicts. These are the walls nearby:
   tuples free to take `(Int, Float)`, and `(Int)` to become grouping or stay
   an error. Whatever tuples do, `(Int, Float) -> Bool` keeps meaning two
   parameters: a function of one tuple is `((Int, Float)) -> Bool`, as its call
-  is `f((a, b))`.
+  is `f((a, b))`. Tuples as a value, a pattern and a type parse without a
+  conflict, apart from the binding above; a tuple type and a return
+  annotation on a lambda conflict together.
 - **A standalone signature line** (`square : (Int) -> Int`) conflicts with
   juxtaposed type application (`List a`). It parses cleanly with `List(a)`.
 - **A `match` with no closing word** has one shift/reduce conflict: after
@@ -670,7 +809,28 @@ as chosen parses without conflicts. These are the walls nearby:
 - **Record access, `point.x`,** has 1 reduce/reduce conflict with qualified
   names, on a capitalised name before a dot: a module, or a constructor whose
   field is read. Dotted module names make it 2. With the rule that a capital
-  before a dot is always a module, there is none.
+  before a dot is always a module, there is none, and none either for a field
+  written with its module, `point.Geometry.x`.
+- **Room that records leave.** These parse without conflicts, each alone and
+  all together, and with everything under "room that `end` leaves" and "room
+  that modules leave": names for the data of a constructor, `name = value`
+  and `~name = value` in a call, `~name` on its own there, `~name` on a
+  parameter, `value.field`, `Point(..point, …)`, and a constructor pattern on
+  the left of `=`, in a `let` block or at the top level. So do these beside
+  them: `name : value` for an argument; a `;` between the unnamed and the
+  named parameters, in place of the `~`; a second name for a parameter,
+  `from = low : Int`; a constructor pattern in place of a parameter; `..` for
+  the other fields in a pattern; `match a, b with` and `| p, q -> …`; a pipe,
+  `|>`; and a range, `a..b` or `[a..b]`, beside the `..` of an update, though
+  the two ranges still conflict with each other. Records in braces parse as
+  a whole too: a literal, a type with a row variable, `{ point | x = 1.0 }`,
+  a pattern, and a binding that starts with `{`.
+- **Walls that records found.** `point with (x = 1.0)` has 1 shift/reduce
+  conflict with `match … with`. `point { x = 1.0 }` parses alone and has 1
+  with a binding that starts with `{`. `record Point(x : Float)` has 1 with
+  the parameters of a type, as in `record Box(a)(value : a)`, whether
+  `record` is reserved or not; for a type without parameters it parses, with
+  `record` left a name.
 - **Room that modules leave.** Each of these parses without conflicts: an
   import anywhere among the declarations, `exposing (..)` in a header or in
   an import, a new name for one import (`map as list_map`), constructors
@@ -716,25 +876,6 @@ as chosen parses without conflicts. These are the walls nearby:
   a program, and it parses without a new reserved word. A marker on the
   declaration is also the likeliest home for the opt-out, so the two are to
   be designed together, with the first collection that has keys.
-- **Tuples, or none.** Leaning towards none. A declared type does the work
-  today, `type Pair(a, b) = Pair(a, b)`, and a record will do it with names,
-  which read better than positions. What only a tuple gives is a pair with no
-  declaration: two results from one function, two values in one `match`. What
-  it costs is a binding that starts with `(` (see the grammar constraints), a
-  second meaning for parentheses in a type, and a largest size to pick. To be
-  decided with records. Until then nothing is designed so that it needs a
-  tuple, and the functions that return one in Elm, such as `partition` and
-  `unzip` on lists, are the test of whether records are enough.
-
-  Lists are the first evidence, and it points both ways. Nothing in the
-  language itself needed a pair. Functions over lists do, in two places. A
-  function over two lists, such as `zip` or the `merge` of a merge sort,
-  cannot match both at once: it is a `match` inside a `match`, and where the
-  two share an outcome the branch is written twice. And a function that
-  returns two lists, such as `partition`, declares a `Pair` and then takes
-  its own result apart with a `match` of one branch, because a `let` has no
-  patterns. A record would name the two lists and fix the second. It does
-  nothing for the first, which is about matching and not about returning.
 - **Taking a `String` apart.** What a character is has been settled, and
   nothing else about it. Open: how a `Char` is written, since single quotes
   are an error today that points to double quotes; which functions count and
@@ -783,7 +924,10 @@ as chosen parses without conflicts. These are the walls nearby:
   cannot declare a top-level `f`. If the rule chafes, it will be here first.
   Letting parameters shadow, and nothing else, would be the smallest way out.
   The names in a pattern are under the same rule and meet it the same way:
-  `| Some(value) -> …` is an error in a file with a top-level `value`.
+  `| Some(value) -> …` is an error in a file with a top-level `value`. The
+  shorthand of a record pattern will meet it more often, since it calls each
+  part by the name of its field: `Point(x, y)` is an error where an `x` is in
+  scope, and has to say `x = other`.
 
   Modules pull both ways. They ease the rule where it chafed first: a
   qualified name takes nothing from a file, so `round` and `floor` are names
@@ -800,26 +944,33 @@ as chosen parses without conflicts. These are the walls nearby:
   defined by the native target. Undecided: whether overflow wraps or stops the
   program. `^` makes this pressing, since on JavaScript `10 ^ 21` is already
   inexact.
-- **Named arguments.** Wanted, because without currying a library function
-  takes all its arguments in one call, and several of them often have the
-  same type, as in `String.pad(text, 10, " ")`. Open: the syntax, and whether
-  a name is required at the call. The early sketch is
-  `fun add(~x : Int, ~y : Int)`, called as `add(~x: 1, ~y: 2)`, and the worry
-  is that passing an argument then looks like annotating a type. To be
-  designed together with records, which write the same pairs of a name and a
-  value, and with a pipe operator if there is one, since it decides which
-  argument stays unnamed. It has to happen before the library is promised
-  stable: if names are required, adding one to an existing function breaks
-  its callers. It does not hold the library up. The functions of `Int` and
-  `Float` take one argument each, and the ones over lists and strings are
-  positional and provisional: they are the best test of whether the design of
-  modules holds, and of where names are missed. So far "data first" has
-  carried them. The calls where two arguments of one type could be swapped
-  unnoticed are `List.range(low, high)`, `List.take(list, count)` on a list
-  of `Int`s, and the searches in a `String`, where the text comes first and
-  what is looked for second. The data of a constructor
-  waits for the same decision. It is told apart by position today, and
-  `Rectangle(width : Float, …)` is an error.
+- **`~` at the call.** A named argument is written `~width = 3`, with the
+  mark that its parameter has in the declaration, as in OCaml. The `=` alone
+  would say as much: between the parentheses of a call, `width = 3` can be
+  nothing but a named argument, and a call would then read the way a
+  constructor with named data does. What the mark gives is a named argument
+  that can be seen at a glance, and a shorthand, `~width`, that cannot be
+  taken for an argument by position. To be weighed again, keep or drop, once
+  there are programs that use it; nothing else in the design depends on the
+  answer. Dropping it changes every call that names an argument, which a
+  tool can do, and that is why the data of a constructor was kept without
+  the mark.
+- **A pipe operator.** Not designed. It parses, as `|>`, and the rest leaves
+  it one place to fill: the parameters without a name come first, so what a
+  function works on is its first argument, as in
+  `text |> String.pad(~width = 10, ~fill = " ")`. Open: whether to have one,
+  since it is a second way to write a call, and with it the functions that
+  chain an `Option` or a `Result`, which read well only after a pipe.
+- **What records can still be given.** Each of these was left out as the
+  stricter choice, and adding it breaks no program: named arguments in any
+  order; `..` for the other fields in a pattern; the dot on a type whose
+  constructors all have the field; unnamed data in front of named in one
+  constructor; an update that changes a parameter of the type; a field that
+  decides together with the other fields read; a pattern in place of a
+  parameter, as in `fn (Pair(name, age)) -> …`; a pattern binding at the top
+  level; `(a, b)` as a way to write a pair; and a pair of three. Not on this
+  list, because nothing is designed: a value that an argument has when the
+  call leaves it out.
 - **Showing where a type was settled.** A parameter or a local value without
   an annotation gets its type from the first use that needs one, and the
   error lands on a later use that disagrees. The hint says so in words,

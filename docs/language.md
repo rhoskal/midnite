@@ -6,7 +6,7 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-named arguments, are
+records and named arguments, are
 [at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -1461,9 +1461,9 @@ main = describe(List.filter(List.range(1, 10), even?))
 - **`String.contains?` and the two beside it compare characters the way `==`
   does.** Nothing is normalised.
 - **The arguments are given by position, and that is provisional.**
-  [Named arguments](#named-arguments) are not decided, and a function that
-  takes several arguments of one type, such as `List.range(low, high)`, may
-  get names for them.
+  [Named arguments](#named-arguments) are designed and not built, and a
+  function that takes several arguments of one type, such as
+  `List.range(low, high)`, may get names for them.
 - **A list of any length.** Each function is written so that the backend
   [makes a loop of it](#javascript-output), and takes no more of the stack
   for a long list than for a short one.
@@ -1797,25 +1797,245 @@ What happens to the indentation of the lines is not decided.
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
 
+### Records
+
+A record is a type with one constructor whose data has names. It is declared
+with `type` like any other type, it is built and matched with its
+constructor, and a dot reads one of its fields.
+
+```
+type Point = Point(x : Float, y : Float)
+
+type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
+
+origin = Point(x = 0.0, y = 0.0)
+
+fun x_of(point) = point.x
+
+fun moved(point, dx) = Point(..point, x = point.x +. dx)
+
+fun area(shape) =
+  match shape with
+  | Circle(radius) -> 3.0 *. radius *. radius
+  | Rectangle(width = w, height = h) -> w *. h
+  end
+```
+
+`midnite check` prints
+
+```
+type Point = Point(x : Float, y : Float)
+type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
+origin : Point
+fun x_of(point : Point) : Float
+fun moved(point : Point, dx : Float) : Point
+fun area(shape : Shape) : Float
+```
+
+and `midnite run` prints a `Point` the way it is written:
+`Point(x = 0.0, y = 0.0)`.
+
+- **The data of a constructor has names or it has none.**
+  `Circle(radius : Float)` names it and `Circle(Float)` does not, and a
+  constructor cannot name some of its data and leave the rest. A name is
+  lowercase, cannot end in `?` and cannot be `_`, and a constructor uses each
+  name once. Two constructors can use the same name, in one type or in two.
+- **There is no other way to declare a record:** no braces, and no keyword of
+  its own. `Point` is a type like `Shape`. It is printed as `Point`, compared
+  with `==`, and exposed with its constructor or without.
+- **A field is not a value.** Its name stands after a dot, or in front of a
+  `=` between the parentheses of its constructor, and nowhere else. So a
+  field `x` takes no name from the file: a parameter or a value can be called
+  `x` as well.
+- **A value is built by name:** `Point(x = 0.0, y = 0.0)`, with every field,
+  in the order the type declares them. `x = 0.0` gives a value where
+  `x : Float` gives a type. `Point(0.0, 0.0)` is an error that says to write
+  the names, and so is a name that is out of order.
+- **A variable with the name of a field needs no `=`.** `Point(x, y)` means
+  `Point(x = x, y = y)`. Only a name on its own is read that way, so
+  `Point(y, x)` is an error, not two fields that changed places.
+- **A pattern is written the same way:** every field, in order, each as
+  `name = pattern`, as the name alone, or as `_`. With `width = w` the part
+  is called `w`, and with `width` alone it is called `width`, as `radius` is
+  in `Circle(radius)` above.
+- **Passed as a value, the constructor takes its data by position,** like any
+  function: `Point` is a `(Float, Float) -> Point`. A name belongs to the
+  constructor and not to its type.
+- **A constructor without names is what it always was:** built and matched by
+  position.
+- **The fields are exposed with the constructor.** `exposing (Point(..))`
+  gives another module the constructor and its fields, and `exposing (Point)`
+  gives it neither: the type is then
+  [opaque](#what-a-module-exposes), and nothing outside its module can build
+  one, read a field of one or update one.
+
+### Reading and updating a field
+
+```
+type User = User(name : String, active : Bool, count : Int)
+type Company = Company(name : String, count : Int)
+
+fun label(user) = if user.active then user.name else ""   # (User) -> String
+fun title(company) = describe(company) <> company.name    # fine if `describe` takes a Company
+fun names(users : List(User)) = List.map(users, fn (u) -> u.name)
+fun name_of(it) = it.name                                 # error: a User or a Company?
+fun name_of(it : User) = it.name                          # (User) -> String
+```
+
+- **`value.field` reads a field** of a type that has one constructor, whose
+  data has names. There is no whitespace around the dot, and a capitalised
+  name before a dot is still a [module](#qualified-names). A type with
+  several constructors is taken apart with `match`.
+- **The type of `value` says which field is meant,** so two types can both
+  have a `name`. Where the type is known at the dot, the field is looked up
+  there, and a field that the type does not have is an error that lists the
+  ones it has.
+- **Where the type is not known yet, the read waits for the end of the
+  declaration it is in,** as a [comparison](#comparing) does. Everything the
+  declaration says about `value` counts, before the dot or after it: an
+  annotation, a function it is passed to, a pattern it is matched with. That
+  is how `title` works above.
+- **If the declaration says nothing, the name of the field decides,** when
+  exactly one record type in scope has a field of that name, as `active` does
+  in `label`. A type is in scope when the file declares it or an import lists
+  it with `(..)`. Each field decides alone: the compiler does not look for
+  the one type that has every field that is read.
+- **Otherwise the read is an error, and an annotation is required.** This is
+  the one place where it is: on a value whose fields are read, when nothing
+  else in its declaration says what it is and the name of the field is
+  shared. The hint names the types and gives the annotation, as in
+  `it : User`.
+- **A type never comes from a use,** here as everywhere. How `name_of` is
+  called does not decide what `it` is, and no function is generic in "any
+  type with a `name`".
+- **A local `fun` settles the reads on its own parameters** when its
+  definition ends. A read on a parameter of the function around it waits for
+  that function.
+- **The result of a function is read by its type,** whatever its module: a
+  file needs no import to read a field of a value that it holds.
+- **A new record type can make an old function an error:** a second type with
+  a field called `active` leaves `label` without an answer until `user` is
+  annotated. It never changes what a function means.
+
+An update builds a new value from an old one:
+
+- **`Point(..point, x = 3.0)` is a `Point` with the fields of `point`, except
+  the ones that are listed.** The `..` and the old value come first, then one
+  field or more, written as they are when a value is built: by name, in
+  order, and a variable with the name of a field on its own. `..` reads as it
+  does in `Shape(..)`: all of them.
+- **The constructor says what `point` is,** so an update never waits for a
+  type. The new value has the type of the old one, and nothing happens to
+  the old one.
+- **It is for a type with one constructor,** like the dot.
+
 ### Named arguments
 
-Only one point is designed: the name of an argument will not be part of a
-function's type. A name belongs to the `fun` that declares it and can be used
-where that function is called by name. A function that is passed as a value
-takes its arguments by position, so `(Int, Int) -> Int` stays the only shape
-a function type has. The syntax is [not decided](decisions.md). Until it is,
-the [library](#list-and-string) takes every argument by position.
+```
+fun pad(text : String, ~width : Int, ~fill : String) : String = …
+
+main = pad("7", ~width = 3, ~fill = "0")
+```
+
+- **A `~` in front of a parameter gives it a name at the call.** The
+  parameters with a name come after the ones without, so what a function
+  works on stays first and unnamed.
+- **A call gives such an argument by name:** `~width = 3`. The named
+  arguments come after the others, every one of them, in the order the
+  function declares them. `pad("7", 3, "0")` is an error that says what to
+  write.
+- **A variable with the name of the parameter needs no `=`:**
+  `pad("7", ~width, ~fill)` means `pad("7", ~width = width, ~fill = fill)`.
+- **A name is a check and nothing more.** The arguments of a call are passed
+  in the order they are written, which is the order of the declaration.
+  Nothing is matched up or moved.
+- **The name is not part of the type.** `pad` is a
+  `(String, Int, String) -> String`, and `(Int, Int) -> Int` stays the only
+  shape a function type has. A name can be written only where a function is
+  called by its own name: a `fun` of the file or of a `let` block, or one of
+  another module. A function that is passed along, held in a value or
+  returned from a call takes its arguments by position.
+- **`midnite check` prints the `~`:**
+  `fun pad(text : String, ~width : Int, ~fill : String) : String`.
+- **A `foreign fun` can have named parameters, and an `fn` cannot:** it has
+  no name to be called by.
+- **A use is written the way its declaration is.** A parameter is declared
+  `~width : Int` and passed `~width = 3`. The data of a constructor is
+  declared `x : Float` and given `x = 0.0`, with no `~` in either place.
+- **The library takes every argument by position until this is built.**
+  Which of its functions get names is decided then: `List.range(low, high)`,
+  `List.take(list, count)` and the searches in a `String` are the ones in
+  question.
+
+### Pairs
+
+A pair is two values that need no names. It is an ordinary type of the
+[standard library](#the-standard-library), declared the way `Option` is, and
+every file has it without an import:
+
+```
+type Pair(a, b) = Pair(a, b)
+```
+
+```
+fun merge(left, right) =
+  match Pair(left, right) with
+  | Pair([], _) -> right
+  | Pair(_, []) -> left
+  | Pair(l :: ls, r :: rs) ->
+      if l <= r then l :: merge(ls, right) else r :: merge(left, rs)
+  end
+```
+
+- **`Pair(1, "one")` is a `Pair(Int, String)`.** It is built, matched,
+  compared and printed like any value of a declared type, and
+  `Pair.first(pair)` and `Pair.second(pair)` give its two parts.
+- **A function that has two things to return returns a pair,** where the two
+  need no names: `List.partition` gives the elements a function is `True` for
+  and the others, and `List.zip` makes a list of pairs out of two lists.
+  Both come with it.
+- **There is nothing larger, and no syntax of its own.** `(1, "one")` stays an
+  error, which will say to write `Pair(1, "one")`. Three values or more
+  belong in a [record](#records), where each has a name.
+- **`Pair` becomes a name that every file has,** as `Option` is: a program
+  cannot declare a type, a constructor or a module called `Pair`.
+
+### Patterns in a `let`
+
+```
+fun describe(numbers) =
+  let
+    Pair(evens, odds) = List.partition(numbers, even?)
+  in
+  Int.to_string(List.length(evens)) <> " even, "
+    <> Int.to_string(List.length(odds)) <> " odd"
+
+fun to_int(id) = let UserId(n) = id in n
+```
+
+- **A binding in a `let` block can have a constructor pattern on its left.**
+  It takes the value apart and gives the parts their names, which the
+  bindings below it and the body of the block can use.
+- **The pattern has to match every value.** That makes it a constructor of a
+  type that has no other, with parts that cannot fail either: names, `_`, and
+  patterns of the same kind. `Some(n) = List.first(list)` is an error that
+  shows `None` and points to `match`. A binding never fails while the
+  program runs.
+- **Only in a `let` block.** At the top level of a file a definition gives
+  one name.
+- **There is no annotation on such a binding,** and its names follow the
+  [no-shadowing rule](#expressions) like every other.
 
 ### Not designed yet
 
-Records, type aliases, patterns in a `let` or in place of a parameter,
-conditions and alternatives on a branch of a `match`, putting a value into a
-string literal, packages, foreign functions that a program declares, and how
-numbers are represented. In the library: sorting a list, the functions that
-chain one `Option` or `Result` onto the next, reading a number from a
-`String`, and splitting a `String`, replacing a part of one, trimming it or
-changing its case. Tuples
-may never come, since a record can do their work. `midnite lint` does nothing
+Type aliases, patterns in place of a parameter, conditions and alternatives
+on a branch of a `match`, a pipe operator, putting a value into a string
+literal, packages, foreign functions that a program declares, and how numbers
+are represented. In the library: sorting a list, the functions that chain one
+`Option` or `Result` onto the next, reading a number from a `String`, and
+splitting a `String`, replacing a part of one, trimming it or changing its
+case. There are no tuples: a [pair](#pairs) holds two values, and more belong
+in a [record](#records). `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a
 [function that returns a `Bool`](#predicates). The open questions for some of
 these are in [decisions.md](decisions.md).
