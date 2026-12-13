@@ -1,10 +1,10 @@
 type Report = Report(List(Int), List(Bool))
 
-numbers = List.range(1, 1000000)
+numbers = List.range(1, ~through = 1000000)
 
 fun even?(n) = n mod 2 == 0
 
-total = List.fold(numbers, 0, fn (sum, n) -> sum + n)
+total = List.fold(numbers, fn (sum, n) -> sum + n, ~initial = 0)
 
 main =
   Report(
@@ -13,20 +13,26 @@ main =
       total,
       List.length(List.map(numbers, fn (n) -> n + 1)),
       List.length(List.filter(numbers, even?)),
-      List.length(List.take(numbers, 999999)),
-      List.length(List.drop(numbers, 1)),
+      List.length(List.take(numbers, ~count = 999999)),
+      List.length(List.drop(numbers, ~count = 1)),
       List.length(List.flatten([numbers, numbers])),
-      List.length(List.flatten(List.map(numbers, fn (n) -> [n])))
+      List.length(List.flatten(List.map(numbers, fn (n) -> [n]))),
+      List.length(Pair.second(List.partition(numbers, even?))),
+      List.length(List.zip(numbers, numbers)),
+      List.length(Pair.first(List.unzip(List.zip(numbers, numbers))))
     ],
     [
       List.first(List.reverse(numbers)) == Some(1000000),
       List.last(numbers) == Some(1000000),
-      List.at(numbers, 999999) == Some(1000000),
+      List.at(numbers, ~index = 999999) == Some(1000000),
       List.find(numbers, fn (n) -> n == 1000000) == Some(1000000),
-      List.contains?(numbers, 1000000),
+      List.contains?(numbers, ~element = 1000000),
       List.any?(numbers, fn (n) -> n > 999999),
       List.all?(numbers, fn (n) -> n > 0),
-      String.ends_with?(List.join(List.map(numbers, Int.to_string), ""), "9999991000000"),
-      String.starts_with?(String.repeat("ab", 1000000), "abab")
+      String.ends_with?(
+        List.join(List.map(numbers, Int.to_string), ~separator = ""),
+        ~suffix = "9999991000000"
+      ),
+      String.starts_with?(String.repeat("ab", ~times = 1000000), ~prefix = "abab")
     ]
   )

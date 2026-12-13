@@ -1,28 +1,28 @@
 fun framed?(text) =
-  String.starts_with?(text, "<") and String.ends_with?(text, ">")
+  String.starts_with?(text, ~prefix = "<") and String.ends_with?(text, ~suffix = ">")
 
-fun rule(title) = title <> "\n" <> String.repeat("=-", 4) <> "="
+fun rule(title) = title <> "\n" <> String.repeat("=-", ~times = 4) <> "="
 
 main =
   rule(
     List.join(
       List.map(
         [
-          String.contains?("midnite", "nit"),
-          String.contains?("midnite", "day"),
-          String.contains?("midnite", ""),
-          String.contains?("a😀b", "\u{1F600}"),
-          String.starts_with?("midnite", "mid"),
-          String.starts_with?("midnite", "nite"),
-          String.ends_with?("midnite", "nite"),
-          String.ends_with?("midnite", "mid"),
+          String.contains?("midnite", ~part = "nit"),
+          String.contains?("midnite", ~part = "day"),
+          String.contains?("midnite", ~part = ""),
+          String.contains?("a😀b", ~part = "\u{1F600}"),
+          String.starts_with?("midnite", ~prefix = "mid"),
+          String.starts_with?("midnite", ~prefix = "nite"),
+          String.ends_with?("midnite", ~suffix = "nite"),
+          String.ends_with?("midnite", ~suffix = "mid"),
           framed?("<p>"),
           framed?("<p"),
-          String.repeat("ab", 0) == "",
-          String.repeat("ab", -1) == ""
+          String.repeat("ab", ~times = 0) == "",
+          String.repeat("ab", ~times = -1) == ""
         ],
         fn (answer) -> if answer then "yes" else "no"
       ),
-      " "
+      ~separator = " "
     )
   )

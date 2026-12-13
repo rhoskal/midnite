@@ -133,9 +133,9 @@ let test_library_comes_first () =
       "midnite/Float.nite=Float";
       "midnite/String.nite=String";
       "midnite/Option.nite=Option";
+      "midnite/Pair.nite=Pair";
       "midnite/List.nite=List";
       "midnite/Result.nite=Result";
-      "midnite/Pair.nite=Pair";
       "Shape.nite=Shape";
       "main.nite";
     ]
@@ -205,7 +205,9 @@ let test_library_files_import_what_they_say () =
     (fun (file : Loader.file) ->
       if file.standard then
         check (list string) file.path
-          (if file.name = Some "List" then [ "Option (Option(..))" ] else [])
+          (if file.name = Some "List" then
+             [ "Option (Option(..))"; "Pair (Pair(..))" ]
+           else [])
           (imports_of file.path files))
     files
 

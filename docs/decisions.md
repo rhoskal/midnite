@@ -507,10 +507,11 @@ that someone will want to reopen.
   `Float` is `Int.to_float` and not `Float.from_int`. There is no flat
   `round` beside `Float.round`: it would be a second spelling of one thing,
   and a name taken from every program. It is also why joining is
-  `List.join(words, ", ")`, as `Enum.join` is in Elixir. Elm and OCaml have
-  it in `String`, with the separator first. `List.range` is the exception:
+  `List.join(words, ~separator = ", ")`, as `Enum.join` is in Elixir. Elm
+  and OCaml have it in `String`, with the separator first. `List.range` is
+  the exception:
   its arguments are the ends of a list and not what it works on, and
-  `Int.range(1, 5)` would say nothing of what comes back.
+  `Int.range(1, ~through = 5)` would say nothing of what comes back.
 - **The functions of `List` are loops, at the price of walking twice.**
   `List.map` written the natural way puts each element in front of the
   answer after its call to itself returns, so it is as deep as the list is
@@ -529,24 +530,58 @@ that someone will want to reopen.
   function that is passed in: one that adds an element to something takes
   that something first, so it can be handed to `fold` as it is.
 - **A position counts from 0, and a range includes both its ends.**
-  `List.at(list, 0)` is the first element, as with `List.nth` in OCaml and
-  `Enum.at` in Elixir. A negative position is `None`; in Elixir it counts
-  from the end, which turns an arithmetic slip into an answer.
-  `List.range(1, 5)` ends with 5, as in Elm and as `1..5` does in Elixir, and
+  `List.at(list, ~index = 0)` is the first element, as with `List.nth` in
+  OCaml and `Enum.at` in Elixir. A negative position is `None`; in Elixir it
+  counts from the end, which turns an arithmetic slip into an answer.
+  `List.range(1, ~through = 5)` ends with 5, as in Elm and as `1..5` does in
+  Elixir, and
   is empty when the first number is the larger one, where Elixir counts
   down.
 - **The first functions over lists and strings are few.** Adding one later
   breaks no program, and each of these needs a decision that was not ready.
   A sort has to say where a `Float` that is not a number goes, and a list of
   `String`s cannot be sorted before a `String` has an order. `sum` would be
-  two functions, one for each type of number. `zip` and `partition` return a
-  `Pair`, and come when the arguments of the library are looked at again.
-  Splitting a `String` has to say what an empty separator does, which is a
-  question about characters, and replacing takes three `String`s in one
-  call, which is where named arguments are missed most. Trimming and changing case need Unicode's tables. Reading a number
-  has to say which texts are numbers, and no program reads input yet. There
+  two functions, one for each type of number. Splitting a `String` has to
+  say what an empty separator does, which is a question about characters,
+  and so has replacing, for an empty `String` to find. Trimming and changing
+  case need Unicode's tables. Reading a number has to say which texts are
+  numbers, and no program reads input yet. There
   is no `String.empty?`, because `text == ""` says it; `List.empty?` is
   there because `list == []` needs elements that can be compared.
+- **Every value after the first has a name in the library.** The library is
+  where the language is first read, so it uses what the language has, and it
+  could change every call it wanted to: nothing was published. Named
+  arguments are there so that a call says what its values are, which a row
+  of values in other languages does not: `List.take(list, ~count = 3)`,
+  `List.join(words, ~separator = ", ")`, `List.range(1, ~through = 5)`. The
+  rule has no judgement in it, so the next function needs none: what a
+  function works on comes first without a name, a function that it applies
+  has none either, and every other value has one. A test holds the library
+  to it. Two narrower rules were possible. One names only a third value and
+  later, and names nothing, since no function takes three. The other names
+  a value that has the type of one before it, because those two can change
+  places without an error; it gives
+  `String.starts_with?(url, ~prefix = "http")` a name and
+  `List.take(list, 3)` none, and a reader has to know why. What the rule
+  costs is a name that says little where the function says it already, as in
+  `Option.with_default(option, ~fallback = 0)`, and a `List.fold` whose
+  first value follows its function, since an argument with a name comes
+  last: `List.fold(numbers, add, ~initial = 0)`.
+- **The end of a range is `~through`.** `to` would be the shorter word, and
+  in Swift it leaves the end out, where `through` includes it. A range here
+  includes both its ends, and the name says so. Its start has no name, as
+  the first value never has: `List.range(~from = 1, ~through = 5)` would be
+  an exception for the one function that has no data.
+- **`List.zip` takes its two lists by position.** It works on both alike,
+  and the order of the two is the order within each pair. The word that
+  would read well for the second is `with`, which is reserved.
+- **`List.zip` stops at the end of the shorter list,** as in Elm, Elixir and
+  Haskell, and does not answer with an `Option` when the lengths differ, as
+  Base does in OCaml. A list is often zipped with one that is long enough on
+  purpose, such as a range that numbers its elements, and an `Option` there
+  would have every call take apart an answer that is always there. Neither
+  choice can be changed later without breaking programs, so the rule of
+  picking the stricter one does not choose between them.
 - **`Result(value, error)`, the value first,** as in OCaml and Rust; Elm puts
   the error first. It is "data first" once more: the value is what the type
   is about and what the functions over it will work on, and the error is the
@@ -956,6 +991,15 @@ as chosen parses without conflicts. These are the walls nearby:
   the design depends on the answer. Dropping it changes every call that names an argument, which a
   tool can do, and that is why the data of a constructor was kept without
   the mark.
+- **A reserved word as the name of an argument.** `with` is the word that
+  would read best in `List.zip(names, ~with = ages)`, and later in something
+  like `String.replace(text, ~each = "a", ~with = "b")`. It is reserved, so
+  it cannot follow a `~`. At a call nothing but a name can follow the mark,
+  so the parser could allow it there. The parameter is a value in the body
+  of its function, though, and there the word still starts something else:
+  the name at the call would have to differ from the name in the body, as a
+  label does in Swift, or these functions take another word. Nothing needs
+  the answer yet, and `List.zip` takes both its lists by position meanwhile.
 - **A pipe operator.** Not designed. It parses, as `|>`, and the rest leaves
   it one place to fill: the parameters without a name come first, so what a
   function works on is its first argument, as in

@@ -1,16 +1,18 @@
 module String exposing (contains?, starts_with?, ends_with?, repeat)
 
+# The text comes first, and every other value is given by name.
+
 # Whether `part` is somewhere in the text. "" is in every String.
-foreign fun contains?(text : String, part : String) : Bool
+foreign fun contains?(text : String, ~part : String) : Bool
 
 # Whether the text begins with `prefix`.
-foreign fun starts_with?(text : String, prefix : String) : Bool
+foreign fun starts_with?(text : String, ~prefix : String) : Bool
 
 # Whether the text ends with `suffix`.
-foreign fun ends_with?(text : String, suffix : String) : Bool
+foreign fun ends_with?(text : String, ~suffix : String) : Bool
 
 # The text `times` times over, and "" when `times` is 0 or less.
-fun repeat(text : String, times : Int) : String =
+fun repeat(text : String, ~times : Int) : String =
   repeat_onto(text, times, "")
 
 fun repeat_onto(text : String, times : Int, repeated : String) : String =

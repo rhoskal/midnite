@@ -603,6 +603,8 @@ let other_names =
     (("List", "reduce"), ("List", "fold"));
     (("List", "rev"), ("List", "reverse"));
     (("List", "concat"), ("List", "flatten"));
+    (("List", "split_with"), ("List", "partition"));
+    (("List", "combine"), ("List", "zip"));
     (("List", "is_empty"), ("List", "empty?"));
     (("List", "isEmpty"), ("List", "empty?"));
     (("String", "join"), ("List", "join"));
