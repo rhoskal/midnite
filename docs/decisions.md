@@ -551,6 +551,18 @@ that someone will want to reopen.
   the error first. It is "data first" once more: the value is what the type
   is about and what the functions over it will work on, and the error is the
   rest. It is hard to change once annotations are written against it.
+- **`with_default`, not `unwrap`.** Rust and Gleam call it `unwrap` or
+  `unwrap_or`, and in Rust the plain `unwrap` is the one that stops the
+  program, which nothing here does. `with_default` says what the call gives
+  back and reads with the data in front: an `Option`, with a default. It is
+  the same function under one name in `Option` and in `Result`, as `map` is
+  in those two and in `List`: the module's name says which, where another
+  language would overload.
+- **`Result.map` works on the value, and the error has `map_error`.** The
+  value is what the type is about, so the plain name goes to it, by the same
+  rule that puts it first in `Result(value, error)`. `Result.with_default`
+  throws the error away without looking at it; a function that takes the
+  error to make the default is one more that can be added.
 - **A primitive is declared in the library's source and implemented by each
   backend.** The alternative that keeps it in the compiler leaves `Float.nite`
   without `round`, so the source of a module is not its listing.
@@ -728,12 +740,14 @@ as chosen parses without conflicts. These are the walls nearby:
   are an error today that points to double quotes; which functions count and
   reach characters; what splitting on an empty `String` gives; and whether a
   pattern can match the start of a `String`, which the grammar has room for.
-- **Functions over `Option` and `Result`.** `List.first` and its like return
-  an `Option`, the two modules have no functions, and a `match` is the only
-  way to the value inside. A default for a missing value and a function over
-  a value that is there are the first two that a program misses. Open: their
-  names, and whether the functions that Elm calls `andThen` wait for a pipe
-  operator, since without one they nest.
+- **Chaining an `Option` or a `Result`.** The two modules have a default
+  for a missing value and a function over a value that is there, and no
+  function for a second step that may fail in its turn, which Elm calls
+  `andThen`. Without a pipe operator such calls nest, one inside the next
+  and read from the inside out, and a `match` says the same thing in reading
+  order. Open: whether there is a pipe operator, which is a question for the
+  design of named arguments since it decides which argument stays unnamed;
+  and then the name, since `and_then` reads well only after a pipe.
 - **Putting a value into a string.** `"hello, #{name}"` reads better than
   `"hello, " <> name`, and it is type safe under one rule: what stands between
   the braces is an expression of type `String`, and the literal means the

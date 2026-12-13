@@ -763,8 +763,8 @@ supplies is compiled where it is called, so `Int` has no file.
   halves/halves.mjs:import * as $Option from "./midnite/Option.mjs";
   halves/halves.mjs:import * as $Result from "./midnite/Result.mjs";
   halves/halves.mjs:export { Summary, half, first, or_zero, main };
-  halves/midnite/Option.mjs:export { Some, None };
-  halves/midnite/Result.mjs:export { Ok, Err };
+  halves/midnite/Option.mjs:export { Some, None, with_default, map };
+  halves/midnite/Result.mjs:export { Ok, Err, with_default, map, map_error };
   $ node --input-type=module -e '
   > import { half, first, or_zero } from "./halves/halves.mjs";
   > import { Ok, Err } from "./halves/midnite/Result.mjs";
@@ -837,6 +837,19 @@ file has as well. A function that may have no answer gives an `Option`.
   $ midnite run library/strings.nite
   yes no yes yes yes no yes no yes no yes yes
   =-=-=-=-=
+
+`Option` and `Result` have functions too: a default for a value that is not
+there, and a function over the one that is. For a `Result` that goes for the
+error as well.
+
+  $ midnite run library/options.nite
+  Report([7, 0, 16, 4, -1], [Some("7"), None], [Ok("4"), Err("7 is odd"), Ok("4"), Err("no: 7 is odd")])
+  $ midnite check library/options.nite
+  type Report = Report(List(Int), List(Option(String)), List(Result(String, String)))
+  fun half(n : Int) : Result(Int, String)
+  fun or_zero(option : Option(Int)) : Int
+  fun explained(result : Result(a, String)) : Result(a, String)
+  main : Report
 
 They are written in Midnite, so a program that calls one gets the module it
 is in, and `List` answers with an `Option`. A search in a `String` is

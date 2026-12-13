@@ -334,13 +334,14 @@ let is_variable variable ty =
   | Variable one, Variable other -> one == other
   | _ -> false
 
-(* Names in a sentence: "`a`", "`a` and `b`", "`a`, `b` and `c`". *)
-let listed names =
+(* Names in a sentence: "`a`", "`a` and `b`", "`a`, `b` and `c`". With
+   another [word], they are a choice: "`a`, `b` or `c`". *)
+let listed ?(word = "and") names =
   let quoted = List.map (Printf.sprintf "`%s`") names in
   match List.rev quoted with
   | [] | [ _ ] -> String.concat "" quoted
   | last :: rest ->
-      Printf.sprintf "%s and %s" (String.concat ", " (List.rev rest)) last
+      Printf.sprintf "%s %s %s" (String.concat ", " (List.rev rest)) word last
 
 (* "the constructors of `Shape` are `Circle` and `Rectangle`", or that they
    are another module's business. *)
@@ -527,7 +528,9 @@ let private_to (interface : interface) ?(what = "") (name : string Ast.located)
 (* What Elm, OCaml and Elixir call some functions of the standard library:
    the module and the name that a program may write, and the module and the
    name of the function here. A function that returns a [Bool] is also here
-   by its name without the [?], which is how those languages write it. *)
+   by its name without the [?], which is how those languages write it. For
+   [Option] and [Result], Rust and Gleam are here as well: Elixir has neither
+   module, and those two have both under these names. *)
 let other_names =
   [
     (("List", "head"), ("List", "first"));
@@ -558,6 +561,16 @@ let other_names =
     (("String", "endsWith"), ("String", "ends_with?"));
     (("String", "fromInt"), ("Int", "to_string"));
     (("String", "fromFloat"), ("Float", "to_string"));
+    (("Option", "withDefault"), ("Option", "with_default"));
+    (("Option", "value"), ("Option", "with_default"));
+    (("Option", "unwrap_or"), ("Option", "with_default"));
+    (("Option", "unwrap"), ("Option", "with_default"));
+    (("Result", "withDefault"), ("Result", "with_default"));
+    (("Result", "value"), ("Result", "with_default"));
+    (("Result", "unwrap_or"), ("Result", "with_default"));
+    (("Result", "unwrap"), ("Result", "with_default"));
+    (("Result", "mapError"), ("Result", "map_error"));
+    (("Result", "map_err"), ("Result", "map_error"));
   ]
 
 (* Fail unless [interface] exposes a value or a function called [name]. *)
@@ -709,10 +722,9 @@ let value_elsewhere (modules : modules) name =
                  (fun (imported : imported) -> imported.interface.module_name)
                  exposing))
            name
-           (String.concat " or "
+           (listed ~word:"or"
               (List.map
-                 (fun (imported : imported) ->
-                   Printf.sprintf "`%s.%s`" imported.called name)
+                 (fun (imported : imported) -> imported.called ^ "." ^ name)
                  exposing)))
   | [], Some (module_name, new_name)
     when match Names.find_opt module_name modules.imports with
