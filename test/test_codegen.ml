@@ -738,6 +738,68 @@ const main = class$(41);
 export { class$ as class, main };
 |}
                "fun class(new : Int) : Int = new + 1\nmain = class(41)");
+          test_case "a name that ends in a question mark" `Quick
+            (generates
+               {|function positive$q(n) {
+  return n > 0;
+}
+
+const main = positive$q(1);
+
+export { positive$q, main };
+|}
+               "fun positive?(n) = n > 0\nmain = positive?(1)");
+          test_case "one beside a name that JavaScript reserves" `Quick
+            (generates
+               {|function class$q(n) {
+  return n > class$;
+}
+
+const class$ = 1;
+
+const main = class$q(2);
+
+export { class$q, class$ as class, main };
+|}
+               "fun class?(n) = n > class\nclass = 1\nmain = class?(2)");
+          test_case "one in a let block, passed along" `Quick
+            (defines "any_small$q"
+               {|function any_small$q(list) {
+  function small$q(n) {
+    return n < 10;
+  }
+  return $List.any$q(list, small$q);
+}
+|}
+               "fun any_small?(list) =\n\
+               \  let fun small?(n) = n < 10 in\n\
+               \  List.any?(list, small?)\n\
+                main = any_small?([1])");
+          test_case "one that calls itself as the last thing it does" `Quick
+            (defines "all_zero$q"
+               {|function all_zero$q(list) {
+  while (true) {
+    if (list.$ === "[]") {
+      return true;
+    } else {
+      const first = list.$0;
+      const rest = list.$1;
+      if (first === 0) {
+        list = rest;
+        continue;
+      } else {
+        return false;
+      }
+    }
+  }
+}
+|}
+               "fun all_zero?(list) =\n\
+               \  match list with\n\
+               \  | [] -> True\n\
+               \  | first :: rest -> first == 0 and all_zero?(rest)\n\
+               \  end\n\
+                main = all_zero?([0])");
         ] );
       ( "function bodies",
         [
@@ -2638,6 +2700,43 @@ export { main };
                  ( "main.nite",
                    "import A exposing (new)\nmain = A.delete(A.new) + new" );
                ]);
+          test_case "a name that ends in a question mark is exported with `$q`"
+            `Quick
+            (generates_module "Parity.mjs"
+               {|function even$q(n) {
+  return n === 0 || odd$q(n - 1);
+}
+
+function odd$q(n) {
+  return n !== 0 && even$q(n - 1);
+}
+
+export { even$q, odd$q };
+|}
+               [
+                 ( "Parity.nite",
+                   "module Parity exposing (even?, odd?)\n\
+                    fun even?(n) = n == 0 or odd?(n - 1)\n\
+                    fun odd?(n) = n /= 0 and even?(n - 1)" );
+                 ("main.nite", "import Parity\nmain = Parity.even?(2)");
+               ]);
+          test_case "and is reached under the name it is exported by" `Quick
+            (generates_module "entry"
+               {|import * as $Parity from "./Parity.mjs";
+
+const main = $Parity.even$q(2) && $Parity.odd$q(3);
+
+export { main };
+|}
+               [
+                 ( "Parity.nite",
+                   "module Parity exposing (even?, odd?)\n\
+                    fun even?(n) = n == 0 or odd?(n - 1)\n\
+                    fun odd?(n) = n /= 0 and even?(n - 1)" );
+                 ( "main.nite",
+                   "import Parity exposing (odd?)\n\
+                    main = Parity.even?(2) and odd?(3)" );
+               ]);
           test_case "an import that is not used is still an import" `Quick
             (generates_module "entry"
                {|import * as $Shape from "./Shape.mjs";
@@ -3032,27 +3131,27 @@ export { main };
               check bool "export" true
                 (String.ends_with
                    ~suffix:
-                     "export { is_empty, length, first, last, at, contains, \
-                      find, any, all, map, filter, fold, reverse, take, drop, \
-                      flatten, range, join };\n"
+                     "export { empty$q, length, first, last, at, contains$q, \
+                      find, any$q, all$q, map, filter, fold, reverse, take, \
+                      drop, flatten, range, join };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
             (compiles_to {|"hello".includes("ell")|}
-               {|String.contains("hello", "ell")|});
+               {|String.contains?("hello", "ell")|});
           test_case "the start of a String" `Quick
             (compiles_to {|"hello".startsWith("he")|}
-               {|String.starts_with("hello", "he")|});
+               {|String.starts_with?("hello", "he")|});
           test_case "the end of a String" `Quick
             (compiles_to {|"hello".endsWith("lo")|}
-               {|String.ends_with("hello", "lo")|});
+               {|String.ends_with?("hello", "lo")|});
           test_case "a search in a String that is put together" `Quick
             (compiles_to {|("a" + "b").includes("b")|}
-               {|String.contains("a" <> "b", "b")|});
+               {|String.contains?("a" <> "b", "b")|});
           test_case "a search as a value" `Quick
             (compiles_to
                {|$List.filter($list(["ab", "c"]), (x) => x.endsWith("b"))|}
-               {|List.filter(["ab", "c"], fn (x) -> String.ends_with(x, "b"))|});
+               {|List.filter(["ab", "c"], fn (x) -> String.ends_with?(x, "b"))|});
           test_case "a function of String that the compiler supplies, passed on"
             `Quick
             (generates_module "entry"
@@ -3067,11 +3166,11 @@ export { both, main };
                [
                  ( "main.nite",
                    "fun both(f) = f(\"ab\", \"a\")\n\
-                    main = both(String.starts_with)" );
+                    main = both(String.starts_with?)" );
                ]);
           test_case "a program that only searches Strings is one file" `Quick
             (is_written_as [ "entry" ]
-               [ ("main.nite", {|main = String.contains("ab", "a")|}) ]);
+               [ ("main.nite", {|main = String.contains?("ab", "a")|}) ]);
           test_case "a function of String that is written in Midnite" `Quick
             (is_written_as
                [ "midnite/String.mjs"; "entry" ]

@@ -218,7 +218,7 @@ for a list of anything.
   $ midnite check greetings.nite
   fun length(list : List(a)) : Int
   fun map(list : List(a), f : (a) -> b) : List(b)
-  fun contains(list : List(a), wanted : a) : Bool where a : Eq
+  fun contains?(list : List(a), wanted : a) : Bool where a : Eq
   fun join(words : List(String), separator : String) : String
   fun greeting(name : String) : String
   main : String
@@ -829,10 +829,10 @@ file has as well. A function that may have no answer gives an `Option`.
   $ midnite check library/lists.nite
   type Report = Report(List(List(Int)), List(Option(Int)), List(Bool), List(Int), List(String))
   numbers : List(Int)
-  fun even(n : Int) : Bool
+  fun even?(n : Int) : Bool
   fun squares(list : List(Int)) : List(Int)
   fun second(list : List(a)) : Option(a)
-  fun has_both(list : List(a), one : a, other : a) : Bool where a : Eq
+  fun has_both?(list : List(a), one : a, other : a) : Bool where a : Eq
   main : Report
   $ midnite run library/strings.nite
   yes no yes yes yes no yes no yes no yes yes
@@ -861,9 +861,44 @@ compiled where it is called.
   strings/strings.mjs:import * as $String from "./midnite/String.mjs";
   strings/strings.mjs:import * as $List from "./midnite/List.mjs";
   $ grep -A 2 'function framed' strings/strings.mjs
-  function framed(text) {
+  function framed$q(text) {
     return text.startsWith("<") && text.endsWith(">");
   }
+
+A function that returns a `Bool` can end its name in `?`, as the ones of the
+library do and as `framed?` does here. No JavaScript name holds a `?`, so the
+module exports it as `framed$q`.
+
+  $ node --input-type=module -e '
+  > import { framed$q } from "./strings/strings.mjs";
+  > import { empty$q } from "./strings/midnite/List.mjs";
+  > console.log(framed$q("<p>"), framed$q("p"), empty$q({ $: "[]" }));
+  > '
+  true false true
+
+The `?` says that the function returns a `Bool`, and only a function has such
+a name.
+
+  $ midnite run library/longest.nite
+  library/longest.nite:1:23: error: `longest?` ends in `?`, so it returns a Bool, but its body is an Int
+  
+   1 | fun longest?(words) = List.length(words)
+     |                       ^^^^^^^^^^^^^^^^^^
+  
+  hint: a function whose name ends in `?` answers with `True` or `False`; leave the `?` out of the name if `longest?` is meant to return something else
+  
+  midnite: could not compile library/longest.nite
+  [123]
+  $ midnite run library/named.nite
+  library/named.nite:1:1: error: `empty?` is a value, and only the name of a function can end in `?`
+  
+   1 | empty? = List.empty?([1])
+     | ^^^^^^
+  
+  hint: a `?` says that a function returns a Bool, as in `fun empty?(…) = …`; name this one `empty`
+  
+  midnite: could not compile library/named.nite
+  [123]
 
 None of them is bounded by the stack, whatever runs the module: each walks a
 list of a million elements here, first on the large stack of `midnite run`

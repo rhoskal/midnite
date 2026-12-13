@@ -196,6 +196,7 @@ let children (expr : expr) : expr list =
       subject :: List.map (fun (branch : branch) -> branch.body) branches
 
 let unused = "_"
+let is_predicate name = String.ends_with ~suffix:"?" name
 
 let qualified_source (name : qualified) =
   Printf.sprintf "%s.%s" name.qualifier.node name.name.node

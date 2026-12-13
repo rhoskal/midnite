@@ -34,6 +34,33 @@ let advance parser =
 
 let found (tok : Token.token) = Token.describe tok.kind
 
+(* A [?] ends the name of a function and of nothing else. Fail if [tok], a
+   lowercase name, has one: [what] says what it is the name of here, as in "a
+   parameter". [hint] makes the hint from the name without its [?], and says
+   to leave the [?] out unless the caller has something better to say. *)
+let no_question_mark ?hint (tok : Token.token) what =
+  let name = tok.lexeme in
+  if Ast.is_predicate name then
+    let stem = String.sub name 0 (String.length name - 1) in
+    Diagnostics.fail tok.location
+      ~hint:
+        (match hint with
+        | Some hint -> hint stem
+        | None ->
+            Printf.sprintf
+              "a `?` says that a function returns a Bool, as in `fun %s(…) = \
+               …`; name this one `%s`"
+              name stem)
+      (Printf.sprintf
+         "`%s` is %s, and only the name of a function can end in `?`" name what)
+
+(* Fail if [tok], a type variable, ends in a [?]: [a?], the way Swift and
+   Kotlin write the type of a value that may be missing. *)
+let no_type_variable_asks (tok : Token.token) =
+  no_question_mark tok "a type variable"
+    ~hint:
+      (Printf.sprintf "the type of a value that may be missing is `Option(%s)`")
+
 (* The token after the next one. It is read from a copy of the lexer, so
    nothing is consumed. *)
 let peek_second parser = Lexer.next_token (Lexer.copy parser.lexer)
@@ -331,6 +358,7 @@ let rec parse_type ?(ends = false) parser : Ast.type_expr =
            a type inferred, leave the annotation out"
         (Printf.sprintf "expected a type, but found %s" (found tok))
   | LowerIdent name ->
+      no_type_variable_asks tok;
       ignore (advance parser);
       not_a_parameter_list (Ast.mk tok.location (Ast.TypeVariable name))
   | LParen -> (
@@ -681,6 +709,7 @@ and parse_param parser : Ast.param =
   let tok = peek parser in
   match tok.kind with
   | LowerIdent name ->
+      no_question_mark tok "a parameter";
       ignore (advance parser);
       let annotation =
         match (peek parser).kind with
@@ -820,6 +849,7 @@ and parse_pattern_operand parser : Ast.pattern =
       ignore (advance parser);
       Ast.mk tok.location Ast.PatternWildcard
   | LowerIdent name ->
+      no_question_mark tok "a name in a pattern";
       ignore (advance parser);
       Ast.mk tok.location (Ast.PatternName name)
   | UpperIdent name -> (
@@ -1115,7 +1145,9 @@ and parse_value parser : Ast.decl =
   in
   let tok = peek parser in
   (match tok.kind with
-  | Equals -> ignore (advance parser)
+  | Equals ->
+      no_question_mark name_tok "a value";
+      ignore (advance parser)
   | LParen when annotation = None ->
       Diagnostics.fail name_tok.location
         ~hint:(Printf.sprintf "write `fun %s(…) : Type = …`" name)
@@ -1278,6 +1310,7 @@ and parse_constraint parser : Ast.constraint_decl =
   let tok = peek parser in
   match tok.kind with
   | LowerIdent name when name.[0] <> '_' -> (
+      no_type_variable_asks tok;
       ignore (advance parser);
       let hint =
         match (peek parser).kind with
@@ -1346,6 +1379,7 @@ let parse_type_parameter parser : string Ast.located =
   let tok = peek parser in
   match tok.kind with
   | LowerIdent name when name.[0] <> '_' ->
+      no_type_variable_asks tok;
       ignore (advance parser);
       Ast.mk tok.location name
   | _ ->

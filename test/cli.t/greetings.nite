@@ -10,10 +10,10 @@ fun map(list, f) =
   | first :: rest -> f(first) :: map(rest, f)
   end
 
-fun contains(list, wanted) =
+fun contains?(list, wanted) =
   match list with
   | [] -> False
-  | first :: rest -> first == wanted or contains(rest, wanted)
+  | first :: rest -> first == wanted or contains?(rest, wanted)
   end
 
 fun join(words, separator) =
@@ -31,4 +31,4 @@ fun greeting(name) =
 
 main =
   join(map(["Ada", "", "Grace"], greeting), "; ")
-    <> (if contains([1, 2, 3], length(["a", "b"])) then "!" else "?")
+    <> (if contains?([1, 2, 3], length(["a", "b"])) then "!" else "?")

@@ -56,6 +56,8 @@ main : Int
 - Names of values, functions and parameters start with a lowercase letter or
   `_` and continue with letters, digits and `_`. The convention is
   `snake_case`.
+- The name of a function can end in one `?`, as in `empty?`. It says that the
+  function is a [predicate](#predicates): it returns a `Bool`.
 - `_` on its own is not a name. It stands for
   [something that is not used](#underscore).
 - Names of types and constructors start with an uppercase letter. A lowercase
@@ -64,7 +66,7 @@ main : Int
   and a dot between the two, as in `Shape.area`.
 - Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
   `xor` `div` `mod` `type` `match` `with` `end` `where` `module` `import`
-  `exposing` `as`.
+  `exposing` `as`. A `?` after one does not make it a name.
 
 ## Types and literals
 
@@ -134,6 +136,44 @@ The last form declares a type, and has [a section of its own](#type-declarations
   quotes and escapes, as in `["a", "two\nlines"]`, and a function is printed
   as `<function>`.
 
+### Predicates
+
+A function that answers a question with `True` or `False` is a predicate, and
+its name can end in `?`:
+
+```
+fun even?(n) = n mod 2 == 0
+
+fun between?(n, low, high) = low <= n and n <= high
+
+main = List.filter(List.range(1, 10), even?)
+```
+
+- **The `?` is part of the name.** `even?` and `even` are two names. A call
+  is `even?(n)`, the function is passed along as `even?`, and a
+  [module](#modules) exposes it and an import lists it under the same name:
+  `exposing (even?)`.
+- **The `?` states the result,** the way `: Bool` after the parameters does.
+  A body of another type is an error, and so is a return type that says
+  something else: `fun count?(list) = List.length(list)` does not compile.
+  Writing both, `fun even?(n : Int) : Bool`, is fine.
+- **Only a function has such a name.** A `Bool` that has been worked out is
+  an answer, not a question, so a value, a parameter and a name in a
+  [pattern](#patterns) cannot end in `?`, and neither can a
+  [type variable](#type-variables). `ready? = True` is an error that says to
+  call it `ready`.
+- **One `?`, at the end.** `is?empty` is an error, the second `?` of
+  `empty??` is not part of the name, and `_?` is not a name. A reserved word
+  stays reserved, so `if?` and `match?` are errors as well.
+- **A function that returns a `Bool` does not have to end in `?`.**
+  `fun is_even(n) = n mod 2 == 0` compiles. The `?` is the spelling to
+  prefer: it fits where `is_` does not, as in `contains?`, `starts_with?` and
+  `any?`, and the [standard library](#list-and-string) ends every function
+  that returns a `Bool` with it. Asking for it is the work of a linter, which
+  is [not built](#not-designed-yet).
+- **A `?` means nothing anywhere else.** `a ? b : c` is an error that points
+  to `if`, and `Int?` one that points to `Option(Int)`.
+
 ## Expressions
 
 | Form | Example |
@@ -184,7 +224,7 @@ else:
 ```
 fun first(x, _, _) = x                    # takes three arguments, uses one
 
-fun is_leaf(tree) =
+fun leaf?(tree) =
   match tree with
   | Leaf -> True
   | _ -> False
@@ -286,7 +326,7 @@ used:
 ```
 fun double(x) = x * 2                  # (Int) -> Int: `*` takes Ints
 fun average(a, b) = (a +. b) /. 2.0    # (Float, Float) -> Float
-fun is_zero(n) = n == 0                # (Int) -> Bool: `0` is an Int
+fun zero?(n) = n == 0                  # (Int) -> Bool: `0` is an Int
 fun scale(x : Float, factor) = x *. factor
 ```
 
@@ -393,7 +433,7 @@ after the signature:
 fun max(a : t, b : t) : t where t : Comparable =
   if a > b then a else b
 
-fun same(x : a, y : a) : Bool where a : Eq =
+fun same?(x : a, y : a) : Bool where a : Eq =
   x == y
 
 main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
@@ -412,7 +452,7 @@ main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
   cannot add a constraint to a type variable of the function around it.
 - **A type variable that is written states its constraint.** It is a promise
   to the callers, and what the type can do is part of the promise:
-  `fun same(x : a, y : a) : Bool = x == y` is an error until it says
+  `fun same?(x : a, y : a) : Bool = x == y` is an error until it says
   `where a : Eq`. A constraint that the body does not need is allowed, and it
   binds the callers all the same, the way an annotation can make a type
   narrower than the body requires.
@@ -423,11 +463,11 @@ main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
   the type: a function that hands its parameter to `max` has the constraint
   too.
 - **Each use has to meet the constraint.** `max(True, False)` is an error at
-  the first argument, and so is `same(Float.round, Float.round)`. Inside a
+  the first argument, and so is `same?(Float.round, Float.round)`. Inside a
   function, a
   type variable meets a constraint only if its own signature states it.
 - **A comparison of a type that is known adds no constraint.**
-  `fun is_zero(n) = n == 0` is an `(Int) -> Bool`.
+  `fun zero?(n) = n == 0` is an `(Int) -> Bool`.
 - **A constraint is always on a type variable in the type of a `fun`,** so
   that each use says what the variable stands for. Nothing else is generic,
   so where a comparison is left open and no function is generic in it,
@@ -600,7 +640,7 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
 - **A `String` pattern** matches that text and nothing else. There is no
   pattern for a part of a `String`.
 - **The functions over a `String`** are in the module
-  [`String`](#list-and-string): `String.contains("midnite", "nit")` is
+  [`String`](#list-and-string): `String.contains?("midnite", "nit")` is
   `True`. `List.join` makes one `String` out of a list of them.
 - **Nothing takes a `String` apart yet.** There is no type for a single
   character, and no operation counts the characters of a `String` or reaches
@@ -630,10 +670,10 @@ fun map(list, f) =
   | first :: rest -> f(first) :: map(rest, f)
   end
 
-fun contains(list, wanted) =
+fun contains?(list, wanted) =
   match list with
   | [] -> False
-  | first :: rest -> first == wanted or contains(rest, wanted)
+  | first :: rest -> first == wanted or contains?(rest, wanted)
   end
 
 fun join(words, separator) =
@@ -651,11 +691,11 @@ fun greeting(name) =
 
 main =
   join(map(["Ada", "", "Grace"], greeting), "; ")
-    <> (if contains([1, 2, 3], length(["a", "b"])) then "!" else "?")
+    <> (if contains?([1, 2, 3], length(["a", "b"])) then "!" else "?")
 ```
 
 These four are written out to show how a list is taken apart. A program
-does not need to: they are `List.length`, `List.map`, `List.contains` and
+does not need to: they are `List.length`, `List.map`, `List.contains?` and
 `List.join` in the [standard library](#list-and-string).
 
 `midnite run` prints `hello, Ada; hello, stranger; hello, Grace!`, and
@@ -664,7 +704,7 @@ does not need to: they are `List.length`, `List.map`, `List.contains` and
 ```
 fun length(list : List(a)) : Int
 fun map(list : List(a), f : (a) -> b) : List(b)
-fun contains(list : List(a), wanted : a) : Bool where a : Eq
+fun contains?(list : List(a), wanted : a) : Bool where a : Eq
 fun join(words : List(String), separator : String) : String
 fun greeting(name : String) : String
 main : String
@@ -897,11 +937,11 @@ generic in, and the comparison then gives that function a
 [constraint](#constraints):
 
 ```
-fun is_zero(n) = n == 0                          # (Int) -> Bool: `0` is an Int
+fun zero?(n) = n == 0                            # (Int) -> Bool: `0` is an Int
 fun max(a : Int, b) = if a > b then a else b     # (Int, Int) -> Int
 fun max(a, b) = if a > b then a else b           # (a, a) -> a where a : Comparable
-fun is_empty(tree) = tree == Leaf                # (Tree(a)) -> Bool where a : Eq
-fun same(x : a, y : a) = x == y                  # error: the signature has to say `where a : Eq`
+fun empty?(tree) = tree == Leaf                  # (Tree(a)) -> Bool where a : Eq
+fun same?(x : a, y : a) = x == y                 # error: the signature has to say `where a : Eq`
 main = None == None                              # error: nothing says what `a` is in `Option(a)`
 ```
 
@@ -1196,8 +1236,8 @@ modules:
 |---|---|
 | `Int` | The functions `to_float` and `to_string` |
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
-| `String` | The functions `contains`, `starts_with`, `ends_with` and `repeat` |
-| `List` | The functions `is_empty`, `length`, `first`, `last`, `at`, `contains`, `find`, `any`, `all`, `map`, `filter`, `fold`, `reverse`, `take`, `drop`, `flatten`, `range` and `join` |
+| `String` | The functions `contains?`, `starts_with?`, `ends_with?` and `repeat` |
+| `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `fold`, `reverse`, `take`, `drop`, `flatten`, `range` and `join` |
 | `Option` | The type `Option` with its constructors, `Some` and `None` |
 | `Result` | The type `Result` with its constructors, `Ok` and `Err` |
 
@@ -1213,7 +1253,7 @@ imports anything.
 
 - **A module with a standard name is looked for in the standard library,**
   and nowhere else. The [names are reserved](#files-and-modules), the three
-  without a module included: `Char.is_digit` is an error that says the module
+  without a module included: `Char.digit?` is an error that says the module
   does not exist yet. `Int`, `Float`, `String` and `List` are each a type and
   a module.
 - **A function lives in the module of the type of its first argument.**
@@ -1324,15 +1364,15 @@ The functions over [lists](#lists) and [strings](#strings):
 
 | Function | Type | Result |
 |---|---|---|
-| `List.is_empty(list)` | `(List(a)) -> Bool` | Whether the list has no elements |
+| `List.empty?(list)` | `(List(a)) -> Bool` | Whether the list has no elements |
 | `List.length(list)` | `(List(a)) -> Int` | The number of elements |
 | `List.first(list)` | `(List(a)) -> Option(a)` | The first element, or `None` for the empty list |
 | `List.last(list)` | `(List(a)) -> Option(a)` | The last element, or `None` for the empty list |
 | `List.at(list, index)` | `(List(a), Int) -> Option(a)` | The element at a position, counted from 0: `List.at(["a", "b"], 1)` is `Some("b")`. `None` when the list has no such position, as for a negative one |
-| `List.contains(list, element)` | `(List(a), a) -> Bool where a : Eq` | Whether an element of the list is equal to `element` |
+| `List.contains?(list, element)` | `(List(a), a) -> Bool where a : Eq` | Whether an element of the list is equal to `element` |
 | `List.find(list, f)` | `(List(a), (a) -> Bool) -> Option(a)` | The first element that `f` is `True` for, or `None` when there is none |
-| `List.any(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for an element; `False` for the empty list |
-| `List.all(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for every element; `True` for the empty list |
+| `List.any?(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for an element; `False` for the empty list |
+| `List.all?(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for every element; `True` for the empty list |
 | `List.map(list, f)` | `(List(a), (a) -> b) -> List(b)` | What `f` makes of each element, in the same order |
 | `List.filter(list, f)` | `(List(a), (a) -> Bool) -> List(a)` | The elements that `f` is `True` for, in the same order |
 | `List.fold(list, initial, f)` | `(List(a), b, (b, a) -> b) -> b` | One value made of the whole list. `f` takes the value so far and an element, and gives the next value: it starts with `initial` and the first element, and goes on to the last. The empty list gives `initial` |
@@ -1342,13 +1382,13 @@ The functions over [lists](#lists) and [strings](#strings):
 | `List.flatten(lists)` | `(List(List(a))) -> List(a)` | The elements of every list, as one list |
 | `List.range(low, high)` | `(Int, Int) -> List(Int)` | The whole numbers from `low` to `high`, both included: `List.range(1, 3)` is `[1, 2, 3]`. `[]` when `low` is above `high` |
 | `List.join(list, separator)` | `(List(String), String) -> String` | The `String`s of the list as one, with `separator` between each two: `List.join(["a", "b"], ", ")` is `"a, b"` |
-| `String.contains(text, part)` | `(String, String) -> Bool` | Whether `part` is somewhere in `text`. `""` is in every `String` |
-| `String.starts_with(text, prefix)` | `(String, String) -> Bool` | Whether `text` begins with `prefix` |
-| `String.ends_with(text, suffix)` | `(String, String) -> Bool` | Whether `text` ends with `suffix` |
+| `String.contains?(text, part)` | `(String, String) -> Bool` | Whether `part` is somewhere in `text`. `""` is in every `String` |
+| `String.starts_with?(text, prefix)` | `(String, String) -> Bool` | Whether `text` begins with `prefix` |
+| `String.ends_with?(text, suffix)` | `(String, String) -> Bool` | Whether `text` ends with `suffix` |
 | `String.repeat(text, times)` | `(String, Int) -> String` | `text`, `times` times over: `String.repeat("ab", 3)` is `"ababab"`. `""` when `times` is 0 or less |
 
 ```
-fun even(n) = n mod 2 == 0
+fun even?(n) = n mod 2 == 0
 
 fun total(numbers) = List.fold(numbers, 0, fn (sum, n) -> sum + n)
 
@@ -1360,7 +1400,7 @@ fun describe(numbers) =
         <> ", " <> Int.to_string(total(numbers)) <> " in all"
   end
 
-main = describe(List.filter(List.range(1, 10), even))
+main = describe(List.filter(List.range(1, 10), even?))
 ```
 
 `midnite run` prints `5 from 2, 30 in all`.
@@ -1371,11 +1411,13 @@ main = describe(List.filter(List.range(1, 10), even))
 - **A function that may have no answer returns an `Option`:** `List.first`,
   `List.last`, `List.at` and `List.find`. No function here stops a program,
   short of a [limit of the backend](#javascript-output).
+- **A function that returns a `Bool` ends in `?`,** every one of them: it is
+  a [predicate](#predicates).
 - **A position counts from 0.**
-- **Membership is `List.contains(list, x)`,** not an operator, and a run of
+- **Membership is `List.contains?(list, x)`,** not an operator, and a run of
   numbers is `List.range(1, 5)`. `..` means nothing outside an
   [exposing list](#imports) and is kept free.
-- **`String.contains` and the two beside it compare characters the way `==`
+- **`String.contains?` and the two beside it compare characters the way `==`
   does.** Nothing is normalised.
 - **The arguments are given by position, and that is provisional.**
   [Named arguments](#named-arguments) are not decided, and a function that
@@ -1389,7 +1431,9 @@ main = describe(List.filter(List.range(1, 10), even))
   [foreign functions](#foreign-functions).
 - **What another language calls one of them is an error that names it:**
   `List.head` says `List.first`, `List.foldl` says `List.fold`, and
-  `String.join` says `List.join`.
+  `String.join` says `List.join`. That goes for a predicate written without
+  its `?` too: `List.is_empty` says `List.empty?`, and `String.contains` says
+  `String.contains?`.
 - **Not there yet:** what counts or reaches the characters of a `String`,
   such as its length, [waits for `Char`](#characters-and-the-rest-of-string),
   and sorting a list and splitting a `String` are
@@ -1476,7 +1520,9 @@ The `expr` of a `value` cannot be an `fn` on its own, with or without
 parentheses around it. A `lower` is never `_` on its own, which the grammar
 names where it can stand. A `lower` in a `type` or in a `constraint`, and one
 that is a parameter of a `type-decl`, is a type variable and cannot start
-with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`. A
+with `_`. A `lower` can end in one `?` where it is the name of a `function`
+or of a `foreign`, where it stands in an `expr`, and where it is an `exposed`,
+and nowhere else. The `upper` of a `constraint` is `Eq` or `Comparable`. A
 `module-name` is written with no whitespace around its dots, and neither is
 there any around the dot between it and the name that follows. Every `upper`
 of such a run but the last belongs to the `module-name`. A `foreign` stands
@@ -1534,9 +1580,10 @@ and `foreign` is a `lower` everywhere else.
 | `Float.floor(x)`, `Float.ceiling(x)`, `Float.truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
 | `Int.to_string(n)` | `String(n)` |
 | `Float.to_string(x)` | `$float_to_string(x)`: `String(x)`, with `.0` after a whole number that JavaScript writes without an exponent |
-| `String.contains(text, part)`, `String.starts_with(text, prefix)`, `String.ends_with(text, suffix)` | `text.includes(part)`, `text.startsWith(prefix)`, `text.endsWith(suffix)` |
+| `String.contains?(text, part)`, `String.starts_with?(text, prefix)`, `String.ends_with?(text, suffix)` | `text.includes(part)`, `text.startsWith(prefix)`, `text.endsWith(suffix)` |
 | A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, 3)` | `$List.map(list, f)`, `$String.repeat(text, 3)`: a member of its module, as for any other module |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
+| A name that ends in `?`, such as `empty?` | `empty$q`, and exported under that name too: no JavaScript name holds a `?`. `List.empty?(list)` is `$List.empty$q(list)` |
 | A constructor with the name of a JavaScript global, such as `Error` | `Error$`, still exported as `Error`, so that the module keeps JavaScript's own |
 
 Each ES module carries the `$` helpers it uses, and no others. A `$` cannot
@@ -1570,7 +1617,7 @@ Limits that come from the JavaScript backend, not from the language:
   takes no stack however often it goes round. The last thing a function does
   is its body, and from there the branches of an `if` or a `match`, what
   follows the `in` of a `let`, and the right side of an `and` or an `or`. The
-  `contains` in [Lists](#lists) ends that way, and so does any function that
+  `contains?` in [Lists](#lists) ends that way, and so does any function that
   carries its answer along in a parameter:
 
   ```
@@ -1616,7 +1663,7 @@ Limits that come from the JavaScript backend, not from the language:
   built or run, on any system, and the message says which module to rename.
 - A `String` is held as UTF-16. Nothing in the language can observe that
   today. JavaScript looks for one `String` in another by UTF-16 units, and
-  `String.contains` and the two beside it still answer for characters: a
+  `String.contains?` and the two beside it still answer for characters: a
   `String` of Midnite never holds half of a character that takes two units.
 - A `String` cannot be longer than JavaScript allows, about 536 million
   UTF-16 units on Node.js 24. A `<>`, a `List.join` or a `String.repeat` that
@@ -1726,5 +1773,7 @@ string literal, packages, foreign functions that a program declares, and how
 numbers are represented. In the library: sorting a list, functions over an
 `Option` or a `Result`, reading a number from a `String`, and splitting a
 `String`, replacing a part of one, trimming it or changing its case. Tuples
-may never come, since a record can do their work. The open questions for
-some of these are in [decisions.md](decisions.md).
+may never come, since a record can do their work. `midnite lint` does nothing
+yet: its first rule would ask for the `?` at the end of a
+[function that returns a `Bool`](#predicates). The open questions for some of
+these are in [decisions.md](decisions.md).

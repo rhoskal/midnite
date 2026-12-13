@@ -147,15 +147,47 @@ let number lexer =
                    "the integer `%s` is too large; the largest Int is %Ld"
                    lexeme Int64.max_int))
 
+(* A name or a keyword. One [?] can end a name, as in [empty?], and it is part
+   of the token. What such a name can be the name of is for the parser to say:
+   here it only has to start with a lowercase letter and not be a keyword. *)
 let identifier lexer =
   let start = mark lexer in
   advance_while lexer is_ident_char;
+  let stem =
+    String.sub lexer.source start.offset (lexer.position - start.offset)
+  in
+  (* [_] on its own is not a name, so a [?] after it is not the end of one. *)
+  let asks = stem <> "_" && peek lexer 0 = Some '?' in
+  if asks then advance lexer 1;
+  (* [is?empty], or [x?1:2] without its spaces: more of a name after the [?]. *)
+  let goes_on =
+    asks && match peek lexer 0 with Some c -> is_ident_char c | None -> false
+  in
+  if goes_on then advance_while lexer (fun c -> is_ident_char c || c = '?');
   finish lexer start (fun lexeme ->
-      match Token.keyword lexeme with
+      let invalid reason =
+        Token.Error
+          (Printf.sprintf "`%s` is not a valid name: %s" lexeme reason)
+      in
+      let is_upper = 'A' <= stem.[0] && stem.[0] <= 'Z' in
+      match Token.keyword stem with
+      | _ when goes_on ->
+          invalid "a `?` can only be the last character of a name"
+      | Some _ when asks ->
+          invalid
+            (Printf.sprintf
+               "`%s` is a reserved word, and a `?` after it does not make it a \
+                name"
+               stem)
       | Some keyword -> keyword
+      | None when asks && is_upper ->
+          invalid
+            (Printf.sprintf
+               "a `?` can only end a name that starts with a lowercase letter; \
+                a value that may be missing has the type `Option(%s)`"
+               stem)
       | None ->
-          if 'A' <= lexeme.[0] && lexeme.[0] <= 'Z' then Token.UpperIdent lexeme
-          else Token.LowerIdent lexeme)
+          if is_upper then Token.UpperIdent lexeme else Token.LowerIdent lexeme)
 
 (* Anything the language has no use for. One whole UTF-8 character is consumed
    so that a stray non-ASCII character yields a single error. *)
@@ -526,6 +558,12 @@ let next_token lexer =
   | Some '.', Some '.' -> fixed lexer 2 Token.DotDot
   | Some '.', _ -> fixed lexer 1 Token.Dot
   | Some '%', _ -> misspelled lexer 1 "write `mod` instead"
+  | Some '?', _ ->
+      (* A [?] that ends a name is part of that name's token, so this one
+         stands alone: [a ? b : c], [a ?? b]. *)
+      misspelled lexer 1
+        "it can only end the name of a function, as in `empty?`, and a choice \
+         between two values is written `if … then … else …`"
   | Some '!', Some '=' -> misspelled lexer 2 "write `/=` instead"
   | Some '&', Some '&' -> misspelled lexer 2 "write `and` instead"
   | Some '|', Some '|' -> misspelled lexer 2 "write `or` instead"

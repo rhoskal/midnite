@@ -7,6 +7,11 @@
     exposes: its values, its functions, and the constructors of the types it
     lists with [(..)].
 
+    A declaration keeps its Midnite name, with two exceptions. A name that
+    JavaScript reserves gets a [$] after it inside its module, [class$], and is
+    still exported as [class]. A name that ends in [?] cannot be a JavaScript
+    name at all, so [empty?] is [empty$q], inside its module and as an export.
+
     A file imports each module it names as a namespace, [$Shape] for [Shape],
     from the file of that name. A module with dots in its name is
     [$Geometry$Shape], from ["Geometry/Shape.mjs"] in the directory of the

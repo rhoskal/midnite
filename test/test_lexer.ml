@@ -435,6 +435,55 @@ let test_underscore_is_a_name () =
   check (list string) "kinds" [ "LowerIdent" ] (kinds "_");
   check (list string) "lexemes" [ "_"; "_x" ] (lexemes "_ _x")
 
+(* One [?] can end a name, and it is part of the token. What such a name can
+   be the name of is for the parser to say. *)
+let test_names_that_end_in_a_question_mark () =
+  check (list string) "kinds"
+    [ "LowerIdent"; "LParen"; "LowerIdent"; "RParen" ]
+    (kinds "empty?(list)");
+  check (list string) "lexemes"
+    [ "empty?"; "starts_with?"; "_hidden?"; "in_2?" ]
+    (lexemes "empty? starts_with? _hidden? in_2?");
+  check (list string) "after a module" [ "List"; "."; "empty?" ]
+    (lexemes "List.empty?");
+  check (list string) "a name that starts like a keyword" [ "LowerIdent" ]
+    (kinds "iffy?");
+  check (list string) "a name without one stops where it did"
+    [ "empty"; "("; "list"; ")" ]
+    (lexemes "empty(list)")
+
+let test_question_marks_that_end_no_name () =
+  check string "a reserved word"
+    "`if?` is not a valid name: `if` is a reserved word, and a `?` after it \
+     does not make it a name"
+    (error_message "if?");
+  check string "a word that is an operator"
+    "`mod?` is not a valid name: `mod` is a reserved word, and a `?` after it \
+     does not make it a name"
+    (error_message "mod?");
+  check string "more of a name after it"
+    "`is?empty` is not a valid name: a `?` can only be the last character of a \
+     name"
+    (error_message "is?empty");
+  check (list string) "a choice as C writes it, without its spaces"
+    [ "x?1"; ":"; "2" ] (lexemes "x?1:2");
+  check string "a capitalised name, as Swift writes a value that may be missing"
+    "`Int?` is not a valid name: a `?` can only end a name that starts with a \
+     lowercase letter; a value that may be missing has the type `Option(Int)`"
+    (error_message "Int?");
+  check string "on its own"
+    "`?` is not an operator in Midnite; it can only end the name of a \
+     function, as in `empty?`, and a choice between two values is written `if \
+     … then … else …`"
+    (error_message "?");
+  check (list string) "after a space it is on its own"
+    [ "LowerIdent"; "Error"; "Int" ]
+    (kinds "empty ? 1");
+  check (list string) "a name takes one" [ "empty?"; "?" ] (lexemes "empty??");
+  check (list string) "an underscore on its own takes none" [ "_"; "?" ]
+    (lexemes "_?");
+  check (list string) "nor does a number" [ "Int"; "Error" ] (kinds "1?")
+
 let test_bar () =
   check (list string) "kinds"
     [ "UpperIdent"; "Bar"; "UpperIdent" ]
@@ -933,6 +982,10 @@ let () =
           test_case "keywords of other languages are names" `Quick
             test_foreign_keywords_are_names;
           test_case "an underscore on its own" `Quick test_underscore_is_a_name;
+          test_case "a name can end in a question mark" `Quick
+            test_names_that_end_in_a_question_mark;
+          test_case "a question mark that ends no name" `Quick
+            test_question_marks_that_end_no_name;
           test_case "a copy reads ahead" `Quick test_copy;
         ] );
       ( "operators",

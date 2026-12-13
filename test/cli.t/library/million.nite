@@ -2,7 +2,7 @@ type Report = Report(List(Int), List(Bool))
 
 numbers = List.range(1, 1000000)
 
-fun even(n) = n mod 2 == 0
+fun even?(n) = n mod 2 == 0
 
 total = List.fold(numbers, 0, fn (sum, n) -> sum + n)
 
@@ -12,7 +12,7 @@ main =
       List.length(numbers),
       total,
       List.length(List.map(numbers, fn (n) -> n + 1)),
-      List.length(List.filter(numbers, even)),
+      List.length(List.filter(numbers, even?)),
       List.length(List.take(numbers, 999999)),
       List.length(List.drop(numbers, 1)),
       List.length(List.flatten([numbers, numbers])),
@@ -23,10 +23,10 @@ main =
       List.last(numbers) == Some(1000000),
       List.at(numbers, 999999) == Some(1000000),
       List.find(numbers, fn (n) -> n == 1000000) == Some(1000000),
-      List.contains(numbers, 1000000),
-      List.any(numbers, fn (n) -> n > 999999),
-      List.all(numbers, fn (n) -> n > 0),
-      String.ends_with(List.join(List.map(numbers, Int.to_string), ""), "9999991000000"),
-      String.starts_with(String.repeat("ab", 1000000), "abab")
+      List.contains?(numbers, 1000000),
+      List.any?(numbers, fn (n) -> n > 999999),
+      List.all?(numbers, fn (n) -> n > 0),
+      String.ends_with?(List.join(List.map(numbers, Int.to_string), ""), "9999991000000"),
+      String.starts_with?(String.repeat("ab", 1000000), "abab")
     ]
   )

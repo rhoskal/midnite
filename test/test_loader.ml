@@ -285,7 +285,7 @@ let test_library_declares_foreign_functions () =
     [ "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
     (foreign "Float");
   check (list string) "String"
-    [ "contains"; "starts_with"; "ends_with" ]
+    [ "contains?"; "starts_with?"; "ends_with?" ]
     (foreign "String");
   check (list string) "List" [] (foreign "List");
   check (list string) "Option" [] (foreign "Option")
