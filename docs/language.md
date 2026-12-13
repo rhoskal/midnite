@@ -519,10 +519,10 @@ main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
 
 - **There are two constraints,** and both are built in. `Eq` holds for every
   type that [`==` works on](#comparing), which is every type that holds no
-  function. `Comparable` holds for `Int` and `Float`, the types that `<`
-  works on, and a `Comparable` type is `Eq` as well. Declared types get no
-  order, and neither do `String` and lists. The order of a `String` is
-  [designed and not built](#the-order-of-a-char-and-of-a-string).
+  function. `Comparable` holds for `Int`, `Float` and `Char`, the types that
+  `<` works on, and a `Comparable` type is `Eq` as well. Declared types get
+  no order, and neither do `String` and lists. The order of a `String` is
+  [designed and not built](#the-order-of-a-string).
 - **A `where` clause** comes after the return type, or after the parameters
   where no return type is written, and before the `=`. It lists one
   constraint for each type variable that needs one, separated by commas:
@@ -911,10 +911,10 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   followed by a combining accent, `"e\u{301}"`.
 - **A `String` has no order.** `<` and the other three are errors on it, and a
   `String` does not meet [`Comparable`](#constraints). Its order is
-  [designed and not built](#the-order-of-a-char-and-of-a-string).
+  [designed and not built](#the-order-of-a-string).
 - **A `String` pattern** matches that text and nothing else. There is no
   pattern for a part of a `String`. One for the start of a `String` is
-  [designed and not built](#patterns-over-text).
+  [designed and not built](#a-pattern-for-the-start-of-a-string).
 - **The functions over a `String`** are in the module
   [`String`](#list-and-string): `String.contains?("midnite", ~part = "nit")` is `True`. `List.join` makes one `String` out of a list of them.
 - **Nothing takes a `String` apart yet.** One character has a type,
@@ -978,11 +978,21 @@ main : List(Int)
   `String` and `'a'` for a `Char`.
 - **`==` and `/=` compare two `Char`s** by their numbers, so nothing is
   normalised.
-- **A `Char` has no order yet, and is not a pattern yet.** `<` on two of them
-  is an error that says to compare their numbers,
-  `Char.to_int(a) < Char.to_int(b)`, and a `Char` in a pattern is one that
-  says to match a name and compare it in the branch. Both are
-  [designed and not built](#char).
+- **`<`, `<=`, `>` and `>=` compare two `Char`s by their numbers too:**
+  `'0' < '9'`, `'A' < 'Z'`, `'Z' < 'a'` and `'z' < 'é'`. A `Char` meets
+  [`Comparable`](#constraints), so a function that is generic in what it
+  compares takes one. It is the order of Unicode's numbers and not the one
+  of a dictionary: every capital comes before every small letter.
+- **A `Char` literal is a [pattern](#patterns)** that matches that `Char`,
+  as an `Int` literal matches that `Int`. It is written as it is in an
+  expression, escapes included. No list of them
+  [covers every `Char`](#every-case-is-covered), so a `match` on one ends
+  with a name or with `_`.
+- **A range is not a pattern.** `'a'..'z'` is an error that says to match a
+  name and compare it in the branch: `'a' <= c and c <= 'z'`.
+- **A `Char` compared with a `String` is an error that says how the other is
+  written,** as for any literal of the wrong kind: `char == "a"` is told
+  `'a'`.
 - **`midnite run` prints a `Char` the way it is written,** with its quotes
   and its escapes: `'a'`, `'\n'`, `'\''`, and `['h', 'i']` for a list of
   them. That goes for a `main` that is a `Char` too: only a `String` is
@@ -1000,6 +1010,45 @@ The functions over a `Char`, and the one that makes one of an `Int`:
 | `Char.to_int(char)` | `(Char) -> Int` | The number of the character: `Char.to_int('a')` is `97` |
 | `Char.to_string(char)` | `(Char) -> String` | The `String` of that one character: `Char.to_string('a')` is `"a"` |
 | `Int.to_char(n)` | `(Int) -> Option(Char)` | The character with that number: `Int.to_char(97)` is `Some('a')`. `None` when no character has it |
+| `Char.digit?(char)` | `(Char) -> Bool` | Whether it is one of the ten from `'0'` to `'9'` |
+| `Char.whitespace?(char)` | `(Char) -> Bool` | Whether it is white space: one of the 25 characters listed below |
+
+```
+# How many `(` are still open at the end, or None where a `)` closes nothing.
+fun depth(chars, opened) =
+  match chars with
+  | [] -> Some(opened)
+  | '(' :: rest -> depth(rest, opened + 1)
+  | ')' :: rest -> if opened == 0 then None else depth(rest, opened - 1)
+  | _ :: rest -> depth(rest, opened)
+  end
+
+fun kind(char) =
+  if Char.digit?(char) then
+    "a digit"
+  else if 'a' <= char and char <= 'z' then
+    "a small letter"
+  else if Char.whitespace?(char) then
+    "white space"
+  else
+    "something else"
+
+main =
+  Pair(
+    [depth(['(', 'a', '(', ')', ')'], 0), depth([')', '('], 0)],
+    List.map(['7', 'q', 'Q', '\t'], kind)
+  )
+```
+
+`midnite run` prints
+`Pair([Some(0), None], ["a digit", "a small letter", "something else", "white space"])`,
+and `midnite check`
+
+```
+fun depth(chars : List(Char), opened : Int) : Option(Int)
+fun kind(char : Char) : String
+main : Pair(List(Option(Int)), List(String))
+```
 
 - **The number of a character is the one that Unicode gives it,** which
   `\u{…}` writes in hexadecimal: `Char.to_int('\u{e9}')` is `233`.
@@ -1014,11 +1063,28 @@ The functions over a `Char`, and the one that makes one of an `Int`:
 - **What another language calls one of them is an error that names it:**
   `Char.code` and `Char.toCode` say `Char.to_int`, `Char.chr` and
   `Char.fromCode` say `Int.to_char`, and `String.fromChar` says
-  `Char.to_string`. A function given the wrong one of the three says which
-  to call: `Int.to_string('a')` names `Char.to_string`.
-- **Not there yet:** `Char.digit?` and `Char.whitespace?` are
-  [designed and not built](#char), and so is whatever takes a `Char` out of
-  a `String` or [puts one in](#counting-and-reaching-characters).
+  `Char.to_string`. `Char.isDigit` and `Char.is_digit` say `Char.digit?`,
+  and `Char.isSpace` and `Char.is_whitespace` say `Char.whitespace?`. A
+  function given the wrong one of the three that convert says which to
+  call: `Int.to_string('a')` names `Char.to_string`.
+- **A digit is one of ten.** `Char.digit?` is `True` for `'0'` to `'9'`,
+  which are the digits that [a number will be read from](#reading-a-number),
+  and for no digit of another script.
+- **White space is one of 25 characters:** `\u{9}` to `\u{D}`, which are the
+  tab, the line feed, the vertical tab, the form feed and the carriage
+  return; the space, `\u{20}`; `\u{85}`; the no-break space, `\u{A0}`;
+  `\u{1680}`; `\u{2000}` to `\u{200A}`; `\u{2028}`; `\u{2029}`; `\u{202F}`;
+  `\u{205F}`; and `\u{3000}`. It is the list that Unicode calls White_Space,
+  written out here so that it is the language's own and does not change with
+  a version of Unicode. `\u{FEFF}` and `\u{200B}`, which have no width, are
+  not on it.
+- **Nothing says whether a `Char` is a letter or a capital, and nothing
+  changes its case.** Both take Unicode's tables and are
+  [not designed](#not-designed-yet). A program that means the letters `a` to
+  `z` compares: `'a' <= char and char <= 'z'`. `Char.is_upper`,
+  `Char.toUpper` and the like are errors that say so.
+- **Not there yet:** whatever takes a `Char` out of a `String` or puts one
+  in is [designed and not built](#counting-and-reaching-characters).
 
 ## Lists
 
@@ -1138,6 +1204,7 @@ end
 | `Rectangle(width = w, height)`, `Rectangle(width, _)` | The same for a constructor that [names its data](#named-data): each part by the name of its field, in order |
 | `0`, `42`, `-1` | That `Int` |
 | `"hello"`, `""` | That `String` |
+| `'a'`, `'\n'` | That [`Char`](#characters) |
 | `[]` | The empty list |
 | `[first, second]`, `[only]` | A list of exactly as many elements as there are patterns, if each pattern matches the element in its place |
 | `first :: rest` | A list that has a first element, if `first` matches it and `rest` matches the list of the others |
@@ -1171,6 +1238,9 @@ end
   neither name exists after the `match`.
 - **A `Float` is not a pattern.** Two `Float`s that ought to be equal often
   are not quite. Match a name and compare it in the branch.
+- **A range is not a pattern.** `1..5` and `'a'..'z'` are errors that say to
+  match a name and compare it in the branch, as in
+  `| n -> if 1 <= n and n <= 5 then … else …`.
 - Patterns appear in the branches of a `match` and on the left of a
   [binding in a `let`](#patterns-in-a-let), and not in place of a parameter.
 
@@ -1190,7 +1260,7 @@ fun area(shape : Shape) : Float =
 - The check looks inside nested patterns: with the branches `Some(Circle(_))`
   and `None`, nothing matches `Some(Rectangle(_, _))`.
 - No list of numbers covers every `Int`, so a `match` on an `Int` ends with a
-  name or with `_`. The same goes for a `String`.
+  name or with `_`. The same goes for a `String` and for a `Char`.
 - A list is covered by `[]` and `_ :: _` between them. Patterns in brackets
   each match one length, so they never cover a list on their own: with the
   branches `[]` and `[only]`, nothing matches `_ :: _ :: _`.
@@ -1239,8 +1309,8 @@ main = Pair(spread(3, [8, 1, 5]), norm(Point(x = 3.0, y = 4.0)))
   type that has no other, with parts that cannot fail either: names, `_`, and
   patterns of the same kind. `Some(n) = List.first(list)` is an error that
   shows what the pattern leaves out, `None`, and points to `match`, which has
-  a branch for each case. So is a number, a `String` or a list inside the
-  pattern. A binding never fails while the program runs.
+  a branch for each case. So is a number, a `String`, a `Char` or a list
+  inside the pattern. A binding never fails while the program runs.
 - **The pattern names at least one part.** `Pair(_, _) = pair` is an error,
   as `_ = pair` is: a binding is there for its names. A capitalised name
   alone, as in `Total = 1`, is such a pattern, and the error says that a
@@ -1291,7 +1361,7 @@ group from the left unless noted.
 | `and` | `Bool` | `Bool` | |
 | `not` (prefix) | `Bool` | `Bool` | `not a == b` means `not (a == b)` |
 | `==` `/=` | two values of one type that holds no function | `Bool` | Cannot be chained |
-| `<` `<=` `>` `>=` | two `Int`s or two `Float`s | `Bool` | Cannot be chained |
+| `<` `<=` `>` `>=` | two `Int`s, two `Float`s or two `Char`s | `Bool` | Cannot be chained |
 | `\|>` | a value and a call that takes it first | what the call returns | [What is on its right is a call](#the-pipe-operator) |
 | `::` | an element and a list of its type | that list type | Groups from the right: `1 :: 2 :: []` |
 | `++` | two lists of one type | that list type | Groups from the right, and with `::`: `a :: b ++ c` is `a :: (b ++ c)` |
@@ -1331,7 +1401,8 @@ The same goes for text and lists:
 - single quotes and backticks around a string, `"""`, an escape that is not
   one, such as `\x41`, and a value put into a string with `${…}`, `#{…}` or
   `\(…)`;
-- `?a` for the `Char` `'a'`, and `''` or `'''` for a `Char`;
+- `?a` for the `Char` `'a'`, `''` or `'''` for a `Char`, and a range such as
+  `'a'..'z'` for a pattern;
 - `+`, `+.`, `^` or `++` between two `String`s, `<>` or `+` between two lists,
   and `<>` between two values that are not `String`s, where `/=` was meant;
 - `[1; 2]`, a comma after the last element, `[first | rest]`, a list
@@ -1360,10 +1431,12 @@ The same goes for text and lists:
   `Option((Int) -> Int)` or a list of functions. The error names the
   constructor. Everything else works on such a type, `match` included.
 
-`<` `<=` `>` `>=` compare two `Int`s or two `Float`s and nothing else. A
-declared type has no order, and neither have `Bool`, `String` and a list. To
-order two values of a declared type or two lists, take them apart with `match`
-and compare the numbers inside.
+`<` `<=` `>` `>=` compare two `Int`s, two `Float`s or two `Char`s and nothing
+else. Two [`Char`s](#characters) are ordered by their numbers. A declared
+type has no order, and neither have `Bool`, `String` and a list. To order two
+values of a declared type or two lists, take them apart with `match` and
+compare what is inside. The order of a `String` is
+[designed and not built](#the-order-of-a-string).
 
 What is compared is either known by the end of the declaration the comparison
 is written in, or it is a type that the `fun` around the comparison is
@@ -1814,7 +1887,7 @@ modules:
 | `Int` | The functions `to_float`, `to_string` and `to_char` |
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
 | `String` | The functions `contains?`, `starts_with?`, `ends_with?` and `repeat` |
-| `Char` | The functions `to_int` and `to_string` |
+| `Char` | The functions `to_int`, `to_string`, `digit?` and `whitespace?` |
 | `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `partition`, `fold`, `reverse`, `take`, `drop`, `flatten`, `zip`, `unzip`, `range` and `join` |
 | `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default`, `map` and `and_then` |
 | `Result` | The type `Result` with its constructors, `Ok` and `Err`, and the functions `with_default`, `map`, `and_then` and `map_error` |
@@ -2269,7 +2342,8 @@ pattern     = pattern "::" pattern
             | lower
             | "_"
             | [ "-" ] int
-            | string ;
+            | string
+            | char ;
 part        = [ lower "=" ] pattern ;
 
 string      = '"' { character | escape } '"' ;
@@ -2355,11 +2429,12 @@ and `foreign` is a `lower` everywhere else.
 | `match` inside a larger expression | An arrow function that is called on the spot |
 | An `Int` pattern, `True`, `False` | `n === 0`, `b`, `!b` |
 | A `String` pattern | `s === "hello"` |
+| A `Char` pattern | `c === 97` |
 | The patterns `[]`, `first :: rest`, `[only]` | Tests of `$` along the cells, as for the constructors of a declared type: `l.$ === "[]"`, `l.$ === "::"`, `l.$ === "::" && l.$1.$ === "[]"` |
 | A parameter written `_` | `_`, then `_$1`, `_$2`, … when there are several |
 | `==` `/=` on `Int`, `Float`, `Bool`, `String` and `Char`, and `xor` | `===` `!==` `!==` |
 | `==` `/=` on a list, on any other declared type, and on a type that a function leaves open | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part, and numbers, `Bool`s and `String`s with `===`. It goes along the last part in a loop |
-| `<` `<=` `>` `>=` | The same operators, also on a type that a function leaves open: both `Int` and `Float` are JavaScript numbers |
+| `<` `<=` `>` `>=` | The same operators, also on a type that a function leaves open: an `Int`, a `Float` and a `Char` are each a JavaScript number |
 | `and` `or` `not` | `&&` `\|\|` `!`. An `and` or an `or` that is the last thing a function does becomes an `if` statement when its right side holds a `let`, a `match` or a call that goes round the loop |
 | `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
 | `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers that keep the result a whole number and throw where there is no answer |
@@ -2516,9 +2591,9 @@ Until then a program that needs one declares it.
 
 A program will take a `String` apart: count its characters and reach them,
 split it, replace a part of it, trim it and read a number from it. One
-character has a type of its own, [`Char`](#characters), which is built. A
-pattern will match a `Char` or the start of a `String`, and both types get
-an order.
+character has a type of its own, [`Char`](#characters), which is built, with
+its pattern and its order. A pattern will match the start of a `String` too,
+and a `String` gets an order.
 
 ```
 type Entry = Entry(name : String, score : Int)
@@ -2566,44 +2641,14 @@ not an entry: Lin: x
   an `e` and a combining accent is two characters, and so is a flag. What
   the reader sees, a grapheme cluster, takes Unicode's tables to find, and
   will be a function in a library.
-- **The parts of the design:** [the rest of `Char`](#char),
+- **The parts of the design:**
   [counting and reaching characters](#counting-and-reaching-characters),
   [splitting, replacing and trimming](#splitting-replacing-and-trimming),
   [reading a number](#reading-a-number),
-  [patterns over text](#patterns-over-text),
-  [the order of a `Char` and of a `String`](#the-order-of-a-char-and-of-a-string),
+  [a pattern for the start of a `String`](#a-pattern-for-the-start-of-a-string),
+  [the order of a `String`](#the-order-of-a-string),
   [what all of it asks of a backend](#what-these-ask-of-a-backend) and
   [what other languages write for it](#what-other-languages-write-for-these).
-
-### `Char`
-
-[A `Char`](#characters) is built: its literal, `==` on two of them, and the
-functions that convert one. Two functions that ask about one are still to
-come:
-
-| Function | Type | Result |
-|---|---|---|
-| `Char.digit?(char)` | `(Char) -> Bool` | Whether it is one of the ten from `'0'` to `'9'` |
-| `Char.whitespace?(char)` | `(Char) -> Bool` | Whether it is white space: one of the 25 characters listed below |
-
-- **A digit is one of ten.** `Char.digit?` is `True` for `'0'` to `'9'`,
-  which are the digits that [a number is read from](#reading-a-number), and
-  for no digit of another script.
-- **White space is one of 25 characters:** `\u{9}` to `\u{D}`, which are the
-  tab, the line feed, the vertical tab, the form feed and the carriage
-  return; the space, `\u{20}`; `\u{85}`; the no-break space, `\u{A0}`;
-  `\u{1680}`; `\u{2000}` to `\u{200A}`; `\u{2028}`; `\u{2029}`; `\u{202F}`;
-  `\u{205F}`; and `\u{3000}`. It is the list that Unicode calls White_Space,
-  written out here so that it is the language's own and does not change with
-  a version of Unicode. `\u{FEFF}` and `\u{200B}`, which have no width, are
-  not on it.
-- **Nothing says whether a `Char` is a letter or a capital, and nothing
-  changes its case.** Both take Unicode's tables and are
-  [not designed](#not-designed-yet). A program that means the letters `a` to
-  `z` [compares](#the-order-of-a-char-and-of-a-string):
-  `'a' <= c and c <= 'z'`.
-- **A `Char` literal will be [a pattern](#patterns-over-text),** and a
-  `Char` will have [an order](#the-order-of-a-char-and-of-a-string).
 
 ### Counting and reaching characters
 
@@ -2730,7 +2775,7 @@ Replacing:
 
 Trimming:
 
-- **White space is what [`Char.whitespace?`](#char) says it is,** the same
+- **White space is what [`Char.whitespace?`](#characters) says it is,** the same
   25 characters on every backend.
 - **Only the ends are trimmed.** `String.trim(" a  b ")` is `"a  b"`, and a
   `String` of nothing but white space becomes `""`.
@@ -2806,21 +2851,12 @@ main = [third_number("a, b, 30"), third_number("a, b, c"), third_number("a, b")]
 - **They are in `String`,** the module of their first argument: not
   `Int.parse` and not `Float.from_string`.
 
-### Patterns over text
+### A pattern for the start of a `String`
 
-A [`match`](#pattern-matching) will take text apart as it takes a list
-apart, one `Char` at a time or by how a `String` starts:
+A [`match`](#pattern-matching) will take a `String` apart by how it starts,
+as it takes a list apart by its first element:
 
 ```
-# How many `(` are still open at the end, or None where a `)` closes nothing.
-fun depth(chars, opened) =
-  match chars with
-  | [] -> Some(opened)
-  | '(' :: rest -> depth(rest, opened + 1)
-  | ')' :: rest -> if opened == 0 then None else depth(rest, opened - 1)
-  | _ :: rest -> depth(rest, opened)
-  end
-
 fun amount(text) =
   text |> String.trim() |> String.to_int() |> Option.with_default(~fallback = 0)
 
@@ -2833,34 +2869,17 @@ fun step(total, command) =
   end
 
 main =
-  Pair(
-    depth(String.to_list("f(a, (b))"), 0),
-    ["add 50", "sub 9", "reset", "add  40", "add two", "add 2"]
-    |> List.fold(step, ~initial = 0)
-  )
+  ["add 50", "sub 9", "reset", "add  40", "add two", "add 2"]
+  |> List.fold(step, ~initial = 0)
 ```
 
-`midnite run` will print `Pair(Some(0), 42)`.
+`midnite run` will print `42`.
 
-Two [patterns](#patterns) are new:
+One [pattern](#patterns) is new:
 
 | Pattern | Matches |
 |---|---|
-| `'a'`, `'\n'` | That `Char` |
 | `"http:" <> rest`, `"#" <> _` | A `String` that starts with those characters. The name is the rest of it, which may be `""` |
-
-A `Char`:
-
-- **A `Char` literal matches that `Char`,** as an `Int` literal matches that
-  `Int`. It is written as it is in an expression, escapes included.
-- **No list of them covers every `Char`,** so a `match` on a `Char` ends
-  with a name or with `_`, as one on an `Int` does.
-- **There is no pattern for a range of them.** `'a'..'z'` is an error that
-  says to match a name and compare it in the branch.
-- **Not on the left of a [binding in a `let`](#patterns-in-a-let),** where
-  a pattern cannot fail.
-
-The start of a `String`:
 
 - **`"http:" <> rest` matches a `String` that starts with `http:`,** and
   `rest` is what follows, which is `""` when nothing does. The pattern looks
@@ -2894,17 +2913,18 @@ The start of a `String`:
 - **Only in a `match`.** On the left of a binding in a `let` it is an error
   that points to `match`, since a `String` may start with something else.
 
-The [grammar](#grammar) gains two patterns:
+The [grammar](#grammar) gains a pattern:
 
 ```
-pattern     = … | char | string "<>" ( lower | "_" ) ;
+pattern     = … | string "<>" ( lower | "_" ) ;
 ```
 
 `<>` binds more tightly than `::` in a `pattern`.
 
-### The order of a `Char` and of a `String`
+### The order of a `String`
 
-`<` and the three beside it will compare two `Char`s and two `String`s:
+`<` and the three beside it will compare two `String`s, as they compare two
+[`Char`s](#characters):
 
 ```
 fun first_of(a, b) = if a < b then a else b
@@ -2940,14 +2960,13 @@ fun snake_case?(name : String) : Bool
 main : Pair(List(String), List(Bool))
 ```
 
-- **`Char` and `String` will meet [`Comparable`](#constraints),** beside
-  `Int` and `Float`. `<`, `<=`, `>` and `>=` work on two of either, and a
-  function that is generic in what it compares takes them.
-- **A `Char` is ordered by its number:** `'0' < '9'`, `'A' < 'Z'`,
-  `'Z' < 'a'` and `'z' < 'é'`.
+- **`String` will meet [`Comparable`](#constraints),** beside `Int`, `Float`
+  and `Char`. `<`, `<=`, `>` and `>=` work on two of them, and a function
+  that is generic in what it compares takes them.
 - **Two `String`s are ordered by their first difference.** Their characters
-  are compared in turn, by their numbers, and the first two that differ
-  decide. A `String` that is the start of another comes before it:
+  are compared in turn, as two `Char`s are, by their numbers, and the first
+  two that differ decide. A `String` that is the start of another comes
+  before it:
   `"" < "a"` and `"a" < "ab"`.
 - **It is not the order of a dictionary.** Every capital comes before every
   small letter, so `"Zebra" < "apple"`, and an accented letter comes after
@@ -2976,7 +2995,7 @@ Unicode library gives the answers that JavaScript gives:
   `String`s being well formed, and a search by bytes or by units then finds
   exactly what a search by characters would.
 - **None of it needs Unicode's data.** White space is 25 characters that are
-  written out [above](#char), a digit is one of ten, and `==` and `<` go by
+  [written out](#characters), a digit is one of ten, and `==` and `<` go by
   numbers. A backend carries no table, and no answer changes with a version
   of Unicode or with the engine that a program runs on. Whatever would need
   such data, such as the case of a letter, is not here.
@@ -2996,8 +3015,8 @@ What the JavaScript backend will do, and where its own functions are not the
 answer:
 
 - **A `Char` is a JavaScript number** [already](#javascript-output), the
-  number of the character. `<` and a `Char` pattern will then be JavaScript's
-  own `<` and `c === 97`, as `==` is its `===`.
+  number of the character, which is what makes `<` and a `Char` pattern
+  JavaScript's own `<` and `c === 97`.
 - **What counts characters gets a helper that walks them.** JavaScript's
   `length`, `slice` and `padStart` count UTF-16 units, and `"😀".length` is
   `2`.
@@ -3026,7 +3045,6 @@ Each will be an error that says what to write:
 
 | Written | What the error will say |
 |---|---|
-| `'a'..'z'` in a pattern | That no pattern is a range: match a name and compare it in the branch, `'a' <= c and c <= 'z'` |
 | `text.length`, `text.trim()`, `text.split(",")` | The call it stands for, `String.length(text)`, or the same piped, `text \|> String.length()` |
 | `text[0]` | To write `String.at(text, ~index = 0)` for a `String`, beside `List.at` for a list |
 | `String.split(text, ",")`, `String.replace(text, "a", "b")` | Which names to write, as for [every function of the library](#the-standard-library) |
@@ -3047,8 +3065,6 @@ it, [as for the ones that are built](#list-and-string):
 | `String.toList`, `String.chars`, `String.to_chars`, `String.codepoints`, `String.to_charlist` | `String.to_list` |
 | `String.fromList`, `String.from_list`, `String.of_list`, `String.from_chars` | `List.to_string` |
 | `String.reverse` | `String.to_list`, `List.reverse` and `List.to_string` |
-| `Char.isDigit`, `Char.is_digit`, `Char.digit` | `Char.digit?` |
-| `Char.isSpace`, `Char.is_space`, `Char.is_whitespace`, `Char.whitespace` | `Char.whitespace?` |
 | `String.split_on_char`, `String.split_on` | `String.split` |
 | `String.lines` | `String.split(text, ~separator = "\n")` |
 | `String.replace_all`, `String.replaceAll` | `String.replace` |
@@ -3060,7 +3076,7 @@ it, [as for the ones that are built](#list-and-string):
 | `int_of_string`, `parse_int`, `parseInt` | `String.to_int` |
 | `float_of_string`, `parse_float`, `parseFloat` | `String.to_float` |
 | `String.is_empty`, `String.isEmpty`, `String.empty?` | `text == ""` |
-| `String.to_upper`, `String.toUpper`, `String.upcase`, `Char.is_upper` and the like | That nothing changes or asks about the case of a letter yet |
+| `String.to_upper`, `String.toUpper`, `String.upcase` and the like | That nothing changes the case of a letter yet, as [for a `Char`](#characters) |
 
 ### Strings that span lines
 

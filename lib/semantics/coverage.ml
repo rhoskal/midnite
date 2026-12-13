@@ -2,6 +2,7 @@ type pattern =
   | Anything
   | Number of int64
   | Text of string
+  | Character of Uchar.t
   | Constructed of string * pattern list
 
 type siblings = string -> (string * int) list
@@ -32,16 +33,17 @@ let specialize constructor arity rows =
       | Constructed (name, arguments), rest ->
           if name = constructor then Some (arguments @ rest) else None
       | Anything, rest -> Some (anything arity @ rest)
-      | (Number _ | Text _), _ -> None)
+      | (Number _ | Text _ | Character _), _ -> None)
     rows
 
 (* The rows that can still match when the first value is the one that
-   [literal] stands for, a [Number] or a [Text], without that value. *)
+   [literal] stands for, a [Number], a [Text] or a [Character], without that
+   value. *)
 let specialize_literal literal rows =
   List.filter_map
     (fun row ->
       match first_of row with
-      | ((Number _ | Text _) as other), rest ->
+      | ((Number _ | Text _ | Character _) as other), rest ->
           if other = literal then Some rest else None
       | Anything, rest -> Some rest
       | Constructed _, _ -> None)
@@ -53,11 +55,11 @@ let default rows =
     (fun row ->
       match first_of row with
       | Anything, rest -> Some rest
-      | (Number _ | Text _ | Constructed _), _ -> None)
+      | (Number _ | Text _ | Character _ | Constructed _), _ -> None)
     rows
 
-(* The constructors that the first patterns of [rows] name, and the numbers
-   and strings. *)
+(* The constructors that the first patterns of [rows] name, and the numbers,
+   strings and characters. *)
 let named rows =
   List.fold_left
     (fun (constructors, literals) row ->
@@ -66,7 +68,7 @@ let named rows =
           ( (if List.mem name constructors then constructors
              else name :: constructors),
             literals )
-      | ((Number _ | Text _) as literal), _ ->
+      | ((Number _ | Text _ | Character _) as literal), _ ->
           (constructors, literal :: literals)
       | Anything, _ -> (constructors, literals))
     ([], []) rows
@@ -90,7 +92,7 @@ let rec useful ~siblings rows row =
       useful ~siblings
         (specialize name (List.length arguments) rows)
         (arguments @ rest)
-  | ((Number _ | Text _) as literal) :: rest ->
+  | ((Number _ | Text _ | Character _) as literal) :: rest ->
       useful ~siblings (specialize_literal literal rows) rest
   | Anything :: rest -> (
       match constructors ~siblings rows with
@@ -106,8 +108,8 @@ let rec useful ~siblings rows row =
       | Some (_, Some _) | None ->
           (* Some value starts with none of what the rows name: a constructor
              that is left out or, since no list of them is complete, another
-             number or another string. Only the rows that take anything can
-             stop it. *)
+             number, another string or another character. Only the rows that
+             take anything can stop it. *)
           useful ~siblings (default rows) rest)
 
 (* A list of [width] values that no row matches, as patterns. *)
@@ -145,6 +147,14 @@ let rec uncovered ~siblings rows width =
                 else candidate
               in
               Text (unused "")
+          | Character _ :: _ as characters ->
+              (* The first letter from [a] on that no row names. *)
+              let rec unused candidate =
+                if List.mem (Character candidate) characters then
+                  unused (Uchar.succ candidate)
+                else candidate
+              in
+              Character (unused (Uchar.of_char 'a'))
           | numbers ->
               (* The smallest number from zero up that no row names. *)
               let rec unused candidate =
@@ -185,6 +195,7 @@ let rec to_string pattern =
   | Anything -> "_"
   | Number number -> Int64.to_string number
   | Text text -> Frontend.Token.string_literal text
+  | Character character -> Frontend.Token.char_literal character
   | Constructed (name, [ _; _ ]) when name = cons -> (
       match front [] pattern with
       | elements, Constructed (name, []) when name = empty_list ->

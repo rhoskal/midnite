@@ -1245,6 +1245,62 @@ export { to_char };
             `Quick
             (is_written_as [ "entry" ]
                [ ("main.nite", "main = Int.to_string(1) <> \"!\"") ]);
+          test_case "an order of Chars is the order of their numbers" `Quick
+            (compiles_to "97 < 98 && 98 >= 97" "'a' < 'b' and 'b' >= 'a'");
+          test_case "a Char pattern tests the number" `Quick
+            (generates
+               {|function kind(char) {
+  if (char === 97) {
+    return 1;
+  } else if (char === 10) {
+    return 2;
+  } else {
+    return 0;
+  }
+}
+
+const main = kind(97);
+
+export { kind, main };
+|}
+               {|fun kind(char) = match char with | 'a' -> 1 | '\n' -> 2 | _ -> 0 end
+main = kind('a')|});
+          test_case "a Char pattern in front of a list" `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+function heading$q(chars) {
+  if (chars.$ === "::" && chars.$0 === 35) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+const main = heading$q($empty);
+
+export { heading$q, main };
+|}
+               "fun heading?(chars) = match chars with | '#' :: _ -> True | _ \
+                -> False end\n\
+                main = heading?([])");
+          test_case "the module of Char" `Quick
+            (generates_module "midnite/Char.mjs"
+               {|function digit$q(char) {
+  return 48 <= char && char <= 57;
+}
+
+function whitespace$q(char) {
+  return char <= 255 ? 9 <= char && char <= 13 || char === 32 || char === 133 || char === 160 : char === 5760 || 8192 <= char && char <= 8202 || char === 8232 || char === 8233 || char === 8239 || char === 8287 || char === 12288;
+}
+
+export { digit$q, whitespace$q };
+|}
+               [ ("main.nite", "main = Char.digit?('7')") ]);
+          test_case "a program that only converts a Char has no module of Char"
+            `Quick
+            (is_written_as [ "entry" ]
+               [ ("main.nite", "main = Char.to_int('a')") ]);
           test_case "a Char is printed by its type" `Quick
             (shows {|console.log($show($entry.main, "Char", {}));|} "main = 'a'");
           test_case "and so is a list of them" `Quick

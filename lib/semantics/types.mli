@@ -31,8 +31,8 @@ type need =
       (** Two of its values can be tested for being equal. Every type has this
           except a function type and a type that holds a function. *)
   | Comparable
-      (** Its values have an order. [Int] and [Float] have one, and nothing else
-          does: not a [String], not a [Char], and not a list. A type with an
+      (** Its values have an order. [Int], [Float] and [Char] have one, and
+          nothing else does: not a [String], and not a list. A type with an
           order has [Eq] as well. *)
 
 type t =

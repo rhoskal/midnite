@@ -304,7 +304,7 @@ part.
 A use that does not meet a constraint is a type error.
 
   $ midnite run unmet.nite
-  unmet.nite:4:12: error: argument 1 of `max` must be an Int or a Float, but this is a Bool
+  unmet.nite:4:12: error: argument 1 of `max` must be an Int, a Float or a Char, but this is a Bool
   
    4 | main = max(True, False)
      |            ^^^^
@@ -1011,6 +1011,65 @@ More than one is still how another language writes a string.
      |              ^^
   
   midnite: could not compile several.nite
+  [123]
+
+A `Char` can be a pattern, and two of them have an order, the one of their
+numbers. `Char.digit?` and `Char.whitespace?` say what a `Char` is.
+
+  $ midnite run library/letters.nite
+  Pair(["a space", "the end of a line", "a digit", "a small letter", "white space", "white space", "something else", "something else"], 'z')
+  $ midnite check library/letters.nite
+  fun kind(char : Char) : String
+  fun largest(a : a, b : a) : a where a : Comparable
+  kinds : List(String)
+  main : Pair(List(String), Char)
+
+In JavaScript a `Char` pattern tests the number, and `<=` is JavaScript's own.
+
+  $ midnite build library/letters.nite -o letters/letters.mjs
+  Compiled library/letters.nite to letters/letters.mjs
+  $ grep -e 'char [=<]' letters/letters.mjs
+    if (char === 32) {
+    } else if (char === 10) {
+      return $Char.digit$q(char) ? "a digit" : 97 <= char && char <= 122 ? "a small letter" : $Char.whitespace$q(char) ? "white space" : "something else";
+
+No list of characters covers every `Char`, and a range is not a pattern.
+
+  $ cat > vowel.nite << EOF
+  > fun vowel?(char) =
+  >   match char with
+  >   | 'a' -> True
+  >   | 'e' -> True
+  >   end
+  > main = vowel?('a')
+  > EOF
+  $ midnite run vowel.nite
+  vowel.nite:2:3: error: this `match` does not cover every case: nothing matches `'b'`
+  
+   2 |   match char with
+     |   ^^^^^
+  
+  hint: no list of characters covers every Char; match the rest with a name or with `_`, as in `| _ -> …`
+  
+  midnite: could not compile vowel.nite
+  [123]
+  $ cat > small.nite << EOF
+  > fun small?(char) =
+  >   match char with
+  >   | 'a'..'z' -> True
+  >   | _ -> False
+  >   end
+  > main = small?('a')
+  > EOF
+  $ midnite run small.nite
+  small.nite:3:5: error: a range cannot be a pattern
+  
+   3 |   | 'a'..'z' -> True
+     |     ^^^^^^^^
+  
+  hint: match a name and compare it in the branch, as in `| c -> if 'a' <= c and c <= 'z' then … else …`
+  
+  midnite: could not compile small.nite
   [123]
 
 What a function of the library works on comes first, and every other value

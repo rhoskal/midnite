@@ -73,6 +73,8 @@ type pattern_node =
   | PatternInt of int64  (** An [Int] literal, such as [0] or [-1]. *)
   | PatternString of string
       (** A [String] literal, given as the text it stands for. *)
+  | PatternChar of Uchar.t
+      (** A [Char] literal, given as the character it stands for. *)
   | PatternList of pattern list
       (** A list of exactly as many elements as there are patterns, with a
           pattern for each: [[]], [[only]], [[first, second]]. *)
