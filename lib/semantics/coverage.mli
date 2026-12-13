@@ -21,6 +21,10 @@ type pattern =
   | Number of int64  (** An [Int] literal. *)
   | Text of string  (** A [String] literal, as the text it stands for. *)
   | Character of Uchar.t  (** A [Char] literal. *)
+  | Prefix of string
+      (** Every [String] that starts with this text, which is not empty: the
+          pattern ["http:" <> rest]. What follows the start is a name or [_], so
+          nothing more decides what the pattern matches. *)
   | Constructed of string * pattern list
       (** A constructor and a pattern for each of its arguments. *)
 
@@ -42,14 +46,18 @@ val missing : siblings:siblings -> pattern list -> pattern option
     [patterns] matches, written as a pattern, or [None] when they cover every
     value. Where any value would do, the example says [Anything]. No list of
     numbers, of strings or of characters covers every one, so the example is
-    then a number, a string or a character that no pattern names. *)
+    then a number, a string or a character that no pattern names. Nor does a
+    list of starts of a [String], and the example is then a string that starts
+    with none of them. *)
 
 val unreachable : siblings:siblings -> earlier:pattern list -> pattern -> bool
 (** [unreachable ~siblings ~earlier pattern] is whether every value that
     [pattern] matches is already matched by one of [earlier], so that a branch
-    with [pattern] after them is never chosen. *)
+    with [pattern] after them is never chosen. A string is matched by a
+    {!Prefix} that it starts with, and a {!Prefix} by a shorter one that it
+    starts with. *)
 
 val to_string : pattern -> string
 (** [to_string pattern] writes a pattern as source, with [_] for [Anything]:
-    ["Node(Leaf, _, _)"]. A list is written the way a pattern for one is:
-    ["[]"], ["[_, _]"], ["_ :: _"]. *)
+    ["Node(Leaf, _, _)"], and ["http:" <> _] for a {!Prefix}. A list is written
+    the way a pattern for one is: ["[]"], ["[_, _]"], ["_ :: _"]. *)

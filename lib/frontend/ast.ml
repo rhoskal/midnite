@@ -44,6 +44,7 @@ type pattern_node =
   | PatternInt of int64
   | PatternString of string
   | PatternChar of Uchar.t
+  | PatternPrefix of string * pattern
   | PatternList of pattern list
   | PatternCons of pattern * pattern
   | PatternConstructor of string located * pattern_argument list
@@ -287,6 +288,10 @@ let rec pattern_source (pattern : pattern) =
   | PatternInt n -> Int64.to_string n
   | PatternString text -> Token.string_literal text
   | PatternChar character -> Token.char_literal character
+  | PatternPrefix (text, rest) ->
+      Printf.sprintf "%s <> %s"
+        (Token.string_literal text)
+        (pattern_source rest)
   | PatternConstructor (name, arguments) ->
       applied name.node (List.map pattern_argument_source arguments)
   | PatternQualified (name, arguments) ->

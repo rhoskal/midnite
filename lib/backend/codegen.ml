@@ -465,6 +465,29 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
         [] )
   | PatternString text ->
       ([ Js.Binary (Js.StrictEqual, target, Js.String text) ], [])
+  | PatternPrefix (text, rest) ->
+      (* JavaScript cuts a string by UTF-16 units, and how many of them the
+         start takes is known here. The cut falls between two characters,
+         since a [String] holds whole ones. *)
+      let rec units index count =
+        if index >= String.length text then count
+        else
+          let decoded = String.get_utf_8_uchar text index in
+          units
+            (index + Uchar.utf_decode_length decoded)
+            (count
+            +
+            if Uchar.to_int (Uchar.utf_decode_uchar decoded) > 0xFFFF then 2
+            else 1)
+      in
+      let _, names =
+        pattern_tests context
+          (Js.Call
+             ( Js.Member (target, "slice"),
+               [ Js.Number (string_of_int (units 0 0)) ] ))
+          rest
+      in
+      ([ Js.Call (Js.Member (target, "startsWith"), [ Js.String text ]) ], names)
   | PatternConstructor ({ node = "True"; _ }, _) -> ([ target ], [])
   | PatternConstructor ({ node = "False"; _ }, _) ->
       ([ Js.Unary (Js.Not, target) ], [])

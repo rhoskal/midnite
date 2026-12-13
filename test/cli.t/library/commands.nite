@@ -1,0 +1,52 @@
+fun amount(text) =
+  text |> String.trim() |> String.to_int() |> Option.with_default(~fallback = 0)
+
+fun step(total, command) =
+  match command with
+  | "add " <> text -> total + amount(text)
+  | "sub " <> text -> total - amount(text)
+  | "reset" -> 0
+  | _ -> total
+  end
+
+# The flags among the arguments of a command, each without its dashes.
+fun flags(arguments) =
+  match arguments with
+  | [] -> []
+  | "--" <> flag :: rest -> flag :: flags(rest)
+  | _ :: rest -> flags(rest)
+  end
+
+fun id(field) =
+  match field with
+  | Some("id:" <> number) -> number
+  | Some(_) -> "?"
+  | None -> ""
+  end
+
+# What follows a start that takes three UTF-16 units and two characters.
+fun after_smile(text) =
+  match text with
+  | "\u{1F600}é" <> rest -> rest
+  | "\u{1F600}" <> _ -> "only a smile"
+  | other -> other
+  end
+
+main =
+  Pair(
+    ["add 50", "sub 9", "reset", "add  40", "add two", "add 2"]
+    |> List.fold(step, ~initial = 0),
+    Pair(
+      flags(["--verbose", "file", "--", "-x", "--out"]),
+      [
+        id(Some("id:42")),
+        id(Some("id:")),
+        id(Some("name")),
+        id(None),
+        after_smile("\u{1F600}é\u{1F600}!"),
+        after_smile("\u{1F600}e"),
+        after_smile("é"),
+        after_smile("")
+      ]
+    )
+  )

@@ -8250,8 +8250,9 @@ main = f([])|});
                 main = f(\"\")");
           test_case "a String is told not to be a list" `Quick
             (hints
-               "a String is not a list of characters, and there is no pattern \
-                for a part of one"
+               "a String is not a list of characters: `String.to_list(…)` \
+                gives that list, and a pattern such as `\"http:\" <> rest` \
+                matches the start of a String"
                "fun f(n : String) = match n with | a :: b -> 0 | _ -> 2 end\n\
                 main = f(\"\")");
           test_case "a list pattern against a type variable" `Quick
@@ -8333,6 +8334,80 @@ main = f(None)|});
                 String"
                "fun f(n : String) = match n with | 1 -> 0 | _ -> 2 end\n\
                 main = f(\"\")");
+        ] );
+      ( "patterns for the start of a String",
+        [
+          test_case "the value is a String, and so is the name" `Quick
+            (has_signature "f" "fun f(url : String) : String"
+               "fun f(url) = match url with | \"http:\" <> rest -> rest | _ -> \
+                \"\" end\n\
+                main = f(\"http://x\")");
+          test_case "a rest that is not named" `Quick
+            (has_signature "comment?" "fun comment?(line : String) : Bool"
+               "fun comment?(line) = match line with | \"#\" <> _ -> True | _ \
+                -> False end\n\
+                main = comment?(\"# a\")");
+          test_case "inside a constructor" `Quick
+            (has_signature "f" "fun f(field : Option(String)) : String"
+               "fun f(field) = match field with | Some(\"id:\" <> id) -> id | \
+                _ -> \"\" end\n\
+                main = f(None)");
+          test_case "in a list" `Quick
+            (has_signature "f" "fun f(words : List(String)) : String"
+               "fun f(words) = match words with | [\"set\", \"x=\" <> value] \
+                -> value | _ -> \"\" end\n\
+                main = f([])");
+          test_case "as the first element of a list" `Quick
+            (has_signature "f" "fun f(arguments : List(String)) : List(String)"
+               "fun f(arguments) = match arguments with | \"--\" <> flag :: \
+                rest -> flag :: rest | _ -> [] end\n\
+                main = f([])");
+          test_case "the name is a String in the branch" `Quick
+            (rejects "1:50: `+` needs an Int on each side, but this is a String"
+               "fun f(url) = match url with | \"http:\" <> rest -> rest + 1 | \
+                _ -> 0 end\n\
+                main = f(\"\")");
+          test_case "against an Int" `Quick
+            (rejects
+               "1:33: this pattern is the start of a String, but the value \
+                matched here is an Int"
+               "fun f(n : Int) = match n with | \"a\" <> rest -> 0 | _ -> 2 end\n\
+                main = f(1)");
+          test_case "against a Char" `Quick
+            (rejects
+               "1:34: this pattern is the start of a String, but the value \
+                matched here is a Char"
+               "fun f(c : Char) = match c with | \"a\" <> _ -> 0 | _ -> 2 end\n\
+                main = f('a')");
+          test_case "against a list of characters" `Quick
+            (rejects
+               "1:40: this pattern is the start of a String, but the value \
+                matched here is a List(Char)"
+               "fun f(c : List(Char)) = match c with | \"a\" <> _ -> 0 | _ -> \
+                2 end\n\
+                main = f(['a'])");
+          test_case "a list of characters is told how one is taken apart" `Quick
+            (hints
+               "a list of characters is taken apart as a list, as in `first :: \
+                rest`; `List.to_string(…)` makes a String of one"
+               "fun f(c : List(Char)) = match c with | \"a\" <> _ -> 0 | _ -> \
+                2 end\n\
+                main = f(['a'])");
+          test_case "against a list of Strings gets no such hint" `Quick
+            (has_no_hint
+               "fun f(c : List(String)) = match c with | \"a\" <> _ -> 0 | _ \
+                -> 2 end\n\
+                main = f([])");
+          test_case "the name is new" `Quick
+            (rejects "1:42: `url` is already defined"
+               "fun f(url) = match url with | \"http:\" <> url -> url | _ -> \
+                \"\" end\n\
+                main = f(\"\")");
+          test_case "what a function says a value starts with" `Quick
+            (accepts "List(Int)"
+               "fun step(total, command) = match command with | \"add \" <> n \
+                -> total + String.length(n) | \"reset\" -> 0 | _ -> total end\n\
+                main = [step(1, \"add 12\"), step(1, \"reset\")]");
         ] );
       ( "character patterns",
         [
@@ -8545,6 +8620,134 @@ main = f('a')|});
                "fun f(n) = match n with | \"a\" -> 0 | \"\\u{61}\" -> 1 | _ -> \
                 2 end\n\
                 main = f(\"\")");
+        ] );
+      ( "coverage of the starts of Strings",
+        [
+          test_case "a start and a name cover every String" `Quick
+            (accepts "Int"
+               {|main = match "ab" with | "a" <> _ -> 1 | other -> 0 end|});
+          test_case "no start on its own covers them all" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `\"\"`"
+               "fun f(n) = match n with | \"a\" <> _ -> 0 end\nmain = f(\"\")");
+          test_case "nor do several" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `\"\"`"
+               "fun f(n) = match n with | \"a\" <> _ -> 0 | \"b\" <> _ -> 1 end\n\
+                main = f(\"\")");
+          test_case "starts are told that no list of strings is enough" `Quick
+            (hints
+               "no list of strings covers every String; match the rest with a \
+                name or with `_`, as in `| _ -> …`"
+               "fun f(n) = match n with | \"a\" <> _ -> 0 end\nmain = f(\"\")");
+          test_case "the example starts with none of them" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `\"b\"`"
+               "fun f(n) = match n with | \"a\" <> _ -> 0 | \"\" -> 1 end\n\
+                main = f(\"\")");
+          test_case "the example is one that no branch names either" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `\"cc\"`"
+               "fun f(n) = match n with | \"a\" <> _ -> 0 | \"b\" <> _ -> 0 | \
+                \"\" -> 1 | \"c\" -> 2 end\n\
+                main = f(\"\")");
+          test_case "a start inside a constructor that is missing" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `Some(\"\")`"
+               "fun f(n) = match n with | Some(\"a\" <> _) -> 0 | None -> 1 end\n\
+                main = f(None)");
+          test_case "a longer start under a shorter one" `Quick
+            (rejects "1:46: this branch can never be chosen"
+               "fun f(n) = match n with | \"http\" <> _ -> 0 | \"https:\" <> \
+                rest -> 1 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a longer start is told which comes first" `Quick
+            (hints
+               "`\"http\" <> _` on line 1 comes first and already matches \
+                everything this pattern does"
+               "fun f(n) = match n with | \"http\" <> _ -> 0 | \"https:\" <> \
+                rest -> 1 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "the longer start first" `Quick
+            (accepts "Int"
+               "fun f(n) = match n with | \"https:\" <> _ -> 0 | \"http\" <> _ \
+                -> 1 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "the same start twice" `Quick
+            (rejects "1:43: this branch can never be chosen"
+               "fun f(n) = match n with | \"a\" <> _ -> 0 | \"a\" <> rest -> 1 \
+                | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a String under a start that it has" `Quick
+            (rejects "1:46: this branch can never be chosen"
+               "fun f(n) = match n with | \"http\" <> _ -> 0 | \"http://x\" -> \
+                1 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "the start itself under it" `Quick
+            (rejects "1:46: this branch can never be chosen"
+               "fun f(n) = match n with | \"http\" <> _ -> 0 | \"http\" -> 1 | \
+                _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a String above a start that it has" `Quick
+            (accepts "Int"
+               "fun f(n) = match n with | \"http\" -> 0 | \"http\" <> _ -> 1 | \
+                _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a String under a start that it does not have" `Quick
+            (accepts "Int"
+               "fun f(n) = match n with | \"http\" <> _ -> 0 | \"htt\" -> 1 | \
+                \"ftp\" -> 2 | _ -> 3 end\n\
+                main = f(\"\")");
+          test_case "two starts that neither hides" `Quick
+            (accepts "Int"
+               "fun f(n) = match n with | \"add \" <> _ -> 0 | \"sub \" <> _ \
+                -> 1 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a start that only several shorter ones would cover" `Quick
+            (accepts "Int"
+               "fun f(n) = match n with | \"aa\" <> _ -> 0 | \"ab\" <> _ -> 1 \
+                | \"a\" <> _ -> 2 | _ -> 3 end\n\
+                main = f(\"\")");
+          test_case "a start that is cut inside a character hides nothing"
+            `Quick
+            (accepts "Int"
+               "fun f(n) = match n with | \"\\u{E9}\" <> _ -> 0 | \"\\u{E8}x\" \
+                -> 1 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a name above a start" `Quick
+            (rejects "1:40: this branch can never be chosen"
+               "fun f(n) = match n with | other -> 0 | \"a\" <> _ -> 1 end\n\
+                main = f(\"\")");
+          test_case "a start in a pair under a shorter one" `Quick
+            (rejects "1:52: this branch can never be chosen"
+               "fun f(n) = match n with | Pair(\"a\" <> _, 1) -> 0 | \
+                Pair(\"ab\" <> _, 1) -> 1 | _ -> 2 end\n\
+                main = f(Pair(\"\", 1))");
+          test_case "a start in a pair beside another number" `Quick
+            (accepts "Int"
+               "fun f(n) = match n with | Pair(\"a\" <> _, 1) -> 0 | \
+                Pair(\"ab\" <> _, 2) -> 1 | _ -> 2 end\n\
+                main = f(Pair(\"\", 1))");
+          test_case "a start in a binding of a let" `Quick
+            (rejects
+               "1:19: this pattern does not match every value: it leaves out \
+                `Pair(\"\", _)`"
+               "fun f(pair) = let Pair(\"id:\" <> id, other) = pair in id <> \
+                other\n\
+                main = f(Pair(\"\", \"\"))");
+          test_case "a start in a binding is told to use a match" `Quick
+            (hints
+               "a binding takes a value apart only where one pattern matches \
+                whatever the value is; use a `match`, which has a branch for \
+                each case"
+               "fun f(pair) = let Pair(\"id:\" <> id, other) = pair in id <> \
+                other\n\
+                main = f(Pair(\"\", \"\"))");
         ] );
       ( "coverage of characters",
         [

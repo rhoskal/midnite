@@ -2942,8 +2942,10 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
                  (match resolve matched with
                  | String ->
                      Some
-                       "a String is not a list of characters, and there is no \
-                        pattern for a part of one"
+                       "a String is not a list of characters: \
+                        `String.to_list(…)` gives that list, and a pattern \
+                        such as `\"http:\" <> rest` matches the start of a \
+                        String"
                  | _ -> None);
                  unmet;
                  why ();
@@ -3020,6 +3022,29 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
                "this pattern is a Char, but the value matched here is %s"
                (a matched)));
       env
+  | PatternPrefix (_, rest) ->
+      unify_at env pattern.location ~expected:matched ~actual:String
+        ~otherwise:(fun unmet ->
+          Diagnostics.fail pattern.location
+            ?hint:
+              (first_hint
+                 [
+                   (match resolve matched with
+                   | Named ("List", [ element ]) when resolve element = Char ->
+                       Some
+                         "a list of characters is taken apart as a list, as in \
+                          `first :: rest`; `List.to_string(…)` makes a String \
+                          of one"
+                   | _ -> None);
+                   unmet;
+                   why ();
+                 ])
+            (Printf.sprintf
+               "this pattern is the start of a String, but the value matched \
+                here is %s"
+               (a matched)));
+      (* What follows the start is a [String] as well. *)
+      check_pattern ~in_binding env rest String
   | PatternList elements ->
       let element = element_type () in
       List.fold_left
@@ -3110,6 +3135,7 @@ let rec simplified env (pattern : Ast.pattern) : Coverage.pattern =
   | PatternInt number -> Number number
   | PatternString text -> Text text
   | PatternChar character -> Character character
+  | PatternPrefix (text, _) -> Prefix text
   | PatternConstructor (name, arguments) ->
       Constructed
         ( name.node,
@@ -3172,7 +3198,7 @@ let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
         wanted pattern
         ||
         match pattern with
-        | Number _ | Text _ | Character _ | Anything -> false
+        | Number _ | Text _ | Character _ | Prefix _ | Anything -> false
         | Constructed (_, arguments) -> List.exists (has wanted) arguments
       in
       let has_number =

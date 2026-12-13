@@ -66,11 +66,13 @@
     A [match] becomes a chain of [if] statements that test the [$] of the value
     and of its parts, branch by branch, and name the parts with [const]. A
     [String] pattern is tested with [===], and a list pattern tests and names
-    the cells of the list. The type checker has made sure that some branch
-    matches, so the last one is not tested. Like a [let], a [match] in the
-    middle of a larger expression becomes an immediately-invoked arrow function.
-    A pattern on the left of a binding of a [let] matches every value, so it
-    tests nothing and only names the parts.
+    the cells of the list. A pattern for the start of a [String] is tested with
+    [startsWith], and its name is a [slice] from the number of UTF-16 units that
+    the literal takes, which is counted here. The type checker has made sure
+    that some branch matches, so the last one is not tested. Like a [let], a
+    [match] in the middle of a larger expression becomes an immediately-invoked
+    arrow function. A pattern on the left of a binding of a [let] matches every
+    value, so it tests nothing and only names the parts.
 
     [==] and [/=] are [===] and [!==] on numbers, booleans and strings. On lists
     and on values of any other declared type they call a helper that compares
