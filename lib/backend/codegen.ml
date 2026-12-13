@@ -253,6 +253,39 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("String.contains?", search "includes" "String.contains?");
     ("String.starts_with?", search "startsWith" "String.starts_with?");
     ("String.ends_with?", search "endsWith" "String.ends_with?");
+    (* What counts characters is a helper: JavaScript counts units of UTF-16,
+       of which a character from [10000] up takes two. *)
+    ( "String.length",
+      fun context arguments -> Js.Call (helper context Runtime.Length, arguments)
+    );
+    ( "String.take",
+      fun context arguments -> Js.Call (helper context Runtime.Take, arguments)
+    );
+    ( "String.drop",
+      fun context arguments -> Js.Call (helper context Runtime.Drop, arguments)
+    );
+    ( "String.to_list",
+      fun context arguments ->
+        match arguments with
+        | [ text ] ->
+            (* [Array.from] walks a String character by character, and a Char
+               is the number of its character. *)
+            Js.Call
+              ( helper context Runtime.List,
+                [
+                  Js.Call
+                    ( Js.Member (Js.Ident "Array", "from"),
+                      [
+                        text;
+                        Js.Arrow
+                          ( [ "char" ],
+                            Js.Expression
+                              (Js.Call
+                                 ( Js.Member (Js.Ident "char", "codePointAt"),
+                                   [ Js.Number "0" ] )) );
+                      ] );
+                ] )
+        | _ -> invalid_arg "Codegen: String.to_list takes one argument" );
   ]
 
 let implemented = List.map fst foreign_calls

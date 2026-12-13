@@ -955,8 +955,10 @@ let () =
             `Quick
             (hints
                "write `List.at(list, ~index = 0)` for the first element, \
-                `List.at(list, ~index = 1)` for the second and so on; it is an \
-                `Option`, and `None` when the list has no such position"
+                `List.at(list, ~index = 1)` for the second and so on, and \
+                `String.at(text, ~index = 0)` for a character of a String; \
+                each is an `Option`, and `None` where there is no such \
+                position"
                "main = xs[0]");
           test_case "a list beside a function, as in Elm" `Quick
             (fails_with "1:12: the arguments of a function go in parentheses"

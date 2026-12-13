@@ -63,7 +63,7 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **A `String` is characters, and nothing can observe how it is stored.**
   JavaScript holds UTF-16 and a native backend will hold UTF-8. A length or a
   position counted in either unit would tie the language to that backend, so
-  whatever counts the characters of a `String` or reaches one will count
+  whatever counts the characters of a `String` or reaches one counts
   characters.
 - **A character is a Unicode scalar value, and `Char` is its type,** as
   in Elm. It is what `\u{…}` writes and what a column in a diagnostic counts,
@@ -865,8 +865,10 @@ rest that someone will want to reopen.
 ## Why characters and the rest of `String` are this way
 
 [`Char`](language.md#characters) is built: its literal and its pattern,
-`==` and `<`, and its functions. The functions that take a `String` apart,
-the pattern for the start of one and the order of a `String` are designed,
+`==` and `<`, and its functions. So is what
+[counts the characters of a `String`](language.md#the-characters-of-a-string)
+and reaches them. Splitting, replacing and trimming, reading a number, the
+pattern for the start of a `String` and its order are designed,
 [described](language.md#characters-and-the-rest-of-string) as they will be,
 and not built. That a character is a Unicode scalar value, that everything
 counts characters and that `==` does not normalise were settled before. These
@@ -891,6 +893,12 @@ are the choices in the rest that someone will want to reopen.
   speed. The property is worth keeping all the same: a function over text
   that could not be written from those four would be leaning on its backend,
   and a definition in Midnite is something to test a backend's own against.
+  As built, a backend supplies `String.length`, `String.take`,
+  `String.drop` and `String.to_list`, each a walk that it does without
+  making a cell for every character. The rest is Midnite: `String.at` is a
+  `drop`, a `take` and a `match`, which is also what keeps a foreign
+  function from building an `Option`; a pad is `String.repeat`; and
+  `List.to_string` is a fold with `<>`.
 - **A `String` always holds whole characters, and `Int.to_char` is what
   keeps that true.** If a `Char` could be any number up to `10FFFF`, half of
   a UTF-16 pair would be one, `List.to_string` could put it into a `String`,

@@ -10,11 +10,15 @@ type helper =
   | Cons
   | List
   | Append
+  | Length
+  | Offset
+  | Take
+  | Drop
 
 let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
-    Append;
+    Append; Length; Offset; Take; Drop;
   ]
 [@@ocamlformat "disable"]
 
@@ -31,13 +35,20 @@ let name helper =
   | Cons -> "$cons"
   | List -> "$list"
   | Append -> "$append"
+  | Length -> "$length"
+  | Offset -> "$offset"
+  | Take -> "$take"
+  | Drop -> "$drop"
 
 let requires helper =
   match helper with
   | Round -> [ To_int ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
-  | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons -> []
+  | Take | Drop -> [ Offset ]
+  | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons | Length
+  | Offset ->
+      []
 
 let source helper =
   match helper with
@@ -177,5 +188,45 @@ let source helper =
     list = $cons(elements[index], list);
   }
   return list;
+}
+|}
+  | Length ->
+      (* JavaScript's [length] counts units of UTF-16, and a character from
+         [10000] up takes two. Walking a String with [for … of] goes character
+         by character. *)
+      {|function $length(text) {
+  let count = 0;
+  for (const _ of text) {
+    count++;
+  }
+  return count;
+}
+|}
+  | Offset ->
+      (* A String has no more characters than units, so a [count] that is not
+         below its [length] reaches the end without a walk. *)
+      {|function $offset(text, count) {
+  if (count >= text.length) {
+    return text.length;
+  }
+  let offset = 0;
+  for (const char of text) {
+    if (count <= 0) {
+      break;
+    }
+    offset += char.length;
+    count--;
+  }
+  return offset;
+}
+|}
+  | Take ->
+      {|function $take(text, count) {
+  return text.slice(0, $offset(text, count));
+}
+|}
+  | Drop ->
+      {|function $drop(text, count) {
+  return text.slice($offset(text, count));
 }
 |}

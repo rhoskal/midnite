@@ -692,8 +692,9 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       Diagnostics.fail tok.location
         ~hint:
           "write `List.at(list, ~index = 0)` for the first element, \
-           `List.at(list, ~index = 1)` for the second and so on; it is an \
-           `Option`, and `None` when the list has no such position"
+           `List.at(list, ~index = 1)` for the second and so on, and \
+           `String.at(text, ~index = 0)` for a character of a String; each is \
+           an `Option`, and `None` where there is no such position"
         "an element of a list is not taken with brackets"
   | LBracket
     when match left.node with

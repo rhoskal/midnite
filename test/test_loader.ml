@@ -132,8 +132,8 @@ let test_library_comes_first () =
       "midnite/Option.nite=Option";
       "midnite/Int.nite=Int";
       "midnite/Float.nite=Float";
-      "midnite/String.nite=String";
       "midnite/Char.nite=Char";
+      "midnite/String.nite=String";
       "midnite/Pair.nite=Pair";
       "midnite/List.nite=List";
       "midnite/Result.nite=Result";
@@ -209,7 +209,8 @@ let test_library_files_import_what_they_say () =
       if file.standard then
         check (list string) file.path
           (match file.name with
-          | Some "List" -> [ "Option (Option(..))"; "Pair (Pair(..))" ]
+          | Some "List" -> [ "Char"; "Option (Option(..))"; "Pair (Pair(..))" ]
+          | Some "String" -> [ "Char"; "Option (Option(..))" ]
           | Some "Int" -> [ "Option (Option(..))" ]
           | _ -> [])
           (imports_of file.path files))
@@ -297,7 +298,15 @@ let test_library_declares_foreign_functions () =
     [ "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
     (foreign "Float");
   check (list string) "String"
-    [ "contains?"; "starts_with?"; "ends_with?" ]
+    [
+      "length";
+      "take";
+      "drop";
+      "to_list";
+      "contains?";
+      "starts_with?";
+      "ends_with?";
+    ]
     (foreign "String");
   check (list string) "List" [] (foreign "List");
   check (list string) "Option" [] (foreign "Option")

@@ -4080,7 +4080,8 @@ import * as $Pair from "./Pair.mjs";
                    ~suffix:
                      "export { empty$q, length, first, last, at, contains$q, \
                       find, any$q, all$q, map, filter, partition, fold, \
-                      reverse, take, drop, flatten, zip, unzip, range, join };\n"
+                      reverse, take, drop, flatten, zip, unzip, range, join, \
+                      to_string };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
@@ -4118,13 +4119,85 @@ export { both, main };
           test_case "a program that only searches Strings is one file" `Quick
             (is_written_as [ "entry" ]
                [ ("main.nite", {|main = String.contains?("ab", ~part = "a")|}) ]);
-          test_case "a function of String that is written in Midnite" `Quick
+          test_case
+            "a function of String that is written in Midnite comes with the \
+             Option that another answers with"
+            `Quick
             (is_written_as
-               [ "midnite/String.mjs"; "entry" ]
+               [ "midnite/Option.mjs"; "midnite/String.mjs"; "entry" ]
                [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
           test_case "the module of String" `Quick
             (generates_module "midnite/String.mjs"
-               {|function repeat(text, times) {
+               {|import * as $Option from "./Option.mjs";
+
+const $empty = { $: "[]" };
+
+function $cons(first, rest) {
+  return { $: "::", $0: first, $1: rest };
+}
+
+function $list(elements) {
+  let list = $empty;
+  for (let index = elements.length - 1; index >= 0; index--) {
+    list = $cons(elements[index], list);
+  }
+  return list;
+}
+
+function $length(text) {
+  let count = 0;
+  for (const _ of text) {
+    count++;
+  }
+  return count;
+}
+
+function $offset(text, count) {
+  if (count >= text.length) {
+    return text.length;
+  }
+  let offset = 0;
+  for (const char of text) {
+    if (count <= 0) {
+      break;
+    }
+    offset += char.length;
+    count--;
+  }
+  return offset;
+}
+
+function $take(text, count) {
+  return text.slice(0, $offset(text, count));
+}
+
+function $drop(text, count) {
+  return text.slice($offset(text, count));
+}
+
+function at(text, index) {
+  if (index < 0) {
+    return $Option.None;
+  } else {
+    const $m1 = $list(Array.from($take($drop(text, index), 1), (char) => char.codePointAt(0)));
+    if ($m1.$ === "::" && $m1.$1.$ === "[]") {
+      const char = $m1.$0;
+      return $Option.Some(char);
+    } else {
+      return $Option.None;
+    }
+  }
+}
+
+function pad_start(text, width, fill) {
+  return repeat(String.fromCodePoint(fill), width - $length(text)) + text;
+}
+
+function pad_end(text, width, fill) {
+  return text + repeat(String.fromCodePoint(fill), width - $length(text));
+}
+
+function repeat(text, times) {
   return repeat_onto(text, times, "");
 }
 
@@ -4140,9 +4213,104 @@ function repeat_onto(text, times, repeated) {
   }
 }
 
-export { repeat };
+export { at, pad_start, pad_end, repeat };
 |}
                [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
+          test_case "the length of a String counts its characters" `Quick
+            (generates
+               {|function $length(text) {
+  let count = 0;
+  for (const _ of text) {
+    count++;
+  }
+  return count;
+}
+
+const main = $length("héllo");
+
+export { main };
+|}
+               {|main = String.length("héllo")|});
+          test_case "the start of a String is cut between two characters" `Quick
+            (generates
+               {|function $offset(text, count) {
+  if (count >= text.length) {
+    return text.length;
+  }
+  let offset = 0;
+  for (const char of text) {
+    if (count <= 0) {
+      break;
+    }
+    offset += char.length;
+    count--;
+  }
+  return offset;
+}
+
+function $take(text, count) {
+  return text.slice(0, $offset(text, count));
+}
+
+function $drop(text, count) {
+  return text.slice($offset(text, count));
+}
+
+const main = $take("midnite", 3) + $drop("midnite", 5);
+
+export { main };
+|}
+               {|main = String.take("midnite", ~count = 3) <> String.drop("midnite", ~count = 5)|});
+          test_case "the characters of a String are a list of their numbers"
+            `Quick
+            (compiles_to
+               {|$list(Array.from("hé", (char) => char.codePointAt(0)))|}
+               {|String.to_list("hé")|});
+          test_case "the functions that count characters, as values" `Quick
+            (fun () ->
+              check string "values"
+                {|const main = both((x) => $length(x), (x1, x2) => $take(x1, x2));|}
+                (List.find
+                   (String.starts_with ~prefix:"const main")
+                   (String.split_on_char '\n'
+                      (javascript
+                         "fun both(f, g) = g(\"ab\", f(\"a\"))\n\
+                          main = both(String.length, String.take)"))));
+          test_case "a program that only counts characters is one file" `Quick
+            (is_written_as [ "entry" ]
+               [ ("main.nite", {|main = String.length("ab")|}) ]);
+          test_case "String.at and the pads are functions of their module"
+            `Quick
+            (generates_module "entry"
+               {|import * as $String from "./midnite/String.mjs";
+
+const main = $String.pad_start($String.pad_end("7", 2, 46), 3, 48) === "0" ? $String.at("abc", 1) : $String.at("abc", 2);
+
+export { main };
+|}
+               [
+                 ( "main.nite",
+                   "main =\n\
+                   \  if String.pad_start(String.pad_end(\"7\", ~width = 2, \
+                    ~fill = '.'), ~width = 3, ~fill = '0') == \"0\" then\n\
+                   \    String.at(\"abc\", ~index = 1)\n\
+                   \  else\n\
+                   \    String.at(\"abc\", ~index = 2)" );
+               ]);
+          test_case "List.to_string is a function of its module" `Quick
+            (compiles_to {|$List.to_string($list([104, 105]))|}
+               "List.to_string(['h', 'i'])");
+          test_case "List.to_string joins the characters in a loop" `Quick
+            (fun () ->
+              check bool "to_string" true
+                (contains
+                   {|function to_string(chars) {
+  return fold(chars, (text, char) => text + String.fromCodePoint(char), "");
+}
+|}
+                   (List.assoc "midnite/List.mjs"
+                      (modules
+                         [ ("main.nite", "main = List.to_string(['h', 'i'])") ]))));
           test_case "the functions of the library are loops" `Quick
             test_library_functions_are_loops;
         ] );

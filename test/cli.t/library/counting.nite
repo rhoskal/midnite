@@ -1,0 +1,34 @@
+fun stars(password) = String.repeat("*", ~times = String.length(password))
+
+fun backwards(text) =
+  text |> String.to_list() |> List.reverse() |> List.to_string()
+
+fun middle(text) =
+  text |> String.drop(~count = 2) |> String.take(~count = 3)
+
+fun row(name, score) =
+  String.pad_end(name, ~width = 7, ~fill = '.')
+    <> String.pad_start(Int.to_string(score), ~width = 4, ~fill = '.')
+
+smile = "a\u{1F600}b"
+
+main =
+  Pair(
+    [
+      stars("sésame"),
+      backwards("stressed"),
+      middle("midnite"),
+      row("Ada", 12),
+      row("Grace", 7),
+      backwards(smile)
+    ],
+    Pair(
+      [String.length(smile), String.length("e\u{301}"), String.length("")],
+      [
+        String.at(smile, ~index = 1),
+        String.at(smile, ~index = 2),
+        String.at(smile, ~index = 3),
+        String.at(smile, ~index = -1)
+      ]
+    )
+  )
