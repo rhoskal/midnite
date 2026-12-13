@@ -1927,8 +1927,8 @@ main = f(1 < 2)|});
 
 const Empty = { $: "Empty" };
 
-function Pair($0, $1) {
-  return { $: "Pair", $0: $0, $1: $1 };
+function Both($0, $1) {
+  return { $: "Both", $0: $0, $1: $1 };
 }
 
 function f(p) {
@@ -1943,19 +1943,19 @@ function f(p) {
   }
 }
 
-const main = f(Pair(Full(4), false));
+const main = f(Both(Full(4), false));
 
-export { Full, Empty, Pair, f, main };
+export { Full, Empty, Both, f, main };
 |}
                {|type Slot(a) = Full(a) | Empty
-type Pair(a, b) = Pair(a, b)
+type Both(a, b) = Both(a, b)
 fun f(p) =
   match p with
-  | Pair(Full(0), True) -> 1
-  | Pair(Full(n), _) -> n
-  | Pair(Empty, flag) -> if flag then 2 else 3
+  | Both(Full(0), True) -> 1
+  | Both(Full(n), _) -> n
+  | Both(Empty, flag) -> if flag then 2 else 3
   end
-main = f(Pair(Full(4), False))|});
+main = f(Both(Full(4), False))|});
           test_case "a subject that is not a name is computed once" `Quick
             (generates
                {|function Full($0) {
@@ -3283,6 +3283,64 @@ const main = $Option.Some(1);
 export { main };
 |}
                [ ("main.nite", "main = Some(1)") ]);
+          test_case "a pair is a member of its module" `Quick
+            (generates_module "entry"
+               {|import * as $Pair from "./midnite/Pair.mjs";
+
+const main = $Pair.first($Pair.Pair(1, "one"));
+
+export { main };
+|}
+               [ ("main.nite", "main = Pair.first(Pair(1, \"one\"))") ]);
+          test_case "the module of Pair" `Quick
+            (generates_module "midnite/Pair.mjs"
+               {|function Pair($0, $1) {
+  return { $: "Pair", $0: $0, $1: $1 };
+}
+
+function first(pair) {
+  const value = pair.$0;
+  return value;
+}
+
+function second(pair) {
+  const value = pair.$1;
+  return value;
+}
+
+export { Pair, first, second };
+|}
+               [ ("main.nite", "main = Pair(1, \"one\")") ]);
+          test_case "a program without a pair does not get the module" `Quick
+            (is_written_as
+               [ "midnite/Option.mjs"; "entry" ]
+               [ ("main.nite", "main = Some(1)") ]);
+          test_case "two values that are matched together" `Quick
+            (generates_module "entry"
+               {|import * as $Pair from "./midnite/Pair.mjs";
+
+function both(a, b) {
+  const $m1 = $Pair.Pair(a, b);
+  if ($m1.$0 && $m1.$1) {
+    return 1;
+  } else {
+    return 0;
+  }
+}
+
+const main = both(true, false);
+
+export { both, main };
+|}
+               [
+                 ( "main.nite",
+                   "fun both(a, b) =\n\
+                   \  match Pair(a, b) with\n\
+                   \  | Pair(True, True) -> 1\n\
+                   \  | _ -> 0\n\
+                   \  end\n\
+                    main = both(True, False)" );
+               ]);
           test_case "the module is written one directory down" `Quick
             (is_written_as
                [ "midnite/Option.mjs"; "entry" ]
@@ -3687,10 +3745,10 @@ export { repeat };
                 main = [Red]");
           test_case "every type that the value is made of comes along" `Quick
             (shows
-               {|console.log($show($entry.main, ["Slot", ["Pair", "Int", "Bool"]], { Slot: { Full: ["Full", [0]], Empty: ["Empty", []] }, Pair: { Pair: ["Pair", [0, 1]] } }));|}
+               {|console.log($show($entry.main, ["Slot", ["Both", "Int", "Bool"]], { Slot: { Full: ["Full", [0]], Empty: ["Empty", []] }, Both: { Both: ["Both", [0, 1]] } }));|}
                "type Slot(a) = Full(a) | Empty\n\
-                type Pair(a, b) = Pair(a, b)\n\
-                main = Full(Pair(1, True))");
+                type Both(a, b) = Both(a, b)\n\
+                main = Full(Both(1, True))");
           test_case "a type that refers to itself and to another" `Quick
             (shows
                {|console.log($show($entry.main, ["Tree", "Int"], { Tree: { Leaf: ["Leaf", []], Node: ["Node", [["Tree", 0], 0, ["Tree", 0]]] } }));|}

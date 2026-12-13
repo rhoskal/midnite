@@ -465,6 +465,13 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
       ~hint:
         (match by_its_last_name with
         | Some hint -> hint
+        | None when qualifier.node = "Tuple" && Names.mem "Pair" modules.imports
+          ->
+            (* [Tuple.first], as Elm calls it. *)
+            Printf.sprintf
+              "two values together are a pair, and its module is `Pair`: write \
+               `Pair.%s`"
+              name.name.node
         | None ->
             Printf.sprintf
               "a name of another module needs an import: write `import %s` \
@@ -617,6 +624,8 @@ let other_names =
     (("Result", "unwrap"), ("Result", "with_default"));
     (("Result", "mapError"), ("Result", "map_error"));
     (("Result", "map_err"), ("Result", "map_error"));
+    (("Pair", "fst"), ("Pair", "first"));
+    (("Pair", "snd"), ("Pair", "second"));
   ]
 
 (* Fail unless [interface] exposes a value or a function called [name]. *)
@@ -733,12 +742,16 @@ let import_line (imported : imported) =
   if imported.called = name then "import " ^ name
   else Printf.sprintf "import %s as %s" name imported.called
 
-(* The functions that the standard library had flat names for once, by those
-   names: the module of each, and its name there. *)
+(* The functions that a program may call by a name without a module: the flat
+   names that the standard library had once, and what other languages call
+   the parts of a pair. Each comes with the module of the function, and its
+   name there. *)
 let former_names =
   [
     ("int_to_string", ("Int", "to_string"));
     ("float_to_string", ("Float", "to_string"));
+    ("fst", ("Pair", "first"));
+    ("snd", ("Pair", "second"));
   ]
 
 (* What to say about a name that is not in scope and that an imported module
@@ -872,6 +885,9 @@ let rec resolve_type ?(in_a_type = false) ~modules ~(types : declared Names.t)
                     | "Either" when Names.mem "Result" types ->
                         "the type of a value or the reason there is none is \
                          `Result`, as in `Result(Int, String)`"
+                    | ("Tuple" | "Tuple2") when Names.mem "Pair" types ->
+                        "the type of two values together is `Pair`, as in \
+                         `Pair(Int, String)`"
                     | _ ->
                         "the built-in types are `Int`, `Float`, `Bool`, \
                          `String` and `List`; any other type is declared with \
@@ -1863,10 +1879,14 @@ let read_field env ~level (value : Ast.expr) (field : string Ast.located) ty :
           | None when constructor.fields = [] ->
               Diagnostics.fail field.location
                 ~hint:
-                  (Printf.sprintf
-                     "take the value apart with `match`, or give the data a \
-                      name where `%s` is declared, as in `%s(%s : …)`"
-                     type_name own_name field.node)
+                  (match (as_a_function type_name, declared.from_module) with
+                  | Some hint, _ -> hint
+                  | None, Some _ -> "take the value apart with `match`"
+                  | None, None ->
+                      Printf.sprintf
+                        "take the value apart with `match`, or give the data a \
+                         name where `%s` is declared, as in `%s(%s : …)`"
+                        type_name own_name field.node)
                 (Printf.sprintf
                    "`%s` does not name its data, so it has no field named `%s`"
                    type_name field.node)
@@ -2232,6 +2252,10 @@ let unknown_constructor env (name : string Ast.located) ~matched =
                ( "Error",
                  "Err",
                  "a failure is written `Err(…)`, as in `Err(\"not found\")`" );
+               ( "Tuple",
+                 "Pair",
+                 "two values together are written `Pair(…, …)`, as in `Pair(1, \
+                  \"one\")`" );
              ]
          in
          match (name.node, Option.map resolve matched) with
@@ -3380,7 +3404,25 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
   let expected = List.length params in
   let actual = List.length arguments in
   if expected <> actual then
-    Diagnostics.fail call.location ?hint:(settled_hint env callee)
+    Diagnostics.fail call.location
+      ?hint:
+        (first_hint
+           [
+             (* [Pair(1, 2, 3)], as a language with tuples of any size
+                would have it. *)
+             (match callee.node with
+             | Constructor "Pair"
+               when actual > expected
+                    && (Names.find "Pair" env.constructors).of_type = "Pair"
+                    && (Names.find "Pair" env.types).from_module = Some "Pair"
+               ->
+                 Some
+                   "a pair is two values; three or more belong in a type that \
+                    names each one, as in `type Point = Point(x : Float, y : \
+                    Float, z : Float)`"
+             | _ -> None);
+             settled_hint env callee;
+           ])
       (Printf.sprintf "%s takes %d %s, but this call passes %d" described
          expected
          (plural expected "argument")

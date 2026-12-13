@@ -6,9 +6,8 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-pairs and a pattern in a `let`, are
-[at the end](#designed-not-implemented-yet). For why
-things are the way they are, and for what is still undecided, see
+a pattern in a `let`, are [at the end](#designed-not-implemented-yet). For
+why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
 
 ```
@@ -85,9 +84,9 @@ them.
 A program declares further types with [`type`](#type-declarations). `Bool` is
 one of those in every way but where it is written: `True` and `False` are its
 constructors, and a [`match`](#pattern-matching) takes it apart like any other.
-There is no other built-in type. `Option` and `Result` are declared in the
-[standard library](#the-standard-library), which every file has, and a
-program that wants a `Unit` declares it.
+There is no other built-in type. `Option`, `Result` and `Pair` are declared
+in the [standard library](#the-standard-library), which every file has, and
+a program that wants a `Unit` declares it.
 
 A function has a [function type](#function-types), such as `(Int) -> Int`.
 The type of a [generic function](#generic-functions) has
@@ -638,8 +637,9 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
   called: `Option(Int)`, `Tree(a)`, `Option(Option(Float))`. It takes all of
   its arguments every time, so `Option` on its own is not a type.
 - **Names.** A file declares a type once, and `Int`, `Float`, `Bool`,
-  `String` and `List` are taken. So are `Option` and `Result` with their
-  constructors, which [every file has](#names-in-scope-without-an-import). A
+  `String` and `List` are taken. So are `Option`, `Result` and `Pair` with
+  their constructors, which
+  [every file has](#names-in-scope-without-an-import). A
   constructor belongs to one type: two types in a file cannot both have a
   `Leaf`. A constructor can have the name of its own type, as in
   `type Meters = Meters(Float)`.
@@ -1044,8 +1044,9 @@ end
 - **`::` groups from the right,** as it does in an expression:
   `first :: second :: rest` matches a list of two or more. Parentheses group
   the other way, as in `(first :: _) :: others` for a list whose first element
-  is itself a list that is not empty. They only group: `(a, b)` is an error,
-  and there are no tuples.
+  is itself a list that is not empty. They only group: there are no tuples,
+  and `(a, b)` is an error that says to write `Pair(a, b)`, the pattern of a
+  [pair](#pair).
 - **Brackets hold a fixed number of elements.** The pattern for a first
   element and whatever follows it is `first :: rest`, not `[first, ...rest]`
   or `[first | rest]`.
@@ -1288,7 +1289,8 @@ main = Float.round(Shape.area(Circle(2.0)))
 - **Only the files that the entry reaches are read.** A broken file that
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
-  `String`, `Bool`, `List`, `Char`, `Option`, `Result` and `Unit`. A program
+  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair` and `Unit`. A
+  program
   cannot have a module with one of these names, or with a name that starts
   with one of them and a dot, such as `List.Extra`. `Bool`, `Char` and `Unit`
   do not exist yet, and the others [do](#the-standard-library).
@@ -1493,7 +1495,7 @@ helpers; and foreign functions that a program declares.
 ## The standard library
 
 The standard library is written in Midnite and ships inside the compiler, so
-there is nothing to install and its version is the compiler's. It is six
+there is nothing to install and its version is the compiler's. It is seven
 modules:
 
 | Module | Exposes |
@@ -1504,6 +1506,7 @@ modules:
 | `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `fold`, `reverse`, `take`, `drop`, `flatten`, `range` and `join` |
 | `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default` and `map` |
 | `Result` | The type `Result` with its constructors, `Ok` and `Err`, and the functions `with_default`, `map` and `map_error` |
+| `Pair` | The type `Pair` with its constructor, `Pair`, and the functions `first` and `second` |
 
 ```
 fun half(n) =
@@ -1542,6 +1545,7 @@ imports anything.
   import List
   import Option exposing (Option(..))
   import Result exposing (Result(..))
+  import Pair exposing (Pair(..))
   ```
 - **The defaults bring capitalised names only:** modules, and types with
   their constructors. No function is in scope without its module's name, so
@@ -1550,9 +1554,10 @@ imports anything.
   declares none is an error that names `Float.round`.
 - **The default imports are the one exception** to importing a module before
   its name is used.
-- **`Option`, `Result`, `Some`, `None`, `Ok` and `Err` are taken in every
-  file,** as `Bool`, `True` and `False` are, because they are default
-  imports. `type Validation = Ok | Invalid(String)` is an error.
+- **`Option`, `Result`, `Pair`, `Some`, `None`, `Ok` and `Err` are taken in
+  every file,** as `Bool`, `True` and `False` are, because they are default
+  imports. `type Validation = Ok | Invalid(String)` is an error, and so is
+  `type Pair = Pair(Int, Int)`.
 - **An import of one of these modules adds to what every file has.** After
   `import Float exposing (round)` the file can write `round(x)`, and
   `Float.round` and `Float.floor` are still there. Nothing takes a default
@@ -1660,6 +1665,59 @@ main =
   `Result.map_error`.
 - **The arguments are given by position, and that is provisional,** as it is
   for [`List` and `String`](#list-and-string).
+
+### `Pair`
+
+```
+type Pair(a, b) = Pair(a, b)
+```
+
+A pair is two values that need no names, for a function that has two things
+to return and for a `match` on two values at once:
+
+```
+fun merge(left, right) =
+  match Pair(left, right) with
+  | Pair([], _) -> right
+  | Pair(_, []) -> left
+  | Pair(l :: ls, r :: rs) ->
+      if l <= r then l :: merge(ls, right) else r :: merge(left, rs)
+  end
+
+main = merge([1, 4, 9], [2, 3, 10])
+```
+
+`midnite run` prints `[1, 2, 3, 4, 9, 10]`.
+
+- **It is an ordinary declaration,** in the library's `Pair.nite`, like
+  [`Option`](#option-and-result). `Pair(1, "one")` is a `Pair(Int, String)`,
+  and it is built, matched, compared and printed like any value of a
+  declared type.
+- **A `match` on a pair covers every case of the two together.** Leave out
+  the last branch of `merge` and the error shows `Pair(_ :: _, _ :: _)`.
+- **There is nothing larger, and no syntax of its own.** `(1, "one")` is an
+  error that says to write `Pair(1, "one")`, and so are `(Int, String)` as a
+  type and `(a, b)` as a pattern. Three values or more belong in a type that
+  [names each one](#named-data): `Pair(1, 2, 3)` is an error that says so.
+- **The two parts have no names, so no dot reads them.** `pair.first` is an
+  error that says to write `Pair.first(pair)`.
+
+The functions over it:
+
+| Function | Type | Result |
+|---|---|---|
+| `Pair.first(pair)` | `(Pair(a, b)) -> a` | The first of the two: `Pair.first(Pair(1, "one"))` is `1` |
+| `Pair.second(pair)` | `(Pair(a, b)) -> b` | The second of the two: `Pair.second(Pair(1, "one"))` is `"one"` |
+
+- **A `match` or a pattern reads both at once,** and is what a program
+  mostly writes. The two functions are for passing along, as in
+  `List.map(pairs, Pair.first)`.
+- **What another language calls one of them is an error that names it:**
+  `fst` and `Pair.fst` say `Pair.first`, `snd` and `Pair.snd` say
+  `Pair.second`, and `Tuple` as a type, a constructor or a module says
+  `Pair`.
+- **The functions of `List` that return pairs,** such as a `partition` and a
+  `zip`, are [designed and not built](#more-of-list).
 
 ### `List` and `String`
 
@@ -1858,7 +1916,7 @@ and `foreign` is a `lower` everywhere else.
 | `import Shape` | `import * as $Shape from "./Shape.mjs";`. The `$` keeps the module apart from a constructor of the same name, since JavaScript has one namespace where Midnite has several |
 | `import Geometry.Shape`, with `as` or without | `import * as $Geometry$Shape from "./Geometry/Shape.mjs";`, and from a module that is itself in a directory, `"../Geometry/Shape.mjs"`. The name that `as` gives is not in the output |
 | A module of the standard library | `import * as $Option from "./midnite/Option.mjs";`, in each file that builds a value with one of its constructors or uses something else it defines in Midnite, and in no other |
-| `Some(1)`, `None`, `Ok(1)` | `$Option.Some(1)`, `$Option.None`, `$Result.Ok(1)` |
+| `Some(1)`, `None`, `Ok(1)`, `Pair(1, "one")` | `$Option.Some(1)`, `$Option.None`, `$Result.Ok(1)`, `$Pair.Pair(1, "one")` |
 | A name of another module, written with its module or without | `$Shape.area`, `$Geometry$Shape.area` |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
 | A [named](#named-arguments) parameter and its argument, `~width` and `~width = 3` | The parameter and the argument in their places, `width` and `3`: a name is checked and dropped |
@@ -2080,38 +2138,15 @@ What happens to the indentation of the lines is not decided.
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
 
-### Pairs
+### More of `List`
 
-A pair is two values that need no names. It is an ordinary type of the
-[standard library](#the-standard-library), declared the way `Option` is, and
-every file has it without an import:
+Two functions that have two things to return, and return a
+[pair](#pair):
 
-```
-type Pair(a, b) = Pair(a, b)
-```
-
-```
-fun merge(left, right) =
-  match Pair(left, right) with
-  | Pair([], _) -> right
-  | Pair(_, []) -> left
-  | Pair(l :: ls, r :: rs) ->
-      if l <= r then l :: merge(ls, right) else r :: merge(left, rs)
-  end
-```
-
-- **`Pair(1, "one")` is a `Pair(Int, String)`.** It is built, matched,
-  compared and printed like any value of a declared type, and
-  `Pair.first(pair)` and `Pair.second(pair)` give its two parts.
-- **A function that has two things to return returns a pair,** where the two
-  need no names: `List.partition` gives the elements a function is `True` for
-  and the others, and `List.zip` makes a list of pairs out of two lists.
-  Both come with it.
-- **There is nothing larger, and no syntax of its own.** `(1, "one")` stays an
-  error, which will say to write `Pair(1, "one")`. Three values or more
-  belong in a [record](#named-data), where each has a name.
-- **`Pair` becomes a name that every file has,** as `Option` is: a program
-  cannot declare a type, a constructor or a module called `Pair`.
+- `List.partition(list, f)` gives the elements that `f` is `True` for and
+  the others, each in the order they were in.
+- `List.zip(left, right)` makes a list of pairs out of two lists, and
+  `List.unzip` two lists out of a list of pairs.
 
 ### Patterns in a `let`
 
@@ -2147,8 +2182,8 @@ literal, packages, foreign functions that a program declares, and how numbers
 are represented. In the library: sorting a list, the functions that chain one
 `Option` or `Result` onto the next, reading a number from a `String`, and
 splitting a `String`, replacing a part of one, trimming it or changing its
-case. There are no tuples: a [pair](#pairs) holds two values, and more belong
-in a [record](#named-data). `midnite lint` does nothing
+case. There are no tuples: a [pair](#pair) holds two values, and more belong
+in a type that [names each one](#named-data). `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a
 [function that returns a `Bool`](#predicates). The open questions for some of
 these are in [decisions.md](decisions.md).

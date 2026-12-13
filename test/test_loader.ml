@@ -135,13 +135,14 @@ let test_library_comes_first () =
       "midnite/Option.nite=Option";
       "midnite/List.nite=List";
       "midnite/Result.nite=Result";
+      "midnite/Pair.nite=Pair";
       "Shape.nite=Shape";
       "main.nite";
     ]
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    [ true; true; true; true; true; true; false; false ]
+    [ true; true; true; true; true; true; true; false; false ]
     (List.map
        (fun (file : Loader.file) -> file.standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -181,6 +182,7 @@ let test_default_imports () =
       "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";
+      "*Pair (Pair(..))";
       "Shape";
       "Float (round, floor)";
     ]
@@ -193,6 +195,7 @@ let test_default_imports () =
       "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";
+      "*Pair (Pair(..))";
     ]
     (imports_of "Shape.nite" files)
 
@@ -335,6 +338,7 @@ let test_other_names_are_kept () =
       "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";
+      "*Pair (Pair(..))";
       "Shape as S (area)";
       "Geometry.Shape as Form";
     ]
@@ -1158,6 +1162,10 @@ let () =
                  ("main.nite", "import List.Extra\nmain = 1");
                  ("List/Extra.nite", "module List.Extra exposing (a)\na = 1");
                ]);
+          test_case "the name of the module of pairs is kept" `Quick
+            (fails_with "main.nite:1:8: there is no module named `Pair.Extra`"
+               "main.nite"
+               [ ("main.nite", "import Pair.Extra\nmain = 1") ]);
           test_case "a name that is not built yet is kept too" `Quick
             (fails_with "main.nite:1:8: there is no module named `Char.Extra`"
                "main.nite"

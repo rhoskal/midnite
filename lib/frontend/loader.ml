@@ -16,7 +16,16 @@ let extension = ".nite"
 
 let reserved =
   [
-    "Int"; "Float"; "String"; "Bool"; "List"; "Char"; "Option"; "Result"; "Unit";
+    "Int";
+    "Float";
+    "String";
+    "Bool";
+    "List";
+    "Char";
+    "Option";
+    "Result";
+    "Pair";
+    "Unit";
   ]
 
 let defaults =
@@ -27,6 +36,7 @@ let defaults =
     ("List", []);
     ("Option", [ "Option" ]);
     ("Result", [ "Result" ]);
+    ("Pair", [ "Pair" ]);
   ]
 
 let standard_directory = "midnite"

@@ -974,6 +974,32 @@ error as well.
   fun explained(result : Result(a, String)) : Result(a, String)
   main : Report
 
+A `Pair` is two values together, for a function that has two things to
+return and for a `match` on two values at once. Every file has it.
+
+  $ midnite run library/pairs.nite
+  Pair([1, 2, 3, 4, 9, 10], Pair(1, 8))
+  $ midnite check library/pairs.nite
+  fun merge(left : List(a), right : List(a)) : List(a) where a : Comparable
+  fun bounds(first : a, rest : List(a)) : Pair(a, a) where a : Comparable
+  main : Pair(List(Int), Pair(Int, Int))
+
+Two values in parentheses are not a pair.
+
+  $ cat > tuple.nite << EOF
+  > main = (1, "one")
+  > EOF
+  $ midnite run tuple.nite
+  tuple.nite:1:10: error: expected `)` to close this `(`, but found `,`
+  
+   1 | main = (1, "one")
+     |          ^
+  
+  hint: parentheses around a value only group; two values together are a pair, written `Pair(first, second)`, and three or more belong in a type that names each one
+  
+  midnite: could not compile tuple.nite
+  [123]
+
 They are written in Midnite, so a program that calls one gets the module it
 is in, and `List` answers with an `Option`. A search in a `String` is
 compiled where it is called.
