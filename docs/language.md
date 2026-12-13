@@ -6,7 +6,7 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-named arguments and pairs, are
+pairs and a pattern in a `let`, are
 [at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -102,6 +102,7 @@ and they can refer to each other in any order.
 ```
 fun name(param, other) = expression
 fun name(param : Type, other : Type) : Type = expression
+fun name(param, ~named : Type) = expression
 
 name = expression
 name : Type = expression
@@ -174,6 +175,72 @@ main = List.filter(List.range(1, 10), even?)
   is [not built](#not-designed-yet).
 - **A `?` means nothing anywhere else.** `a ? b : c` is an error that points
   to `if`, and `Int?` one that points to `Option(Int)`.
+
+### Named arguments
+
+A `~` in front of a parameter gives it a name that a call has to write:
+
+```
+fun pad(text : String, ~width : Int, ~fill : String) : String =
+  if width <= 0 then text else pad(fill <> text, ~width = width - 1, ~fill)
+
+fun column(text, ~width) =
+  let
+    fill = "."
+  in
+  pad(text, ~width, ~fill)
+
+main = [pad("7", ~width = 2, ~fill = "0"), column("total", ~width = 3)]
+```
+
+`midnite run` prints `["007", "...total"]`, and `midnite check` prints the
+`~` with each signature:
+
+```
+fun pad(text : String, ~width : Int, ~fill : String) : String
+fun column(text : String, ~width : Int) : String
+main : List(String)
+```
+
+- **The parameters with a `~` come after the ones without,** so what a
+  function works on stays first and unnamed. A `fun` can have them, at the
+  top level or in a `let` block, and so can a
+  [`foreign fun`](#foreign-functions). An [`fn`](#anonymous-functions)
+  cannot: it has no name to be called by.
+- **A call gives such an argument by name:** `~width = 3`. The named
+  arguments come after the others, every one of them, in the order the
+  function declares them. `pad("7", 3, "0")` is an error that says what to
+  write, and so are a name that is left out, one that is out of order and one
+  that the function does not have.
+- **A variable with the name of the parameter needs no `=`:**
+  `pad(text, ~width, ~fill)` means `pad(text, ~width = width, ~fill = fill)`.
+- **The `~` stands right in front of its name,** where it is declared and
+  where it is passed.
+- **A name is a check and nothing more.** The arguments of a call are passed
+  in the order they are written, which is the order of the declaration.
+  Nothing is matched up or moved.
+- **The name is not part of the type.** `pad` is a
+  `(String, Int, String) -> String`, and `(Int, Int) -> Int` stays the only
+  shape a [function type](#function-types) has. A name can be written only
+  where a function is called by its own name: a `fun` of the file or of a
+  `let` block, or one of another module, as in
+  `Text.pad("7", ~width = 2, ~fill = "0")`. A function that is passed along,
+  held in a value or returned from a call takes its arguments by position.
+- **A parameter without a `~` takes no name.** `column(~text = "total", …)`
+  is an error that says to write the value on its own.
+- **A use is written the way its declaration is.** A parameter is declared
+  `~width : Int` and passed `~width = 3`. The
+  [data of a constructor](#named-data) is declared `x : Float` and given
+  `x = 0.0`, with no `~` in either place, and a `~` there is an error that
+  says so.
+- **The [no-shadowing rule](#expressions) holds for a named parameter as for
+  any other,** so a file that declares `pad` cannot also have a top-level
+  value called `width`. A variable to pass with the `~` alone is a local one,
+  or the function is in another module.
+
+Spellings from other languages are errors that say what to write:
+`pad("7", width = 2)` and `pad("7", width: 2)` without the `~`, and
+`pad("7", ~width:2)` with a colon.
 
 ## Expressions
 
@@ -1655,10 +1722,11 @@ main = describe(List.filter(List.range(1, 10), even?))
   [exposing list](#imports) and is kept free.
 - **`String.contains?` and the two beside it compare characters the way `==`
   does.** Nothing is normalised.
-- **The arguments are given by position, and that is provisional.**
-  [Named arguments](#named-arguments) are designed and not built, and a
-  function that takes several arguments of one type, such as
-  `List.range(low, high)`, may get names for them.
+- **The arguments are given by position, and that is provisional.** No
+  function here takes an argument [by name](#named-arguments) yet. Which of
+  them will is not decided: `List.range(low, high)`,
+  `List.take(list, count)` and the searches in a `String` are the ones in
+  question.
 - **A list of any length.** Each function is written so that the backend
   [makes a loop of it](#javascript-output), and takes no more of the stack
   for a long list than for a short one.
@@ -1716,7 +1784,7 @@ declaration = function | value ;
 function    = "fun" lower "(" [ param { "," param } ] ")" [ ":" type ]
               [ "where" constraint { "," constraint } ] "=" expr ;
 constraint  = lower ":" upper ;
-param       = ( lower | "_" ) [ ":" type ] ;
+param       = ( [ "~" ] lower | "_" ) [ ":" type ] ;
 value       = lower [ ":" type ] "=" expr ;
 foreign     = "foreign" "fun" lower "(" [ param { "," param } ] ")" ":" type
               [ "where" constraint { "," constraint } ] ;
@@ -1738,7 +1806,8 @@ expr        = "if" expr "then" expr "else" expr
             | "[" [ expr { "," expr } ] "]"
             | int | float | string
             | [ module-name "." ] lower | [ module-name "." ] upper ;
-argument    = [ lower "=" ] expr ;
+argument    = [ lower "=" ] expr
+            | "~" lower [ "=" expr ] ;
 branch      = "|" pattern "->" expr ;
 pattern     = pattern "::" pattern
             | [ module-name "." ] upper [ "(" part { "," part } ")" ]
@@ -1767,7 +1836,10 @@ with `_`. A `lower` can end in one `?` where it is the name of a `function`
 or of a `foreign`, where it stands in an `expr`, and where it is an `exposed`,
 and nowhere else. An `argument` or a `part` has a name only where the
 [constructor names its data](#named-data), and an `argument` after a `..`
-is a name with a value or a name on its own. There is no whitespace around
+is a name with a value or a name on its own. A `param` has a `~` only in a
+`function` or a `foreign`, after every `param` that has none, and an
+`argument` has one only in the call of a function, after every `argument`
+that has none; no whitespace follows a `~`. There is no whitespace around
 the dot that reads a [field](#fields), and its `lower` has no `?`. The
 `upper` of a `constraint` is
 `Eq` or `Comparable`. A
@@ -1789,6 +1861,7 @@ and `foreign` is a `lower` everywhere else.
 | `Some(1)`, `None`, `Ok(1)` | `$Option.Some(1)`, `$Option.None`, `$Result.Ok(1)` |
 | A name of another module, written with its module or without | `$Shape.area`, `$Geometry$Shape.area` |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
+| A [named](#named-arguments) parameter and its argument, `~width` and `~width = 3` | The parameter and the argument in their places, `width` and `3`: a name is checked and dropped |
 | A `fun` that calls itself as the last thing it does | `function f(a, b) { while (true) { … } }`: such a call assigns the parameters their next values, `a = …; b = …;`, and goes round with `continue` |
 | Type annotations, generic functions, constraints | Nothing: types are checked and dropped, a generic function is one JavaScript function, and nothing is passed for a constraint |
 | Top-level value | `const`, emitted after the functions, in the order the values need each other |
@@ -2006,45 +2079,6 @@ What happens to the indentation of the lines is not decided.
 - **Native code is the real target,** generated by hand rather than through
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
-
-### Named arguments
-
-```
-fun pad(text : String, ~width : Int, ~fill : String) : String = …
-
-main = pad("7", ~width = 3, ~fill = "0")
-```
-
-- **A `~` in front of a parameter gives it a name at the call.** The
-  parameters with a name come after the ones without, so what a function
-  works on stays first and unnamed.
-- **A call gives such an argument by name:** `~width = 3`. The named
-  arguments come after the others, every one of them, in the order the
-  function declares them. `pad("7", 3, "0")` is an error that says what to
-  write.
-- **A variable with the name of the parameter needs no `=`:**
-  `pad("7", ~width, ~fill)` means `pad("7", ~width = width, ~fill = fill)`.
-- **A name is a check and nothing more.** The arguments of a call are passed
-  in the order they are written, which is the order of the declaration.
-  Nothing is matched up or moved.
-- **The name is not part of the type.** `pad` is a
-  `(String, Int, String) -> String`, and `(Int, Int) -> Int` stays the only
-  shape a function type has. A name can be written only where a function is
-  called by its own name: a `fun` of the file or of a `let` block, or one of
-  another module. A function that is passed along, held in a value or
-  returned from a call takes its arguments by position.
-- **`midnite check` prints the `~`:**
-  `fun pad(text : String, ~width : Int, ~fill : String) : String`.
-- **A `foreign fun` can have named parameters, and an `fn` cannot:** it has
-  no name to be called by.
-- **A use is written the way its declaration is.** A parameter is declared
-  `~width : Int` and passed `~width = 3`. The
-  [data of a constructor](#named-data) is declared `x : Float` and given
-  `x = 0.0`, with no `~` in either place.
-- **The library takes every argument by position until this is built.**
-  Which of its functions get names is decided then: `List.range(low, high)`,
-  `List.take(list, count)` and the searches in a `String` are the ones in
-  question.
 
 ### Pairs
 

@@ -74,7 +74,12 @@ type expr_node =
   | Match of { keyword : Location.t; subject : expr; branches : branch list }
 
 and expr = expr_node located
-and argument = Positional of expr | Field of string located * expr
+
+and argument =
+  | Positional of expr
+  | Field of string located * expr
+  | Named of string located * expr
+
 and branch = { pattern : pattern; body : expr }
 
 and decl_node =
@@ -98,7 +103,11 @@ and constraint_decl = {
   constraint_name : string located;
 }
 
-and param = { name : string located; annotation : type_expr option }
+and param = {
+  name : string located;
+  annotation : type_expr option;
+  named : bool;
+}
 
 type field_decl = { name : string located option; field_type : type_expr }
 type constructor_decl = { name : string located; fields : field_decl list }
@@ -188,7 +197,8 @@ let decl_body (decl : decl) =
   match decl.node with Value { body; _ } | Function { body; _ } -> body
 
 let argument_value (argument : argument) =
-  match argument with Positional value | Field (_, value) -> value
+  match argument with
+  | Positional value | Field (_, value) | Named (_, value) -> value
 
 let pattern_argument_value (argument : pattern_argument) =
   match argument with

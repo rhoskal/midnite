@@ -55,6 +55,7 @@ type token_kind =
   | Bar
   | Dot
   | DotDot
+  | Tilde
   | EOF
   | Error of string
 
@@ -169,6 +170,7 @@ let name_and_spelling kind =
   | Bar -> ("Bar", Some "|")
   | Dot -> ("Dot", Some ".")
   | DotDot -> ("DotDot", Some "..")
+  | Tilde -> ("Tilde", Some "~")
   | EOF -> ("EOF", None)
   | Error _ -> ("Error", None)
 

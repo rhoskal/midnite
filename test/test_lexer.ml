@@ -860,6 +860,21 @@ let test_comments () =
       check int "column" 3 two.location.position.column
   | _ -> fail "expected two tokens"
 
+(* A tilde marks a parameter that a call gives by name, and the argument that
+   gives it. *)
+let test_tilde () =
+  check (list string) "in front of a name" [ "Tilde"; "LowerIdent" ]
+    (kinds "~width");
+  check (list string) "lexemes" [ "~"; "width" ] (lexemes "~width");
+  check (list string) "an argument with its value"
+    [ "LowerIdent"; "LParen"; "Tilde"; "LowerIdent"; "Equals"; "Int"; "RParen" ]
+    (kinds "pad(~width = 3)");
+  check (list string) "a space after it is for the parser to report"
+    [ "Tilde"; "LowerIdent" ] (kinds "~ width");
+  check (list string) "a name and its value without a space"
+    [ "Tilde"; "LowerIdent"; "Equals"; "Int" ]
+    (kinds "~width=3")
+
 let test_misspelled_operators () =
   check string "not equal"
     "`!=` is not an operator in Midnite; write `/=` instead"
@@ -868,6 +883,9 @@ let test_misspelled_operators () =
     (error_message "&&");
   check string "or" "`||` is not an operator in Midnite; write `or` instead"
     (error_message "||");
+  check string "not equal, as in Lua"
+    "`~=` is not an operator in Midnite; write `/=` instead"
+    (error_message "~=");
   check string "remainder"
     "`%` is not an operator in Midnite; write `mod` instead" (error_message "%")
 
@@ -1008,6 +1026,7 @@ let () =
         [
           test_case "float literals" `Quick test_float_literals;
           test_case "dots" `Quick test_dots;
+          test_case "a tilde" `Quick test_tilde;
           test_case "a dot needs a digit after it" `Quick
             test_dot_needs_a_digit_after_it;
           test_case "number followed by letters" `Quick

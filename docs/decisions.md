@@ -76,10 +76,10 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   its top would be faster, and it would make `Circle(nan) == Circle(nan)`
   depend on whether the two sides were built once or twice. Sharing has to
   stay as unobservable as it is for functions.
-- **Argument names will not be part of a function's type.** When named
-  arguments arrive, a name belongs to the `fun` that declares it: it can be
-  used where that function is called by name, and a function passed as a value
-  takes its arguments by position, as in Gleam and Swift. OCaml puts labels in
+- **Argument names are not part of a function's type.** A name belongs to
+  the `fun` that declares it: it is used where that function is called by
+  name, and a function passed as a value takes its arguments by position, as
+  in Gleam and Swift. OCaml puts labels in
   the type, which complicates both its inference and passing functions around.
   This way `(Int, Int) -> Int` stays the only shape a function type has, and
   inference never sees a name.
@@ -611,8 +611,8 @@ that someone will want to reopen.
 
 ## Why records, names and pairs are this way
 
-Names for the data of a constructor, reading a field with a dot and updating
-a value are built. Named arguments, pairs and patterns in a `let` are
+Names for the data of a constructor, reading a field with a dot, updating a
+value and named arguments are built. Pairs and patterns in a `let` are
 designed and not built:
 [language.md](language.md#designed-not-implemented-yet) has them under what
 is designed. They were designed as one thing, because each writes a name
@@ -889,9 +889,9 @@ as chosen parses without conflicts. These are the walls nearby:
   function for a second step that may fail in its turn, which Elm calls
   `andThen`. Without a pipe operator such calls nest, one inside the next
   and read from the inside out, and a `match` says the same thing in reading
-  order. Open: whether there is a pipe operator, which is a question for the
-  design of named arguments since it decides which argument stays unnamed;
-  and then the name, since `and_then` reads well only after a pipe.
+  order. Open: whether there is a pipe operator, which has a question of
+  its own below; and then the name, since `and_then` reads well only after a
+  pipe.
 - **Putting a value into a string.** `"hello, #{name}"` reads better than
   `"hello, " <> name`, and it is type safe under one rule: what stands between
   the braces is an expression of type `String`, and the literal means the
@@ -953,9 +953,9 @@ as chosen parses without conflicts. These are the walls nearby:
   nothing but a named argument, and a call would then read the way a
   constructor with named data does. What the mark gives is a named argument
   that can be seen at a glance, and a shorthand, `~width`, that cannot be
-  taken for an argument by position. To be weighed again, keep or drop, once
-  there are programs that use it; nothing else in the design depends on the
-  answer. Dropping it changes every call that names an argument, which a
+  taken for an argument by position. It is built this way. To be weighed
+  again, keep or drop, once there are programs that use it; nothing else in
+  the design depends on the answer. Dropping it changes every call that names an argument, which a
   tool can do, and that is why the data of a constructor was kept without
   the mark.
 - **A pipe operator.** Not designed. It parses, as `|>`, and the rest leaves

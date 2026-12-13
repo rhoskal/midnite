@@ -231,13 +231,14 @@ and show_argument (argument : Ast.argument) =
   match argument with
   | Positional value -> show value
   | Field (name, value) -> Printf.sprintf "%s=%s" name.node (show value)
+  | Named (name, value) -> Printf.sprintf "~%s=%s" name.node (show value)
 
 and show_params (params : Ast.param list) =
   let param (param : Ast.param) =
+    let name = (if param.named then "~" else "") ^ param.name.node in
     match param.annotation with
-    | None -> param.name.node
-    | Some annotation ->
-        Printf.sprintf "%s : %s" param.name.node (show_type annotation)
+    | None -> name
+    | Some annotation -> Printf.sprintf "%s : %s" name (show_type annotation)
   in
   String.concat ", " (List.map param params)
 
@@ -549,6 +550,19 @@ let test_field_locations () =
       check (pair int int) "where the value is" (10, 11) (span value.location);
       check (pair int int) "a name on its own" (13, 14) (span alone.location)
   | _ -> fail "expected a call with a field and a name"
+
+let test_named_argument_locations () =
+  let expr = parse "pad(text, ~width = 3, ~fill)" in
+  match expr.node with
+  | Ast.Call (_, [ Positional _; Named (width, three); Named (fill, variable) ])
+    ->
+      check (pair int int) "the name, without its tilde" (11, 16)
+        (span width.location);
+      check (pair int int) "the value" (19, 20) (span three.location);
+      check (pair int int) "a name on its own" (23, 27) (span fill.location);
+      check (pair int int) "the variable it passes" (23, 27)
+        (span variable.location)
+  | _ -> fail "expected a call with two named arguments"
 
 let test_access_locations () =
   let expr = parse "line.start.x" in
@@ -1346,6 +1360,53 @@ let () =
           test_case "a field knows where its name is" `Quick
             test_field_locations;
         ] );
+      ( "named parameters and arguments",
+        [
+          test_case "a parameter with a name for the call" `Quick
+            (program_parses_as
+               "(fun pad (text : String, ~width : Int, ~fill : String) : \
+                String = text)"
+               "fun pad(text : String, ~width : Int, ~fill : String) : String \
+                = text");
+          test_case "a named parameter needs no type" `Quick
+            (program_parses_as "(fun add (a, ~to) = (+ a to))"
+               "fun add(a, ~to) = a + to");
+          test_case "every parameter can have a name" `Quick
+            (program_parses_as "(fun box (~width, ~height) = width)"
+               "fun box(~width, ~height) = width");
+          test_case "a local function" `Quick
+            (parses_as
+               "(let [(fun add (a, ~to) = (+ a to))] (call add 1 ~to=2))"
+               "let fun add(a, ~to) = a + to in add(1, ~to = 2)");
+          test_case "a foreign function" `Quick
+            (program_parses_as
+               "(foreign pad (text : String, ~width : Int) : String)"
+               "foreign fun pad(text : String, ~width : Int) : String");
+          test_case "an argument by name" `Quick
+            (parses_as "(call pad text ~width=3 ~fill=\"0\")"
+               "pad(text, ~width = 3, ~fill = \"0\")");
+          test_case "a variable with the name of the parameter" `Quick
+            (parses_as "(call pad text ~width=width ~fill=fill)"
+               "pad(text, ~width, ~fill)");
+          test_case "a name on its own beside one with a value" `Quick
+            (parses_as "(call pad text ~width=width ~fill=\"0\")"
+               "pad(text, ~width, ~fill = \"0\")");
+          test_case "every argument by name" `Quick
+            (parses_as "(call box ~width=1 ~height=2)"
+               "box(~width = 1, ~height = 2)");
+          test_case "a function of another module" `Quick
+            (parses_as "(call Text.pad text ~width=3)"
+               "Text.pad(text, ~width = 3)");
+          test_case "a value by name can be anything" `Quick
+            (parses_as "(call f ~a=(if b c d) ~e=(call g ~h=1))"
+               "f(~a = if b then c else d, ~e = g(~h = 1))");
+          test_case "no space is needed around the equals sign" `Quick
+            (parses_as "(call pad text ~width=3)" "pad(text, ~width=3)");
+          test_case "the parser leaves the names to the type checker" `Quick
+            (parses_as "(call f ~b=1 ~a=2)" "f(~b = 1, ~a = 2)");
+          test_case "an argument by name knows where its name is" `Quick
+            test_named_argument_locations;
+        ] );
       ( "field reads",
         [
           test_case "a field of a name" `Quick
@@ -1906,6 +1967,139 @@ let () =
                "a type is declared with `type`, as in `type Shape = …`; the \
                 names of values and functions start with a lowercase letter"
                "Shape = Circle | Square");
+        ] );
+      ( "named parameter and argument errors",
+        [
+          test_case "a parameter without a tilde after one that has it" `Quick
+            (fails_with
+               "1:11: a parameter without a `~` comes before the ones that \
+                have one"
+               "fun f(~a, b) = a + b");
+          test_case "a parameter out of place gets a hint" `Quick
+            (hints "move `b` in front of `~a`, or give it a `~` as well"
+               "fun f(~a, b) = a + b");
+          test_case "a named parameter of a foreign function comes last too"
+            `Quick
+            (fails_with
+               "1:25: a parameter without a `~` comes before the ones that \
+                have one"
+               "foreign fun f(~a : Int, b : Int) : Int");
+          test_case "a named parameter called `_`" `Quick
+            (fails_with "1:8: a parameter with a `~` needs a name"
+               "fun f(~_) = 1");
+          test_case "a named parameter called `_` gets a hint" `Quick
+            (hints
+               "a call gives the argument by the name of the parameter; give \
+                it one, or leave out the `~`"
+               "fun f(~_) = 1");
+          test_case "a space after the tilde of a parameter" `Quick
+            (fails_with
+               "1:7: a `~` is written right in front of the name it marks"
+               "fun f(~ a) = a");
+          test_case "a space after the tilde gets a hint" `Quick
+            (hints "write `~a`" "fun f(~ a) = a");
+          test_case "a tilde without a parameter" `Quick
+            (fails_with
+               "1:8: expected the name of a parameter after `~`, but found `)`"
+               "fun f(~) = 1");
+          test_case "a capitalised name after the tilde" `Quick
+            (fails_with
+               "1:8: expected the name of a parameter after `~`, but found the \
+                name `Width`"
+               "fun f(~Width) = 1");
+          test_case "a named parameter that ends in a question mark" `Quick
+            (fails_with
+               "1:8: `empty?` is a parameter, and only the name of a function \
+                can end in `?`"
+               "fun f(~empty?) = 1");
+          test_case "a named parameter of an anonymous function" `Quick
+            (fails_with "1:13: a parameter of an `fn` has no `~`"
+               "main = (fn (~a) -> a)");
+          test_case "a named parameter of an anonymous function gets a hint"
+            `Quick
+            (hints
+               "a `~` gives a parameter a name for the calls of its function, \
+                and an `fn` has no name to be called by; write the parameter \
+                on its own"
+               "main = (fn (~a) -> a)");
+          test_case "an argument without a name after one that has it" `Quick
+            (fails_with
+               "1:24: an argument without a name comes before the ones that \
+                are passed by name"
+               "main = pad(~width = 3, text)");
+          test_case "an argument out of place gets a hint" `Quick
+            (hints
+               "the arguments without a name come first, in the order of the \
+                parameters, and then the ones with a `~`"
+               "main = pad(~width = 3, text)");
+          test_case "a colon after the name of an argument, as in OCaml" `Quick
+            (fails_with "1:24: an argument is given its value with `=`, not `:`"
+               "main = pad(text, ~width:3)");
+          test_case "a colon after the name of an argument gets a hint" `Quick
+            (hints "write `~width = …`" "main = pad(text, ~width:3)");
+          test_case "a colon without the tilde, as in Swift" `Quick
+            (fails_with
+               "1:23: `:` is not an operator in Midnite; write `::` to put an \
+                element in front of a list"
+               "main = pad(text, width: 3)");
+          test_case "a colon without the tilde is told about the tilde" `Quick
+            (hints "an argument that is passed by name is written `~width = …`"
+               "main = pad(text, width: 3)");
+          test_case "a space after the tilde of an argument" `Quick
+            (fails_with
+               "1:18: a `~` is written right in front of the name it marks"
+               "main = pad(text, ~ width = 3)");
+          test_case "a tilde without an argument" `Quick
+            (fails_with
+               "1:19: expected the name of a parameter after `~`, but found \
+                the number `3`"
+               "main = pad(text, ~3)");
+          test_case "an argument by name without its value" `Quick
+            (fails_with "1:26: expected an expression, but found `)`"
+               "main = pad(text, ~width =)");
+          test_case "a tilde in the data of a constructor" `Quick
+            (fails_with
+               "1:14: the data of a constructor is given by name without a `~`"
+               "main = Point(~x = 1.0, ~y = 2.0)");
+          test_case "a tilde in the data of a constructor gets a hint" `Quick
+            (hints
+               "write `x = …`, or `x` on its own for a variable of that name"
+               "main = Point(~x = 1.0, ~y = 2.0)");
+          test_case "a tilde in an update" `Quick
+            (fails_with
+               "1:23: the data of a constructor is given by name without a `~`"
+               "main = Point(..point, ~x = 1.0)");
+          test_case "a tilde in a pattern" `Quick
+            (fails_with "1:29: a field is matched by name without a `~`"
+               "main = match p with | Point(~x, _) -> x end");
+          test_case "a tilde in a pattern gets a hint" `Quick
+            (hints "write `x = …`, or `x` on its own to give the part that name"
+               "main = match p with | Point(~x, _) -> x end");
+          test_case "a tilde in the declaration of a type" `Quick
+            (fails_with "1:20: the data of a constructor is named without a `~`"
+               "type Point = Point(~x : Float, ~y : Float)");
+          test_case "a tilde in the declaration of a type gets a hint" `Quick
+            (hints "write `x : …`; a `~` is for a parameter of a `fun`"
+               "type Point = Point(~x : Float, ~y : Float)");
+          test_case "a tilde in front of a value" `Quick
+            (fails_with
+               "1:8: a `~` stands in front of the name of a parameter or of an \
+                argument"
+               "main = ~x");
+          test_case "a tilde in front of a value gets a hint" `Quick
+            (hints
+               "a `~` marks an argument that a call passes by name, as in \
+                `pad(text, ~width = 3)`, and the parameter that takes it"
+               "main = ~x");
+          test_case "a tilde in a list" `Quick
+            (fails_with
+               "1:9: a `~` stands in front of the name of a parameter or of an \
+                argument"
+               "main = [~x]");
+          test_case "not equal, as in Lua" `Quick
+            (fails_with
+               "1:10: `~=` is not an operator in Midnite; write `/=` instead"
+               "main = a ~= b");
         ] );
       ( "field read errors",
         [

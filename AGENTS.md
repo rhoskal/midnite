@@ -40,6 +40,8 @@ raise it instead of working around the rule.
 - **Pure, with managed side effects as in Elm.** `main` is a value, not a
   function.
 - **No currying.** Calls use parentheses, `f(a, b)`, and APIs are data-first.
+  A parameter with a `~` is given by name at every call, `f(a, ~b = 1)`, and
+  such parameters come last.
 - **No overloading.** A plain arithmetic operator works on `Int`s and its
   dotted twin on `Float`s; the two types never mix implicitly. Prefer a
   function to a new operator.
@@ -113,6 +115,11 @@ raise it instead of working around the rule.
   or its pattern, the type checker sees to the names and their order, and the
   backend goes by position: the names reach it only for the keys that an
   update changes, and so that `midnite run` can print them.
+- The name of an argument is a check on the call and nothing else. The
+  checker keeps the parameters of each `fun` beside its type, an interface
+  carries those of the functions it exposes, and a call is checked against
+  them only where it names the function. The types never see a name, and the
+  backend passes the arguments in the order they are written.
 - The type of a value says which field a dot reads. A read whose value has
   no type yet waits for the end of the declaration it is in, as a comparison
   does, and the checker settles the reads before the comparisons. A local

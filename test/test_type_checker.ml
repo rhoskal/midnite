@@ -500,6 +500,19 @@ let user_type = "type User = User(name : String, active : Bool, count : Int)\n"
 let company_type = "type Company = Company(name : String, count : Int)\n"
 let box_type = "type Box(a) = Box(value : a, label : String)\n"
 
+(* A function that takes two of its arguments by name, and a module that
+   exposes it beside one that takes none that way. *)
+let pad_function =
+  "fun pad(text : String, ~width : Int, ~fill : String) : String = text\n"
+
+let text_module =
+  ( "Text.nite",
+    "module Text exposing (pad, shout)\n" ^ pad_function
+    ^ "fun shout(text) = text <> \"!\"" )
+
+(* A program whose entry is [source] and imports {!text_module}. *)
+let with_text source = [ text_module; ("main.nite", source) ]
+
 (* Functions that compare values of a type their definitions leave open. *)
 let generic_max = "fun max(a, b) = if a > b then a else b\n"
 let generic_same = "fun same(a, b) = a == b\n"
@@ -3050,17 +3063,13 @@ let () =
           test_case "a name for data that has none is told to drop it" `Quick
             (hints "write the value on its own" "main = Some(value = 1)");
           test_case "a name for the argument of a function" `Quick
-            (rejects "2:15: the arguments of a function have no names"
-               ("fun double(n) = n * 2\n" ^ "main = double(n = 1)"));
-          test_case
-            "a name for the argument of a function is told who has names" `Quick
-            (hints
-               "write the value on its own; only the data of a constructor is \
-                given by name"
+            (rejects
+               "2:15: the parameter `n` of `double` has no `~`, so its \
+                argument is not given by name"
                ("fun double(n) = n * 2\n" ^ "main = double(n = 1)"));
           test_case "a name for the argument of a parameter that is called"
             `Quick
-            (rejects "1:16: the arguments of a function have no names"
+            (rejects "1:16: an argument of a function is not given as `n = …`"
                "fun use(f) = f(n = 1)\nmain = 1");
           test_case "a name for a constructor without data" `Quick
             (rejects
@@ -4007,6 +4016,260 @@ let () =
                (with_points
                   "import Points\n\
                    main = Points.Point(..Points.origin, x = 1.0, y = 2.0)"));
+        ] );
+      ( "named arguments",
+        [
+          test_case "a call that gives them" `Quick
+            (accepts "String"
+               (pad_function ^ "main = pad(\"7\", ~width = 3, ~fill = \"0\")"));
+          test_case "a signature is printed with its tildes" `Quick
+            (has_signature "add" "fun add(a : Int, ~to : Int) : Int"
+               "fun add(a, ~to) = a + to\nmain = 1");
+          test_case "a name is no part of the type" `Quick
+            (has_type "pad" "(String, Int, String) -> String"
+               (pad_function ^ "main = 1"));
+          test_case "a variable with the name of the parameter" `Quick
+            (has_signature "padded"
+               "fun padded(text : String, size : Int) : String"
+               (pad_function
+              ^ "fun padded(text, size) =\n\
+                \  let\n\
+                \    width = size\n\
+                \    fill = \"0\"\n\
+                \  in\n\
+                \    pad(text, ~width, ~fill)\n\
+                 main = 1"));
+          test_case "every argument by name" `Quick
+            (accepts "Int"
+               "fun area(~width, ~height) = width * height\n\
+                main = area(~width = 2, ~height = 3)");
+          test_case "a function that calls itself" `Quick
+            (has_signature "count" "fun count(n : Int, ~up_to : Int) : Int"
+               "fun count(n, ~up_to) = if n >= up_to then n else count(n + 1, \
+                ~up_to)\n\
+                main = count(0, ~up_to = 3)");
+          test_case "functions that call each other" `Quick
+            (accepts "Bool"
+               "fun even?(~n) = if n == 0 then True else odd?(~n = n - 1)\n\
+                fun odd?(~n) = if n == 0 then False else even?(~n = n - 1)\n\
+                main = even?(~n = 4)");
+          test_case "a function that is declared further down" `Quick
+            (accepts "Int" "main = add(1, ~to = 2)\nfun add(a, ~to) = a + to");
+          test_case "a local function" `Quick
+            (accepts "Int"
+               "main =\n\
+               \  let\n\
+               \    fun add(a, ~to) = a + to\n\
+               \  in\n\
+               \    add(1, ~to = 2)");
+          test_case "a generic function" `Quick
+            (has_signature "twice" "fun twice(x : a, ~step : (a) -> a) : a"
+               "fun twice(x, ~step) = step(step(x))\n\
+                main = twice(1, ~step = fn (n) -> n * 2)");
+          test_case "passed as a value, it is called by position" `Quick
+            (accepts "String"
+               (pad_function
+              ^ "fun apply(f) = f(\"7\", 3, \"0\")\nmain = apply(pad)"));
+          test_case "held in a value, it is called by position" `Quick
+            (accepts "String"
+               (pad_function ^ "held = pad\nmain = held(\"7\", 3, \"0\")"));
+          test_case "an argument of the wrong type" `Quick
+            (rejects
+               "2:26: the argument `width` of `pad` must be an Int, but this \
+                is a String"
+               (pad_function
+              ^ "main = pad(\"7\", ~width = \"3\", ~fill = \"0\")"));
+          test_case "an argument without a name of the wrong type" `Quick
+            (rejects
+               "2:12: argument 1 of `pad` must be a String, but this is an Int"
+               (pad_function ^ "main = pad(7, ~width = 3, ~fill = \"0\")"));
+          test_case "a variable of the wrong type" `Quick
+            (rejects
+               "2:41: the argument `width` of `pad` must be an Int, but this \
+                is a Float"
+               (pad_function
+              ^ "fun f(text, width : Float) = pad(text, ~width, ~fill = \"0\")\n\
+                 main = 1"));
+        ] );
+      ( "named argument errors",
+        [
+          test_case "a value on its own where a name belongs" `Quick
+            (rejects "2:17: the argument `width` of `pad` is passed by name"
+               (pad_function ^ "main = pad(\"7\", 3, \"0\")"));
+          test_case "a value on its own gets the name to write" `Quick
+            (hints "write `~width = …`"
+               (pad_function ^ "main = pad(\"7\", 3, \"0\")"));
+          test_case "a variable with the name of the parameter gets the tilde"
+            `Quick
+            (hints "write `~width`"
+               (pad_function
+              ^ "fun f(text, width) = pad(text, width, \"0\")\nmain = 1"));
+          test_case "a value on its own after the first name" `Quick
+            (rejects "2:17: the argument `fill` of `pad` is passed by name"
+               "fun pad(text : String, ~width : Int, ~fill : String) : String \
+                = text\n\
+                main = pad(\"7\", \"0\", ~width = 3)");
+          test_case "an argument that is left out" `Quick
+            (rejects "2:8: this call leaves out `~fill` of `pad`"
+               (pad_function ^ "main = pad(\"7\", ~width = 3)"));
+          test_case "an argument that is left out gets the whole call" `Quick
+            (hints "write `pad(…, ~width = …, ~fill = …)`"
+               (pad_function ^ "main = pad(\"7\", ~width = 3)"));
+          test_case "every named argument left out" `Quick
+            (rejects "2:8: this call leaves out `~width` and `~fill` of `pad`"
+               (pad_function ^ "main = pad(\"7\")"));
+          test_case "names out of order" `Quick
+            (rejects
+               "2:31: the arguments of `pad` that are passed by name are \
+                written in the order that it declares them"
+               (pad_function ^ "main = pad(\"7\", ~fill = \"0\", ~width = 3)"));
+          test_case "names out of order get the whole call" `Quick
+            (hints "write `pad(…, ~width = …, ~fill = …)`"
+               (pad_function ^ "main = pad(\"7\", ~fill = \"0\", ~width = 3)"));
+          test_case "a name twice" `Quick
+            (rejects "2:30: `~width` is given twice"
+               (pad_function ^ "main = pad(\"7\", ~width = 3, ~width = 4)"));
+          test_case "a name that the function does not have" `Quick
+            (rejects "2:30: `pad` has no parameter named `colour`"
+               (pad_function
+              ^ "main = pad(\"7\", ~width = 3, ~colour = \"red\")"));
+          test_case "a name that the function does not have gets its names"
+            `Quick
+            (hints
+               "the arguments that it takes by name are `~width` and `~fill`"
+               (pad_function
+              ^ "main = pad(\"7\", ~width = 3, ~colour = \"red\")"));
+          test_case "a function with one name" `Quick
+            (hints "the argument that it takes by name is `~to`"
+               "fun add(a, ~to) = a + to\nmain = add(1, ~too = 2)");
+          test_case "a function without names" `Quick
+            (rejects "2:19: `add` has no parameter named `to`"
+               "fun add(a, b) = a + b\nmain = add(1, 2, ~to = 3)");
+          test_case "a function without names gets a hint" `Quick
+            (hints
+               "`add` takes its arguments in order, without names; write the \
+                value on its own"
+               "fun add(a, b) = a + b\nmain = add(1, 2, ~to = 3)");
+          test_case "a name for a parameter that has no tilde" `Quick
+            (rejects
+               "2:13: the parameter `text` of `pad` has no `~`, so its \
+                argument is not given by name"
+               (pad_function
+              ^ "main = pad(~text = \"7\", ~width = 3, ~fill = \"0\")"));
+          test_case "a name for a parameter that has no tilde gets a hint"
+            `Quick
+            (hints "write the value on its own, in the place of that parameter"
+               (pad_function
+              ^ "main = pad(~text = \"7\", ~width = 3, ~fill = \"0\")"));
+          test_case "a name without its tilde" `Quick
+            (rejects "2:17: the argument `width` of `pad` is passed with a `~`"
+               (pad_function ^ "main = pad(\"7\", width = 3, fill = \"0\")"));
+          test_case "a name without its tilde gets it" `Quick
+            (hints "write `~width = …`"
+               (pad_function ^ "main = pad(\"7\", width = 3, fill = \"0\")"));
+          test_case "a name without a tilde that the function does not have"
+            `Quick
+            (rejects "2:17: `pad` has no parameter named `colour`"
+               (pad_function ^ "main = pad(\"7\", colour = 3)"));
+          test_case "too few arguments without a name" `Quick
+            (rejects "2:8: `pad` takes 3 arguments, but this call passes 2"
+               (pad_function ^ "main = pad(~width = 3, ~fill = \"0\")"));
+          test_case "too many arguments without a name" `Quick
+            (rejects "2:8: `pad` takes 3 arguments, but this call passes 4"
+               (pad_function ^ "main = pad(\"7\", 1, ~width = 3, ~fill = \"0\")"));
+          test_case "a name on its own without a variable of that name" `Quick
+            (rejects "2:18: there is no value named `width` in scope"
+               (pad_function ^ "main = pad(\"7\", ~width, ~fill = \"0\")"));
+          test_case "a name on its own without a variable gets a hint" `Quick
+            (hints
+               "`~width` on its own passes the value named `width`; to pass \
+                another one, write `~width = …`"
+               (pad_function ^ "main = pad(\"7\", ~width, ~fill = \"0\")"));
+          test_case "a parameter that is called" `Quick
+            (rejects
+               "1:24: an argument is passed by name only where a `fun` is \
+                called by its own name"
+               "fun apply(f) = f(\"7\", ~width = 3)\nmain = 1");
+          test_case "a parameter that is called gets a hint" `Quick
+            (hints
+               "the names of its parameters belong to the declaration of a \
+                `fun`, not to the type of a function, and `f` is not called by \
+                the name of one; write the value on its own"
+               "fun apply(f) = f(\"7\", ~width = 3)\nmain = 1");
+          test_case "a value that holds the function" `Quick
+            (rejects
+               "3:19: an argument is passed by name only where a `fun` is \
+                called by its own name"
+               (pad_function
+              ^ "held = pad\nmain = held(\"7\", ~width = 3, ~fill = \"0\")"));
+          test_case "an anonymous function that is called" `Quick
+            (rejects
+               "1:23: an argument is passed by name only where a `fun` is \
+                called by its own name"
+               "main = (fn (n) -> n)(~n = 1)");
+          test_case "an anonymous function that is called gets a hint" `Quick
+            (hints
+               "the names of its parameters belong to the declaration of a \
+                `fun`, not to the type of a function, and this function is not \
+                called by the name of one; write the value on its own"
+               "main = (fn (n) -> n)(~n = 1)");
+          test_case "the function that a call returns" `Quick
+            (rejects
+               "2:18: an argument is passed by name only where a `fun` is \
+                called by its own name"
+               "fun adder(a) = fn (b) -> a + b\nmain = adder(1)(~b = 2)");
+        ] );
+      ( "named arguments across modules",
+        [
+          test_case "a function with its module in front" `Quick
+            (files_have_signatures [ "main : String" ]
+               (with_text
+                  "import Text\n\
+                   main = Text.pad(\"7\", ~width = 3, ~fill = \"0\")"));
+          test_case "a function that an import lists" `Quick
+            (files_have_signatures [ "main : String" ]
+               (with_text
+                  "import Text exposing (pad)\n\
+                   main = pad(\"7\", ~width = 3, ~fill = \"0\")"));
+          test_case "a message names the function the way the file does" `Quick
+            (files_reject
+               "main.nite:2:22: the argument `width` of `Text.pad` is passed \
+                by name"
+               (with_text "import Text\nmain = Text.pad(\"7\", 3, \"0\")"));
+          test_case "a hint writes the call the way the file does" `Quick
+            (files_hint "write `T.pad(…, ~width = …, ~fill = …)`"
+               (with_text "import Text as T\nmain = T.pad(\"7\", ~width = 3)"));
+          test_case "a function of a module that takes nothing by name" `Quick
+            (files_reject
+               "main.nite:2:20: the parameter `text` of `Text.shout` has no \
+                `~`, so its argument is not given by name"
+               (with_text "import Text\nmain = Text.shout(~text = \"7\")"));
+          test_case "a function of the standard library" `Quick
+            (rejects
+               "1:23: the parameter `f` of `List.map` has no `~`, so its \
+                argument is not given by name"
+               "main = List.map([1], ~f = fn (n) -> n)");
+          test_case "a foreign function takes an argument by name" `Quick
+            (files_have_signatures
+               ~library:
+                 (with_unit
+                    "module Unit exposing (pad)\n\
+                     foreign fun pad(text : String, ~width : Int) : String")
+               [ "main : String" ]
+               [
+                 ("main.nite", "import Unit\nmain = Unit.pad(\"7\", ~width = 3)");
+               ]
+               ~runs:false);
+          test_case "a foreign function is checked like any other" `Quick
+            (files_reject
+               ~library:
+                 (with_unit
+                    "module Unit exposing (pad)\n\
+                     foreign fun pad(text : String, ~width : Int) : String")
+               "main.nite:2:22: the argument `width` of `Unit.pad` is passed \
+                by name"
+               [ ("main.nite", "import Unit\nmain = Unit.pad(\"7\", 3)") ]
+               ~runs:false);
         ] );
       ( "match",
         [

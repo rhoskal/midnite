@@ -1532,6 +1532,47 @@ export { Point, y_of, main };
 fun y_of(point) = match point with | Point(_, y) -> y end
 main = y_of(Point(x = 1.0, y = 2.0))|});
         ] );
+      ( "named arguments",
+        [
+          test_case "an argument by name is passed in its place" `Quick
+            (generates
+               {|function area(width, height) {
+  return width * height;
+}
+
+function square(width) {
+  return area(width, width);
+}
+
+const main = area(2, 3) + square(4);
+
+export { area, square, main };
+|}
+               {|fun area(~width, ~height) = width * height
+fun square(width) = area(~width, ~height = width)
+main = area(~width = 2, ~height = 3) + square(4)|});
+          test_case "a function that goes round passes them the same way" `Quick
+            (generates
+               {|function pad(text, width, fill) {
+  while (true) {
+    if (width <= 0) {
+      return text;
+    } else {
+      text = fill + text;
+      width = width - 1;
+      continue;
+    }
+  }
+}
+
+const main = pad("7", 3, "0");
+
+export { pad, main };
+|}
+               {|fun pad(text, ~width, ~fill) =
+  if width <= 0 then text else pad(fill <> text, ~width = width - 1, ~fill)
+main = pad("7", ~width = 3, ~fill = "0")|});
+        ] );
       ( "fields",
         [
           test_case "a field is read by its place" `Quick
@@ -2801,6 +2842,21 @@ const main = $Shape.area($Shape.unit);
 export { main };
 |}
                (with_shape "import Shape\nmain = Shape.area(Shape.unit)"));
+          test_case "an argument by name for a function of another module"
+            `Quick
+            (generates_module "entry"
+               {|import * as $Text from "./Text.mjs";
+
+const main = $Text.pad("7", 3);
+
+export { main };
+|}
+               [
+                 ( "Text.nite",
+                   "module Text exposing (pad)\n\
+                    fun pad(text : String, ~width : Int) = text" );
+                 ("main.nite", "import Text\nmain = Text.pad(\"7\", ~width = 3)");
+               ]);
           test_case "a field of a type of another module" `Quick
             (generates_module "entry"
                {|import * as $Points from "./Points.mjs";

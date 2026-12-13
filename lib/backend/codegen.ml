@@ -507,7 +507,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
                   (place written.node, expression context value)
               | Positional ({ node = Var written; _ } as value) ->
                   (place written, expression context value)
-              | Positional _ ->
+              | Positional _ | Named _ ->
                   invalid_arg "Codegen: a change without the name of its field")
             changes )
   | Call (callee, arguments) -> (
