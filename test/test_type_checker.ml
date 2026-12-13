@@ -86,8 +86,8 @@ let signatures expected source () =
 
 (* The module [module_name] of the standard library exposes the functions
    [expected] and no others, each with its type as a file that passes it
-   along sees it. *)
-let library_functions module_name expected () =
+   along sees it. [constructors] are those of the types it exposes. *)
+let library_functions ?(constructors = []) module_name expected () =
   List.iter
     (fun (name, ty) ->
       let source =
@@ -109,7 +109,7 @@ let library_functions module_name expected () =
   check
     (option (list string))
     "what the module exposes"
-    (Some (List.sort compare (List.map fst expected)))
+    (Some (List.sort compare (constructors @ List.map fst expected)))
     (Option.map (List.sort compare) exposed)
 
 (* [source] type checks, and [midnite check] prints [expected] for its
@@ -948,14 +948,19 @@ let () =
                "main = map([1], fn (n) -> n)");
           test_case "without its module, a name is told its module" `Quick
             (hints
-               "`List` exposes `map`: write `List.map`, or list it in the \
-                import, as in `import List exposing (map)`"
-               "main = map([1], fn (n) -> n)");
+               "`List` exposes `filter`: write `List.filter`, or list it in \
+                the import, as in `import List exposing (filter)`"
+               "main = filter([1], fn (n) -> n > 0)");
           test_case "a name that both modules expose is told both" `Quick
             (hints
                "`List` and `String` each expose a `contains?`: write \
                 `List.contains?` or `String.contains?`"
                "main = contains?([1], 1)");
+          test_case "a name that three modules expose is told each" `Quick
+            (hints
+               "`List`, `Option` and `Result` each expose a `map`: write \
+                `List.map`, `Option.map` or `Result.map`"
+               "main = map([1], fn (n) -> n)");
           test_case "a name that an import lists" `Quick
             (accepts "Int"
                "import List exposing (map, length)\n\
@@ -1034,6 +1039,16 @@ let () =
                   ("String.endsWith", "String.ends_with?");
                   ("String.fromInt", "Int.to_string");
                   ("String.fromFloat", "Float.to_string");
+                  ("Option.withDefault", "Option.with_default");
+                  ("Option.value", "Option.with_default");
+                  ("Option.unwrap_or", "Option.with_default");
+                  ("Option.unwrap", "Option.with_default");
+                  ("Result.withDefault", "Result.with_default");
+                  ("Result.value", "Result.with_default");
+                  ("Result.unwrap_or", "Result.with_default");
+                  ("Result.unwrap", "Result.with_default");
+                  ("Result.mapError", "Result.map_error");
+                  ("Result.map_err", "Result.map_error");
                 ]);
           test_case "a name from another language in an import" `Quick
             (hints "the function is `List.join`"
@@ -1042,6 +1057,84 @@ let () =
             `Quick
             (files_hint "`Shape` exposes `area`, `big` and `unit`"
                (with_shape "import Shape\nmain = Shape.head"));
+        ] );
+      ( "the functions of Option and Result",
+        [
+          test_case "every function of Option has its type" `Quick
+            (library_functions "Option" ~constructors:[ "Some"; "None" ]
+               [
+                 ("with_default", "(Option(a), a) -> a");
+                 ("map", "(Option(a), (a) -> b) -> Option(b)");
+               ]);
+          test_case "every function of Result has its type" `Quick
+            (library_functions "Result" ~constructors:[ "Ok"; "Err" ]
+               [
+                 ("with_default", "(Result(a, b), a) -> a");
+                 ("map", "(Result(a, b), (a) -> c) -> Result(c, b)");
+                 ("map_error", "(Result(a, b), (b) -> c) -> Result(a, c)");
+               ]);
+          test_case "a default for an element that may not be there" `Quick
+            (accepts "Int" "main = Option.with_default(List.first([1, 2]), 0)");
+          test_case "the default has the type of the value" `Quick
+            (rejects
+               "1:48: argument 2 of `Option.with_default` must be an Int, but \
+                this is a String"
+               "main = Option.with_default(List.first([1, 2]), \"none\")");
+          test_case "the Option comes first" `Quick
+            (rejects
+               "1:28: argument 1 of `Option.with_default` must be an \
+                Option(a), but this is an Int"
+               "main = Option.with_default(0, Some(1))");
+          test_case "a function over the value decides the new type" `Quick
+            (accepts "Option(String)"
+               "main = Option.map(List.first([1, 2]), Int.to_string)");
+          test_case "a function over the value of another type" `Quick
+            (rejects
+               "1:28: argument 2 of `Option.map` must be a function of type \
+                `(Int) -> a`, but this is a function of type `(Float) -> Int`"
+               "main = Option.map(Some(1), Float.round)");
+          test_case "a default for a Result needs no type for the error" `Quick
+            (accepts "Int" "main = Result.with_default(Ok(1), 0)");
+          test_case "a function over the value keeps the error" `Quick
+            (accepts "Result(String, Bool)"
+               "fun check(n) = if n > 0 then Ok(n) else Err(False)\n\
+                main = Result.map(check(1), Int.to_string)");
+          test_case "a function over the error keeps the value" `Quick
+            (accepts "Result(Int, String)"
+               "fun check(n) = if n > 0 then Ok(n) else Err(n)\n\
+                main = Result.map_error(check(1), Int.to_string)");
+          test_case "a function over the error takes the error" `Quick
+            (rejects
+               "2:35: argument 2 of `Result.map_error` must be a function of \
+                type `(Bool) -> a`, but this is a function of type `(Int) -> \
+                String`"
+               "fun check(n) = if n > 0 then Ok(n) else Err(False)\n\
+                main = Result.map_error(check(1), Int.to_string)");
+          test_case "passed as a value" `Quick
+            (accepts "List(Int)"
+               "fun or_zero(option) = Option.with_default(option, 0)\n\
+                main = List.map([Some(1), None], or_zero)");
+          test_case "listed in an import" `Quick
+            (accepts "Int"
+               "import Option exposing (with_default)\n\
+                main = with_default(Some(1), 0)");
+          test_case "the same name listed from both modules" `Quick
+            (rejects "2:25: `with_default` is already imported"
+               "import Option exposing (with_default)\n\
+                import Result exposing (with_default)\n\
+                main = 1");
+          test_case "a program can have a function of one of the names" `Quick
+            (accepts "Int"
+               "fun with_default(option, fallback) =\n\
+               \  match option with | Some(value) -> value | None -> fallback \
+                end\n\
+                main = with_default(Some(1), 0) + Option.with_default(None, 2)");
+          test_case "a function that chains is not there yet" `Quick
+            (rejects "1:15: the module `Option` has no value named `and_then`"
+               "main = Option.and_then(Some(1), fn (n) -> Some(n + 1))");
+          test_case "a function that chains is told what the module has" `Quick
+            (hints "`Option` exposes `map` and `with_default`"
+               "main = Option.and_then(Some(1), fn (n) -> Some(n + 1))");
         ] );
       ( "if",
         [

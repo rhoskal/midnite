@@ -772,7 +772,21 @@ let () =
                "main.nite"
                [ ("main.nite", "import Float\nmain = 1") ]);
           test_case "one of a module that has no functions" `Quick
-            (hints "leave this line out" "main.nite"
+            (hints
+               ~library:
+                 [
+                   ( "Option",
+                     "module Option exposing (Option(..))\n\
+                      type Option(a) = Some(a) | None" );
+                 ]
+               "leave this line out" "main.nite"
+               [ ("main.nite", "import Option\nmain = 1") ]);
+          test_case "one of a module that has types and functions" `Quick
+            (hints
+               "leave this line out; to use a name of `Option` without the \
+                module in front, list it, as in `import Option exposing \
+                (with_default)`"
+               "main.nite"
                [ ("main.nite", "import Option\nmain = 1") ]);
           test_case "one that lists what every file has" `Quick
             (fails_with "main.nite:1:25: `Option(..)` is imported in every file"

@@ -2919,7 +2919,25 @@ export { main };
 
 const None = { $: "None" };
 
-export { Some, None };
+function with_default(option, fallback) {
+  if (option.$ === "Some") {
+    const value = option.$0;
+    return value;
+  } else {
+    return fallback;
+  }
+}
+
+function map(option, f) {
+  if (option.$ === "Some") {
+    const value = option.$0;
+    return Some(f(value));
+  } else {
+    return None;
+  }
+}
+
+export { Some, None, with_default, map };
 |}
                [ ("main.nite", "main = Some(1)") ]);
           test_case "the module of Result" `Quick
@@ -2932,7 +2950,36 @@ function Err($0) {
   return { $: "Err", $0: $0 };
 }
 
-export { Ok, Err };
+function with_default(result, fallback) {
+  if (result.$ === "Ok") {
+    const value = result.$0;
+    return value;
+  } else {
+    return fallback;
+  }
+}
+
+function map(result, f) {
+  if (result.$ === "Ok") {
+    const value = result.$0;
+    return Ok(f(value));
+  } else {
+    const error = result.$0;
+    return Err(error);
+  }
+}
+
+function map_error(result, f) {
+  if (result.$ === "Ok") {
+    const value = result.$0;
+    return Ok(value);
+  } else {
+    const error = result.$0;
+    return Err(f(error));
+  }
+}
+
+export { Ok, Err, with_default, map, map_error };
 |}
                [ ("main.nite", "main : Result(Int, String) = Ok(1)") ]);
           test_case "a constructor with its module in front" `Quick
@@ -2960,6 +3007,31 @@ export { apply, main };
 |}
                [
                  ("main.nite", "fun apply(f, x) = f(x)\nmain = apply(Some, 1)");
+               ]);
+          test_case "a function of Option is a member of its module" `Quick
+            (generates_module "entry"
+               {|import * as $Option from "./midnite/Option.mjs";
+
+function or_zero(option) {
+  return $Option.with_default(option, 0);
+}
+
+const main = 1;
+
+export { or_zero, main };
+|}
+               [
+                 ( "main.nite",
+                   "fun or_zero(option) = Option.with_default(option, 0)\n\
+                    main = 1" );
+               ]);
+          test_case "a function of Result brings its module and no other" `Quick
+            (is_written_as
+               [ "midnite/Result.mjs"; "entry" ]
+               [
+                 ( "main.nite",
+                   "fun or_zero(result) = Result.with_default(result, 0)\n\
+                    main = 1" );
                ]);
           test_case "a match looks at the value and needs no module" `Quick
             (generates_module "entry"

@@ -523,7 +523,9 @@ main =
 
 `Some` and `None` are the constructors of `Option`, a type that the
 [standard library](#option-and-result) declares the same way, as
-`type Option(a) = Some(a) | None`. `midnite run` prints `11`, and
+`type Option(a) = Some(a) | None`. `with_default` is written out to show a
+`match`; the library has it as `Option.with_default`. `midnite run` prints
+`11`, and
 `midnite check` lists the types of the file among its other declarations,
 each on one line:
 
@@ -1238,8 +1240,8 @@ modules:
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
 | `String` | The functions `contains?`, `starts_with?`, `ends_with?` and `repeat` |
 | `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `fold`, `reverse`, `take`, `drop`, `flatten`, `range` and `join` |
-| `Option` | The type `Option` with its constructors, `Some` and `None` |
-| `Result` | The type `Result` with its constructors, `Ok` and `Err` |
+| `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default` and `map` |
+| `Result` | The type `Result` with its constructors, `Ok` and `Err`, and the functions `with_default`, `map` and `map_error` |
 
 ```
 fun half(n) =
@@ -1355,8 +1357,47 @@ type Result(value, error) = Ok(value) | Err(error)
 - **`List.first`, `List.last`, `List.at` and `List.find` return an
   `Option`.** Nothing returns a `Result` yet: an arithmetic operation with no
   answer still [stops the program](#failures-at-run-time).
-- **The two modules have no functions yet,** so a `match` is what takes an
-  `Option` or a `Result` apart.
+
+The functions over them:
+
+| Function | Type | Result |
+|---|---|---|
+| `Option.with_default(option, fallback)` | `(Option(a), a) -> a` | The value of a `Some`, and `fallback` for `None`: `Option.with_default(List.first([]), 0)` is `0` |
+| `Option.map(option, f)` | `(Option(a), (a) -> b) -> Option(b)` | A `Some` of what `f` makes of the value of a `Some`. `None` stays `None` |
+| `Result.with_default(result, fallback)` | `(Result(a, b), a) -> a` | The value of an `Ok`, and `fallback` for an `Err`, whatever its error |
+| `Result.map(result, f)` | `(Result(a, b), (a) -> c) -> Result(c, b)` | An `Ok` of what `f` makes of the value of an `Ok`. An `Err` stays as it is |
+| `Result.map_error(result, f)` | `(Result(a, b), (b) -> c) -> Result(a, c)` | An `Err` of what `f` makes of the error of an `Err`. An `Ok` stays as it is |
+
+```
+fun half(n) =
+  if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
+
+fun first_doubled(numbers) =
+  Option.with_default(Option.map(List.first(numbers), fn (n) -> n * 2), 0)
+
+main =
+  [first_doubled([7, 8]), first_doubled([]), Result.with_default(half(7), -1)]
+```
+
+`midnite run` prints `[14, 0, -1]`.
+
+- **The `Option` or the `Result` comes first,** and a function that works on
+  it last, as in [`List`](#list-and-string).
+- **`fallback` is computed whether it is needed or not,** like any other
+  argument. Where it is costly, a `match` computes it only in its branch.
+- **`with_default` and `map` are each in both modules, and `map` is in `List`
+  too,** so the module in front says which one is meant, and an import can
+  list each name from one module.
+- **A `match` is still what does everything else,** such as two different
+  answers for `Some` and `None`, or a second step that may fail in its turn.
+  The functions for that second step, which Elm calls `andThen`, are
+  [not there yet](#not-designed-yet).
+- **What another language calls one of them is an error that names it:**
+  `Option.withDefault`, `Option.value` and `Option.unwrap_or` say
+  `Option.with_default`, and `Result.mapError` and `Result.map_err` say
+  `Result.map_error`.
+- **The arguments are given by position, and that is provisional,** as it is
+  for [`List` and `String`](#list-and-string).
 
 ### `List` and `String`
 
@@ -1770,9 +1811,10 @@ the [library](#list-and-string) takes every argument by position.
 Records, type aliases, patterns in a `let` or in place of a parameter,
 conditions and alternatives on a branch of a `match`, putting a value into a
 string literal, packages, foreign functions that a program declares, and how
-numbers are represented. In the library: sorting a list, functions over an
-`Option` or a `Result`, reading a number from a `String`, and splitting a
-`String`, replacing a part of one, trimming it or changing its case. Tuples
+numbers are represented. In the library: sorting a list, the functions that
+chain one `Option` or `Result` onto the next, reading a number from a
+`String`, and splitting a `String`, replacing a part of one, trimming it or
+changing its case. Tuples
 may never come, since a record can do their work. `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a
 [function that returns a `Bool`](#predicates). The open questions for some of
