@@ -539,11 +539,11 @@ that someone will want to reopen.
   breaks no program, and each of these needs a decision that was not ready.
   A sort has to say where a `Float` that is not a number goes, and a list of
   `String`s cannot be sorted before a `String` has an order. `sum` would be
-  two functions, one for each type of number. `zip` and `partition` wait for
-  `Pair`, which is designed and not built. Splitting a `String` has to say what an empty
-  separator does, which is a question about characters, and replacing takes
-  three `String`s in one call, which is where named arguments are missed
-  most. Trimming and changing case need Unicode's tables. Reading a number
+  two functions, one for each type of number. `zip` and `partition` return a
+  `Pair`, and come when the arguments of the library are looked at again.
+  Splitting a `String` has to say what an empty separator does, which is a
+  question about characters, and replacing takes three `String`s in one
+  call, which is where named arguments are missed most. Trimming and changing case need Unicode's tables. Reading a number
   has to say which texts are numbers, and no program reads input yet. There
   is no `String.empty?`, because `text == ""` says it; `List.empty?` is
   there because `list == []` needs elements that can be compared.
@@ -612,10 +612,9 @@ that someone will want to reopen.
 ## Why records, names and pairs are this way
 
 Names for the data of a constructor, reading a field with a dot, updating a
-value and named arguments are built. Pairs and patterns in a `let` are
-designed and not built:
-[language.md](language.md#designed-not-implemented-yet) has them under what
-is designed. They were designed as one thing, because each writes a name
+value, named arguments and pairs are built. Patterns in a `let` are designed
+and not built: [language.md](language.md#designed-not-implemented-yet) has
+them under what is designed. They were designed as one thing, because each writes a name
 beside a value. These are the choices in them that someone will want to
 reopen.
 

@@ -270,6 +270,7 @@ let test_what_a_file_imports () =
       Some "Option";
       Some "List";
       Some "Result";
+      Some "Pair";
     ]
     (names true);
   let main = entry program in
@@ -283,6 +284,7 @@ let test_what_a_file_imports () =
       ("List", [], []);
       ("Option", [], [ "None"; "Some" ]);
       ("Result", [], [ "Err"; "Ok" ]);
+      ("Pair", [], [ "Pair" ]);
       ("Shape", [ "area" ], [ "Circle"; "Rectangle" ]);
       ("A", [], []);
     ]
@@ -362,6 +364,7 @@ let all_printed files =
 let standard_types =
   [
     "Option = Some as Some(a) | None as None";
+    "Pair = Pair as Pair(a, b)";
     "Result = Ok as Ok(value) | Err as Err(error)";
   ]
 
@@ -485,7 +488,7 @@ let example =
    is the one of the standard library, which every file has. *)
 let shape_type = "type Shape = Circle(Float) | Rectangle(Float, Float)\n"
 let tree_type = "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n"
-let pair_type = "type Pair(a, b) = Pair(a, b)\n"
+let pair_type = "type Both(a, b) = Both(a, b)\n"
 let handler_type = "type Handler = Handler((Int) -> Int)\n"
 
 (* Types whose constructors name their data. *)
@@ -1097,6 +1100,8 @@ let () =
                   ("Result.unwrap", "Result.with_default");
                   ("Result.mapError", "Result.map_error");
                   ("Result.map_err", "Result.map_error");
+                  ("Pair.fst", "Pair.first");
+                  ("Pair.snd", "Pair.second");
                 ]);
           test_case "a name from another language in an import" `Quick
             (hints "the function is `List.join`"
@@ -1105,6 +1110,128 @@ let () =
             `Quick
             (files_hint "`Shape` exposes `area`, `big` and `unit`"
                (with_shape "import Shape\nmain = Shape.head"));
+        ] );
+      ( "pairs",
+        [
+          test_case "every function of Pair has its type" `Quick
+            (library_functions "Pair" ~constructors:[ "Pair" ]
+               [
+                 ("first", "(Pair(a, b)) -> a"); ("second", "(Pair(a, b)) -> b");
+               ]);
+          test_case "two values of two types" `Quick
+            (accepts "Pair(Int, String)" "main = Pair(1, \"one\")");
+          test_case "a pair in a pair" `Quick
+            (accepts "Pair(Pair(Int, Float), List(Bool))"
+               "main = Pair(Pair(1, 2.5), [True])");
+          test_case "the first of the two" `Quick
+            (accepts "Int" "main = Pair.first(Pair(1, \"one\"))");
+          test_case "the second of the two" `Quick
+            (accepts "String" "main = Pair.second(Pair(1, \"one\"))");
+          test_case "a function that returns two things" `Quick
+            (has_signature "halves" "fun halves(n : Int) : Pair(Int, Int)"
+               "fun halves(n) = Pair(n div 2, n - n div 2)\nmain = 1");
+          test_case "a pair is matched like any value" `Quick
+            (has_signature "swap" "fun swap(pair : Pair(a, b)) : Pair(b, a)"
+               "fun swap(pair) = match pair with | Pair(a, b) -> Pair(b, a) end\n\
+                main = 1");
+          test_case "two values are matched together" `Quick
+            (has_signature "merge"
+               "fun merge(left : List(a), right : List(a)) : List(a) where a : \
+                Comparable"
+               "fun merge(left, right) =\n\
+               \  match Pair(left, right) with\n\
+               \  | Pair([], _) -> right\n\
+               \  | Pair(_, []) -> left\n\
+               \  | Pair(l :: ls, r :: rs) ->\n\
+               \      if l <= r then l :: merge(ls, right) else r :: \
+                merge(left, rs)\n\
+               \  end\n\
+                main = 1");
+          test_case "a match on a pair covers both parts" `Quick
+            (rejects
+               "2:3: this `match` does not cover every case: nothing matches \
+                `Pair(False, True)`"
+               "fun both(a, b) =\n\
+               \  match Pair(a, b) with\n\
+               \  | Pair(True, _) -> 1\n\
+               \  | Pair(False, False) -> 2\n\
+               \  end\n\
+                main = 1");
+          test_case "two pairs are compared" `Quick
+            (accepts "Bool" "main = Pair(1, \"one\") == Pair(1, \"one\")");
+          test_case "a pair of functions is not" `Quick
+            (rejects
+               "2:8: `==` cannot compare functions, but this is a Pair((Int) \
+                -> Int, Int), which holds one"
+               "fun f(n) = n + 1\nmain = Pair(f, 1) == Pair(f, 1)");
+          test_case "in a module of a program too" `Quick
+            (files_have_signatures
+               [ "main : Pair(Int, Int)" ]
+               [
+                 ( "A.nite",
+                   "module A exposing (twice)\nfun twice(n) = Pair(n, n)" );
+                 ("main.nite", "import A\nmain = A.twice(1)");
+               ]);
+          test_case "a function of Pair that an import lists" `Quick
+            (accepts "Int"
+               "import Pair exposing (first)\nmain = first(Pair(1, \"one\"))");
+          test_case "a type named Pair" `Quick
+            (rejects "1:6: the type `Pair` is already defined"
+               "type Pair(a, b) = Pair(a, b)\nmain = 1");
+          test_case "a type named Pair gets a hint" `Quick
+            (hints
+               "`Pair` is a type of the standard library, and every file has \
+                it without an import; give this one another name"
+               "type Pair(a, b) = Pair(a, b)\nmain = 1");
+          test_case "a constructor named Pair" `Quick
+            (rejects "1:12: the constructor `Pair` is already defined"
+               "type Two = Pair(Int, Int)\nmain = 1");
+          test_case "three values" `Quick
+            (rejects "1:8: `Pair` takes 2 arguments, but this call passes 3"
+               "main = Pair(1, 2, 3)");
+          test_case "three values are told where they belong" `Quick
+            (hints
+               "a pair is two values; three or more belong in a type that \
+                names each one, as in `type Point = Point(x : Float, y : \
+                Float, z : Float)`"
+               "main = Pair(1, 2, 3)");
+          test_case "one value has nothing more to say" `Quick
+            (has_no_hint "main = Pair(1)");
+          test_case "a part read with a dot" `Quick
+            (rejects
+               "1:19: `Pair` does not name its data, so it has no field named \
+                `first`"
+               "main = Pair(1, 2).first");
+          test_case "a part read with a dot is told the function" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `Pair.first(…)`"
+               "main = Pair(1, 2).first");
+          test_case "fst, as in OCaml and Haskell" `Quick
+            (rejects "1:8: there is no function named `fst` in scope"
+               "main = fst(Pair(1, 2))");
+          test_case "fst is told the function" `Quick
+            (hints "the function is `Pair.first`" "main = fst(Pair(1, 2))");
+          test_case "snd is told the function" `Quick
+            (hints "the function is `Pair.second`" "main = snd(Pair(1, 2))");
+          test_case "the module Tuple, as in Elm" `Quick
+            (rejects "1:8: the module `Tuple` is not imported"
+               "main = Tuple.first(Pair(1, 2))");
+          test_case "the module Tuple is told Pair" `Quick
+            (hints
+               "two values together are a pair, and its module is `Pair`: \
+                write `Pair.first`"
+               "main = Tuple.first(Pair(1, 2))");
+          test_case "the constructor Tuple is told Pair" `Quick
+            (hints
+               "two values together are written `Pair(…, …)`, as in `Pair(1, \
+                \"one\")`"
+               "main = Tuple(1, 2)");
+          test_case "the type Tuple is told Pair" `Quick
+            (hints
+               "the type of two values together is `Pair`, as in `Pair(Int, \
+                String)`"
+               "x : Tuple(Int, Int) = Pair(1, 2)\nmain = 1");
         ] );
       ( "the functions of Option and Result",
         [
@@ -2256,13 +2383,13 @@ let () =
           test_case "a declared type in a signature" `Quick
             (signatures
                [
-                 "type Pair(a, b) = Pair(a, b)";
-                 "fun swap(p : Pair(a, b)) : Pair(b, a)";
-                 "main : Pair(Float, Int)";
+                 "type Both(a, b) = Both(a, b)";
+                 "fun swap(p : Both(a, b)) : Both(b, a)";
+                 "main : Both(Float, Int)";
                ]
                (pair_type
-              ^ "fun swap(p) = match p with | Pair(x, y) -> Pair(y, x) end\n\
-                 main = swap(Pair(1, 2.5))"));
+              ^ "fun swap(p) = match p with | Both(x, y) -> Both(y, x) end\n\
+                 main = swap(Both(1, 2.5))"));
           test_case "a value that holds a function" `Quick
             (signatures
                [ "fun inc(n : Int) : Int"; "next : (Int) -> Int"; "main : Int" ]
@@ -2523,8 +2650,8 @@ let () =
                ("type Slot(shape) = Full(shape) | Empty\n" ^ shape_type
               ^ "main = 1"));
           test_case "a parameter listed twice" `Quick
-            (rejects "1:14: `Pair` already has a parameter named `a`"
-               "type Pair(a, a) = Pair(a, a)\nmain = 1");
+            (rejects "1:14: `Both` already has a parameter named `a`"
+               "type Both(a, a) = Both(a, a)\nmain = 1");
           test_case "a type variable that is not a parameter" `Quick
             (rejects "1:18: there is no type variable named `a` in scope"
                "type Slot = Full(a) | Empty\nmain = 1");
@@ -2536,8 +2663,8 @@ let () =
           test_case "a second type variable is added to the first" `Quick
             (hints
                "the type variables of a `type` are its parameters; to add this \
-                one, write `type Pair(a, b) = …`"
-               "type Pair(a) = Pair(a, b)\nmain = 1");
+                one, write `type Both(a, b) = …`"
+               "type Both(a) = Both(a, b)\nmain = 1");
           test_case "a type variable inside a function type" `Quick
             (rejects "1:25: there is no type variable named `a` in scope"
                "type Wrapper = Wrapper((a) -> Int)\nmain = 1");
@@ -2642,8 +2769,8 @@ let () =
             (accepts "Pile" "type Pile = List(Int, Int)\nmain = List(1, 2)");
           test_case "a constructor with the name and the data of its own type"
             `Quick
-            (accepts "Pair(Int, Int)"
-               "type Pair(a, b) = Pair(a, b)\nmain = Pair(1, 2)");
+            (accepts "Both(Int, Int)"
+               "type Both(a, b) = Both(a, b)\nmain = Both(1, 2)");
           test_case "an unknown type in the data of a constructor" `Quick
             (rejects "1:24: there is no type named `Missing`"
                "type Wrapper = Wrapper(Missing)\nmain = 1");
@@ -2690,19 +2817,19 @@ let () =
                "type Wrapper = Wrapper(Option)\nmain = 1");
           test_case "none where two are needed" `Quick
             (rejects
-               "2:5: `Pair` takes 2 type arguments, but none is given here"
-               (pair_type ^ "x : Pair = Pair(1, 2)\nmain = 1"));
+               "2:5: `Both` takes 2 type arguments, but none is given here"
+               (pair_type ^ "x : Both = Both(1, 2)\nmain = 1"));
           test_case "none where two are needed gets an example" `Quick
             (hints
-               "say what it holds, as in `Pair(Int, Int)`; in the signature of \
-                a `fun` a type variable will do, as in `Pair(a, b)`"
-               (pair_type ^ "x : Pair = Pair(1, 2)\nmain = 1"));
+               "say what it holds, as in `Both(Int, Int)`; in the signature of \
+                a `fun` a type variable will do, as in `Both(a, b)`"
+               (pair_type ^ "x : Both = Both(1, 2)\nmain = 1"));
           test_case "too many" `Quick
             (rejects "1:11: `Option` takes 1 type argument, but this gives it 2"
                "fun f(x : Option(Int, Float)) = 1\nmain = 1");
           test_case "too few" `Quick
-            (rejects "2:24: `Pair` takes 2 type arguments, but this gives it 1"
-               (pair_type ^ "type Wrapper = Wrapper(Pair(Int))\nmain = 1"));
+            (rejects "2:24: `Both` takes 2 type arguments, but this gives it 1"
+               (pair_type ^ "type Wrapper = Wrapper(Both(Int))\nmain = 1"));
           test_case "for a type that takes none" `Quick
             (rejects "1:11: `Int` takes no type arguments, but this gives it 1"
                "fun f(x : Int(Float)) = 1\nmain = 1");
@@ -2728,7 +2855,7 @@ let () =
           test_case "of a type with a parameter" `Quick
             (accepts "Option(Int)" "main = Some(1)");
           test_case "of a type with two parameters" `Quick
-            (accepts "Pair(Int, Float)" (pair_type ^ "main = Pair(1, 2.5)"));
+            (accepts "Both(Int, Float)" (pair_type ^ "main = Both(1, 2.5)"));
           test_case "nested" `Quick
             (accepts "Option(Option(Shape))"
                (shape_type ^ "main = Some(Some(Circle(1.0)))"));
@@ -2740,12 +2867,12 @@ let () =
             (has_type "wrap" "(a) -> Option(a)"
                "fun wrap(x) = Some(x)\nmain = 1");
           test_case "are used at more than one type" `Quick
-            (accepts "Pair(Option(Int), Option(Float))"
-               (pair_type ^ "main = Pair(Some(1), Some(1.5))"));
+            (accepts "Both(Option(Int), Option(Float))"
+               (pair_type ^ "main = Both(Some(1), Some(1.5))"));
           test_case "without data are used at more than one type" `Quick
-            (accepts "Pair(Option(Int), Option(Float))"
+            (accepts "Both(Option(Int), Option(Float))"
                (pair_type
-              ^ "main : Pair(Option(Int), Option(Float)) = Pair(None, None)"));
+              ^ "main : Both(Option(Int), Option(Float)) = Both(None, None)"));
           test_case "are functions" `Quick
             (accepts "Option(Int)" (apply ^ "main = apply(Some, 1)"));
           test_case "are functions of every argument" `Quick
@@ -2765,9 +2892,9 @@ let () =
                "empty = None\nmain = 1");
           test_case "several types that nothing settles" `Quick
             (rejects
-               "2:1: `both` is a Pair(Option(a), Option(b)), but nothing says \
+               "2:1: `both` is a Both(Option(a), Option(b)), but nothing says \
                 what `a` and `b` are"
-               (pair_type ^ "both = Pair(None, None)\nmain = 1"));
+               (pair_type ^ "both = Both(None, None)\nmain = 1"));
           test_case "main that nothing settles" `Quick
             (rejects "1:1: `main` is an Option(a), but nothing says what `a` is"
                "main = None");
@@ -3684,14 +3811,14 @@ let () =
           test_case "the local function is still generic in what is its own"
             `Quick
             (has_signature "both"
-               "fun both(box : Box(a)) : Pair(Pair(String, Int), Pair(String, \
+               "fun both(box : Box(a)) : Both(Both(String, Int), Both(String, \
                 String))"
                (box_type ^ pair_type
               ^ "fun both(box) =\n\
                 \  let\n\
-                \    fun beside(other) = Pair(box.label, other)\n\
+                \    fun beside(other) = Both(box.label, other)\n\
                 \  in\n\
-                \    Pair(beside(1), beside(\"one\"))\n\
+                \    Both(beside(1), beside(\"one\"))\n\
                  main = 1"));
           test_case "it is not generic in the type of a field that waits" `Quick
             (rejects
@@ -3701,17 +3828,17 @@ let () =
                 \  let\n\
                 \    fun get() = box.value\n\
                 \  in\n\
-                \    Pair(get() + 1, get() <> \"\")\n\
+                \    Both(get() + 1, get() <> \"\")\n\
                  main = 1"));
           test_case "the type of a field that waits is one type" `Quick
             (has_signature "both"
-               "fun both(box : Box(a)) : Pair(Pair(a, Int), Pair(a, String))"
+               "fun both(box : Box(a)) : Both(Both(a, Int), Both(a, String))"
                (box_type ^ pair_type
               ^ "fun both(box) =\n\
                 \  let\n\
-                \    fun beside(other) = Pair(box.value, other)\n\
+                \    fun beside(other) = Both(box.value, other)\n\
                 \  in\n\
-                \    Pair(beside(1), beside(\"one\"))\n\
+                \    Both(beside(1), beside(\"one\"))\n\
                  main = 1"));
           test_case "a function that it returns" `Quick
             (has_signature "same_as"
@@ -4398,7 +4525,7 @@ let () =
           test_case "a name is in scope in its branch" `Quick
             (accepts "Float"
                (pair_type
-              ^ "main = match Pair(1, 2.5) with | Pair(n, x) -> \
+              ^ "main = match Both(1, 2.5) with | Both(n, x) -> \
                  Int.to_float(n) +. x end"));
           test_case "a name is not in scope in the next branch" `Quick
             (rejects "1:50: there is no value named `x` in scope"
@@ -4586,7 +4713,7 @@ let () =
           test_case "a name twice in one pattern" `Quick
             (rejects "2:35: `x` is already defined"
                (pair_type
-              ^ "fun f(p) = match p with | Pair(x, x) -> x end\nmain = 1"));
+              ^ "fun f(p) = match p with | Both(x, x) -> x end\nmain = 1"));
           test_case "a name of an outer match" `Quick
             (rejects "1:61: `x` is already defined"
                "fun f(o, p) = match o with | Some(x) -> match p with | Some(x) \
@@ -4659,9 +4786,9 @@ let () =
           test_case "a combination that is missing" `Quick
             (rejects
                "2:12: this `match` does not cover every case: nothing matches \
-                `Pair(False, True)`"
+                `Both(False, True)`"
                (pair_type
-              ^ "fun f(p) = match p with | Pair(True, _) -> 1 | Pair(_, False) \
+              ^ "fun f(p) = match p with | Both(True, _) -> 1 | Both(_, False) \
                  -> 2 end\n\
                  main = 1"));
           test_case "False" `Quick
@@ -4694,10 +4821,10 @@ let () =
             (has_type "f" "(Int) -> Int"
                "fun f(n) = match n with | 0 -> 1 | other -> other end\nmain = 1");
           test_case "every combination covered" `Quick
-            (has_type "f" "(Pair(Bool, Bool)) -> Int"
+            (has_type "f" "(Both(Bool, Bool)) -> Int"
                (pair_type
-              ^ "fun f(p) = match p with | Pair(True, _) -> 1 | Pair(_, False) \
-                 -> 2 | Pair(False, True) -> 3 end\n\
+              ^ "fun f(p) = match p with | Both(True, _) -> 1 | Both(_, False) \
+                 -> 2 | Both(False, True) -> 3 end\n\
                  main = 1"));
           test_case "a branch after a wildcard" `Quick
             (rejects "2:50: this branch can never be chosen"
@@ -4837,8 +4964,8 @@ let () =
             (rejects
                "2:8: `/=` needs to know the type of what it compares, but \
                 nothing in `main` says what `a` and `b` are in \
-                `Pair(Option(a), Option(b))`"
-               (pair_type ^ "main = Pair(None, None) /= Pair(None, None)"));
+                `Both(Option(a), Option(b))`"
+               (pair_type ^ "main = Both(None, None) /= Both(None, None)"));
           test_case "a type variable inside a declared type" `Quick
             (rejects
                "1:49: `==` cannot compare functions, but this is an Option(t), \
@@ -5036,16 +5163,16 @@ let () =
           test_case "a constraint is passed on through a declared type" `Quick
             (has_signature "g" "fun g(x : a, y : b) : Bool where a : Eq, b : Eq"
                (pair_type ^ generic_same
-              ^ "fun g(x, y) = same(Pair(x, y), Pair(x, y))\nmain = g(1, True)"
+              ^ "fun g(x, y) = same(Both(x, y), Both(x, y))\nmain = g(1, True)"
                ));
           test_case "a constraint is passed on through a local value" `Quick
             (has_signature "f" "fun f(x : a) : Bool where a : Eq"
                (generic_same ^ "fun f(x) = let g = same in g(x, x)\nmain = f(1)"));
           test_case "the result can be built from what is compared" `Quick
             (has_signature "pair_max"
-               "fun pair_max(a : a, b : a) : Pair(a, a) where a : Comparable"
+               "fun pair_max(a : a, b : a) : Both(a, a) where a : Comparable"
                (pair_type
-              ^ "fun pair_max(a, b) = if a > b then Pair(a, b) else Pair(b, a)\n\
+              ^ "fun pair_max(a, b) = if a > b then Both(a, b) else Both(b, a)\n\
                  main = pair_max(1, 2)"));
           test_case "a function that calls itself" `Quick
             (has_signature "insert"
@@ -5610,8 +5737,8 @@ let () =
                 even a function; to leave functions out, add `t : Eq` to the \
                 `where` clause of `f`"
                (pair_type ^ generic_same
-              ^ "fun f(x : t, y : u) : Bool where u : Eq = same(Pair(x, y), \
-                 Pair(x, y))\n\
+              ^ "fun f(x : t, y : u) : Bool where u : Eq = same(Both(x, y), \
+                 Both(x, y))\n\
                  main = 1"));
           test_case "an annotation that the constraint rules out" `Quick
             (rejects
@@ -5773,18 +5900,18 @@ let () =
             (rejects
                "3:8: `same` needs to know the type of what it compares, but \
                 nothing in `main` says what `a` and `b` are in \
-                `(Pair(Option(a), Option(b)), Pair(Option(a), Option(b))) -> \
+                `(Both(Option(a), Option(b)), Both(Option(a), Option(b))) -> \
                 Bool`"
                (pair_type ^ generic_same
-              ^ "main = same(Pair(None, None), Pair(None, None))"));
+              ^ "main = same(Both(None, None), Both(None, None))"));
           test_case
             "a type that the function is generic in and one that it is not"
             `Quick
             (rejects
                "2:15: `==` needs to know the type of what it compares, but \
-                nothing in `f` says what `b` is in `Pair(a, Option(b))`"
+                nothing in `f` says what `b` is in `Both(a, Option(b))`"
                (pair_type
-              ^ "fun f(x, y) = Pair(x, None) == Pair(y, None)\nmain = 1"));
+              ^ "fun f(x, y) = Both(x, None) == Both(y, None)\nmain = 1"));
           test_case "a local value that a later use settles" `Quick
             (accepts "Bool" (generic_same ^ "main = let g = same in g(1, 2)"));
           test_case "an annotation on a value settles it" `Quick

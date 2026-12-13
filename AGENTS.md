@@ -62,7 +62,8 @@ raise it instead of working around the rule.
   module has one name in a file: the one its import gives it with `as`, or
   else its whole name.
 - **The standard library is part of the compiler.** Every file has its
-  `Int`, `Float`, `String`, `List`, `Option` and `Result` without an import.
+  `Int`, `Float`, `String`, `List`, `Option`, `Result` and `Pair` without an
+  import.
   That brings capitalised names only: a function always has its module in
   front, as in `Float.round` and `List.map`, unless an import lists it.
 - **Types are inferred.** Every annotation is optional, a `fun` is generic in

@@ -1,0 +1,18 @@
+# The elements of two lists that are each in order, in order.
+fun merge(left, right) =
+  match Pair(left, right) with
+  | Pair([], _) -> right
+  | Pair(_, []) -> left
+  | Pair(l :: ls, r :: rs) ->
+      if l <= r then l :: merge(ls, right) else r :: merge(left, rs)
+  end
+
+# The least and the greatest of a number and a list of more.
+fun bounds(first, rest) =
+  List.fold(rest, Pair(first, first), fn (so_far, n) ->
+    Pair(
+      if n < Pair.first(so_far) then n else Pair.first(so_far),
+      if n > Pair.second(so_far) then n else Pair.second(so_far)
+    ))
+
+main = Pair(merge([1, 4, 9], [2, 3, 10]), bounds(3, [8, 1, 5]))

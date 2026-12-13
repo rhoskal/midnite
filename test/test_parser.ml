@@ -1279,9 +1279,23 @@ let () =
                "x : (Int) = 1");
           test_case "several parenthesized types are not a tuple" `Quick
             (hints
-               "finish the function type, as in `(Int, Float) -> Bool`; there \
-                are no tuple types yet"
+               "finish the function type, as in `(Int, Float) -> Bool`; two \
+                values together are a pair, whose type is written `Pair(Int, \
+                Float)`"
                "x : (Int, Float) = 1");
+          test_case "two values in parentheses are not a pair" `Quick
+            (fails_with "1:10: expected `)` to close this `(`, but found `,`"
+               "main = (1, \"one\")");
+          test_case "two values in parentheses are told how a pair is written"
+            `Quick
+            (hints
+               "parentheses around a value only group; two values together are \
+                a pair, written `Pair(first, second)`, and three or more \
+                belong in a type that names each one"
+               "main = (1, \"one\")");
+          test_case "parentheses that are not closed have nothing to suggest"
+            `Quick
+            (has_no_hint "main = (1 + 2");
           test_case "empty parentheses are not a type" `Quick
             (hints
                "a function that takes nothing is written with a result, as in \
@@ -2734,7 +2748,8 @@ let () =
           test_case "parentheses only group" `Quick
             (hints
                "parentheses in a pattern only group, as in `(first :: rest) :: \
-                others`; there are no tuples yet"
+                others`; two values together are a pair, which is matched with \
+                `Pair(first, second)`"
                "main = match x with | (a, b) -> 1 end");
           test_case "parentheses that are not closed" `Quick
             (fails_with "1:31: expected `)` to close this `(`, but found `->`"

@@ -426,8 +426,9 @@ let rec parse_type ?(ends = false) parser : Ast.type_expr =
                   "write the type without parentheses, or finish the function \
                    type, as in `(Int) -> Int`"
               | _ ->
-                  "finish the function type, as in `(Int, Float) -> Bool`; \
-                   there are no tuple types yet")
+                  "finish the function type, as in `(Int, Float) -> Bool`; two \
+                   values together are a pair, whose type is written \
+                   `Pair(Int, Float)`")
             "parentheses in a type are only for the parameters of a function, \
              so `->` has to follow them")
   | _ ->
@@ -746,7 +747,19 @@ and parse_prefix parser : Ast.expr =
   | LParen ->
       ignore (advance parser);
       let inner = parse_expr parser 0 in
-      let close = expect parser Token.RParen "`)` to close this `(`" in
+      (* [(1, "one")], as most languages write a tuple. The token is read
+         directly: the message is the one that [expect] gives. *)
+      let close =
+        expect parser Token.RParen "`)` to close this `(`"
+          ?hint:
+            (match parser.current.kind with
+            | Comma ->
+                Some
+                  "parentheses around a value only group; two values together \
+                   are a pair, written `Pair(first, second)`, and three or \
+                   more belong in a type that names each one"
+            | _ -> None)
+      in
       (* Parentheses leave no node behind, but the location covers them. *)
       Ast.mk (Location.merge tok.location close.location) inner.node
   | Minus -> (
@@ -1276,7 +1289,8 @@ and parse_pattern_operand parser : Ast.pattern =
               | Comma ->
                   Some
                     "parentheses in a pattern only group, as in `(first :: \
-                     rest) :: others`; there are no tuples yet"
+                     rest) :: others`; two values together are a pair, which \
+                     is matched with `Pair(first, second)`"
               | _ -> None)
             (Printf.sprintf "expected `)` to close this `(`, but found %s"
                (found close)))
