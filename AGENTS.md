@@ -47,7 +47,8 @@ raise it instead of working around the rule.
 - **Few operators.** A function is the default, and a new operator has to
   earn its place. The aim is a language that does not fill up with symbols,
   as Haskell's libraries do, not one that never gets another. A pipe, `|>`,
-  is one that earns it: it is wanted, and not designed yet.
+  is one that earns it: `value |> f(a)` means `f(value, a)`. It is designed,
+  in `docs/language.md`, and not built yet.
 - **Whitespace is not significant.**
 - **`fun` declares a named function and `fn` an anonymous one.** A function
   with a name is always a `fun`: a value is never just an `fn`. Top-level

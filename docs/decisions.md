@@ -775,6 +775,78 @@ reopen.
   parses, with `| [], _ -> …` for a branch. It would be a second way to write
   what `Pair` does, for the sake of one word.
 
+## Why the pipe is this way
+
+The pipe and the two functions that chain an `Option` or a `Result` are
+designed, and [described](language.md#the-pipe-operator) as they will be.
+That the piped value is the first argument was never open: the library is
+data first, and every other value has a name. These are the choices in the
+rest that someone will want to reopen.
+
+- **The right of a pipe is a call, with its parentheses.** Elm, F#, OCaml
+  and Gleam pipe into a bare name, `numbers |> List.length`. Here a call has
+  parentheses and a name without them is the function as a value, in every
+  place, and that would be the one place where a bare name is called. It
+  would also be a second spelling of `numbers |> List.length()`. Elixir
+  takes both, and its formatter writes the parentheses. An `fn` on the right
+  would take the rest of the pipeline with it, since its body extends as far
+  to the right as it can. Allowing either later breaks no program.
+- **Anything that can be called can stand there, not only a name.** The
+  narrower rule would take `f()`, `Shape.area()` and `Some()` and refuse
+  `adder(3)()` and `button.on_click()`. It buys nothing: the one rule, that
+  the value goes in front of the arguments of the call on the right, already
+  says what each of them means.
+- **The value is always the first argument.** Gleam reads `x |> f(a)` as
+  `f(x, a)` and, where that does not type check, as `f(a)(x)`. What a call
+  means would then depend on a type, and an error in a piped call would have
+  to be about one of two readings. There is no mark for another place
+  either, as in Gleam's `x |> f(a, _)`: it would be a second way to write an
+  anonymous function, and `_` has no value here. A value that is not the
+  first argument of the next step gets a name.
+- **A piped call gives its named arguments by name.** The pipe could have
+  let them go, on the grounds that a pipeline is short. A pipeline is where
+  a call is read fastest, and `|> List.take(3)` is the call that the names
+  are there to prevent. It also keeps the pipe from changing anything but
+  where one value is written: a piped call becomes a direct one, and back,
+  by moving that value.
+- **`|>` binds more tightly than the comparisons and more loosely than
+  everything that makes a value.** This is where Elixir has it. In Elm it is
+  the loosest operator, so `numbers |> List.length == 3` pipes into a
+  comparison, and what a pipe can take whole there, `ready and done |> f`, is
+  a `Bool` that nobody pipes. As the tightest, like the dot of a method
+  call, `a ++ b |> List.reverse()` would reverse `b` alone and say nothing,
+  and a line that starts with `|>` reads as working on all of the line above
+  it. The three differ in what a program means, not in which programs
+  compile, so none of them can be changed for another later, and the rule of
+  picking the stricter one does not choose.
+- **An operator after the call on the right is an error.** By the table,
+  `x |> f() + 1` is `x |> (f() + 1)`, which pipes into something that is not
+  a call. Since the right of a pipe has to be a call, the parser could stop
+  there and read `(x |> f()) + 1`. A pipe would then bind more tightly on
+  its right than on its left, which no row of a table says, and
+  `a + b |> f() + c` would group in a way that has to be learnt. The error
+  is the stricter rule, and reading it the other way later breaks no
+  program.
+- **A pipe after an `if` belongs to its `else`.** It is the rule for every
+  operator, and here it bites, because a pipeline is written down the page
+  and the line that starts with `|>` looks as if it took everything above
+  it. A rule against it would have to make the line break count, or refuse
+  `if c then a |> f() else b |> g()`, which is what was meant. It is left to
+  the formatter to show by its indentation.
+- **`and_then`, not `flat_map`.** The name reads as what a program does with
+  it: this, and then that. `flat_map` says how it is done, a `map` and a
+  `flatten`, fits beside `List.flatten` and would bring a `List.flat_map`
+  after it. `bind` is Haskell's word and says nothing to anyone else, `try`
+  reads as catching an exception, and `then` is reserved. `and_then` had
+  been held back because it reads well only after a pipe.
+- **A pipe is a node of its own in the AST, not a call that the parser makes
+  of it.** As a call it would cost the type checker and the backend nothing,
+  and a function that calls itself through a pipe would be a loop with no
+  work. But a message has to speak of what is written:
+  `numbers |> List.length(1)` passes one argument between its parentheses,
+  and a call would report two. A hint would show the direct call to someone
+  who wrote a pipeline, and a formatter could not print the pipe back.
+
 ## Grammar constraints
 
 Found with throwaway LALR(1) grammars covering declarations, calls, `if`,
@@ -917,13 +989,19 @@ as chosen parses without conflicts. These are the walls nearby:
   are an error today that points to double quotes; which functions count and
   reach characters; what splitting on an empty `String` gives; and whether a
   pattern can match the start of a `String`, which the grammar has room for.
-- **Chaining an `Option` or a `Result`.** The two modules have a default
-  for a missing value and a function over a value that is there, and no
-  function for a second step that may fail in its turn, which Elm calls
-  `andThen`. Without a pipe operator such calls nest, one inside the next
-  and read from the inside out, and a `match` says the same thing in reading
-  order. There will be a pipe operator, which has a question of its own
-  below. Open: the name, since `and_then` reads well only after a pipe.
+- **From an `Option` to a `Result` and back.** A chain often starts with a
+  step that has no answer to give, such as `List.first`, and goes on with one
+  that says why it failed. The function between them would be
+  `Option.to_result(option, ~error = "no numbers")`, and nothing but a
+  `match` does that today. Its mirror, `Result.to_option`, belongs in
+  `Result` by the rule that a function lives in the module of its first
+  argument. `Option` would then import `Result` and `Result` would import
+  `Option`, and imports cannot form a cycle. Open: whether only one of the
+  two is there, whether both go into one module against that rule, as
+  `Result.fromMaybe` and `Result.toMaybe` do in Elm, or whether the two
+  types move into one module. The first costs the output something as well:
+  with `Option` importing `Result`, every program that builds a `Some` loads
+  both modules.
 - **Putting a value into a string.** `"hello, #{name}"` reads better than
   `"hello, " <> name`, and it is type safe under one rule: what stands between
   the braces is an expression of type `String`, and the literal means the
@@ -987,9 +1065,13 @@ as chosen parses without conflicts. These are the walls nearby:
   that can be seen at a glance, and a shorthand, `~width`, that cannot be
   taken for an argument by position. It is built this way. To be weighed
   again, keep or drop, once there are programs that use it; nothing else in
-  the design depends on the answer. Dropping it changes every call that names an argument, which a
-  tool can do, and that is why the data of a constructor was kept without
-  the mark.
+  the design depends on the answer, the pipe included. A pipeline is where
+  the mark will be read most, since the value without a name is on the other
+  side of the `|>` and what stands between the parentheses is mostly named:
+  `|> List.take(~count = 3) |> List.join(~separator = ", ")`. That is the
+  place to judge it by. Dropping it changes every call that names an
+  argument, which a tool can do, and that is why the data of a constructor
+  was kept without the mark.
 - **A reserved word as the name of an argument.** `with` is the word that
   would read best in `List.zip(names, ~with = ages)`, and later in something
   like `String.replace(text, ~each = "a", ~with = "b")`. It is reserved, so
@@ -999,19 +1081,18 @@ as chosen parses without conflicts. These are the walls nearby:
   the name at the call would have to differ from the name in the body, as a
   label does in Swift, or these functions take another word. Nothing needs
   the answer yet, and `List.zip` takes both its lists by position meanwhile.
-- **A pipe operator.** Wanted, and not designed. It is a second way to
-  write a call, and a new operator has to earn its place: that rule is there
-  to keep the language from filling up with symbols, as Haskell's libraries
-  do, and not to keep every operator out. A pipe earns it. Calls that nest
-  read from the inside out, and an argument with a name ends up far from the
-  function it belongs to, as the separator does in
-  `List.join(List.take(numbers, ~count = 3), ~separator = ", ")`. It parses,
-  as `|>`, and the rest leaves it one place to fill: the parameters without
-  a name come first, so what a function works on is its first argument, as
-  in `text |> String.pad(~width = 10, ~fill = " ")`. Open: everything else
-  about it, starting with what may stand on its right; and with it the
-  functions that chain an `Option` or a `Result`, which read well only after
-  a pipe.
+  The pipe does not press for it: `names |> List.zip(ages)` reads as well by
+  position as the direct call does.
+- **What a pipe can still be given.** Each of these was left out as the
+  stricter choice, and adding it breaks no program: a bare name on the right
+  of a `|>`, as in `numbers |> List.length`; an `fn` there; an operator
+  after the call on the right, read as working on the whole pipeline, as in
+  `x |> f() + 1`; a mark for a place other than the first, as in
+  `x |> f(a, _)`; and a value piped into a first parameter that has a `~`,
+  or into the first field of a constructor that names its data. Not on this
+  list, because nothing is designed: an operator that makes one function of
+  two, which Elm writes `>>`. It would be the second operator about
+  functions, and has to earn its place on its own.
 - **What records can still be given.** Each of these was left out as the
   stricter choice, and adding it breaks no program: named arguments in any
   order; `..` for the other fields in a pattern; the dot on a type whose

@@ -6,7 +6,8 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-a type for one character, are [at the end](#designed-not-implemented-yet).
+a pipe operator and a type for one character, are
+[at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
 
@@ -1734,7 +1735,7 @@ main =
 - **A `match` is still what does everything else,** such as two different
   answers for `Some` and `None`, or a second step that may fail in its turn.
   The functions for that second step, which Elm calls `andThen`, are
-  [not there yet](#not-designed-yet).
+  [designed and not built](#chaining-an-option-or-a-result).
 - **What another language calls one of them is an error that names it:**
   `Option.withDefault`, `Option.value` and `Option.unwrap_or` say
   `Option.with_default`, and `Result.mapError` and `Result.map_err` say
@@ -2185,6 +2186,172 @@ The compiler rejects everything in this section today. The design is settled
 enough to write down, so that new work heads the same way. The points still
 open are in [decisions.md](decisions.md).
 
+### The pipe operator
+
+`|>` passes the value on its left to the call on its right, as the first
+argument of that call:
+
+```
+fun even?(n) = n mod 2 == 0
+
+main =
+  List.range(1, ~through = 10)
+  |> List.filter(even?)
+  |> List.take(~count = 3)
+  |> List.map(Int.to_string)
+  |> List.join(~separator = ", ")
+```
+
+`midnite run` will print `2, 4, 6`. Without the pipe the same calls nest, and
+read from the inside out:
+
+```
+main =
+  List.join(
+    List.map(
+      List.take(List.filter(List.range(1, ~through = 10), even?), ~count = 3),
+      Int.to_string
+    ),
+    ~separator = ", "
+  )
+```
+
+- **`value |> f(a, b)` means `f(value, a, b)`.** The value goes in front of
+  the arguments that are written. A pipe is another way to write a call and
+  nothing more: the types, the names of the arguments and what the program
+  does are those of the call.
+- **What stands on the right is a call, with its parentheses:**
+  `numbers |> List.length()`. A function is called with parentheses here as
+  everywhere, and a name without them is the function as a value, so
+  `numbers |> List.length` is an error that says to write `List.length()`.
+  So is an `fn` on the right, and anything else that is not a call.
+- **Anything that can be called can be piped into,** by the one rule: a
+  `fun` of the file or of another module, a parameter or a value that holds
+  a function, and a [constructor](#constructors) that carries data without
+  names, so that `n |> Some()` is `Some(n)`.
+- **The value is always the first argument.** `10 |> adder(3)` is
+  `adder(10, 3)`, an error where `adder` takes one argument, and never
+  `adder(3)(10)`: the function that `adder(3)` returns is called with its own
+  parentheses, `10 |> adder(3)()`. Nothing marks another place for the value
+  to go to. A value that is not the first argument of the next call gets a
+  name in a `let`, or the call is written out.
+- **An argument with a name is given by name, as in any call.**
+  `numbers |> List.take(~count = 3)` is the call
+  `List.take(numbers, ~count = 3)`, and `numbers |> List.take(3)` is the
+  error that `List.take(numbers, 3)` is. A piped call names its function, so
+  [the names](#named-arguments) are checked wherever they are in a call that
+  is written out.
+- **The value takes the place of a parameter without a `~`.** So nothing is
+  piped into a function whose first parameter has a `~`, into a function
+  without parameters, or into a constructor that
+  [names its data](#named-data), which is given by name.
+- **`|>` binds more loosely than the operators that make a value and more
+  tightly than the ones that ask about one.** It has a row of its own in the
+  [table](#operators), between the comparisons and `::` and `++`:
+
+  ```
+  a + b |> Int.to_string()            # pipes the sum
+  first :: rest |> List.reverse()     # reverses the whole list
+  numbers |> List.length() == 3       # compares what the call returns
+  not numbers |> List.empty?()        # not (numbers |> List.empty?())
+  x == y |> f()                       # x == (y |> f())
+  ```
+
+- **It groups from the left:** `a |> f() |> g()` is `g(f(a))`.
+- **An operator that binds more tightly takes the call with it.**
+  `numbers |> List.length() + 1` pipes into `List.length() + 1`, which is
+  not a call, so it is an error that says to write
+  `(numbers |> List.length()) + 1`.
+- **A pipeline is written over as many lines as it needs.** Whitespace is
+  not significant, and no expression starts with `|>`, so a line that begins
+  with one goes on with the expression above it. That is the habit, and not
+  a rule: `|>` at the end of a line means the same.
+- **`if`, `let` and `fn` extend as far to the right as they can,** past a
+  `|>` as past any other operator. A pipe that follows one belongs to its
+  last part:
+
+  ```
+  if ready then numbers else []
+  |> List.map(double)                 # else ([] |> List.map(double))
+  ```
+
+  To pipe the whole `if`, put it in parentheses. A `match` ends at its
+  `end`, so `match … end |> f()` pipes the `match`.
+- **`|>` is one token.** In a branch of a `match`, a line that starts with
+  `|>` goes on with the body of the branch, and one that starts with `|` is
+  the next branch. `| >` with a space between is an error that says to write
+  `|>`.
+- **Types are settled in reading order,** as everywhere: the value first,
+  then the arguments. The parameter of an `fn` in a later step has its type
+  from the value that reaches it, as in
+  `users |> List.map(fn (user) -> user.name)`.
+- **An error speaks of what is written.** A value that does not fit the
+  first parameter is reported at the value, as the value before the `|>`. A
+  call with too many arguments or too few says how many the function takes,
+  and that one of those passed is the value before the `|>`.
+- **The JavaScript is that of the call:** `f(value, a, b)`. A function that
+  calls itself through a pipe as the last thing it does is
+  [a loop](#javascript-output), like one that calls itself directly.
+
+Spellings from other languages will be errors that say what to write:
+
+| Written | What the error says |
+|---|---|
+| `numbers \| List.map(f)` | `\|` is not an operator: `\|>` passes a value to a function, and `or` stands between two `Bool`s |
+| `f <\| x`, `f $ x` | To write the call with its parentheses, `f(x)` |
+| `f >> g`, `f << g` | That no operator makes one function of two: `fn (x) -> g(f(x))`, or a value piped through both |
+| `numbers.map(f)` | What it says today, to write `List.map(numbers, …)`, and that a chain of such calls is `numbers \|> List.map(…)` |
+| `x \|> f(a, _)` | That the value before a `\|>` is always the first argument |
+
+A `|` in the body of a branch of a `match` starts the next branch, whatever
+was meant by it.
+
+### Chaining an `Option` or a `Result`
+
+[`Option` and `Result`](#option-and-result) each get a function for a next
+step that may fail in its turn, which Elm calls `andThen`:
+
+| Function | Type | Result |
+|---|---|---|
+| `Option.and_then(option, f)` | `(Option(a), (a) -> Option(b)) -> Option(b)` | What `f` makes of the value of a `Some`, which is an `Option` already. `None` stays `None`, and `f` is not called |
+| `Result.and_then(result, f)` | `(Result(a, b), (a) -> Result(c, b)) -> Result(c, b)` | What `f` makes of the value of an `Ok`, which is a `Result` already. An `Err` stays as it is, and `f` is not called |
+
+```
+fun half(n) =
+  if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
+
+fun eighth(n) = half(n) |> Result.and_then(half) |> Result.and_then(half)
+
+# The name at the place that the first of `places` gives.
+fun chosen(places, names) =
+  places
+  |> List.first()
+  |> Option.and_then(fn (index) -> List.at(names, ~index))
+  |> Option.with_default(~fallback = "nobody")
+
+main = [eighth(40), eighth(12)]
+```
+
+`midnite run` will print `[Ok(5), Err("3 is odd")]`.
+
+- **`and_then` is `map` for a function that can fail itself.** `Option.map`
+  with such a function gives an `Option(Option(a))`, and `Option.and_then`
+  gives an `Option(a)`: `None` if either step had no answer.
+- **The chain stops at the first step that fails.** The steps after it are
+  not called, and what comes out is that step's `None` or `Err`.
+- **Every step of a `Result` chain has one type of error.**
+  [`Result.map_error`](#option-and-result) makes the error of a step into
+  the one that the others have.
+- **The name is the same in both modules,** as `map` and `with_default` are,
+  and the module in front says which one is meant.
+- **The function comes after what it works on, and has no name,** by the
+  [rule of the library](#the-standard-library).
+- **What another language calls one of them will be an error that names
+  it:** `andThen`, `flat_map`, `flatMap`, `bind`, `try` and `chain`, in
+  either module.
+- **Nothing turns an `Option` into a `Result` or back.** A `match` does, and
+  a function for it is an [open question](decisions.md).
+
 ### Standard types
 
 `Bool` is declared for every program, and `Option` and `Result` are
@@ -2236,12 +2403,12 @@ What happens to the indentation of the lines is not decided.
 ### Not designed yet
 
 Type aliases, patterns in place of a parameter, conditions and alternatives
-on a branch of a `match`, a pipe operator, putting a value into a string
-literal, packages, foreign functions that a program declares, and how numbers
-are represented. In the library: sorting a list, the functions that chain one
-`Option` or `Result` onto the next, reading a number from a `String`, and
-splitting a `String`, replacing a part of one, trimming it or changing its
-case. There are no tuples: a [pair](#pair) holds two values, and more belong
+on a branch of a `match`, an operator that makes one function of two, putting
+a value into a string literal, packages, foreign functions that a program
+declares, and how numbers are represented. In the library: sorting a list,
+turning an `Option` into a `Result` or back, reading a number from a
+`String`, and splitting a `String`, replacing a part of one, trimming it or
+changing its case. There are no tuples: a [pair](#pair) holds two values, and more belong
 in a type that [names each one](#named-data). `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a
 [function that returns a `Bool`](#predicates). The open questions for some of
