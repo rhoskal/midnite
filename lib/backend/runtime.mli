@@ -4,8 +4,9 @@
     needs: [Int] operations that must stay whole numbers and must fail rather
     than produce [NaN] or [Infinity], conversions from [Float] to [Int], the
     text of a [Float], the test for two values of a declared type or two lists
-    being equal, and what builds a list. A module only includes the helpers it
-    uses.
+    being equal, what builds a list, and what counts the characters of a
+    [String], which JavaScript holds in units of UTF-16. A module only includes
+    the helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -32,6 +33,14 @@ type helper =
   | Append
       (** [$append(left, right)]: the elements of [left] followed by those of
           [right]. *)
+  | Length  (** [$length(text)]: the number of characters of a [String]. *)
+  | Offset
+      (** [$offset(text, count)]: where the first [count] characters of a
+          [String] end, in the units that JavaScript counts: 0 when [count] is 0
+          or less, and the length of the [String] when it has no more characters
+          than that. *)
+  | Take  (** [$take(text, count)]: the first [count] characters. *)
+  | Drop  (** [$drop(text, count)]: what follows the first [count]. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

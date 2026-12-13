@@ -619,6 +619,32 @@ let other_names =
     (("String", "fromFloat"), ("Float", "to_string"));
     (("String", "fromChar"), ("Char", "to_string"));
     (("String", "from_char"), ("Char", "to_string"));
+    (("String", "len"), ("String", "length"));
+    (("String", "size"), ("String", "length"));
+    (("String", "get"), ("String", "at"));
+    (("String", "nth"), ("String", "at"));
+    (("String", "char_at"), ("String", "at"));
+    (("String", "charAt"), ("String", "at"));
+    (("String", "left"), ("String", "take"));
+    (("String", "drop_left"), ("String", "drop"));
+    (("String", "dropLeft"), ("String", "drop"));
+    (("String", "pad_left"), ("String", "pad_start"));
+    (("String", "padLeft"), ("String", "pad_start"));
+    (("String", "pad_leading"), ("String", "pad_start"));
+    (("String", "padStart"), ("String", "pad_start"));
+    (("String", "pad_right"), ("String", "pad_end"));
+    (("String", "padRight"), ("String", "pad_end"));
+    (("String", "pad_trailing"), ("String", "pad_end"));
+    (("String", "padEnd"), ("String", "pad_end"));
+    (("String", "toList"), ("String", "to_list"));
+    (("String", "chars"), ("String", "to_list"));
+    (("String", "to_chars"), ("String", "to_list"));
+    (("String", "codepoints"), ("String", "to_list"));
+    (("String", "to_charlist"), ("String", "to_list"));
+    (("String", "fromList"), ("List", "to_string"));
+    (("String", "from_list"), ("List", "to_string"));
+    (("String", "of_list"), ("List", "to_string"));
+    (("String", "from_chars"), ("List", "to_string"));
     (("Char", "toCode"), ("Char", "to_int"));
     (("Char", "to_code"), ("Char", "to_int"));
     (("Char", "code"), ("Char", "to_int"));
@@ -667,30 +693,49 @@ let other_ways =
      changes its case: that takes Unicode's tables; for the letters `a` to \
      `z`, compare, as in `'a' <= char and char <= 'z'`"
   in
-  List.map
-    (fun name -> (("Char", name), no_case))
-    [
-      "isUpper";
-      "is_upper";
-      "is_uppercase";
-      "isLower";
-      "is_lower";
-      "is_lowercase";
-      "isAlpha";
-      "is_alpha";
-      "is_alphabetic";
-      "is_letter";
-      "toUpper";
-      "to_upper";
-      "to_uppercase";
-      "uppercase_ascii";
-      "upcase";
-      "toLower";
-      "to_lower";
-      "to_lowercase";
-      "lowercase_ascii";
-      "downcase";
-    ]
+  let no_slice =
+    "there is no slice: drop what comes before the part and take the part, as \
+     in `text |> String.drop(~count = 2) |> String.take(~count = 3)` for the \
+     three characters from position 2 on"
+  in
+  let no_reverse =
+    "reverse the list of its characters: `text |> String.to_list() |> \
+     List.reverse() |> List.to_string()`"
+  in
+  let no_empty = "compare it with the empty String: `text == \"\"`" in
+  [
+    (("String", "slice"), no_slice);
+    (("String", "sub"), no_slice);
+    (("String", "substring"), no_slice);
+    (("String", "reverse"), no_reverse);
+    (("String", "is_empty"), no_empty);
+    (("String", "isEmpty"), no_empty);
+    (("String", "empty?"), no_empty);
+  ]
+  @ List.map
+      (fun name -> (("Char", name), no_case))
+      [
+        "isUpper";
+        "is_upper";
+        "is_uppercase";
+        "isLower";
+        "is_lower";
+        "is_lowercase";
+        "isAlpha";
+        "is_alpha";
+        "is_alphabetic";
+        "is_letter";
+        "toUpper";
+        "to_upper";
+        "to_uppercase";
+        "uppercase_ascii";
+        "upcase";
+        "toLower";
+        "to_lower";
+        "to_lowercase";
+        "lowercase_ascii";
+        "downcase";
+      ]
 
 (* Fail unless [interface] exposes a value or a function called [name]. *)
 let offers_value (interface : interface) (name : string Ast.located) =
@@ -1949,6 +1994,19 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
                 (with_ints to_annotate)))
         message
   | Read _ -> invalid_arg "Type_checker: a read that the reads did not settle"
+
+(* How this file writes the function [name] of the module [module_name] of the
+   standard library, if that module has one. *)
+let library_function env module_name name =
+  Names.fold
+    (fun _ (imported : imported) found ->
+      if
+        imported.interface.standard
+        && imported.interface.module_name = module_name
+        && Names.mem name imported.interface.values
+      then Some (imported.called ^ "." ^ name)
+      else found)
+    env.modules.imports None
 
 (* How a call of the function [name] is written, as far as the names of its
    arguments go: [pad(…, ~width = …, ~fill = …)]. [first] is what to write for
@@ -3715,23 +3773,29 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
              Printf.sprintf
                ": the value before the `|>` and %d between the parentheses"
                written));
-  (* The function of [Int], of [Float] or of [Char] that is called, if it is
-     one: its module and its name there. The ones that take a value of one
-     of those types and give one back are conversions. *)
-  let conversion =
+  (* The function of another module that is called, if it is one: the module,
+     the name of the function there, and the name that this call writes. *)
+  let imported_function =
     match callee.node with
-    | Var name -> (
-        match Names.find_opt name env.names with
-        | Some { imported_from = Some (("Int" | "Float" | "Char") as from); _ }
-          ->
-            let prefix = from ^ "." in
+    | Var written -> (
+        match Names.find_opt written env.names with
+        | Some { imported_from = Some from; _ } ->
             Some
               ( from,
-                if String.starts_with ~prefix name then
-                  String.sub name (String.length prefix)
-                    (String.length name - String.length prefix)
-                else name )
+                (match String.rindex_opt written '.' with
+                | Some dot ->
+                    String.sub written (dot + 1)
+                      (String.length written - dot - 1)
+                | None -> written),
+                written )
         | _ -> None)
+    | _ -> None
+  in
+  (* The functions of [Int], of [Float] and of [Char] that take a value of
+     one of those types and give one back are conversions. *)
+  let conversion =
+    match imported_function with
+    | Some ((("Int" | "Float" | "Char") as from), name, _) -> Some (from, name)
     | _ -> None
   in
   let converts = Option.is_some conversion in
@@ -3765,6 +3829,30 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                     (Printf.sprintf
                        "`%s.to_string` takes %s; for %s, use `%s.to_string(…)`"
                        from (a param) (a argument_type) its_module)
+            | _ -> (
+                (* [List.length(text)]: a list and a String have functions of
+                   the same names for what they work on. *)
+                match (imported_function, resolve argument_type) with
+                | Some (from, name, written), given when index = 0 ->
+                    Option.map
+                      (Printf.sprintf "`%s` takes %s; for %s, use `%s(…)`"
+                         written (a param) (a argument_type))
+                      (match (from, given) with
+                      | "List", String -> library_function env "String" name
+                      | "String", Named ("List", [ _ ]) ->
+                          library_function env "List" name
+                      | _ -> None)
+                | _ -> None)
+          in
+          (* [List.map(text, f)]: a String is not the list of its characters. *)
+          let as_a_list =
+            match (imported_function, resolve argument_type) with
+            | Some ("List", _, _), String when index = 0 ->
+                Option.map
+                  (Printf.sprintf
+                     "a String is not a list; `%s(…)` gives the list of its \
+                      characters")
+                  (library_function env "String" "to_list")
             | _ -> None
           in
           Diagnostics.fail argument.location
@@ -3778,6 +3866,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                  first_hint
                    [
                      twin;
+                     as_a_list;
                      conversion_hint argument ~expected:param
                        ~actual:argument_type;
                      mismatch_hint env argument unmet ~expected:param

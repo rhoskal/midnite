@@ -1,6 +1,45 @@
-module String exposing (contains?, starts_with?, ends_with?, repeat)
+module String exposing (
+  length, at, take, drop, pad_start, pad_end, to_list,
+  contains?, starts_with?, ends_with?, repeat
+)
 
-# The text comes first, and every other value is given by name.
+import Char
+import Option exposing (Option(..))
+
+# The text comes first, and every other value is given by name. Everything
+# here counts characters, and never what a backend stores a String in.
+
+# The number of characters.
+foreign fun length(text : String) : Int
+
+# The character at a position, counted from 0, or None when the text has no
+# such position.
+fun at(text : String, ~index : Int) : Option(Char) =
+  if index < 0 then
+    None
+  else
+    match to_list(take(drop(text, ~count = index), ~count = 1)) with
+    | [char] -> Some(char)
+    | _ -> None
+    end
+
+# The first `count` characters, or the whole text when it has no more.
+foreign fun take(text : String, ~count : Int) : String
+
+# The text without its first `count` characters.
+foreign fun drop(text : String, ~count : Int) : String
+
+# The text with as many `fill` in front of it as bring it to `width`
+# characters. A text that is that long already comes back as it is.
+fun pad_start(text : String, ~width : Int, ~fill : Char) : String =
+  repeat(Char.to_string(fill), ~times = width - length(text)) <> text
+
+# The same with the `fill` after the text.
+fun pad_end(text : String, ~width : Int, ~fill : Char) : String =
+  text <> repeat(Char.to_string(fill), ~times = width - length(text))
+
+# The characters, in order.
+foreign fun to_list(text : String) : List(Char)
 
 # Whether `part` is somewhere in the text. "" is in every String.
 foreign fun contains?(text : String, ~part : String) : Bool

@@ -917,10 +917,12 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   [designed and not built](#a-pattern-for-the-start-of-a-string).
 - **The functions over a `String`** are in the module
   [`String`](#list-and-string): `String.contains?("midnite", ~part = "nit")` is `True`. `List.join` makes one `String` out of a list of them.
-- **Nothing takes a `String` apart yet.** One character has a type,
-  [`Char`](#characters), but no operation counts the characters of a `String`
-  or reaches one of them, and a `String` is not a list of characters. The
-  functions that will do all of this are
+- **A `String` is taken apart by functions that count characters,** which
+  are [`Char`s](#characters): [`String.length`](#the-characters-of-a-string),
+  `String.at`, `String.take`, `String.drop`, and `String.to_list` for the
+  list of them. A `String` is not itself a list of characters, and
+  `text.length` and `text[0]` are errors that name the function. What splits
+  one, trims it or reads a number from it is
   [designed and not built](#characters-and-the-rest-of-string).
 - **A value is not written into a `String`.** `${` and `#{` are errors inside
   a literal, so that either can come to mean that later without changing a
@@ -1035,7 +1037,7 @@ fun kind(char) =
 
 main =
   Pair(
-    [depth(['(', 'a', '(', ')', ')'], 0), depth([')', '('], 0)],
+    [depth(String.to_list("f(a, (b))"), 0), depth([')', '('], 0)],
     List.map(['7', 'q', 'Q', '\t'], kind)
   )
 ```
@@ -1083,8 +1085,9 @@ main : Pair(List(Option(Int)), List(String))
   [not designed](#not-designed-yet). A program that means the letters `a` to
   `z` compares: `'a' <= char and char <= 'z'`. `Char.is_upper`,
   `Char.toUpper` and the like are errors that say so.
-- **Not there yet:** whatever takes a `Char` out of a `String` or puts one
-  in is [designed and not built](#counting-and-reaching-characters).
+- **A `Char` comes out of a `String`** with
+  [`String.at` and `String.to_list`](#the-characters-of-a-string), and
+  `List.to_string` makes a `String` of a list of them.
 
 ## Lists
 
@@ -1886,9 +1889,9 @@ modules:
 |---|---|
 | `Int` | The functions `to_float`, `to_string` and `to_char` |
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
-| `String` | The functions `contains?`, `starts_with?`, `ends_with?` and `repeat` |
+| `String` | The functions `length`, `at`, `take`, `drop`, `pad_start`, `pad_end`, `to_list`, `contains?`, `starts_with?`, `ends_with?` and `repeat` |
 | `Char` | The functions `to_int`, `to_string`, `digit?` and `whitespace?` |
-| `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `partition`, `fold`, `reverse`, `take`, `drop`, `flatten`, `zip`, `unzip`, `range` and `join` |
+| `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `partition`, `fold`, `reverse`, `take`, `drop`, `flatten`, `zip`, `unzip`, `range`, `join` and `to_string` |
 | `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default`, `map` and `and_then` |
 | `Result` | The type `Result` with its constructors, `Ok` and `Err`, and the functions `with_default`, `map`, `and_then` and `map_error` |
 | `Pair` | The type `Pair` with its constructor, `Pair`, and the functions `first` and `second` |
@@ -2197,6 +2200,14 @@ The functions over [lists](#lists) and [strings](#strings):
 | `List.unzip(pairs)` | `(List(Pair(a, b))) -> Pair(List(a), List(b))` | The first parts of the pairs and their second parts, as a pair of lists, each in the same order: `List.unzip([Pair(1, "a"), Pair(2, "b")])` is `Pair([1, 2], ["a", "b"])` |
 | `List.range(from, ~through)` | `(Int, Int) -> List(Int)` | The whole numbers from `from` through `through`, both included: `List.range(1, ~through = 3)` is `[1, 2, 3]`. `[]` when `from` is above `through` |
 | `List.join(list, ~separator)` | `(List(String), String) -> String` | The `String`s of the list as one, with `separator` between each two: `List.join(["a", "b"], ~separator = ", ")` is `"a, b"` |
+| `List.to_string(chars)` | `(List(Char)) -> String` | The `String` of those characters, in order: `List.to_string(['h', 'i'])` is `"hi"`. `""` for `[]` |
+| `String.length(text)` | `(String) -> Int` | The number of characters: `String.length("héllo")` is `5`, and `String.length("")` is `0` |
+| `String.at(text, ~index)` | `(String, Int) -> Option(Char)` | The character at a position, counted from 0: `String.at("abc", ~index = 1)` is `Some('b')`. `None` when the `String` has no such position, as for a negative one |
+| `String.take(text, ~count)` | `(String, Int) -> String` | The first `count` characters, or the whole `String` when it has no more. `""` when `count` is 0 or less |
+| `String.drop(text, ~count)` | `(String, Int) -> String` | The `String` without its first `count` characters, or `""` when it has no more. The whole `String` when `count` is 0 or less |
+| `String.pad_start(text, ~width, ~fill)` | `(String, Int, Char) -> String` | `text` with as many `fill` in front of it as bring it to `width` characters: `String.pad_start("7", ~width = 3, ~fill = '0')` is `"007"`. `text` as it is when it has `width` characters or more |
+| `String.pad_end(text, ~width, ~fill)` | `(String, Int, Char) -> String` | The same with the `fill` after it: `String.pad_end("ab", ~width = 4, ~fill = '.')` is `"ab.."` |
+| `String.to_list(text)` | `(String) -> List(Char)` | The characters, in order: `String.to_list("hé")` is `['h', 'é']`. `[]` for `""` |
 | `String.contains?(text, ~part)` | `(String, String) -> Bool` | Whether `part` is somewhere in `text`: `String.contains?("midnite", ~part = "nit")` is `True`. `""` is in every `String` |
 | `String.starts_with?(text, ~prefix)` | `(String, String) -> Bool` | Whether `text` begins with `prefix`: `String.starts_with?("midnite", ~prefix = "mid")` is `True` |
 | `String.ends_with?(text, ~suffix)` | `(String, String) -> Bool` | Whether `text` ends with `suffix`: `String.ends_with?("midnite", ~suffix = "nite")` is `True` |
@@ -2254,18 +2265,97 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
 - **A list of any length.** Each function is written so that the backend
   [makes a loop of it](#javascript-output), and takes no more of the stack
   for a long list than for a short one.
-- **They are written in Midnite,** in `List.nite` and `String.nite`, apart from
-  the three that look into a `String`, which are
-  [foreign functions](#foreign-functions).
+- **They are written in Midnite,** in `List.nite` and `String.nite`, apart
+  from the ones that look into a `String`, which are
+  [foreign functions](#foreign-functions): the three that search it, and
+  `String.length`, `String.take`, `String.drop` and `String.to_list`.
 - **What another language calls one of them is an error that names it:**
   `List.head` says `List.first`, `List.foldl` says `List.fold`,
   `List.combine` says `List.zip`, and `String.join` says `List.join`. That goes for a predicate written without
   its `?` too: `List.is_empty` says `List.empty?`, and `String.contains` says
   `String.contains?`.
-- **Not there yet:** what counts or reaches the characters of a `String`,
-  splits it, trims it or reads a number from it is
-  [designed and not built](#characters-and-the-rest-of-string), and sorting
-  a list is [not designed](#not-designed-yet).
+- **Not there yet:** what splits a `String`, trims it or reads a number from
+  it is [designed and not built](#characters-and-the-rest-of-string), and sorting a list is
+  [not designed](#not-designed-yet).
+
+### The characters of a `String`
+
+The functions of `String` that count its characters, reach one, take a part
+of it and bring it to a width, and the two that turn it into a list of its
+characters and back, are in the [table above](#list-and-string):
+
+```
+fun stars(password) = String.repeat("*", ~times = String.length(password))
+
+fun backwards(text) =
+  text |> String.to_list() |> List.reverse() |> List.to_string()
+
+main =
+  [
+    stars("sésame"),
+    backwards("stressed"),
+    String.take("midnite", ~count = 3) <> String.drop("midnite", ~count = 5),
+    String.pad_start("7", ~width = 3, ~fill = '0')
+  ]
+```
+
+`midnite run` prints `["******", "desserts", "midte", "007"]`.
+
+- **They count characters,** not what a reader sees and not what a backend
+  stores: `String.length("😀")` is `1`, and `String.length("e\u{301}")` is
+  `2`, though it shows as one `é`. A character is a Unicode scalar value,
+  which is what a [`Char`](#characters) holds.
+- **`length`, `at`, `take` and `drop` are the four that `List` has,** under
+  the same names, with the same names for their arguments and the same
+  answers at the edges. A position counts from 0, `String.at` is `None`
+  where there is no such position, and a `count` of 0 or less takes nothing
+  and drops nothing.
+- **A part from the middle is a `drop` and then a `take`:**
+  `text |> String.drop(~count = 2) |> String.take(~count = 3)` is the three
+  characters from position 2 on. There is no `slice`, and `String.slice`,
+  `String.sub` and `String.substring` are errors that say this.
+- **A pad never cuts.** A `String` that has `width` characters or more comes
+  back as it is.
+- **The fill is a `Char`,** so nothing has to say what a fill of no
+  characters does, or one of several. A `String` there is an error that
+  says how a `Char` is written.
+- **`start` and `end` are those of `String.starts_with?` and
+  `String.ends_with?`:** where the text begins and where it stops. That is
+  the left and the right only in a script that is written from the left.
+- **A width is a number of characters,** not of columns on a screen, where
+  some characters take two columns and a combining accent none.
+- **`String.to_list` and `List.to_string` undo each other:**
+  `List.to_string(String.to_list(text)) == text`.
+- **Everything else over the characters of a `String` is a function of
+  `List`,** on the list that `String.to_list` gives: `List.map`,
+  `List.filter`, `List.any?`, `List.reverse`. A `match` on that list reads a
+  `String` one character at a time. A `String` is not that list: given to a
+  function of `List`, it is an error that names `String.to_list`, or the
+  function of `String` with the same name, as for `List.length(text)`.
+- **Each of them may walk the `String`.** No backend is asked to count
+  characters, or to reach one, in less time than a walk along the `String`
+  takes. So `String.at` in a loop over the positions can be as slow as
+  `List.at` is there, and `String.to_list` walks once.
+- **`List.to_string` is in `List`,** the module of its first argument, as
+  `List.join` is.
+- **There is no `String.empty?`:** `text == ""` says it, and so does the
+  error for `String.empty?` and `String.is_empty`.
+- **A `String` has no methods and no brackets.** `text.length` is an error
+  that says to write `String.length(text)`, and `text[0]` one that names
+  `String.at`.
+- **What another language calls one of them is an error that names it:**
+
+  | Written | The function |
+  |---|---|
+  | `String.len`, `String.size` | `String.length` |
+  | `String.get`, `String.nth`, `String.char_at`, `String.charAt` | `String.at` |
+  | `String.left` | `String.take` |
+  | `String.drop_left`, `String.dropLeft` | `String.drop` |
+  | `String.pad_left`, `String.padLeft`, `String.pad_leading`, `String.padStart` | `String.pad_start` |
+  | `String.pad_right`, `String.padRight`, `String.pad_trailing`, `String.padEnd` | `String.pad_end` |
+  | `String.toList`, `String.chars`, `String.to_chars`, `String.codepoints`, `String.to_charlist` | `String.to_list` |
+  | `String.fromList`, `String.from_list`, `String.of_list`, `String.from_chars` | `List.to_string` |
+  | `String.reverse` | `String.to_list`, `List.reverse` and `List.to_string` |
 
 ### Foreign functions
 
@@ -2446,6 +2536,8 @@ and `foreign` is a `lower` everywhere else.
 | `Int.to_char(n)` | `$Int.to_char(n)`: the check of the number is written in Midnite, and what it makes a `Char` of is `n` itself |
 | `Float.to_string(x)` | `$float_to_string(x)`: `String(x)`, with `.0` after a whole number that JavaScript writes without an exponent |
 | `String.contains?(text, ~part)`, `String.starts_with?(text, ~prefix)`, `String.ends_with?(text, ~suffix)` | `text.includes(part)`, `text.startsWith(prefix)`, `text.endsWith(suffix)` |
+| `String.length(text)`, `String.take(text, ~count)`, `String.drop(text, ~count)` | `$length(text)`, `$take(text, count)`, `$drop(text, count)`: helpers that walk the `String` character by character, where JavaScript's own `length` and `slice` count UTF-16 units |
+| `String.to_list(text)` | `$list(Array.from(text, (char) => char.codePointAt(0)))`: `Array.from` goes character by character too |
 | A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, ~times = 3)` | `$List.map(list, f)`, `$String.repeat(text, 3)`: a member of its module, as for any other module |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
 | A name that ends in `?`, such as `empty?` | `empty$q`, and exported under that name too: no JavaScript name holds a `?`. `List.empty?(list)` is `$List.empty$q(list)` |
@@ -2527,10 +2619,13 @@ Limits that come from the JavaScript backend, not from the language:
   `Midnite.Option` for the `midnite` of the standard library. A program that
   would write both `Midnite/Option.mjs` and `midnite/Option.mjs` is not
   built or run, on any system, and the message says which module to rename.
-- A `String` is held as UTF-16. Nothing in the language can observe that
-  today. JavaScript looks for one `String` in another by UTF-16 units, and
-  `String.contains?` and the two beside it still answer for characters: a
-  `String` of Midnite never holds half of a character that takes two units.
+- A `String` is held as UTF-16, and nothing in the language can observe
+  that. JavaScript counts and cuts a `String` by UTF-16 units, where
+  `"😀".length` is `2`, so what counts characters is a helper that walks
+  them, and so is what cuts between two. JavaScript looks for one `String`
+  in another by UTF-16 units as well, and `String.contains?` and the two
+  beside it still answer for characters: a `String` of Midnite never holds
+  half of a character that takes two units.
 - A `String` cannot be longer than JavaScript allows, about 536 million
   UTF-16 units on Node.js 24. A `<>`, a `List.join` or a `String.repeat` that
   would make a longer one stops the program with
@@ -2589,11 +2684,12 @@ Until then a program that needs one declares it.
 
 ### Characters and the rest of `String`
 
-A program will take a `String` apart: count its characters and reach them,
-split it, replace a part of it, trim it and read a number from it. One
-character has a type of its own, [`Char`](#characters), which is built, with
-its pattern and its order. A pattern will match the start of a `String` too,
-and a `String` gets an order.
+A program will split a `String`, replace a part of it, trim it and read a
+number from it. One character has a type of its own, [`Char`](#characters),
+which is built, with its pattern and its order, and so is what
+[counts the characters of a `String` and reaches them](#the-characters-of-a-string).
+A pattern will match the start of a `String` too, and a `String` gets an
+order.
 
 ```
 type Entry = Entry(name : String, score : Int)
@@ -2642,81 +2738,12 @@ not an entry: Lin: x
   the reader sees, a grapheme cluster, takes Unicode's tables to find, and
   will be a function in a library.
 - **The parts of the design:**
-  [counting and reaching characters](#counting-and-reaching-characters),
   [splitting, replacing and trimming](#splitting-replacing-and-trimming),
   [reading a number](#reading-a-number),
   [a pattern for the start of a `String`](#a-pattern-for-the-start-of-a-string),
   [the order of a `String`](#the-order-of-a-string),
   [what all of it asks of a backend](#what-these-ask-of-a-backend) and
   [what other languages write for it](#what-other-languages-write-for-these).
-
-### Counting and reaching characters
-
-`String` gets the functions that count its characters, reach one, take a
-part of it and bring it to a width, and the two that turn it into a list of
-its characters and back:
-
-```
-fun stars(password) = String.repeat("*", ~times = String.length(password))
-
-fun backwards(text) =
-  text |> String.to_list() |> List.reverse() |> List.to_string()
-
-main =
-  [
-    stars("sésame"),
-    backwards("stressed"),
-    String.take("midnite", ~count = 3) <> String.drop("midnite", ~count = 5),
-    String.pad_start("7", ~width = 3, ~fill = '0')
-  ]
-```
-
-`midnite run` will print `["******", "desserts", "midte", "007"]`.
-
-| Function | Type | Result |
-|---|---|---|
-| `String.length(text)` | `(String) -> Int` | The number of characters: `String.length("héllo")` is `5`, and `String.length("")` is `0` |
-| `String.at(text, ~index)` | `(String, Int) -> Option(Char)` | The character at a position, counted from 0: `String.at("abc", ~index = 1)` is `Some('b')`. `None` when the `String` has no such position, as for a negative one |
-| `String.take(text, ~count)` | `(String, Int) -> String` | The first `count` characters, or the whole `String` when it has no more. `""` when `count` is 0 or less |
-| `String.drop(text, ~count)` | `(String, Int) -> String` | The `String` without its first `count` characters, or `""` when it has no more. The whole `String` when `count` is 0 or less |
-| `String.pad_start(text, ~width, ~fill)` | `(String, Int, Char) -> String` | `text` with as many `fill` in front of it as bring it to `width` characters: `String.pad_start("7", ~width = 3, ~fill = '0')` is `"007"`. `text` as it is when it has `width` characters or more |
-| `String.pad_end(text, ~width, ~fill)` | `(String, Int, Char) -> String` | The same with the `fill` after it: `String.pad_end("ab", ~width = 4, ~fill = '.')` is `"ab.."` |
-| `String.to_list(text)` | `(String) -> List(Char)` | The characters, in order: `String.to_list("hé")` is `['h', 'é']`. `[]` for `""` |
-| `List.to_string(chars)` | `(List(Char)) -> String` | The `String` of those characters, in order: `List.to_string(['h', 'i'])` is `"hi"`. `""` for `[]` |
-
-- **They count characters,** not what a reader sees and not what a backend
-  stores: `String.length("😀")` is `1`, and `String.length("e\u{301}")` is
-  `2`, though it shows as one `é`.
-- **`length`, `at`, `take` and `drop` are the four that
-  [`List`](#list-and-string) has,** under the same names, with the same
-  names for their arguments and the same answers at the edges. A position
-  counts from 0, `String.at` is `None` where there is no such position, and
-  a `count` of 0 or less takes nothing and drops nothing.
-- **A part from the middle is a `drop` and then a `take`:**
-  `text |> String.drop(~count = 2) |> String.take(~count = 3)` is the three
-  characters from position 2 on. There is no `slice`.
-- **A pad never cuts.** A `String` that has `width` characters or more comes
-  back as it is.
-- **The fill is a `Char`,** so nothing has to say what a fill of no
-  characters does, or one of several.
-- **`start` and `end` are those of `String.starts_with?` and
-  `String.ends_with?`:** where the text begins and where it stops. That is
-  the left and the right only in a script that is written from the left.
-- **A width is a number of characters,** not of columns on a screen, where
-  some characters take two columns and a combining accent none.
-- **`String.to_list` and `List.to_string` undo each other:**
-  `List.to_string(String.to_list(text)) == text`.
-- **Everything else over the characters of a `String` is a function of
-  `List`,** on the list that `String.to_list` gives: `List.map`,
-  `List.filter`, `List.any?`, `List.reverse`. A `match` on that list reads a
-  `String` one character at a time.
-- **Each of them may walk the `String`.** No backend is asked to count
-  characters, or to reach one, in less time than a walk along the `String`
-  takes. So `String.at` in a loop over the positions can be as slow as
-  `List.at` is there, and `String.to_list` walks once.
-- **`List.to_string` is in `List`,** the module of its first argument, as
-  [`List.join`](#list-and-string) is.
-- **There is still no `String.empty?`:** `text == ""` says it.
 
 ### Splitting, replacing and trimming
 
@@ -3017,9 +3044,6 @@ answer:
 - **A `Char` is a JavaScript number** [already](#javascript-output), the
   number of the character, which is what makes `<` and a `Char` pattern
   JavaScript's own `<` and `c === 97`.
-- **What counts characters gets a helper that walks them.** JavaScript's
-  `length`, `slice` and `padStart` count UTF-16 units, and `"😀".length` is
-  `2`.
 - **A split uses JavaScript's own for a separator that is not empty,** which
   finds it where it would be found by characters. The empty one gets a
   helper: JavaScript cuts between UTF-16 units there. A replace needs
@@ -3045,8 +3069,7 @@ Each will be an error that says what to write:
 
 | Written | What the error will say |
 |---|---|
-| `text.length`, `text.trim()`, `text.split(",")` | The call it stands for, `String.length(text)`, or the same piped, `text \|> String.length()` |
-| `text[0]` | To write `String.at(text, ~index = 0)` for a `String`, beside `List.at` for a list |
+| `text.trim()`, `text.split(",")` | The call it stands for, `String.trim(text)`, or the same piped, `text \|> String.trim()`, as [`text.length` is already](#the-characters-of-a-string) |
 | `String.split(text, ",")`, `String.replace(text, "a", "b")` | Which names to write, as for [every function of the library](#the-standard-library) |
 | `String.replace(text, ~each = "a", ~with = "b")` | That `with` is a reserved word, and that the name is `~by` |
 
@@ -3055,16 +3078,6 @@ it, [as for the ones that are built](#list-and-string):
 
 | Written | The function |
 |---|---|
-| `String.len`, `String.size` | `String.length` |
-| `String.get`, `String.nth`, `String.char_at`, `String.charAt` | `String.at` |
-| `String.left` | `String.take` |
-| `String.drop_left`, `String.dropLeft` | `String.drop` |
-| `String.slice`, `String.sub`, `String.substring` | `String.drop` and then `String.take` |
-| `String.pad_left`, `String.padLeft`, `String.pad_leading`, `String.padStart` | `String.pad_start` |
-| `String.pad_right`, `String.padRight`, `String.pad_trailing`, `String.padEnd` | `String.pad_end` |
-| `String.toList`, `String.chars`, `String.to_chars`, `String.codepoints`, `String.to_charlist` | `String.to_list` |
-| `String.fromList`, `String.from_list`, `String.of_list`, `String.from_chars` | `List.to_string` |
-| `String.reverse` | `String.to_list`, `List.reverse` and `List.to_string` |
 | `String.split_on_char`, `String.split_on` | `String.split` |
 | `String.lines` | `String.split(text, ~separator = "\n")` |
 | `String.replace_all`, `String.replaceAll` | `String.replace` |
@@ -3075,7 +3088,6 @@ it, [as for the ones that are built](#list-and-string):
 | `String.toFloat`, `Float.parse`, `Float.from_string`, `Float.of_string` | `String.to_float` |
 | `int_of_string`, `parse_int`, `parseInt` | `String.to_int` |
 | `float_of_string`, `parse_float`, `parseFloat` | `String.to_float` |
-| `String.is_empty`, `String.isEmpty`, `String.empty?` | `text == ""` |
 | `String.to_upper`, `String.toUpper`, `String.upcase` and the like | That nothing changes the case of a letter yet, as [for a `Char`](#characters) |
 
 ### Strings that span lines

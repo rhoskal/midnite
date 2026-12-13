@@ -1,9 +1,10 @@
 module List exposing (
   empty?, length, first, last, at, contains?, find, any?, all?,
   map, filter, partition, fold, reverse, take, drop, flatten, zip, unzip,
-  range, join
+  range, join, to_string
 )
 
+import Char
 import Option exposing (Option(..))
 import Pair exposing (Pair(..))
 
@@ -213,3 +214,7 @@ fun join(list : List(String), ~separator : String) : String =
         ~initial = head
       )
   end
+
+# The String of the characters of a list, in order.
+fun to_string(chars : List(Char)) : String =
+  fold(chars, fn (text, char) -> text <> Char.to_string(char), ~initial = "")

@@ -211,6 +211,26 @@ let test_library_calls_say_the_name () =
         "separator",
         "List.join([\"a\"], \", \")",
         "List.join([\"a\"], ~separator = \", \")" );
+      ( "String.at",
+        "index",
+        "String.at(\"ab\", 0)",
+        "String.at(\"ab\", ~index = 0)" );
+      ( "String.take",
+        "count",
+        "String.take(\"ab\", 1)",
+        "String.take(\"ab\", ~count = 1)" );
+      ( "String.drop",
+        "count",
+        "String.drop(\"ab\", 1)",
+        "String.drop(\"ab\", ~count = 1)" );
+      ( "String.pad_start",
+        "width",
+        "String.pad_start(\"7\", 3, '0')",
+        "String.pad_start(\"7\", ~width = 3, ~fill = '0')" );
+      ( "String.pad_end",
+        "width",
+        "String.pad_end(\"7\", 3, '0')",
+        "String.pad_end(\"7\", ~width = 3, ~fill = '0')" );
       ( "String.contains?",
         "part",
         "String.contains?(\"ab\", \"a\")",
@@ -392,8 +412,8 @@ let test_what_a_file_imports () =
       Some "Option";
       Some "Int";
       Some "Float";
-      Some "String";
       Some "Char";
+      Some "String";
       Some "Pair";
       Some "List";
       Some "Result";
@@ -994,8 +1014,9 @@ let () =
                 ]);
           test_case "a name that several modules expose is told each" `Quick
             (hints
-               "`Char`, `Float` and `Int` each expose a `to_string`: write \
-                `Char.to_string`, `Float.to_string` or `Int.to_string`"
+               "`Char`, `Float`, `Int` and `List` each expose a `to_string`: \
+                write `Char.to_string`, `Float.to_string`, `Int.to_string` or \
+                `List.to_string`"
                "main = to_string(1)");
           test_case "the name that Int.to_string had" `Quick
             (rejects "1:8: there is no function named `int_to_string` in scope"
@@ -1052,6 +1073,7 @@ let () =
                  ("unzip", "(List(Pair(a, b))) -> Pair(List(a), List(b))");
                  ("range", "(Int, Int) -> List(Int)");
                  ("join", "(List(String), String) -> String");
+                 ("to_string", "(List(Char)) -> String");
                ]);
           test_case "every value after the first has a name" `Quick
             test_library_names_every_other_value;
@@ -1060,6 +1082,13 @@ let () =
           test_case "every function of String has its type" `Quick
             (library_functions "String"
                [
+                 ("length", "(String) -> Int");
+                 ("at", "(String, Int) -> Option(Char)");
+                 ("take", "(String, Int) -> String");
+                 ("drop", "(String, Int) -> String");
+                 ("pad_start", "(String, Int, Char) -> String");
+                 ("pad_end", "(String, Int, Char) -> String");
+                 ("to_list", "(String) -> List(Char)");
                  ("contains?", "(String, String) -> Bool");
                  ("starts_with?", "(String, String) -> Bool");
                  ("ends_with?", "(String, String) -> Bool");
@@ -1257,8 +1286,9 @@ let () =
           test_case "what a module of the library keeps to itself gets a hint"
             `Quick
             (hints
-               "`String` exposes `contains?`, `ends_with?`, `repeat` and \
-                `starts_with?`"
+               "`String` exposes `at`, `contains?`, `drop`, `ends_with?`, \
+                `length`, `pad_end`, `pad_start`, `repeat`, `starts_with?`, \
+                `take` and `to_list`"
                "main = String.repeat_onto(\"a\", 1, \"\")");
           test_case "what a module of the library keeps to itself, in an import"
             `Quick
@@ -1312,6 +1342,32 @@ let () =
                   ("String.fromFloat", "Float.to_string");
                   ("String.fromChar", "Char.to_string");
                   ("String.from_char", "Char.to_string");
+                  ("String.len", "String.length");
+                  ("String.size", "String.length");
+                  ("String.get", "String.at");
+                  ("String.nth", "String.at");
+                  ("String.char_at", "String.at");
+                  ("String.charAt", "String.at");
+                  ("String.left", "String.take");
+                  ("String.drop_left", "String.drop");
+                  ("String.dropLeft", "String.drop");
+                  ("String.pad_left", "String.pad_start");
+                  ("String.padLeft", "String.pad_start");
+                  ("String.pad_leading", "String.pad_start");
+                  ("String.padStart", "String.pad_start");
+                  ("String.pad_right", "String.pad_end");
+                  ("String.padRight", "String.pad_end");
+                  ("String.pad_trailing", "String.pad_end");
+                  ("String.padEnd", "String.pad_end");
+                  ("String.toList", "String.to_list");
+                  ("String.chars", "String.to_list");
+                  ("String.to_chars", "String.to_list");
+                  ("String.codepoints", "String.to_list");
+                  ("String.to_charlist", "String.to_list");
+                  ("String.fromList", "List.to_string");
+                  ("String.from_list", "List.to_string");
+                  ("String.of_list", "List.to_string");
+                  ("String.from_chars", "List.to_string");
                   ("Char.toCode", "Char.to_int");
                   ("Char.to_code", "Char.to_int");
                   ("Char.code", "Char.to_int");
@@ -7139,6 +7195,165 @@ main = twice("a")|});
                "import Int exposing (to_string)\n\
                 import Float exposing (to_string)\n\
                 main = to_string(1)");
+        ] );
+      ( "the characters of a String",
+        [
+          test_case "String.length" `Quick
+            (accepts "Int" {|main = String.length("héllo")|});
+          test_case "String.at" `Quick
+            (accepts "Option(Char)" {|main = String.at("abc", ~index = 1)|});
+          test_case "String.take and String.drop" `Quick
+            (accepts "String"
+               {|main = String.take("midnite", ~count = 3) <> String.drop("midnite", ~count = 5)|});
+          test_case "a part from the middle, piped" `Quick
+            (accepts "String"
+               {|main = "midnite" |> String.drop(~count = 2) |> String.take(~count = 3)|});
+          test_case "String.pad_start and String.pad_end" `Quick
+            (accepts "String"
+               {|main = String.pad_start("7", ~width = 3, ~fill = '0') <> String.pad_end("ab", ~width = 4, ~fill = '.')|});
+          test_case "String.to_list" `Quick
+            (accepts "List(Char)" {|main = String.to_list("hé")|});
+          test_case "List.to_string" `Quick
+            (accepts "String" "main = List.to_string(['h', 'i'])");
+          test_case "the list of no characters is a String too" `Quick
+            (accepts "String" "main = List.to_string([])");
+          test_case "a String through the functions of List" `Quick
+            (has_signature "backwards" "fun backwards(text : String) : String"
+               "fun backwards(text) =\n\
+               \  text |> String.to_list() |> List.reverse() |> List.to_string()\n\
+                main = backwards(\"stressed\")");
+          test_case "a match on the characters of a String" `Quick
+            (has_signature "heading?" "fun heading?(line : String) : Bool"
+               "fun heading?(line) =\n\
+               \  match String.to_list(line) with\n\
+               \  | '#' :: _ -> True\n\
+               \  | _ -> False\n\
+               \  end\n\
+                main = heading?(\"# a\")");
+          test_case "a function of them as a value" `Quick
+            (accepts "List(Int)" {|main = List.map(["a", "bc"], String.length)|});
+          test_case "a fill that is a String" `Quick
+            (rejects
+               "1:52: the argument `fill` of `String.pad_start` must be a \
+                Char, but this is a String"
+               {|main = String.pad_start("abc", ~width = 5, ~fill = "0")|});
+          test_case "a fill that is a String is told the quotes of a Char"
+            `Quick
+            (hints "a Char is written between single quotes: `'0'`"
+               {|main = String.pad_start("abc", ~width = 5, ~fill = "0")|});
+          test_case "a fill of several characters is told how many" `Quick
+            (hints "a Char is exactly one character, and this String holds 2"
+               {|main = String.pad_start("abc", ~width = 5, ~fill = "ab")|});
+          test_case "a String given to a function of List with a twin" `Quick
+            (rejects
+               "1:20: argument 1 of `List.length` must be a List(a), but this \
+                is a String"
+               {|main = List.length("abc")|});
+          test_case "a String given to a function of List is told its twin"
+            `Quick
+            (hints
+               "`List.length` takes a List(a); for a String, use \
+                `String.length(…)`"
+               {|main = List.length("abc")|});
+          test_case "each of the four is told its twin" `Quick (fun () ->
+              List.iter
+                (fun (name, arguments) ->
+                  hints
+                    (Printf.sprintf
+                       "`List.%s` takes a List(a); for a String, use \
+                        `String.%s(…)`"
+                       name name)
+                    (Printf.sprintf "main = List.%s(\"abc\"%s)" name arguments)
+                    ();
+                  hints
+                    (Printf.sprintf
+                       "`String.%s` takes a String; for a List(Int), use \
+                        `List.%s(…)`"
+                       name name)
+                    (Printf.sprintf "main = String.%s([1, 2]%s)" name arguments)
+                    ())
+                [
+                  ("length", "");
+                  ("at", ", ~index = 0");
+                  ("take", ", ~count = 1");
+                  ("drop", ", ~count = 1");
+                ]);
+          test_case "a piped String is told the twin too" `Quick
+            (hints
+               "`List.take` takes a List(a); for a String, use `String.take(…)`"
+               {|main = "abc" |> List.take(~count = 2)|});
+          test_case "a String given to another function of List" `Quick
+            (rejects
+               "1:21: argument 1 of `List.reverse` must be a List(a), but this \
+                is a String"
+               {|main = List.reverse("abc")|});
+          test_case
+            "a String given to another function of List is told the list of \
+             its characters"
+            `Quick
+            (hints
+               "a String is not a list; `String.to_list(…)` gives the list of \
+                its characters"
+               {|main = List.reverse("abc")|});
+          test_case "so is one that is piped into List.map" `Quick
+            (hints
+               "a String is not a list; `String.to_list(…)` gives the list of \
+                its characters"
+               {|main = "abc" |> List.map(fn (char) -> char)|});
+          test_case "a second argument that is a String gets no such hint"
+            `Quick
+            (has_no_hint {|main = List.take([1], ~count = "a")|});
+          test_case "a list given to a function that only String has" `Quick
+            (has_no_hint {|main = String.repeat([1], ~times = 2)|});
+          test_case "the length of a String read with a dot" `Quick
+            (rejects
+               "1:29: a dot reads a field of a type with one constructor, and \
+                `text` is a String"
+               "fun f(text : String) = text.length\nmain = 1");
+          test_case
+            "the length of a String read with a dot is told the function" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `String.length(text)`, or pipe \
+                the value into the call, `text |> String.length()`"
+               "fun f(text : String) = text.length\nmain = 1");
+          test_case "a method of a String is told the arguments with a name"
+            `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `String.pad_start(text, ~width \
+                = …, ~fill = …)`, or pipe the value into the call, `text |> \
+                String.pad_start(~width = …, ~fill = …)`"
+               "fun f(text : String) = text.pad_start(3, \"0\")\nmain = 1");
+          test_case "a slice" `Quick
+            (rejects "1:15: the module `String` has no value named `slice`"
+               {|main = String.slice("abc", 1, 2)|});
+          test_case "each name for a slice is told to drop and to take" `Quick
+            (fun () ->
+              List.iter
+                (fun written ->
+                  hints
+                    "there is no slice: drop what comes before the part and \
+                     take the part, as in `text |> String.drop(~count = 2) |> \
+                     String.take(~count = 3)` for the three characters from \
+                     position 2 on"
+                    (Printf.sprintf "fun it() = String.%s\nmain = 1" written)
+                    ())
+                [ "slice"; "sub"; "substring" ]);
+          test_case "String.reverse is told to reverse the characters" `Quick
+            (hints
+               "reverse the list of its characters: `text |> String.to_list() \
+                |> List.reverse() |> List.to_string()`"
+               {|main = String.reverse("abc")|});
+          test_case
+            "each name that asks whether a String is empty is told to compare"
+            `Quick (fun () ->
+              List.iter
+                (fun written ->
+                  hints "compare it with the empty String: `text == \"\"`"
+                    (Printf.sprintf "fun it() = String.%s\nmain = 1" written)
+                    ())
+                [ "is_empty"; "isEmpty"; "empty?" ]);
         ] );
       ( "characters",
         [

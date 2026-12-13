@@ -1072,6 +1072,89 @@ No list of characters covers every `Char`, and a range is not a pattern.
   midnite: could not compile small.nite
   [123]
 
+What takes a `String` apart counts characters: `String.length`, `String.at`,
+`String.take` and `String.drop` as their twins of `List` count elements, and
+the two pads. `String.to_list` gives the characters as a list, and
+`List.to_string` makes a `String` of one.
+
+  $ midnite run library/counting.nite
+  Pair(["******", "desserts", "dni", "Ada......12", "Grace.....7", "b😀a"], Pair([3, 2, 0], [Some('😀'), Some('b'), None, None]))
+  $ midnite check library/counting.nite
+  fun stars(password : String) : String
+  fun backwards(text : String) : String
+  fun middle(text : String) : String
+  fun row(name : String, score : Int) : String
+  smile : String
+  main : Pair(List(String), Pair(List(Int), List(Option(Char))))
+
+A character is one however many units JavaScript stores it in, so what counts
+them is a helper that walks the `String`.
+
+  $ midnite build library/counting.nite -o counting/counting.mjs
+  Compiled library/counting.nite to counting/counting.mjs
+  $ grep -A 1 -e '^function [a-z]' counting/counting.mjs | grep return
+    return $String.repeat("*", $length(password));
+    return $List.to_string($List.reverse($list(Array.from(text, (char) => char.codePointAt(0)))));
+    return $take($drop(text, 2), 3);
+    return $String.pad_end(name, 7, 46) + $String.pad_start(String(score), 4, 46);
+  $ grep -A 6 -e '^function .length' counting/counting.mjs
+  function $length(text) {
+    let count = 0;
+    for (const _ of text) {
+      count++;
+    }
+    return count;
+  }
+  $ find counting -type f | LC_ALL=C sort
+  counting/counting.mjs
+  counting/midnite/List.mjs
+  counting/midnite/Option.mjs
+  counting/midnite/Pair.mjs
+  counting/midnite/String.mjs
+
+A `String` is not a list, and neither has methods.
+
+  $ cat > size.nite << EOF
+  > main = List.length("abc")
+  > EOF
+  $ midnite run size.nite
+  size.nite:1:20: error: argument 1 of `List.length` must be a List(a), but this is a String
+  
+   1 | main = List.length("abc")
+     |                    ^^^^^
+  
+  hint: `List.length` takes a List(a); for a String, use `String.length(…)`
+  
+  midnite: could not compile size.nite
+  [123]
+  $ cat > method.nite << EOF
+  > fun long?(text : String) = text.length > 80
+  > main = long?("abc")
+  > EOF
+  $ midnite run method.nite
+  method.nite:1:33: error: a dot reads a field of a type with one constructor, and `text` is a String
+  
+   1 | fun long?(text : String) = text.length > 80
+     |                                 ^^^^^^
+  
+  hint: a function is called with its module in front and the value between its parentheses: write `String.length(text)`, or pipe the value into the call, `text |> String.length()`
+  
+  midnite: could not compile method.nite
+  [123]
+  $ cat > slice.nite << EOF
+  > main = String.slice("midnite", 2, 5)
+  > EOF
+  $ midnite run slice.nite
+  slice.nite:1:15: error: the module `String` has no value named `slice`
+  
+   1 | main = String.slice("midnite", 2, 5)
+     |               ^^^^^
+  
+  hint: there is no slice: drop what comes before the part and take the part, as in `text |> String.drop(~count = 2) |> String.take(~count = 3)` for the three characters from position 2 on
+  
+  midnite: could not compile slice.nite
+  [123]
+
 What a function of the library works on comes first, and every other value
 is given by name, so a call says what each of them is.
 
@@ -1466,7 +1549,7 @@ told `List.at`.
    1 | main = length([1, 2, 3])
      |        ^^^^^^
   
-  hint: `List` exposes `length`: write `List.length`, or list it in the import, as in `import List exposing (length)`
+  hint: `List` and `String` each expose a `length`: write `List.length` or `String.length`
   
   midnite: could not compile library/length.nite
   [123]
@@ -1476,7 +1559,7 @@ told `List.at`.
    3 | main = letters[1]
      |               ^
   
-  hint: write `List.at(list, ~index = 0)` for the first element, `List.at(list, ~index = 1)` for the second and so on; it is an `Option`, and `None` when the list has no such position
+  hint: write `List.at(list, ~index = 0)` for the first element, `List.at(list, ~index = 1)` for the second and so on, and `String.at(text, ~index = 0)` for a character of a String; each is an `Option`, and `None` where there is no such position
   
   midnite: could not compile library/position.nite
   [123]

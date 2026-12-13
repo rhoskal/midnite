@@ -49,11 +49,12 @@
     observed from Midnite.
 
     A [String] is a JavaScript string, and [<>] is [+]. JavaScript holds a
-    string as UTF-16, which nothing in Midnite can observe yet: no operation
-    counts the characters of a string or takes one apart. A [Char] is a
-    JavaScript number, the number of its character, so that two of them are
-    compared and ordered the way two [Int]s are, and a [Char] pattern tests a
-    number.
+    string as UTF-16, which nothing in Midnite can observe: what counts the
+    characters of a [String], or cuts it between two of them, is a helper that
+    walks the characters and never JavaScript's [length] or [slice] on their
+    own. A [Char] is a JavaScript number, the number of its character, so that
+    two of them are compared and ordered the way two [Int]s are, and a [Char]
+    pattern tests a number.
 
     A list is built the way a value of a declared type is, from two constructors
     that have no names in Midnite: [[]] is the object [{ $: "[]" }], built once,
