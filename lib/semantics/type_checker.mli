@@ -13,6 +13,10 @@
       [Shape.Circle] and [Shape.Shape]. A name that the import lists after
       [exposing] is in scope on its own as well, and counts as a top-level name
       of the file: nothing in the file can define it again.
+    - A module is written under one name in a file. That is the name the import
+      gives it with [as], and otherwise its own, with every dot: after
+      [import Geometry.Shape as Shape] the file writes [Shape.area], and neither
+      [Geometry.Shape.area] there nor [Shape.area] without the [as].
     - A type that a header lists without [(..)] keeps its constructors to its
       own file. Another file can name the type, pass its values along and
       compare them with [==], and can match one only with a name or [_].
@@ -23,8 +27,12 @@
       does not use a module it has not imported.
     - A type is written the way the file being checked would write it,
       everywhere a type or a constructor is shown: [Shape] if the file declares
-      it or lists it in an import, and [Shape.Shape] otherwise. So what a
-      message shows can be written in that file, and two types never look alike.
+      it or lists it in an import, and otherwise [Shape.Shape], with the name
+      that the file calls the module. A type of a module that the file does not
+      import has the module's own name in front. So what a message shows can be
+      written in that file once the module is imported, and two types never look
+      alike: {!Frontend.Loader} makes sure that no file calls a module what
+      another module of the program is named.
     - The [main] of a module belongs to its file: no other module can use it.
     - An import that a file has by default, which {!Frontend.Loader} puts in
       front of the ones it writes, is an import like any other, except that a
@@ -140,7 +148,11 @@ type type_declaration = {
 
 type import = {
   module_name : string;
-      (** The module that the file imports, by default or because it says so. *)
+      (** The module that the file imports, by default or because it says so:
+          its own name, with its dots if it has any. *)
+  called : string;
+      (** What the file calls the module, and writes in front of a name of it:
+          the name that [as] gives it, and otherwise the module's own. *)
   values : string list;
       (** The values and functions of the module that the file writes without
           the module's name in front: the ones its import lists. *)
@@ -202,7 +214,8 @@ type printed_type = {
           what a value built by it carries when the program runs, then the way
           the entry writes it, and the types of its arguments. A constructor
           that the entry cannot write, because its module keeps it private or is
-          not imported there, is written with its module in front. *)
+          not imported there, is written with its module in front, under the
+          name that the entry calls the module if it imports it. *)
 }
 (** A declared type of a program, as [midnite run] needs it to print a value. *)
 

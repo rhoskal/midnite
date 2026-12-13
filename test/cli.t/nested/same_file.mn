@@ -1,0 +1,3 @@
+import Midnite.Option as Mine
+
+main = Some(Mine.one)

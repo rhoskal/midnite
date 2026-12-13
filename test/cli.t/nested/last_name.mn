@@ -1,0 +1,3 @@
+import Geometry.Shape
+
+main = Shape.area(Geometry.Shape.unit)

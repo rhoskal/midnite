@@ -6,7 +6,7 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-modules in directories, are
+named arguments, are
 [at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -938,9 +938,17 @@ main = Float.round(Shape.area(Circle(2.0)))
 [standard library](#the-standard-library), which every file has without an
 import.
 
-This much is built: the modules of a program, as files in one directory, and
-a first standard library. Modules in directories and a second name for a
-module are designed and [not built yet](#the-rest-of-modules).
+A module can be in a directory, which puts a dot in its name, and an import
+can give a module another name. With `Shape.mn` moved to `Geometry/Shape.mn`,
+where its header says `module Geometry.Shape exposing (Shape(..), area)`,
+the report reads:
+
+```
+# report.mn
+import Geometry.Shape as Shape exposing (Shape(..))
+
+main = Float.round(Shape.area(Circle(2.0)))
+```
 
 ### Files and modules
 
@@ -952,30 +960,62 @@ module are designed and [not built yet](#the-rest-of-modules).
   compiler checks that the header and the file agree. The case of the letters
   counts on every system: `shape.mn` is not the module `Shape`, also where
   the file system would open it under that name.
+- **A dot in the name of a module is a directory.** `Geometry.Shape` lives in
+  `Geometry/Shape.mn`, its header says `module Geometry.Shape exposing (…)`,
+  and the case of each directory counts as the file's does. The name is a
+  path and nothing more: the module is not inside a module called
+  `Geometry`, and the two see no more of each other than any two modules do.
+  A file `Geometry.mn` can be there beside the directory.
 - **A file with no header is a script.** It can import modules, nothing can
   import it, and it has to define `main`. Every program written before
   modules is a script.
 - **The entry is the file the command names,** as in
   `midnite run report.mn`. No file name is special, `Main.mn` included.
-- **An imported module is looked for in the directory of the entry file,**
+- **An imported module is looked for from the directory of the entry file,**
   unless it has the name of a standard module. There is no project file and
-  no search path.
+  no search path. The name is the whole path from there, whichever file
+  writes the import: `Geometry/Shape.mn` imports the file beside it as
+  `Geometry.Point`, and `Point` would be `Point.mn` beside the entry.
+- **An entry with dots in its name is that many directories down.**
+  `midnite run Geometry/Demo.mn`, on a file that says `module Geometry.Demo`,
+  looks for the other modules from the directory that holds `Geometry`. The
+  path that the command is given ends the way the name says, so
+  `src/Geometry/Demo.mn` is fine, and `Demo.mn` from inside `Geometry` is an
+  error that says how to name the file.
 - **Only the files that the entry reaches are read.** A broken file that
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
   `String`, `Bool`, `List`, `Char`, `Option`, `Result` and `Unit`. A program
-  cannot have a module with one of these names. `Bool`, `Char` and `Unit` do
-  not exist yet, and the others [do](#the-standard-library).
+  cannot have a module with one of these names, or with a name that starts
+  with one of them and a dot, such as `List.Extra`. `Bool`, `Char` and `Unit`
+  do not exist yet, and the others [do](#the-standard-library).
 
 ### Imports
 
 ```
 import Shape
 import Palette exposing (Colour(..), Swatch, mix)
+import Geometry.Angle
+import Geometry.Point as Point exposing (Point)
 ```
 
 - **`import Shape`** makes what `Shape` exposes available under the module's
   name, as in `Shape.area`. It puts no other name in scope.
+- **A module with dots in its name goes by the whole name:**
+  `Geometry.Angle.degrees`. The last part is not a name for it, and
+  `Angle.degrees` is an error that says what to write.
+- **`as`** gives the module another name in this file, and that is then its
+  only name here: after `import Geometry.Point as Point` the file writes
+  `Point.origin`, and `Geometry.Point.origin` is an error. Any module of a
+  program can be given one, with dots in its name or without, and a module
+  [that every file has](#names-in-scope-without-an-import) cannot. Another
+  file is free to call
+  the same module something else.
+- **The other name is one that means nothing else.** It cannot be the name
+  the module has already, the name that another import of the file gives,
+  the name of a standard module, or the name of a module of the program,
+  whether the file imports that module or not.
+- **`as` and `exposing` can stand on one import,** in that order.
 - **`exposing`** lists the names to use without the module's name in front.
   The others stay available with it, and so do the listed ones. In the list a
   lowercase name is a value or a function, a capitalised name is a type, and
@@ -990,8 +1030,8 @@ import Palette exposing (Colour(..), Swatch, mix)
   [every file has](#names-in-scope-without-an-import).
 - **An import that is not used is not an error.**
 - **Left out:** an import of everything a module exposes, `hiding`, a new
-  name for a single import, and a module that exposes what another one
-  declares. The reasons are in [decisions.md](decisions.md).
+  name for one of the names an import lists, and a module that exposes what
+  another one declares. The reasons are in [decisions.md](decisions.md).
 
 ### Qualified names
 
@@ -1001,17 +1041,23 @@ import Palette exposing (Colour(..), Swatch, mix)
 | A constructor in an expression | `Shape.Circle(1.0)` |
 | A constructor in a pattern | `\| Shape.Circle(radius) -> …` |
 | A type | `fun describe(shape : Shape.Shape) : String` |
+| A name of a module in a directory | `Geometry.Shape.area(shape)`, `Geometry.Shape.Circle(1.0)` |
 
 - **There are no spaces around the dot.** `Shape.area` is one name, the way
   `1.5` is one number, and `Shape . area` is an error.
-- **A capitalised name directly before a dot is always a module,** never a
-  type or a constructor.
+- **A capitalised name directly before a dot is always a module,** or part
+  of the name of one, and never a type or a constructor. The module is
+  everything before the last dot: `Geometry.Shape.Circle` is the `Circle` of
+  `Geometry.Shape`.
+- **The module is written the way the file knows it:** under the name its
+  import gives it with `as`, and otherwise under its whole name.
 - **Module names are a namespace of their own.** One appears only before a
   dot and after `module` and `import`. So after
   `import Shape exposing (Shape)` the type is `Shape` and the function is
   `Shape.area`.
 - **A module does not qualify its own names.** Inside `Shape.mn` the function
-  is `area`, and `Shape.area` is an error.
+  is `area`, and `Shape.area` is an error. So is `Geometry.Shape.area` inside
+  `Geometry/Shape.mn`.
 
 ### Clashes
 
@@ -1114,20 +1160,31 @@ write it:
 
 - bare, if the file declares it, if an import lists it, if it is built in or
   if every file has it: `Shape`, `List(Int)`, `Option(Float)`;
-- with its module in front otherwise: `Shape.Shape`. That is also how a type
-  is printed in a file that does not import its module, and has a value of it
-  from a function of another one.
+- with its module in front otherwise, under the name the file calls the
+  module: `Shape.Shape` after `import Geometry.Shape as Shape`, and
+  `Geometry.Shape.Shape` after `import Geometry.Shape`;
+- with the whole name of its module in front, in a file that does not import
+  the module and has a value of the type from a function of another one.
 
 This holds for `midnite check`, for every type in an error, for the
 constructors in a [coverage](#every-case-is-covered) message, as in "nothing
 matches `Shape.Rectangle(_, _)`", and for what `midnite run` prints, which
-goes by the entry. Two different types never print alike.
+goes by the entry. Two different types never print alike, which is why the
+name that `as` gives cannot be the name of another module of the program.
 
 - `midnite check Shape.mn` prints the declarations of that file and of no
   other, the private ones included.
 - `midnite run` prints a value of an opaque type as it was built,
   constructors and all, as in `UserId.UserId(7)`. That is the tool's view; no
   program can observe it.
+
+### Not part of modules
+
+Packages and a project file; several modules in one file, and modules inside
+modules; signatures and functors as in OCaml; compiling a module separately
+or keeping what was compiled, so the whole program is compiled on each run;
+one output file for a whole program, and one shared module for the `$`
+helpers; and foreign functions that a program declares.
 
 ## The standard library
 
@@ -1199,6 +1256,9 @@ imports anything.
 - **An import that adds nothing is an error:** `import Float` on its own, and
   `import Option exposing (Option(..))`, which lists what the file has
   already. The message says to leave it out.
+- **A module that every file has keeps its name.** `import Float as F` is an
+  error: an import of such a module only adds to what the file has, and
+  `Float` would still be there beside `F`.
 - **The files of the standard library get no default imports.** They write
   their own.
 
@@ -1362,8 +1422,10 @@ foreign fun round(x : Float) : Int
 
 ```
 file        = [ header ] { import } { type-decl | declaration | foreign } ;
-header      = "module" upper "exposing" "(" exposed { "," exposed } ")" ;
-import      = "import" upper [ "exposing" "(" exposed { "," exposed } ")" ] ;
+header      = "module" module-name "exposing" "(" exposed { "," exposed } ")" ;
+import      = "import" module-name [ "as" upper ]
+              [ "exposing" "(" exposed { "," exposed } ")" ] ;
+module-name = upper { "." upper } ;
 exposed     = lower | upper [ "(" ".." ")" ] ;
 type-decl   = "type" upper [ "(" lower { "," lower } ")" ]
               "=" constructor { "|" constructor } ;
@@ -1376,7 +1438,7 @@ param       = ( lower | "_" ) [ ":" type ] ;
 value       = lower [ ":" type ] "=" expr ;
 foreign     = "foreign" "fun" lower "(" [ param { "," param } ] ")" ":" type
               [ "where" constraint { "," constraint } ] ;
-type        = [ upper "." ] upper [ "(" type { "," type } ")" ]
+type        = [ module-name "." ] upper [ "(" type { "," type } ")" ]
             | lower
             | "(" [ type { "," type } ] ")" "->" type ;
 
@@ -1390,10 +1452,10 @@ expr        = "if" expr "then" expr "else" expr
             | "(" expr ")"
             | "[" [ expr { "," expr } ] "]"
             | int | float | string
-            | [ upper "." ] lower | [ upper "." ] upper ;
+            | [ module-name "." ] lower | [ module-name "." ] upper ;
 branch      = "|" pattern "->" expr ;
 pattern     = pattern "::" pattern
-            | [ upper "." ] upper [ "(" pattern { "," pattern } ")" ]
+            | [ module-name "." ] upper [ "(" pattern { "," pattern } ")" ]
             | "[" [ pattern { "," pattern } ] "]"
             | "(" pattern ")"
             | lower
@@ -1414,9 +1476,11 @@ The `expr` of a `value` cannot be an `fn` on its own, with or without
 parentheses around it. A `lower` is never `_` on its own, which the grammar
 names where it can stand. A `lower` in a `type` or in a `constraint`, and one
 that is a parameter of a `type-decl`, is a type variable and cannot start
-with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`. An `upper`
-in front of a `.` is the name of a module, and the two names are written with
-no whitespace around the dot. A `foreign` stands only in a file of the
+with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`. A
+`module-name` is written with no whitespace around its dots, and neither is
+there any around the dot between it and the name that follows. Every `upper`
+of such a run but the last belongs to the `module-name`. A `foreign` stands
+only in a file of the
 [standard library](#foreign-functions), every `param` of one has its type,
 and `foreign` is a `lower` everywhere else.
 
@@ -1426,9 +1490,10 @@ and `foreign` is a `lower` everywhere else.
 |---|---|
 | File | ES module. A file with no header exports every top-level declaration, and a module what its header exposes: its values, its functions, and the constructors of the types listed with `(..)` |
 | `import Shape` | `import * as $Shape from "./Shape.mjs";`. The `$` keeps the module apart from a constructor of the same name, since JavaScript has one namespace where Midnite has several |
+| `import Geometry.Shape`, with `as` or without | `import * as $Geometry$Shape from "./Geometry/Shape.mjs";`, and from a module that is itself in a directory, `"../Geometry/Shape.mjs"`. The name that `as` gives is not in the output |
 | A module of the standard library | `import * as $Option from "./midnite/Option.mjs";`, in each file that builds a value with one of its constructors or uses something else it defines in Midnite, and in no other |
 | `Some(1)`, `None`, `Ok(1)` | `$Option.Some(1)`, `$Option.None`, `$Result.Ok(1)` |
-| A name of another module, written with its module or without | `$Shape.area` |
+| A name of another module, written with its module or without | `$Shape.area`, `$Geometry$Shape.area` |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
 | A `fun` that calls itself as the last thing it does | `function f(a, b) { while (true) { … } }`: such a call assigns the parameters their next values, `a = …; b = …;`, and goes round with `continue` |
 | Type annotations, generic functions, constraints | Nothing: types are checked and dropped, a generic function is one JavaScript function, and nothing is passed for a constraint |
@@ -1477,14 +1542,17 @@ and `foreign` is a `lower` everywhere else.
 Each ES module carries the `$` helpers it uses, and no others. A `$` cannot
 appear in a Midnite name, so they cannot clash with a program's own names.
 
-`midnite build report.mn` writes the entry to `report.mjs` beside the source,
-or to the path given with `-o`. Every other module of the program goes into
-the same directory under its own name, `Shape.mjs`, so the entry cannot be
-written under one of those names, in whatever capitals.
+`midnite build report.mn` writes the JavaScript module of every file beside
+the file: `report.mjs`, `Shape.mjs`, `Geometry/Shape.mjs`. With `-o`, the
+entry is written to the path given, and every other module from the directory
+of that path, under its own name and in a directory for each dot before it.
+So the entry cannot be written there under the name of one of those modules
+or directories, in whatever capitals.
 
-The modules of the standard library go one directory down, into `midnite`,
-as in `midnite/Option.mjs`. The name is lowercase, so it can never be the
-name of a module, and the entry cannot be written under it. Only the modules
+The modules of the standard library go into `midnite`, in the directory that
+the other modules are written from, as in `midnite/Option.mjs`. The name is
+lowercase, so it can never be the name of a module or of a directory of one,
+and the entry cannot be written under it. Only the modules
 that some file imports in JavaScript are written: a program of one file
 builds to one file as long as it uses nothing that a standard module defines
 in Midnite, and `Some(1)` brings `midnite/Option.mjs` with it. A `match` on
@@ -1542,6 +1610,10 @@ Limits that come from the JavaScript backend, not from the language:
   the last part of any value and calls itself for the other parts, and
   printing calls itself for everything but a list, so a value that is nested
   very deeply in another way can still overflow the stack.
+- A file system that ignores case takes the directory of a module
+  `Midnite.Option` for the `midnite` of the standard library. A program that
+  would write both `Midnite/Option.mjs` and `midnite/Option.mjs` is not
+  built or run, on any system, and the message says which module to rename.
 - A `String` is held as UTF-16. Nothing in the language can observe that
   today. JavaScript looks for one `String` in another by UTF-16 units, and
   `String.contains` and the two beside it still answer for characters: a
@@ -1588,72 +1660,6 @@ not of the language, and so does running out of memory:
 The compiler rejects everything in this section today. The design is settled
 enough to write down, so that new work heads the same way. The points still
 open are in [decisions.md](decisions.md).
-
-### The rest of modules
-
-[Modules](#modules) are built for the files of one program, in one directory,
-and the [standard library](#the-standard-library) has its first six. What is
-left of their design is modules in directories, and a second name for a
-module:
-
-```
-import Geometry.Shape as Shape exposing (Shape(..))
-
-main = Float.round(Shape.area(Circle(2.0)))
-```
-
-#### Modules in directories, and `as`
-
-```
-import Geometry.Angle as Angle
-import Geometry.Point as Point exposing (Point)
-```
-
-- **A dotted name is a path and nothing more.** `Geometry.Shape` lives in
-  `Geometry/Shape.mn`. It is not inside a module called `Geometry`, and the
-  two see no more of each other than any two modules do.
-- **`as`** gives the module another name in this file, and that is then its
-  only name here: after `import Geometry.Angle as Angle`, writing
-  `Geometry.Angle.degrees` is an error.
-- **`as` and `exposing` can stand on one import,** in that order.
-- **A module that every file has keeps its name.** `import Float as F` is an
-  error: an import of such a module [only adds](#names-in-scope-without-an-import)
-  to what the file has, and `Float` would still be there beside `F`.
-- **A type is printed under the name the file gave its module,** and under
-  the module's full name in a file that does not import it.
-- **`midnite build`** writes a dotted module into a directory:
-  `Geometry/Shape.mjs`.
-
-The compiler reads both forms today, and reports each as not built yet.
-
-#### Grammar to come
-
-These replace the rules of the same names in the [grammar](#grammar), and a
-`module-name` stands wherever an `upper` is in front of a dot there:
-
-```
-header      = "module" module-name "exposing" "(" exposed { "," exposed } ")" ;
-import      = "import" module-name [ "as" upper ]
-              [ "exposing" "(" exposed { "," exposed } ")" ] ;
-module-name = upper { "." upper } ;
-```
-
-A `module-name` is written without whitespace around its dots.
-
-#### Stages
-
-Modules among a program's own files were the first stage, the standard
-library with its default imports and foreign functions the second, and the
-functions over lists and strings the third. One remains: dotted module names
-and `as`.
-
-#### Not part of this design
-
-Packages and a project file; several modules in one file, and modules inside
-modules; signatures and functors as in OCaml; compiling a module separately
-or keeping what was compiled, so the whole program is compiled on each run;
-one output file for a whole program, and one shared module for the `$`
-helpers; and foreign functions that a program declares.
 
 ### Standard types
 

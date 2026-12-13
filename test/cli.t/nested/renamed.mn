@@ -1,0 +1,3 @@
+import Float as F
+
+main = F.round(2.5)

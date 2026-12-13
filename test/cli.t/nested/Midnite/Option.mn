@@ -1,0 +1,3 @@
+module Midnite.Option exposing (one)
+
+one = 1

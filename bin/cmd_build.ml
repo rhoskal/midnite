@@ -1,7 +1,13 @@
 open Cmdliner
 
 let run file output : (unit, string) result =
-  match Cli.compile ~emit:Backend.Codegen.generate_program file with
+  (* Without a place to write to, the output goes where the source is: the
+     ES module of every file beside the file. With one, the entry is written
+     there under the name given, and the other modules from its directory. *)
+  let emit =
+    Backend.Codegen.generate_program ~entry_in_place:(Option.is_none output)
+  in
+  match Cli.compile ~emit file with
   | Error message -> Error message
   | Ok (compiled : Backend.Codegen.compiled) -> (
       let target =
@@ -9,49 +15,70 @@ let run file output : (unit, string) result =
         | Some target -> target
         | None -> Filename.remove_extension file ^ ".mjs"
       in
-      (* Every module of the program goes beside the entry under its own
-         name. A file system that ignores case would take two names that
-         differ only in case for one file. *)
-      let directory = Filename.dirname target in
-      let same_file name =
-        String.lowercase_ascii name
-        = String.lowercase_ascii (Filename.basename target)
+      (* The directory that every module is written from. The entry is that
+         many directories below it when its name has dots. *)
+      let rec above directory = function
+        | 0 -> directory
+        | down -> above (Filename.dirname directory) (down - 1)
       in
-      (* The modules of the standard library go one directory down, and a
-         file cannot have the name of that directory. *)
-      let in_library (name, _) =
-        Filename.dirname name = Frontend.Loader.standard_directory
+      let directory = above (Filename.dirname target) compiled.entry_down in
+      (* A file system that ignores case would take two names that differ only
+         in case for one file. An entry in its own place has a name that no
+         other module has; one that is written from the directory of the
+         output can have the name of a module there, or of a directory. *)
+      let same name =
+        compiled.entry_down = 0
+        && String.lowercase_ascii name
+           = String.lowercase_ascii (Filename.basename target)
+      in
+      let rec top name =
+        match Filename.dirname name with "." -> name | above -> top above
+      in
+      let in_directory (name, _) = Filename.dirname name <> "." in
+      let module_of name =
+        String.concat "."
+          (String.split_on_char '/' (Filename.remove_extension name))
       in
       match
-        List.find_opt (fun (name, _) -> same_file name) compiled.modules
+        ( List.find_opt (fun (name, _) -> same name) compiled.modules,
+          List.find_opt
+            (fun entry -> in_directory entry && same (top (fst entry)))
+            compiled.modules )
       with
-      | Some (name, _) ->
+      | Some (name, _), _ ->
           Error
             (Printf.sprintf
                "%s is where the module `%s` of this program goes; choose \
                 another name with -o"
-               target
-               (Filename.remove_extension name))
-      | None
-        when same_file Frontend.Loader.standard_directory
-             && List.exists in_library compiled.modules ->
+               target (module_of name))
+      | None, Some (name, _) when top name = Frontend.Loader.standard_directory
+        ->
           Error
             (Printf.sprintf
                "%s is where the modules of the standard library go; choose \
                 another name with -o"
                target)
-      | None -> (
-          match
-            List.iter
-              (fun (name, javascript) ->
-                Cli.write_module ~directory name javascript)
-              compiled.modules;
-            Cli.write target compiled.entry
-          with
-          | exception Sys_error message -> Error message
-          | () ->
-              Printf.printf "Compiled %s to %s\n" file target;
-              Ok ()))
+      | None, Some (name, _) ->
+          Error
+            (Printf.sprintf
+               "%s is the directory that the module `%s` of this program goes \
+                into; choose another name with -o"
+               target (module_of name))
+      | None, None -> (
+          match Cli.one_file compiled.modules with
+          | Some message -> Error message
+          | None -> (
+              match
+                List.iter
+                  (fun (name, javascript) ->
+                    Cli.write_module ~directory name javascript)
+                  compiled.modules;
+                Cli.write target compiled.entry
+              with
+              | exception Sys_error message -> Error message
+              | () ->
+                  Printf.printf "Compiled %s to %s\n" file target;
+                  Ok ())))
 
 let cmd =
   let doc = "Compile a program to JavaScript modules" in
@@ -60,10 +87,13 @@ let cmd =
   let output =
     let doc =
       "Where to write the JavaScript module of $(i,FILE). Defaults to \
-       $(i,FILE) with its extension replaced by $(b,.mjs). Every module that \
-       $(i,FILE) imports is written into the same directory, under its own \
-       name, and the modules of the standard library that the program uses \
-       into $(b,midnite/) there."
+       $(i,FILE) with its extension replaced by $(b,.mjs), which puts the \
+       JavaScript module of every file of the program beside that file. With \
+       $(i,PATH), every module that $(i,FILE) reaches is written from the \
+       directory of $(i,PATH): under its own name, in a directory for each \
+       name before a dot, so that $(b,Geometry.Shape) goes to \
+       $(b,Geometry/Shape.mjs). The modules of the standard library that the \
+       program uses go into $(b,midnite/) there."
     in
     Arg.(
       value & opt (some string) None & info [ "o"; "output" ] ~docv:"PATH" ~doc)

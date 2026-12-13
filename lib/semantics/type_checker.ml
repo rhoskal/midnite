@@ -177,6 +177,9 @@ type listed = Listed_at of Location.t | By_default
 (* A module that the file being checked imports. *)
 type imported = {
   interface : interface;
+  called : string;
+      (** The name that the file writes for the module: the one that [as] gives
+          it, and otherwise the module's own. *)
   imported_at : Location.t;
       (** Its name in the [import]. An import that the file has by default has
           no place of its own. *)
@@ -364,25 +367,90 @@ let first_hint hints = List.find_map Fun.id hints
 let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
     (name : Ast.qualified) : imported =
   let qualifier = name.qualifier in
+  (* Whether [module_name] ends with what is written, after a dot: the
+     [Shape] of [Geometry.Shape]. *)
+  let ends_it module_name =
+    String.ends_with ~suffix:("." ^ qualifier.node) module_name
+  in
+  (* What to write instead, where what is written is the end of the name of
+     the one module that the file imports with such a name. *)
+  let by_its_last_name =
+    match
+      List.filter
+        (fun (_, (imported : imported)) ->
+          ends_it imported.interface.module_name)
+        (Names.bindings modules.imports)
+    with
+    | [ (_, imported) ] ->
+        let module_name = imported.interface.module_name in
+        Some
+          (if imported.called = module_name then
+             (* Another name for a module has no dots. *)
+             let short = List.hd (List.rev (Loader.parts qualifier.node)) in
+             Printf.sprintf
+               "this file imports `%s` under its whole name: write `%s.%s`, or \
+                call the module `%s` with `import %s as %s`"
+               module_name module_name name.name.node short module_name short
+           else
+             Printf.sprintf "`%s` is called `%s` in this file: write `%s.%s`"
+               module_name imported.called imported.called name.name.node)
+    | [] -> None
+    | several ->
+        let called =
+          List.map (fun (_, (imported : imported)) -> imported.called) several
+        in
+        Some
+          (Printf.sprintf "`%s` could be %s, which this file imports: write %s"
+             qualifier.node
+             (String.concat " or "
+                (List.map
+                   (fun (_, (imported : imported)) ->
+                     Printf.sprintf "`%s`" imported.interface.module_name)
+                   several))
+             (String.concat " or "
+                (List.map
+                   (fun called ->
+                     Printf.sprintf "`%s.%s`" called name.name.node)
+                   called)))
+  in
   let not_imported () =
     Diagnostics.fail qualifier.location
       ~hint:
-        (Printf.sprintf
-           "a name of another module needs an import: write `import %s` above \
-            the first declaration of this file"
-           qualifier.node)
+        (match by_its_last_name with
+        | Some hint -> hint
+        | None ->
+            Printf.sprintf
+              "a name of another module needs an import: write `import %s` \
+               above the first declaration of this file"
+              qualifier.node)
       (Printf.sprintf "the module `%s` is not imported" qualifier.node)
   in
   match Names.find_opt qualifier.node modules.imports with
   | Some imported -> imported
   | None ->
-      if modules.own = Some qualifier.node then
+      Names.iter
+        (fun _ (imported : imported) ->
+          if imported.interface.module_name = qualifier.node then
+            Diagnostics.fail qualifier.location
+              ~hint:
+                (Printf.sprintf
+                   "write `%s.%s`: the import gives the module that name, and \
+                    it is its only name in this file"
+                   imported.called name.name.node)
+              (Printf.sprintf "`%s` is called `%s` in this file" qualifier.node
+                 imported.called))
+        modules.imports;
+      if
+        match modules.own with
+        | Some own -> own = qualifier.node || ends_it own
+        | None -> false
+      then
         Diagnostics.fail qualifier.location
           ~hint:
             (Printf.sprintf
                "write `%s`: this file is the module `%s`, and its own names \
                 stand without it"
-               name.name.node qualifier.node)
+               name.name.node (Option.get modules.own))
           "a module does not qualify its own names"
       else if Name_set.mem qualifier.node modules.standard then
         (* A file of the library, which has no import that it does not
@@ -406,9 +474,12 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
                   "`%s` is a constructor of `%s`, and a constructor is written \
                    on its own: `%s`"
                   name.name.node owner name.name.node
-            | _ ->
-                "only a module goes in front of a dot, as in `Shape.area` \
-                 after `import Shape`")
+            | _ -> (
+                match by_its_last_name with
+                | Some hint -> hint
+                | None ->
+                    "only a module goes in front of a dot, as in `Shape.area` \
+                     after `import Shape`"))
           (Printf.sprintf "`%s` is a type, not a module" qualifier.node)
       else not_imported ()
 
@@ -577,14 +648,22 @@ let offers_constructor (interface : interface) (name : string Ast.located) =
         (Printf.sprintf "the module `%s` has no constructor named `%s`"
            module_name name.node)
 
-(* The first imported module, by name, of which [offers] holds. *)
+(* The first imported module, by the name the file calls it, of which
+   [offers] holds. *)
 let offering (modules : modules) offers =
   Names.fold
-    (fun name (imported : imported) found ->
+    (fun _ (imported : imported) found ->
       match found with
       | Some _ -> found
-      | None -> if offers imported.interface then Some name else None)
+      | None -> if offers imported.interface then Some imported else None)
     modules.imports None
+
+(* The import of a module as the file writes it, without what it lists:
+   [import Geometry.Shape as Shape]. *)
+let import_line (imported : imported) =
+  let name = imported.interface.module_name in
+  if imported.called = name then "import " ^ name
+  else Printf.sprintf "import %s as %s" name imported.called
 
 (* The functions that the standard library had flat names for once, by those
    names: the module of each, and its name there. *)
@@ -599,25 +678,32 @@ let former_names =
 let value_elsewhere (modules : modules) name =
   let exposing =
     Names.fold
-      (fun module_name (imported : imported) found ->
-        if Names.mem name imported.interface.values then module_name :: found
+      (fun _ (imported : imported) found ->
+        if Names.mem name imported.interface.values then imported :: found
         else found)
       modules.imports []
     |> List.rev
   in
   match (exposing, List.assoc_opt name former_names) with
-  | [ module_name ], _ ->
+  | [ imported ], _ ->
       Some
         (Printf.sprintf
            "`%s` exposes `%s`: write `%s.%s`, or list it in the import, as in \
-            `import %s exposing (%s)`"
-           module_name name module_name name module_name name)
+            `%s exposing (%s)`"
+           imported.interface.module_name name imported.called name
+           (import_line imported) name)
   | _ :: _ :: _, _ ->
       Some
-        (Printf.sprintf "%s each expose a `%s`: write %s" (listed exposing) name
+        (Printf.sprintf "%s each expose a `%s`: write %s"
+           (listed
+              (List.map
+                 (fun (imported : imported) -> imported.interface.module_name)
+                 exposing))
+           name
            (String.concat " or "
               (List.map
-                 (fun module_name -> Printf.sprintf "`%s.%s`" module_name name)
+                 (fun (imported : imported) ->
+                   Printf.sprintf "`%s.%s`" imported.called name)
                  exposing)))
   | [], Some (module_name, new_name)
     when match Names.find_opt module_name modules.imports with
@@ -628,22 +714,24 @@ let value_elsewhere (modules : modules) name =
 
 let type_elsewhere modules name =
   Option.map
-    (fun module_name ->
+    (fun (imported : imported) ->
       Printf.sprintf
         "`%s` exposes the type `%s`: write `%s.%s`, or list it in the import, \
-         as in `import %s exposing (%s)`"
-        module_name name module_name name module_name name)
+         as in `%s exposing (%s)`"
+        imported.interface.module_name name imported.called name
+        (import_line imported) name)
     (offering modules (fun interface -> Names.mem name interface.exposed_types))
 
 let constructor_elsewhere modules name =
   Option.map
-    (fun (module_name, type_name) ->
+    (fun ((imported : imported), type_name) ->
       Printf.sprintf
         "`%s` exposes the constructor `%s`: write `%s.%s`, or import its type \
-         with its constructors, as in `import %s exposing (%s(..))`"
-        module_name name module_name name module_name type_name)
+         with its constructors, as in `%s exposing (%s(..))`"
+        imported.interface.module_name name imported.called name
+        (import_line imported) type_name)
     (Names.fold
-       (fun module_name (imported : imported) found ->
+       (fun _ (imported : imported) found ->
          match (found, Names.find_opt name imported.interface.constructors) with
          | Some _, _ | None, None -> found
          | None, Some constructor -> (
@@ -651,7 +739,7 @@ let constructor_elsewhere modules name =
                Names.find_opt constructor.of_type
                  imported.interface.exposed_types
              with
-             | Some true -> Some (module_name, constructor.of_type)
+             | Some true -> Some (imported, constructor.of_type)
              | Some false | None -> None))
        modules.imports None)
 
@@ -3312,39 +3400,61 @@ let declare_types ~modules ~(types : declared Names.t)
   in
   (functions_held ~own types constructors, constructors)
 
+(* The modules that a file imports, by their own names and not by the ones
+   the file calls them. *)
+let by_module (imports : imported Names.t) : imported Names.t =
+  Names.fold
+    (fun _ (imported : imported) modules ->
+      Names.add imported.interface.module_name imported modules)
+    imports Names.empty
+
 (* The name that a file gives the type which the whole program knows as
-   [known], given the modules it imports: the name alone where an import lists
-   the type, and otherwise the module and the name, [Shape.Shape], also for a
-   module that the file does not import. A built-in type has one name. *)
-let view (imports : imported Names.t) known =
+   [known], given the modules it imports, {!by_module}: the name alone where
+   an import lists the type, and otherwise the name with the module in front
+   as the file calls it, [Shape.Shape]. A type of a module that the file does
+   not import keeps the module's whole name. A built-in type has one name. *)
+let view (modules : imported Names.t) known =
   match String.rindex_opt known '.' with
   | None -> known
   | Some dot -> (
       let module_name = String.sub known 0 dot in
       let name = String.sub known (dot + 1) (String.length known - dot - 1) in
-      match Names.find_opt module_name imports with
+      match Names.find_opt module_name modules with
       | Some imported when Names.mem name imported.bare_types -> name
-      | Some _ | None -> known)
+      | Some imported -> imported.called ^ "." ^ name
+      | None -> known)
 
 (* The other way: the name that the whole program knows a type under, from
    the name that a file gives it. [own_types] is the types the file declares.
    A script is no module, and its types keep their bare names: nothing else
    ever sees them. *)
 let known_as (modules : modules) ~(own_types : Name_set.t) name =
-  if String.contains name '.' then name
-  else if Name_set.mem name own_types then
-    match modules.own with
-    | Some module_name -> module_name ^ "." ^ name
-    | None -> name
-  else
-    match
-      Names.fold
-        (fun module_name (imported : imported) found ->
-          if Names.mem name imported.bare_types then Some module_name else found)
-        modules.imports None
-    with
-    | Some module_name -> module_name ^ "." ^ name
-    | None -> name
+  match String.rindex_opt name '.' with
+  | Some dot -> (
+      (* The module in front is one that the file imports, under the name it
+         calls it, or one that it does not import, under its own. No module
+         is called what another one is. *)
+      match Names.find_opt (String.sub name 0 dot) modules.imports with
+      | Some imported ->
+          imported.interface.module_name
+          ^ String.sub name dot (String.length name - dot)
+      | None -> name)
+  | None -> (
+      if Name_set.mem name own_types then
+        match modules.own with
+        | Some module_name -> module_name ^ "." ^ name
+        | None -> name
+      else
+        match
+          Names.fold
+            (fun _ (imported : imported) found ->
+              if Names.mem name imported.bare_types then
+                Some imported.interface.module_name
+              else found)
+            modules.imports None
+        with
+        | Some module_name -> module_name ^ "." ^ name
+        | None -> name)
 
 (* What the imports of a file bring into it. *)
 type opened = {
@@ -3368,6 +3478,13 @@ let open_imports ~standard ~(interfaces : interface Names.t)
   let listed_constructors = Hashtbl.create 16 in
   let import imports (import : Ast.import) =
     let module_name = import.module_name.node in
+    (* What this file calls the module, which is what it writes in front of a
+       name of it. *)
+    let called =
+      match import.alias with
+      | Some (alias : string Ast.located) -> alias.node
+      | None -> module_name
+    in
     let interface =
       match Names.find_opt module_name interfaces with
       | Some interface -> interface
@@ -3411,11 +3528,10 @@ let open_imports ~standard ~(interfaces : interface Names.t)
                       "`%s` is also imported from `%s`, on line %d; leave it \
                        out of one of the two lists, and write `%s.%s` for this \
                        one"
-                      name.node other line module_name name.node)
+                      name.node other line called name.node)
                   ~by_default:(fun _ ->
                     (* No value is imported by default. *)
-                    Printf.sprintf "write `%s.%s` for this one" module_name
-                      name.node);
+                    Printf.sprintf "write `%s.%s` for this one" called name.node);
                 {
                   imported with
                   bare_values =
@@ -3467,13 +3583,13 @@ let open_imports ~standard ~(interfaces : interface Names.t)
                           "`%s` is also imported from `%s`, on line %d; leave \
                            it out of one of the two lists, and write `%s.%s` \
                            for this one"
-                          name.node other line module_name name.node)
+                          name.node other line called name.node)
                       ~by_default:(fun _ ->
                         Printf.sprintf
                           "every file has the `%s` of the standard library \
                            without an import; leave it out of this list, and \
                            write `%s.%s` for this one"
-                          name.node module_name name.node);
+                          name.node called name.node);
                     let constructors =
                       if with_constructors then
                         (Names.find name.node interface.types).constructors
@@ -3492,7 +3608,7 @@ let open_imports ~standard ~(interfaces : interface Names.t)
                                imported from `%s`, on line %d; write `%s` \
                                without the `(..)` here, and `%s.%s` for this \
                                one"
-                              constructor other line name.node module_name
+                              constructor other line name.node called
                               constructor)
                           ~by_default:(fun other ->
                             Printf.sprintf
@@ -3503,7 +3619,7 @@ let open_imports ~standard ~(interfaces : interface Names.t)
                               constructor
                               (Names.find constructor
                                  (Names.find other interfaces).constructors)
-                                .of_type name.node module_name constructor))
+                                .of_type name.node called constructor))
                       constructors;
                     {
                       imported with
@@ -3520,12 +3636,13 @@ let open_imports ~standard ~(interfaces : interface Names.t)
           (imported, name.node :: seen))
         ( (* An import that the file writes of a module it has by default adds
              to what the default one lists. *)
-          (match Names.find_opt module_name imports with
+          (match Names.find_opt called imports with
           | Some by_default ->
               { by_default with imported_at = import.module_name.location }
           | None ->
               {
                 interface;
+                called;
                 imported_at = import.module_name.location;
                 bare_values = Names.empty;
                 bare_types = Names.empty;
@@ -3534,20 +3651,22 @@ let open_imports ~standard ~(interfaces : interface Names.t)
           [] )
         import.exposing
     in
-    Names.add module_name imported imports
+    Names.add called imported imports
   in
   let imports = List.fold_left import Names.empty program.imports in
-  let view = view imports in
+  let by_module = by_module imports in
+  let view = view by_module in
   (* The name this file writes a constructor of [interface] with. *)
   let constructor_name (interface : interface) name =
-    match Names.find_opt interface.module_name imports with
+    match Names.find_opt interface.module_name by_module with
     | Some imported when Names.mem name imported.bare_constructors -> name
-    | Some _ | None -> interface.module_name ^ "." ^ name
+    | Some imported -> imported.called ^ "." ^ name
+    | None -> interface.module_name ^ "." ^ name
   in
   let types =
     Names.fold
       (fun module_name (interface : interface) types ->
-        let imported = Names.find_opt module_name imports in
+        let imported = Names.find_opt module_name by_module in
         Names.fold
           (fun name (declared : declared) types ->
             let in_reach =
@@ -3587,8 +3706,9 @@ let open_imports ~standard ~(interfaces : interface Names.t)
   in
   let constructors =
     Names.fold
-      (fun module_name (imported : imported) constructors ->
+      (fun _ (imported : imported) constructors ->
         let interface = imported.interface in
+        let module_name = interface.module_name in
         Names.fold
           (fun name (constructor : constructor) constructors ->
             match
@@ -3615,7 +3735,7 @@ let open_imports ~standard ~(interfaces : interface Names.t)
   in
   let names =
     Names.fold
-      (fun module_name (imported : imported) names ->
+      (fun called (imported : imported) names ->
         Names.fold
           (fun name scheme names ->
             let entry defined_at =
@@ -3623,14 +3743,11 @@ let open_imports ~standard ~(interfaces : interface Names.t)
                 binding = Value (Types.rename view scheme);
                 defined_at;
                 origin = Stated;
-                imported_from = Some module_name;
+                imported_from = Some imported.interface.module_name;
               }
             in
             let names =
-              Names.add
-                (module_name ^ "." ^ name)
-                (entry imported.imported_at)
-                names
+              Names.add (called ^ "." ^ name) (entry imported.imported_at) names
             in
             match Names.find_opt name imported.bare_values with
             | Some listed_at -> Names.add name (entry listed_at) names
@@ -3981,6 +4098,7 @@ type need = Types.need = Eq | Comparable
 
 type import = {
   module_name : string;
+  called : string;
   values : string list;
   constructors : string list;
 }
@@ -4190,11 +4308,17 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
             imports
         then imports
         else
-          let imported = Names.find module_name env.modules.imports in
+          let called =
+            match import.alias with
+            | Some (alias : string Ast.located) -> alias.node
+            | None -> module_name
+          in
+          let imported = Names.find called env.modules.imports in
           imports
           @ [
               {
                 module_name;
+                called;
                 values = List.map fst (Names.bindings imported.bare_values);
                 constructors =
                   List.map fst (Names.bindings imported.bare_constructors);
@@ -4281,7 +4405,8 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       program.header
   in
   let printed () =
-    let view = view env.modules.imports in
+    let by_module = by_module env.modules.imports in
+    let view = view by_module in
     let of_this_file =
       List.map
         (fun (declaration : type_declaration) ->
@@ -4298,7 +4423,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
     let of_the_modules =
       List.concat_map
         (fun (module_name, (interface : interface)) ->
-          let imported = Names.find_opt module_name env.modules.imports in
+          let imported = Names.find_opt module_name by_module in
           List.map
             (fun (name, (declared : declared)) ->
               {
@@ -4313,7 +4438,8 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
                           when Names.mem constructor imported.bare_constructors
                           ->
                             constructor
-                        | Some _ | None -> module_name ^ "." ^ constructor),
+                        | Some imported -> imported.called ^ "." ^ constructor
+                        | None -> module_name ^ "." ^ constructor),
                         match
                           (Names.find constructor interface.constructors).scheme
                         with

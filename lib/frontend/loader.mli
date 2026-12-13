@@ -8,28 +8,36 @@
     before any type is checked, and a file that nothing imports is never read.
 
     A module is the file with its name: [Shape] is [Shape.mn], in the directory
-    of the entry. The name is compared with what the directory lists, so its
-    case counts on every system, also where the file system would open
-    [shape.mn] under either spelling.
+    of the entry. A dot in the name is a directory, so [Geometry.Shape] is
+    [Geometry/Shape.mn] from there, whichever file imports it. Each part of the
+    name is compared with what its directory lists, so its case counts on every
+    system, also where the file system would open [shape.mn] under either
+    spelling.
 
     A file with a header is a module, and the header has to name it as its file
     does. A file without one is a script: it can be the entry, and nothing can
-    import it.
+    import it. An entry whose header has dots is that many directories below the
+    directory that the modules are looked for from, and its path has to end the
+    way its name says.
+
+    An import can give its module another name with [as]. The loader checks what
+    a name has to be without knowing any type: not the name the module has, not
+    one that an earlier import of the file gave, and not the name of a module of
+    the program or of the standard library.
 
     A module with one of the {!reserved} names is a module of the standard
-    library, which is given as text and not looked for in any directory. Every
+    library, which is given as text and not looked for in any directory. A name
+    that starts with one of them and a dot is kept for the library too. Every
     file of a program imports some of them without saying so: the loader puts
     those imports in front of the ones the file writes, each marked
     {!Ast.import.by_default}. A file can write such an import itself to list
     more names of the module. That adds to what every file has, so the import
-    has to list something, and nothing that is there already.
+    has to list something, and nothing that is there already, and it cannot give
+    the module another name.
 
     The files of the library are a program of their own. They import each other
     and nothing else, they get no imports by default, and they are the only
-    files that can declare a foreign function.
-
-    Two parts of the design are parsed and not built, and are reported here: a
-    module name with dots in it, which would be a path, and [as]. *)
+    files that can declare a foreign function. *)
 
 open Common
 
@@ -45,10 +53,11 @@ type files = {
 
 type file = {
   path : string;
-      (** Where the file is, as diagnostics name it: beside the entry, and
-          written the way the entry's own path was given. A file of the standard
-          library is at {!standard_path}. *)
-  name : string option;  (** The module's name, or [None] for a script. *)
+      (** Where the file is, as diagnostics name it: from the directory that
+          holds the program, and written the way the entry's own path was given.
+          A file of the standard library is at {!standard_path}. *)
+  name : string option;
+      (** The module's name, dots included, or [None] for a script. *)
   standard : bool;  (** Whether it is a file of the standard library. *)
   program : Ast.program;
       (** What the file says, with its default imports in front of the ones it
@@ -61,7 +70,18 @@ val extension : string
 
 val reserved : string list
 (** The names of the standard modules, the ones that do not exist yet included.
-    A program cannot have a module with one of these names. *)
+    A program cannot have a module with one of these names, or with a name that
+    starts with one of them and a dot, and cannot give one of them to a module
+    with [as]. *)
+
+val parts : string -> string list
+(** [parts name] is the names between the dots of the module name [name]:
+    [["Geometry"; "Shape"]] for ["Geometry.Shape"]. *)
+
+val module_path : string -> string
+(** [module_path name] is where the file of the module [name] is, from the
+    directory that holds its program: ["Geometry/Shape.mn"] for
+    ["Geometry.Shape"]. *)
 
 val defaults : (string * string list) list
 (** What every file of a program imports without saying so: the name of each
@@ -71,7 +91,7 @@ val defaults : (string * string list) list
 val standard_directory : string
 (** The directory that stands for the standard library, in the paths of its
     files and where its modules are written. It is in lowercase, so it is never
-    the name of a module. *)
+    the name of a module or of a directory of one. *)
 
 val standard_path : string -> string
 (** [standard_path name] is the path that diagnostics give the file of the

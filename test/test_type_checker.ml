@@ -16,7 +16,22 @@ let check_files ?(library = Standard_library.modules) ?runs files =
              (fun path ->
                Option.to_result ~none:"No such file or directory"
                  (List.assoc_opt path files));
-           list = (fun _ -> List.map fst files);
+           (* A name with a [/] in it is a file in a directory. *)
+           list =
+             (fun directory ->
+               let prefix = if directory = "." then "" else directory ^ "/" in
+               List.sort_uniq compare
+                 (List.filter_map
+                    (fun (name, _) ->
+                      if String.starts_with ~prefix name then
+                        let length = String.length prefix in
+                        Some
+                          (List.hd
+                             (String.split_on_char '/'
+                                (String.sub name length
+                                   (String.length name - length))))
+                      else None)
+                    files));
          }
        ~path:entry ~source)
     (Type_checker.check_program ?runs ~library)
@@ -159,6 +174,27 @@ let shape =
 (* A program whose entry is [source] and imports {!shape}. *)
 let with_shape source = [ shape; ("main.mn", source) ]
 
+(* {!shape} in a directory, which puts a dot in its name. *)
+let geometry =
+  let header = "module Shape" in
+  let source = snd shape in
+  ( "Geometry/Shape.mn",
+    "module Geometry.Shape"
+    ^ String.sub source (String.length header)
+        (String.length source - String.length header) )
+
+(* Another module whose name ends that way. *)
+let drawing =
+  ( "Drawing/Shape.mn",
+    "module Drawing.Shape exposing (Shape(..), area, unit)\n\
+    \     type Shape = Line(Int)\n\
+    \     unit = Line(1)\n\
+    \     fun area(shape : Shape) = 0" )
+
+(* A program whose entry is [source] and imports {!geometry}, and {!drawing}
+   if it likes. *)
+let with_geometry source = [ geometry; drawing; ("main.mn", source) ]
+
 (* The standard library with one more module in it. [Unit] is a name that is
    kept for the library and that it has no module for, so a test can say what
    one holds: a file of the library is the only one that declares a foreign
@@ -240,7 +276,26 @@ let test_what_a_file_imports () =
        (fun (import : Type_checker.import) ->
          (import.module_name, import.values, import.constructors))
        main.imports);
-  check (option (list string)) "a script hides nothing" None main.exposed
+  check (option (list string)) "a script hides nothing" None main.exposed;
+  check
+    (list (triple string string (list string)))
+    "what the file calls each module"
+    [
+      ("Geometry.Shape", "Shape", [ "area" ]);
+      ("Drawing.Shape", "Drawing.Shape", []);
+    ]
+    (List.filter_map
+       (fun (import : Type_checker.import) ->
+         if String.contains import.module_name '.' then
+           Some (import.module_name, import.called, import.values)
+         else None)
+       (entry
+          (checked_files
+             (with_geometry
+                "import Geometry.Shape as Shape exposing (area)\n\
+                 import Drawing.Shape\n\
+                 main = area(Shape.unit)")))
+         .imports)
 
 let test_what_a_module_exposes () =
   match
@@ -322,6 +377,24 @@ let test_printed_types () =
       "Size = Small as Shape.Small | Big as Shape.Big";
     ]
     (printed (with_shape "import Shape exposing (Shape(..), Size)\nmain = 1"));
+  check (list string) "under the name the entry calls the module"
+    [
+      "Form.Hidden = Hidden as Form.Hidden(Int)";
+      "Form.Shape = Circle as Form.Circle(Float) | Rectangle as \
+       Form.Rectangle(Float, Float)";
+      "Size = Small as Form.Small | Big as Form.Big";
+    ]
+    (printed
+       (with_geometry "import Geometry.Shape as Form exposing (Size)\nmain = 1"));
+  check (list string) "under the whole name of a module in a directory"
+    [
+      "Geometry.Shape.Hidden = Hidden as Geometry.Shape.Hidden(Int)";
+      "Geometry.Shape.Shape = Circle as Geometry.Shape.Circle(Float) | \
+       Rectangle as Geometry.Shape.Rectangle(Float, Float)";
+      "Geometry.Shape.Size = Small as Geometry.Shape.Small | Big as \
+       Geometry.Shape.Big";
+    ]
+    (printed (with_geometry "import Geometry.Shape\nmain = 1"));
   check (list string) "a module that the entry does not import"
     [ "A.T = T as A.T(Int)"; "B.U = U as B.U(A.T)" ]
     (printed
@@ -6090,6 +6163,378 @@ main = f(None)|});
                  ("A.mn", "module A exposing (f)\nf = 1 + \"a\"");
                  ("main.mn", "import A\nmain = A.f + True");
                ]);
+        ] );
+      ( "modules in directories",
+        [
+          test_case "a name of one has the whole name in front" `Quick
+            (files_have_signatures
+               [ "fun same(x : Geometry.Shape.Shape) : Bool"; "main : Float" ]
+               (with_geometry
+                  "import Geometry.Shape\n\
+                   fun same(x) = x == Geometry.Shape.unit\n\
+                   main = Geometry.Shape.area(Geometry.Shape.Circle(1.0))"));
+          test_case "an import lists names as any other does" `Quick
+            (files_have_signatures
+               [ "fun grow(shape : Shape) : Shape"; "main : Float" ]
+               (with_geometry
+                  "import Geometry.Shape exposing (Shape(..), area)\n\
+                   fun grow(shape : Shape) = shape\n\
+                   main = area(grow(Circle(1.0)))"));
+          test_case "a type is written with the whole name" `Quick
+            (files_reject
+               "main.mn:2:28: argument 1 of `Geometry.Shape.area` must be a \
+                Geometry.Shape.Shape, but this is an Int"
+               (with_geometry
+                  "import Geometry.Shape\nmain = Geometry.Shape.area(1)"));
+          test_case "a pattern has the whole name in front" `Quick
+            (files_reject
+               "main.mn:2:8: this `match` does not cover every case: nothing \
+                matches `Geometry.Shape.Rectangle(_, _)`"
+               (with_geometry
+                  "import Geometry.Shape\n\
+                   main = match Geometry.Shape.unit with\n\
+                  \  | Geometry.Shape.Circle(_) -> 1\n\
+                  \  end"));
+          test_case "two modules can end in one name" `Quick
+            (files_reject
+               "main.mn:3:28: argument 1 of `Geometry.Shape.area` must be a \
+                Geometry.Shape.Shape, but this is a Drawing.Shape.Shape"
+               (with_geometry
+                  "import Geometry.Shape\n\
+                   import Drawing.Shape\n\
+                   main = Geometry.Shape.area(Drawing.Shape.unit)"));
+          test_case "a module that is not imported" `Quick
+            (files_reject
+               "main.mn:1:8: the module `Geometry.Shape` is not imported"
+               [ ("main.mn", "main = Geometry.Shape.area(1)") ]);
+          test_case "a module that is not imported gets a hint" `Quick
+            (files_hint
+               "a name of another module needs an import: write `import \
+                Geometry.Shape` above the first declaration of this file"
+               [ ("main.mn", "main = Geometry.Shape.area(1)") ]);
+          test_case "the last name alone is not the module" `Quick
+            (files_reject "main.mn:2:8: the module `Shape` is not imported"
+               (with_geometry
+                  "import Geometry.Shape\n\
+                   main = Shape.area(Geometry.Shape.unit)"));
+          test_case "the last name alone gets a hint" `Quick
+            (files_hint
+               "this file imports `Geometry.Shape` under its whole name: write \
+                `Geometry.Shape.area`, or call the module `Shape` with `import \
+                Geometry.Shape as Shape`"
+               (with_geometry
+                  "import Geometry.Shape\n\
+                   main = Shape.area(Geometry.Shape.unit)"));
+          test_case "the last names of a longer one get a hint" `Quick
+            (files_hint
+               "this file imports `Geometry.Solid.Cube` under its whole name: \
+                write `Geometry.Solid.Cube.side`, or call the module `Cube` \
+                with `import Geometry.Solid.Cube as Cube`"
+               [
+                 ( "Geometry/Solid/Cube.mn",
+                   "module Geometry.Solid.Cube exposing (side)\nside = 2" );
+                 ( "main.mn",
+                   "import Geometry.Solid.Cube\nmain = Solid.Cube.side" );
+               ]);
+          test_case "the last name of two modules gets a hint" `Quick
+            (files_hint
+               "`Shape` could be `Drawing.Shape` or `Geometry.Shape`, which \
+                this file imports: write `Drawing.Shape.area` or \
+                `Geometry.Shape.area`"
+               (with_geometry
+                  "import Geometry.Shape\n\
+                   import Drawing.Shape\n\
+                   main = Shape.area(1)"));
+          test_case "the last name where it is a type" `Quick
+            (files_reject "main.mn:2:8: `Shape` is a type, not a module"
+               (with_geometry
+                  "import Geometry.Shape exposing (Shape(..))\n\
+                   main = Shape.area(Circle(1.0))"));
+          test_case "the last name where it is a type gets a hint" `Quick
+            (files_hint
+               "this file imports `Geometry.Shape` under its whole name: write \
+                `Geometry.Shape.area`, or call the module `Shape` with `import \
+                Geometry.Shape as Shape`"
+               (with_geometry
+                  "import Geometry.Shape exposing (Shape(..))\n\
+                   main = Shape.area(Circle(1.0))"));
+          test_case "a constructor behind its type still says so" `Quick
+            (files_hint
+               "`Circle` is a constructor of `Shape`, and a constructor is \
+                written on its own: `Circle`"
+               (with_geometry
+                  "import Geometry.Shape exposing (Shape(..))\n\
+                   main = Shape.Circle(1.0)"));
+          test_case "a module does not qualify its own names" `Quick
+            (files_reject
+               "Geometry/Shape.mn:3:9: a module does not qualify its own names"
+               [
+                 ( "Geometry/Shape.mn",
+                   "module Geometry.Shape exposing (side, twice)\n\
+                    side = 2\n\
+                    twice = Geometry.Shape.side * 2" );
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+               ]);
+          test_case "nor by its last name" `Quick
+            (files_reject
+               "Geometry/Shape.mn:3:9: a module does not qualify its own names"
+               [
+                 ( "Geometry/Shape.mn",
+                   "module Geometry.Shape exposing (side, twice)\n\
+                    side = 2\n\
+                    twice = Shape.side * 2" );
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+               ]);
+          test_case "its own names stand without it" `Quick
+            (files_hint
+               "write `side`: this file is the module `Geometry.Shape`, and \
+                its own names stand without it"
+               [
+                 ( "Geometry/Shape.mn",
+                   "module Geometry.Shape exposing (side, twice)\n\
+                    side = 2\n\
+                    twice = Shape.side * 2" );
+                 ("main.mn", "import Geometry.Shape\nmain = 1");
+               ]);
+          test_case "a private name is private to the whole name" `Quick
+            (files_reject
+               "main.mn:2:23: `Geometry.Shape` does not expose `secret`"
+               (with_geometry
+                  "import Geometry.Shape\nmain = Geometry.Shape.secret"));
+          test_case "an entry in a directory can be run" `Quick
+            (files_have_signatures ~runs:true [ "main : Float" ]
+               [
+                 geometry;
+                 ( "Geometry/Demo.mn",
+                   "module Geometry.Demo exposing (main)\n\
+                    import Geometry.Shape as Shape\n\
+                    main = Shape.area(Shape.unit)" );
+               ]);
+        ] );
+      ( "another name for a module",
+        [
+          test_case "it goes in front of the module's names" `Quick
+            (files_have_signatures
+               [ "fun same(x : Shape.Shape) : Bool"; "main : Shape.Size" ]
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   fun same(x) = x == Shape.unit\n\
+                   main = Shape.big"));
+          test_case "a module that has no dots can have one too" `Quick
+            (files_have_signatures [ "main : S.Shape" ]
+               (with_shape "import Shape as S\nmain = S.Circle(1.0)"));
+          test_case "the import lists names as any other does" `Quick
+            (files_have_signatures
+               [ "fun grow(shape : Shape) : Shape"; "main : Float" ]
+               (with_geometry
+                  "import Geometry.Shape as Shape exposing (Shape(..), area)\n\
+                   fun grow(shape : Shape) = shape\n\
+                   main = area(grow(Circle(1.0))) +. Shape.area(Shape.unit)"));
+          test_case "types, constructors and patterns take it" `Quick
+            (files_have_signatures
+               [ "fun round(shape : G.Shape) : Bool"; "main : Bool" ]
+               (with_geometry
+                  "import Geometry.Shape as G\n\
+                   fun round(shape : G.Shape) =\n\
+                  \  match shape with\n\
+                  \  | G.Circle(_) -> True\n\
+                  \  | G.Rectangle(_, _) -> False\n\
+                  \  end\n\
+                   main = round(G.Circle(1.0))"));
+          test_case "it is the module's only name" `Quick
+            (files_reject
+               "main.mn:2:8: `Geometry.Shape` is called `Shape` in this file"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   main = Geometry.Shape.area(Shape.unit)"));
+          test_case "it is the module's only name, with a hint" `Quick
+            (files_hint
+               "write `Shape.area`: the import gives the module that name, and \
+                it is its only name in this file"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   main = Geometry.Shape.area(Shape.unit)"));
+          test_case "also for a module without dots" `Quick
+            (files_reject "main.mn:2:8: `Shape` is called `S` in this file"
+               (with_shape "import Shape as S\nmain = Shape.area(S.unit)"));
+          test_case "also in a type" `Quick
+            (files_reject
+               "main.mn:2:11: `Geometry.Shape` is called `Shape` in this file"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   fun f(s : Geometry.Shape.Shape) = 1\n\
+                   main = 1"));
+          test_case "also in a type, with a hint" `Quick
+            (files_hint
+               "write `Shape.Shape`: the import gives the module that name, \
+                and it is its only name in this file"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   fun f(s : Geometry.Shape.Shape) = 1\n\
+                   main = 1"));
+          test_case "also for a constructor" `Quick
+            (files_reject
+               "main.mn:2:8: `Geometry.Shape` is called `Shape` in this file"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   main = Geometry.Shape.Circle(1.0)"));
+          test_case "also in a pattern" `Quick
+            (files_reject
+               "main.mn:3:5: `Geometry.Shape` is called `Shape` in this file"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   main = match Shape.unit with\n\
+                  \  | Geometry.Shape.Circle(_) -> 1\n\
+                  \  | _ -> 2\n\
+                  \  end"));
+          test_case "the last name is not it" `Quick
+            (files_hint
+               "`Geometry.Shape` is called `S` in this file: write `S.area`"
+               (with_geometry
+                  "import Geometry.Shape as S\nmain = Shape.area(S.unit)"));
+          test_case "a type is written with it" `Quick
+            (files_reject
+               "main.mn:2:19: argument 1 of `Shape.area` must be a \
+                Shape.Shape, but this is an Int"
+               (with_geometry
+                  "import Geometry.Shape as Shape\nmain = Shape.area(1)"));
+          test_case "a type that the import lists is written alone" `Quick
+            (files_reject
+               "main.mn:2:19: argument 1 of `Shape.area` must be a Shape, but \
+                this is an Int"
+               (with_geometry
+                  "import Geometry.Shape as Shape exposing (Shape)\n\
+                   main = Shape.area(1)"));
+          test_case "a constructor in a coverage message has it" `Quick
+            (files_reject
+               "main.mn:2:8: this `match` does not cover every case: nothing \
+                matches `Form.Rectangle(_, _)`"
+               (with_geometry
+                  "import Geometry.Shape as Form\n\
+                   main = match Form.unit with | Form.Circle(_) -> 1 end"));
+          test_case "two modules that end in one name, apart" `Quick
+            (files_reject
+               "main.mn:3:19: argument 1 of `Shape.area` must be a \
+                Shape.Shape, but this is a Sketch.Shape"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   import Drawing.Shape as Sketch\n\
+                   main = Shape.area(Sketch.unit)"));
+          test_case "a type of the file with the same name is another type"
+            `Quick
+            (files_reject
+               "main.mn:4:16: argument 2 of `f` must be a Shape.Shape, but \
+                this is a Shape"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   type Shape = Mine\n\
+                   fun f(a : Shape, b : Shape.Shape) = 1\n\
+                   main = f(Mine, Mine)"));
+          test_case "a type of a module the file does not import" `Quick
+            (files_reject
+               "main.mn:2:8: `+` needs an Int on each side, but this is a \
+                Geometry.Shape.Shape"
+               [
+                 geometry;
+                 ( "Pen.mn",
+                   "module Pen exposing (favourite)\n\
+                    import Geometry.Shape as Shape\n\
+                    favourite = Shape.unit" );
+                 ("main.mn", "import Pen\nmain = Pen.favourite + 1");
+               ]);
+          test_case "the same type where the file imports the module" `Quick
+            (files_reject
+               "main.mn:3:8: `+` needs an Int on each side, but this is a \
+                Form.Shape"
+               [
+                 geometry;
+                 ( "Pen.mn",
+                   "module Pen exposing (favourite)\n\
+                    import Geometry.Shape as Shape\n\
+                    favourite = Shape.unit" );
+                 ( "main.mn",
+                   "import Pen\n\
+                    import Geometry.Shape as Form\n\
+                    main = Pen.favourite + 1" );
+               ]);
+          test_case "a message about the module has its own name" `Quick
+            (files_reject
+               "main.mn:2:14: `Geometry.Shape` does not expose `secret`"
+               (with_geometry
+                  "import Geometry.Shape as Shape\nmain = Shape.secret"));
+          test_case "and so has the hint" `Quick
+            (files_hint
+               "`secret` is private to `Geometry.Shape`; to use it in another \
+                file, add it to the list in `module Geometry.Shape exposing \
+                (…)`"
+               (with_geometry
+                  "import Geometry.Shape as Shape\nmain = Shape.secret"));
+          test_case "a name that the module does not have" `Quick
+            (files_reject
+               "main.mn:2:14: the module `Geometry.Shape` has no value named \
+                `missing`"
+               (with_geometry
+                  "import Geometry.Shape as Shape\nmain = Shape.missing"));
+          test_case "a private name in the list of the import" `Quick
+            (files_reject
+               "main.mn:1:42: `Geometry.Shape` does not expose `secret`"
+               (with_geometry
+                  "import Geometry.Shape as Shape exposing (secret)\nmain = 1"));
+          test_case "a value that needs it in front" `Quick
+            (files_hint
+               "`Geometry.Shape` exposes `area`: write `Shape.area`, or list \
+                it in the import, as in `import Geometry.Shape as Shape \
+                exposing (area)`"
+               (with_geometry
+                  "import Geometry.Shape as Shape\nmain = area(Shape.unit)"));
+          test_case "a constructor that needs it in front" `Quick
+            (files_hint
+               "`Geometry.Shape` exposes the constructor `Circle`: write \
+                `Shape.Circle`, or import its type with its constructors, as \
+                in `import Geometry.Shape as Shape exposing (Shape(..))`"
+               (with_geometry
+                  "import Geometry.Shape as Shape\nmain = Circle(1.0)"));
+          test_case "a type that needs it in front" `Quick
+            (files_hint
+               "`Geometry.Shape` exposes the type `Size`: write `Shape.Size`, \
+                or list it in the import, as in `import Geometry.Shape as \
+                Shape exposing (Size)`"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   fun f(s : Size) = 1\n\
+                   main = 1"));
+          test_case "a value that two modules expose" `Quick
+            (files_hint
+               "`Geometry.Shape` and `Drawing.Shape` each expose a `unit`: \
+                write `Shape.unit` or `Sketch.unit`"
+               (with_geometry
+                  "import Geometry.Shape as Shape\n\
+                   import Drawing.Shape as Sketch\n\
+                   main = unit"));
+          test_case "a name that two imports list" `Quick
+            (files_reject "main.mn:2:37: `area` is already imported"
+               (with_geometry
+                  "import Geometry.Shape as S exposing (area)\n\
+                   import Drawing.Shape as D exposing (area)\n\
+                   main = 1"));
+          test_case "a name that two imports list gets a hint" `Quick
+            (files_hint
+               "`area` is also imported from `Geometry.Shape`, on line 1; \
+                leave it out of one of the two lists, and write `D.area` for \
+                this one"
+               (with_geometry
+                  "import Geometry.Shape as S exposing (area)\n\
+                   import Drawing.Shape as D exposing (area)\n\
+                   main = 1"));
+          test_case "a type that two imports list gets a hint" `Quick
+            (files_hint
+               "`Shape` is also imported from `Geometry.Shape`, on line 1; \
+                leave it out of one of the two lists, and write `D.Shape` for \
+                this one"
+               (with_geometry
+                  "import Geometry.Shape as S exposing (Shape)\n\
+                   import Drawing.Shape as D exposing (Shape)\n\
+                   main = 1"));
         ] );
       ( "names that every file has",
         [

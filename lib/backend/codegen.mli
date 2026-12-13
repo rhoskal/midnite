@@ -8,10 +8,14 @@
     lists with [(..)].
 
     A file imports each module it names as a namespace, [$Shape] for [Shape],
-    from the file of that name in its own directory. A name of another module is
-    a member of that namespace, whether the source writes it with the module or
-    the import lists it. The [$] keeps a module apart from a constructor of the
-    same name.
+    from the file of that name. A module with dots in its name is
+    [$Geometry$Shape], from ["Geometry/Shape.mjs"] in the directory of the
+    output, and the path in an import goes back up to that directory from
+    wherever the importing module is written. A name of another module is a
+    member of its namespace, whether the source writes it with the module, under
+    the name the file calls it, or the import lists it. The [$] keeps a module
+    apart from a constructor of the same name, and the names of two modules
+    apart from each other.
 
     Midnite is expression-based and JavaScript is not, so a function body is
     compiled as statements wherever possible: a [let] block becomes [const]
@@ -92,17 +96,32 @@ val implemented : string list
 
 type compiled = {
   entry : string;  (** The ES module of the entry. *)
+  entry_down : int;
+      (** How many directories the ES module of the entry is written below the
+          directory of the output, which is what its imports go back up by. It
+          is 0 unless {!generate_program} was asked to put the entry in its own
+          place. *)
   modules : (string * string) list;
-      (** Every other module of the output: where its file goes, and its source.
-          A module of the program goes beside the entry, as in ["Shape.mjs"],
-          and the entry can have any name there. A module of the standard
-          library goes one directory down, as in ["midnite/Option.mjs"]. *)
+      (** Every other module of the output: where its file goes from the
+          directory of the output, and its source. A module of the program goes
+          where the dots in its name put it, as in ["Shape.mjs"] and
+          ["Geometry/Shape.mjs"]. A module of the standard library goes one
+          directory down, as in ["midnite/Option.mjs"]. *)
 }
 (** A program as ES modules. They run anywhere JavaScript modules do. *)
 
-val generate_program : Type_checker.program -> (compiled, Diagnostics.t) result
+val generate_program :
+  ?entry_in_place:bool ->
+  Type_checker.program ->
+  (compiled, Diagnostics.t) result
 (** [generate_program program] is an ES module for each file of [program], and
-    for each module of the standard library that one of them reaches into. *)
+    for each module of the standard library that one of them reaches into.
+
+    The ES module of the entry is written for the directory of the output, where
+    it can have any name. With [~entry_in_place:true] it is written for where
+    the name of the entry puts it instead, as any other module is: the entry
+    [Geometry.Demo] for ["Geometry/Demo.mjs"]. [entry_in_place] defaults to
+    [false]. *)
 
 val runner : entry:string -> Type_checker.program -> string
 (** [runner ~entry program] is the source of an ES module for Node.js that
