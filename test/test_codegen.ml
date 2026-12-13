@@ -4121,14 +4121,21 @@ export { both, main };
                [ ("main.nite", {|main = String.contains?("ab", ~part = "a")|}) ]);
           test_case
             "a function of String that is written in Midnite comes with the \
-             Option that another answers with"
+             modules that the others use"
             `Quick
             (is_written_as
-               [ "midnite/Option.mjs"; "midnite/String.mjs"; "entry" ]
+               [
+                 "midnite/Option.mjs";
+                 "midnite/Pair.mjs";
+                 "midnite/List.mjs";
+                 "midnite/String.mjs";
+                 "entry";
+               ]
                [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
           test_case "the module of String" `Quick
             (generates_module "midnite/String.mjs"
-               {|import * as $Option from "./Option.mjs";
+               {|import * as $List from "./List.mjs";
+import * as $Option from "./Option.mjs";
 
 const $empty = { $: "[]" };
 
@@ -4175,6 +4182,32 @@ function $drop(text, count) {
   return text.slice($offset(text, count));
 }
 
+function $split(text, separator) {
+  return $list(separator === "" ? ["", ...text, ""] : text.split(separator));
+}
+
+function $space(unit) {
+  return unit <= 255
+    ? (9 <= unit && unit <= 13) || unit === 32 || unit === 133 || unit === 160
+    : unit === 5760 || (8192 <= unit && unit <= 8202) || unit === 8232 || unit === 8233 || unit === 8239 || unit === 8287 || unit === 12288;
+}
+
+function $trim_start(text) {
+  let start = 0;
+  while (start < text.length && $space(text.charCodeAt(start))) {
+    start++;
+  }
+  return text.slice(start);
+}
+
+function $trim_end(text) {
+  let end = text.length;
+  while (end > 0 && $space(text.charCodeAt(end - 1))) {
+    end--;
+  }
+  return text.slice(0, end);
+}
+
 function at(text, index) {
   if (index < 0) {
     return $Option.None;
@@ -4197,6 +4230,14 @@ function pad_end(text, width, fill) {
   return text + repeat(String.fromCodePoint(fill), width - $length(text));
 }
 
+function replace(text, each, by) {
+  return $List.join($split(text, each), by);
+}
+
+function trim(text) {
+  return $trim_end($trim_start(text));
+}
+
 function repeat(text, times) {
   return repeat_onto(text, times, "");
 }
@@ -4213,7 +4254,7 @@ function repeat_onto(text, times, repeated) {
   }
 }
 
-export { at, pad_start, pad_end, repeat };
+export { at, pad_start, pad_end, replace, trim, repeat };
 |}
                [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
           test_case "the length of a String counts its characters" `Quick
@@ -4311,6 +4352,76 @@ export { main };
                    (List.assoc "midnite/List.mjs"
                       (modules
                          [ ("main.nite", "main = List.to_string(['h', 'i'])") ]))));
+          test_case "a split is JavaScript's own, but for the empty separator"
+            `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+function $cons(first, rest) {
+  return { $: "::", $0: first, $1: rest };
+}
+
+function $list(elements) {
+  let list = $empty;
+  for (let index = elements.length - 1; index >= 0; index--) {
+    list = $cons(elements[index], list);
+  }
+  return list;
+}
+
+function $split(text, separator) {
+  return $list(separator === "" ? ["", ...text, ""] : text.split(separator));
+}
+
+const main = $split("a,b", ",");
+
+export { main };
+|}
+               {|main = String.split("a,b", ~separator = ",")|});
+          test_case "the two ends are trimmed by the white space of Midnite"
+            `Quick
+            (generates
+               {|function $space(unit) {
+  return unit <= 255
+    ? (9 <= unit && unit <= 13) || unit === 32 || unit === 133 || unit === 160
+    : unit === 5760 || (8192 <= unit && unit <= 8202) || unit === 8232 || unit === 8233 || unit === 8239 || unit === 8287 || unit === 12288;
+}
+
+function $trim_start(text) {
+  let start = 0;
+  while (start < text.length && $space(text.charCodeAt(start))) {
+    start++;
+  }
+  return text.slice(start);
+}
+
+function $trim_end(text) {
+  let end = text.length;
+  while (end > 0 && $space(text.charCodeAt(end - 1))) {
+    end--;
+  }
+  return text.slice(0, end);
+}
+
+const main = $trim_start(" a") + $trim_end("b ");
+
+export { main };
+|}
+               {|main = String.trim_start(" a") <> String.trim_end("b ")|});
+          test_case
+            "String.trim and String.replace are functions of their module"
+            `Quick
+            (compiles_to {|$String.replace($String.trim(" a-b "), "-", "+")|}
+               {|String.replace(String.trim(" a-b "), ~each = "-", ~by = "+")|});
+          test_case "a split and a trim as values" `Quick (fun () ->
+              check string "values"
+                {|const main = both((x1, x2) => $split(x1, x2), (x) => $trim_end(x));|}
+                (List.find
+                   (String.starts_with ~prefix:"const main")
+                   (String.split_on_char '\n'
+                      (javascript
+                         "fun both(f, g) = f(g(\"a,b \"), \",\")\n\
+                          main = both(String.split, String.trim_end)"))));
           test_case "the functions of the library are loops" `Quick
             test_library_functions_are_loops;
         ] );

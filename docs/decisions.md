@@ -867,8 +867,10 @@ rest that someone will want to reopen.
 [`Char`](language.md#characters) is built: its literal and its pattern,
 `==` and `<`, and its functions. So is what
 [counts the characters of a `String`](language.md#the-characters-of-a-string)
-and reaches them. Splitting, replacing and trimming, reading a number, the
-pattern for the start of a `String` and its order are designed,
+and reaches them, and what
+[splits one, replaces a part of it and trims it](language.md#splitting-replacing-and-trimming).
+Reading a number, the pattern for the start of a `String` and its order are
+designed,
 [described](language.md#characters-and-the-rest-of-string) as they will be,
 and not built. That a character is a Unicode scalar value, that everything
 counts characters and that `==` does not normalise were settled before. These
@@ -1021,7 +1023,11 @@ are the choices in the rest that someone will want to reopen.
   OCaml trims, leaves a no-break space at the end of text that was pasted
   from a page. JavaScript's own `trim` differs from Unicode's list in two
   characters: it takes `FEFF` and leaves `85`. `Char.whitespace?` is exposed
-  so that what a trim does can be said in the language.
+  so that what a trim does can be said in the language. The two that trim
+  an end are the backend's all the same, since written over
+  `String.to_list` they would make a cell for every character of a text to
+  look at its ends. So a backend has the list a second time, and a test
+  asks both about every character there is.
 - **Changing case is left out, and so is asking whether a `Char` is a
   letter.** `ß` becomes `SS`, a sigma at the end of a word is lowered
   differently from one inside it, Turkish has an `i` that English does not,

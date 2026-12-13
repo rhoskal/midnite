@@ -645,6 +645,21 @@ let other_names =
     (("String", "from_list"), ("List", "to_string"));
     (("String", "of_list"), ("List", "to_string"));
     (("String", "from_chars"), ("List", "to_string"));
+    (("String", "split_on_char"), ("String", "split"));
+    (("String", "split_on"), ("String", "split"));
+    (("String", "replace_all"), ("String", "replace"));
+    (("String", "replaceAll"), ("String", "replace"));
+    (("String", "strip"), ("String", "trim"));
+    (("String", "trim_left"), ("String", "trim_start"));
+    (("String", "trimLeft"), ("String", "trim_start"));
+    (("String", "trim_leading"), ("String", "trim_start"));
+    (("String", "trimStart"), ("String", "trim_start"));
+    (("String", "lstrip"), ("String", "trim_start"));
+    (("String", "trim_right"), ("String", "trim_end"));
+    (("String", "trimRight"), ("String", "trim_end"));
+    (("String", "trim_trailing"), ("String", "trim_end"));
+    (("String", "trimEnd"), ("String", "trim_end"));
+    (("String", "rstrip"), ("String", "trim_end"));
     (("Char", "toCode"), ("Char", "to_int"));
     (("Char", "to_code"), ("Char", "to_int"));
     (("Char", "code"), ("Char", "to_int"));
@@ -703,6 +718,13 @@ let other_ways =
      List.reverse() |> List.to_string()`"
   in
   let no_empty = "compare it with the empty String: `text == \"\"`" in
+  let no_lines =
+    "split the text where a line ends: `String.split(text, ~separator = \
+     \"\\n\")`"
+  in
+  let no_case_of_text =
+    "nothing changes the case of a String yet: that takes Unicode's tables"
+  in
   [
     (("String", "slice"), no_slice);
     (("String", "sub"), no_slice);
@@ -711,7 +733,26 @@ let other_ways =
     (("String", "is_empty"), no_empty);
     (("String", "isEmpty"), no_empty);
     (("String", "empty?"), no_empty);
+    (("String", "lines"), no_lines);
   ]
+  @ List.map
+      (fun name -> (("String", name), no_case_of_text))
+      [
+        "toUpper";
+        "to_upper";
+        "to_uppercase";
+        "uppercase";
+        "uppercase_ascii";
+        "upcase";
+        "toLower";
+        "to_lower";
+        "to_lowercase";
+        "lowercase";
+        "lowercase_ascii";
+        "downcase";
+        "capitalize";
+        "capitalize_ascii";
+      ]
   @ List.map
       (fun name -> (("Char", name), no_case))
       [

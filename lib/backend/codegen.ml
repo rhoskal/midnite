@@ -264,6 +264,15 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "String.drop",
       fun context arguments -> Js.Call (helper context Runtime.Drop, arguments)
     );
+    ( "String.split",
+      fun context arguments -> Js.Call (helper context Runtime.Split, arguments)
+    );
+    ( "String.trim_start",
+      fun context arguments ->
+        Js.Call (helper context Runtime.Trim_start, arguments) );
+    ( "String.trim_end",
+      fun context arguments ->
+        Js.Call (helper context Runtime.Trim_end, arguments) );
     ( "String.to_list",
       fun context arguments ->
         match arguments with

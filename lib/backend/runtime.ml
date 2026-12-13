@@ -14,11 +14,15 @@ type helper =
   | Offset
   | Take
   | Drop
+  | Split
+  | Space
+  | Trim_start
+  | Trim_end
 
 let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
-    Append; Length; Offset; Take; Drop;
+    Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
   ]
 [@@ocamlformat "disable"]
 
@@ -39,6 +43,10 @@ let name helper =
   | Offset -> "$offset"
   | Take -> "$take"
   | Drop -> "$drop"
+  | Split -> "$split"
+  | Space -> "$space"
+  | Trim_start -> "$trim_start"
+  | Trim_end -> "$trim_end"
 
 let requires helper =
   match helper with
@@ -46,8 +54,10 @@ let requires helper =
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
   | Take | Drop -> [ Offset ]
+  | Split -> [ List ]
+  | Trim_start | Trim_end -> [ Space ]
   | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons | Length
-  | Offset ->
+  | Offset | Space ->
       []
 
 let source helper =
@@ -228,5 +238,44 @@ let source helper =
   | Drop ->
       {|function $drop(text, count) {
   return text.slice($offset(text, count));
+}
+|}
+  | Split ->
+      (* JavaScript's own [split] finds a separator where it would be found by
+         characters, since neither String holds half of one. The empty
+         separator is the exception: JavaScript cuts between two units there
+         and leaves out the two ends, and Midnite finds it before every
+         character and at the end. Spreading a String goes character by
+         character. *)
+      {|function $split(text, separator) {
+  return $list(separator === "" ? ["", ...text, ""] : text.split(separator));
+}
+|}
+  | Space ->
+      (* The 25 characters that are white space in Midnite, which are the ones
+         that [Char.whitespace?] says. Each is one unit of UTF-16. JavaScript's
+         own [trim] goes by another list. *)
+      {|function $space(unit) {
+  return unit <= 255
+    ? (9 <= unit && unit <= 13) || unit === 32 || unit === 133 || unit === 160
+    : unit === 5760 || (8192 <= unit && unit <= 8202) || unit === 8232 || unit === 8233 || unit === 8239 || unit === 8287 || unit === 12288;
+}
+|}
+  | Trim_start ->
+      {|function $trim_start(text) {
+  let start = 0;
+  while (start < text.length && $space(text.charCodeAt(start))) {
+    start++;
+  }
+  return text.slice(start);
+}
+|}
+  | Trim_end ->
+      {|function $trim_end(text) {
+  let end = text.length;
+  while (end > 0 && $space(text.charCodeAt(end - 1))) {
+    end--;
+  }
+  return text.slice(0, end);
 }
 |}

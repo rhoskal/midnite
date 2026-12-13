@@ -5,8 +5,8 @@
     than produce [NaN] or [Infinity], conversions from [Float] to [Int], the
     text of a [Float], the test for two values of a declared type or two lists
     being equal, what builds a list, and what counts the characters of a
-    [String], which JavaScript holds in units of UTF-16. A module only includes
-    the helpers it uses.
+    [String], which JavaScript holds in units of UTF-16, splits one or trims it.
+    A module only includes the helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -41,6 +41,18 @@ type helper =
           than that. *)
   | Take  (** [$take(text, count)]: the first [count] characters. *)
   | Drop  (** [$drop(text, count)]: what follows the first [count]. *)
+  | Split
+      (** [$split(text, separator)]: the list of the parts of a [String] between
+          the places where [separator] is found. The empty one is found before
+          every character and at the end. *)
+  | Space
+      (** [$space(unit)]: whether a unit of UTF-16 is one of the 25 characters
+          that are white space. *)
+  | Trim_start
+      (** [$trim_start(text)]: a [String] without the white space it starts
+          with. *)
+  | Trim_end
+      (** [$trim_end(text)]: a [String] without the white space it ends with. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

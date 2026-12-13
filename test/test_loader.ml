@@ -133,9 +133,9 @@ let test_library_comes_first () =
       "midnite/Int.nite=Int";
       "midnite/Float.nite=Float";
       "midnite/Char.nite=Char";
-      "midnite/String.nite=String";
       "midnite/Pair.nite=Pair";
       "midnite/List.nite=List";
+      "midnite/String.nite=String";
       "midnite/Result.nite=Result";
       "Shape.nite=Shape";
       "main.nite";
@@ -210,7 +210,7 @@ let test_library_files_import_what_they_say () =
         check (list string) file.path
           (match file.name with
           | Some "List" -> [ "Char"; "Option (Option(..))"; "Pair (Pair(..))" ]
-          | Some "String" -> [ "Char"; "Option (Option(..))" ]
+          | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
           | Some "Int" -> [ "Option (Option(..))" ]
           | _ -> [])
           (imports_of file.path files))
@@ -303,6 +303,9 @@ let test_library_declares_foreign_functions () =
       "take";
       "drop";
       "to_list";
+      "split";
+      "trim_start";
+      "trim_end";
       "contains?";
       "starts_with?";
       "ends_with?";
