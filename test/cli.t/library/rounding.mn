@@ -1,0 +1,3 @@
+fun round(x : Float) : Int = Float.round(x *. 10.0)
+
+main = round(0.25)

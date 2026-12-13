@@ -1,0 +1,3 @@
+import Float exposing (round, floor)
+
+main = round(2.5) * 10 + floor(2.5) + Float.ceiling(0.5)

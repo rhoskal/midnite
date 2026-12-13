@@ -1,6 +1,6 @@
-type Result = Error(Int) | Ok(Int)
+type Outcome = Error(Int) | Fine(Int)
 
-fun halve(n : Int) : Result =
-  if n mod 2 == 0 then Ok(n div 2) else Error(n)
+fun halve(n : Int) : Outcome =
+  if n mod 2 == 0 then Fine(n div 2) else Error(n)
 
 main = halve(7)

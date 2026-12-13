@@ -203,10 +203,29 @@ type import = {
   exposing : exposed list;
       (** The names to use without the module's name; empty when the import has
           no [exposing]. *)
+  by_default : bool;
+      (** Whether the file did not write it: every file of a program imports
+          some modules of the standard library without saying so. The parser
+          never makes one of these; {!Loader} adds them, and their locations
+          point at nothing. *)
   location : Location.t;
 }
 (** [import Shape], [import Geometry.Angle as Angle] or
     [import Shape exposing (Shape(..), area)]. *)
+
+type foreign_decl = {
+  keyword : Location.t;  (** The word [foreign]. *)
+  name : string located;
+  params : param list;  (** Every one of them has its annotation. *)
+  return_type : type_expr;
+  constraints : constraint_decl list;
+  location : Location.t;
+}
+(** [foreign fun name(params) : Type], with a [where] clause where one is
+    written: a function that has no definition in Midnite, because each backend
+    supplies it. Its signature is all there is to it, so nothing in it is left
+    out. Only a file of the standard library can declare one, which {!Loader}
+    sees to. *)
 
 type program = {
   header : header option;
@@ -214,6 +233,7 @@ type program = {
           nothing can import it. *)
   imports : import list;  (** The imports, in source order. *)
   types : type_decl list;  (** The type declarations, in source order. *)
+  foreign : foreign_decl list;  (** The foreign functions, in source order. *)
   declarations : decl list;  (** The functions and values, in source order. *)
   eof : Location.t;  (** Where the file ends; used to report a missing [main]. *)
 }

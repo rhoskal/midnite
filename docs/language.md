@@ -4,8 +4,9 @@ This describes what the compiler implements today: named and anonymous
 functions over `Int`, `Float`, `Bool`, `String`, lists and the types a program
 declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
-[modules](#modules), compiled to JavaScript. Features that are designed but
-not built yet, such as a standard library, are
+[modules](#modules), with a small [standard library](#the-standard-library),
+compiled to JavaScript. Features that are designed but not built yet, such as
+functions over lists and strings, are
 [at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -76,13 +77,15 @@ main : Int
 | `List(a)` | `[1, 2, 3]`, `[]` | Any number of values of one type. See [lists](#lists). |
 
 `Int` and `Float` never mix implicitly, and neither becomes a `String` by
-itself. The [built-in functions](#built-in-functions) convert between them.
+itself. The functions of [`Int` and `Float`](#int-and-float) convert between
+them.
 
 A program declares further types with [`type`](#type-declarations). `Bool` is
 one of those in every way but where it is written: `True` and `False` are its
 constructors, and a [`match`](#pattern-matching) takes it apart like any other.
-There is no other built-in type: a program that wants an `Option` or a `Unit`
-declares it.
+There is no other built-in type. `Option` and `Result` are declared in the
+[standard library](#the-standard-library), which every file has, and a
+program that wants a `Unit` declares it.
 
 A function has a [function type](#function-types), such as `(Int) -> Int`.
 The type of a [generic function](#generic-functions) has
@@ -125,7 +128,7 @@ The last form declares a type, and has [a section of its own](#type-declarations
   `main` that is a `String` is what the program has to say, so its text is
   printed as it is. Anything else is printed the way it would be written: an
   `Int` as digits, a `Float` the way
-  [`float_to_string`](#built-in-functions) writes it, a list in brackets, and
+  [`Float.to_string`](#int-and-float) writes it, a list in brackets, and
   a value of a declared type as its constructor and what that carries, as in
   `True` or `Some(Circle(1.0))`. A `String` inside such a value keeps its
   quotes and escapes, as in `["a", "two\nlines"]`, and a function is printed
@@ -196,8 +199,8 @@ fun is_leaf(tree) =
 
 ## Functions as values
 
-A function is a value like any other. A `fun`, a
-[built-in function](#built-in-functions) or an `fn` can be passed as an
+A function is a value like any other. A `fun`, a function of the
+[standard library](#the-standard-library) or an `fn` can be passed as an
 argument, returned from a function and bound to a name. Anything whose type is
 a function type can be called, so the function that `adder(3)` returns can be
 called at once: `adder(3)(10)`.
@@ -316,7 +319,7 @@ fun apply(f : (a) -> b, x : a) : b = f(x)
 main : Int =
   twice(compose(fn (x) -> x + 1, fn (x) -> x * 2), 5)
   + (if identity(True) then identity(1) else 0)
-  + round(apply(to_float, 2))
+  + Float.round(apply(Int.to_float, 2))
 ```
 
 `midnite run` prints `26`, and `midnite check` shows what was inferred:
@@ -393,7 +396,7 @@ fun max(a : t, b : t) : t where t : Comparable =
 fun same(x : a, y : a) : Bool where a : Eq =
   x == y
 
-main = max(1, 2) + round(max(0.5, 1.5))    # 4
+main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
 ```
 
 - **There are two constraints,** and both are built in. `Eq` holds for every
@@ -420,7 +423,8 @@ main = max(1, 2) + round(max(0.5, 1.5))    # 4
   the type: a function that hands its parameter to `max` has the constraint
   too.
 - **Each use has to meet the constraint.** `max(True, False)` is an error at
-  the first argument, and so is `same(round, round)`. Inside a function, a
+  the first argument, and so is `same(Float.round, Float.round)`. Inside a
+  function, a
   type variable meets a constraint only if its own signature states it.
 - **A comparison of a type that is known adds no constraint.**
   `fun is_zero(n) = n == 0` is an `(Int) -> Bool`.
@@ -440,8 +444,6 @@ only ways to make a value of it. A constructor carries data or carries none.
 
 ```
 type Shape = Circle(Float) | Rectangle(Float, Float)
-
-type Option(a) = Some(a) | None
 
 type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
 
@@ -475,16 +477,18 @@ fun with_default(option, fallback) =
 
 main =
   with_default(smallest(insert(insert(insert(Leaf, 5), 3), 8)), 0)
-  + round(area(Rectangle(2.0, 3.5)))
+  + Float.round(area(Rectangle(2.0, 3.5)))
   + (if Some(Circle(1.0)) == Some(Circle(1.0)) then 1 else 0)
 ```
 
-`midnite run` prints `11`, and `midnite check` lists the types among the other
-declarations, each on one line:
+`Some` and `None` are the constructors of `Option`, a type that the
+[standard library](#option-and-result) declares the same way, as
+`type Option(a) = Some(a) | None`. `midnite run` prints `11`, and
+`midnite check` lists the types of the file among its other declarations,
+each on one line:
 
 ```
 type Shape = Circle(Float) | Rectangle(Float, Float)
-type Option(a) = Some(a) | None
 type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
 fun area(shape : Shape) : Float
 fun insert(tree : Tree(Int), value : Int) : Tree(Int)
@@ -522,9 +526,11 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
   called: `Option(Int)`, `Tree(a)`, `Option(Option(Float))`. It takes all of
   its arguments every time, so `Option` on its own is not a type.
 - **Names.** A file declares a type once, and `Int`, `Float`, `Bool`,
-  `String` and `List` are taken. A constructor belongs to one type: two types
-  in a file cannot both have a `None`. A constructor can have the name of its
-  own type, as in `type Meters = Meters(Float)`.
+  `String` and `List` are taken. So are `Option` and `Result` with their
+  constructors, which [every file has](#names-in-scope-without-an-import). A
+  constructor belongs to one type: two types in a file cannot both have a
+  `Leaf`. A constructor can have the name of its own type, as in
+  `type Meters = Meters(Float)`.
 - **There are no type aliases.** `type Meters = Float` reads like one and is an
   error: a constructor without data cannot have the name of another type.
   `type Names = List(String)` reads like one too, and is an error for the same
@@ -585,8 +591,7 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
 - **`<>` joins two `String`s.** Nothing else does: `+` is for `Int`s and `++`
   for lists.
 - **Nothing becomes a `String` by itself.** `"n = " <> 1` is an error;
-  [`int_to_string` and `float_to_string`](#built-in-functions) convert a
-  number.
+  [`Int.to_string` and `Float.to_string`](#int-and-float) convert a number.
 - **`==` and `/=` compare two `String`s** character by character. Nothing is
   normalised, so an `é` written as one character is not equal to an `e`
   followed by a combining accent, `"e\u{301}"`.
@@ -898,40 +903,6 @@ A `match` needs to know none of this:
 `match tree with | Leaf -> True | _ -> False end` works for every tree and
 asks nothing of what the tree holds.
 
-## Built-in functions
-
-These are in scope everywhere. Like any other name in scope, they cannot be
-redefined. They are functions like any other, so `round` can be passed where
-a `(Float) -> Int` is expected.
-
-| Function | Type | Result |
-|---|---|---|
-| `to_float(n)` | `(Int) -> Float` | The same number as a `Float` |
-| `round(x)` | `(Float) -> Int` | The nearest `Int`; halves go away from zero, so `round(2.5)` is `3` and `round(-2.5)` is `-3` |
-| `floor(x)` | `(Float) -> Int` | The nearest `Int` at or below `x`: `floor(-2.5)` is `-3` |
-| `ceiling(x)` | `(Float) -> Int` | The nearest `Int` at or above `x`: `ceiling(-2.5)` is `-2` |
-| `truncate(x)` | `(Float) -> Int` | `x` without its fraction: `truncate(-2.5)` is `-2` |
-| `int_to_string(n)` | `(Int) -> String` | The digits of `n`, with a `-` in front of a negative one: `"42"`, `"-7"` |
-| `float_to_string(x)` | `(Float) -> String` | The fewest digits that read back as the same `Float`, with a decimal point: `"2.0"`, `"-0.5"`, `"0.30000000000000004"` |
-
-```
-fun average(a : Int, b : Int) : Float =
-  to_float(a + b) /. 2.0
-
-fun report(a : Int, b : Int) : String =
-  "the average of " <> int_to_string(a) <> " and " <> int_to_string(b)
-    <> " is " <> float_to_string(average(a, b))
-```
-
-`float_to_string` writes a `Float` the way `midnite run` prints one. A `Float`
-that is not a number is `"NaN"`, and the infinite ones are `"Infinity"` and
-`"-Infinity"`. A very large or very small one is written with an exponent,
-[as the backend writes it](#javascript-output).
-
-With the [standard library](#the-standard-library) these seven move into `Int`
-and `Float`, as in `Float.round`, and the names above go. Until then
-`Float.round` is an error that names `round`.
-
 ## Modules
 
 A program can span files. Each file is a module: it says what it exposes, and
@@ -954,14 +925,16 @@ fun area(shape) =
 # report.mn
 import Shape exposing (Shape(..))
 
-main = round(Shape.area(Circle(2.0)))
+main = Float.round(Shape.area(Circle(2.0)))
 ```
 
-`midnite run report.mn` prints `12`.
+`midnite run report.mn` prints `12`. `Float` is a module of the
+[standard library](#the-standard-library), which every file has without an
+import.
 
-This much is built: the modules of a program, as files in one directory. A
-standard library, modules in directories and a second name for a module are
-designed and [not built yet](#the-rest-of-modules).
+This much is built: the modules of a program, as files in one directory, and
+a first standard library. Modules in directories and a second name for a
+module are designed and [not built yet](#the-rest-of-modules).
 
 ### Files and modules
 
@@ -978,13 +951,15 @@ designed and [not built yet](#the-rest-of-modules).
   modules is a script.
 - **The entry is the file the command names,** as in
   `midnite run report.mn`. No file name is special, `Main.mn` included.
-- **An imported module is looked for in the directory of the entry file.**
-  There is no project file and no search path.
+- **An imported module is looked for in the directory of the entry file,**
+  unless it has the name of a standard module. There is no project file and
+  no search path.
 - **Only the files that the entry reaches are read.** A broken file that
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
   `String`, `Bool`, `List`, `Char`, `Option`, `Result` and `Unit`. A program
-  cannot have a module with one of these names, and none of them exists yet.
+  cannot have a module with one of these names. `Int`, `Float`, `Option` and
+  `Result` [exist](#the-standard-library), and the others do not yet.
 
 ### Imports
 
@@ -1005,7 +980,8 @@ import Palette exposing (Colour(..), Swatch, mix)
 - **A module is imported before its name is used.** `Shape.area` is an error
   in a file that does not import `Shape`, also when a module that the file
   does import imports `Shape` itself. The imports of a file list everything
-  it depends on.
+  it depends on, except the modules that
+  [every file has](#names-in-scope-without-an-import).
 - **An import that is not used is not an error.**
 - **Left out:** an import of everything a module exposes, `hiding`, a new
   name for a single import, and a module that exposes what another one
@@ -1046,7 +1022,7 @@ The [no-shadowing rule](#expressions) reads across modules like this:
   of two imports that list it, or at the declaration that repeats an imported
   name. It does not wait for the name to be used.
 - **A constructor belongs to one type within a module.** Two modules can each
-  have a `None`. In one file an unqualified `None` means one of them, and the
+  have a `Leaf`. In one file an unqualified `Leaf` means one of them, and the
   other is written with its module.
 
 ### What a module exposes
@@ -1113,7 +1089,9 @@ fun to_int(id) =
 - **A top-level value is computed once, before anything that needs it,** and
   the values of a module before those of a module that imports it. Every
   value of every module the program reaches is computed, used or not. The
-  order among modules that do not depend on each other is not promised.
+  order among modules that do not depend on each other is not promised. The
+  standard library has no value that could stop a program, so whether one of
+  its modules is loaded [is the backend's business](#javascript-output).
 - **Each phase covers the whole program before the next starts, and the
   first error ends the run.** Files are read and parsed as the imports are
   followed, in the order they are written and depth first. A module that is
@@ -1128,8 +1106,8 @@ fun to_int(id) =
 A type or a constructor is printed the way the file being reported on would
 write it:
 
-- bare, if the file declares it, if an import lists it or if it is built in:
-  `Shape`, `List(Int)`;
+- bare, if the file declares it, if an import lists it, if it is built in or
+  if every file has it: `Shape`, `List(Int)`, `Option(Float)`;
 - with its module in front otherwise: `Shape.Shape`. That is also how a type
   is printed in a file that does not import its module, and has a value of it
   from a function of another one.
@@ -1145,10 +1123,153 @@ goes by the entry. Two different types never print alike.
   constructors and all, as in `UserId.UserId(7)`. That is the tool's view; no
   program can observe it.
 
+## The standard library
+
+The standard library is written in Midnite and ships inside the compiler, so
+there is nothing to install and its version is the compiler's. It is four
+modules:
+
+| Module | Exposes |
+|---|---|
+| `Int` | The functions `to_float` and `to_string` |
+| `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
+| `Option` | The type `Option` with its constructors, `Some` and `None` |
+| `Result` | The type `Result` with its constructors, `Ok` and `Err` |
+
+```
+fun half(n) =
+  if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
+
+main = [half(8), half(7)]
+```
+
+`midnite run` prints `[Ok(4), Err("7 is odd")]`, and nothing in the file
+imports anything.
+
+- **A module with a standard name is looked for in the standard library,**
+  and nowhere else. The [names are reserved](#files-and-modules), the five
+  without a module included: `String.length` is an error that says the module
+  does not exist yet. `Int` and `Float` are each a type and a module.
+- **A function lives in the module of the type of its first argument.**
+  Turning an `Int` into a `Float` is `Int.to_float`, not `Float.from_int`.
+- **The functions over lists and strings**
+  [are not built yet](#functions-over-strings-and-lists).
+
+### Names in scope without an import
+
+- **The built-in types stay built in:** `Int`, `Float`, `String`, `Bool` with
+  `True` and `False`, and `List`.
+- **Every file behaves as if it began with a fixed list of imports:**
+
+  ```
+  import Int
+  import Float
+  import Option exposing (Option(..))
+  import Result exposing (Result(..))
+  ```
+
+  `List` and `String` join it when they have functions.
+- **The defaults bring capitalised names only:** modules, and types with
+  their constructors. No function is in scope without its module's name, so
+  rounding is `Float.round`, and `round` is free to be a name in a program.
+  A call of `round` in a file that declares none is an error that names
+  `Float.round`.
+- **The default imports are the one exception** to importing a module before
+  its name is used.
+- **`Option`, `Result`, `Some`, `None`, `Ok` and `Err` are taken in every
+  file,** as `Bool`, `True` and `False` are, because they are default
+  imports. `type Validation = Ok | Invalid(String)` is an error.
+- **An import of one of these modules adds to what every file has.** After
+  `import Float exposing (round)` the file can write `round(x)`, and
+  `Float.round` and `Float.floor` are still there. Nothing takes a default
+  away: a file cannot give up `Some`, or `Float`.
+- **An import that adds nothing is an error:** `import Float` on its own, and
+  `import Option exposing (Option(..))`, which lists what the file has
+  already. The message says to leave it out.
+- **The files of the standard library get no default imports.** They write
+  their own.
+
+### `Int` and `Float`
+
+| Function | Type | Result |
+|---|---|---|
+| `Int.to_float(n)` | `(Int) -> Float` | The same number as a `Float` |
+| `Int.to_string(n)` | `(Int) -> String` | The digits of `n`, with a `-` in front of a negative one: `"42"`, `"-7"` |
+| `Float.round(x)` | `(Float) -> Int` | The nearest `Int`; halves go away from zero, so `Float.round(2.5)` is `3` and `Float.round(-2.5)` is `-3` |
+| `Float.floor(x)` | `(Float) -> Int` | The nearest `Int` at or below `x`: `Float.floor(-2.5)` is `-3` |
+| `Float.ceiling(x)` | `(Float) -> Int` | The nearest `Int` at or above `x`: `Float.ceiling(-2.5)` is `-2` |
+| `Float.truncate(x)` | `(Float) -> Int` | `x` without its fraction: `Float.truncate(-2.5)` is `-2` |
+| `Float.to_string(x)` | `(Float) -> String` | The fewest digits that read back as the same `Float`, with a decimal point: `"2.0"`, `"-0.5"`, `"0.30000000000000004"` |
+
+```
+fun average(a : Int, b : Int) : Float =
+  Int.to_float(a + b) /. 2.0
+
+fun report(a : Int, b : Int) : String =
+  "the average of " <> Int.to_string(a) <> " and " <> Int.to_string(b)
+    <> " is " <> Float.to_string(average(a, b))
+```
+
+They are functions like any other, so `Float.round` can be passed where a
+`(Float) -> Int` is expected. There are two `to_string`s and no one function
+for both, which would be [overloading](decisions.md).
+
+`Float.to_string` writes a `Float` the way `midnite run` prints one. A `Float`
+that is not a number is `"NaN"`, and the infinite ones are `"Infinity"` and
+`"-Infinity"`. A very large or very small one is written with an exponent,
+[as the backend writes it](#javascript-output).
+
+### `Option` and `Result`
+
+```
+type Option(a) = Some(a) | None
+
+type Result(value, error) = Ok(value) | Err(error)
+```
+
+- **They are ordinary declarations,** in the library's `Option.mn` and
+  `Result.mn`, and everything that holds for a
+  [declared type](#type-declarations) holds for them: a `match` takes one
+  apart and has to cover both constructors, `==` compares two, and `Some` is
+  an `(a) -> Option(a)` that can be passed along.
+- **`Result` takes the type of the value first and the type of the error
+  second:** `Result(Int, String)`. An `Ok(1)` on its own does not say what
+  the error would be, so it needs a place that does, such as an annotation or
+  the other branch of an `if`.
+- **Each can be written with its module,** as in `Option.Some(1)` and
+  `Result.Result(Int, String)`, and never needs to be. A message prints
+  `Option(Int)`.
+- **Nothing in the language returns one yet.** An operation with no answer
+  still [stops the program](#failures-at-run-time), and the two modules have
+  no functions.
+
+### Foreign functions
+
+A function that Midnite cannot define is declared in the standard library
+with `foreign fun`, and each backend implements it:
+
+```
+# Float.mn
+module Float exposing (round, floor, ceiling, truncate, to_string)
+
+foreign fun round(x : Float) : Int
+```
+
+- **There is no body and no name of backend code.** The function is known by
+  its own name, `Float.round`, and every backend has to supply every one.
+- **The signature is complete:** every parameter and the result are
+  annotated, and a `where` clause states the constraints. This is the one
+  place where an annotation is required, because there is no definition for
+  the type to come from.
+- **Only the standard library can declare one.** In a program, `foreign fun`
+  is an error, and so is `external`, as other languages spell it.
+- **`foreign` is not a reserved word.** It reads as a keyword only in front
+  of `fun` at the top level, and is a name anywhere else.
+
 ## Grammar
 
 ```
-file        = [ header ] { import } { type-decl | declaration } ;
+file        = [ header ] { import } { type-decl | declaration | foreign } ;
 header      = "module" upper "exposing" "(" exposed { "," exposed } ")" ;
 import      = "import" upper [ "exposing" "(" exposed { "," exposed } ")" ] ;
 exposed     = lower | upper [ "(" ".." ")" ] ;
@@ -1161,6 +1282,8 @@ function    = "fun" lower "(" [ param { "," param } ] ")" [ ":" type ]
 constraint  = lower ":" upper ;
 param       = ( lower | "_" ) [ ":" type ] ;
 value       = lower [ ":" type ] "=" expr ;
+foreign     = "foreign" "fun" lower "(" [ param { "," param } ] ")" ":" type
+              [ "where" constraint { "," constraint } ] ;
 type        = [ upper "." ] upper [ "(" type { "," type } ")" ]
             | lower
             | "(" [ type { "," type } ] ")" "->" type ;
@@ -1201,7 +1324,9 @@ names where it can stand. A `lower` in a `type` or in a `constraint`, and one
 that is a parameter of a `type-decl`, is a type variable and cannot start
 with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`. An `upper`
 in front of a `.` is the name of a module, and the two names are written with
-no whitespace around the dot.
+no whitespace around the dot. A `foreign` stands only in a file of the
+[standard library](#foreign-functions), every `param` of one has its type,
+and `foreign` is a `lower` everywhere else.
 
 ## JavaScript output
 
@@ -1209,6 +1334,8 @@ no whitespace around the dot.
 |---|---|
 | File | ES module. A file with no header exports every top-level declaration, and a module what its header exposes: its values, its functions, and the constructors of the types listed with `(..)` |
 | `import Shape` | `import * as $Shape from "./Shape.mjs";`. The `$` keeps the module apart from a constructor of the same name, since JavaScript has one namespace where Midnite has several |
+| A module of the standard library | `import * as $Option from "./midnite/Option.mjs";`, in each file that builds a value with one of its constructors or uses something else it defines in Midnite, and in no other |
+| `Some(1)`, `None`, `Ok(1)` | `$Option.Some(1)`, `$Option.None`, `$Result.Ok(1)` |
 | A name of another module, written with its module or without | `$Shape.area` |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
 | A `fun` that calls itself as the last thing it does | `function f(a, b) { while (true) { … } }`: such a call assigns the parameters their next values, `a = …; b = …;`, and goes round with `continue` |
@@ -1218,7 +1345,8 @@ no whitespace around the dot.
 | `let` inside a larger expression | An arrow function that is called on the spot |
 | `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` or a `match` |
 | A function used as a value | The JavaScript function itself |
-| A built-in function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
+| A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
+| A foreign function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
 | `Int`, `Float` | JavaScript number |
 | `True`, `False` | `true`, `false` |
@@ -1244,11 +1372,11 @@ no whitespace around the dot.
 | `and` `or` `not` | `&&` `\|\|` `!`. An `and` or an `or` that is the last thing a function does becomes an `if` statement when its right side holds a `let`, a `match` or a call that goes round the loop |
 | `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
 | `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers that keep the result a whole number and throw where there is no answer |
-| `to_float(n)` | `n + 0` |
-| `round(x)` | `$round(x)` |
-| `floor(x)`, `ceiling(x)`, `truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
-| `int_to_string(n)` | `String(n)` |
-| `float_to_string(x)` | `$float_to_string(x)`: `String(x)`, with `.0` after a whole number that JavaScript writes without an exponent |
+| `Int.to_float(n)` | `n + 0` |
+| `Float.round(x)` | `$round(x)` |
+| `Float.floor(x)`, `Float.ceiling(x)`, `Float.truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
+| `Int.to_string(n)` | `String(n)` |
+| `Float.to_string(x)` | `$float_to_string(x)`: `String(x)`, with `.0` after a whole number that JavaScript writes without an exponent |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
 | A constructor with the name of a JavaScript global, such as `Error` | `Error$`, still exported as `Error`, so that the module keeps JavaScript's own |
 
@@ -1259,6 +1387,14 @@ appear in a Midnite name, so they cannot clash with a program's own names.
 or to the path given with `-o`. Every other module of the program goes into
 the same directory under its own name, `Shape.mjs`, so the entry cannot be
 written under one of those names, in whatever capitals.
+
+The modules of the standard library go one directory down, into `midnite`,
+as in `midnite/Option.mjs`. The name is lowercase, so it can never be the
+name of a module, and the entry cannot be written under it. Only the modules
+that some file imports in JavaScript are written: a program of one file
+builds to one file as long as it uses nothing that a standard module defines
+in Midnite, and `Some(1)` brings `midnite/Option.mjs` with it. A `match` on
+an `Option` does not, since it only reads the value.
 
 Limits that come from the JavaScript backend, not from the language:
 
@@ -1308,26 +1444,28 @@ Limits that come from the JavaScript backend, not from the language:
   very deeply in another way can still overflow the stack.
 - A `String` is held as UTF-16. Nothing in the language can observe that
   today.
-- `float_to_string` and `midnite run` write a `Float` at or beyond `1e21`, and
+- `Float.to_string` and `midnite run` write a `Float` at or beyond `1e21`, and
   a very small one, the way JavaScript does: `1e+21`, `1e-7`.
 
 `midnite run` writes the modules of the program into a temporary directory of
 its own, beside a small module that imports the entry and prints its `main`,
 and removes the directory afterwards. For a list or a value of a declared
-type that small module holds a `$show` helper and a description of the
-program's types, because JavaScript cannot tell an `Int` from a `Float`. A
+type that small module holds a `$show` helper and a description of the types
+that `main` is made of, because JavaScript cannot tell an `Int` from a
+`Float`. A
 second script starts it on the thread with the larger stack and reports a
 failure in one line. `midnite build` emits none of this.
 
 ## Failures at run time
 
-No built-in function or operator returns a `Result` yet, so an operation with
-no answer stops the program with a one-line error:
+No function of the standard library and no operator returns a
+[`Result`](#option-and-result) yet, so an operation with no answer stops the
+program with a one-line error:
 
 - `div` or `mod` by zero;
 - `^` with a negative exponent;
-- `round`, `floor`, `ceiling` or `truncate` of a `Float` that is not a number,
-  is infinite, or is too large for an `Int`.
+- `Float.round`, `Float.floor`, `Float.ceiling` or `Float.truncate` of a
+  `Float` that is not a number, is infinite, or is too large for an `Int`.
 
 So does a recursion that is too deep for the backend, which is
 [a limit of the backend](#javascript-output) and not of the language, and so
@@ -1345,18 +1483,16 @@ open are in [decisions.md](decisions.md).
 
 ### The rest of modules
 
-[Modules](#modules) are built for the files of one program, in one directory.
-The rest of their design is a standard library, which brings default imports
-and foreign functions with it, modules in directories, and a second name for
-a module:
+[Modules](#modules) are built for the files of one program, in one directory,
+and the [standard library](#the-standard-library) has its first four. What is
+left of their design is modules in directories, and a second name for a
+module:
 
 ```
 import Geometry.Shape as Shape exposing (Shape(..))
 
 main = Float.round(Shape.area(Circle(2.0)))
 ```
-
-It will be built in [three more stages](#stages).
 
 #### Modules in directories, and `as`
 
@@ -1372,6 +1508,9 @@ import Geometry.Point as Point exposing (Point)
   only name here: after `import Geometry.Angle as Angle`, writing
   `Geometry.Angle.degrees` is an error.
 - **`as` and `exposing` can stand on one import,** in that order.
+- **A module that every file has keeps its name.** `import Float as F` is an
+  error: an import of such a module [only adds](#names-in-scope-without-an-import)
+  to what the file has, and `Float` would still be there beside `F`.
 - **A type is printed under the name the file gave its module,** and under
   the module's full name in a file that does not import it.
 - **`midnite build`** writes a dotted module into a directory:
@@ -1379,146 +1518,30 @@ import Geometry.Point as Point exposing (Point)
 
 The compiler reads both forms today, and reports each as not built yet.
 
-#### Names in scope without an import
-
-- **The built-in types stay built in:** `Int`, `Float`, `String`, `Bool` with
-  `True` and `False`, and `List`.
-- **Every file behaves as if it began with a fixed list of imports.** With
-  the first standard library the list is:
-
-  ```
-  import Int
-  import Float
-  import Option exposing (Option(..))
-  import Result exposing (Result(..))
-  ```
-
-  `List` and `String` join it when they have functions.
-- **The defaults bring capitalised names only:** modules, and types with
-  their constructors. No function is in scope without its module's name, so
-  rounding is `Float.round`, and `round` is free to be a name in a program.
-- **The default imports are the one exception** to importing a module before
-  its name is used.
-- **`Option`, `Result`, `Some`, `None`, `Ok` and `Err` are taken in every
-  file,** as `Bool`, `True` and `False` are today, because they are default
-  imports. `type Validation = Ok | Invalid(String)` is an error.
-- **The files of the standard library get no default imports.** They write
-  their own.
-
-#### The standard library
-
-The standard library is written in Midnite and ships inside the compiler, so
-there is nothing to install and its version is the compiler's.
-
-- **A module that is not in the directory of the entry is looked for in the
-  standard library.** Its [names are reserved](#files-and-modules) already,
-  including the ones that will not exist at first, and `List` is then a type
-  and a module.
-- **A function lives in the module of the type of its first argument.** The
-  seven [built-in functions](#built-in-functions) move there, and the flat
-  names go:
-
-  | Today | With the standard library |
-  |---|---|
-  | `to_float(n)` | `Int.to_float(n)` |
-  | `int_to_string(n)` | `Int.to_string(n)` |
-  | `round(x)` | `Float.round(x)` |
-  | `floor(x)` | `Float.floor(x)` |
-  | `ceiling(x)` | `Float.ceiling(x)` |
-  | `truncate(x)` | `Float.truncate(x)` |
-  | `float_to_string(x)` | `Float.to_string(x)` |
-
-  Where a program calls `round` and declares none, the error says what
-  replaced it.
-- **`Option` and `Result` are ordinary declarations,** in `Option.mn` and
-  `Result.mn`:
-
-  ```
-  type Option(a) = Some(a) | None
-  type Result(value, error) = Ok(value) | Err(error)
-  ```
-
-- **The first library is that much:** the seven conversions and the two
-  types. The functions over
-  [lists and strings](#functions-over-strings-and-lists) follow.
-
-#### Foreign functions
-
-A function that Midnite cannot define is declared in the standard library
-with `foreign fun`, and each backend implements it:
-
-```
-# Float.mn
-module Float exposing (round, floor, ceiling, truncate, to_string)
-
-foreign fun round(x : Float) : Int
-```
-
-- **There is no body and no name of backend code.** The function is known by
-  its own name, `Float.round`, and every backend has to supply every one.
-- **The signature is complete:** every parameter and the result are
-  annotated, and a `where` clause states the constraints. This is the one
-  place where an annotation is required, because there is no definition for
-  the type to come from.
-- **Only the standard library can declare one.** In a program, `foreign fun`
-  is an error.
-- **`foreign` is not a reserved word.** It reads as a keyword only in front
-  of `fun` at the top level.
-
 #### Grammar to come
 
 These replace the rules of the same names in the [grammar](#grammar), and a
 `module-name` stands wherever an `upper` is in front of a dot there:
 
 ```
-file        = [ header ] { import } { type-decl | declaration | foreign } ;
 header      = "module" module-name "exposing" "(" exposed { "," exposed } ")" ;
 import      = "import" module-name [ "as" upper ]
               [ "exposing" "(" exposed { "," exposed } ")" ] ;
 module-name = upper { "." upper } ;
-foreign     = "foreign" "fun" lower "(" [ param { "," param } ] ")" ":" type
-              [ "where" constraint { "," constraint } ] ;
 ```
 
-A `module-name` is written without whitespace around its dots. Every `param`
-of a `foreign` has its type.
-
-#### The standard library in JavaScript
-
-- **A call to a foreign function is compiled in place,** as a built-in
-  function is today: `Int.to_float(n)` is `n + 0`.
-- **A standard module goes under `midnite/`,** as in `midnite/Option.mjs`,
-  beside the modules that [`midnite build`](#javascript-output) writes. The
-  directory is lowercase, so it can never be the name of a module.
-- **A program of one file builds to one file** as long as it uses nothing
-  that a standard module defines in Midnite. `Some(1)` brings
-  `midnite/Option.mjs` with it.
-
-#### What is reported
-
-Each of these will be an error of its own, at the place it is written and
-with a hint, as the errors of the modules that are built are:
-
-- each of the seven flat names of the built-in functions, with its new one;
-- a `foreign fun` in a program, one without its whole signature, and one with
-  a body;
-- `external`, as other languages spell `foreign`.
+A `module-name` is written without whitespace around its dots.
 
 #### Stages
 
-Modules among a program's own files were the first stage. The built-in
-functions kept their flat names in it, so a program from before still
-compiles, unless it uses one of the four new reserved words as a name. Three
-stages remain:
+Modules among a program's own files were the first stage, and the standard
+library with its default imports and foreign functions the second. Two
+remain:
 
-1. **The standard library:** its files inside the compiler, the default
-   imports, `foreign fun`, the seven conversions in `Int` and `Float`, and
-   `Option` and `Result`. The flat names go, and a program stops declaring an
-   `Option` or a `Result` of its own.
-2. **Functions over lists and strings,** in `List` and `String`. The ones
+1. **Functions over lists and strings,** in `List` and `String`. The ones
    that count or reach the characters of a `String` wait for `Char`, which is
    not designed.
-3. **Dotted module names and `as`.**
+2. **Dotted module names and `as`.**
 
 #### Not part of this design
 
@@ -1530,23 +1553,22 @@ helpers; and foreign functions that a program declares.
 
 ### Standard types
 
-`Bool` is the only type that is declared for every program. `Option` and
-`Result` will be ordinary declarations in the
-[standard library](#the-standard-library), in scope in
-[every file](#names-in-scope-without-an-import). `Unit` is meant to be one as
-well. Its module name is reserved, and it comes when something needs it:
+`Bool` is declared for every program, and `Option` and `Result` are
+[in the standard library](#option-and-result). `Unit` is meant to be one more
+ordinary declaration there. Its module name is reserved, and it comes when
+something needs it:
 
 ```
 type Unit = Unit
 ```
 
-Until then a program declares the ones it uses.
+Until then a program that needs one declares it.
 
 ### Functions over strings and lists
 
 [Strings](#strings) and [lists](#lists) are built, with their literals,
 operators and patterns, and with no library: a program writes its own
-`length` and `map`. The functions come with the
+`length` and `map`. The functions will be in the
 [standard library](#the-standard-library), in the modules `List` and
 `String`, data first, as in `List.map(list, f)`. They will take their
 arguments by position and are provisional until
@@ -1573,8 +1595,8 @@ What happens to the indentation of the lines is not decided.
 
 ### Failures and effects
 
-- **Failures are values:** `Result` and `Option` types, not exceptions. A
-  program can declare both today. Which of today's
+- **Failures are values:** `Result` and `Option`, not exceptions. Both types
+  [are there](#option-and-result). Which of today's
   [run-time failures](#failures-at-run-time) turn into a `Result` is not
   decided.
 - **The language is pure, with managed side effects as in Elm.** That is why

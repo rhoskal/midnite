@@ -60,6 +60,12 @@
     follows a declaration. Whether the module that an import names exists, and
     whether it has what the list asks for, is not decided here.
 
+    A [foreign fun] is a function that the compiler supplies: a [fun] with no
+    body, in which every parameter and the result have their types. [foreign] is
+    not a reserved word. It is read as one only where a declaration starts and
+    [fun] follows it, and it is a name everywhere else. Whether a file may
+    declare such a function is not decided here either.
+
     A capitalised name directly in front of a [.] is a module, and the name
     after the dot belongs to it: [Shape.area], [Shape.Circle] in an expression
     or a pattern, [Shape.Shape] in a type. There is no whitespace around the
@@ -73,10 +79,11 @@
 
     The parser pulls tokens from the lexer on demand, with a single token of
     lookahead, and stops at the first error. It reads further ahead, on a copy
-    of the lexer, only to tell a mistake from a program or to word an error: to
-    tell a lowercase name that starts the next declaration from one that follows
-    a constructor the way an argument does in other languages, to tell the [:]
-    of [first : rest] from one that an annotation follows, and to word an error
+    of the lexer, to tell [foreign fun] from a value named [foreign], and
+    otherwise only to tell a mistake from a program or to word an error: to tell
+    a lowercase name that starts the next declaration from one that follows a
+    constructor the way an argument does in other languages, to tell the [:] of
+    [first : rest] from one that an annotation follows, and to word an error
     about [case … of], [switch] or a list type written [[Int]]. *)
 
 open Common
@@ -85,7 +92,8 @@ val parse_program :
   filename:string -> string -> (Ast.program, Diagnostics.t) result
 (** [parse_program ~filename source] parses a whole source file: a header if
     there is one, the imports, and a list of declarations followed by the end of
-    the input. *)
+    the input. Its types, its foreign functions, and its functions and values
+    are each in source order. *)
 
 val parse_expression :
   filename:string -> string -> (Ast.expr, Diagnostics.t) result

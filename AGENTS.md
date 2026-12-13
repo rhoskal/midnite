@@ -21,6 +21,8 @@ Use `nix develop` or direnv for the development environment.
 - `lib/` — compiler implementation: `frontend` (lexer, parser, and the loader
   that follows imports), `semantics` (type inference and checking), `backend`
   (JavaScript), and shared locations and diagnostics.
+- `stdlib/` — the standard library, as Midnite source. A Dune rule embeds
+  every `.mn` file there in the binary.
 - `test/` — Alcotest tests, plus a cram test for the CLI in `test/cli.t` that
   needs Node.js. Its programs of several files are in directories there.
 - `docs/language.md` — the language reference: what is implemented, and what
@@ -52,13 +54,15 @@ raise it instead of working around the rule.
 - **A file is a module.** Everything in it is private unless its header
   exposes it. A name from another module is written with the module in front,
   `Shape.area`, unless the import lists it, and nothing imports everything.
-  The standard library is designed, not built: see
-  [below](#modules-what-is-left).
+- **The standard library is part of the compiler.** Every file has its
+  `Int`, `Float`, `Option` and `Result` without an import. That brings
+  capitalised names only: a function always has its module in front, as in
+  `Float.round`, unless an import lists it.
 - **Types are inferred.** Every annotation is optional, a `fun` is generic in
   what its definition leaves open, and a type comes from the definition, never
   from its uses. Do not add anything that inference could not handle.
-- **Failures are values:** `Result` and `Option`, eventually. Until they
-  exist, an operation with no answer stops the program.
+- **Failures are values:** `Result` and `Option`. Nothing returns one yet,
+  and until then an operation with no answer stops the program.
 - **When unsure, pick the stricter rule.** Loosening a rule later breaks no
   program; tightening one does.
 - **JavaScript is a stepping stone to a native backend.** Do not shape the
@@ -74,6 +78,11 @@ raise it instead of working around the rule.
 - The loader takes its file access as functions, so its tests run in memory.
   It returns the files in dependency order, the entry last, and the phases
   after it rely on that order.
+- The loader takes the standard library as an argument too, a list of names
+  and sources, and a test can pass another one. It gives each file of a
+  program the default imports, as imports that nobody wrote, and the phases
+  after it treat a file of the library like any other file. Such a file has
+  no default imports, and only such a file can declare a `foreign fun`.
 - The type checker checks one file at a time against the interfaces of the
   modules before it. While it checks a file, a type or a constructor goes by
   the name that file writes for it, `Shape` or `Shape.Shape`, which is what
@@ -93,7 +102,12 @@ raise it instead of working around the rule.
   Runtime helpers live in `runtime.ml`, start with `$`, and are emitted only
   when used. A file becomes one ES module that imports the others as
   `$Shape`, and `midnite run` gets a module of its own that imports the entry
-  and prints `main`.
+  and prints `main`. A module of the standard library goes under `midnite/`,
+  and is written and imported only where something of it is used.
+- A `foreign fun` has no JavaScript of its own: the backend has a table of
+  what a call to each compiles to, in place. A test checks that the table
+  and the `foreign fun`s of the library name the same functions, so add to
+  both.
 - A diagnostic carries the name of its file, and a command renders it with
   the source of that file.
 - Every module except the `bin/main.ml` entry point has an `.mli` with doc
@@ -101,33 +115,29 @@ raise it instead of working around the rule.
 
 ## Modules: what is left
 
-Modules are built for the files of one program. The rest is designed and not
-built: the Designed section of `docs/language.md` has the design and its
-three remaining stages, and `docs/decisions.md` has the reasoning, the grammar
-probes and the open questions. Build one stage to a change, and move what a
-stage builds out of "Designed, not implemented yet" as it lands. This is what
-each part of the compiler still has to change:
+Modules are built for the files of one program, and the standard library has
+its first four modules. The rest is designed and not built: the Designed
+section of `docs/language.md` has the design and its two remaining stages,
+and `docs/decisions.md` has the reasoning, the grammar probes and the open
+questions. Build one stage to a change, and move what a stage builds out of
+"Designed, not implemented yet" as it lands. This is what each part of the
+compiler still has to change:
 
-- **Parser and AST.** `foreign fun` becomes a top-level declaration.
-  `foreign` is not reserved: it is a keyword only in front of `fun` there.
-  Dotted module names and `as` are parsed already.
-- **Loader.** A module that is not in the entry's directory is looked for in
-  the embedded library, and every file of a program gets the default imports.
-  Dotted names and `as` are rejected here as not built yet, and the reserved
-  module names as not existing yet; each of those checks goes with its stage.
-- **Type checker.** The table of built-in functions goes, and their types
-  come from the `foreign` declarations. A flat name that a program still
-  calls is reported with its new one, where a name such as `Float.round` is
-  reported with its flat one today. An alias is one more name that a file
-  writes for a module.
-- **Code generator.** A foreign call is compiled in place, as a built-in
-  function is today, and a test checks that every `foreign fun` of the
-  library has an implementation. A standard module is written under
-  `midnite/` and a dotted one into its directory. The backend still goes by
-  spelling within a file, and by the lists of imported names the checker
-  gives it; the IR that `lib/ir.ml` is empty for would replace both.
-- **`stdlib/`**, at the root of the repo, will hold the standard library as
-  `.mn` files, which a Dune rule compiles into the binary.
+- **`stdlib/`.** `List.mn` and `String.mn`, with functions written in
+  Midnite where they can be. A new file there is embedded without another
+  rule.
+- **Parser and AST.** Nothing: dotted module names and `as` are parsed
+  already.
+- **Loader.** `List` and `String` join the default imports when they have
+  functions. Dotted names and `as` are rejected here as not built yet, and a
+  reserved name without a module as not existing yet; each of those checks
+  goes with its stage.
+- **Type checker.** An alias is one more name that a file writes for a
+  module.
+- **Code generator.** A dotted module is written into its directory. The
+  backend still goes by spelling within a file, and by the lists of imported
+  names the checker gives it; the IR that `lib/ir.ml` is empty for would
+  replace both.
 
 ## Working here
 

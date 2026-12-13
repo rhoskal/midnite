@@ -19,10 +19,17 @@
     expression becomes an immediately-invoked arrow function.
 
     A function is a value in JavaScript too. An [fn] becomes an arrow function,
-    and a [fun] that is passed along is referred to by name. A built-in function
-    has no JavaScript function behind it: a call to one is compiled in place,
-    and one that is used as a value becomes an arrow function around the same
-    code.
+    and a [fun] that is passed along is referred to by name. A foreign function
+    of the standard library has no JavaScript function behind it: a call to one
+    is compiled in place, and one that is used as a value becomes an arrow
+    function around the same code. {!implemented} lists the ones this backend
+    has code for, which has to be all of them.
+
+    A module of the standard library becomes an ES module like any other, in a
+    directory of its own, and it is part of the output only when a file of the
+    program reaches into it: none of its values can stop a program, so leaving
+    it out cannot be observed. A program that uses nothing but the foreign
+    functions of the library is the ES modules of its own files.
 
     A value of a declared type is an object that holds the name of its
     constructor under [$] and the arguments of that constructor under [$0], [$1]
@@ -79,21 +86,23 @@
 open Common
 open Semantics
 
-val generate : Type_checker.checked -> (string, Diagnostics.t) result
-(** [generate file] is the source of an ES module for [file]. It runs anywhere
-    JavaScript modules do. *)
+val implemented : string list
+(** The foreign functions that this backend has code for, each by its module and
+    its name: ["Float.round"]. *)
 
 type compiled = {
   entry : string;  (** The ES module of the entry. *)
   modules : (string * string) list;
-      (** Every other module of the program: the name of its file, such as
-          ["Shape.mjs"], and its source. The files belong in one directory with
-          the entry, which can have any name there. *)
+      (** Every other module of the output: where its file goes, and its source.
+          A module of the program goes beside the entry, as in ["Shape.mjs"],
+          and the entry can have any name there. A module of the standard
+          library goes one directory down, as in ["midnite/Option.mjs"]. *)
 }
-(** A program as ES modules. *)
+(** A program as ES modules. They run anywhere JavaScript modules do. *)
 
 val generate_program : Type_checker.program -> (compiled, Diagnostics.t) result
-(** [generate_program program] is an ES module for each file of [program]. *)
+(** [generate_program program] is an ES module for each file of [program], and
+    for each module of the standard library that one of them reaches into. *)
 
 val runner : entry:string -> Type_checker.program -> string
 (** [runner ~entry program] is the source of an ES module for Node.js that
@@ -105,7 +114,7 @@ val runner : entry:string -> Type_checker.program -> string
     A [main] that is a [String] is printed as the text it is. Any other value is
     printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
     or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Float]
-    is written the way [float_to_string] writes it, and a function is printed as
+    is written the way [Float.to_string] writes it, and a function is printed as
     [<function>]. A value of a type whose constructors the entry cannot name is
     printed all the same, with the module of each constructor in front of it.
 

@@ -4,15 +4,15 @@ fun remainder(a : Int, b : Int) : Int = a mod b
 
 fun power(base : Int, exponent : Int) : Int = base ^ exponent
 
-fun nearest(x : Float) : Int = round(x)
+fun nearest(x : Float) : Int = Float.round(x)
 
-fun down(x : Float) : Int = floor(x)
+fun down(x : Float) : Int = Float.floor(x)
 
-fun up(x : Float) : Int = ceiling(x)
+fun up(x : Float) : Int = Float.ceiling(x)
 
-fun whole_part(x : Float) : Int = truncate(x)
+fun whole_part(x : Float) : Int = Float.truncate(x)
 
-fun halved(n : Int) : Float = to_float(n) /. 2.0
+fun halved(n : Int) : Float = Int.to_float(n) /. 2.0
 
 main : Int =
-  -7 div 2 * 100 + -7 mod 2 * 10 + -2 ^ 2 + round(-2.5)
+  -7 div 2 * 100 + -7 mod 2 * 10 + -2 ^ 2 + Float.round(-2.5)

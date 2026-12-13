@@ -29,15 +29,20 @@ let run file : (unit, string) result =
           :: compiled.modules
         in
         let path name = Filename.concat directory name in
+        (* The modules of the standard library are one directory down. *)
+        let library = path Frontend.Loader.standard_directory in
         Fun.protect
           ~finally:(fun () ->
             List.iter
               (fun (name, _) ->
                 if Sys.file_exists (path name) then Sys.remove (path name))
               files;
+            if Sys.file_exists library then Sys.rmdir library;
             Sys.rmdir directory)
           (fun () ->
-            List.iter (fun (name, source) -> Cli.write (path name) source) files;
+            List.iter
+              (fun (name, source) -> Cli.write_module ~directory name source)
+              files;
             flush stdout;
             Sys.command
               (Filename.quote_command "node"

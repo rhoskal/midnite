@@ -237,7 +237,11 @@ let rec angle_arguments parser =
   in
   loop []
 
-let rec parse_type parser : Ast.type_expr =
+(* A type. [ends] says that it is the last thing of its declaration, as the
+   result of a foreign function is, so that the name which starts the next
+   declaration can follow it. Anywhere else a name after a type is an argument
+   written the way other languages apply a type. *)
+let rec parse_type ?(ends = false) parser : Ast.type_expr =
   let tok = peek parser in
   (* [Int -> Int], as Elm and OCaml write it. The token is read directly:
      [peek] would report invalid input after the name before this. *)
@@ -292,6 +296,8 @@ let rec parse_type parser : Ast.type_expr =
                 (Printf.sprintf "`%s()` has nothing between its parentheses"
                    name);
             Ast.mk location (named arguments)
+        | LowerIdent _ when ends ->
+            Ast.mk (Location.merge tok.location last) (named [])
         | UpperIdent _ | LowerIdent _ ->
             (* [Option a], as Elm and OCaml apply a type. *)
             let at = parser.current.location in
@@ -338,7 +344,7 @@ let rec parse_type parser : Ast.type_expr =
       | Arrow ->
           ignore (advance parser);
           (* The result is a whole type, so [->] groups to the right. *)
-          let result = parse_type parser in
+          let result = parse_type ~ends parser in
           Ast.mk
             (Location.merge tok.location result.location)
             (Ast.TypeFunction (params, result))
@@ -1081,6 +1087,17 @@ and parse_value parser : Ast.decl =
       Diagnostics.fail name_tok.location ~hint:"leave it out"
         "`private` is not a keyword in Midnite; everything in a module is \
          private unless its header lists it"
+  | ("external" | "extern"), (Fun | LowerIdent _) ->
+      (* How OCaml, Rust and C declare a function that is defined elsewhere. *)
+      Diagnostics.fail name_tok.location
+        ~hint:
+          "a function is defined in Midnite, with `fun name(…) = …`; one that \
+           the compiler supplies is a `foreign fun`, which only the standard \
+           library declares"
+        (Printf.sprintf
+           "`%s` is not a keyword in Midnite; a program cannot declare a \
+            function that is defined somewhere else"
+           name)
   | "opaque", Type ->
       Diagnostics.fail name_tok.location
         ~hint:
@@ -1868,7 +1885,91 @@ let parse_import parser : Ast.import =
     Ast.module_name;
     alias;
     exposing;
+    by_default = false;
     location = Location.merge import_tok.location last;
+  }
+
+(* [foreign fun name(params) : Type], with a [where] clause where one is
+   written. There is no definition for a type to come from, so the signature
+   leaves nothing out, and there is no body. *)
+let parse_foreign parser : Ast.foreign_decl =
+  let foreign_tok = advance parser in
+  ignore (advance parser);
+  let name_tok =
+    let tok = peek parser in
+    match tok.kind with
+    | LowerIdent name when name <> Ast.unused -> advance parser
+    | UpperIdent _ ->
+        Diagnostics.fail tok.location
+          "function names start with a lowercase letter"
+    | _ ->
+        Diagnostics.fail tok.location
+          (Printf.sprintf
+             "expected a function name after `foreign fun`, but found %s"
+             (found tok))
+  in
+  let name = name_tok.lexeme in
+  ignore
+    (expect parser Token.LParen
+       (Printf.sprintf "`(` after the function name `%s`" name));
+  let params = comma_separated parser parse_param in
+  ignore (expect parser Token.RParen "`,` or `)` in this parameter list");
+  List.iter
+    (fun (param : Ast.param) ->
+      if param.annotation = None then
+        Diagnostics.fail param.name.location
+          ~hint:
+            (Printf.sprintf
+               "a foreign function has no definition for a type to come from: \
+                write `%s : Type`"
+               param.name.node)
+          (Printf.sprintf
+             "the parameter `%s` of the foreign function `%s` needs its type"
+             param.name.node name))
+    params;
+  let return_type =
+    let tok = peek parser in
+    match tok.kind with
+    | Colon ->
+        ignore (advance parser);
+        parse_type ~ends:true parser
+    | _ ->
+        Diagnostics.fail tok.location
+          ~hint:
+            (Printf.sprintf
+               "a foreign function has no definition for a type to come from: \
+                write `foreign fun %s(…) : Type`"
+               name)
+          (Printf.sprintf
+             "expected `:` and what the foreign function `%s` returns, but \
+              found %s"
+             name (found tok))
+  in
+  let constraints =
+    match (peek parser).kind with Where -> parse_constraints parser | _ -> []
+  in
+  (match parser.current with
+  | { kind = Equals; location; _ } ->
+      Diagnostics.fail location
+        ~hint:
+          (Printf.sprintf
+             "each backend of the compiler supplies `%s`: remove the `=` and \
+              what follows it, or declare the function with `fun` alone"
+             name)
+        (Printf.sprintf "the foreign function `%s` cannot have a body" name)
+  | _ -> ());
+  let last =
+    match List.rev constraints with
+    | (last : Ast.constraint_decl) :: _ -> last.constraint_name.location
+    | [] -> return_type.location
+  in
+  {
+    Ast.keyword = foreign_tok.location;
+    name = Ast.mk name_tok.location name;
+    params;
+    return_type;
+    constraints;
+    location = Location.merge foreign_tok.location last;
   }
 
 let program parser : Ast.program =
@@ -1883,7 +1984,7 @@ let program parser : Ast.program =
     | _ -> List.rev parsed
   in
   let imports = imports [] in
-  let rec loop types declarations =
+  let rec loop types foreign declarations =
     let tok = peek parser in
     match tok.kind with
     | EOF ->
@@ -1891,11 +1992,17 @@ let program parser : Ast.program =
           Ast.header;
           imports;
           types = List.rev types;
+          foreign = List.rev foreign;
           declarations = List.rev declarations;
           eof = tok.location;
         }
-    | Type -> loop (parse_type_declaration parser :: types) declarations
-    | LowerIdent _ | Fun -> loop types (parse_declaration parser :: declarations)
+    | Type -> loop (parse_type_declaration parser :: types) foreign declarations
+    | LowerIdent "foreign" when (peek_second parser).kind = Token.Fun ->
+        (* [foreign] is a name everywhere but here, in front of a [fun] at the
+           top level of a file. *)
+        loop types (parse_foreign parser :: foreign) declarations
+    | LowerIdent _ | Fun ->
+        loop types foreign (parse_declaration parser :: declarations)
     | Let ->
         Diagnostics.fail tok.location
           ~hint:"write `name = …` or `name : Type = …`"
@@ -1952,7 +2059,7 @@ let program parser : Ast.program =
              Type = …` or `name = …`"
           (Printf.sprintf "expected a declaration, but found %s" (found tok))
   in
-  loop [] []
+  loop [] [] []
 
 let expression parser : Ast.expr =
   let expr = parse_expr parser 0 in

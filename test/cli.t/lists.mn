@@ -13,7 +13,7 @@ fun first(list, otherwise) =
   end
 
 fun describe(n : Int, x : Float) : String =
-  int_to_string(n) <> " and " <> float_to_string(x)
+  Int.to_string(n) <> " and " <> Float.to_string(x)
 
 main =
   Summary(

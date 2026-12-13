@@ -5,6 +5,6 @@ fun widen(f : (Int) -> Float, n : Int) : Float =
   f(n)
 
 main : Int =
-  convert(round, 2.5) * 1000 + convert(floor, -2.5) * 100
-    + convert(ceiling, 2.5) * 10 + convert(truncate, -2.5)
-    + round(widen(to_float, 0))
+  convert(Float.round, 2.5) * 1000 + convert(Float.floor, -2.5) * 100
+    + convert(Float.ceiling, 2.5) * 10 + convert(Float.truncate, -2.5)
+    + Float.round(widen(Int.to_float, 0))

@@ -1,0 +1,19 @@
+type Summary = Summary(Result(Int, String), Result(Int, String), Option(Float), Option(Float))
+
+# Half of an even number, or why an odd one has none.
+fun half(n) =
+  if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
+
+fun first(list) =
+  match list with
+  | [] -> None
+  | x :: _ -> Some(x)
+  end
+
+fun or_zero(result) =
+  match result with
+  | Ok(value) -> value
+  | Err(_) -> 0
+  end
+
+main = Summary(half(8), half(7), first([Int.to_float(or_zero(half(6)))]), first([]))

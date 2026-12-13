@@ -1,0 +1,17 @@
+(executable
+ (name embed)
+ (modules embed))
+
+(rule
+ (targets standard_library.ml)
+ (deps
+  (:sources
+   (glob_files *.mn)))
+ (action
+  (with-stdout-to
+   %{targets}
+   (run ./embed.exe %{sources}))))
+
+(library
+ (name standard_library)
+ (modules standard_library))

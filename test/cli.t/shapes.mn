@@ -1,7 +1,5 @@
 type Shape = Circle(Float) | Rectangle(Float, Float)
 
-type Option(a) = Some(a) | None
-
 type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
 
 fun area(shape) =
@@ -34,5 +32,5 @@ fun with_default(option, fallback) =
 
 main =
   with_default(smallest(insert(insert(insert(Leaf, 5), 3), 8)), 0)
-  + round(area(Rectangle(2.0, 3.5)))
+  + Float.round(area(Rectangle(2.0, 3.5)))
   + (if Some(Circle(1.0)) == Some(Circle(1.0)) then 1 else 0)

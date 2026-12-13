@@ -1,0 +1,4 @@
+module Result exposing (Result(..))
+
+# What an operation that can fail gives back: its value, or why there is none.
+type Result(value, error) = Ok(value) | Err(error)

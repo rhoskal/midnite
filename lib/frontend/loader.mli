@@ -16,6 +16,18 @@
     does. A file without one is a script: it can be the entry, and nothing can
     import it.
 
+    A module with one of the {!reserved} names is a module of the standard
+    library, which is given as text and not looked for in any directory. Every
+    file of a program imports some of them without saying so: the loader puts
+    those imports in front of the ones the file writes, each marked
+    {!Ast.import.by_default}. A file can write such an import itself to list
+    more names of the module. That adds to what every file has, so the import
+    has to list something, and nothing that is there already.
+
+    The files of the library are a program of their own. They import each other
+    and nothing else, they get no imports by default, and they are the only
+    files that can declare a foreign function.
+
     Two parts of the design are parsed and not built, and are reported here: a
     module name with dots in it, which would be a path, and [as]. *)
 
@@ -34,9 +46,13 @@ type files = {
 type file = {
   path : string;
       (** Where the file is, as diagnostics name it: beside the entry, and
-          written the way the entry's own path was given. *)
+          written the way the entry's own path was given. A file of the standard
+          library is at {!standard_path}. *)
   name : string option;  (** The module's name, or [None] for a script. *)
+  standard : bool;  (** Whether it is a file of the standard library. *)
   program : Ast.program;
+      (** What the file says, with its default imports in front of the ones it
+          writes. *)
 }
 (** A file of the program, parsed. *)
 
@@ -47,12 +63,33 @@ val reserved : string list
 (** The names of the standard modules, the ones that do not exist yet included.
     A program cannot have a module with one of these names. *)
 
+val defaults : (string * string list) list
+(** What every file of a program imports without saying so: the name of each
+    module, and the types it lists, which come with their constructors. One that
+    the library does not have is left out. *)
+
+val standard_directory : string
+(** The directory that stands for the standard library, in the paths of its
+    files and where its modules are written. It is in lowercase, so it is never
+    the name of a module. *)
+
+val standard_path : string -> string
+(** [standard_path name] is the path that diagnostics give the file of the
+    standard module [name]. There is no file there: the library is inside the
+    compiler. *)
+
+val standard_source : library:(string * string) list -> string -> string option
+(** [standard_source ~library path] is the text of the module of [library] whose
+    file is at [path], as {!standard_path} names it. *)
+
 val load :
+  library:(string * string) list ->
   files:files ->
   path:string ->
   source:string ->
   (file list, Diagnostics.t) result
-(** [load ~files ~path ~source] is every file of the program whose entry is at
-    [path] and has the text [source]. A file comes after all the modules it
-    imports, so the entry is last. The location of a diagnostic names the file
-    it is about, which is not always the entry. *)
+(** [load ~library ~files ~path ~source] is every file of the program whose
+    entry is at [path] and has the text [source]. [library] is the standard
+    library: the name of each of its modules, and its text. A file comes after
+    all the modules it imports, so the entry is last. The location of a
+    diagnostic names the file it is about, which is not always the entry. *)

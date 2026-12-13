@@ -120,6 +120,16 @@ type import = {
   module_name : string located;
   alias : string located option;
   exposing : exposed list;
+  by_default : bool;
+  location : Location.t;
+}
+
+type foreign_decl = {
+  keyword : Location.t;
+  name : string located;
+  params : param list;
+  return_type : type_expr;
+  constraints : constraint_decl list;
   location : Location.t;
 }
 
@@ -127,6 +137,7 @@ type program = {
   header : header option;
   imports : import list;
   types : type_decl list;
+  foreign : foreign_decl list;
   declarations : decl list;
   eof : Location.t;
 }
