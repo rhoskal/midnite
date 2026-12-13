@@ -337,13 +337,16 @@ let captured (expr : Ast.expr) =
   let rec outside (expr : Ast.expr) =
     match expr.node with
     | Lambda (_, definition) -> note_names names definition
-    | Let (declarations, rest) ->
+    | Let (locals, rest) ->
         List.iter
-          (fun (decl : Ast.decl) ->
-            match decl.node with
-            | Function { body; _ } -> note_names names body
-            | Value { body; _ } -> outside body)
-          declarations;
+          (fun (local : Ast.local) ->
+            match local with
+            | Declared { node = Function { body; _ }; _ } ->
+                note_names names body
+            | Declared { node = Value { body; _ }; _ } | TakenApart { body; _ }
+              ->
+                outside body)
+          locals;
         outside rest
     | _ -> List.iter outside (Ast.children expr)
   in
@@ -550,8 +553,8 @@ and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
   | Call ({ node = Var identifier; _ }, arguments), Some loop
     when identifier = loop.callee ->
       turn context loop (List.map Ast.argument_value arguments)
-  | Let (declarations, rest), _ ->
-      let declared = List.map (declaration context) declarations in
+  | Let (locals, rest), _ ->
+      let declared = List.concat_map (local context) locals in
       declared @ body context loop rest
   | If (condition, then_branch, else_branch), _ -> (
       let condition = expression context condition in
@@ -574,17 +577,7 @@ and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
       | _, otherwise ->
           [ Js.If (left, [ Js.Return (Js.Bool true) ], otherwise) ])
   | Match { subject; branches; _ }, _ ->
-      (* The value is looked at many times, so it needs a name. *)
-      let target, named =
-        match subject.node with
-        | Var identifier when foreign_function context subject = None ->
-            (reference context identifier, [])
-        | _ ->
-            context.temporaries <- context.temporaries + 1;
-            let temporary = Printf.sprintf "$m%d" context.temporaries in
-            ( Js.Ident temporary,
-              [ Js.Const (temporary, expression context subject) ] )
-      in
+      let target, named = taken_apart context subject in
       (* The branches are tried in order. The type checker has made sure that
          one of them matches, so the last one is not tested. *)
       let rec chain (branches : Ast.branch list) =
@@ -647,6 +640,27 @@ and turn context (loop : loop) (arguments : Ast.expr list) : Js.stmt list =
       ([], []) changed waits
   in
   List.rev now @ List.rev later @ [ Js.Continue ]
+
+(* A value that a pattern takes apart is looked at many times, so it needs a
+   name: its own, or else one that the statements give it. *)
+and taken_apart context (subject : Ast.expr) : Js.expr * Js.stmt list =
+  match subject.node with
+  | Var identifier when foreign_function context subject = None ->
+      (reference context identifier, [])
+  | _ ->
+      context.temporaries <- context.temporaries + 1;
+      let temporary = Printf.sprintf "$m%d" context.temporaries in
+      (Js.Ident temporary, [ Js.Const (temporary, expression context subject) ])
+
+(* What a [let] block holds. A pattern there matches every value, which the
+   type checker has seen to, so it only gives the parts their names. *)
+and local context (local : Ast.local) : Js.stmt list =
+  match local with
+  | Declared decl -> [ declaration context decl ]
+  | TakenApart { pattern; body = value } ->
+      let target, named = taken_apart context value in
+      let _, names = pattern_tests context target pattern in
+      named @ names
 
 and declaration context (decl : Ast.decl) : Js.stmt =
   match decl.node with

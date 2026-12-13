@@ -69,7 +69,7 @@ type expr_node =
   | Access of expr * string located
   | Update of { constructor : expr; from : expr; changes : argument list }
   | If of expr * expr * expr
-  | Let of decl list * expr
+  | Let of local list * expr
   | Lambda of param list * expr
   | Match of { keyword : Location.t; subject : expr; branches : branch list }
 
@@ -81,6 +81,10 @@ and argument =
   | Named of string located * expr
 
 and branch = { pattern : pattern; body : expr }
+
+and local =
+  | Declared of decl
+  | TakenApart of { pattern : pattern; body : expr }
 
 and decl_node =
   | Value of {
@@ -196,6 +200,11 @@ let decl_name (decl : decl) =
 let decl_body (decl : decl) =
   match decl.node with Value { body; _ } | Function { body; _ } -> body
 
+let local_body (local : local) =
+  match local with
+  | Declared decl -> decl_body decl
+  | TakenApart { body; _ } -> body
+
 let argument_value (argument : argument) =
   match argument with
   | Positional value | Field (_, value) | Named (_, value) -> value
@@ -223,7 +232,7 @@ let children (expr : expr) : expr list =
   | Update { from; changes; _ } -> from :: List.map argument_value changes
   | If (condition, then_branch, else_branch) ->
       [ condition; then_branch; else_branch ]
-  | Let (declarations, body) -> List.map decl_body declarations @ [ body ]
+  | Let (locals, body) -> List.map local_body locals @ [ body ]
   | Lambda (_, body) -> [ body ]
   | Match { subject; branches; _ } ->
       subject :: List.map (fun (branch : branch) -> branch.body) branches

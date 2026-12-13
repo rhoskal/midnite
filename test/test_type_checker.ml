@@ -3239,16 +3239,15 @@ let () =
                  main = 1"));
           test_case "a pattern that leaves a field out is shown the `_`" `Quick
             (hints
-               "write `_` for a field that the branch does not use: \
-                `Rectangle(_, height = h)`"
+               "write `_` for a field that is not used: `Rectangle(_, height = \
+                h)`"
                (named_shape_type
               ^ "fun f(shape) = match shape with | Rectangle(height = h) -> h \
                  | _ -> 0.0 end\n\
                  main = 1"));
           test_case "a pattern that leaves the last field out" `Quick
             (hints
-               "write `_` for a field that the branch does not use: \
-                `Rectangle(width, _)`"
+               "write `_` for a field that is not used: `Rectangle(width, _)`"
                (named_shape_type
               ^ "fun f(shape) = match shape with | Rectangle(width) -> width | \
                  _ -> 0.0 end\n\
@@ -4894,6 +4893,285 @@ let () =
                "1:47: the branches of a `match` must have the same type, but \
                 the first branch is an Int and this one is a Float"
                "fun f(b) = match b with | True -> 1 | True -> 2.0 end\nmain = 1");
+        ] );
+      ( "patterns in a let",
+        [
+          test_case "a pair is taken apart" `Quick
+            (has_signature "sum" "fun sum(pair : Pair(Int, Int)) : Int"
+               "fun sum(pair) = let Pair(a, b) = pair in a + b\nmain = 1");
+          test_case "each name has the type of its part" `Quick
+            (accepts "String"
+               "main = let Pair(n, text) = Pair(1, \"one\") in text");
+          test_case "the pattern says what the value is" `Quick
+            (has_signature "pick" "fun pick(pair : Pair(Bool, Int)) : Int"
+               "fun pick(pair) = let Pair(a, b) = pair in if a then b else b + 1\n\
+                main = 1");
+          test_case "a type with one constructor that the program declares"
+            `Quick
+            (has_signature "to_int" "fun to_int(id : UserId) : Int"
+               "type UserId = UserId(Int)\n\
+                fun to_int(id) = let UserId(n) = id in n\n\
+                main = 1");
+          test_case "the data of a constructor by its names" `Quick
+            (has_signature "norm" "fun norm(point : Point) : Float"
+               "type Point = Point(x : Float, y : Float)\n\
+                fun norm(point) = let Point(x, y = up) = point in x *. x +. up \
+                *. up\n\
+                main = 1");
+          test_case "a pattern inside a pattern" `Quick
+            (has_signature "f" "fun f(nested : Pair(Pair(Int, a), Int)) : Int"
+               "fun f(nested) = let Pair(Pair(a, _), c) = nested in a + c\n\
+                main = 1");
+          test_case "a type with a parameter keeps it" `Quick
+            (signatures
+               [
+                 "type Box(a) = Box(value : a)";
+                 "fun open(box : Box(a)) : a";
+                 "main : Pair(Int, String)";
+               ]
+               "type Box(a) = Box(value : a)\n\
+                fun open(box) = let Box(value) = box in value\n\
+                main = Pair(open(Box(value = 1)), open(Box(value = \"a\")))");
+          test_case "a binding below uses the names" `Quick
+            (accepts "List(Int)"
+               "main =\n\
+               \  let\n\
+               \    Pair(a, b) = Pair(1, 2)\n\
+               \    Pair(c, d) = Pair(a + b, a - b)\n\
+               \    total = c + d\n\
+               \  in\n\
+               \  [a, b, c, d, total]");
+          test_case "a local function uses the names" `Quick
+            (has_signature "f" "fun f(pair : Pair(Int, Int)) : Int"
+               "fun f(pair) = let Pair(a, b) = pair fun add(n) = n + a in add(b)\n\
+                main = 1");
+          test_case "an fn uses the names" `Quick
+            (has_signature "f" "fun f(pair : Pair(Int, Int)) : () -> Int"
+               "fun f(pair) = let Pair(a, b) = pair in fn () -> a + b\nmain = 1");
+          test_case "a field of a name from the pattern is read" `Quick
+            (has_signature "f" "fun f(pair : Pair(Point, Float)) : Float"
+               "type Point = Point(x : Float, y : Float)\n\
+                fun f(pair) = let Pair(point, n) = pair in point.x +. n\n\
+                main = 1");
+          test_case "the value can be a read of a field" `Quick
+            (has_signature "f" "fun f(line : Line) : Int"
+               "type Line = Line(ends : Pair(Int, Int))\n\
+                fun f(line) = let Pair(low, high) = line.ends in high - low\n\
+                main = 1");
+          test_case "what the parts are compared with goes into the type" `Quick
+            (has_signature "same?" "fun same?(n : a) : Bool where a : Eq"
+               "fun same?(n) = let Pair(a, b) = Pair(n, n) in a == b\nmain = 1");
+          test_case "a constructor with its module" `Quick
+            (accepts "Int" "main = let Pair.Pair(a, b) = Pair(1, 2) in a + b");
+          test_case "in a function that calls itself" `Quick
+            (has_signature "go"
+               "fun go(pairs : List(Pair(Int, Int)), total : Int) : Int"
+               "fun go(pairs, total) =\n\
+               \  match pairs with\n\
+               \  | [] -> total\n\
+               \  | pair :: rest -> let Pair(a, b) = pair in go(rest, total + \
+                a * b)\n\
+               \  end\n\
+                main = 1");
+          test_case "a part that does not fit how it is used" `Quick
+            (rejects "1:64: `+` needs an Int on each side, but this is a String"
+               "fun f(pair : Pair(Int, String)) = let Pair(a, b) = pair in a + b\n\
+                main = 1");
+          test_case "a use that does not fit the parts" `Quick
+            (rejects
+               "2:10: argument 1 of `f` must be a Pair(Int, Int), but this is \
+                a Pair(Int, Float)"
+               "fun f(pair) = let Pair(a, b) = pair in a + b\n\
+                main = f(Pair(1, 2.5))");
+          test_case "a name of a pattern has one type" `Quick
+            (rejects
+               "1:62: argument 1 of `same` must be an Int, but this is a String"
+               "fun f(pair) = let Pair(same, _) = pair in Pair(same(1), \
+                same(\"a\"))\n\
+                main = 1");
+          test_case "a name of a pattern has one type, and gets a hint" `Quick
+            (hints
+               "`same` has no annotation, so its type comes from how it is \
+                used, and an earlier use made it a function of type `(Int) -> \
+                a`"
+               "fun f(pair) = let Pair(same, _) = pair in Pair(same(1), \
+                same(\"a\"))\n\
+                main = 1");
+          test_case "a value that the pattern does not take apart" `Quick
+            (rejects
+               "1:16: `Pair` is a constructor of `Pair`, but the value matched \
+                here is an Int"
+               "fun f(n) = let Pair(a, b) = n + 1 in a + b\nmain = 1");
+          test_case "too many parts" `Quick
+            (rejects "1:19: `Pair` takes 2 arguments, but this pattern has 3"
+               "fun f(pair) = let Pair(a, b, c) = pair in a\nmain = 1");
+          test_case "a constructor that does not exist" `Quick
+            (rejects "1:19: there is no constructor named `Both`"
+               "fun f(pair) = let Both(a, b) = pair in a\nmain = 1");
+          test_case "a field that is left out" `Quick
+            (rejects "2:20: this pattern leaves out the field `y` of `Point`"
+               "type Point = Point(x : Float, y : Float)\n\
+                fun f(point) = let Point(x) = point in x\n\
+                main = 1");
+          test_case "a field that is left out gets a hint" `Quick
+            (hints "write `_` for a field that is not used: `Point(x, _)`"
+               "type Point = Point(x : Float, y : Float)\n\
+                fun f(point) = let Point(x) = point in x\n\
+                main = 1");
+          test_case "the names are not in scope in the value" `Quick
+            (rejects "1:37: there is no value named `b` in scope"
+               "fun f(pair) = let Pair(a, b) = Pair(b, a) in a\nmain = 1");
+          test_case "the names are not in scope after the block" `Quick
+            (rejects "1:46: there is no value named `b` in scope"
+               "fun f(pair) = (let Pair(a, b) = pair in a) + b\nmain = 1");
+          test_case "a name that ends in a question mark" `Quick
+            (rejects
+               "1:24: `empty?` is a name in a pattern, and only the name of a \
+                function can end in `?`"
+               "fun f(pair) = let Pair(empty?, b) = pair in b\nmain = 1");
+        ] );
+      ( "a pattern in a let matches every value",
+        [
+          test_case "a constructor of a type that has another" `Quick
+            (rejects
+               "1:19: this pattern does not match every value: it leaves out \
+                `None`"
+               "fun f(list) = let Some(n) = List.first(list) in n\nmain = 1");
+          test_case "a constructor of a type that has another gets a hint"
+            `Quick
+            (hints
+               "a binding takes a value apart only where one pattern matches \
+                whatever the value is; use a `match`, which has a branch for \
+                each case"
+               "fun f(list) = let Some(n) = List.first(list) in n\nmain = 1");
+          test_case "the first of several constructors" `Quick
+            (rejects
+               "2:20: this pattern does not match every value: it leaves out \
+                `Square(_)`"
+               "type Shape = Circle(Float) | Square(Float) | Dot\n\
+                fun f(shape) = let Circle(r) = shape in r\n\
+                main = 1");
+          test_case "such a constructor inside the pattern" `Quick
+            (rejects
+               "1:19: this pattern does not match every value: it leaves out \
+                `Pair(None, _)`"
+               "fun f(pair) = let Pair(Some(a), b) = pair in a\nmain = 1");
+          test_case "True inside the pattern" `Quick
+            (rejects
+               "1:19: this pattern does not match every value: it leaves out \
+                `Pair(False, _)`"
+               "fun f(pair) = let Pair(True, n) = pair in n\nmain = 1");
+          test_case "a number inside the pattern" `Quick
+            (rejects
+               "1:19: this pattern does not match every value: it leaves out \
+                `Pair(1, _)`"
+               "fun f(pair) = let Pair(0, n) = pair in n\nmain = 1");
+          test_case "a string inside the pattern" `Quick
+            (rejects
+               "1:19: this pattern does not match every value: it leaves out \
+                `Pair(\"\", _)`"
+               "fun f(pair) = let Pair(\"a\", n) = pair in n\nmain = 1");
+          test_case "a list inside the pattern" `Quick
+            (rejects
+               "1:19: this pattern does not match every value: it leaves out \
+                `Pair(_ :: _, _)`"
+               "fun f(pair) = let Pair([], n) = pair in n\nmain = 1");
+          test_case "a first element and the rest" `Quick
+            (rejects
+               "1:20: this pattern does not match every value: it leaves out \
+                `[]`"
+               "fun f(pairs) = let Pair(a, b) :: _ = pairs in a\nmain = 1");
+          test_case "a type that has grown a second constructor" `Quick
+            (rejects
+               "2:17: this pattern does not match every value: it leaves out \
+                `Guest`"
+               "type Id = UserId(Int) | Guest\n\
+                fun f(id) = let UserId(n) = id in n\n\
+                main = 1");
+          test_case "a type with one constructor inside one with one" `Quick
+            (has_signature "f" "fun f(wrapped : Wrapped) : Int"
+               "type UserId = UserId(Int)\n\
+                type Wrapped = Wrapped(id : UserId, count : Int)\n\
+                fun f(wrapped) = let Wrapped(id = UserId(n), count) = wrapped \
+                in n + count\n\
+                main = 1");
+        ] );
+      ( "no shadowing in a pattern in a let",
+        [
+          test_case "a name twice in one pattern" `Quick
+            (rejects "1:27: `a` is already defined"
+               "fun f(pair) = let Pair(a, a) = pair in a\nmain = 1");
+          test_case "a name twice in one pattern gets a hint" `Quick
+            (hints
+               "`a` is also defined on line 1, and a name in a pattern always \
+                introduces a new value; give this part another name"
+               "fun f(pair) = let Pair(a, a) = pair in a\nmain = 1");
+          test_case "the name of a parameter" `Quick
+            (rejects "1:27: `a` is already defined"
+               "fun f(pair, a) = let Pair(a, b) = pair in a + b\nmain = 1");
+          test_case "the name of a binding above" `Quick
+            (rejects "1:30: `a` is already defined"
+               "fun f(pair) = let a = 1 Pair(a, b) = pair in a\nmain = 1");
+          test_case "the name of a pattern above" `Quick
+            (rejects "1:42: `a` is already defined"
+               "fun f(pair) = let Pair(a, b) = pair Pair(a, c) = pair in a\n\
+                main = 1");
+          test_case "a binding below with a name of the pattern" `Quick
+            (rejects "1:37: `a` is already defined"
+               "fun f(pair) = let Pair(a, b) = pair a = 1 in a\nmain = 1");
+          test_case "a binding below gets the hint of a binding" `Quick
+            (hints
+               "`a` is also defined on line 1, and a name cannot be redefined \
+                while another definition of it is in scope"
+               "fun f(pair) = let Pair(a, b) = pair a = 1 in a\nmain = 1");
+          test_case "the name of a top-level value" `Quick
+            (rejects "2:24: `total` is already defined"
+               "total = 1\n\
+                fun f(pair) = let Pair(total, b) = pair in total + b\n\
+                main = 1");
+          test_case "a field on its own that a parameter is named after" `Quick
+            (rejects "2:29: `x` is already defined"
+               "type Point = Point(x : Float, y : Float)\n\
+                fun f(point, x) = let Point(x, y) = point in x +. y\n\
+                main = 1");
+          test_case "a field on its own gets the hint of a field" `Quick
+            (hints
+               "`x` is also defined on line 2, and a field on its own gives \
+                its value the name of the field; give it another name here, as \
+                in `x = other`"
+               "type Point = Point(x : Float, y : Float)\n\
+                fun f(point, x) = let Point(x, y) = point in x +. y\n\
+                main = 1");
+          test_case "the same name in two blocks is two values" `Quick
+            (has_signature "f" "fun f(pair : Pair(Int, Int)) : Int"
+               "fun f(pair) = (let Pair(a, _) = pair in a) + (let Pair(_, a) = \
+                pair in a)\n\
+                main = 1");
+        ] );
+      ( "patterns in a let across modules",
+        [
+          test_case "a constructor that an import lists" `Quick
+            (files_have_signatures
+               [ "fun norm(point : Point) : Float"; "main : Float" ]
+               (with_points
+                  "import Points exposing (Point(..))\n\
+                   fun norm(point) = let Point(x, y) = point in x *. x +. y *. y\n\
+                   main = norm(Point(x = 3.0, y = 4.0))"));
+          test_case "a constructor with its module" `Quick
+            (files_have_signatures
+               [ "fun norm(point : Points.Point) : Float"; "main : Int" ]
+               (with_points
+                  "import Points\n\
+                   fun norm(point) = let Points.Point(x, y) = point in x *. x \
+                   +. y *. y\n\
+                   main = 1"));
+          test_case "a constructor that the module keeps" `Quick
+            (files_reject
+               "main.nite:2:28: the constructor `Hidden` is private to `Points`"
+               (with_points
+                  "import Points\n\
+                   fun f(hidden) = let Points.Hidden(n) = hidden in n\n\
+                   main = 1"));
         ] );
       ( "Bool is a declared type",
         [

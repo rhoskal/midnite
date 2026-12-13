@@ -211,9 +211,9 @@ let rec show (expr : Ast.expr) =
   | Ast.If (condition, then_branch, else_branch) ->
       Printf.sprintf "(if %s %s %s)" (show condition) (show then_branch)
         (show else_branch)
-  | Ast.Let (declarations, body) ->
+  | Ast.Let (locals, body) ->
       Printf.sprintf "(let [%s] %s)"
-        (String.concat " " (List.map show_decl declarations))
+        (String.concat " " (List.map show_local locals))
         (show body)
   | Ast.Lambda (params, body) ->
       Printf.sprintf "(fn (%s) %s)" (show_params params) (show body)
@@ -226,6 +226,12 @@ let rec show (expr : Ast.expr) =
                   (Ast.pattern_source branch.pattern)
                   (show branch.body))
               branches))
+
+and show_local (local : Ast.local) =
+  match local with
+  | Declared decl -> show_decl decl
+  | TakenApart { pattern; body } ->
+      Printf.sprintf "(%s = %s)" (Ast.pattern_source pattern) (show body)
 
 and show_argument (argument : Ast.argument) =
   match argument with
@@ -1503,6 +1509,55 @@ let () =
           test_case "an update knows where its parts are" `Quick
             test_update_locations;
         ] );
+      ( "patterns in a let",
+        [
+          test_case "a constructor on the left of a binding" `Quick
+            (parses_as "(let [(Pair(a, b) = pair)] (+ a b))"
+               "let Pair(a, b) = pair in a + b");
+          test_case "between other bindings, with no separators" `Quick
+            (parses_as
+               "(let [(x = (call f y)) (Pair(a, b) = x) (c = a)] (+ b c))"
+               "let x = f(y) Pair(a, b) = x c = a in b + c");
+          test_case "on a line of its own after a name" `Quick
+            (parses_as "(let [(x = y) (Pair(a, b) = x)] a)"
+               "let\n  x = y\n  Pair(a, b) = x\nin a");
+          test_case "after a constructor that takes nothing" `Quick
+            (parses_as "(let [(x = None) (Pair(a, b) = p)] a)"
+               "let x = None Pair(a, b) = p in a");
+          test_case "after a constructor of another module" `Quick
+            (parses_as "(let [(x = Shape.Unit) (Shape.Point(a, b) = p)] a)"
+               "let x = Shape.Unit Shape.Point(a, b) = p in a");
+          test_case "two of them" `Quick
+            (parses_as "(let [(Pair(a, b) = p) (Pair(c, d) = q)] (+ a c))"
+               "let Pair(a, b) = p Pair(c, d) = q in a + c");
+          test_case "before a local function" `Quick
+            (parses_as
+               "(let [(Pair(a, b) = p) (fun g (n) = (+ n a))] (call g b))"
+               "let Pair(a, b) = p fun g(n) = n + a in g(b)");
+          test_case "the names of fields" `Quick
+            (parses_as "(let [(Point(x, y = up) = point)] (+. x up))"
+               "let Point(x, y = up) = point in x +. up");
+          test_case "a pattern inside a pattern" `Quick
+            (parses_as "(let [(Pair(Pair(a, _), c) = nested)] (+ a c))"
+               "let Pair(Pair(a, _), c) = nested in a + c");
+          test_case "a constructor of another module" `Quick
+            (parses_as "(let [(Shape.Point(x, y) = point)] x)"
+               "let Shape.Point(x, y) = point in x");
+          test_case "the value can be any expression" `Quick
+            (parses_as "(let [(Pair(a, b) = (if c p q))] a)"
+               "let Pair(a, b) = if c then p else q in a");
+          test_case "the value can be another let" `Quick
+            (parses_as "(let [(Pair(a, b) = (let [(p = (call f))] p))] a)"
+               "let Pair(a, b) = let p = f() in p in a");
+          test_case
+            "the parser leaves a pattern that can fail to the type checker"
+            `Quick
+            (parses_as "(let [(Some(n) = option)] n)"
+               "let Some(n) = option in n");
+          test_case "a pattern that is a list of a first and the rest" `Quick
+            (parses_as "(let [(Pair(a, b) :: rest = pairs)] a)"
+               "let Pair(a, b) :: rest = pairs in a");
+        ] );
       ( "type application",
         [
           test_case "a type applied to a type" `Quick
@@ -2285,6 +2340,135 @@ let () =
                 constructor, with `..` in front of the value: `Point(..point, \
                 x = 1.0)`"
                "main = { ...point, x: 1.0 }");
+        ] );
+      ( "errors in a pattern in a let",
+        [
+          test_case "an annotation" `Quick
+            (fails_with
+               "1:23: a binding that takes a value apart has no annotation"
+               "main = let Pair(a, b) : Pair(Int, Int) = pair in a");
+          test_case "an annotation gets a hint" `Quick
+            (hints
+               "the names get their types from the value that is taken apart; \
+                leave the annotation out, or annotate that value where it is \
+                declared"
+               "main = let Pair(a, b) : Pair(Int, Int) = pair in a");
+          test_case "no `=`" `Quick
+            (fails_with
+               "1:23: expected `=` after the pattern `Pair(a, b)`, but found \
+                `in`"
+               "main = let Pair(a, b) in a");
+          test_case "no `=` gets a hint" `Quick
+            (hints
+               "a capitalised name at the start of a binding is a pattern that \
+                takes a value apart, as in `Pair(a, b) = …`; a value or a \
+                function has a lowercase name"
+               "main = let Pair(a, b) in a");
+          test_case "`==` in place of `=`" `Quick
+            (fails_with
+               "1:23: expected `=` after the pattern `Pair(a, b)`, but found \
+                `==`"
+               "main = let Pair(a, b) == pair in a");
+          test_case "a capitalised name and no `=`" `Quick
+            (fails_with
+               "1:18: expected `=` after the pattern `Total`, but found `in`"
+               "main = let Total in 1");
+          test_case "a capitalised name and no `=` gets a hint" `Quick
+            (hints
+               "a capitalised name at the start of a binding is a pattern that \
+                takes a value apart, as in `Pair(first, second) = …`; a value \
+                or a function has a lowercase name"
+               "main = let Total in 1");
+          test_case "a capitalised name for a value" `Quick
+            (fails_with
+               "1:12: a capitalised name is a constructor, so the binding of \
+                `Total` gives no name to anything"
+               "main = let Total = 1 in Total");
+          test_case "a capitalised name for a value gets a hint" `Quick
+            (hints
+               "the name of a value starts with a lowercase letter: write \
+                `total = …`"
+               "main = let Total = 1 in Total");
+          test_case "a capitalised name after a constructor" `Quick
+            (fails_with
+               "1:21: a capitalised name is a constructor, so the binding of \
+                `Total` gives no name to anything"
+               "main = let x = None Total = 1 in x");
+          test_case "a pattern that names nothing" `Quick
+            (fails_with "1:12: this binding gives no name to anything"
+               "main = let Pair(_, _) = pair in 1");
+          test_case "a pattern that names nothing gets a hint" `Quick
+            (hints
+               "a pattern in a binding is there to name the parts of a value; \
+                name the part that is needed, or leave the binding out"
+               "main = let Pair(_, _) = pair in 1");
+          test_case "a pattern of another module that names nothing" `Quick
+            (fails_with "1:12: this binding gives no name to anything"
+               "main = let Shape.Unit = unit in 1");
+          test_case "parentheses in place of a pair" `Quick
+            (fails_with "1:12: expected a binding or `in`, but found `(`"
+               "main = let (a, b) = pair in a");
+          test_case "parentheses in place of a pair get a hint" `Quick
+            (hints
+               "a binding starts with a name, or with a constructor that takes \
+                a value apart; two values together are a pair, taken apart \
+                with `Pair(first, second) = …`"
+               "main = let (a, b) = pair in a");
+          test_case "parentheses after another binding are a call" `Quick
+            (fails_with "4:12: expected a binding or `in`, but found `=`"
+               "main =\n  let\n    c = d\n    (a, b) = pair\n  in a");
+          test_case "parentheses after another binding get a hint" `Quick
+            (hints
+               "a binding starts with a name, or with a constructor that takes \
+                a value apart, as in `Pair(first, second) = …`; parentheses at \
+                the start of a line continue the line before"
+               "main =\n  let\n    c = d\n    (a, b) = pair\n  in a");
+          test_case "a list on the left" `Quick
+            (fails_with "1:12: expected a binding or `in`, but found `[`"
+               "main = let [a, b] = list in a");
+          test_case "a list on the left gets a hint" `Quick
+            (hints
+               "a binding takes a value apart only with a pattern that matches \
+                every value, and a list can always be longer or shorter; use a \
+                `match`"
+               "main = let [a, b] = list in a");
+          test_case "arguments beside a constructor stop at the pattern" `Quick
+            (hints "write `Some(1)`" "main = let x = Some 1 Pair(a, b) = p in a");
+          test_case "at the top level" `Quick
+            (fails_with "1:1: expected a declaration, but found the name `Pair`"
+               "Pair(low, high) = bounds(numbers)\nmain = low");
+          test_case "at the top level gets a hint" `Quick
+            (hints
+               "a pattern takes a value apart only in a `let` block, and a \
+                definition at the top level gives one name: write `name = …` \
+                here, and `let Pair(low, high) = name in …` where the parts \
+                are used"
+               "Pair(low, high) = bounds(numbers)\nmain = low");
+          test_case "at the top level, with its module" `Quick
+            (hints
+               "a pattern takes a value apart only in a `let` block, and a \
+                definition at the top level gives one name: write `name = …` \
+                here, and `let Shape.Point(x, y) = name in …` where the parts \
+                are used"
+               "Shape.Point(x, y) = origin\nmain = x");
+          test_case "a type without its keyword is still pointed to type" `Quick
+            (hints
+               "a type is declared with `type`, as in `type Option = …`; the \
+                names of values and functions start with a lowercase letter"
+               "Option(a) = Some(a) | None");
+          test_case
+            "a capitalised value at the top level is still pointed to type"
+            `Quick
+            (hints
+               "a type is declared with `type`, as in `type Main = …`; the \
+                names of values and functions start with a lowercase letter"
+               "Main = 1");
+          test_case "a broken pattern at the top level is still pointed to type"
+            `Quick
+            (hints
+               "a type is declared with `type`, as in `type Pair = …`; the \
+                names of values and functions start with a lowercase letter"
+               "Pair(low, = bounds(numbers)");
         ] );
       ( "type errors",
         [

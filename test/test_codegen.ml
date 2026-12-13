@@ -1767,6 +1767,171 @@ export { Point, flipped, main };
 fun flipped(points) = List.map(points, fn (point) -> Point(..point, y = 0.0 -. point.y))
 main = 1|});
         ] );
+      ( "patterns in a let",
+        [
+          test_case "a pattern gives the parts their names and tests nothing"
+            `Quick
+            (generates
+               {|function UserId($0) {
+  return { $: "UserId", $0: $0 };
+}
+
+function to_int(id) {
+  const n = id.$0;
+  return n;
+}
+
+const main = to_int(UserId(7));
+
+export { UserId, to_int, main };
+|}
+               {|type UserId = UserId(Int)
+fun to_int(id) = let UserId(n) = id in n
+main = to_int(UserId(7))|});
+          test_case "a value that is not a name is worked out once" `Quick
+            (generates
+               {|import * as $Pair from "./midnite/Pair.mjs";
+
+function spread(n) {
+  const $m1 = $Pair.Pair(n - 1, n + 1);
+  const low = $m1.$0;
+  const high = $m1.$1;
+  return high - low;
+}
+
+const main = spread(3);
+
+export { spread, main };
+|}
+               {|fun spread(n) = let Pair(low, high) = Pair(n - 1, n + 1) in high - low
+main = spread(3)|});
+          test_case "a part inside a part, and one without a name" `Quick
+            (generates
+               {|import * as $Pair from "./midnite/Pair.mjs";
+
+function f(nested) {
+  const a = nested.$0.$0;
+  const c = nested.$1;
+  return a + c;
+}
+
+const main = f($Pair.Pair($Pair.Pair(1, 2), 3));
+
+export { f, main };
+|}
+               {|fun f(nested) = let Pair(Pair(a, _), c) = nested in a + c
+main = f(Pair(Pair(1, 2), 3))|});
+          test_case "the names of fields are their places" `Quick
+            (generates
+               {|function Point($0, $1) {
+  return { $: "Point", $0: $0, $1: $1 };
+}
+
+function norm(point) {
+  const x = point.$0;
+  const up = point.$1;
+  return x * x + up * up;
+}
+
+const main = norm(Point(3.0, 4.0));
+
+export { Point, norm, main };
+|}
+               {|type Point = Point(x : Float, y : Float)
+fun norm(point) = let Point(x, y = up) = point in x *. x +. up *. up
+main = norm(Point(x = 3.0, y = 4.0))|});
+          test_case "among other bindings, in the order they are written" `Quick
+            (generates
+               {|import * as $Pair from "./midnite/Pair.mjs";
+
+function f(pair, other) {
+  const doubled = 2;
+  const a = pair.$0;
+  const b = pair.$1;
+  const $m1 = $Pair.first(other);
+  const c = $m1.$0;
+  const d = $m1.$1;
+  const total = a + b + c + d;
+  return total * doubled;
+}
+
+const main = f($Pair.Pair(1, 2), $Pair.Pair($Pair.Pair(3, 4), 5));
+
+export { f, main };
+|}
+               {|fun f(pair, other) =
+  let
+    doubled = 2
+    Pair(a, b) = pair
+    Pair(c, d) = Pair.first(other)
+    total = a + b + c + d
+  in
+  total * doubled
+main = f(Pair(1, 2), Pair(Pair(3, 4), 5))|});
+          test_case "in a let that is an operand" `Quick
+            (generates
+               {|import * as $Pair from "./midnite/Pair.mjs";
+
+function f(pair) {
+  return 1 + (() => {
+    const a = pair.$0;
+    const b = pair.$1;
+    return a * b;
+  })();
+}
+
+const main = f($Pair.Pair(2, 3));
+
+export { f, main };
+|}
+               {|fun f(pair) = 1 + (let Pair(a, b) = pair in a * b)
+main = f(Pair(2, 3))|});
+          test_case "in a top-level value" `Quick
+            (generates
+               {|import * as $Pair from "./midnite/Pair.mjs";
+
+const main = (() => {
+  const $m1 = $Pair.Pair(1, 2);
+  const a = $m1.$0;
+  const b = $m1.$1;
+  return a + b;
+})();
+
+export { main };
+|}
+               "main = let Pair(a, b) = Pair(1, 2) in a + b");
+          test_case "in front of a call that turns into the next turn of a loop"
+            `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+function go(pairs, total) {
+  while (true) {
+    if (pairs.$ === "[]") {
+      return total;
+    } else {
+      const pair = pairs.$0;
+      const rest = pairs.$1;
+      const a = pair.$0;
+      const b = pair.$1;
+      pairs = rest;
+      total = total + a * b;
+      continue;
+    }
+  }
+}
+
+const main = go($empty, 0);
+
+export { go, main };
+|}
+               {|fun go(pairs, total) =
+  match pairs with
+  | [] -> total
+  | pair :: rest -> let Pair(a, b) = pair in go(rest, total + a * b)
+  end
+main = go([], 0)|});
+        ] );
       ( "match",
         [
           test_case "in a function body becomes an if chain" `Quick

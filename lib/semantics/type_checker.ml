@@ -1178,8 +1178,8 @@ let lookup (env : env) name : binding option =
    own: in some languages it would compare with the value in scope. So does
    one that a pattern takes from a field, [as_field]: the part can be called
    something else. *)
-let ensure_new ?(in_pattern = false) ?(as_field = false) (env : env)
-    (name : string Ast.located) =
+let ensure_new ?(in_pattern = false) ?(in_binding = false) ?(as_field = false)
+    (env : env) (name : string Ast.located) =
   match Names.find_opt name.node env.names with
   | None -> ()
   | Some existing ->
@@ -1199,6 +1199,11 @@ let ensure_new ?(in_pattern = false) ?(as_field = false) (env : env)
                "%s, and a field on its own gives its value the name of the \
                 field; give it another name here, as in `%s = other`"
                other name.node
+           else if in_binding then
+             Printf.sprintf
+               "%s, and a name in a pattern always introduces a new value; \
+                give this part another name"
+               other
            else if in_pattern then
              Printf.sprintf
                "%s, and a name in a pattern always introduces a new value; to \
@@ -2579,8 +2584,7 @@ let line_up naming (whole : Location.t) name fields (given : given list) =
       Diagnostics.fail whole
         ~hint:
           (if in_pattern then
-             Printf.sprintf
-               "write `_` for a field that the branch does not use: `%s(%s)`"
+             Printf.sprintf "write `_` for a field that is not used: `%s(%s)`"
                name
                (String.concat ", " written)
            else
@@ -2605,8 +2609,10 @@ let given_value fields (argument : Ast.argument) =
    and bring the names it introduces into scope. A pattern says what type it
    matches, so this is also where an unknown [matched] is settled. [subject]
    is the expression that the value comes from, for the pattern of a whole
-   branch. *)
-let rec check_pattern ?subject env (pattern : Ast.pattern) matched : env =
+   branch. [in_binding] is whether the pattern is on the left of a binding of
+   a [let] block, and not in a branch of a [match]. *)
+let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
+    matched : env =
   let pattern = unqualified_pattern env pattern in
   (* Why the value is not what the pattern takes apart, where that can be
      said. *)
@@ -2653,7 +2659,7 @@ let rec check_pattern ?subject env (pattern : Ast.pattern) matched : env =
       invalid_arg "Type_checker: a pattern that kept its module"
   | PatternName name ->
       let name = Ast.mk pattern.location name in
-      ensure_new ~in_pattern:true env name;
+      ensure_new ~in_pattern:true ~in_binding env name;
       (* A type that the pattern states is as good as an annotation. One that
          it leaves open is settled by how the name is used. *)
       bind env name matched
@@ -2692,12 +2698,12 @@ let rec check_pattern ?subject env (pattern : Ast.pattern) matched : env =
   | PatternList elements ->
       let element = element_type () in
       List.fold_left
-        (fun env part -> check_pattern env part element)
+        (fun env part -> check_pattern ~in_binding env part element)
         env elements
   | PatternCons (first, rest) ->
       let element = element_type () in
-      let env = check_pattern env first element in
-      check_pattern env rest (Types.list element)
+      let env = check_pattern ~in_binding env first element in
+      check_pattern ~in_binding env rest (Types.list element)
   | PatternConstructor (name, arguments) ->
       let constructor =
         match Names.find_opt name.node env.constructors with
@@ -2764,7 +2770,7 @@ let rec check_pattern ?subject env (pattern : Ast.pattern) matched : env =
              takes (plural takes "argument") given);
       List.fold_left2
         (fun env argument ty ->
-          check_pattern env (Ast.pattern_argument_value argument) ty)
+          check_pattern ~in_binding env (Ast.pattern_argument_value argument) ty)
         env arguments argument_types
 
 (* A pattern as {!Coverage} sees it. A constructor goes by the name that
@@ -2862,6 +2868,29 @@ let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
               is left")
         (Printf.sprintf
            "this `match` does not cover every case: nothing matches `%s`"
+           (Coverage.to_string example))
+
+(* Fail if some value gets past [pattern], which a binding of a [let] block
+   takes a value apart with. Nothing fails while a program runs, so such a
+   pattern has no value that it does not match. The pattern has been checked.
+*)
+let matches_every_value env (pattern : Ast.pattern) =
+  let siblings name =
+    let constructor = Names.find name env.constructors in
+    List.map
+      (fun sibling -> (sibling, (Names.find sibling env.constructors).arity))
+      (Names.find constructor.of_type env.types).constructors
+  in
+  match Coverage.missing ~siblings [ simplified env pattern ] with
+  | None -> ()
+  | Some example ->
+      Diagnostics.fail pattern.location
+        ~hint:
+          "a binding takes a value apart only where one pattern matches \
+           whatever the value is; use a `match`, which has a branch for each \
+           case"
+        (Printf.sprintf
+           "this pattern does not match every value: it leaves out `%s`"
            (Coverage.to_string example))
 
 (* The type of [expr]. Anything not known yet is a variable that later uses
@@ -2997,8 +3026,8 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
                 `then` branch is %s and the `else` branch is %s"
                (a then_type) (a else_type)));
       then_type
-  | Let (declarations, body) ->
-      let env = List.fold_left check_local env declarations in
+  | Let (locals, body) ->
+      let env = List.fold_left check_local env locals in
       infer ?expected env body
   | Lambda (params, body) -> infer_lambda ?expected env expr params body
   | Match { keyword; subject; branches } ->
@@ -3764,8 +3793,20 @@ and check_functions env (declarations : Ast.decl list) : env =
       bind env fn.name fn.own_type Stated ~parameters:(parameters_of fn.params))
     env functions
 
-(* Check a declaration inside a [let] block and bring it into scope. *)
-and check_local env (decl : Ast.decl) : env =
+(* Check a declaration inside a [let] block and bring it into scope, or the
+   names that a pattern there gives to the parts of a value. *)
+and check_local env (local : Ast.local) : env =
+  match local with
+  | TakenApart { pattern; body } ->
+      let matched = infer env body in
+      let env =
+        check_pattern ~subject:body ~in_binding:true env pattern matched
+      in
+      matches_every_value env pattern;
+      env
+  | Declared decl -> check_declared env decl
+
+and check_declared env (decl : Ast.decl) : env =
   match decl.node with
   | Value { name; annotation; body } ->
       ensure_new env name;

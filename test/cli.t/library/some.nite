@@ -1,0 +1,4 @@
+fun first_or_zero(numbers) =
+  let Some(n) = List.first(numbers) in n
+
+main = first_or_zero([])

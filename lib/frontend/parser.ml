@@ -85,10 +85,37 @@ let a_record name =
      %s = %s(…)`, with each field as `name : Type`"
     name name
 
+(* Whether the capitalised name that is the current token starts a binding
+   that takes a value apart, [Pair(first, second) = …]: a constructor, with
+   its module where it is written with one, then what stands between its
+   parentheses, then [=]. *)
+let takes_apart parser =
+  let lexer = Lexer.copy parser.lexer in
+  let rec after_name () =
+    match (Lexer.next_token lexer).kind with
+    | Dot -> (
+        match (Lexer.next_token lexer).kind with
+        | UpperIdent _ -> after_name ()
+        | _ -> false)
+    | LParen -> closed 1
+    | Equals -> true
+    | _ -> false
+  and closed depth =
+    match (Lexer.next_token lexer).kind with
+    | LParen -> closed (depth + 1)
+    | RParen ->
+        if depth = 1 then (Lexer.next_token lexer).kind = Token.Equals
+        else closed (depth - 1)
+    | EOF -> false
+    | _ -> closed depth
+  in
+  after_name ()
+
 (* The names and numbers written one after another from here on, the way
    arguments are in languages that apply by putting things side by side:
    [Circle 1.0], [Option a]. With [up_to_binding], a name that starts the next
-   declaration ends the list. This is only called on the way to an error, so
+   declaration ends the list, and so does a pattern that starts the next
+   binding of a [let] block. This is only called on the way to an error, so
    the tokens are consumed, and they are read directly: [peek] would report
    invalid input among them before that error. *)
 let juxtaposed ~up_to_binding parser =
@@ -99,6 +126,7 @@ let juxtaposed ~up_to_binding parser =
       loop (tok.lexeme :: taken)
     in
     match tok.kind with
+    | UpperIdent _ when up_to_binding && takes_apart parser -> List.rev taken
     | Int _ | Float _ | String _ | UpperIdent _ -> take ()
     | LowerIdent _ when not up_to_binding -> take ()
     | LowerIdent _ -> (
@@ -463,7 +491,8 @@ let rest_of_a_list =
 let not_side_by_side parser name =
   let side_by_side =
     match parser.current.kind with
-    | Int _ | Float _ | String _ | UpperIdent _ -> true
+    | UpperIdent _ -> not (takes_apart parser)
+    | Int _ | Float _ | String _ -> true
     | LowerIdent _ -> (
         match (peek_second parser).kind with
         | Equals | Colon -> false
@@ -1368,7 +1397,35 @@ and parse_let parser : Ast.expr =
     | In ->
         ignore (advance parser);
         List.rev parsed
-    | LowerIdent _ | Fun -> declarations (parse_declaration parser :: parsed)
+    | LowerIdent _ | Fun ->
+        declarations (Ast.Declared (parse_declaration parser) :: parsed)
+    | UpperIdent _ -> declarations (parse_taken_apart parser :: parsed)
+    | LParen ->
+        (* [(low, high) = bounds(numbers)], as a language with tuples takes
+           one apart. After another binding this is never reached: the
+           parenthesis reads as a call of what that binding ends with. *)
+        Diagnostics.fail tok.location
+          ~hint:
+            "a binding starts with a name, or with a constructor that takes a \
+             value apart; two values together are a pair, taken apart with \
+             `Pair(first, second) = …`"
+          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
+    | LBracket ->
+        Diagnostics.fail tok.location
+          ~hint:
+            "a binding takes a value apart only with a pattern that matches \
+             every value, and a list can always be longer or shorter; use a \
+             `match`"
+          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
+    | Equals ->
+        (* [(low, high) = …] after another binding, which has been read as a
+           call, or a pattern that is no binding at all. *)
+        Diagnostics.fail tok.location
+          ~hint:
+            "a binding starts with a name, or with a constructor that takes a \
+             value apart, as in `Pair(first, second) = …`; parentheses at the \
+             start of a line continue the line before"
+          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
     | Type ->
         Diagnostics.fail tok.location
           ~hint:
@@ -1385,6 +1442,70 @@ and parse_let parser : Ast.expr =
   let body = parse_expr parser 0 in
   let location = Location.merge let_tok.location body.location in
   Ast.mk location (Ast.Let (declarations, body))
+
+(* [Pair(evens, odds) = body] inside a [let] block: a pattern that takes the
+   value of [body] apart. The next token is a capitalised name, which no
+   expression continues with, so the binding before this one has ended. Any
+   pattern is read here; that it matches every value is for the type checker
+   to see to. *)
+and parse_taken_apart parser : Ast.local =
+  let pattern = parse_pattern parser in
+  let written = Ast.pattern_source pattern in
+  let tok = peek parser in
+  (match tok.kind with
+  | Equals -> ignore (advance parser)
+  | Colon ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "the names get their types from the value that is taken apart; leave \
+           the annotation out, or annotate that value where it is declared"
+        "a binding that takes a value apart has no annotation"
+  | _ ->
+      Diagnostics.fail tok.location
+        ~hint:
+          (Printf.sprintf
+             "a capitalised name at the start of a binding is a pattern that \
+              takes a value apart, as in `%s = …`; a value or a function has a \
+              lowercase name"
+             (match pattern.node with
+             | PatternConstructor (_, _ :: _) | PatternQualified (_, _ :: _) ->
+                 written
+             | _ -> "Pair(first, second)"))
+        (Printf.sprintf "expected `=` after the pattern `%s`, but found %s"
+           written (found tok)));
+  (* A binding is there for its names, as [_ = …] is no value. *)
+  let rec names (pattern : Ast.pattern) =
+    match pattern.node with
+    | PatternName _ -> true
+    | PatternWildcard | PatternInt _ | PatternString _ -> false
+    | PatternList parts -> List.exists names parts
+    | PatternCons (first, rest) -> names first || names rest
+    | PatternConstructor (_, arguments) | PatternQualified (_, arguments) ->
+        List.exists
+          (fun argument -> names (Ast.pattern_argument_value argument))
+          arguments
+  in
+  (if not (names pattern) then
+     match pattern.node with
+     | PatternConstructor (constructor, []) ->
+         Diagnostics.fail pattern.location
+           ~hint:
+             (Printf.sprintf
+                "the name of a value starts with a lowercase letter: write `%s \
+                 = …`"
+                (String.uncapitalize_ascii constructor.node))
+           (Printf.sprintf
+              "a capitalised name is a constructor, so the binding of `%s` \
+               gives no name to anything"
+              constructor.node)
+     | _ ->
+         Diagnostics.fail pattern.location
+           ~hint:
+             "a pattern in a binding is there to name the parts of a value; \
+              name the part that is needed, or leave the binding out"
+           "this binding gives no name to anything");
+  let body = parse_expr parser 0 in
+  Ast.TakenApart { pattern; body }
 
 (* A declaration, at the top level of a file or inside a [let] block. The
    caller has checked that the next token is a lowercase name or [fun]. *)
@@ -2473,12 +2594,41 @@ let program parser : Ast.program =
              remove this `end`"
           (Printf.sprintf "expected a declaration, but found %s" (found tok))
     | UpperIdent name ->
+        (* [Pair(low, high) = bounds(numbers)], which a [let] block takes.
+           What follows the [=] tells it from a type that was declared
+           without the word [type], whose constructors are capitalised.
+           Nothing is parsed after this, so reading ahead costs nothing. *)
+        let takes_apart =
+          match
+            Diagnostics.catch (fun () ->
+                let pattern = parse_pattern parser in
+                match (pattern.node, (peek parser).kind) with
+                | ( ( PatternConstructor (_, _ :: _)
+                    | PatternQualified (_, _ :: _) ),
+                    Equals ) -> (
+                    ignore (advance parser);
+                    match (peek parser).kind with
+                    | UpperIdent _ -> None
+                    | _ -> Some (Ast.pattern_source pattern))
+                | _ -> None)
+          with
+          | Ok takes_apart -> takes_apart
+          | Error _ -> None
+        in
         Diagnostics.fail tok.location
           ~hint:
-            (Printf.sprintf
-               "a type is declared with `type`, as in `type %s = …`; the names \
-                of values and functions start with a lowercase letter"
-               name)
+            (match takes_apart with
+            | Some pattern ->
+                Printf.sprintf
+                  "a pattern takes a value apart only in a `let` block, and a \
+                   definition at the top level gives one name: write `name = \
+                   …` here, and `let %s = name in …` where the parts are used"
+                  pattern
+            | None ->
+                Printf.sprintf
+                  "a type is declared with `type`, as in `type %s = …`; the \
+                   names of values and functions start with a lowercase letter"
+                  name)
           (Printf.sprintf "expected a declaration, but found %s" (found tok))
     | Where
       when match (peek_second parser).kind with

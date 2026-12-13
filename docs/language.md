@@ -6,8 +6,8 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-a pattern in a `let`, are [at the end](#designed-not-implemented-yet). For
-why things are the way they are, and for what is still undecided, see
+a type for one character, are [at the end](#designed-not-implemented-yet).
+For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
 
 ```
@@ -277,6 +277,9 @@ fun sum_of_squares(a : Int, b : Int) : Int =
 Inside a block, each declaration can use the ones above it, and a `fun` can
 call itself. Annotations are optional here as everywhere:
 `let fun square(n) = n * n in square(a) + square(b)`.
+
+A block is also where a value is [taken apart](#patterns-in-a-let) without a
+`match`: `let Pair(low, high) = bounds(numbers) in high - low`.
 
 A name cannot be redefined while another definition of it is in scope: no
 shadowing of top-level names, parameters, enclosing `let` bindings or the
@@ -1065,8 +1068,8 @@ end
   neither name exists after the `match`.
 - **A `Float` is not a pattern.** Two `Float`s that ought to be equal often
   are not quite. Match a name and compare it in the branch.
-- Patterns appear only in the branches of a `match`: not on the left of a
-  binding in a `let`, and not in place of a parameter.
+- Patterns appear in the branches of a `match` and on the left of a
+  [binding in a `let`](#patterns-in-a-let), and not in place of a parameter.
 
 ### Every case is covered
 
@@ -1092,6 +1095,59 @@ fun area(shape : Shape) : Float =
   a `_`, or after branches that between them match everything it does.
 
 A `match` therefore never fails while the program runs.
+
+### Patterns in a `let`
+
+A binding in a [`let` block](#expressions) can have a pattern on its left. It
+takes the value on its right apart and gives the parts their names, which the
+bindings below it and the body of the block can use:
+
+```
+type Point = Point(x : Float, y : Float)
+
+# The least and the greatest of a number and a list of more.
+fun bounds(first, rest) =
+  List.fold(rest, Pair(first, first), fn (so_far, n) ->
+    let Pair(low, high) = so_far in
+    Pair(if n < low then n else low, if n > high then n else high))
+
+fun spread(first, rest) =
+  let
+    Pair(low, high) = bounds(first, rest)
+  in
+  high - low
+
+fun norm(point) = let Point(x, y) = point in x *. x +. y *. y
+
+main = Pair(spread(3, [8, 1, 5]), norm(Point(x = 3.0, y = 4.0)))
+```
+
+`midnite run` prints `Pair(7, 25.0)`.
+
+- **The pattern starts with a constructor,** as in `Pair(low, high)`,
+  `Point(x, y)` or `Shape.Point(x, y)`, and is written the way it is in a
+  branch of a `match`: a [field](#named-data) goes by its name, and `_`
+  stands for a part that is not used.
+- **The pattern has to match every value.** That makes it a constructor of a
+  type that has no other, with parts that cannot fail either: names, `_`, and
+  patterns of the same kind. `Some(n) = List.first(list)` is an error that
+  shows what the pattern leaves out, `None`, and points to `match`, which has
+  a branch for each case. So is a number, a `String` or a list inside the
+  pattern. A binding never fails while the program runs.
+- **The pattern names at least one part.** `Pair(_, _) = pair` is an error,
+  as `_ = pair` is: a binding is there for its names. A capitalised name
+  alone, as in `Total = 1`, is such a pattern, and the error says that a
+  value has a lowercase name.
+- **There is no annotation on such a binding.** The names get their types
+  from the value, and `Pair(low, high) : Pair(Int, Int) = …` is an error.
+- **The names follow the [no-shadowing rule](#expressions)** like every
+  other, and the value on the right cannot use them.
+- **Only in a `let` block.** At the top level of a file a definition gives
+  one name, and `Pair(low, high) = bounds(3, [8, 1, 5])` there is an error
+  that says to name the value and take it apart where the parts are used.
+- **Parentheses and brackets do not start a binding.** `(low, high) = …` and
+  `[first, second] = …` are errors: a pair is taken apart with
+  `Pair(low, high) = …`, and no list pattern matches every list.
 
 ## Operators
 
@@ -1709,8 +1765,8 @@ The functions over it:
 | `Pair.first(pair)` | `(Pair(a, b)) -> a` | The first of the two: `Pair.first(Pair(1, "one"))` is `1` |
 | `Pair.second(pair)` | `(Pair(a, b)) -> b` | The second of the two: `Pair.second(Pair(1, "one"))` is `"one"` |
 
-- **A `match` or a pattern reads both at once,** and is what a program
-  mostly writes. The two functions are for passing along, as in
+- **A `match` or a [binding in a `let`](#patterns-in-a-let) reads both at
+  once,** and is what a program mostly writes. The two functions are for passing along, as in
   `List.map(pairs, Pair.first)`.
 - **What another language calls one of them is an error that names it:**
   `fst` and `Pair.fst` say `Pair.first`, `snd` and `Pair.snd` say
@@ -1851,7 +1907,7 @@ type        = [ module-name "." ] upper [ "(" type { "," type } ")" ]
             | "(" [ type { "," type } ] ")" "->" type ;
 
 expr        = "if" expr "then" expr "else" expr
-            | "let" declaration { declaration } "in" expr
+            | "let" local { local } "in" expr
             | "fn" "(" [ param { "," param } ] ")" "->" expr
             | "match" expr "with" branch { branch } "end"
             | prefix-op expr
@@ -1864,6 +1920,7 @@ expr        = "if" expr "then" expr "else" expr
             | "[" [ expr { "," expr } ] "]"
             | int | float | string
             | [ module-name "." ] lower | [ module-name "." ] upper ;
+local       = declaration | pattern "=" expr ;
 argument    = [ lower "=" ] expr
             | "~" lower [ "=" expr ] ;
 branch      = "|" pattern "->" expr ;
@@ -1882,7 +1939,9 @@ escape      = "\n" | "\t" | "\r" | '\"' | "\\" | "\u{" hex { hex } "}" ;
 ```
 
 Operator precedence is given by the table above rather than by the grammar,
-and `::` groups from the right in a `pattern` as it does in an `expr`. A
+and `::` groups from the right in a `pattern` as it does in an `expr`. The
+`pattern` of a `local` starts with an `upper`, names at least one part and
+[matches every value](#patterns-in-a-let). A
 `character` is any character but `"`, `\`, a line break and the other control
 characters, and `$` or `#` cannot be followed by `{`. The number in a `\u{…}`
 has six digits at most and is the number of a Unicode character.
@@ -1925,6 +1984,7 @@ and `foreign` is a `lower` everywhere else.
 | Top-level value | `const`, emitted after the functions, in the order the values need each other |
 | `let` in a function body | `const` declarations, then `return` |
 | `let` inside a larger expression | An arrow function that is called on the spot |
+| A [pattern](#patterns-in-a-let) on the left of a binding, `Pair(low, high) = pair` | A `const` for each name, `const low = pair.$0;`, with nothing tested. A value that is not a name gets a `const` of its own first |
 | `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` or a `match` |
 | A function used as a value | The JavaScript function itself |
 | A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
@@ -2147,32 +2207,6 @@ Two functions that have two things to return, and return a
   the others, each in the order they were in.
 - `List.zip(left, right)` makes a list of pairs out of two lists, and
   `List.unzip` two lists out of a list of pairs.
-
-### Patterns in a `let`
-
-```
-fun describe(numbers) =
-  let
-    Pair(evens, odds) = List.partition(numbers, even?)
-  in
-  Int.to_string(List.length(evens)) <> " even, "
-    <> Int.to_string(List.length(odds)) <> " odd"
-
-fun to_int(id) = let UserId(n) = id in n
-```
-
-- **A binding in a `let` block can have a constructor pattern on its left.**
-  It takes the value apart and gives the parts their names, which the
-  bindings below it and the body of the block can use.
-- **The pattern has to match every value.** That makes it a constructor of a
-  type that has no other, with parts that cannot fail either: names, `_`, and
-  patterns of the same kind. `Some(n) = List.first(list)` is an error that
-  shows `None` and points to `match`. A binding never fails while the
-  program runs.
-- **Only in a `let` block.** At the top level of a file a definition gives
-  one name.
-- **There is no annotation on such a binding,** and its names follow the
-  [no-shadowing rule](#expressions) like every other.
 
 ### Not designed yet
 

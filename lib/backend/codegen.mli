@@ -65,6 +65,8 @@
     the cells of the list. The type checker has made sure that some branch
     matches, so the last one is not tested. Like a [let], a [match] in the
     middle of a larger expression becomes an immediately-invoked arrow function.
+    A pattern on the left of a binding of a [let] matches every value, so it
+    tests nothing and only names the parts.
 
     [==] and [/=] are [===] and [!==] on numbers, booleans and strings. On lists
     and on values of any other declared type they call a helper that compares
