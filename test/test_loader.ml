@@ -95,7 +95,9 @@ let test_library_comes_first () =
     [
       "midnite/Int.mn=Int";
       "midnite/Float.mn=Float";
+      "midnite/String.mn=String";
       "midnite/Option.mn=Option";
+      "midnite/List.mn=List";
       "midnite/Result.mn=Result";
       "Shape.mn=Shape";
       "main.mn";
@@ -103,7 +105,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.mn" [ ("main.mn", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    [ true; true; true; true; false; false ]
+    [ true; true; true; true; true; true; false; false ]
     (List.map
        (fun (file : Loader.file) -> file.standard)
        (loaded "main.mn" [ ("main.mn", "import Shape\nmain = 1"); shape ]))
@@ -138,6 +140,8 @@ let test_default_imports () =
     [
       "*Int";
       "*Float";
+      "*String";
+      "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";
       "Shape";
@@ -145,7 +149,14 @@ let test_default_imports () =
     ]
     (imports_of "main.mn" files);
   check (list string) "a module"
-    [ "*Int"; "*Float"; "*Option (Option(..))"; "*Result (Result(..))" ]
+    [
+      "*Int";
+      "*Float";
+      "*String";
+      "*List";
+      "*Option (Option(..))";
+      "*Result (Result(..))";
+    ]
     (imports_of "Shape.mn" files)
 
 let test_library_files_import_what_they_say () =
@@ -153,7 +164,9 @@ let test_library_files_import_what_they_say () =
   List.iter
     (fun (file : Loader.file) ->
       if file.standard then
-        check (list string) file.path [] (imports_of file.path files))
+        check (list string) file.path
+          (if file.name = Some "List" then [ "Option (Option(..))" ] else [])
+          (imports_of file.path files))
     files
 
 let test_library_is_not_read () =
@@ -234,6 +247,10 @@ let test_library_declares_foreign_functions () =
   check (list string) "Float"
     [ "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
     (foreign "Float");
+  check (list string) "String"
+    [ "contains"; "starts_with"; "ends_with" ]
+    (foreign "String");
+  check (list string) "List" [] (foreign "List");
   check (list string) "Option" [] (foreign "Option")
 
 let test_only_what_is_reached_is_read () =
@@ -595,9 +612,9 @@ let () =
                  shape;
                ]);
           test_case "a standard module that is not there yet" `Quick
-            (fails_with "main.mn:1:8: the module `List` does not exist yet"
+            (fails_with "main.mn:1:8: the module `Char` does not exist yet"
                "main.mn"
-               [ ("main.mn", "import List\nmain = 1") ]);
+               [ ("main.mn", "import Char\nmain = 1") ]);
           test_case "a standard module that is not there yet gets a hint" `Quick
             (hints
                "the name is kept for the standard library, which has no such \
@@ -605,11 +622,11 @@ let () =
                "main.mn"
                [ ("main.mn", "import Char exposing (Char)\nmain = 1") ]);
           test_case "a standard module that a file is named after" `Quick
-            (fails_with "main.mn:1:8: the module `List` does not exist yet"
+            (fails_with "main.mn:1:8: the module `Unit` does not exist yet"
                "main.mn"
                [
-                 ("main.mn", "import List\nmain = 1");
-                 ("List.mn", "module List exposing (ok)\nok = 1");
+                 ("main.mn", "import Unit\nmain = 1");
+                 ("Unit.mn", "module Unit exposing (ok)\nok = 1");
                ]);
         ] );
       ( "the standard library",

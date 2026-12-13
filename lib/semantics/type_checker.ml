@@ -151,6 +151,9 @@ type entry = {
    types in here are named. A built-in type goes by its name alone. *)
 type interface = {
   module_name : string;
+  standard : bool;
+      (** Whether it is a module of the standard library. What such a module
+          keeps to itself is not there for a program: nobody can expose it. *)
   values : Types.t Names.t;
       (** The values and functions it exposes, by name. Its [main] is never one
           of them. *)
@@ -450,6 +453,33 @@ let private_to (interface : interface) ?(what = "") (name : string Ast.located)
          what name.node module_name module_name)
     (Printf.sprintf "`%s` does not expose `%s`" module_name name.node)
 
+(* What Elm, OCaml and Elixir call some functions of the standard library:
+   the module and the name that a program may write, and the module and the
+   name of the function here. *)
+let other_names =
+  [
+    (("List", "head"), ("List", "first"));
+    (("List", "hd"), ("List", "first"));
+    (("List", "nth"), ("List", "at"));
+    (("List", "member"), ("List", "contains"));
+    (("List", "mem"), ("List", "contains"));
+    (("List", "find_opt"), ("List", "find"));
+    (("List", "exists"), ("List", "any"));
+    (("List", "for_all"), ("List", "all"));
+    (("List", "foldl"), ("List", "fold"));
+    (("List", "fold_left"), ("List", "fold"));
+    (("List", "reduce"), ("List", "fold"));
+    (("List", "rev"), ("List", "reverse"));
+    (("List", "concat"), ("List", "flatten"));
+    (("List", "isEmpty"), ("List", "is_empty"));
+    (("String", "join"), ("List", "join"));
+    (("String", "concat"), ("List", "join"));
+    (("String", "startsWith"), ("String", "starts_with"));
+    (("String", "endsWith"), ("String", "ends_with"));
+    (("String", "fromInt"), ("Int", "to_string"));
+    (("String", "fromFloat"), ("Float", "to_string"));
+  ]
+
 (* Fail unless [interface] exposes a value or a function called [name]. *)
 let offers_value (interface : interface) (name : string Ast.located) =
   let module_name = interface.module_name in
@@ -463,13 +493,17 @@ let offers_value (interface : interface) (name : string Ast.located) =
            module_name)
       "the `main` of a module cannot be used in another module";
   if not (Names.mem name.node interface.values) then
-    if Name_set.mem name.node interface.private_values then
-      private_to interface name
+    if Name_set.mem name.node interface.private_values && not interface.standard
+    then private_to interface name
     else
       Diagnostics.fail name.location
         ~hint:
-          (exposes interface "value"
-             (List.map fst (Names.bindings interface.values)))
+          (match List.assoc_opt (module_name, name.node) other_names with
+          | Some (its_module, its_name) when interface.standard ->
+              Printf.sprintf "the function is `%s.%s`" its_module its_name
+          | Some _ | None ->
+              exposes interface "value"
+                (List.map fst (Names.bindings interface.values)))
         (Printf.sprintf "the module `%s` has no value named `%s`" module_name
            name.node)
 
@@ -477,11 +511,12 @@ let offers_value (interface : interface) (name : string Ast.located) =
 let offers_type (interface : interface) (name : string Ast.located) =
   let module_name = interface.module_name in
   if not (Names.mem name.node interface.exposed_types) then
-    if Names.mem name.node interface.types then
+    if Names.mem name.node interface.types && not interface.standard then
       private_to interface ~what:"the type " name
     else
       match Names.find_opt name.node interface.constructors with
-      | Some constructor ->
+      | Some constructor
+        when Names.mem constructor.of_type interface.exposed_types ->
           Diagnostics.fail name.location
             ~hint:
               (Printf.sprintf
@@ -490,7 +525,7 @@ let offers_type (interface : interface) (name : string Ast.located) =
                  module_name name.node module_name constructor.of_type)
             (Printf.sprintf "the module `%s` has no type named `%s`" module_name
                name.node)
-      | None ->
+      | Some _ | None ->
           Diagnostics.fail name.location
             ~hint:
               (exposes interface "type"
@@ -501,7 +536,15 @@ let offers_type (interface : interface) (name : string Ast.located) =
 (* Fail unless [interface] exposes a constructor called [name]. *)
 let offers_constructor (interface : interface) (name : string Ast.located) =
   let module_name = interface.module_name in
-  match Names.find_opt name.node interface.constructors with
+  let declared =
+    match Names.find_opt name.node interface.constructors with
+    | Some constructor
+      when interface.standard
+           && not (Names.mem constructor.of_type interface.exposed_types) ->
+        None
+    | declared -> declared
+  in
+  match declared with
   | Some constructor -> (
       match Names.find_opt constructor.of_type interface.exposed_types with
       | Some true -> ()
@@ -4185,6 +4228,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
         in
         {
           module_name = header.module_name.node;
+          standard;
           values =
             List.fold_left
               (fun values name ->

@@ -821,6 +821,100 @@ declared again.
   midnite: could not compile library/taken.mn
   [123]
 
+The functions over lists and strings are in `List` and `String`, which every
+file has as well. A function that may have no answer gives an `Option`.
+
+  $ midnite run library/lists.mn
+  Report([[1, 4, 9, 16, 25, 36, 49, 64, 81, 100], [2, 4, 6, 8, 10], [10, 9, 8, 7, 6, 5, 4, 3, 2, 1], [1, 2, 3], [8, 9, 10], [], [], [1, 2, 3], [], [-1, 0, 1]], [Some(1), Some(10), Some(2), Some(1), Some(10), None, None, Some(5), None, None], [False, True, True, False, True, False, False, True], [10, 0, 55], ["1, 2, 3, 4, 5, 6, 7, 8, 9, 10", "only", "", ">abc"])
+  $ midnite check library/lists.mn
+  type Report = Report(List(List(Int)), List(Option(Int)), List(Bool), List(Int), List(String))
+  numbers : List(Int)
+  fun even(n : Int) : Bool
+  fun squares(list : List(Int)) : List(Int)
+  fun second(list : List(a)) : Option(a)
+  fun has_both(list : List(a), one : a, other : a) : Bool where a : Eq
+  main : Report
+  $ midnite run library/strings.mn
+  yes no yes yes yes no yes no yes no yes yes
+  =-=-=-=-=
+
+They are written in Midnite, so a program that calls one gets the module it
+is in, and `List` answers with an `Option`. A search in a `String` is
+compiled where it is called.
+
+  $ mkdir lists strings
+  $ midnite build library/lists.mn -o lists/lists.mjs
+  Compiled library/lists.mn to lists/lists.mjs
+  $ midnite build library/strings.mn -o strings/strings.mjs
+  Compiled library/strings.mn to strings/strings.mjs
+  $ find lists strings -type f | LC_ALL=C sort
+  lists/lists.mjs
+  lists/midnite/List.mjs
+  lists/midnite/Option.mjs
+  strings/midnite/List.mjs
+  strings/midnite/Option.mjs
+  strings/midnite/String.mjs
+  strings/strings.mjs
+  $ grep -e '^import' lists/lists.mjs lists/midnite/List.mjs strings/strings.mjs
+  lists/lists.mjs:import * as $List from "./midnite/List.mjs";
+  lists/midnite/List.mjs:import * as $Option from "./Option.mjs";
+  strings/strings.mjs:import * as $String from "./midnite/String.mjs";
+  strings/strings.mjs:import * as $List from "./midnite/List.mjs";
+  $ grep -A 2 'function framed' strings/strings.mjs
+  function framed(text) {
+    return text.startsWith("<") && text.endsWith(">");
+  }
+
+None of them is bounded by the stack, whatever runs the module: each walks a
+list of a million elements here, first on the large stack of `midnite run`
+and then on the one that Node.js has by default.
+
+  $ midnite run library/million.mn
+  Report([1000000, 500000500000, 1000000, 500000, 999999, 999999, 2000000, 1000000], [True, True, True, True, True, True, True, True, True])
+  $ mkdir million
+  $ midnite build library/million.mn -o million/million.mjs
+  Compiled library/million.mn to million/million.mjs
+  $ node --input-type=module -e '
+  > import { main, total } from "./million/million.mjs";
+  > console.log(total, main.$1.$0);
+  > '
+  500000500000 true
+
+A name that another language has for one of them is told the function, a
+function without its module is told the module, and brackets after a list are
+told `List.at`.
+
+  $ midnite run library/head.mn
+  library/head.mn:1:13: error: the module `List` has no value named `head`
+  
+   1 | main = List.head([1, 2, 3])
+     |             ^^^^
+  
+  hint: the function is `List.first`
+  
+  midnite: could not compile library/head.mn
+  [123]
+  $ midnite run library/length.mn
+  library/length.mn:1:8: error: there is no function named `length` in scope
+  
+   1 | main = length([1, 2, 3])
+     |        ^^^^^^
+  
+  hint: `List` exposes `length`: write `List.length`, or list it in the import, as in `import List exposing (length)`
+  
+  midnite: could not compile library/length.mn
+  [123]
+  $ midnite run library/position.mn
+  library/position.mn:3:15: error: an element of a list is not taken with brackets
+  
+   3 | main = letters[1]
+     |               ^
+  
+  hint: write `List.at(list, 0)` for the first element, `List.at(list, 1)` for the second and so on; it is an `Option`, and `None` when the list has no such position
+  
+  midnite: could not compile library/position.mn
+  [123]
+
 Only the standard library declares a function that the compiler supplies.
 
   $ midnite run library/foreign.mn

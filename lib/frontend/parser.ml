@@ -11,9 +11,8 @@ let create lexer =
 
 (* What to say about a [..] that is not the [(..)] of an exposing list. *)
 let not_a_range =
-  "`..` is not an operator in Midnite; a function builds a run of numbers, as \
-   in `fun range(low, high) = if low > high then [] else low :: range(low + 1, \
-   high)`"
+  "`..` is not an operator in Midnite; write `List.range(1, 5)` for the \
+   numbers from 1 to 5"
 
 (* The next token, without consuming it. Invalid input found by the lexer is
    reported as soon as the parser reaches it. So are a [.] and a [..]: each
@@ -440,9 +439,10 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       (* [list[0]]. Nothing that follows an expression is a [[]. *)
       Diagnostics.fail tok.location
         ~hint:
-          "take the list apart with `match`, as in `match list with | first :: \
-           rest -> … | [] -> … end`"
-        "an element of a list cannot be taken by its position"
+          "write `List.at(list, 0)` for the first element, `List.at(list, 1)` \
+           for the second and so on; it is an `Option`, and `None` when the \
+           list has no such position"
+        "an element of a list is not taken with brackets"
   | LBracket
     when match left.node with
          | Var _ | Constructor _ | QualifiedVar _ | QualifiedConstructor _ ->
@@ -616,8 +616,8 @@ and parse_list parser : Ast.expr =
                    rest`; there are no list comprehensions"
             | LowerIdent "for" ->
                 Some
-                  "there are no list comprehensions; write a function that \
-                   takes the list apart with `match`"
+                  "there are no list comprehensions; `List.map(list, f)` and \
+                   `List.filter(list, f)` do their work"
             | Int _ | Float _ | String _ | LowerIdent _ | UpperIdent _
             | LBracket ->
                 Some "the elements of a list are separated by `,`"

@@ -502,6 +502,65 @@ let many_comparisons =
            Printf.sprintf "v%d = B(%d) == A\n" index index))
   ^ "main = v0"
 
+(* A function of the library that walks a list or counts down is a loop, so
+   it takes no more stack for a long list than for a short one, also where a
+   module from [midnite build] runs on a small stack. A call that a function
+   makes to itself as the last thing it does is compiled away, so the test is
+   that no function of the library names itself. *)
+let test_library_functions_are_loops () =
+  let compiled =
+    modules [ ("main.mn", {|main = String.repeat("a", List.length([1]))|}) ]
+  in
+  let is_name_character character =
+    match character with
+    | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '$' | '.' -> true
+    | _ -> false
+  in
+  (* Whether [line] calls [name], and not a function whose name ends in it. *)
+  let calls name line =
+    let call = name ^ "(" in
+    let rec search index =
+      index + String.length call <= String.length line
+      && (String.sub line index (String.length call) = call
+          && (index = 0 || not (is_name_character line.[index - 1]))
+         || search (index + 1))
+    in
+    search 0
+  in
+  List.iter
+    (fun module_name ->
+      let javascript =
+        List.assoc (Printf.sprintf "midnite/%s.mjs" module_name) compiled
+      in
+      let functions =
+        List.fold_left
+          (fun (current, checked) line ->
+            let prefix = "function " in
+            if String.starts_with ~prefix line then
+              let start = String.length prefix in
+              let name =
+                String.sub line start (String.index line '(' - start)
+              in
+              (Some name, checked)
+            else if line = "}" then (None, checked)
+            else
+              match current with
+              | Some name when not (String.starts_with ~prefix:"$" name) ->
+                  check bool
+                    (Printf.sprintf "%s.%s calls itself in: %s" module_name name
+                       line)
+                    false (calls name line);
+                  (current, checked + 1)
+              | Some _ | None -> (current, checked))
+          (None, 0)
+          (String.split_on_char '\n' javascript)
+        |> snd
+      in
+      check bool
+        (Printf.sprintf "%s has functions to look at" module_name)
+        true (functions > 0))
+    [ "List"; "String" ]
+
 let () =
   run "Code generator tests"
     [
@@ -2721,6 +2780,112 @@ export { main };
                [ ("main.mn", "import Unit\nmain = Unit.nearest_even(2.5)") ]);
           test_case "every foreign function of the library has code" `Quick
             test_foreign_functions_have_code;
+          test_case "a function of List is a member of its module" `Quick
+            (generates_module "entry"
+               {|import * as $List from "./midnite/List.mjs";
+
+const main = $List.length($List.range(1, 3));
+
+export { main };
+|}
+               [ ("main.mn", "main = List.length(List.range(1, 3))") ]);
+          test_case "so is one that an import lists" `Quick
+            (generates_module "entry"
+               {|import * as $List from "./midnite/List.mjs";
+
+const main = $List.reverse($List.range(1, 3));
+
+export { main };
+|}
+               [
+                 ( "main.mn",
+                   "import List exposing (reverse)\n\
+                    main = reverse(List.range(1, 3))" );
+               ]);
+          test_case "the module of List comes with the Option it answers with"
+            `Quick
+            (is_written_as
+               [ "midnite/Option.mjs"; "midnite/List.mjs"; "entry" ]
+               [ ("main.mn", "main = List.length([1])") ]);
+          test_case "the module of List imports Option from beside it" `Quick
+            (fun () ->
+              check bool "import" true
+                (String.starts_with
+                   ~prefix:{|import * as $Option from "./Option.mjs";|}
+                   (List.assoc "midnite/List.mjs"
+                      (modules [ ("main.mn", "main = List.length([1])") ]))));
+          test_case "the module of List exports what it exposes" `Quick
+            (fun () ->
+              check bool "export" true
+                (String.ends_with
+                   ~suffix:
+                     "export { is_empty, length, first, last, at, contains, \
+                      find, any, all, map, filter, fold, reverse, take, drop, \
+                      flatten, range, join };\n"
+                   (List.assoc "midnite/List.mjs"
+                      (modules [ ("main.mn", "main = List.length([1])") ]))));
+          test_case "a search in a String is a method of JavaScript's" `Quick
+            (compiles_to {|"hello".includes("ell")|}
+               {|String.contains("hello", "ell")|});
+          test_case "the start of a String" `Quick
+            (compiles_to {|"hello".startsWith("he")|}
+               {|String.starts_with("hello", "he")|});
+          test_case "the end of a String" `Quick
+            (compiles_to {|"hello".endsWith("lo")|}
+               {|String.ends_with("hello", "lo")|});
+          test_case "a search in a String that is put together" `Quick
+            (compiles_to {|("a" + "b").includes("b")|}
+               {|String.contains("a" <> "b", "b")|});
+          test_case "a search as a value" `Quick
+            (compiles_to
+               {|$List.filter($list(["ab", "c"]), (x) => x.endsWith("b"))|}
+               {|List.filter(["ab", "c"], fn (x) -> String.ends_with(x, "b"))|});
+          test_case "a function of String that the compiler supplies, passed on"
+            `Quick
+            (generates_module "entry"
+               {|function both(f) {
+  return f("ab", "a");
+}
+
+const main = both((x1, x2) => x1.startsWith(x2));
+
+export { both, main };
+|}
+               [
+                 ( "main.mn",
+                   "fun both(f) = f(\"ab\", \"a\")\n\
+                    main = both(String.starts_with)" );
+               ]);
+          test_case "a program that only searches Strings is one file" `Quick
+            (is_written_as [ "entry" ]
+               [ ("main.mn", {|main = String.contains("ab", "a")|}) ]);
+          test_case "a function of String that is written in Midnite" `Quick
+            (is_written_as
+               [ "midnite/String.mjs"; "entry" ]
+               [ ("main.mn", {|main = String.repeat("ab", 2)|}) ]);
+          test_case "the module of String" `Quick
+            (generates_module "midnite/String.mjs"
+               {|function repeat(text, times) {
+  return repeat_onto(text, times, "");
+}
+
+function repeat_onto(text, times, repeated) {
+  while (true) {
+    if (times <= 0) {
+      return repeated;
+    } else {
+      times = times - 1;
+      repeated = repeated + text;
+      continue;
+    }
+  }
+}
+
+export { repeat };
+|}
+               [ ("main.mn", {|main = String.repeat("ab", 2)|}) ]);
+          test_case "the functions of the library are loops" `Quick
+            test_library_functions_are_loops;
         ] );
       ( "runner",
         [

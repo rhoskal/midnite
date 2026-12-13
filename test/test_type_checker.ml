@@ -68,6 +68,34 @@ let has_type name expected source () =
 let signatures expected source () =
   check (list string) source expected (Type_checker.signatures (checked source))
 
+(* The module [module_name] of the standard library exposes the functions
+   [expected] and no others, each with its type as a file that passes it
+   along sees it. *)
+let library_functions module_name expected () =
+  List.iter
+    (fun (name, ty) ->
+      let source =
+        Printf.sprintf "fun it() = %s.%s\nmain = 1" module_name name
+      in
+      check (list string) source
+        [ Printf.sprintf "fun it() : %s" ty; "main : Int" ]
+        (Type_checker.signatures (checked source)))
+    expected;
+  let exposed =
+    List.find_map
+      (fun (file : Type_checker.checked) ->
+        if file.standard && file.name = Some module_name then file.exposed
+        else None)
+      (match check_files [ ("test.mn", "main = 1") ] with
+      | Ok program -> program.modules
+      | Error diagnostic -> fail diagnostic.message)
+  in
+  check
+    (option (list string))
+    "what the module exposes"
+    (Some (List.sort compare (List.map fst expected)))
+    (Option.map (List.sort compare) exposed)
+
 (* [source] type checks, and [midnite check] prints [expected] for its
    function [name]: the signature in full, constraints included. *)
 let has_signature name expected source () =
@@ -185,7 +213,14 @@ let test_what_a_file_imports () =
   check
     (list (option string))
     "the modules of the standard library"
-    [ Some "Int"; Some "Float"; Some "Option"; Some "Result" ]
+    [
+      Some "Int";
+      Some "Float";
+      Some "String";
+      Some "Option";
+      Some "List";
+      Some "Result";
+    ]
     (names true);
   let main = entry program in
   check
@@ -194,6 +229,8 @@ let test_what_a_file_imports () =
     [
       ("Int", [], []);
       ("Float", [], []);
+      ("String", [], []);
+      ("List", [], []);
       ("Option", [], [ "None"; "Some" ]);
       ("Result", [], [ "Err"; "Ok" ]);
       ("Shape", [ "area" ], [ "Circle"; "Rectangle" ]);
@@ -733,6 +770,196 @@ let () =
             (accepts "String"
                "fun int_to_string(n) = Int.to_string(n)\n\
                 main = int_to_string(1)");
+        ] );
+      ( "the functions of List and String",
+        [
+          test_case "every function of List has its type" `Quick
+            (library_functions "List"
+               [
+                 ("is_empty", "(List(a)) -> Bool");
+                 ("length", "(List(a)) -> Int");
+                 ("first", "(List(a)) -> Option(a)");
+                 ("last", "(List(a)) -> Option(a)");
+                 ("at", "(List(a), Int) -> Option(a)");
+                 ("contains", "(List(a), a) -> Bool where a : Eq");
+                 ("find", "(List(a), (a) -> Bool) -> Option(a)");
+                 ("any", "(List(a), (a) -> Bool) -> Bool");
+                 ("all", "(List(a), (a) -> Bool) -> Bool");
+                 ("map", "(List(a), (a) -> b) -> List(b)");
+                 ("filter", "(List(a), (a) -> Bool) -> List(a)");
+                 ("fold", "(List(a), b, (b, a) -> b) -> b");
+                 ("reverse", "(List(a)) -> List(a)");
+                 ("take", "(List(a), Int) -> List(a)");
+                 ("drop", "(List(a), Int) -> List(a)");
+                 ("flatten", "(List(List(a))) -> List(a)");
+                 ("range", "(Int, Int) -> List(Int)");
+                 ("join", "(List(String), String) -> String");
+               ]);
+          test_case "every function of String has its type" `Quick
+            (library_functions "String"
+               [
+                 ("contains", "(String, String) -> Bool");
+                 ("starts_with", "(String, String) -> Bool");
+                 ("ends_with", "(String, String) -> Bool");
+                 ("repeat", "(String, Int) -> String");
+               ]);
+          test_case "a function over each element" `Quick
+            (accepts "List(String)"
+               "main = List.map(List.range(1, 3), Int.to_string)");
+          test_case "the function decides the type of the new elements" `Quick
+            (accepts "List(Float)"
+               "main = List.map([1, 2], fn (n) -> Int.to_float(n) /. 2.0)");
+          test_case "a fold to another type" `Quick
+            (accepts "String"
+               "main = List.fold([1, 2], \"\", fn (text, n) -> text <> \
+                Int.to_string(n))");
+          test_case "an element that may not be there is an Option" `Quick
+            (accepts "Int"
+               "main = match List.first([1, 2]) with | Some(n) -> n | None -> \
+                0 end");
+          test_case "a position is an Option too" `Quick
+            (accepts "Option(String)" "main = List.at([\"a\", \"b\"], 1)");
+          test_case "a list of lists becomes one list" `Quick
+            (accepts "List(Int)" "main = List.flatten([[1], [], [2, 3]])");
+          test_case "joining takes Strings" `Quick
+            (rejects
+               "1:18: argument 1 of `List.join` must be a List(String), but \
+                this is a List(Int)"
+               "main = List.join([1, 2], \", \")");
+          test_case "the list comes first" `Quick
+            (rejects "1:17: this is a function, but a List(a) is expected here"
+               "main = List.map(fn (n) -> n + 1, [1])");
+          test_case "a function for elements of another type" `Quick
+            (rejects
+               "1:22: argument 2 of `List.map` must be a function of type \
+                `(Int) -> a`, but this is a function of type `(Float) -> Int`"
+               "main = List.map([1], Float.round)");
+          test_case "membership needs elements that can be compared" `Quick
+            (rejects
+               "1:22: argument 1 of `List.contains` must be a List(a), but \
+                this is a List((b) -> b)"
+               "main = List.contains([fn (n) -> n], fn (n) -> n)");
+          test_case "membership among functions gets a hint" `Quick
+            (hints
+               "`a` has to be `Eq`, but two functions cannot be tested for \
+                being the same"
+               "main = List.contains([fn (n) -> n], fn (n) -> n)");
+          test_case "wrong number of arguments" `Quick
+            (rejects
+               "1:8: `List.fold` takes 3 arguments, but this call passes 2"
+               "main = List.fold([1, 2], 0)");
+          test_case "a String function on a list" `Quick
+            (rejects
+               "1:24: argument 1 of `String.contains` must be a String, but \
+                this is a List(String)"
+               "main = String.contains([\"a\"], \"a\")");
+          test_case "passed as a value" `Quick
+            (accepts "List(Bool)" "main = List.map([[1], []], List.is_empty)");
+          test_case "a foreign function of String passed as a value" `Quick
+            (accepts "Bool"
+               "fun both(f : (String, String) -> Bool) : Bool = f(\"ab\", \"a\")\n\
+                main = both(String.contains) and both(String.starts_with)");
+          test_case "List is a type and a module" `Quick
+            (accepts "List(Int)" "main : List(Int) = List.reverse([1, 2])");
+          test_case "String is a type and a module" `Quick
+            (accepts "String" "main : String = String.repeat(\"ab\", 2)");
+          test_case "the module of List has no type" `Quick
+            (rejects "1:10: the module `List` has no type named `List`"
+               "x : List.List(Int) = [1]\nmain = 1");
+          test_case "the module of List has no type gets a hint" `Quick
+            (hints "`List` exposes no types"
+               "x : List.List(Int) = [1]\nmain = 1");
+          test_case "without its module, a name is not in scope" `Quick
+            (rejects "1:8: there is no function named `map` in scope"
+               "main = map([1], fn (n) -> n)");
+          test_case "without its module, a name is told its module" `Quick
+            (hints
+               "`List` exposes `map`: write `List.map`, or list it in the \
+                import, as in `import List exposing (map)`"
+               "main = map([1], fn (n) -> n)");
+          test_case "a name that both modules expose is told both" `Quick
+            (hints
+               "`List` and `String` each expose a `contains`: write \
+                `List.contains` or `String.contains`"
+               "main = contains([1], 1)");
+          test_case "a name that an import lists" `Quick
+            (accepts "Int"
+               "import List exposing (map, length)\n\
+                main = length(map([1], fn (n) -> n + 1))");
+          test_case "an import of List that lists nothing" `Quick
+            (files_reject "main.mn:1:8: `List` is imported in every file"
+               [ ("main.mn", "import List\nmain = 1") ]);
+          test_case "one name listed from both modules" `Quick
+            (rejects "2:23: `contains` is already imported"
+               "import String exposing (contains)\n\
+                import List exposing (contains)\n\
+                main = 1");
+          test_case "a function of a program can have one of the names" `Quick
+            (accepts "Int"
+               "fun length(list) =\n\
+               \  match list with | [] -> 0 | _ :: rest -> 1 + length(rest) end\n\
+                main = length([1]) + List.length([2])");
+          test_case "a parameter can have one of the names" `Quick
+            (accepts "Int"
+               "fun f(first : Int, last : Int) : Int = first + last\n\
+                main = f(1, 2)");
+          test_case "what a module of the library keeps to itself" `Quick
+            (rejects "1:13: the module `List` has no value named `length_from`"
+               "main = List.length_from([1], 0)");
+          test_case "what a module of the library keeps to itself gets a hint"
+            `Quick
+            (hints
+               "`String` exposes `contains`, `ends_with`, `repeat` and \
+                `starts_with`"
+               "main = String.repeat_onto(\"a\", 1, \"\")");
+          test_case "what a module of the library keeps to itself, in an import"
+            `Quick
+            (rejects "1:23: the module `List` has no value named `map_onto`"
+               "import List exposing (map_onto)\nmain = 1");
+          test_case "a name from another language" `Quick
+            (rejects "1:13: the module `List` has no value named `head`"
+               "main = List.head([1])");
+          test_case "each name from another language is told the function"
+            `Quick (fun () ->
+              List.iter
+                (fun (written, function_name) ->
+                  hints
+                    (Printf.sprintf "the function is `%s`" function_name)
+                    (Printf.sprintf "fun it() = %s\nmain = 1" written)
+                    ();
+                  (* The function that the hint names is there. *)
+                  ignore
+                    (checked
+                       (Printf.sprintf "fun it() = %s\nmain = 1" function_name)))
+                [
+                  ("List.head", "List.first");
+                  ("List.hd", "List.first");
+                  ("List.nth", "List.at");
+                  ("List.member", "List.contains");
+                  ("List.mem", "List.contains");
+                  ("List.find_opt", "List.find");
+                  ("List.exists", "List.any");
+                  ("List.for_all", "List.all");
+                  ("List.foldl", "List.fold");
+                  ("List.fold_left", "List.fold");
+                  ("List.reduce", "List.fold");
+                  ("List.rev", "List.reverse");
+                  ("List.concat", "List.flatten");
+                  ("List.isEmpty", "List.is_empty");
+                  ("String.join", "List.join");
+                  ("String.concat", "List.join");
+                  ("String.startsWith", "String.starts_with");
+                  ("String.endsWith", "String.ends_with");
+                  ("String.fromInt", "Int.to_string");
+                  ("String.fromFloat", "Float.to_string");
+                ]);
+          test_case "a name from another language in an import" `Quick
+            (hints "the function is `List.join`"
+               "import String exposing (join)\nmain = 1");
+          test_case "a module of a program is not told another language's name"
+            `Quick
+            (files_hint "`Shape` exposes `area`, `big` and `unit`"
+               (with_shape "import Shape\nmain = Shape.head"));
         ] );
       ( "if",
         [
@@ -5182,13 +5409,13 @@ main = f(None)|});
             (files_reject "A.mn:3:5: a module does not qualify its own names"
                [ ("A.mn", "module A exposing (T, g)\ntype T = T\ng : A.T = T") ]);
           test_case "a standard module" `Quick
-            (rejects "1:8: the module `List` does not exist yet"
-               "main = List.map([1], Float.round)");
+            (rejects "1:8: the module `Char` does not exist yet"
+               "main = Char.is_digit(\"7\")");
           test_case "a standard module gets a hint" `Quick
             (hints
                "the name is kept for the standard library, which has no such \
                 module yet"
-               "main = List.map([1], Float.round)");
+               "main = Char.is_digit(\"7\")");
           test_case "a standard module that is there" `Quick
             (accepts "Int" "main = Float.round(1.5)");
           test_case "a value that a standard module does not have" `Quick
@@ -6066,8 +6293,43 @@ main = f(None)|});
                     "module Unit exposing (four_times)\n\
                      foreign fun twice(n : Int) : Int\n\
                      fun four_times(n) = twice(twice(n))")
-               "main.mn:2:13: `Unit` does not expose `twice`"
+               "main.mn:2:13: the module `Unit` has no value named `twice`"
                [ ("main.mn", "import Unit\nmain = Unit.twice(2)") ]);
+          test_case "a type that a module of the library keeps to itself" `Quick
+            (files_reject
+               ~library:
+                 (with_unit
+                    "module Unit exposing (one)\ntype Hidden = Hidden\none = 1")
+               "main.mn:2:16: the module `Unit` has no type named `Hidden`"
+               [
+                 ("main.mn", "import Unit\nfun f(x : Unit.Hidden) = 1\nmain = 1");
+               ]);
+          test_case "a constructor that a module of the library keeps to itself"
+            `Quick
+            (files_reject
+               ~library:
+                 (with_unit
+                    "module Unit exposing (one)\ntype Hidden = Secret\none = 1")
+               "main.mn:2:13: the module `Unit` has no constructor named \
+                `Secret`"
+               [ ("main.mn", "import Unit\nmain = Unit.Secret") ]);
+          test_case "a constructor of a private type where a type is expected"
+            `Quick
+            (files_hint "`A` exposes no types"
+               [
+                 ( "A.mn",
+                   "module A exposing (one)\ntype Hidden = Secret\none = 1" );
+                 ("main.mn", "import A\nfun f(x : A.Secret) = 1\nmain = 1");
+               ]);
+          test_case "a module of the library is told what it exposes" `Quick
+            (files_hint
+               ~library:
+                 (with_unit
+                    "module Unit exposing (one)\ntype Hidden = Hidden\none = 1")
+               "`Unit` exposes no types"
+               [
+                 ("main.mn", "import Unit\nfun f(x : Unit.Hidden) = 1\nmain = 1");
+               ]);
           test_case "a name that is declared twice" `Quick
             (files_reject
                ~library:

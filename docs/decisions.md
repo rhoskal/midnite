@@ -173,12 +173,13 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **No comma after the last element of a list,** in a literal or in a
   pattern. It is the stricter rule, and it matches calls and constructors,
   which take none either. Allowing it later breaks no program.
-- **There is no `..` and no `list[i]`.** A run of numbers is a function, by
-  the rule that prefers a function to a new operator, and `1..5` and
-  `[1..5]` cannot both be added to the grammar (see the grammar constraints).
-  A position in a list has no answer when the list is too short, and failures
-  are values: that is a function that returns an `Option`, not an operator.
-  It would also be slow in a way that `list[i]` does not look.
+- **There is no `..` and no `list[i]`.** A run of numbers is a function,
+  `List.range`, by the rule that prefers a function to a new operator, and
+  `1..5` and `[1..5]` cannot both be added to the grammar (see the grammar
+  constraints). A position in a list has no answer when the list is too
+  short, and failures are values: that is a function that returns an
+  `Option`, `List.at`, not an operator. It would also be slow in a way that
+  `list[i]` does not look.
 - **A list is a chain of cells in JavaScript, not an array.** The language
   builds a list with `::` and takes it apart with `first :: rest`. On an array
   each of those copies the rest, and on cells neither does: building a list
@@ -430,7 +431,47 @@ choices in both that someone will want to reopen.
   is "data first" applied to modules, and it is why converting an `Int` to a
   `Float` is `Int.to_float` and not `Float.from_int`. There is no flat
   `round` beside `Float.round`: it would be a second spelling of one thing,
-  and a name taken from every program.
+  and a name taken from every program. It is also why joining is
+  `List.join(words, ", ")`, as `Enum.join` is in Elixir. Elm and OCaml have
+  it in `String`, with the separator first. `List.range` is the exception:
+  its arguments are the ends of a list and not what it works on, and
+  `Int.range(1, 5)` would say nothing of what comes back.
+- **The functions of `List` are loops, at the price of walking twice.**
+  `List.map` written the natural way puts each element in front of the
+  answer after its call to itself returns, so it is as deep as the list is
+  long, and a module from `midnite build` runs on a stack that holds a few
+  thousand calls. A library function that stops at 7,000 elements is not one
+  to build on. So each calls itself as the last thing it does, which the
+  backend turns into a loop, and the ones that keep the order build their
+  answer from the back and reverse it. The other way out was a foreign
+  function that fills the cells in place, in one walk; it was left because
+  the library is the first program of any size in the language and should
+  be written in it. If the language comes to promise loops for more shapes of
+  call (see "How deep a program can recurse"), `List.mn` can go back to the
+  natural definitions and nothing else changes.
+- **`List.fold` gives its function the value so far first,** as in OCaml;
+  Elm and Elixir give it the element first. It is "data first" for the
+  function that is passed in: one that adds an element to something takes
+  that something first, so it can be handed to `fold` as it is.
+- **A position counts from 0, and a range includes both its ends.**
+  `List.at(list, 0)` is the first element, as with `List.nth` in OCaml and
+  `Enum.at` in Elixir. A negative position is `None`; in Elixir it counts
+  from the end, which turns an arithmetic slip into an answer.
+  `List.range(1, 5)` ends with 5, as in Elm and as `1..5` does in Elixir, and
+  is empty when the first number is the larger one, where Elixir counts
+  down.
+- **The first functions over lists and strings are few.** Adding one later
+  breaks no program, and each of these needs a decision that was not ready.
+  A sort has to say where a `Float` that is not a number goes, and a list of
+  `String`s cannot be sorted before a `String` has an order. `sum` would be
+  two functions, one for each type of number. `zip` and `partition` wait for
+  whatever a pair becomes. Splitting a `String` has to say what an empty
+  separator does, which is a question about characters, and replacing takes
+  three `String`s in one call, which is where named arguments are missed
+  most. Trimming and changing case need Unicode's tables. Reading a number
+  has to say which texts are numbers, and no program reads input yet. There
+  is no `String.is_empty`, because `text == ""` says it; `List.is_empty` is
+  there because `list == []` needs elements that can be compared.
 - **`Result(value, error)`, the value first,** as in OCaml and Rust; Elm puts
   the error first. It is "data first" once more: the value is what the type
   is about and what the functions over it will work on, and the error is the
@@ -600,8 +641,14 @@ as chosen parses without conflicts. These are the walls nearby:
 - **Taking a `String` apart.** What a character is has been settled, and
   nothing else about it. Open: how a `Char` is written, since single quotes
   are an error today that points to double quotes; which functions count and
-  reach characters; and whether a pattern can match the start of a `String`,
-  which the grammar has room for.
+  reach characters; what splitting on an empty `String` gives; and whether a
+  pattern can match the start of a `String`, which the grammar has room for.
+- **Functions over `Option` and `Result`.** `List.first` and its like return
+  an `Option`, the two modules have no functions, and a `match` is the only
+  way to the value inside. A default for a missing value and a function over
+  a value that is there are the first two that a program misses. Open: their
+  names, and whether the functions that Elm calls `andThen` wait for a pipe
+  operator, since without one they nest.
 - **Putting a value into a string.** `"hello, #{name}"` reads better than
   `"hello, " <> name`, and it is type safe under one rule: what stands between
   the braces is an expression of type `String`, and the literal means the
@@ -628,7 +675,8 @@ as chosen parses without conflicts. These are the walls nearby:
   the answer after the call returns; making a loop of that shape as well would
   lift the limit for most functions over lists. A module from `midnite build`
   runs on the stack of whatever imports it, which on Node.js is a few thousand
-  calls deep.
+  calls deep. The library is written around the limit: `List.map` builds its
+  answer from the back and reverses it.
 - **No shadowing and the parameters of an `fn`.** The rule covers them, so
   `fn (x) -> …` is an error wherever an `x` is in scope. A parameter also
   cannot share a name with any top-level declaration, which higher-order
@@ -663,10 +711,14 @@ as chosen parses without conflicts. These are the walls nearby:
   value, and with a pipe operator if there is one, since it decides which
   argument stays unnamed. It has to happen before the library is promised
   stable: if names are required, adding one to an existing function breaks
-  its callers. It does not hold the library up. The first functions take one
-  argument each, and the functions over lists and strings that follow are
+  its callers. It does not hold the library up. The functions of `Int` and
+  `Float` take one argument each, and the ones over lists and strings are
   positional and provisional: they are the best test of whether the design of
-  modules holds, and of where names are missed. The data of a constructor
+  modules holds, and of where names are missed. So far "data first" has
+  carried them. The calls where two arguments of one type could be swapped
+  unnoticed are `List.range(low, high)`, `List.take(list, count)` on a list
+  of `Int`s, and the searches in a `String`, where the text comes first and
+  what is looked for second. The data of a constructor
   waits for the same decision. It is told apart by position today, and
   `Rectangle(width : Float, …)` is an error.
 - **Showing where a type was settled.** A parameter or a local value without

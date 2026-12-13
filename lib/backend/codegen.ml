@@ -169,6 +169,15 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
       ( helper context Runtime.To_int,
         [ Js.Call (Js.Member (Js.Ident "Math", math_function), arguments) ] )
   in
+  (* JavaScript looks for one String in another by UTF-16 units, and finds it
+     where it would be found by characters. A String of Midnite never holds
+     half of a pair of surrogates, so the String that is looked for starts
+     and ends with a whole character, and so does every place it is found. *)
+  let search string_method name _ arguments =
+    match arguments with
+    | [ text; other ] -> Js.Call (Js.Member (text, string_method), [ other ])
+    | _ -> invalid_arg (Printf.sprintf "Codegen: %s takes two arguments" name)
+  in
   [
     ( "Int.to_float",
       fun _ arguments ->
@@ -192,6 +201,9 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "Float.to_string",
       fun context arguments ->
         Js.Call (helper context Runtime.Float_to_string, arguments) );
+    ("String.contains", search "includes" "String.contains");
+    ("String.starts_with", search "startsWith" "String.starts_with");
+    ("String.ends_with", search "endsWith" "String.ends_with");
   ]
 
 let implemented = List.map fst foreign_calls

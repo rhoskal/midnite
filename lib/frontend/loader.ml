@@ -23,6 +23,8 @@ let defaults =
   [
     ("Int", []);
     ("Float", []);
+    ("String", []);
+    ("List", []);
     ("Option", [ "Option" ]);
     ("Result", [ "Result" ]);
   ]

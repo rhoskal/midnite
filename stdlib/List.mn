@@ -1,0 +1,160 @@
+module List exposing (
+  is_empty, length, first, last, at, contains, find, any, all,
+  map, filter, fold, reverse, take, drop, flatten, range, join
+)
+
+import Option exposing (Option(..))
+
+# Every function here that walks a list calls itself as the last thing it
+# does, or leaves the walking to one that does, so none of them is bounded by
+# the stack. That is why `map` and its like build their answer back to front
+# and reverse it.
+
+# Whether the list has no elements.
+fun is_empty(list : List(a)) : Bool =
+  match list with
+  | [] -> True
+  | _ :: _ -> False
+  end
+
+# The number of elements.
+fun length(list : List(a)) : Int =
+  length_from(list, 0)
+
+fun length_from(list : List(a), count : Int) : Int =
+  match list with
+  | [] -> count
+  | _ :: tail -> length_from(tail, count + 1)
+  end
+
+# The first element, or None when the list is empty.
+fun first(list : List(a)) : Option(a) =
+  match list with
+  | [] -> None
+  | head :: _ -> Some(head)
+  end
+
+# The last element, or None when the list is empty.
+fun last(list : List(a)) : Option(a) =
+  match list with
+  | [] -> None
+  | [only] -> Some(only)
+  | _ :: tail -> last(tail)
+  end
+
+# The element at a position, counted from 0, or None when the list has no
+# such position.
+fun at(list : List(a), index : Int) : Option(a) =
+  if index < 0 then None else first(drop(list, index))
+
+# Whether an element of the list is equal to `element`.
+fun contains(list : List(a), element : a) : Bool where a : Eq =
+  match list with
+  | [] -> False
+  | head :: tail -> head == element or contains(tail, element)
+  end
+
+# The first element that `f` is True for, or None when there is none.
+fun find(list : List(a), f : (a) -> Bool) : Option(a) =
+  match list with
+  | [] -> None
+  | head :: tail -> if f(head) then Some(head) else find(tail, f)
+  end
+
+# Whether `f` is True for an element of the list.
+fun any(list : List(a), f : (a) -> Bool) : Bool =
+  match list with
+  | [] -> False
+  | head :: tail -> f(head) or any(tail, f)
+  end
+
+# Whether `f` is True for every element of the list.
+fun all(list : List(a), f : (a) -> Bool) : Bool =
+  match list with
+  | [] -> True
+  | head :: tail -> f(head) and all(tail, f)
+  end
+
+# What `f` makes of each element, in the same order.
+fun map(list : List(a), f : (a) -> b) : List(b) =
+  reverse(map_onto(list, f, []))
+
+fun map_onto(list : List(a), f : (a) -> b, mapped : List(b)) : List(b) =
+  match list with
+  | [] -> mapped
+  | head :: tail -> map_onto(tail, f, f(head) :: mapped)
+  end
+
+# The elements that `f` is True for, in the same order.
+fun filter(list : List(a), f : (a) -> Bool) : List(a) =
+  reverse(filter_onto(list, f, []))
+
+fun filter_onto(list : List(a), f : (a) -> Bool, kept : List(a)) : List(a) =
+  match list with
+  | [] -> kept
+  | head :: tail ->
+      filter_onto(tail, f, if f(head) then head :: kept else kept)
+  end
+
+# One value made of the whole list. `f` takes the value so far and an
+# element, and gives the next value: it starts with `initial` and the first
+# element, and goes on to the last.
+fun fold(list : List(a), initial : b, f : (b, a) -> b) : b =
+  match list with
+  | [] -> initial
+  | head :: tail -> fold(tail, f(initial, head), f)
+  end
+
+# The same elements, from the last to the first.
+fun reverse(list : List(a)) : List(a) =
+  reverse_onto(list, [])
+
+fun reverse_onto(list : List(a), reversed : List(a)) : List(a) =
+  match list with
+  | [] -> reversed
+  | head :: tail -> reverse_onto(tail, head :: reversed)
+  end
+
+# The first `count` elements, or the whole list when it has no more.
+fun take(list : List(a), count : Int) : List(a) =
+  reverse(take_onto(list, count, []))
+
+fun take_onto(list : List(a), count : Int, taken : List(a)) : List(a) =
+  if count <= 0 then
+    taken
+  else
+    match list with
+    | [] -> taken
+    | head :: tail -> take_onto(tail, count - 1, head :: taken)
+    end
+
+# The list without its first `count` elements, or the empty list when it has
+# no more.
+fun drop(list : List(a), count : Int) : List(a) =
+  if count <= 0 then
+    list
+  else
+    match list with
+    | [] -> []
+    | _ :: tail -> drop(tail, count - 1)
+    end
+
+# The elements of every list, as one list.
+fun flatten(lists : List(List(a))) : List(a) =
+  fold(reverse(lists), [], fn (flat, list) -> list ++ flat)
+
+# The whole numbers from `low` to `high`, both of them included, and the
+# empty list when `low` is above `high`.
+fun range(low : Int, high : Int) : List(Int) =
+  range_onto(low, high, [])
+
+fun range_onto(low : Int, high : Int, numbers : List(Int)) : List(Int) =
+  if high < low then numbers else range_onto(low, high - 1, high :: numbers)
+
+# The Strings of a list as one String, with `separator` between each two.
+fun join(list : List(String), separator : String) : String =
+  match list with
+  | [] -> ""
+  | head :: tail ->
+      fold(tail, head, fn (joined, text) -> joined <> separator <> text)
+  end

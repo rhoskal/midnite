@@ -807,20 +807,21 @@ let () =
                "main = [x * 2 for x in xs]");
           test_case "a comprehension is told there is none" `Quick
             (hints
-               "there are no list comprehensions; write a function that takes \
-                the list apart with `match`"
+               "there are no list comprehensions; `List.map(list, f)` and \
+                `List.filter(list, f)` do their work"
                "main = [x * 2 for x in xs]");
           test_case "a closing bracket that opens nothing" `Quick
             (fails_with "1:10: expected a declaration, but found `]`"
                "main = []]");
           test_case "an element taken by its position" `Quick
-            (fails_with
-               "1:10: an element of a list cannot be taken by its position"
+            (fails_with "1:10: an element of a list is not taken with brackets"
                "main = xs[0]");
-          test_case "an element taken by its position is told to match" `Quick
+          test_case "an element taken by its position is told the function"
+            `Quick
             (hints
-               "take the list apart with `match`, as in `match list with | \
-                first :: rest -> … | [] -> … end`"
+               "write `List.at(list, 0)` for the first element, `List.at(list, \
+                1)` for the second and so on; it is an `Option`, and `None` \
+                when the list has no such position"
                "main = xs[0]");
           test_case "a list beside a function, as in Elm" `Quick
             (fails_with "1:12: the arguments of a function go in parentheses"
@@ -862,9 +863,8 @@ let () =
                "main = [first, ...rest]");
           test_case "two dots, as in Elixir" `Quick
             (fails_with
-               "1:10: `..` is not an operator in Midnite; a function builds a \
-                run of numbers, as in `fun range(low, high) = if low > high \
-                then [] else low :: range(low + 1, high)`"
+               "1:10: `..` is not an operator in Midnite; write `List.range(1, \
+                5)` for the numbers from 1 to 5"
                "main = [1..5]");
           test_case "an at sign, as in OCaml" `Quick
             (fails_with
@@ -2818,15 +2818,13 @@ let () =
             (fails_with "1:9: unexpected character `.`" "main = 1.x");
           test_case "two dots, with spaces" `Quick
             (fails_with
-               "1:10: `..` is not an operator in Midnite; a function builds a \
-                run of numbers, as in `fun range(low, high) = if low > high \
-                then [] else low :: range(low + 1, high)`"
+               "1:10: `..` is not an operator in Midnite; write `List.range(1, \
+                5)` for the numbers from 1 to 5"
                "main = 1 .. 2");
           test_case "two dots after a module" `Quick
             (fails_with
-               "1:13: `..` is not an operator in Midnite; a function builds a \
-                run of numbers, as in `fun range(low, high) = if low > high \
-                then [] else low :: range(low + 1, high)`"
+               "1:13: `..` is not an operator in Midnite; write `List.range(1, \
+                5)` for the numbers from 1 to 5"
                "main = Shape..area");
           test_case "a constructor with its argument beside it" `Quick
             (fails_with "1:21: the arguments of a constructor go in parentheses"
