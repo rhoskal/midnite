@@ -1,0 +1,3 @@
+import Colour
+
+main = Colour.red

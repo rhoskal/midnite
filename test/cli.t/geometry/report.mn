@@ -1,0 +1,26 @@
+import Drawing
+import Shape exposing (Shape(..), area)
+import UserId
+
+type Report = Report(UserId.UserId, List(Shape), List(String), Float, Bool)
+
+owner = UserId.from_int(7)
+
+shapes = [Circle(1.0), Rectangle(2.0, 3.0)]
+
+drawing = Drawing.by(owner, shapes)
+
+fun names(remaining) =
+  match remaining with
+  | [] -> []
+  | shape :: rest -> Shape.describe(shape) :: names(rest)
+  end
+
+main =
+  Report(
+    owner,
+    Drawing.of_shapes(drawing),
+    names(shapes),
+    Drawing.total_area(drawing) +. area(Shape.Circle(0.0)),
+    owner == UserId.from_int(7)
+  )

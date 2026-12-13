@@ -9,11 +9,22 @@ type t = {
 let create lexer =
   { lexer; current = Lexer.next_token lexer; previous_line = 0 }
 
+(* What to say about a [..] that is not the [(..)] of an exposing list. *)
+let not_a_range =
+  "`..` is not an operator in Midnite; a function builds a run of numbers, as \
+   in `fun range(low, high) = if low > high then [] else low :: range(low + 1, \
+   high)`"
+
 (* The next token, without consuming it. Invalid input found by the lexer is
-   reported as soon as the parser reaches it. *)
+   reported as soon as the parser reaches it. So are a [.] and a [..]: each
+   belongs in one place, and the code for that place reads the token directly
+   instead of asking for it here. *)
 let peek parser =
   match parser.current.kind with
   | Token.Error message -> Diagnostics.fail parser.current.location message
+  | Token.Dot ->
+      Diagnostics.fail parser.current.location "unexpected character `.`"
+  | Token.DotDot -> Diagnostics.fail parser.current.location not_a_range
   | _ -> parser.current
 
 let advance parser =
@@ -88,6 +99,58 @@ let expect ?hint parser kind expected =
   else
     Diagnostics.fail ?hint tok.location
       (Printf.sprintf "expected %s, but found %s" expected (found tok))
+
+(* The rest of a name that has a module in front of it, as in [Shape.area] or
+   [Geometry.Shape.Circle]. [first] is the capitalised name that has just been
+   consumed, and the next token is the [.] after it, which is read directly:
+   [peek] reports a [.] anywhere else. The result says whether the name after
+   the last dot is capitalised.
+
+   A capitalised name directly in front of a dot is always a module, so every
+   name but the last is part of the module's name. *)
+let qualified_name parser (first : Token.token) : Ast.qualified * bool =
+  let rec rest (path : Token.token list) (last : Token.token) =
+    let dot = parser.current in
+    parser.current <- Lexer.next_token parser.lexer;
+    let written =
+      String.concat "."
+        (List.rev_map (fun (tok : Token.token) -> tok.lexeme) (last :: path))
+    in
+    let next = parser.current in
+    match next.kind with
+    | (UpperIdent name | LowerIdent name) when name <> Ast.unused ->
+        if
+          last.location.span.stop <> dot.location.span.start
+          || dot.location.span.stop <> next.location.span.start
+        then
+          Diagnostics.fail dot.location
+            ~hint:(Printf.sprintf "write `%s.%s`" written name)
+            "a name from a module is written without spaces around the dot";
+        ignore (advance parser);
+        let is_upper =
+          match next.kind with UpperIdent _ -> true | _ -> false
+        in
+        if is_upper && parser.current.kind = Token.Dot then
+          rest (last :: path) next
+        else
+          ( {
+              Ast.qualifier =
+                Ast.mk (Location.merge first.location last.location) written;
+              name = Ast.mk next.location name;
+            },
+            is_upper )
+    | _ ->
+        let next = peek parser in
+        Diagnostics.fail next.location
+          ~hint:
+            (Printf.sprintf
+               "a dot after a capitalised name joins a module to one of its \
+                names, as in `%s.name`"
+               written)
+          (Printf.sprintf "expected a name after `%s.`, but found %s" written
+             (found next))
+  in
+  rest [] first
 
 (* Binding powers. A binary operator is [(operator, left, right)]: it takes
    over the expression on its left when [left] is at least the power its
@@ -188,6 +251,26 @@ let rec parse_type parser : Ast.type_expr =
   match tok.kind with
   | UpperIdent name ->
       ignore (advance parser);
+      (* A type of another module, [Shape.Shape]. From here on [name] is the
+         type as it is written, with its module, and [named] builds the node. *)
+      let name, last, named =
+        match parser.current.kind with
+        | Dot ->
+            let qualified, is_upper = qualified_name parser tok in
+            if not is_upper then
+              Diagnostics.fail qualified.name.location
+                ~hint:
+                  (Printf.sprintf
+                     "`%s` is a value or a function of `%s`, and a type is \
+                      wanted here"
+                     qualified.name.node qualified.qualifier.node)
+                "type names start with an uppercase letter";
+            ( Ast.qualified_source qualified,
+              qualified.name.location,
+              fun arguments -> Ast.TypeQualified (qualified, arguments) )
+        | _ ->
+            (name, tok.location, fun arguments -> Ast.TypeName (name, arguments))
+      in
       let ty =
         (* The token is read directly here too. *)
         match parser.current.kind with
@@ -208,7 +291,7 @@ let rec parse_type parser : Ast.type_expr =
                      name name)
                 (Printf.sprintf "`%s()` has nothing between its parentheses"
                    name);
-            Ast.mk location (Ast.TypeName (name, arguments))
+            Ast.mk location (named arguments)
         | UpperIdent _ | LowerIdent _ ->
             (* [Option a], as Elm and OCaml apply a type. *)
             let at = parser.current.location in
@@ -232,7 +315,7 @@ let rec parse_type parser : Ast.type_expr =
                 (Printf.sprintf "write `%s(%s)`" name
                    (String.concat ", " arguments))
               "the arguments of a type go in parentheses"
-        | _ -> Ast.mk tok.location (Ast.TypeName (name, []))
+        | _ -> Ast.mk (Location.merge tok.location last) (named [])
       in
       not_a_parameter_list ty
   | LowerIdent name when name.[0] = '_' ->
@@ -300,6 +383,29 @@ let rest_of_a_list =
   "the pattern for a first element and the rest of a list is `first :: rest`; \
    brackets hold a fixed number of elements"
 
+(* Fail if what follows the constructor [name], which has just been consumed,
+   is written beside it the way Elm and OCaml apply a constructor:
+   [Circle 1.0]. The tokens are read directly: [peek] would report invalid
+   input before this. *)
+let not_side_by_side parser name =
+  let side_by_side =
+    match parser.current.kind with
+    | Int _ | Float _ | String _ | UpperIdent _ -> true
+    | LowerIdent _ -> (
+        match (peek_second parser).kind with
+        | Equals | Colon -> false
+        | _ -> true)
+    | _ -> false
+  in
+  if side_by_side then begin
+    let at = parser.current.location in
+    let arguments = juxtaposed ~up_to_binding:true parser in
+    Diagnostics.fail at
+      ~hint:
+        (Printf.sprintf "write `%s(%s)`" name (String.concat ", " arguments))
+      "the arguments of a constructor go in parentheses"
+  end
+
 let rec parse_expr parser min_power : Ast.expr =
   let left = parse_prefix parser in
   parse_infix parser left min_power ~after_comparison:false
@@ -332,12 +438,17 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
            rest -> … | [] -> … end`"
         "an element of a list cannot be taken by its position"
   | LBracket
-    when match left.node with Var _ | Constructor _ -> true | _ -> false ->
+    when match left.node with
+         | Var _ | Constructor _ | QualifiedVar _ | QualifiedConstructor _ ->
+             true
+         | _ -> false ->
       (* [sum [1, 2]], as Elm and OCaml call a function. *)
       let name, what =
         match left.node with
         | Constructor name -> (name, "constructor")
+        | QualifiedConstructor name -> (Ast.qualified_source name, "constructor")
         | Var name -> (name, "function")
+        | QualifiedVar name -> (Ast.qualified_source name, "function")
         | _ -> ("f", "function")
       in
       Diagnostics.fail tok.location
@@ -407,28 +518,19 @@ and parse_prefix parser : Ast.expr =
   | LowerIdent name ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.Var name)
+  | UpperIdent _ when (peek_second parser).kind = Token.Dot -> (
+      (* A name of another module: [Shape.area], [Shape.Circle]. *)
+      ignore (advance parser);
+      let qualified, is_upper = qualified_name parser tok in
+      let location = Location.merge tok.location qualified.name.location in
+      match is_upper with
+      | false -> Ast.mk location (Ast.QualifiedVar qualified)
+      | true ->
+          not_side_by_side parser (Ast.qualified_source qualified);
+          Ast.mk location (Ast.QualifiedConstructor qualified))
   | UpperIdent name ->
       ignore (advance parser);
-      (* [Circle 1.0], as Elm and OCaml apply a constructor. The tokens are
-         read directly: [peek] would report invalid input before this. *)
-      let side_by_side =
-        match parser.current.kind with
-        | Int _ | Float _ | String _ | UpperIdent _ -> true
-        | LowerIdent _ -> (
-            match (peek_second parser).kind with
-            | Equals | Colon -> false
-            | _ -> true)
-        | _ -> false
-      in
-      if side_by_side then begin
-        let at = parser.current.location in
-        let arguments = juxtaposed ~up_to_binding:true parser in
-        Diagnostics.fail at
-          ~hint:
-            (Printf.sprintf "write `%s(%s)`" name
-               (String.concat ", " arguments))
-          "the arguments of a constructor go in parentheses"
-      end;
+      not_side_by_side parser name;
       Ast.mk tok.location (Ast.Constructor name)
   | Match -> parse_match parser
   | LParen ->
@@ -716,7 +818,32 @@ and parse_pattern_operand parser : Ast.pattern =
       Ast.mk tok.location (Ast.PatternName name)
   | UpperIdent name -> (
       ignore (advance parser);
-      let constructor = Ast.mk tok.location name in
+      (* A constructor of another module, [Shape.Circle]. From here on [name]
+         is the constructor as it is written, with its module, [last] is where
+         it ends, and [constructed] builds the node. *)
+      let name, last, constructed =
+        match parser.current.kind with
+        | Dot ->
+            let qualified, is_upper = qualified_name parser tok in
+            if not is_upper then
+              Diagnostics.fail qualified.name.location
+                ~hint:
+                  "a pattern takes a value apart by its constructor, which \
+                   starts with an uppercase letter; to compare with a value, \
+                   match a name and compare the two in the branch"
+                (Printf.sprintf
+                   "`%s` is not a constructor, so it cannot be a pattern"
+                   (Ast.qualified_source qualified));
+            ( Ast.qualified_source qualified,
+              qualified.name.location,
+              fun arguments -> Ast.PatternQualified (qualified, arguments) )
+        | _ ->
+            ( name,
+              tok.location,
+              fun arguments ->
+                Ast.PatternConstructor (Ast.mk tok.location name, arguments) )
+      in
+      let alone = Location.merge tok.location last in
       (* The token is read directly, as after a constructor in an expression. *)
       match parser.current.kind with
       | LParen ->
@@ -728,10 +855,10 @@ and parse_pattern_operand parser : Ast.pattern =
             Diagnostics.fail location
               ~hint:(Printf.sprintf "write `%s`" name)
               "a constructor without data is written without parentheses";
-          Ast.mk location (Ast.PatternConstructor (constructor, arguments))
+          Ast.mk location (constructed arguments)
       | LowerIdent "when" ->
           (* A guard, which the caller reports. *)
-          Ast.mk tok.location (Ast.PatternConstructor (constructor, []))
+          Ast.mk alone (constructed [])
       | Int _ | Float _ | String _ | UpperIdent _ | LowerIdent _ ->
           (* [Circle radius], as Elm and OCaml write it. Nothing that follows
              a pattern is a name or a number. *)
@@ -742,7 +869,7 @@ and parse_pattern_operand parser : Ast.pattern =
               (Printf.sprintf "write `%s(%s)`" name
                  (String.concat ", " arguments))
             "the arguments of a constructor go in parentheses"
-      | _ -> Ast.mk tok.location (Ast.PatternConstructor (constructor, [])))
+      | _ -> Ast.mk alone (constructed []))
   | Int n ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.PatternInt n)
@@ -805,7 +932,8 @@ and parse_list_pattern parser : Ast.pattern =
        does. The token is read directly: the lexer has its own message for
        the dots, which is about an expression. *)
     (match parser.current with
-    | { kind = Error _; lexeme = ".." | "..."; location } ->
+    | { kind = DotDot; location; _ }
+    | { kind = Error _; lexeme = "..."; location } ->
         Diagnostics.fail location ~hint:rest_of_a_list
           (Printf.sprintf "expected a pattern, but found `%s`"
              parser.current.lexeme)
@@ -906,6 +1034,60 @@ and parse_value parser : Ast.decl =
         (Printf.sprintf
            "`%s` is not a keyword in Midnite; a type is declared with `type`"
            name)
+  | ("open" | "use" | "using" | "require"), UpperIdent module_name ->
+      (* How OCaml, Rust, C# and Elixir bring a module in. *)
+      Diagnostics.fail name_tok.location
+        ~hint:
+          (Printf.sprintf
+             "write `import %s` above the first declaration of the file, and \
+              then `%s.name` for a name of the module"
+             module_name module_name)
+        (Printf.sprintf
+           "`%s` is not a keyword in Midnite; a module is imported with \
+            `import`"
+           name)
+  | "include", UpperIdent module_name ->
+      Diagnostics.fail name_tok.location
+        ~hint:
+          (Printf.sprintf
+             "a module exposes only what it declares; write `import %s` in \
+              each file that uses it"
+             module_name)
+        "`include` is not a keyword in Midnite; a module is imported with \
+         `import`"
+  | "from", UpperIdent module_name ->
+      (* [from Shape import area], as Python writes it. *)
+      Diagnostics.fail name_tok.location
+        ~hint:(Printf.sprintf "write `import %s exposing (…)`" module_name)
+        "`from` is not a keyword in Midnite; a module is imported with `import`"
+  | "defmodule", UpperIdent module_name ->
+      Diagnostics.fail name_tok.location
+        ~hint:
+          (Printf.sprintf
+             "the module `%s` is the file `%s.mn`, which starts with `module \
+              %s exposing (…)`"
+             module_name module_name module_name)
+        "`defmodule` is not a keyword in Midnite; a module is a file"
+  | ("pub" | "public" | "export"), (Fun | Type | LowerIdent _) ->
+      Diagnostics.fail name_tok.location
+        ~hint:
+          "leave it out, and list the name in the header of the file: `module \
+           Name exposing (…)`"
+        (Printf.sprintf
+           "`%s` is not a keyword in Midnite; a module exposes the names that \
+            its header lists"
+           name)
+  | "private", (Fun | Type | LowerIdent _) ->
+      Diagnostics.fail name_tok.location ~hint:"leave it out"
+        "`private` is not a keyword in Midnite; everything in a module is \
+         private unless its header lists it"
+  | "opaque", Type ->
+      Diagnostics.fail name_tok.location
+        ~hint:
+          "leave it out, and list the type alone in the header, as in \
+           `exposing (Name)`; `Name(..)` would expose its constructors too"
+        "`opaque` is not a keyword in Midnite; a type is opaque when the \
+         header lists it without its constructors"
   | _ -> ());
   let annotation =
     match (peek parser).kind with
@@ -1349,13 +1531,366 @@ let parse_type_declaration parser : Ast.type_decl =
     location = Location.merge type_tok.location last;
   }
 
+(* The name of a module, after the keyword [after], which is [module] or
+   [import]: a capitalised name, or several with dots between them and no
+   whitespace. The dots are read directly: [peek] reports one anywhere else. *)
+let parse_module_name parser ~after : string Ast.located =
+  let tok = peek parser in
+  match tok.kind with
+  | UpperIdent _ ->
+      ignore (advance parser);
+      let rec rest (last : Token.token) names =
+        match parser.current.kind with
+        | Dot -> (
+            let dot = parser.current in
+            parser.current <- Lexer.next_token parser.lexer;
+            let written = String.concat "." (List.rev names) in
+            let next = parser.current in
+            let glued =
+              last.location.span.stop = dot.location.span.start
+              && dot.location.span.stop = next.location.span.start
+            in
+            match next.kind with
+            | UpperIdent name when glued ->
+                ignore (advance parser);
+                rest next (name :: names)
+            | (UpperIdent name | LowerIdent name)
+              when (not glued) && name <> Ast.unused ->
+                Diagnostics.fail dot.location
+                  ~hint:(Printf.sprintf "write `%s.%s`" written name)
+                  "the name of a module is written without spaces around its \
+                   dots"
+            | LowerIdent name when name <> Ast.unused ->
+                Diagnostics.fail next.location
+                  ~hint:
+                    (if after = "import" then
+                       Printf.sprintf
+                         "`%s.%s` is a name of the module `%s`; write `import \
+                          %s`, and then `%s.%s` where it is used"
+                         written name written written written name
+                     else
+                       Printf.sprintf "write `module %s.%s`" written
+                         (String.capitalize_ascii name))
+                  "every part of a module's name starts with an uppercase \
+                   letter"
+            | Times when after = "import" ->
+                (* [import Shape.*], as Java brings in everything. *)
+                Diagnostics.fail
+                  (Location.merge dot.location next.location)
+                  ~hint:
+                    (Printf.sprintf
+                       "write `import %s` and then `%s.name`, or list the \
+                        names to use on their own, as in `import %s exposing \
+                        (area, Shape)`"
+                       written written written)
+                  "an import lists every name it brings in"
+            | _ ->
+                let next = peek parser in
+                Diagnostics.fail next.location
+                  (Printf.sprintf "expected a name after `%s.`, but found %s"
+                     written (found next)))
+        | _ -> (last, List.rev names)
+      in
+      let last, names = rest tok [ tok.lexeme ] in
+      Ast.mk
+        (Location.merge tok.location last.location)
+        (String.concat "." names)
+  | LowerIdent name when name <> Ast.unused ->
+      Diagnostics.fail tok.location
+        ~hint:
+          (Printf.sprintf "write `%s %s`" after (String.capitalize_ascii name))
+        "module names start with an uppercase letter"
+  | String _ ->
+      (* [import "shape"], as Go and JavaScript name what they import. *)
+      Diagnostics.fail tok.location
+        ~hint:
+          (Printf.sprintf
+             "write `%s Shape` for the module in the file `Shape.mn`" after)
+        "a module goes by its name, not by a path in quotes"
+  | _ ->
+      Diagnostics.fail tok.location
+        (Printf.sprintf "expected a module name after `%s`, but found %s" after
+           (found tok))
+
+(* The list of names after [exposing], which is the next token, and where the
+   list ends. [in_header] tells the header of [module_name] from an import of
+   it. *)
+let parse_exposing parser ~in_header ~module_name :
+    Ast.exposed list * Location.t =
+  ignore (advance parser);
+  let example =
+    if in_header then
+      Printf.sprintf "module %s exposing (area, Shape)" module_name
+    else Printf.sprintf "import %s exposing (area, Shape)" module_name
+  in
+  let open_tok =
+    expect parser Token.LParen "`(` after `exposing`"
+      ~hint:(Printf.sprintf "the names go in parentheses, as in `%s`" example)
+  in
+  (* The tokens are read directly: [peek] has its own message for a [..]. *)
+  (match parser.current with
+  | { kind = DotDot; location; _ } ->
+      (* Everything, as Elm writes it. *)
+      if in_header then
+        Diagnostics.fail location
+          ~hint:
+            (Printf.sprintf
+               "list the names that other modules can use, as in `%s`; what is \
+                not listed stays private"
+               example)
+          "a module lists every name it exposes"
+      else
+        Diagnostics.fail location
+          ~hint:
+            (Printf.sprintf
+               "list the names to use without `%s.` in front, as in `%s`; \
+                every other name of the module is written `%s.name`"
+               module_name example module_name)
+          "an import lists every name it brings in"
+  | { kind = RParen; location; _ } ->
+      Diagnostics.fail
+        (Location.merge open_tok.location location)
+        ~hint:
+          (if in_header then
+             Printf.sprintf
+               "list what other modules can use, as in `%s`; a file that \
+                nothing imports needs no header"
+               example
+           else
+             Printf.sprintf
+               "write `import %s` on its own to use its names as `%s.name`"
+               module_name module_name)
+        "this list of names is empty"
+  | _ -> ());
+  let item parser : Ast.exposed =
+    let tok = peek parser in
+    match tok.kind with
+    | LowerIdent name when name <> Ast.unused ->
+        ignore (advance parser);
+        (match parser.current with
+        | { kind = As; location; _ } ->
+            Diagnostics.fail location
+              ~hint:
+                (if in_header then
+                   Printf.sprintf
+                     "a module exposes a name as it is declared; rename the \
+                      declaration of `%s` instead"
+                     name
+                 else
+                   Printf.sprintf
+                     "leave `%s` out of the list and write `%s.%s` where it is \
+                      used"
+                     name module_name name)
+              "a name in this list cannot be given another name"
+        | _ -> ());
+        Ast.ExposedValue (Ast.mk tok.location name)
+    | UpperIdent name -> (
+        ignore (advance parser);
+        let all_or_none =
+          Printf.sprintf
+            "write `%s(..)` for the type with all of its constructors, or `%s` \
+             for the type alone"
+            name name
+        in
+        match parser.current.kind with
+        | LParen -> (
+            ignore (advance parser);
+            match parser.current.kind with
+            | DotDot ->
+                parser.current <- Lexer.next_token parser.lexer;
+                let close =
+                  expect parser Token.RParen
+                    (Printf.sprintf "`)` after `%s(..`" name)
+                in
+                Ast.ExposedType
+                  {
+                    name = Ast.mk tok.location name;
+                    constructors = true;
+                    location = Location.merge tok.location close.location;
+                  }
+            | UpperIdent _ | RParen ->
+                (* [Shape(Circle)], one constructor at a time. *)
+                Diagnostics.fail parser.current.location ~hint:all_or_none
+                  "a type comes with all of its constructors or with none"
+            | Error _ when parser.current.lexeme = "..." ->
+                (* The lexer's message for three dots is about lists. *)
+                Diagnostics.fail parser.current.location ~hint:all_or_none
+                  (Printf.sprintf "expected `..` after `%s(`, but found `...`"
+                     name)
+            | _ ->
+                let next = peek parser in
+                Diagnostics.fail next.location ~hint:all_or_none
+                  (Printf.sprintf "expected `..` after `%s(`, but found %s" name
+                     (found next)))
+        | _ ->
+            Ast.ExposedType
+              {
+                name = Ast.mk tok.location name;
+                constructors = false;
+                location = tok.location;
+              })
+    | _ ->
+        Diagnostics.fail tok.location
+          ?hint:
+            (match tok.kind with
+            | RParen -> Some "a list has no comma after its last name"
+            | _ -> None)
+          (Printf.sprintf "expected a name in this list, but found %s"
+             (found tok))
+  in
+  let items = comma_separated parser item in
+  let close = expect parser Token.RParen "`,` or `)` in this list of names" in
+  (items, close.location)
+
+(* The header of a file. The next token is [module]. *)
+let parse_header parser : Ast.header =
+  let module_tok = advance parser in
+  let module_name = parse_module_name parser ~after:"module" in
+  let name = module_name.node in
+  let shape =
+    Printf.sprintf
+      "a header says what the module exposes, as in `module %s exposing (area, \
+       Shape)`"
+      name
+  in
+  (* The token is read directly: [peek] would report invalid input after the
+     name before the messages here. *)
+  (match parser.current with
+  | { kind = Exposing; _ } -> ()
+  | { kind = LParen; location; _ } ->
+      Diagnostics.fail location
+        ~hint:(Printf.sprintf "write `module %s exposing (…)`" name)
+        "the names that a module exposes follow the word `exposing`"
+  | { kind = Equals; location; _ } ->
+      (* [module Shape = struct … end], as OCaml writes it. *)
+      Diagnostics.fail location
+        ~hint:
+          (Printf.sprintf
+             "a module is a file, not a declaration: its header is `module %s \
+              exposing (…)`, and the declarations of the file follow"
+             name)
+        (Printf.sprintf "expected `exposing` after `module %s`, but found `=`"
+           name)
+  | _ ->
+      let tok = peek parser in
+      Diagnostics.fail tok.location ~hint:shape
+        (Printf.sprintf "expected `exposing` after `module %s`, but found %s"
+           name (found tok)));
+  let exposing, last =
+    parse_exposing parser ~in_header:true ~module_name:name
+  in
+  {
+    Ast.module_name;
+    exposing;
+    location = Location.merge module_tok.location last;
+  }
+
+(* An import. The next token is [import]. *)
+let parse_import parser : Ast.import =
+  let import_tok = advance parser in
+  let module_name = parse_module_name parser ~after:"import" in
+  let name = module_name.node in
+  (* The tokens after the name are read directly, so that the messages here
+     come before what [peek] has to say. *)
+  let alias =
+    match parser.current.kind with
+    | As -> (
+        ignore (advance parser);
+        let tok = peek parser in
+        match tok.kind with
+        | UpperIdent alias ->
+            ignore (advance parser);
+            if parser.current.kind = Token.Dot then
+              Diagnostics.fail tok.location
+                ~hint:
+                  "`as` gives the module a short name for this file, such as \
+                   the last part of its own"
+                "the name that `as` gives a module has no dots in it";
+            Some (Ast.mk tok.location alias)
+        | LowerIdent alias when alias <> Ast.unused ->
+            Diagnostics.fail tok.location
+              ~hint:
+                (Printf.sprintf "write `as %s`" (String.capitalize_ascii alias))
+              "the name that `as` gives a module starts with an uppercase \
+               letter"
+        | _ ->
+            Diagnostics.fail tok.location
+              (Printf.sprintf
+                 "expected a name for the module after `as`, but found %s"
+                 (found tok)))
+    | _ -> None
+  in
+  let written =
+    match alias with
+    | Some (alias : string Ast.located) -> alias.node
+    | None -> name
+  in
+  let exposing, last =
+    match parser.current with
+    | { kind = Exposing; _ } ->
+        parse_exposing parser ~in_header:false ~module_name:written
+    | { kind = LParen; location; _ } ->
+        (* [import Shape (area)], as Haskell writes it. *)
+        Diagnostics.fail location
+          ~hint:(Printf.sprintf "write `import %s exposing (…)`" name)
+          "the names that an import brings in follow the word `exposing`"
+    | { kind = LowerIdent "hiding"; location; _ }
+      when (peek_second parser).kind = Token.LParen ->
+        Diagnostics.fail location
+          ~hint:
+            (Printf.sprintf
+               "an import brings in the names it lists and no others: write \
+                `import %s exposing (…)`, or `%s.name` where a name is used"
+               name written)
+          "an import cannot leave names out"
+    | _ ->
+        ( [],
+          match alias with
+          | Some alias -> alias.location
+          | None -> module_name.location )
+  in
+  (match parser.current with
+  | { kind = As; location; _ } ->
+      Diagnostics.fail location
+        ~hint:(Printf.sprintf "write `import %s as … exposing (…)`" name)
+        "`as` comes before `exposing`"
+  | { kind = Comma; location; _ } ->
+      (* [import Shape, Palette], as Python lists them. *)
+      Diagnostics.fail location
+        ~hint:
+          (Printf.sprintf
+             "write one `import` for each module, each on a line of its own, \
+              starting with `import %s`"
+             name)
+        "an `import` names one module"
+  | _ -> ());
+  {
+    Ast.module_name;
+    alias;
+    exposing;
+    location = Location.merge import_tok.location last;
+  }
+
 let program parser : Ast.program =
+  let header =
+    match (peek parser).kind with
+    | Module -> Some (parse_header parser)
+    | _ -> None
+  in
+  let rec imports parsed =
+    match (peek parser).kind with
+    | Import -> imports (parse_import parser :: parsed)
+    | _ -> List.rev parsed
+  in
+  let imports = imports [] in
   let rec loop types declarations =
     let tok = peek parser in
     match tok.kind with
     | EOF ->
         {
-          Ast.types = List.rev types;
+          Ast.header;
+          imports;
+          types = List.rev types;
           declarations = List.rev declarations;
           eof = tok.location;
         }
@@ -1365,6 +1900,31 @@ let program parser : Ast.program =
         Diagnostics.fail tok.location
           ~hint:"write `name = …` or `name : Type = …`"
           "top-level values are written without `let`"
+    | Module -> (
+        match header with
+        | Some (header : Ast.header) ->
+            Diagnostics.fail tok.location
+              ~hint:"a file holds one module; put this one in a file of its own"
+              (Printf.sprintf "this file already has a header, on line %d"
+                 header.location.position.line)
+        | None ->
+            Diagnostics.fail tok.location
+              ~hint:
+                "move it to the top: a file that has a header starts with it"
+              "the header of a module comes before everything else in its file")
+    | Import ->
+        Diagnostics.fail tok.location
+          ~hint:
+            "move it up: the imports of a file follow its header, if it has \
+             one, and come before its first declaration"
+          "an `import` comes before the declarations of its file"
+    | End when Option.is_some header ->
+        (* [module Shape … end], as Elixir and OCaml close a module. *)
+        Diagnostics.fail tok.location
+          ~hint:
+            "a module runs to the end of its file, and nothing closes it; \
+             remove this `end`"
+          (Printf.sprintf "expected a declaration, but found %s" (found tok))
     | UpperIdent name ->
         Diagnostics.fail tok.location
           ~hint:

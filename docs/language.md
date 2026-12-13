@@ -3,8 +3,9 @@
 This describes what the compiler implements today: named and anonymous
 functions over `Int`, `Float`, `Bool`, `String`, lists and the types a program
 declares, with pattern matching, inferred types, generic functions and
-constraints on what they are generic in, compiled to JavaScript. Features that
-are designed but not built yet, such as a standard library, are
+constraints on what they are generic in, in one file or in several
+[modules](#modules), compiled to JavaScript. Features that are designed but
+not built yet, such as a standard library, are
 [at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -58,8 +59,11 @@ main : Int
   [something that is not used](#underscore).
 - Names of types and constructors start with an uppercase letter. A lowercase
   name where a type is expected is a [type variable](#type-variables).
+- A name of another [module](#qualified-names) has the module in front of it
+  and a dot between the two, as in `Shape.area`.
 - Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
-  `xor` `div` `mod` `type` `match` `with` `end` `where`.
+  `xor` `div` `mod` `type` `match` `with` `end` `where` `module` `import`
+  `exposing` `as`.
 
 ## Types and literals
 
@@ -86,8 +90,9 @@ The type of a [generic function](#generic-functions) has
 
 ## Declarations
 
-A file is a list of declarations. They need no separators, and they can refer
-to each other in any order.
+A file is a list of declarations, after its
+[header and its imports](#modules) if it has them. They need no separators,
+and they can refer to each other in any order.
 
 ```
 fun name(param, other) = expression
@@ -114,7 +119,8 @@ The last form declares a type, and has [a section of its own](#type-declarations
   [`fn`](#anonymous-functions) is an error.
 - A parameter that the body does not use can be written
   [`_`](#underscore): `fun first(x, _) = x`.
-- Every file must define a value named `main`. It is the program's entry
+- A file with no header must define a value named `main`, and
+  [a module](#main-in-a-module) can. It is the program's entry
   point, and it cannot be a function. For now `midnite run` prints it. A
   `main` that is a `String` is what the program has to say, so its text is
   printed as it is. Anything else is printed the way it would be written: an
@@ -922,10 +928,230 @@ that is not a number is `"NaN"`, and the infinite ones are `"Infinity"` and
 `"-Infinity"`. A very large or very small one is written with an exponent,
 [as the backend writes it](#javascript-output).
 
+With the [standard library](#the-standard-library) these seven move into `Int`
+and `Float`, as in `Float.round`, and the names above go. Until then
+`Float.round` is an error that names `round`.
+
+## Modules
+
+A program can span files. Each file is a module: it says what it exposes, and
+other files import it by name.
+
+```
+# Shape.mn
+module Shape exposing (Shape(..), area)
+
+type Shape = Circle(Float) | Rectangle(Float, Float)
+
+fun area(shape) =
+  match shape with
+  | Circle(radius) -> 3.0 *. radius *. radius
+  | Rectangle(width, height) -> width *. height
+  end
+```
+
+```
+# report.mn
+import Shape exposing (Shape(..))
+
+main = round(Shape.area(Circle(2.0)))
+```
+
+`midnite run report.mn` prints `12`.
+
+This much is built: the modules of a program, as files in one directory. A
+standard library, modules in directories and a second name for a module are
+designed and [not built yet](#the-rest-of-modules).
+
+### Files and modules
+
+- **A file is a module.** One that can be imported starts with a header,
+  `module Name exposing (…)`, and its declarations run to the end of the
+  file. Nothing closes a module: there is no `end`. A file holds one module,
+  and modules do not nest.
+- **A module has the name of its file.** `Shape` lives in `Shape.mn`, and the
+  compiler checks that the header and the file agree. The case of the letters
+  counts on every system: `shape.mn` is not the module `Shape`, also where
+  the file system would open it under that name.
+- **A file with no header is a script.** It can import modules, nothing can
+  import it, and it has to define `main`. Every program written before
+  modules is a script.
+- **The entry is the file the command names,** as in
+  `midnite run report.mn`. No file name is special, `Main.mn` included.
+- **An imported module is looked for in the directory of the entry file.**
+  There is no project file and no search path.
+- **Only the files that the entry reaches are read.** A broken file that
+  nothing imports does not stop a build.
+- **The names of the standard modules are reserved:** `Int`, `Float`,
+  `String`, `Bool`, `List`, `Char`, `Option`, `Result` and `Unit`. A program
+  cannot have a module with one of these names, and none of them exists yet.
+
+### Imports
+
+```
+import Shape
+import Palette exposing (Colour(..), Swatch, mix)
+```
+
+- **`import Shape`** makes what `Shape` exposes available under the module's
+  name, as in `Shape.area`. It puts no other name in scope.
+- **`exposing`** lists the names to use without the module's name in front.
+  The others stay available with it, and so do the listed ones. In the list a
+  lowercase name is a value or a function, a capitalised name is a type, and
+  a type followed by `(..)` comes with all of its constructors. A constructor
+  cannot be listed on its own.
+- **Imports come first:** after the header and before the first declaration,
+  with one `import` for each module.
+- **A module is imported before its name is used.** `Shape.area` is an error
+  in a file that does not import `Shape`, also when a module that the file
+  does import imports `Shape` itself. The imports of a file list everything
+  it depends on.
+- **An import that is not used is not an error.**
+- **Left out:** an import of everything a module exposes, `hiding`, a new
+  name for a single import, and a module that exposes what another one
+  declares. The reasons are in [decisions.md](decisions.md).
+
+### Qualified names
+
+| Where | Example |
+|---|---|
+| A value or a function | `Shape.area(shape)`, `Shape.unit` |
+| A constructor in an expression | `Shape.Circle(1.0)` |
+| A constructor in a pattern | `\| Shape.Circle(radius) -> …` |
+| A type | `fun describe(shape : Shape.Shape) : String` |
+
+- **There are no spaces around the dot.** `Shape.area` is one name, the way
+  `1.5` is one number, and `Shape . area` is an error.
+- **A capitalised name directly before a dot is always a module,** never a
+  type or a constructor.
+- **Module names are a namespace of their own.** One appears only before a
+  dot and after `module` and `import`. So after
+  `import Shape exposing (Shape)` the type is `Shape` and the function is
+  `Shape.area`.
+- **A module does not qualify its own names.** Inside `Shape.mn` the function
+  is `area`, and `Shape.area` is an error.
+
+### Clashes
+
+The [no-shadowing rule](#expressions) reads across modules like this:
+
+- **A qualified name never clashes.** `import Shape` puts no `area` in scope,
+  so the file can still declare an `area` of its own, or name a parameter
+  `area`.
+- **A name imported unqualified counts as a top-level name of the file.**
+  Nothing in the file can define it again: not a declaration, a parameter, a
+  local value or a name in a pattern. The same goes for a type that an import
+  lists, and for the constructors that come with `(..)`.
+- **A clash is an error where the second name enters scope:** at the second
+  of two imports that list it, or at the declaration that repeats an imported
+  name. It does not wait for the name to be used.
+- **A constructor belongs to one type within a module.** Two modules can each
+  have a `None`. In one file an unqualified `None` means one of them, and the
+  other is written with its module.
+
+### What a module exposes
+
+```
+# UserId.mn
+module UserId exposing (UserId, from_int, to_int)
+
+type UserId = UserId(Int)
+
+fun from_int(n) = UserId(n)
+
+fun to_int(id) =
+  match id with
+  | UserId(n) -> n
+  end
+```
+
+- **Everything is private unless the header lists it.** A name that is not
+  listed cannot be imported, and cannot be reached with the module's name.
+- **Every exposed name is listed.** There is no `exposing (..)` for a whole
+  module.
+- **A module exposes what it declares.** A name that it imports cannot be in
+  its header.
+- **A type is exposed with all of its constructors or with none.**
+  `exposing (Shape(..))` exposes the type and every constructor.
+  `exposing (UserId)` exposes the name alone, which makes the type opaque:
+  another module can write it in an annotation and pass its values along, and
+  can neither build one nor take one apart.
+- **Outside its module, a `match` on an opaque type** can use only a name or
+  `_`.
+- **An opaque type keeps `==` outside its module.** Whether a type will be
+  able to give that up is an [open question](decisions.md).
+- **Exposed functions need no annotations.** Imports cannot form a cycle, so
+  every type of a module is known before anything that imports it is checked.
+- **An exposed declaration mentions only exposed types.** Every type of the
+  module in the type of an exposed value or function, and in the data of an
+  exposed constructor, has to be exposed too; without its constructors is
+  enough. The error is on the name in the exposing list and says which type
+  to add.
+
+### `main` in a module
+
+- **Any module can define a `main`,** and it is never a function.
+- **A module with a header lists `main` to be run.** `midnite run App.mn`
+  needs `main` in the exposing list of `App`.
+- **No module can use another module's `main`:** neither `App.main` nor
+  `import App exposing (main)`.
+- **`midnite check` and `midnite build` need no `main`** in a file that has a
+  header. A script needs one for every command.
+- **`main` follows the rule for exposed types.** If it is a `Report`, the
+  header lists `Report` as well.
+- **Importing a module that has a `main` computes it,** like any other value
+  of that module.
+
+### The program as a whole
+
+- **Imports cannot form a cycle.** A cycle is a compile error at the import
+  that closes it, and the message gives the whole path: `App` imports
+  `Shape`, `Shape` imports `Style`, `Style` imports `App`. Two types in
+  different modules therefore cannot mention each other, and two functions
+  cannot call each other across modules. They share a module, or what they
+  share moves to a third.
+- **A top-level value is computed once, before anything that needs it,** and
+  the values of a module before those of a module that imports it. Every
+  value of every module the program reaches is computed, used or not. The
+  order among modules that do not depend on each other is not promised.
+- **Each phase covers the whole program before the next starts, and the
+  first error ends the run.** Files are read and parsed as the imports are
+  followed, in the order they are written and depth first. A module that is
+  not found, a name that differs from its file, a cycle and a syntax error
+  therefore all come before any type error.
+- **An error names its own file** and shows the line from that file. A type
+  error is always about one file: no type is inferred across modules, so
+  another module contributes a finished signature and nothing else.
+
+### How types are printed
+
+A type or a constructor is printed the way the file being reported on would
+write it:
+
+- bare, if the file declares it, if an import lists it or if it is built in:
+  `Shape`, `List(Int)`;
+- with its module in front otherwise: `Shape.Shape`. That is also how a type
+  is printed in a file that does not import its module, and has a value of it
+  from a function of another one.
+
+This holds for `midnite check`, for every type in an error, for the
+constructors in a [coverage](#every-case-is-covered) message, as in "nothing
+matches `Shape.Rectangle(_, _)`", and for what `midnite run` prints, which
+goes by the entry. Two different types never print alike.
+
+- `midnite check Shape.mn` prints the declarations of that file and of no
+  other, the private ones included.
+- `midnite run` prints a value of an opaque type as it was built,
+  constructors and all, as in `UserId.UserId(7)`. That is the tool's view; no
+  program can observe it.
+
 ## Grammar
 
 ```
-program     = { type-decl | declaration } ;
+file        = [ header ] { import } { type-decl | declaration } ;
+header      = "module" upper "exposing" "(" exposed { "," exposed } ")" ;
+import      = "import" upper [ "exposing" "(" exposed { "," exposed } ")" ] ;
+exposed     = lower | upper [ "(" ".." ")" ] ;
 type-decl   = "type" upper [ "(" lower { "," lower } ")" ]
               "=" constructor { "|" constructor } ;
 constructor = upper [ "(" type { "," type } ")" ] ;
@@ -935,7 +1161,7 @@ function    = "fun" lower "(" [ param { "," param } ] ")" [ ":" type ]
 constraint  = lower ":" upper ;
 param       = ( lower | "_" ) [ ":" type ] ;
 value       = lower [ ":" type ] "=" expr ;
-type        = upper [ "(" type { "," type } ")" ]
+type        = [ upper "." ] upper [ "(" type { "," type } ")" ]
             | lower
             | "(" [ type { "," type } ] ")" "->" type ;
 
@@ -948,10 +1174,11 @@ expr        = "if" expr "then" expr "else" expr
             | expr "(" [ expr { "," expr } ] ")"
             | "(" expr ")"
             | "[" [ expr { "," expr } ] "]"
-            | int | float | string | lower | upper ;
+            | int | float | string
+            | [ upper "." ] lower | [ upper "." ] upper ;
 branch      = "|" pattern "->" expr ;
 pattern     = pattern "::" pattern
-            | upper [ "(" pattern { "," pattern } ")" ]
+            | [ upper "." ] upper [ "(" pattern { "," pattern } ")" ]
             | "[" [ pattern { "," pattern } ] "]"
             | "(" pattern ")"
             | lower
@@ -972,13 +1199,17 @@ The `expr` of a `value` cannot be an `fn` on its own, with or without
 parentheses around it. A `lower` is never `_` on its own, which the grammar
 names where it can stand. A `lower` in a `type` or in a `constraint`, and one
 that is a parameter of a `type-decl`, is a type variable and cannot start
-with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
+with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`. An `upper`
+in front of a `.` is the name of a module, and the two names are written with
+no whitespace around the dot.
 
 ## JavaScript output
 
 | Midnite | JavaScript |
 |---|---|
-| File | ES module; every top-level declaration is exported |
+| File | ES module. A file with no header exports every top-level declaration, and a module what its header exposes: its values, its functions, and the constructors of the types listed with `(..)` |
+| `import Shape` | `import * as $Shape from "./Shape.mjs";`. The `$` keeps the module apart from a constructor of the same name, since JavaScript has one namespace where Midnite has several |
+| A name of another module, written with its module or without | `$Shape.area` |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
 | A `fun` that calls itself as the last thing it does | `function f(a, b) { while (true) { … } }`: such a call assigns the parameters their next values, `a = …; b = …;`, and goes round with `continue` |
 | Type annotations, generic functions, constraints | Nothing: types are checked and dropped, a generic function is one JavaScript function, and nothing is passed for a constraint |
@@ -997,7 +1228,7 @@ with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
 | `first :: rest` | `$cons(first, rest)`, which is `{ $: "::", $0: first, $1: rest }` |
 | `[1, 2, 3]` | `$list([1, 2, 3])`: a helper that builds the cells from a JavaScript array |
 | `left ++ right` | `$append(left, right)`: a helper that copies the cells of `left` in front of `right` |
-| `type` declaration | Nothing but its constructors, which come first in the module and are exported like every other declaration |
+| `type` declaration | Nothing but its constructors, which come first in the module and are exported like any other declaration |
 | A constructor that carries data, `Circle(Float)` | `function Circle($0) { return { $: "Circle", $0: $0 }; }` |
 | A constructor that carries none, `None` | `const None = { $: "None" };` |
 | `match` in a function body | An `if` … `else if` chain that tests `$` and reads `$0`, `$1`, … into `const`s. The last branch is not tested, and neither is the only constructor of a type |
@@ -1021,8 +1252,13 @@ with `_`. The `upper` of a `constraint` is `Eq` or `Comparable`.
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
 | A constructor with the name of a JavaScript global, such as `Error` | `Error$`, still exported as `Error`, so that the module keeps JavaScript's own |
 
-A module only contains the `$` helpers it uses. A `$` cannot appear in a
-Midnite name, so they cannot clash with a program's own names.
+Each ES module carries the `$` helpers it uses, and no others. A `$` cannot
+appear in a Midnite name, so they cannot clash with a program's own names.
+
+`midnite build report.mn` writes the entry to `report.mjs` beside the source,
+or to the path given with `-o`. Every other module of the program goes into
+the same directory under its own name, `Shape.mjs`, so the entry cannot be
+written under one of those names, in whatever capitals.
 
 Limits that come from the JavaScript backend, not from the language:
 
@@ -1075,12 +1311,13 @@ Limits that come from the JavaScript backend, not from the language:
 - `float_to_string` and `midnite run` write a `Float` at or beyond `1e21`, and
   a very small one, the way JavaScript does: `1e+21`, `1e-7`.
 
-`midnite run` adds a few lines to the module that print `main`. For a list or
-a value of a declared type they hold a `$show` helper and a description of the
-program's types, because JavaScript cannot tell an `Int` from a `Float`. It
-starts the result from a second script, which runs it on the thread with the
-larger stack and reports a failure in one line. `midnite build` emits none of
-this.
+`midnite run` writes the modules of the program into a temporary directory of
+its own, beside a small module that imports the entry and prints its `main`,
+and removes the directory afterwards. For a list or a value of a declared
+type that small module holds a `$show` helper and a description of the
+program's types, because JavaScript cannot tell an `Int` from a `Float`. A
+second script starts it on the thread with the larger stack and reports a
+failure in one line. `midnite build` emits none of this.
 
 ## Failures at run time
 
@@ -1106,15 +1343,201 @@ The compiler rejects everything in this section today. The design is settled
 enough to write down, so that new work heads the same way. The points still
 open are in [decisions.md](decisions.md).
 
+### The rest of modules
+
+[Modules](#modules) are built for the files of one program, in one directory.
+The rest of their design is a standard library, which brings default imports
+and foreign functions with it, modules in directories, and a second name for
+a module:
+
+```
+import Geometry.Shape as Shape exposing (Shape(..))
+
+main = Float.round(Shape.area(Circle(2.0)))
+```
+
+It will be built in [three more stages](#stages).
+
+#### Modules in directories, and `as`
+
+```
+import Geometry.Angle as Angle
+import Geometry.Point as Point exposing (Point)
+```
+
+- **A dotted name is a path and nothing more.** `Geometry.Shape` lives in
+  `Geometry/Shape.mn`. It is not inside a module called `Geometry`, and the
+  two see no more of each other than any two modules do.
+- **`as`** gives the module another name in this file, and that is then its
+  only name here: after `import Geometry.Angle as Angle`, writing
+  `Geometry.Angle.degrees` is an error.
+- **`as` and `exposing` can stand on one import,** in that order.
+- **A type is printed under the name the file gave its module,** and under
+  the module's full name in a file that does not import it.
+- **`midnite build`** writes a dotted module into a directory:
+  `Geometry/Shape.mjs`.
+
+The compiler reads both forms today, and reports each as not built yet.
+
+#### Names in scope without an import
+
+- **The built-in types stay built in:** `Int`, `Float`, `String`, `Bool` with
+  `True` and `False`, and `List`.
+- **Every file behaves as if it began with a fixed list of imports.** With
+  the first standard library the list is:
+
+  ```
+  import Int
+  import Float
+  import Option exposing (Option(..))
+  import Result exposing (Result(..))
+  ```
+
+  `List` and `String` join it when they have functions.
+- **The defaults bring capitalised names only:** modules, and types with
+  their constructors. No function is in scope without its module's name, so
+  rounding is `Float.round`, and `round` is free to be a name in a program.
+- **The default imports are the one exception** to importing a module before
+  its name is used.
+- **`Option`, `Result`, `Some`, `None`, `Ok` and `Err` are taken in every
+  file,** as `Bool`, `True` and `False` are today, because they are default
+  imports. `type Validation = Ok | Invalid(String)` is an error.
+- **The files of the standard library get no default imports.** They write
+  their own.
+
+#### The standard library
+
+The standard library is written in Midnite and ships inside the compiler, so
+there is nothing to install and its version is the compiler's.
+
+- **A module that is not in the directory of the entry is looked for in the
+  standard library.** Its [names are reserved](#files-and-modules) already,
+  including the ones that will not exist at first, and `List` is then a type
+  and a module.
+- **A function lives in the module of the type of its first argument.** The
+  seven [built-in functions](#built-in-functions) move there, and the flat
+  names go:
+
+  | Today | With the standard library |
+  |---|---|
+  | `to_float(n)` | `Int.to_float(n)` |
+  | `int_to_string(n)` | `Int.to_string(n)` |
+  | `round(x)` | `Float.round(x)` |
+  | `floor(x)` | `Float.floor(x)` |
+  | `ceiling(x)` | `Float.ceiling(x)` |
+  | `truncate(x)` | `Float.truncate(x)` |
+  | `float_to_string(x)` | `Float.to_string(x)` |
+
+  Where a program calls `round` and declares none, the error says what
+  replaced it.
+- **`Option` and `Result` are ordinary declarations,** in `Option.mn` and
+  `Result.mn`:
+
+  ```
+  type Option(a) = Some(a) | None
+  type Result(value, error) = Ok(value) | Err(error)
+  ```
+
+- **The first library is that much:** the seven conversions and the two
+  types. The functions over
+  [lists and strings](#functions-over-strings-and-lists) follow.
+
+#### Foreign functions
+
+A function that Midnite cannot define is declared in the standard library
+with `foreign fun`, and each backend implements it:
+
+```
+# Float.mn
+module Float exposing (round, floor, ceiling, truncate, to_string)
+
+foreign fun round(x : Float) : Int
+```
+
+- **There is no body and no name of backend code.** The function is known by
+  its own name, `Float.round`, and every backend has to supply every one.
+- **The signature is complete:** every parameter and the result are
+  annotated, and a `where` clause states the constraints. This is the one
+  place where an annotation is required, because there is no definition for
+  the type to come from.
+- **Only the standard library can declare one.** In a program, `foreign fun`
+  is an error.
+- **`foreign` is not a reserved word.** It reads as a keyword only in front
+  of `fun` at the top level.
+
+#### Grammar to come
+
+These replace the rules of the same names in the [grammar](#grammar), and a
+`module-name` stands wherever an `upper` is in front of a dot there:
+
+```
+file        = [ header ] { import } { type-decl | declaration | foreign } ;
+header      = "module" module-name "exposing" "(" exposed { "," exposed } ")" ;
+import      = "import" module-name [ "as" upper ]
+              [ "exposing" "(" exposed { "," exposed } ")" ] ;
+module-name = upper { "." upper } ;
+foreign     = "foreign" "fun" lower "(" [ param { "," param } ] ")" ":" type
+              [ "where" constraint { "," constraint } ] ;
+```
+
+A `module-name` is written without whitespace around its dots. Every `param`
+of a `foreign` has its type.
+
+#### The standard library in JavaScript
+
+- **A call to a foreign function is compiled in place,** as a built-in
+  function is today: `Int.to_float(n)` is `n + 0`.
+- **A standard module goes under `midnite/`,** as in `midnite/Option.mjs`,
+  beside the modules that [`midnite build`](#javascript-output) writes. The
+  directory is lowercase, so it can never be the name of a module.
+- **A program of one file builds to one file** as long as it uses nothing
+  that a standard module defines in Midnite. `Some(1)` brings
+  `midnite/Option.mjs` with it.
+
+#### What is reported
+
+Each of these will be an error of its own, at the place it is written and
+with a hint, as the errors of the modules that are built are:
+
+- each of the seven flat names of the built-in functions, with its new one;
+- a `foreign fun` in a program, one without its whole signature, and one with
+  a body;
+- `external`, as other languages spell `foreign`.
+
+#### Stages
+
+Modules among a program's own files were the first stage. The built-in
+functions kept their flat names in it, so a program from before still
+compiles, unless it uses one of the four new reserved words as a name. Three
+stages remain:
+
+1. **The standard library:** its files inside the compiler, the default
+   imports, `foreign fun`, the seven conversions in `Int` and `Float`, and
+   `Option` and `Result`. The flat names go, and a program stops declaring an
+   `Option` or a `Result` of its own.
+2. **Functions over lists and strings,** in `List` and `String`. The ones
+   that count or reach the characters of a `String` wait for `Char`, which is
+   not designed.
+3. **Dotted module names and `as`.**
+
+#### Not part of this design
+
+Packages and a project file; several modules in one file, and modules inside
+modules; signatures and functors as in OCaml; compiling a module separately
+or keeping what was compiled, so the whole program is compiled on each run;
+one output file for a whole program, and one shared module for the `$`
+helpers; and foreign functions that a program declares.
+
 ### Standard types
 
-`Bool` is the only type that is declared for every program. `Unit`, `Option`
-and `Result` are meant to be ordinary declarations as well, written in Midnite
-once there are modules to put them in:
+`Bool` is the only type that is declared for every program. `Option` and
+`Result` will be ordinary declarations in the
+[standard library](#the-standard-library), in scope in
+[every file](#names-in-scope-without-an-import). `Unit` is meant to be one as
+well. Its module name is reserved, and it comes when something needs it:
 
 ```
 type Unit = Unit
-type Option(a) = Some(a) | None
 ```
 
 Until then a program declares the ones it uses.
@@ -1123,12 +1546,16 @@ Until then a program declares the ones it uses.
 
 [Strings](#strings) and [lists](#lists) are built, with their literals,
 operators and patterns, and with no library: a program writes its own
-`length` and `map`. The functions will come with modules, data first, as in
-`List.map(list, f)`.
+`length` and `map`. The functions come with the
+[standard library](#the-standard-library), in the modules `List` and
+`String`, data first, as in `List.map(list, f)`. They will take their
+arguments by position and are provisional until
+[named arguments](#named-arguments) are decided: a function that takes
+several arguments of one type may get names for them.
 
 - Membership is a function such as `List.contains(list, x)`, not an operator.
 - A run of numbers is a function such as `List.range(1, 5)`, not an operator.
-  `..` means nothing and is kept free.
+  `..` means nothing outside an [exposing list](#imports) and is kept free.
 - A character is a Unicode scalar value, which is what `\u{…}` writes, and it
   will have a type of its own, `Char`. The functions that count the
   characters of a `String` or take one apart will count those. What a reader
@@ -1168,8 +1595,8 @@ a function type has. The syntax is [not decided](decisions.md).
 ### Not designed yet
 
 Records, type aliases, patterns in a `let` or in place of a parameter,
-conditions and alternatives on a branch of a `match`, modules and visibility,
-putting a value into a string literal, foreign functions, and how numbers are
-represented. Tuples may never come, since a
-record can do their work. The early sketches and open questions for some of
-these are in [decisions.md](decisions.md).
+conditions and alternatives on a branch of a `match`, putting a value into a
+string literal, packages, foreign functions that a program declares, and how
+numbers are represented. Tuples may never come, since a record can do their
+work. The open questions for some of these are in
+[decisions.md](decisions.md).

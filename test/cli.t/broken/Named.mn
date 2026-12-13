@@ -1,0 +1,3 @@
+module Name exposing (name)
+
+name = "Midnite"

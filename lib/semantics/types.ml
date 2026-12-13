@@ -28,6 +28,14 @@ let covers held need =
 let rec resolve ty =
   match ty with Variable { contents = Solved ty } -> resolve ty | _ -> ty
 
+let rec rename name ty =
+  match resolve ty with
+  | (Int | Float | String | Variable _) as same -> same
+  | Named (type_name, arguments) ->
+      Named (name type_name, List.map (rename name) arguments)
+  | Function (params, result) ->
+      Function (List.map (rename name) params, rename name result)
+
 type failure =
   | Mismatch
   | Infinite of t * t

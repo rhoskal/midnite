@@ -59,6 +59,9 @@ and stmt =
       (** [name = value;], for a parameter of the function around it. *)
   | Continue  (** [continue;]: on to the next turn of the innermost {!Loop}. *)
   | Export of (string * string) list  (** [export { local as exported, … }] *)
+  | Import of (string * string) list
+      (** [import * as name from "path";], a line for each module: the name that
+          everything the module exports goes under, and where it is. *)
   | Comment of string
   | Raw of string
       (** Top-level source text that is printed as it is. It must end with a

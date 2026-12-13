@@ -1,9 +1,17 @@
 (** JavaScript code generation.
 
-    Turns a type-checked program into the source of an ES module. Every
-    top-level function becomes a JavaScript function, every top-level value a
-    [const] and every constructor one or the other, and all of them are
-    exported.
+    Turns a type-checked program into the source of ES modules, one for each
+    file. Every top-level function becomes a JavaScript function, every
+    top-level value a [const] and every constructor one or the other. A file
+    with no header exports all of them, and a module exports what its header
+    exposes: its values, its functions, and the constructors of the types it
+    lists with [(..)].
+
+    A file imports each module it names as a namespace, [$Shape] for [Shape],
+    from the file of that name in its own directory. A name of another module is
+    a member of that namespace, whether the source writes it with the module or
+    the import lists it. The [$] keeps a module apart from a constructor of the
+    same name.
 
     Midnite is expression-based and JavaScript is not, so a function body is
     compiled as statements wherever possible: a [let] block becomes [const]
@@ -64,36 +72,53 @@
 
     [div], [mod], [^] and the conversions from [Float] to [Int] have no
     JavaScript operator with the same meaning. They call the helpers in
-    {!Runtime}, and a module starts with the ones it uses. *)
+    {!Runtime}, and each module starts with the ones it uses. Nothing compares a
+    value by identity, so two modules with a copy of a helper each agree on
+    every value they exchange. *)
 
 open Common
 open Semantics
 
 val generate : Type_checker.checked -> (string, Diagnostics.t) result
-(** [generate program] is the source of an ES module for [program]. It runs
-    anywhere JavaScript modules do. *)
+(** [generate file] is the source of an ES module for [file]. It runs anywhere
+    JavaScript modules do. *)
 
-val generate_runnable : Type_checker.checked -> (string, Diagnostics.t) result
-(** [generate_runnable program] is [generate program] wrapped as a script for
-    Node.js that prints the value of [main]. {!launcher} is what runs it.
+type compiled = {
+  entry : string;  (** The ES module of the entry. *)
+  modules : (string * string) list;
+      (** Every other module of the program: the name of its file, such as
+          ["Shape.mjs"], and its source. The files belong in one directory with
+          the entry, which can have any name there. *)
+}
+(** A program as ES modules. *)
+
+val generate_program : Type_checker.program -> (compiled, Diagnostics.t) result
+(** [generate_program program] is an ES module for each file of [program]. *)
+
+val runner : entry:string -> Type_checker.program -> string
+(** [runner ~entry program] is the source of an ES module for Node.js that
+    prints the [main] of [program]. It imports the ES module of the entry from
+    the file called [entry] in its own directory, and that module has to export
+    [main], as {!Semantics.Type_checker.check_program} makes sure of when it is
+    asked to. {!launcher} is what runs it.
 
     A [main] that is a [String] is printed as the text it is. Any other value is
-    printed the way it is written in Midnite, such as [Some(Circle(1.0))] or
-    [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Float] is
-    written the way [float_to_string] writes it, and a function is printed as
-    [<function>].
+    printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
+    or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Float]
+    is written the way [float_to_string] writes it, and a function is printed as
+    [<function>]. A value of a type whose constructors the entry cannot name is
+    printed all the same, with the module of each constructor in front of it.
 
-    The script shares a scope with the program, so it refers to Node.js only
-    through names that start with [$]; a program is free to define [console] or
-    [process]. *)
+    The runner is a module of its own. It shares no scope with the program, so a
+    program is free to define [console] or [process]. *)
 
 val stack_megabytes : int
 (** How much stack {!launcher} gives a program, in megabytes. Node.js gives its
     main thread about one. *)
 
 val launcher : string
-(** The source of the Node.js script that runs what {!generate_runnable} makes,
-    as [node launcher program]. It runs the program on a thread that has
+(** The source of the Node.js script that runs what {!runner} makes, as
+    [node launcher runner]. It runs the program on a thread that has
     {!stack_megabytes} of stack, and reports a failure as a one-line message
     with a non-zero exit code: an operation with no answer, a stack that is full
     all the same, or memory that has run out. *)

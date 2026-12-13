@@ -54,6 +54,20 @@
     A value whose whole definition is an [fn] is rejected here: a function with
     a name is declared with [fun].
 
+    A file can start with a header, [module Shape exposing (…)], and then its
+    imports, each of them [import Shape], with [as Name], [exposing (…)] or both
+    after it. Nothing but a comment comes before the header, and no import
+    follows a declaration. Whether the module that an import names exists, and
+    whether it has what the list asks for, is not decided here.
+
+    A capitalised name directly in front of a [.] is a module, and the name
+    after the dot belongs to it: [Shape.area], [Shape.Circle] in an expression
+    or a pattern, [Shape.Shape] in a type. There is no whitespace around the
+    dot, and the module can have dots of its own, as in [Geometry.Shape.area].
+    The lexer makes a token of every [.] and [..]; the parser reads them where a
+    module's name can stand and in the [(..)] after a type in a list of names,
+    and reports them everywhere else.
+
     A prefix [-] written in front of a [Float] literal negates a [Float], so
     [-1.5] means the same as [-.1.5].
 
@@ -69,8 +83,9 @@ open Common
 
 val parse_program :
   filename:string -> string -> (Ast.program, Diagnostics.t) result
-(** [parse_program ~filename source] parses a whole source file: a list of
-    declarations followed by the end of the input. *)
+(** [parse_program ~filename source] parses a whole source file: a header if
+    there is one, the imports, and a list of declarations followed by the end of
+    the input. *)
 
 val parse_expression :
   filename:string -> string -> (Ast.expr, Diagnostics.t) result

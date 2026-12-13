@@ -1,0 +1,5 @@
+module Ping exposing (ping)
+
+import Pong
+
+ping = Pong.pong

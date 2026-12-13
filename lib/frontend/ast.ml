@@ -28,8 +28,11 @@ type binary_op =
   | Cons
   | Append
 
+type qualified = { qualifier : string located; name : string located }
+
 type type_expr_node =
   | TypeName of string * type_expr list
+  | TypeQualified of qualified * type_expr list
   | TypeVariable of string
   | TypeFunction of type_expr list * type_expr
 
@@ -43,6 +46,7 @@ type pattern_node =
   | PatternList of pattern list
   | PatternCons of pattern * pattern
   | PatternConstructor of string located * pattern list
+  | PatternQualified of qualified * pattern list
 
 and pattern = pattern_node located
 
@@ -53,6 +57,8 @@ type expr_node =
   | List of expr list
   | Var of string
   | Constructor of string
+  | QualifiedVar of qualified
+  | QualifiedConstructor of qualified
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
   | Call of expr * expr list
@@ -96,7 +102,30 @@ type type_decl = {
   location : Location.t;
 }
 
+type exposed =
+  | ExposedValue of string located
+  | ExposedType of {
+      name : string located;
+      constructors : bool;
+      location : Location.t;
+    }
+
+type header = {
+  module_name : string located;
+  exposing : exposed list;
+  location : Location.t;
+}
+
+type import = {
+  module_name : string located;
+  alias : string located option;
+  exposing : exposed list;
+  location : Location.t;
+}
+
 type program = {
+  header : header option;
+  imports : import list;
   types : type_decl list;
   declarations : decl list;
   eof : Location.t;
@@ -141,7 +170,9 @@ let decl_body (decl : decl) =
 
 let children (expr : expr) : expr list =
   match expr.node with
-  | Int _ | Float _ | String _ | Var _ | Constructor _ -> []
+  | Int _ | Float _ | String _ | Var _ | Constructor _ | QualifiedVar _
+  | QualifiedConstructor _ ->
+      []
   | List elements -> elements
   | Unary (_, operand) -> [ operand ]
   | Binary (_, left, right) -> [ left; right ]
@@ -155,6 +186,18 @@ let children (expr : expr) : expr list =
 
 let unused = "_"
 
+let qualified_source (name : qualified) =
+  Printf.sprintf "%s.%s" name.qualifier.node name.name.node
+
+let exposed_name (item : exposed) =
+  match item with ExposedValue name | ExposedType { name; _ } -> name
+
+let exposed_source (item : exposed) =
+  match item with
+  | ExposedValue name | ExposedType { name; constructors = false; _ } ->
+      name.node
+  | ExposedType { name; constructors = true; _ } -> name.node ^ "(..)"
+
 (* A name applied to what it takes, the way a call is written. *)
 let applied name arguments =
   match arguments with
@@ -165,6 +208,8 @@ let rec type_expr_source (ty : type_expr) =
   match ty.node with
   | TypeName (name, arguments) ->
       applied name (List.map type_expr_source arguments)
+  | TypeQualified (name, arguments) ->
+      applied (qualified_source name) (List.map type_expr_source arguments)
   | TypeVariable name -> name
   | TypeFunction (params, result) ->
       Printf.sprintf "(%s) -> %s"
@@ -179,6 +224,8 @@ let rec pattern_source (pattern : pattern) =
   | PatternString text -> Token.string_literal text
   | PatternConstructor (name, arguments) ->
       applied name.node (List.map pattern_source arguments)
+  | PatternQualified (name, arguments) ->
+      applied (qualified_source name) (List.map pattern_source arguments)
   | PatternList elements ->
       Printf.sprintf "[%s]"
         (String.concat ", " (List.map pattern_source elements))

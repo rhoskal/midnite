@@ -1,0 +1,3 @@
+import Named
+
+main = Named.name

@@ -1,0 +1,5 @@
+module Pong exposing (pong)
+
+import Ping
+
+pong = 1

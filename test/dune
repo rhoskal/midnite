@@ -1,5 +1,5 @@
 (tests
- (names test_lexer test_parser test_type_checker test_codegen)
+ (names test_lexer test_parser test_loader test_type_checker test_codegen)
  (libraries common frontend semantics backend alcotest))
 
 (cram

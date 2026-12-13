@@ -1,0 +1,3 @@
+module Shape exposing (sides)
+
+sides = 4

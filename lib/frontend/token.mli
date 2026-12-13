@@ -28,6 +28,12 @@ type token_kind =
   | With
   | End  (** The keyword [end], which closes a [match]. *)
   | Where  (** The keyword [where], which starts the constraints of a [fun]. *)
+  | Module  (** The keyword [module], which starts the header of a file. *)
+  | Import  (** The keyword [import]. *)
+  | Exposing
+      (** The keyword [exposing], which starts the list of names that a header
+          or an import gives. *)
+  | As  (** The keyword [as], which gives an imported module another name. *)
   | And
   | Or
   | Not
@@ -65,6 +71,12 @@ type token_kind =
   | Bar
       (** [|], between the constructors of a type and in front of each branch of
           a [match] *)
+  | Dot
+      (** [.], which joins a module to a name in [Shape.area]. It has no other
+          use, and the parser reports one anywhere else. *)
+  | DotDot
+      (** [..], which stands for every constructor in [Shape(..)]. It has no
+          other use, and the parser reports one anywhere else. *)
   | EOF  (** End-of-input marker. *)
   | Error of string
       (** Invalid input. The payload is a message explaining what is wrong; the

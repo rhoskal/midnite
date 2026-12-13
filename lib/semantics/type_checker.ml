@@ -44,12 +44,23 @@ let primitive_types : (string * Types.t) list =
 type holds_function = { constructor : string; inside : string option }
 
 (* A type that a [type] declaration introduces. [Bool] and [List] are declared
-   before the file starts. *)
+   before the file starts, and the types of the modules that were checked
+   before this file are declared in theirs. *)
 type declared = {
   parameters : string list;
-  constructors : string list;  (** In the order the declaration lists them. *)
-  defined_at : Location.t option;  (** [None] for a built-in type. *)
+  constructors : string list;
+      (** In the order the declaration lists them, and under the names this file
+          has them by. *)
+  defined_at : Location.t option;
+      (** [None] for a built-in type. For a type of another module, where this
+          file imports it. *)
   holds_function : holds_function option;
+  from_module : string option;
+      (** The module that declares it, unless that is this file. *)
+  sealed : bool;
+      (** Whether its constructors are out of this file's reach: the type is
+          another module's, which does not expose them, or which this file does
+          not import. {!field-constructors} is then empty. *)
 }
 
 type constructor = {
@@ -59,7 +70,11 @@ type constructor = {
       (** [Function (arguments, result)], also for a constructor that takes no
           arguments. The parameters of the type are quantified variables in it,
           so every use and every pattern gets its own copy. *)
-  declared_at : Location.t option;  (** [None] for [True] and [False]. *)
+  declared_at : Location.t option;
+      (** [None] for [True] and [False]. For a constructor of another module,
+          where this file imports it. *)
+  from_module : string option;
+      (** The module that declares it, unless that is this file. *)
 }
 
 (* A list is a value of a type with two constructors, as if a program could
@@ -74,6 +89,8 @@ let builtin_declarations =
          constructors = [ "True"; "False" ];
          defined_at = None;
          holds_function = None;
+         from_module = None;
+         sealed = false;
        }
   |> Names.add "List"
        {
@@ -81,6 +98,8 @@ let builtin_declarations =
          constructors = [ Coverage.empty_list; Coverage.cons ];
          defined_at = None;
          holds_function = None;
+         from_module = None;
+         sealed = false;
        }
 
 let builtin_constructors =
@@ -94,6 +113,7 @@ let builtin_constructors =
           arity = 0;
           scheme = Function ([], Types.bool);
           declared_at = None;
+          from_module = None;
         }
         constructors)
     Names.empty [ "True"; "False" ]
@@ -103,6 +123,7 @@ let builtin_constructors =
          arity = 0;
          scheme = Function ([], list);
          declared_at = None;
+         from_module = None;
        }
   |> Names.add Coverage.cons
        {
@@ -110,6 +131,7 @@ let builtin_constructors =
          arity = 2;
          scheme = Function ([ element; list ], list);
          declared_at = None;
+         from_module = None;
        }
 
 (* Whether [ty] is known to be a list, of whatever. *)
@@ -141,7 +163,57 @@ type origin =
           from a function that is checked with it: it has one type there. The
           list says which of its parameters are annotated. *)
 
-type entry = { binding : binding; defined_at : Location.t; origin : origin }
+type entry = {
+  binding : binding;
+  defined_at : Location.t;
+      (** For a name of another module, where this file imports it. *)
+  origin : origin;
+  imported_from : string option;
+      (** The module that declares it, unless that is this file. *)
+}
+
+(* What a module that has been checked offers to the files that are checked
+   after it. A type of a module is known to the whole program as [Shape.Shape],
+   its module and then its own name, which no two types share; that is how the
+   types in here are named. A built-in type goes by its name alone. *)
+type interface = {
+  module_name : string;
+  values : Types.t Names.t;
+      (** The values and functions it exposes, by name. Its [main] is never one
+          of them. *)
+  private_values : Name_set.t;
+      (** The values and functions it declares and does not expose. *)
+  types : declared Names.t;
+      (** Every type it declares, exposed or not, by its own name. A type that
+          the importing file cannot name can still reach it, inside a type that
+          it can. *)
+  exposed_types : bool Names.t;
+      (** The types it exposes, by name, each with whether its constructors are
+          exposed too. *)
+  constructors : constructor Names.t;
+      (** Every constructor it declares, by its own name. *)
+}
+
+(* A module that the file being checked imports. *)
+type imported = {
+  interface : interface;
+  imported_at : Location.t;  (** Its name in the [import]. *)
+  bare_values : Location.t Names.t;
+      (** The values and functions that the import lists, which the file writes
+          without the module in front, each with where it is listed. *)
+  bare_types : Location.t Names.t;  (** The types that the import lists. *)
+  bare_constructors : Location.t Names.t;
+      (** The constructors of the types that the import lists with [(..)], each
+          with where its type is listed. *)
+}
+
+(* What a file knows of the modules of its program. *)
+type modules = {
+  own : string option;
+      (** The name of the file's own module, if it has a header. *)
+  imports : imported Names.t;
+      (** The modules it imports, by the names it calls them. *)
+}
 
 (* A type variable in scope, and the [fun] whose signature introduced it. *)
 type type_variable = {
@@ -194,13 +266,19 @@ type unfinished = {
 }
 
 type env = {
-  types : declared Names.t;  (** The declared types of the file, by name. *)
+  modules : modules;
+  types : declared Names.t;
+      (** The declared types that the file can come across, by the name it
+          writes each one with: its own and the ones an import lists bare, and
+          [Shape.Shape] for a type of another module. One type has one name
+          here, and two types never share one. *)
   constructors : constructor Names.t;
-      (** Every constructor of the file, by name. A constructor belongs to one
-          type. *)
+      (** Every constructor that the file can write, by the name it writes it
+          with, as for a type. A constructor belongs to one type. *)
   names : entry Names.t;
       (** Everything in scope, by name. Shadowing is not allowed, so one flat
-          map is enough. *)
+          map is enough. A value of another module is here as [Shape.area], and
+          under its bare name as well if the import lists it. *)
   type_variables : type_variable Names.t;
       (** The type variables of the [fun]s around this point. *)
   level : int;
@@ -277,24 +355,298 @@ let listed names =
   | last :: rest ->
       Printf.sprintf "%s and %s" (String.concat ", " (List.rev rest)) last
 
-(* "the constructors of `Shape` are `Circle` and `Rectangle`" *)
-let its_constructors env type_name =
-  let names = (Names.find type_name env.types).constructors in
-  Printf.sprintf "the %s of `%s` %s %s"
-    (plural (List.length names) "constructor")
-    type_name
-    (if List.length names = 1 then "is" else "are")
-    (listed names)
+(* "the constructors of `Shape` are `Circle` and `Rectangle`", or that they
+   are another module's business. *)
+let constructors_of (types : declared Names.t) type_name =
+  match Names.find type_name types with
+  | { sealed = true; from_module = Some module_name; _ } ->
+      Printf.sprintf "the constructors of `%s` are private to `%s`" type_name
+        module_name
+  | { constructors = names; _ } ->
+      Printf.sprintf "the %s of `%s` %s %s"
+        (plural (List.length names) "constructor")
+        type_name
+        (if List.length names = 1 then "is" else "are")
+        (listed names)
+
+let its_constructors env type_name = constructors_of env.types type_name
 
 (* The first hint there is. More specific hints go first. *)
 let first_hint hints = List.find_map Fun.id hints
 
+(* The built-in functions that a standard module will hold, by the module
+   and the name they will have there. *)
+let future_names =
+  [
+    (("Int", "to_float"), "to_float");
+    (("Int", "to_string"), "int_to_string");
+    (("Float", "round"), "round");
+    (("Float", "floor"), "floor");
+    (("Float", "ceiling"), "ceiling");
+    (("Float", "truncate"), "truncate");
+    (("Float", "to_string"), "float_to_string");
+  ]
+
+(* The module that the first part of [name] means to a file that knows
+   [modules]. [types] is the types the file can name and [owner_of] finds the
+   type of a constructor, both to say what the first part is instead. *)
+let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
+    (name : Ast.qualified) : imported =
+  let qualifier = name.qualifier in
+  match Names.find_opt qualifier.node modules.imports with
+  | Some imported -> imported
+  | None ->
+      if modules.own = Some qualifier.node then
+        Diagnostics.fail qualifier.location
+          ~hint:
+            (Printf.sprintf
+               "write `%s`: this file is the module `%s`, and its own names \
+                stand without it"
+               name.name.node qualifier.node)
+          "a module does not qualify its own names"
+      else if List.mem qualifier.node Loader.reserved then
+        Diagnostics.fail qualifier.location
+          ~hint:
+            (match
+               List.assoc_opt (qualifier.node, name.name.node) future_names
+             with
+            | Some builtin ->
+                Printf.sprintf
+                  "the name is kept for the standard library, which is not \
+                   built; until it is, `%s` is the built-in function `%s`"
+                  (Ast.qualified_source name)
+                  builtin
+            | None ->
+                "the name is kept for the standard library, which is not built")
+          (Printf.sprintf "the module `%s` does not exist yet" qualifier.node)
+      else if
+        List.mem_assoc qualifier.node primitive_types
+        || Names.mem qualifier.node types
+      then
+        Diagnostics.fail qualifier.location
+          ~hint:
+            (match owner_of name.name.node with
+            | Some owner when owner = qualifier.node ->
+                Printf.sprintf
+                  "`%s` is a constructor of `%s`, and a constructor is written \
+                   on its own: `%s`"
+                  name.name.node owner name.name.node
+            | _ ->
+                "only a module goes in front of a dot, as in `Shape.area` \
+                 after `import Shape`")
+          (Printf.sprintf "`%s` is a type, not a module" qualifier.node)
+      else
+        Diagnostics.fail qualifier.location
+          ~hint:
+            (Printf.sprintf
+               "a name of another module needs an import: write `import %s` \
+                above the first declaration of this file"
+               qualifier.node)
+          (Printf.sprintf "the module `%s` is not imported" qualifier.node)
+
+(* What a module exposes, for a hint: "`Shape` exposes the types `Shape` and
+   `Size`". *)
+let exposes (interface : interface) what names =
+  match names with
+  | [] ->
+      Printf.sprintf "`%s` exposes no %s" interface.module_name
+        (match what with
+        | "value" -> "values or functions"
+        | what -> what ^ "s")
+  | [ only ] when what = "value" ->
+      Printf.sprintf "`%s` exposes `%s`" interface.module_name only
+  | names when what = "value" ->
+      Printf.sprintf "`%s` exposes %s" interface.module_name (listed names)
+  | names ->
+      Printf.sprintf "`%s` exposes the %s %s" interface.module_name
+        (plural (List.length names) what)
+        (listed names)
+
+(* The constructors that [interface] exposes. *)
+let exposed_constructors (interface : interface) =
+  Names.fold
+    (fun name (constructor : constructor) found ->
+      match Names.find_opt constructor.of_type interface.exposed_types with
+      | Some true -> name :: found
+      | Some false | None -> found)
+    interface.constructors []
+  |> List.rev
+
+(* Fail because the module [interface] declares [name] and does not expose it.
+   [what] says what the name is, where that is not plain. *)
+let private_to (interface : interface) ?(what = "") (name : string Ast.located)
+    =
+  let module_name = interface.module_name in
+  Diagnostics.fail name.location
+    ~hint:
+      (Printf.sprintf
+         "%s`%s` is private to `%s`; to use it in another file, add it to the \
+          list in `module %s exposing (…)`"
+         what name.node module_name module_name)
+    (Printf.sprintf "`%s` does not expose `%s`" module_name name.node)
+
+(* Fail unless [interface] exposes a value or a function called [name]. *)
+let offers_value (interface : interface) (name : string Ast.located) =
+  let module_name = interface.module_name in
+  if name.node = "main" then
+    Diagnostics.fail name.location
+      ~hint:
+        (Printf.sprintf
+           "`main` is what a program runs, and it belongs to its own file; for \
+            a value that other files use too, declare it in `%s` under another \
+            name and expose that"
+           module_name)
+      "the `main` of a module cannot be used in another module";
+  if not (Names.mem name.node interface.values) then
+    if Name_set.mem name.node interface.private_values then
+      private_to interface name
+    else
+      Diagnostics.fail name.location
+        ~hint:
+          (exposes interface "value"
+             (List.map fst (Names.bindings interface.values)))
+        (Printf.sprintf "the module `%s` has no value named `%s`" module_name
+           name.node)
+
+(* Fail unless [interface] exposes a type called [name]. *)
+let offers_type (interface : interface) (name : string Ast.located) =
+  let module_name = interface.module_name in
+  if not (Names.mem name.node interface.exposed_types) then
+    if Names.mem name.node interface.types then
+      private_to interface ~what:"the type " name
+    else
+      match Names.find_opt name.node interface.constructors with
+      | Some constructor ->
+          Diagnostics.fail name.location
+            ~hint:
+              (Printf.sprintf
+                 "`%s.%s` is a constructor, not a type; the type it belongs to \
+                  is `%s.%s`"
+                 module_name name.node module_name constructor.of_type)
+            (Printf.sprintf "the module `%s` has no type named `%s`" module_name
+               name.node)
+      | None ->
+          Diagnostics.fail name.location
+            ~hint:
+              (exposes interface "type"
+                 (List.map fst (Names.bindings interface.exposed_types)))
+            (Printf.sprintf "the module `%s` has no type named `%s`" module_name
+               name.node)
+
+(* Fail unless [interface] exposes a constructor called [name]. *)
+let offers_constructor (interface : interface) (name : string Ast.located) =
+  let module_name = interface.module_name in
+  match Names.find_opt name.node interface.constructors with
+  | Some constructor -> (
+      match Names.find_opt constructor.of_type interface.exposed_types with
+      | Some true -> ()
+      | Some false ->
+          Diagnostics.fail name.location
+            ~hint:
+              (Printf.sprintf
+                 "`%s` exposes the type `%s` without its constructors, so only \
+                  `%s` can build a value of it or take one apart; use the \
+                  functions that `%s` exposes for that"
+                 module_name constructor.of_type module_name module_name)
+            (Printf.sprintf "the constructor `%s` is private to `%s`" name.node
+               module_name)
+      | None ->
+          Diagnostics.fail name.location
+            ~hint:
+              (Printf.sprintf
+                 "its type, `%s`, is private to `%s` too; to use it in another \
+                  file, add `%s(..)` to the list in `module %s exposing (…)`"
+                 constructor.of_type module_name constructor.of_type module_name)
+            (Printf.sprintf "the constructor `%s` is private to `%s`" name.node
+               module_name))
+  | None ->
+      Diagnostics.fail name.location
+        ~hint:
+          (if Names.mem name.node interface.exposed_types then
+             Printf.sprintf "`%s` is a type of `%s`, not a constructor"
+               name.node module_name
+           else exposes interface "constructor" (exposed_constructors interface))
+        (Printf.sprintf "the module `%s` has no constructor named `%s`"
+           module_name name.node)
+
+(* The first imported module, by name, of which [offers] holds. *)
+let offering (modules : modules) offers =
+  Names.fold
+    (fun name (imported : imported) found ->
+      match found with
+      | Some _ -> found
+      | None -> if offers imported.interface then Some name else None)
+    modules.imports None
+
+(* What to say about a name that is not in scope and that an imported module
+   exposes: it is written with the module, unless the import lists it. *)
+let value_elsewhere modules name =
+  Option.map
+    (fun module_name ->
+      Printf.sprintf
+        "`%s` exposes `%s`: write `%s.%s`, or list it in the import, as in \
+         `import %s exposing (%s)`"
+        module_name name module_name name module_name name)
+    (offering modules (fun interface -> Names.mem name interface.values))
+
+let type_elsewhere modules name =
+  Option.map
+    (fun module_name ->
+      Printf.sprintf
+        "`%s` exposes the type `%s`: write `%s.%s`, or list it in the import, \
+         as in `import %s exposing (%s)`"
+        module_name name module_name name module_name name)
+    (offering modules (fun interface -> Names.mem name interface.exposed_types))
+
+let constructor_elsewhere modules name =
+  Option.map
+    (fun (module_name, type_name) ->
+      Printf.sprintf
+        "`%s` exposes the constructor `%s`: write `%s.%s`, or import its type \
+         with its constructors, as in `import %s exposing (%s(..))`"
+        module_name name module_name name module_name type_name)
+    (Names.fold
+       (fun module_name (imported : imported) found ->
+         match (found, Names.find_opt name imported.interface.constructors) with
+         | Some _, _ | None, None -> found
+         | None, Some constructor -> (
+             match
+               Names.find_opt constructor.of_type
+                 imported.interface.exposed_types
+             with
+             | Some true -> Some (module_name, constructor.of_type)
+             | Some false | None -> None))
+       modules.imports None)
+
+(* The name that the tables of a file hold a type, a constructor or a value
+   of another module under: the name alone where the import lists it, and
+   otherwise the way [name] is written. Each fails if the module is not
+   imported, or does not expose such a name. *)
+let type_key modules ~types ~owner_of (name : Ast.qualified) =
+  let imported = module_of modules ~types ~owner_of name in
+  offers_type imported.interface name.name;
+  if Names.mem name.name.node imported.bare_types then name.name.node
+  else Ast.qualified_source name
+
+let constructor_key modules ~types ~owner_of (name : Ast.qualified) =
+  let imported = module_of modules ~types ~owner_of name in
+  offers_constructor imported.interface name.name;
+  if Names.mem name.name.node imported.bare_constructors then name.name.node
+  else Ast.qualified_source name
+
+let value_key modules ~types ~owner_of (name : Ast.qualified) =
+  let imported = module_of modules ~types ~owner_of name in
+  offers_value imported.interface name.name;
+  Ast.qualified_source name
+
 (* The type an annotation spells. [variable] says what a type variable means
    where the annotation is written, and [in_a_type] is whether that is in a
    [type] declaration, where a type variable is a parameter of the type. *)
-let rec resolve_type ?(in_a_type = false) ~(types : declared Names.t) ~owner_of
-    ~variable (annotation : Ast.type_expr) : Types.t =
-  let resolve_type = resolve_type ~in_a_type ~types ~owner_of ~variable in
+let rec resolve_type ?(in_a_type = false) ~modules ~(types : declared Names.t)
+    ~owner_of ~variable (annotation : Ast.type_expr) : Types.t =
+  let resolve_type =
+    resolve_type ~in_a_type ~modules ~types ~owner_of ~variable
+  in
   let is_a_type name =
     List.mem_assoc name primitive_types || Names.mem name types
   in
@@ -307,13 +659,14 @@ let rec resolve_type ?(in_a_type = false) ~(types : declared Names.t) ~owner_of
         | None ->
             Diagnostics.fail annotation.location
               ~hint:
-                (match owner_of name with
-                | Some owner ->
+                (match (owner_of name, type_elsewhere modules name) with
+                | Some owner, _ ->
                     Printf.sprintf
                       "`%s` is a constructor, not a type; the type it belongs \
                        to is `%s`"
                       name owner
-                | None -> (
+                | None, Some elsewhere -> elsewhere
+                | None, None -> (
                     match name with
                     | "Char" | "Character" | "Rune" ->
                         "there is no type for a single character; one \
@@ -367,15 +720,65 @@ let rec resolve_type ?(in_a_type = false) ~(types : declared Names.t) ~owner_of
   | TypeFunction (params, result) ->
       let params = List.map resolve_type params in
       Function (params, resolve_type result)
+  | TypeQualified (name, arguments) ->
+      (* A type of another module, under the name the file has it by. *)
+      let key = type_key modules ~types ~owner_of name in
+      resolve_type { annotation with node = TypeName (key, arguments) }
 
 (* The type that [annotation] spells where [env] is in scope. *)
 let annotated_type env ~variable annotation =
-  resolve_type ~types:env.types
+  resolve_type ~modules:env.modules ~types:env.types
     ~owner_of:(fun name ->
       Option.map
-        (fun constructor -> constructor.of_type)
+        (fun (constructor : constructor) -> constructor.of_type)
         (Names.find_opt name env.constructors))
     ~variable annotation
+
+(* The type that a constructor in scope belongs to. *)
+let owner_in env name =
+  Option.map
+    (fun (constructor : constructor) -> constructor.of_type)
+    (Names.find_opt name env.constructors)
+
+(* [expr], with a name of another module written as the name that [env] holds
+   it under: [Shape.area] is a value called ["Shape.area"], and [Shape.Circle]
+   is the constructor ["Circle"] if the import lists the type with [(..)].
+   From there on, such a name is checked like any other. *)
+let unqualified env (expr : Ast.expr) : Ast.expr =
+  let owner_of = owner_in env in
+  match expr.node with
+  | QualifiedVar name ->
+      {
+        expr with
+        node = Var (value_key env.modules ~types:env.types ~owner_of name);
+      }
+  | QualifiedConstructor name ->
+      {
+        expr with
+        node =
+          Constructor
+            (constructor_key env.modules ~types:env.types ~owner_of name);
+      }
+  | _ -> expr
+
+(* The same for a pattern. *)
+let unqualified_pattern env (pattern : Ast.pattern) : Ast.pattern =
+  match pattern.node with
+  | PatternQualified (name, arguments) ->
+      let key =
+        constructor_key env.modules ~types:env.types ~owner_of:(owner_in env)
+          name
+      in
+      {
+        pattern with
+        node =
+          PatternConstructor
+            ( Ast.mk
+                (Location.merge name.qualifier.location name.name.location)
+                key,
+              arguments );
+      }
+  | _ -> pattern
 
 (* What a type variable means in the annotation of a value or of an [fn]
    parameter: the variable of that name in scope. Only the signature of a
@@ -546,19 +949,28 @@ let ensure_new ?(in_pattern = false) (env : env) (name : string Ast.located) =
   match Names.find_opt name.node env.names with
   | None -> ()
   | Some existing ->
+      let other =
+        match existing.imported_from with
+        | Some module_name ->
+            Printf.sprintf "`%s` is imported from `%s` on line %d" name.node
+              module_name existing.defined_at.position.line
+        | None ->
+            Printf.sprintf "`%s` is also defined on line %d" name.node
+              existing.defined_at.position.line
+      in
       Diagnostics.fail name.location
         ~hint:
           (if in_pattern then
              Printf.sprintf
-               "`%s` is also defined on line %d, and a name in a pattern \
-                always introduces a new value; to test for being equal to \
-                `%s`, match another name and compare the two in the branch"
-               name.node existing.defined_at.position.line name.node
+               "%s, and a name in a pattern always introduces a new value; to \
+                test for being equal to `%s`, match another name and compare \
+                the two in the branch"
+               other name.node
            else
              Printf.sprintf
-               "`%s` is also defined on line %d, and a name cannot be \
-                redefined while another definition of it is in scope"
-               name.node existing.defined_at.position.line)
+               "%s, and a name cannot be redefined while another definition of \
+                it is in scope"
+               other)
         (Printf.sprintf "`%s` is already defined" name.node)
 
 (* Bring [name] into scope with a type. *)
@@ -567,7 +979,12 @@ let bind (env : env) (name : string Ast.located) ty origin =
     env with
     names =
       Names.add name.node
-        { binding = Value ty; defined_at = name.location; origin }
+        {
+          binding = Value ty;
+          defined_at = name.location;
+          origin;
+          imported_from = None;
+        }
         env.names;
   }
 
@@ -805,9 +1222,15 @@ let in_progress_hint env (callee : Ast.expr) index param =
    not given its arguments. Where a function is wanted, the constructor is
    meant as one, and it is its type that does not fit. *)
 let unapplied_hint (expr : Ast.expr) ~expected ~actual =
-  match (expr.node, resolve actual, resolve expected) with
-  | Constructor _, _, (Function _ | Variable { contents = Rigid _ }) -> None
-  | Constructor name, Function (arguments, _), _ ->
+  let constructor =
+    match expr.node with
+    | Constructor name -> Some name
+    | QualifiedConstructor name -> Some (Ast.qualified_source name)
+    | _ -> None
+  in
+  match (constructor, resolve actual, resolve expected) with
+  | Some _, _, (Function _ | Variable { contents = Rigid _ }) -> None
+  | Some name, Function (arguments, _), _ ->
       let count = List.length arguments in
       Some
         (Printf.sprintf
@@ -861,13 +1284,17 @@ let infinite_type (at : Location.t) variable ty =
 
 let same_question = "two functions cannot be tested for being the same"
 
-(* Why the declared type [name] has no [==]: what [holds] says, in words. *)
-let holder_reason name { constructor; inside } =
-  match inside with
-  | None ->
+(* Why the declared type [name] has no [==]: what [holds] says, in words. A
+   type whose constructors the file cannot name is not explained by them. *)
+let holder_reason env name { constructor; inside } =
+  match (Names.find name env.types, inside) with
+  | { sealed = true; _ }, _ ->
+      Printf.sprintf "a value of `%s` holds a function, and %s" name
+        same_question
+  | _, None ->
       Printf.sprintf "the constructor `%s` of `%s` carries a function, and %s"
         constructor name same_question
-  | Some other ->
+  | _, Some other ->
       Printf.sprintf
         "the constructor `%s` of `%s` carries a value of `%s`, which holds a \
          function, and %s"
@@ -911,7 +1338,7 @@ let unmet_hint env ~expected ~actual (need : Types.need) ~needed_by ~lacking =
     | _, Variable { contents = Rigid (name, _, None) } ->
         Some (unconstrained_reason env name need)
     | Eq, Named (name, _) ->
-        Option.map (holder_reason name)
+        Option.map (holder_reason env name)
           (Names.find name env.types).holds_function
     | Eq, _ -> Some same_question
     | Comparable, _ -> None
@@ -1015,7 +1442,8 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
            "`%s` cannot compare functions, but this is %s, which holds one"
            symbol (a ty))
   | Equality, _, Some (A_holder (name, holds)) ->
-      Diagnostics.fail operand.location ~hint:(holder_reason name holds)
+      Diagnostics.fail operand.location
+        ~hint:(holder_reason env name holds)
         (Printf.sprintf
            "`%s` cannot compare functions, but this is %s, which holds one"
            symbol (a ty))
@@ -1249,6 +1677,11 @@ let unknown_constructor env (name : string Ast.located) ~matched =
        else if Names.mem name.node env.types then
          Printf.sprintf "`%s` is a type, not a constructor; %s" name.node
            (its_constructors env name.node)
+       else if Names.mem name.node env.modules.imports then
+         Printf.sprintf
+           "`%s` is a module, not a constructor; a name of a module is written \
+            with a dot, as in `%s.name`"
+           name.node name.node
        else
          (* [Nil] and [Cons], as other languages name what a list is built
             from. *)
@@ -1257,6 +1690,9 @@ let unknown_constructor env (name : string Ast.located) ~matched =
            "a list with a first element is written `first :: rest`"
          in
          match (name.node, Option.map resolve matched) with
+         | _ when Option.is_some (constructor_elsewhere env.modules name.node)
+           ->
+             Option.get (constructor_elsewhere env.modules name.node)
          | ("Nil" | "Empty"), (Some (Named ("List", _)) | None) -> empty
          | "Cons", (Some (Named ("List", _)) | None) -> in_front
          | _, Some (Named ("List", _)) ->
@@ -1292,6 +1728,7 @@ let takes_no_arguments (at : Location.t) name =
    is the expression that the value comes from, for the pattern of a whole
    branch. *)
 let rec check_pattern ?subject env (pattern : Ast.pattern) matched : env =
+  let pattern = unqualified_pattern env pattern in
   (* Why the value is not what the pattern takes apart, where that can be
      said. *)
   let why () =
@@ -1333,6 +1770,8 @@ let rec check_pattern ?subject env (pattern : Ast.pattern) matched : env =
   in
   match pattern.node with
   | PatternWildcard -> env
+  | PatternQualified _ ->
+      invalid_arg "Type_checker: a pattern that kept its module"
   | PatternName name ->
       let name = Ast.mk pattern.location name in
       ensure_new ~in_pattern:true env name;
@@ -1414,10 +1853,15 @@ let rec check_pattern ?subject env (pattern : Ast.pattern) matched : env =
         (fun env argument ty -> check_pattern env argument ty)
         env arguments argument_types
 
-(* A pattern as {!Coverage} sees it. *)
-let rec simplified (pattern : Ast.pattern) : Coverage.pattern =
-  match pattern.node with
+(* A pattern as {!Coverage} sees it. A constructor goes by the name that
+   [env] holds it under, so that one written with its module and one written
+   without are the same constructor. *)
+let rec simplified env (pattern : Ast.pattern) : Coverage.pattern =
+  let simplified = simplified env in
+  match (unqualified_pattern env pattern).node with
   | PatternWildcard | PatternName _ -> Anything
+  | PatternQualified _ ->
+      invalid_arg "Type_checker: a pattern that kept its module"
   | PatternInt number -> Number number
   | PatternString text -> Text text
   | PatternConstructor (name, arguments) ->
@@ -1443,7 +1887,7 @@ let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
   let patterns =
     List.fold_left
       (fun earlier (branch : Ast.branch) ->
-        let pattern = simplified branch.pattern in
+        let pattern = simplified env branch.pattern in
         if
           Coverage.unreachable ~siblings ~earlier:(List.map snd earlier) pattern
         then begin
@@ -1511,11 +1955,32 @@ let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
    messages, so that an [fn] with the wrong number of parameters, or one
    written where no function belongs, is reported as that. *)
 let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
+  let expr = unqualified env expr in
   match expr.node with
   | Int _ -> Int
   | Float _ -> Float
   | String _ -> String
   | List elements -> infer_list ?expected env elements
+  | QualifiedVar _ | QualifiedConstructor _ ->
+      invalid_arg "Type_checker: a name that kept its module"
+  | Binary (Cons, { node = Constructor module_name; location }, right)
+    when Names.mem module_name env.modules.imports
+         && not (Names.mem module_name env.constructors) ->
+      (* [Shape::area], as Rust and C++ reach into a module. *)
+      let wanted =
+        match right.node with
+        | Var name
+        | Constructor name
+        | Call ({ node = Var name | Constructor name; _ }, _) ->
+            name
+        | _ -> "name"
+      in
+      Diagnostics.fail location
+        ~hint:
+          (Printf.sprintf
+             "write `%s.%s`; `::` puts an element in front of a list"
+             module_name wanted)
+        "a name of a module is written with a dot, not with `::`"
   | Constructor name -> (
       match Names.find_opt name env.constructors with
       | Some constructor -> (
@@ -1547,6 +2012,7 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
             (Printf.sprintf "the type of `%s` is not known at this point" name)
       | None ->
           Diagnostics.fail expr.location
+            ?hint:(value_elsewhere env.modules name)
             (Printf.sprintf "there is no value named `%s` in scope" name))
   | Unary (op, operand) ->
       let expected : Types.t =
@@ -1881,6 +2347,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
 
 and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr) arguments :
     Types.t =
+  let callee = unqualified env callee in
   (* Anything that is a function can be called. Messages name it when it has a
      name. *)
   let name =
@@ -1897,6 +2364,7 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr) arguments :
     match callee.node with
     | Var name when Option.is_none (lookup env name) ->
         Diagnostics.fail callee.location
+          ?hint:(value_elsewhere env.modules name)
           (Printf.sprintf "there is no function named `%s` in scope" name)
     | Constructor name when not (Names.mem name env.constructors) ->
         (* What the call is expected to build says which constructors there
@@ -2460,7 +2928,7 @@ let check_group env (group : Ast.decl list) : env =
    one that was just added can be added, so a round looks at those and no
    others: going through every type each time would take a time that grows
    with the square of how many there are, when each is held by the next. *)
-let functions_held (types : declared Names.t)
+let functions_held ~(own : Name_set.t) (types : declared Names.t)
     (constructors : constructor Names.t) : declared Names.t =
   let rec held types ty =
     match resolve ty with
@@ -2491,15 +2959,17 @@ let functions_held (types : declared Names.t)
         Hashtbl.add mentioned_by name owner;
         List.iter (note owner) arguments
   in
-  Names.iter
-    (fun owner (declared : declared) ->
+  (* Only the types of this file are in question: what a type of another
+     module holds was settled when that module was checked. *)
+  Name_set.iter
+    (fun owner ->
       List.iter
         (fun name ->
           match (Names.find name constructors).scheme with
           | Function (arguments, _) -> List.iter (note owner) arguments
           | _ -> ())
-        declared.constructors)
-    types;
+        (Names.find owner types).constructors)
+    own;
   let rec settle types candidates =
     let found =
       Name_set.fold
@@ -2530,16 +3000,19 @@ let functions_held (types : declared Names.t)
                  (Hashtbl.find_all mentioned_by name))
              Name_set.empty found)
   in
-  settle types
-    (Names.fold (fun name _ all -> Name_set.add name all) types Name_set.empty)
+  settle types own
 
 (* What the [type] declarations of a file say: its types and its constructors,
-   by name. A type can mention any type of the file, itself included, so the
-   names are gathered before any constructor is looked at. *)
-let declare_types (declarations : Ast.type_decl list) =
+   by name, added to [types] and [constructors], which hold the built-in ones
+   and what the imports of the file bring. A type can mention any type of the
+   file, itself included, so the names are gathered before any constructor is
+   looked at. *)
+let declare_types ~modules ~(types : declared Names.t)
+    ~(constructors : constructor Names.t) (declarations : Ast.type_decl list) =
   let is_a_type types name =
     List.mem_assoc name primitive_types || Names.mem name types
   in
+  let known_constructors = constructors in
   let types =
     List.fold_left
       (fun types (decl : Ast.type_decl) ->
@@ -2549,6 +3022,13 @@ let declare_types (declarations : Ast.type_decl list) =
             (Printf.sprintf "the type `%s` is already defined" name.node)
         in
         (match (Names.find_opt name.node types : declared option) with
+        | Some { defined_at = Some imported_at; from_module = Some from; _ } ->
+            already_defined
+              (Printf.sprintf
+                 "`%s` is imported from `%s` on line %d, and a file has one \
+                  type of a name; leave it out of that list, and write `%s.%s` \
+                  for that one"
+                 name.node from imported_at.position.line from name.node)
         | Some { defined_at = Some defined_at; _ } ->
             already_defined
               (Printf.sprintf
@@ -2573,9 +3053,11 @@ let declare_types (declarations : Ast.type_decl list) =
                 decl.constructors;
             defined_at = Some name.location;
             holds_function = None;
+            from_module = None;
+            sealed = false;
           }
           types)
-      builtin_declarations declarations
+      types declarations
   in
   (* The type that lists each constructor, for a message about a constructor
      written where a type belongs. *)
@@ -2642,6 +3124,17 @@ let declare_types (declarations : Ast.type_decl list) =
                       Printf.sprintf
                         "`%s` is a constructor of the built-in type `%s`"
                         name.node existing.of_type
+                  | Some imported_at when Option.is_some existing.from_module ->
+                      Printf.sprintf
+                        "`%s` is a constructor of `%s`, which is imported from \
+                         `%s` on line %d, and a constructor belongs to one \
+                         type; import `%s` without its `(..)`, and write \
+                         `%s.%s` for that one"
+                        name.node existing.of_type
+                        (Option.get existing.from_module)
+                        imported_at.position.line existing.of_type
+                        (Option.get existing.from_module)
+                        name.node
                   | Some _ when existing.of_type = type_name ->
                       Printf.sprintf "`%s` is listed twice in `%s`" name.node
                         type_name
@@ -2705,7 +3198,7 @@ let declare_types (declarations : Ast.type_decl list) =
           | _ -> ());
           let arguments =
             List.map
-              (resolve_type ~in_a_type:true ~types ~owner_of ~variable)
+              (resolve_type ~in_a_type:true ~modules ~types ~owner_of ~variable)
               constructor.fields
           in
           Names.add name.node
@@ -2714,6 +3207,7 @@ let declare_types (declarations : Ast.type_decl list) =
               arity = List.length arguments;
               scheme = Function (arguments, result);
               declared_at = Some name.location;
+              from_module = None;
             }
             constructors)
         constructors decl.constructors
@@ -2731,23 +3225,501 @@ let declare_types (declarations : Ast.type_decl list) =
       decl.params;
     constructors
   in
-  let constructors = List.fold_left declare builtin_constructors declarations in
-  (functions_held types constructors, constructors)
+  let constructors = List.fold_left declare known_constructors declarations in
+  let own =
+    List.fold_left
+      (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
+      Name_set.empty declarations
+  in
+  (functions_held ~own types constructors, constructors)
+
+(* The name that a file gives the type which the whole program knows as
+   [known], given the modules it imports: the name alone where an import lists
+   the type, and otherwise the module and the name, [Shape.Shape], also for a
+   module that the file does not import. A built-in type has one name. *)
+let view (imports : imported Names.t) known =
+  match String.rindex_opt known '.' with
+  | None -> known
+  | Some dot -> (
+      let module_name = String.sub known 0 dot in
+      let name = String.sub known (dot + 1) (String.length known - dot - 1) in
+      match Names.find_opt module_name imports with
+      | Some imported when Names.mem name imported.bare_types -> name
+      | Some _ | None -> known)
+
+(* The other way: the name that the whole program knows a type under, from
+   the name that a file gives it. [own_types] is the types the file declares.
+   A script is no module, and its types keep their bare names: nothing else
+   ever sees them. *)
+let known_as (modules : modules) ~(own_types : Name_set.t) name =
+  if String.contains name '.' then name
+  else if Name_set.mem name own_types then
+    match modules.own with
+    | Some module_name -> module_name ^ "." ^ name
+    | None -> name
+  else
+    match
+      Names.fold
+        (fun module_name (imported : imported) found ->
+          if Names.mem name imported.bare_types then Some module_name else found)
+        modules.imports None
+    with
+    | Some module_name -> module_name ^ "." ^ name
+    | None -> name
+
+(* What the imports of a file bring into it. *)
+type opened = {
+  modules : modules;
+  types : declared Names.t;
+      (** The built-in types and every type of every module checked so far,
+          under the names of this file. *)
+  constructors : constructor Names.t;
+      (** The built-in constructors and the ones the imports expose. *)
+  names : entry Names.t;  (** The values and functions the imports expose. *)
+}
+
+(* Read the imports of [program], given the [interfaces] of the modules that
+   were checked before it, by name. *)
+let open_imports ~(interfaces : interface Names.t) (program : Ast.program) :
+    opened =
+  (* Where each name that an import lists was listed, and for which module:
+     two imports cannot bring the same name. *)
+  let listed_values = Hashtbl.create 16 in
+  let listed_types = Hashtbl.create 16 in
+  let listed_constructors = Hashtbl.create 16 in
+  let import imports (import : Ast.import) =
+    let module_name = import.module_name.node in
+    let interface =
+      match Names.find_opt module_name interfaces with
+      | Some interface -> interface
+      | None ->
+          Diagnostics.fail import.module_name.location
+            (Printf.sprintf "there is no module named `%s`" module_name)
+    in
+    (* Note that this import lists [name], unless an earlier one did. *)
+    let list_once table (name : string) (at : Location.t) ~already ~advice =
+      match Hashtbl.find_opt table name with
+      | Some (other, (listed_at : Location.t)) ->
+          Diagnostics.fail at
+            ~hint:(advice other listed_at.position.line)
+            already
+      | None -> Hashtbl.replace table name (module_name, at)
+    in
+    let imported, _ =
+      List.fold_left
+        (fun (imported, seen) (item : Ast.exposed) ->
+          let name = Ast.exposed_name item in
+          if List.mem name.node seen then
+            Diagnostics.fail name.location ~hint:"remove one of the two"
+              (Printf.sprintf "`%s` is listed twice" name.node);
+          let imported =
+            match item with
+            | ExposedValue name ->
+                offers_value interface name;
+                list_once listed_values name.node name.location
+                  ~already:(Printf.sprintf "`%s` is already imported" name.node)
+                  ~advice:(fun other line ->
+                    Printf.sprintf
+                      "`%s` is also imported from `%s`, on line %d; leave it \
+                       out of one of the two lists, and write `%s.%s` for this \
+                       one"
+                      name.node other line module_name name.node);
+                {
+                  imported with
+                  bare_values =
+                    Names.add name.node name.location imported.bare_values;
+                }
+            | ExposedType { name; constructors = with_constructors; location }
+              -> (
+                match Names.find_opt name.node interface.exposed_types with
+                | None when Names.mem name.node interface.types ->
+                    offers_type interface name;
+                    imported
+                | None ->
+                    (match Names.find_opt name.node interface.constructors with
+                    | Some constructor
+                      when Names.find_opt constructor.of_type
+                             interface.exposed_types
+                           = Some true ->
+                        Diagnostics.fail name.location
+                          ~hint:
+                            (Printf.sprintf
+                               "a type is imported with all of its \
+                                constructors or with none: write `%s(..)`"
+                               constructor.of_type)
+                          (Printf.sprintf
+                             "`%s` is a constructor, and a constructor is not \
+                              listed on its own"
+                             name.node)
+                    | Some _ -> offers_constructor interface name
+                    | None -> offers_type interface name);
+                    imported
+                | Some exposes_constructors ->
+                    if with_constructors && not exposes_constructors then
+                      Diagnostics.fail location
+                        ~hint:
+                          (Printf.sprintf
+                             "write `%s` without the `(..)`: this file can \
+                              name the type and pass its values along, and \
+                              only `%s` can build one or take one apart"
+                             name.node module_name)
+                        (Printf.sprintf
+                           "`%s` exposes the type `%s` without its constructors"
+                           module_name name.node);
+                    list_once listed_types name.node name.location
+                      ~already:
+                        (Printf.sprintf "the type `%s` is already imported"
+                           name.node) ~advice:(fun other line ->
+                        Printf.sprintf
+                          "`%s` is also imported from `%s`, on line %d; leave \
+                           it out of one of the two lists, and write `%s.%s` \
+                           for this one"
+                          name.node other line module_name name.node);
+                    let constructors =
+                      if with_constructors then
+                        (Names.find name.node interface.types).constructors
+                      else []
+                    in
+                    List.iter
+                      (fun constructor ->
+                        list_once listed_constructors constructor location
+                          ~already:
+                            (Printf.sprintf
+                               "the constructor `%s` is already imported"
+                               constructor) ~advice:(fun other line ->
+                            Printf.sprintf
+                              "`%s` is also a constructor of a type that is \
+                               imported from `%s`, on line %d; write `%s` \
+                               without the `(..)` here, and `%s.%s` for this \
+                               one"
+                              constructor other line name.node module_name
+                              constructor))
+                      constructors;
+                    {
+                      imported with
+                      bare_types =
+                        Names.add name.node name.location imported.bare_types;
+                      bare_constructors =
+                        List.fold_left
+                          (fun bare constructor ->
+                            Names.add constructor location bare)
+                          imported.bare_constructors constructors;
+                    })
+          in
+          (imported, name.node :: seen))
+        ( {
+            interface;
+            imported_at = import.module_name.location;
+            bare_values = Names.empty;
+            bare_types = Names.empty;
+            bare_constructors = Names.empty;
+          },
+          [] )
+        import.exposing
+    in
+    Names.add module_name imported imports
+  in
+  let imports = List.fold_left import Names.empty program.imports in
+  let view = view imports in
+  (* The name this file writes a constructor of [interface] with. *)
+  let constructor_name (interface : interface) name =
+    match Names.find_opt interface.module_name imports with
+    | Some imported when Names.mem name imported.bare_constructors -> name
+    | Some _ | None -> interface.module_name ^ "." ^ name
+  in
+  let types =
+    Names.fold
+      (fun module_name (interface : interface) types ->
+        let imported = Names.find_opt module_name imports in
+        Names.fold
+          (fun name (declared : declared) types ->
+            let in_reach =
+              Option.is_some imported
+              && Names.find_opt name interface.exposed_types = Some true
+            in
+            Names.add
+              (view (module_name ^ "." ^ name))
+              {
+                parameters = declared.parameters;
+                constructors =
+                  (if in_reach then
+                     List.map (constructor_name interface) declared.constructors
+                   else []);
+                defined_at =
+                  (match imported with
+                  | Some imported -> (
+                      match Names.find_opt name imported.bare_types with
+                      | Some listed_at -> Some listed_at
+                      | None -> Some imported.imported_at)
+                  | None -> declared.defined_at);
+                holds_function =
+                  Option.map
+                    (fun { constructor; inside } ->
+                      {
+                        constructor = constructor_name interface constructor;
+                        inside = Option.map view inside;
+                      })
+                    declared.holds_function;
+                from_module = Some module_name;
+                sealed = not in_reach;
+              }
+              types)
+          interface.types types)
+      interfaces builtin_declarations
+  in
+  let constructors =
+    Names.fold
+      (fun module_name (imported : imported) constructors ->
+        let interface = imported.interface in
+        Names.fold
+          (fun name (constructor : constructor) constructors ->
+            match
+              Names.find_opt constructor.of_type interface.exposed_types
+            with
+            | Some true ->
+                Names.add
+                  (constructor_name interface name)
+                  {
+                    of_type = view (module_name ^ "." ^ constructor.of_type);
+                    arity = constructor.arity;
+                    scheme = Types.rename view constructor.scheme;
+                    declared_at =
+                      Some
+                        (Option.value
+                           (Names.find_opt name imported.bare_constructors)
+                           ~default:imported.imported_at);
+                    from_module = Some module_name;
+                  }
+                  constructors
+            | Some false | None -> constructors)
+          interface.constructors constructors)
+      imports builtin_constructors
+  in
+  let names =
+    Names.fold
+      (fun module_name (imported : imported) names ->
+        Names.fold
+          (fun name scheme names ->
+            let entry defined_at =
+              {
+                binding = Value (Types.rename view scheme);
+                defined_at;
+                origin = Stated;
+                imported_from = Some module_name;
+              }
+            in
+            let names =
+              Names.add
+                (module_name ^ "." ^ name)
+                (entry imported.imported_at)
+                names
+            in
+            match Names.find_opt name imported.bare_values with
+            | Some listed_at -> Names.add name (entry listed_at) names
+            | None -> names)
+          imported.interface.values names)
+      imports Names.empty
+  in
+  {
+    modules =
+      {
+        own =
+          Option.map
+            (fun (header : Ast.header) -> header.module_name.node)
+            program.header;
+        imports;
+      };
+    types;
+    constructors;
+    names;
+  }
+
+(* Fail if the header lists a name twice, or something that the file does not
+   declare. [env] has the top-level names of the file in scope. *)
+let check_exposed_names (env : env) (program : Ast.program)
+    (header : Ast.header) =
+  let declares_value name =
+    List.exists
+      (fun decl -> (Ast.decl_name decl).node = name)
+      program.declarations
+  in
+  let declares_type name =
+    List.exists
+      (fun (decl : Ast.type_decl) -> decl.name.node = name)
+      program.types
+  in
+  let only_what_it_declares from =
+    Printf.sprintf
+      "it is imported from `%s`, and a module exposes only what it declares; a \
+       file that needs it imports `%s` too"
+      from from
+  in
+  ignore
+    (List.fold_left
+       (fun seen (item : Ast.exposed) ->
+         let name = Ast.exposed_name item in
+         if List.mem name.node seen then
+           Diagnostics.fail name.location ~hint:"remove one of the two"
+             (Printf.sprintf "`%s` is listed twice" name.node);
+         (match item with
+         | ExposedValue name ->
+             if not (declares_value name.node) then
+               Diagnostics.fail name.location
+                 ~hint:
+                   (match Names.find_opt name.node env.names with
+                   | Some { imported_from = Some from; _ } ->
+                       only_what_it_declares from
+                   | _ when builtin name.node <> None ->
+                       Printf.sprintf
+                         "`%s` is a built-in function, which every file has \
+                          without an import"
+                         name.node
+                   | _ ->
+                       Printf.sprintf
+                         "a module exposes what it declares: declare `%s` in \
+                          this file, or take it out of the list"
+                         name.node)
+                 (Printf.sprintf "`%s` is not declared in this file" name.node)
+         | ExposedType { name; _ } -> (
+             if not (declares_type name.node) then
+               match
+                 ( Names.find_opt name.node env.constructors,
+                   Names.find_opt name.node env.types )
+               with
+               | ( Some { from_module = None; declared_at = Some _; of_type; _ },
+                   _ ) ->
+                   Diagnostics.fail name.location
+                     ~hint:
+                       (Printf.sprintf
+                          "a type is exposed with all of its constructors or \
+                           with none: write `%s(..)`, or `%s` to keep them \
+                           private"
+                          of_type of_type)
+                     (Printf.sprintf
+                        "`%s` is a constructor, and a constructor is not \
+                         listed on its own"
+                        name.node)
+               | _, declared ->
+                   Diagnostics.fail name.location
+                     ~hint:
+                       (match declared with
+                       | Some { from_module = Some from; _ } ->
+                           only_what_it_declares from
+                       | Some { from_module = None; _ } ->
+                           Printf.sprintf
+                             "`%s` is a built-in type, which every file has \
+                              without an import"
+                             name.node
+                       | None when List.mem_assoc name.node primitive_types ->
+                           Printf.sprintf
+                             "`%s` is a built-in type, which every file has \
+                              without an import"
+                             name.node
+                       | None ->
+                           Printf.sprintf
+                             "a module exposes what it declares: declare `type \
+                              %s = …` in this file, or take it out of the list"
+                             name.node)
+                     (Printf.sprintf
+                        "the type `%s` is not declared in this file" name.node)));
+         name.node :: seen)
+       [] header.exposing)
+
+(* Fail if something the header exposes mentions a type of this file that it
+   does not expose: a file that used it would come across a type it cannot
+   name. [env] has the type of every declaration. *)
+let check_exposed_types (env : env) (program : Ast.program)
+    (header : Ast.header) =
+  let own_types =
+    List.fold_left
+      (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
+      Name_set.empty program.types
+  in
+  let exposed_types =
+    List.fold_left
+      (fun exposed (item : Ast.exposed) ->
+        match item with
+        | ExposedType { name; _ } -> Name_set.add name.node exposed
+        | ExposedValue _ -> exposed)
+      Name_set.empty header.exposing
+  in
+  (* The first private type of this file that [ty] mentions. *)
+  let rec private_in ty =
+    match resolve ty with
+    | Int | Float | String | Variable _ -> None
+    | Function (params, result) -> List.find_map private_in (params @ [ result ])
+    | Named (name, arguments) ->
+        if Name_set.mem name own_types && not (Name_set.mem name exposed_types)
+        then Some name
+        else List.find_map private_in arguments
+  in
+  let add_it hidden =
+    Printf.sprintf
+      "add `%s` to the list, which exposes the type and keeps its constructors \
+       private"
+      hidden
+  in
+  List.iter
+    (fun (item : Ast.exposed) ->
+      match item with
+      | ExposedValue name -> (
+          match Names.find_opt name.node env.names with
+          | Some { binding = Value ty; _ } ->
+              Option.iter
+                (fun hidden ->
+                  Diagnostics.fail name.location
+                    ~hint:
+                      (Printf.sprintf "the type of `%s` is `%s`; %s" name.node
+                         (Types.printer [ ty ] ty) (add_it hidden))
+                    (Printf.sprintf
+                       "`%s` is exposed, but its type mentions `%s`, which is \
+                        private"
+                       name.node hidden))
+                (private_in ty)
+          | Some { binding = Unresolved; _ } | None -> ())
+      | ExposedType { constructors = false; _ } -> ()
+      | ExposedType { name; constructors = true; location } ->
+          List.iter
+            (fun constructor ->
+              match (Names.find constructor env.constructors).scheme with
+              | Function (arguments, _) ->
+                  Option.iter
+                    (fun hidden ->
+                      Diagnostics.fail location
+                        ~hint:
+                          (Printf.sprintf
+                             "%s; or write `%s` without the `(..)`, which \
+                              keeps `%s` private too"
+                             (add_it hidden) name.node constructor)
+                        (Printf.sprintf
+                           "`%s(..)` exposes the constructor `%s`, and its \
+                            data mentions `%s`, which is private"
+                           name.node constructor hidden))
+                    (List.find_map private_in arguments)
+              | _ -> ())
+            (Names.find name.node env.types).constructors)
+    header.exposing
 
 (* Check every declaration of [program]. The result is the top-level scope,
    with the type of each declaration, and the top-level values in the order
-   they are computed. *)
-let check_declarations (program : Ast.program) =
+   they are computed. [interfaces] is what the modules checked before this
+   file offer. *)
+let check_declarations ~interfaces (program : Ast.program) =
+  let opened = open_imports ~interfaces program in
   (* Bring every top-level name into scope first, so declarations can refer to
      each other in any order. Only a [fun] whose signature says everything has
      a type at this point. *)
-  let types, constructors = declare_types program.types in
+  let types, constructors =
+    declare_types ~modules:opened.modules ~types:opened.types
+      ~constructors:opened.constructors program.types
+  in
   let empty =
     {
+      modules = opened.modules;
       types;
       constructors;
       equalities = ref [];
-      names = Names.empty;
+      names = opened.names;
       type_variables = Names.empty;
       level = 0;
       inside = [];
@@ -2771,16 +3743,29 @@ let check_declarations (program : Ast.program) =
           env with
           names =
             Names.add name.node
-              { binding; defined_at = name.location; origin = Stated }
+              {
+                binding;
+                defined_at = name.location;
+                origin = Stated;
+                imported_from = None;
+              }
               env.names;
         })
       empty program.declarations
+  in
+  Option.iter (check_exposed_names top_level program) program.header;
+  (* The order of the declarations is decided among the ones of this file:
+     what another module declares is finished. *)
+  let declared_here =
+    Names.filter
+      (fun _ (entry : entry) -> Option.is_none entry.imported_from)
+      top_level.names
   in
   let mentions =
     List.fold_left
       (fun map (decl : Ast.decl) ->
         Names.add (Ast.decl_name decl).node
-          (references top_level.names (Ast.decl_body decl) Name_set.empty)
+          (references declared_here (Ast.decl_body decl) Name_set.empty)
           map)
       Names.empty program.declarations
   in
@@ -2798,7 +3783,9 @@ let check_declarations (program : Ast.program) =
       (Names.find name mentions)
   in
   let groups = dependency_groups ~needs program.declarations in
-  (List.fold_left check_group top_level groups, values)
+  let env = List.fold_left check_group top_level groups in
+  Option.iter (check_exposed_types env program) program.header;
+  (env, values)
 
 (* What the rest of the compiler sees. *)
 
@@ -2819,15 +3806,32 @@ type type_declaration = {
 
 type need = Types.need = Eq | Comparable
 
+type import = {
+  module_name : string;
+  values : string list;
+  constructors : string list;
+}
+
 type checked = {
+  name : string option;
+  imports : import list;
+  exposed : string list option;
   type_declarations : type_declaration list;
   functions : Ast.decl list;
   values : Ast.decl list;
   types : (string * ty) list;
   constraints : (string * (string * need) list) list;
-  main_type : ty;
+  main_type : ty option;
   structural_equalities : Location.t list;
 }
+
+type printed_type = {
+  written : string;
+  type_parameters : string list;
+  built_by : (string * string * ty list) list;
+}
+
+type program = { modules : checked list; printed : printed_type list }
 
 let rec string_of_ty (ty : ty) =
   match ty with
@@ -2866,31 +3870,69 @@ let export_constraints (ty : Types.t) =
   let show = Types.printer [ ty ] in
   List.map (fun (variable, need) -> (show variable, need)) (Types.needs ty)
 
-let check_program (program : Ast.program) : checked =
-  let env, values = check_declarations program in
+(* The types that the arguments of a constructor have, written out. *)
+let exported_arguments (constructor : constructor) =
+  match constructor.scheme with
+  | Types.Function (arguments, _) -> List.map export arguments
+  | _ -> invalid_arg "Type_checker: the type of a constructor is not a function"
+
+(* Check one file of a program. [interfaces] is what the modules checked
+   before it offer, by name. The result comes with what this file offers in
+   turn, if it is a module, and with every declared type of the program so
+   far as this file would write it, which is worked out only when asked for. *)
+let check_file ?(runs = false) ~(interfaces : interface Names.t)
+    (program : Ast.program) :
+    checked * interface option * (unit -> printed_type list) =
+  let env, values = check_declarations ~interfaces program in
   let functions =
     List.filter (fun decl -> not (is_value decl)) program.declarations
   in
   let type_of (name : string) =
     match Names.find_opt name env.names with
-    | Some { binding = Value ty; defined_at; _ } -> Some (ty, defined_at)
-    | Some { binding = Unresolved; _ } | None -> None
+    | Some { binding = Value ty; defined_at; imported_from = None; _ } ->
+        Some (ty, defined_at)
+    | Some _ | None -> None
   in
   let main_type =
-    match type_of "main" with
-    | Some (ty, defined_at) ->
+    match (type_of "main", program.header) with
+    | Some (ty, defined_at), _ ->
         main_is_a_value
           ~declared_with_fun:
             (List.exists
                (fun decl -> (Ast.decl_name decl).node = "main")
                functions)
           defined_at ty;
-        export ty
-    | None ->
+        Some (export ty)
+    | None, None ->
         Diagnostics.fail program.eof
           ~hint:"add an entry point, for example `main : Int = 42`"
           "this file has no `main`"
+    | None, Some _ -> None
   in
+  (* A file without a header exposes its [main] like everything else. One with
+     a header has a [main] to run only if the header lists it. *)
+  (match (runs, program.header, main_type) with
+  | true, Some _, None ->
+      Diagnostics.fail program.eof
+        ~hint:
+          "add an entry point, for example `main : Int = 42`, and list `main` \
+           in the header: `midnite run` prints the `main` that a module \
+           exposes"
+        "this file has no `main`"
+  | true, Some header, Some _
+    when not
+           (List.exists
+              (fun item -> (Ast.exposed_name item).node = "main")
+              header.exposing) ->
+      Diagnostics.fail header.module_name.location
+        ~hint:
+          (Printf.sprintf
+             "`midnite run` prints the `main` that a module exposes: add \
+              `main` to the list in `module %s exposing (…)`"
+             header.module_name.node)
+        (Printf.sprintf "`%s` does not expose its `main`"
+           header.module_name.node)
+  | _ -> ());
   let types =
     List.filter_map
       (fun decl ->
@@ -2921,15 +3963,9 @@ let check_program (program : Ast.program) : checked =
           constructors =
             List.map
               (fun (constructor : Ast.constructor_decl) ->
-                match
-                  (Names.find constructor.name.node env.constructors).scheme
-                with
-                | Types.Function (arguments, _) ->
-                    (constructor.name.node, List.map export arguments)
-                | _ ->
-                    invalid_arg
-                      "Type_checker: the type of a constructor is not a \
-                       function")
+                ( constructor.name.node,
+                  exported_arguments
+                    (Names.find constructor.name.node env.constructors) ))
               decl.constructors;
           declared_at = decl.location;
         })
@@ -2948,17 +3984,204 @@ let check_program (program : Ast.program) : checked =
         | _ -> None)
       !(env.equalities)
   in
-  {
-    type_declarations;
-    functions;
-    values;
-    types;
-    constraints;
-    main_type;
-    structural_equalities;
-  }
+  let own_types =
+    List.fold_left
+      (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
+      Name_set.empty program.types
+  in
+  let constructors_of_type name = (Names.find name env.types).constructors in
+  let exposed =
+    Option.map
+      (fun (header : Ast.header) ->
+        List.concat_map
+          (fun (item : Ast.exposed) ->
+            match item with
+            | ExposedValue name -> [ name.node ]
+            | ExposedType { name; constructors = true; _ } ->
+                constructors_of_type name.node
+            | ExposedType { constructors = false; _ } -> [])
+          header.exposing)
+      program.header
+  in
+  let imports =
+    List.map
+      (fun (import : Ast.import) ->
+        let imported = Names.find import.module_name.node env.modules.imports in
+        {
+          module_name = import.module_name.node;
+          values = List.map fst (Names.bindings imported.bare_values);
+          constructors =
+            List.map fst (Names.bindings imported.bare_constructors);
+        })
+      program.imports
+  in
+  (* What this file offers, with every type under the name that the whole
+     program knows it by. *)
+  let interface =
+    Option.map
+      (fun (header : Ast.header) ->
+        let known_as = known_as env.modules ~own_types in
+        let exposed_values, exposed_types =
+          List.fold_left
+            (fun (values, types) (item : Ast.exposed) ->
+              match item with
+              | ExposedValue name -> (Name_set.add name.node values, types)
+              | ExposedType { name; constructors; _ } ->
+                  (values, Names.add name.node constructors types))
+            (Name_set.empty, Names.empty)
+            header.exposing
+        in
+        let declared_values =
+          List.map (fun decl -> (Ast.decl_name decl).node) program.declarations
+        in
+        {
+          module_name = header.module_name.node;
+          values =
+            List.fold_left
+              (fun values name ->
+                match type_of name with
+                | Some (ty, _)
+                  when name <> "main" && Name_set.mem name exposed_values ->
+                    Names.add name (Types.rename known_as ty) values
+                | Some _ | None -> values)
+              Names.empty declared_values;
+          private_values =
+            Name_set.of_list
+              (List.filter
+                 (fun name -> not (Name_set.mem name exposed_values))
+                 declared_values);
+          types =
+            Name_set.fold
+              (fun name types ->
+                let declared = Names.find name env.types in
+                Names.add name
+                  {
+                    declared with
+                    holds_function =
+                      Option.map
+                        (fun (holds : holds_function) ->
+                          {
+                            holds with
+                            inside = Option.map known_as holds.inside;
+                          })
+                        declared.holds_function;
+                  }
+                  types)
+              own_types Names.empty;
+          exposed_types;
+          constructors =
+            Name_set.fold
+              (fun type_name constructors ->
+                List.fold_left
+                  (fun constructors name ->
+                    let constructor = Names.find name env.constructors in
+                    Names.add name
+                      {
+                        constructor with
+                        scheme = Types.rename known_as constructor.scheme;
+                      }
+                      constructors)
+                  constructors
+                  (constructors_of_type type_name))
+              own_types Names.empty;
+        })
+      program.header
+  in
+  let printed () =
+    let view = view env.modules.imports in
+    let of_this_file =
+      List.map
+        (fun (declaration : type_declaration) ->
+          {
+            written = declaration.name;
+            type_parameters = declaration.parameters;
+            built_by =
+              List.map
+                (fun (name, arguments) -> (name, name, arguments))
+                declaration.constructors;
+          })
+        type_declarations
+    in
+    let of_the_modules =
+      List.concat_map
+        (fun (module_name, (interface : interface)) ->
+          let imported = Names.find_opt module_name env.modules.imports in
+          List.map
+            (fun (name, (declared : declared)) ->
+              {
+                written = view (module_name ^ "." ^ name);
+                type_parameters = declared.parameters;
+                built_by =
+                  List.map
+                    (fun constructor ->
+                      ( constructor,
+                        (match imported with
+                        | Some imported
+                          when Names.mem constructor imported.bare_constructors
+                          ->
+                            constructor
+                        | Some _ | None -> module_name ^ "." ^ constructor),
+                        match
+                          (Names.find constructor interface.constructors).scheme
+                        with
+                        | Types.Function (arguments, _) ->
+                            List.map
+                              (fun argument ->
+                                export (Types.rename view argument))
+                              arguments
+                        | _ ->
+                            invalid_arg
+                              "Type_checker: the type of a constructor is not \
+                               a function" ))
+                    declared.constructors;
+              })
+            (Names.bindings interface.types))
+        (Names.bindings interfaces)
+    in
+    of_this_file @ of_the_modules
+  in
+  ( {
+      name =
+        Option.map
+          (fun (header : Ast.header) -> header.module_name.node)
+          program.header;
+      imports;
+      exposed;
+      type_declarations;
+      functions;
+      values;
+      types;
+      constraints;
+      main_type;
+      structural_equalities;
+    },
+    interface,
+    printed )
 
-let check program = Diagnostics.catch (fun () -> check_program program)
+let check_files ~runs (programs : Ast.program list) : program =
+  let rec check interfaces checked = function
+    | [] -> invalid_arg "Type_checker: a program has at least one file"
+    | [ entry ] ->
+        let entry, _, printed = check_file ~runs ~interfaces entry in
+        { modules = List.rev (entry :: checked); printed = printed () }
+    | program :: rest ->
+        let file, interface, _ = check_file ~interfaces program in
+        check
+          (match interface with
+          | Some interface ->
+              Names.add interface.module_name interface interfaces
+          | None -> interfaces)
+          (file :: checked) rest
+  in
+  check Names.empty [] programs
+
+let check_program ?(runs = false) programs =
+  Diagnostics.catch (fun () -> check_files ~runs programs)
+
+let check program =
+  Diagnostics.catch (fun () ->
+      let checked, _, _ = check_file ~interfaces:Names.empty program in
+      checked)
 
 (* A name applied to what it takes, the way a call is written. *)
 let applied name arguments =

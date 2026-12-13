@@ -43,8 +43,8 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **Every other type has `==` without asking for it.** The stricter rule is
   that a type states it can be compared, and it would put that marker on
   nearly every declaration. The reason to withhold equality from a type is to
-  hide how it is built, which only modules can do. A way to opt out can come
-  with them and breaks no program.
+  hide how it is built, which only an opaque type does. An opaque type keeps
+  `==` as well for now, and a way to opt out is an open question.
 - **A declared type has no `<`.** An order that came by itself would be the
   order the constructors are written in, so sorting them alphabetically would
   change what a program does. `Comparable` is `Int` and `Float`.
@@ -102,7 +102,8 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   something.
 - **A constructor belongs to one type.** Two types that shared a `None` would
   need the expected type to choose between them, and a type would then come
-  from a use. Modules are the way to have two.
+  from a use. Modules are the way to have two: the rule holds within a
+  module, and between two of them the module's name says which.
 - **A constructor cannot be written the way another type is, and can
   otherwise have its name.** `type Names = List(String)` is an error because
   it reads as an alias and is not one: it declares a constructor `List`, and
@@ -196,7 +197,8 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   for both would be overloading. A `to_string` that takes anything needs
   either a constraint that says a type can be written out, or a backend that
   can look at a value and tell what it is, which JavaScript nearly can and
-  native code cannot.
+  native code cannot. In their modules they are `Int.to_string` and
+  `Float.to_string`, still two functions.
 - **`midnite run` prints a `main` that is a `String` as its text, and any
   other value the way it is written.** Until there are effects, `main` is all
   a program can say, and a program that builds a report wants the report, not
@@ -285,15 +287,174 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **`round` takes halves away from zero,** as in OCaml, Rust and C.
   JavaScript and Elm round `-2.5` to `-2`.
 - **Built-in names cannot be redefined.** That falls out of no shadowing, and
-  it means `round` or `floor` cannot name a parameter. Modules would ease it,
-  for example as `Float.round`.
+  it means `round` or `floor` cannot name a parameter. The standard library
+  ends it: the function becomes `Float.round`, and no function is in scope by
+  default.
+
+## Why modules are this way
+
+Modules are built for the files of one program, and
+[described](language.md#modules) as they are. The standard library, foreign
+functions, modules in directories and `as` are
+[designed and not built](language.md#the-rest-of-modules). These are the
+choices in both that someone will want to reopen.
+
+- **A module is a file with a header, not a block closed by `end`.** `end` is
+  on a `match` because the grammar had a conflict without it. A module that
+  cannot nest and is alone in its file ends where the file ends, so the word
+  would close nothing. It would put every declaration of every file one level
+  in, and it would make one diagnostic worse: when the last `match` of a file
+  forgets its `end`, the module's `end` would close the `match`, and the
+  error would come at the end of the file and be about the module. Blocks can
+  still be added inside a file that has a header (see the grammar
+  constraints). Taking an `end` away later would change every file.
+- **A module has the name of its file, enforced.** That is what lets
+  `import Geometry` be found from the entry file alone, with no project file.
+  Elixir leaves it a habit and can, because it compiles every file of a
+  project. Of the rules that enforce, this one has a single spelling in the
+  header, in the imports and in the directory. A snake_case file for a
+  capitalised module needs a mapping with awkward corners, such as
+  `HTTPClient`, and taking the name from the file, as OCaml does, leaves it
+  out of a header that is there anyway. The price is capitalised file names.
+  The case is compared with the directory's own listing, because macOS would
+  open `geometry.mn` for `import Geometry` and Linux would not.
+- **A file with no header is a script,** although every file having one is
+  the stricter rule. The header of a file that nothing imports says nothing:
+  its name is never used and its exposing list has no reader. It would be a
+  line on every script and every example. The entry is the file the command
+  names, as in Elm, so no file has to be called `Main`.
+- **No project file yet.** A module is looked for beside the entry and then
+  in the standard library, and that is enough until there are packages:
+  dependencies from elsewhere are the first thing that needs a file to list
+  them.
+- **A module is imported before its name is used.** OCaml and Elixir reach
+  any module by its qualified name with no line at all. Here the imports of a
+  file are everything it depends on, so the compiler finds the files of a
+  program from them, and a cycle is reported at a line that someone wrote.
+- **The word is `import`, not `open`.** In OCaml, F# and Agda `open` means
+  "everything unqualified", which is the one thing the plain form does not
+  do, and `open Foo.Bar as Bar` would open nothing. `exposing` says the same
+  thing in the header and in an import.
+- **Nothing imports everything, and nothing is hidden or renamed.** The
+  module's name is how a program says which `map`, where another language
+  would overload: a data-first library repeats its names, and Elm's core has
+  a `map` in `List`, `Maybe`, `Result`, `Dict`, `Set` and `Array`. Importing
+  two of those whole is a clash on the second import. Under no shadowing an
+  import of everything also takes every name the module exposes from the
+  whole file, including the names it adds later, so a library that added a
+  function would break the files that import it. Allowing shadowing would not
+  rescue it: the later import would win silently, as in OCaml, and a new
+  function in a library could change what a name means in a file nobody
+  touched. `hiding` exists to patch those clashes, and its list names what a
+  file does not use. Renaming one import has one job, to settle a clash, and
+  the qualified name does that at the same length; a renamed function has no
+  definition under its new name, and messages in two files would describe one
+  function under two names. Each of these can be added without breaking a
+  program, and `import Foo exposing (ys as zs)` needs no new word.
+- **A module exposes only what it declares.** A re-export would give one type
+  two public names, and every message that prints a type would have to pick
+  one. The exposing list would no longer be a module's whole interface in one
+  place, and it is one more "everything" form: a name added to the inner
+  module could clash in the outer one. Its uses are the front module of a
+  package and a prelude. There are no packages, and the prelude is a list of
+  imports. To be looked at again with packages.
+- **The default imports bring capitalised names only.** Every unqualified
+  name that is there by default is taken from every file, by no shadowing,
+  and the set could never grow: a function added to it would break each
+  program that uses the name. A capitalised name cannot collide with a
+  parameter or a local value. This is stricter than Elm, OCaml and Elixir,
+  which each open a module of functions. It is a list of imports and not a
+  `Prelude` module, because that module would need both an import of
+  everything and re-exports.
+- **A qualified name has no spaces in it.** "Whitespace is not significant"
+  is about layout; which characters make one token already depends on what
+  touches what, as in `+.`, `1.5` and `::`. It keeps a dot with a space
+  beside it free for whatever records need, and allowing the spaces later
+  breaks no program. A capitalised name before a dot is always a module for
+  the same reason: it is what leaves room for `point.x` (see the grammar
+  constraints).
+- **A clash is an error where the second name enters scope.** Elm and Elixir
+  report it where the name is used, and OCaml lets the later one win. A
+  redefinition is reported where it is written today, and because an import
+  lists its names one by one, a clash can only come from a line the author
+  wrote. It costs `Some`, `None`, `Ok` and `Err` in every file, the way
+  `True` and `False` are taken today.
+- **Every exposed name is listed.** With `exposing (..)` a helper added
+  tomorrow is public without anyone deciding so, which undoes "private unless
+  listed" for that module. The file that would want it most is a script, and
+  a script has no header.
+- **An exposed declaration mentions only exposed types.** This is "every
+  inferred type can be written as an annotation" carried across modules. Elm
+  allows the other thing, and the importer then holds a value whose type it
+  cannot write, and `midnite check` would print one. The check is on the
+  inferred type, since an exposed function needs no annotation.
+- **A type prints the way the file being reported on would write it.** The
+  same rule again. Always bare gives "expected a Shape, but this is a Shape"
+  for two types from two modules, and always qualified gives
+  `Option.Option(Int)` in every message.
+- **`main` is listed to be run and cannot be imported.** If it were never
+  listed, the command would reach a private name, and nothing in the header
+  would say that the module can be run. If it were a name like any other, as
+  in Elm, another module could depend on `App.main`, and `main` is the
+  declaration that will change most when effects arrive. Allowing the import
+  later breaks no program; forbidding it later would.
+- **Imports cannot form a cycle,** as in Elm and OCaml; Elixir allows one. It
+  is what makes the rest simple. The types of a module are known before
+  anything that imports it is checked, which is why an exposed function needs
+  no annotation, and the order of values needs no analysis across modules: if
+  a value in `App` mentions `Shape.unit`, then `App` imports `Shape`, and
+  `Shape` cannot import `App`.
+- **Each phase covers the whole program before the next starts.** Going
+  module by module would report a type error deep in a dependency before a
+  syntax error in the entry. Reading the files is one walk along the imports,
+  and each file is parsed as it is reached, so a missing module, a wrong
+  name, a cycle and a syntax error are all errors of the first phase, and
+  which comes first is fixed by the order the imports are written in.
+- **The standard library is inside the compiler.** One binary, nothing to
+  find when it runs, and a library that cannot be of another version than the
+  compiler. Elm fetches its core as a package, and OCaml and Elixir install a
+  directory beside the compiler. Its module names are reserved before the
+  modules exist, so that adding `Char` or `Unit` breaks no program.
+- **A function lives in the module of the type of its first argument.** That
+  is "data first" applied to modules, and it is why converting an `Int` to a
+  `Float` is `Int.to_float` and not `Float.from_int`. The flat names go as
+  soon as the modules exist: keeping both would be two spellings of one
+  thing, and the names would stay taken, which is what the move is meant to
+  end.
+- **A primitive is declared in the library's source and implemented by each
+  backend.** The alternative that keeps it in the compiler, as today, leaves
+  `Float.mn` without `round`, so the source of a module is not its listing.
+  The one that names backend code in the declaration, as in the early sketch
+  `foreign fun … = "zig_bitwise_and"` and in Elm's kernel files, cannot serve
+  two backends with one string. OCaml's `external … = "%addint"` is the model:
+  a name that every backend knows. The signature is complete because there
+  is no definition for a type to come from.
+- **Only the standard library declares a foreign function.** One is trusted
+  to be pure, to return what its signature says and never to fail without
+  saying so, and nothing checks that. `foreign` is not reserved, so the rule
+  takes no name from a program.
+- **One ES module for each module, each with its own `$` helpers.** The
+  output mirrors the source, JavaScript's own modules compute the values in
+  the order the language promises, no name has to be rewritten to keep
+  modules apart, and a JavaScript program can import what any module exposes.
+  The helpers can be copied because nothing compares by identity, which
+  `$equal` already had to guarantee: two modules with a copy each exchange
+  lists and agree on `==`, `match` and `++`. A module is imported as `$Shape`
+  because JavaScript has one namespace where Midnite has several, and
+  `import * as Shape` beside a constructor `Shape` does not load. One file
+  for a whole program, and one shared module of helpers, give smaller output
+  and the same behaviour, so either can come at any time.
+- **A script exports everything to JavaScript.** Exporting only `main` would
+  be stricter, and it would be a rule about nothing: to Midnite a script
+  exposes nothing either way. A file meant to be used from JavaScript should
+  have a header.
 
 ## Grammar constraints
 
 Found with throwaway LALR(1) grammars covering declarations, calls, `if`,
-`let` blocks, lambdas, `match`, operators and types, written without
-precedence declarations so that nothing is hidden. The syntax as chosen
-parses without conflicts. These are the walls nearby:
+`let` blocks, lambdas, `match`, operators and types, and later modules,
+written without precedence declarations so that nothing is hidden. The syntax
+as chosen parses without conflicts. These are the walls nearby:
 
 - **A binding that starts with `(`** inside a `let` block, such as
   `(a, b) = pair`, reads as a call on the previous binding's value. A rule
@@ -336,6 +497,29 @@ parses without conflicts. These are the walls nearby:
   pattern on the left of a binding cannot start with a negative number.
 - **`..` as an operator and `[a..b]` as a form of list** each parse alone and
   conflict together, on what `[a..b]` then is: a list of one run, or the run.
+- **`exposing` and `as` have to be reserved.** Left as plain names they give
+  2 shift/reduce conflicts. `foreign` does not: it stays a name, and so could
+  `opaque`.
+- **A module as a block closed by `end`** parses as well as the header does,
+  one to a file or several. Blocks can be added later inside a file that has
+  a header without a conflict. A file with no header that may start with a
+  block has 1 shift/reduce conflict.
+- **`import List (map)`,** with no word in front of the list, parses today
+  and adds a conflict to the wall of a binding that starts with `(`: 3
+  against 2. With `exposing` in front it adds none.
+- **Record access, `point.x`,** has 1 reduce/reduce conflict with qualified
+  names, on a capitalised name before a dot: a module, or a constructor whose
+  field is read. Dotted module names make it 2. With the rule that a capital
+  before a dot is always a module, there is none.
+- **Room that modules leave.** Each of these parses without conflicts: an
+  import anywhere among the declarations, `exposing (..)` in a header or in
+  an import, a new name for one import (`map as list_map`), constructors
+  listed one by one (`Shape(Circle)`), `opaque type`, and a `foreign fun`
+  that names backend code with `= "name"` beside the one that has no body.
+  The words of an earlier sketch of imports, `open`, `using`, `renaming`,
+  `hiding` and `include`, each have to be reserved to parse; `to` does not.
+  The whole module grammar still parses with everything under "room that
+  `end` leaves", and with record access.
 
 ## Open questions
 
@@ -344,10 +528,34 @@ parses without conflicts. These are the walls nearby:
   of its own, which nothing needs yet; and what a collection with keys does,
   since a dictionary keyed by a declared type wants an order and declared
   types have none. A `String` is the likeliest key and has no order yet
-  either. Modules add one more, a type that hides how it is built and so
-  wants to opt out of `==`. A type variable takes one constraint
+  either. Opaque types add one more, a type that wants to give up `==`,
+  which has a question of its own below. A type variable takes one constraint
   today, which is enough only because `Comparable` includes `Eq`; a third
   constraint that neither includes would need a way to write two.
+- **Opaque types: `==`, and a lock.** An opaque type keeps `==` outside its
+  module, as in Elm, OCaml and Elixir, which all compare through the
+  abstraction. The trap is a type whose values can be built in two ways and
+  mean the same thing, such as a set held as a tree or a fraction that is not
+  reduced: `==` then says `False` for two values that are equal, and Elm
+  special-cases its own `Dict` and `Set` inside `==` for that reason. The
+  strict rule, no `Eq` for an opaque type outside its module, rejects the
+  commonest correct programs instead. Most opaque types are wrappers such as
+  `UserId(Int)`, where comparing how the value was built is exactly right,
+  and under that rule `id == other` is an error, and so is `==` on anything
+  that holds a `UserId`. Since a program cannot declare an `Eq` of its own,
+  the strict rule also needs a marker to opt back in. So the type keeps `==`
+  and may get a way to opt out, which breaks no program. Not settled, and to
+  be judged on a real case: the first library has none, since `Option`,
+  `Result` and `List` hide nothing.
+
+  The lock is an `opaque` keyword on the declaration, `opaque type UserId`,
+  as in Gleam. A type is opaque today by what the header lists, so changing
+  `UserId` to `UserId(..)` there breaks the module's contract with nothing to
+  stop it. With the keyword that edit is an error until someone changes the
+  declaration as well. It can be added as an optional check without breaking
+  a program, and it parses without a new reserved word. A marker on the
+  declaration is also the likeliest home for the opt-out, so the two are to
+  be designed together, with the first collection that has keys.
 - **Tuples, or none.** Leaning towards none. A declared type does the work
   today, `type Pair(a, b) = Pair(a, b)`, and a record will do it with names,
   which read better than positions. What only a tuple gives is a pair with no
@@ -407,6 +615,16 @@ parses without conflicts. These are the walls nearby:
   Letting parameters shadow, and nothing else, would be the smallest way out.
   The names in a pattern are under the same rule and meet it the same way:
   `| Some(value) -> …` is an error in a file with a top-level `value`.
+
+  Modules pull both ways. They ease the rule where it chafed first: a
+  qualified name takes nothing from a file, so with the standard library
+  `round` and `floor` are names again, and no function is in scope by
+  default. And they add to it: every
+  name an import lists is one more that no parameter, local value or pattern
+  in that file can use. Nothing in the design of modules depends on the
+  answer. All of it still works if parameters are allowed to shadow, and
+  leaving out the import of everything rests on overloading as much as on
+  this rule.
 - **Numbers.** The goal is math that is not slow the way JavaScript's is,
   about "80% of the way" to fast, and not designed around JavaScript.
   Proposed: `Int` is a 64-bit signed integer and `Float` a 64-bit IEEE double,
@@ -421,11 +639,14 @@ parses without conflicts. These are the walls nearby:
   is that passing an argument then looks like annotating a type. To be
   designed together with records, which write the same pairs of a name and a
   value, and with a pipe operator if there is one, since it decides which
-  argument stays unnamed. It has to happen before the first library function
-  is published: if names are required, adding one to an existing function
-  breaks its callers. The data of a constructor waits for the same decision.
-  It is told apart by position today, and `Rectangle(width : Float, …)` is an
-  error.
+  argument stays unnamed. It has to happen before the library is promised
+  stable: if names are required, adding one to an existing function breaks
+  its callers. It does not hold the library up. The first functions take one
+  argument each, and the functions over lists and strings that follow are
+  positional and provisional: they are the best test of whether the design of
+  modules holds, and of where names are missed. The data of a constructor
+  waits for the same decision. It is told apart by position today, and
+  `Rectangle(width : Float, …)` is an error.
 - **Showing where a type was settled.** A parameter or a local value without
   an annotation gets its type from the first use that needs one, and the
   error lands on a later use that disagrees. The hint says so in words,
@@ -457,7 +678,12 @@ parses without conflicts. These are the walls nearby:
   inferred, as for
   `fun max(a, b) = if a > b then a else b`, the error at `max(True, False)`
   can say that an `Int` or a `Float` is needed and cannot show the `>` that
-  needs it. All there is to design is how the output looks.
+  needs it. Modules added the first ones whose second place is in another
+  file, or on another line that no message shows: a name that a module
+  declares and does not expose, a clash between an import and a declaration,
+  and a header that differs from the name of its file. They say it in words,
+  as in "`area` is imported from `Shape` on line 1". All there is to design
+  is how the output looks.
 
   The second is the type checker remembering where, and that has questions:
 
@@ -480,7 +706,8 @@ parses without conflicts. These are the walls nearby:
 
   One fact bounds all of it. A type never comes from a use outside the
   declaration, or outside the group of functions that call each other, so
-  the place to show is always nearby and in the same file.
+  the place to show is always nearby and in the same file. Modules do not
+  change that: no type is inferred across them.
 
   When: not scheduled. Whether a second location earns its place is being
   watched as features are added: a message that would be better with one is
@@ -498,11 +725,37 @@ parses without conflicts. These are the walls nearby:
   second in the file. Putting the two in
   order means checking on after an error, which is most of the way to
   reporting several errors in one run. That is a decision about every phase,
-  and nothing needs it yet.
-
-Sketched in early notes and not discussed since:
-
-- **Foreign functions:**
-  `foreign fun bitwise_and(x : Bool, y : Bool) : Bool = "zig_bitwise_and"`.
-- **Visibility:** whether functions are public or private by default, and how
-  a module exposes them.
+  and nothing needs it yet. Modules make one step cheap: the first error of
+  every module whose imports compiled, which needs no recovery inside a
+  phase.
+- **Foreign functions for programs.** Wanted, and not designed. Only the
+  standard library can declare a `foreign fun`, because nothing checks what
+  one is trusted for: that it is pure, returns what its signature says and
+  never fails without saying so. Opening it to programs waits for the design
+  of effects and for a second backend to test the design against. The form
+  that names backend code, `foreign fun f(x : Int) : Int = "name"`, is kept
+  free for it and parses beside the one without a body.
+- **An import of everything.** Left out, for the reasons above. The case for
+  it is a module that reads like a vocabulary, such as HTML tags or the
+  assertions of a test library, where the module's name in front of every
+  word is noise. To be decided when such a library exists; adding it breaks
+  no program.
+- **Importing a default module by hand.** `Float` is imported in every file,
+  and a module is imported once. Whether a file can still write
+  `import Float exposing (round)`, to list a name from a default module, and
+  whether that replaces the default import or is an error, has not been
+  decided. Elm lets an import add to its defaults. To be settled when the
+  default imports are built.
+- **The names of future standard modules.** Nine names are reserved, the ones
+  that are planned. A later `Dict` or `Set` would take a name that a program
+  may already use for a module of its own, and that program would stop
+  compiling. Dotted names are the likely way out, with either the new
+  standard modules or a program's own under a prefix. Not designed.
+- **Reading `main` from another module.** It cannot be imported, so a test
+  cannot look at `App.main` and has to test the functions that `main` is
+  built from. Whether that is enough depends on what `main` becomes with
+  effects. Allowing the import later breaks no program.
+- **The order of `Result`'s parameters.** Written down as
+  `Result(value, error)`, the value first, as in OCaml and Rust; Elm puts the
+  error first. To be confirmed when the type is added, since it is hard to
+  change afterwards.

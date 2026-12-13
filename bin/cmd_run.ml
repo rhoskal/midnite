@@ -3,28 +3,47 @@ open Cmdliner
 (* The exit code a shell reports when it cannot find the command. *)
 let command_not_found = 127
 
+(* The files that the run writes beside the modules of the program. A module
+   is named after a Midnite module, which has no dash in its name, so none of
+   these can be taken for one, whatever the file system makes of case. *)
+let entry_file = "midnite-entry.mjs"
+let runner_file = "midnite-runner.mjs"
+let launcher_file = "midnite-launcher.mjs"
+
 let run file : (unit, string) result =
-  match Cli.compile ~emit:Backend.Codegen.generate_runnable file with
+  let emit program =
+    Result.map
+      (fun compiled ->
+        (compiled, Backend.Codegen.runner ~entry:entry_file program))
+      (Backend.Codegen.generate_program program)
+  in
+  match Cli.compile ~runs:true ~emit file with
   | Error message -> Error message
-  | Ok javascript -> (
-      let script = Filename.temp_file "midnite-" ".mjs" in
-      let launcher = Filename.temp_file "midnite-run-" ".mjs" in
-      let write path source =
-        Out_channel.with_open_bin path (fun channel ->
-            Out_channel.output_string channel source)
-      in
-      let status =
+  | Ok ((compiled : Backend.Codegen.compiled), runner) -> (
+      match
+        let directory = Filename.temp_dir "midnite-" "" in
+        let files =
+          (entry_file, compiled.entry)
+          :: (runner_file, runner)
+          :: (launcher_file, Backend.Codegen.launcher)
+          :: compiled.modules
+        in
+        let path name = Filename.concat directory name in
         Fun.protect
           ~finally:(fun () ->
-            Sys.remove script;
-            Sys.remove launcher)
+            List.iter
+              (fun (name, _) ->
+                if Sys.file_exists (path name) then Sys.remove (path name))
+              files;
+            Sys.rmdir directory)
           (fun () ->
-            write script javascript;
-            write launcher Backend.Codegen.launcher;
+            List.iter (fun (name, source) -> Cli.write (path name) source) files;
             flush stdout;
-            Sys.command (Filename.quote_command "node" [ launcher; script ]))
-      in
-      match status with
+            Sys.command
+              (Filename.quote_command "node"
+                 [ path launcher_file; path runner_file ]))
+      with
+      | exception Sys_error message -> Error message
       | 0 -> Ok ()
       | status when status = command_not_found ->
           Error "could not run `node`; is Node.js installed and on your PATH?"
