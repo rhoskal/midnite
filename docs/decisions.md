@@ -455,9 +455,9 @@ that someone will want to reopen.
   `Float` would still be there beside the new name.
 - **A qualified name has no spaces in it.** "Whitespace is not significant"
   is about layout; which characters make one token already depends on what
-  touches what, as in `+.`, `1.5` and `::`. It keeps a dot with a space
-  beside it free for whatever records need, and allowing the spaces later
-  breaks no program. A capitalised name before a dot is always a module for
+  touches what, as in `+.`, `1.5` and `::`. The dot that reads a field
+  follows the same rule. That keeps a dot with a space beside it free, and
+  allowing the spaces later breaks no program. A capitalised name before a dot is always a module for
   the same reason: it is what leaves room for `point.x` (see the grammar
   constraints).
 - **A clash is an error where the second name enters scope.** Elm and Elixir
@@ -611,12 +611,13 @@ that someone will want to reopen.
 
 ## Why records, names and pairs are this way
 
-Names for the data of a constructor are built. Reading a field with a dot,
-updating a value, named arguments, pairs and patterns in a `let` are designed
-and not built: [language.md](language.md#designed-not-implemented-yet) has
-them under what is designed. They were designed as one thing, because each
-writes a name beside a value. These are the choices in them that someone will
-want to reopen.
+Names for the data of a constructor, reading a field with a dot and updating
+a value are built. Named arguments, pairs and patterns in a `let` are
+designed and not built:
+[language.md](language.md#designed-not-implemented-yet) has them under what
+is designed. They were designed as one thing, because each writes a name
+beside a value. These are the choices in them that someone will want to
+reopen.
 
 - **A record is a constructor whose data has names, not a new kind of type.**
   Elm's records are structural: `{ x = 1.0 }` needs no declaration, and
@@ -967,8 +968,9 @@ as chosen parses without conflicts. These are the walls nearby:
   stricter choice, and adding it breaks no program: named arguments in any
   order; `..` for the other fields in a pattern; the dot on a type whose
   constructors all have the field; unnamed data in front of named in one
-  constructor; an update that changes a parameter of the type; a field that
-  decides together with the other fields read; a pattern in place of a
+  constructor; an update that changes a parameter of the type; an update
+  that lists every field; a field that decides together with the other
+  fields read; a pattern in place of a
   parameter, as in `fn (Pair(name, age)) -> …`; a pattern binding at the top
   level; `(a, b)` as a way to write a pair; and a pair of three. Not on this
   list, because nothing is designed: a value that an argument has when the

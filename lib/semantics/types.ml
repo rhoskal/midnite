@@ -145,6 +145,22 @@ let generalize ~level ty =
   in
   visit ty
 
+let hold ~level ty =
+  let rec visit ty =
+    match resolve ty with
+    | Int | Float | String -> ()
+    | Named (_, arguments) -> List.iter visit arguments
+    | Function (params, result) ->
+        List.iter visit params;
+        visit result
+    | Variable variable -> (
+        match !variable with
+        | Unsolved (own, need) when own > level ->
+            variable := Unsolved (level, need)
+        | Unsolved _ | Rigid _ | Quantified _ | Solved _ -> ())
+  in
+  visit ty
+
 let instantiate ~level ty =
   (* The fresh variable that stands in for each quantified one, most recent
      first, and the need that it takes over. *)

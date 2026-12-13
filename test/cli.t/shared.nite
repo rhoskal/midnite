@@ -1,0 +1,7 @@
+type User = User(name : String, active : Bool)
+
+type Company = Company(name : String)
+
+fun name_of(it) = it.name
+
+main = name_of(Company(name = "Acme"))

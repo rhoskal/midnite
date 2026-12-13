@@ -6,7 +6,7 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-reading a field with a dot and named arguments, are
+named arguments and pairs, are
 [at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -336,7 +336,8 @@ fun scale(x : Float, factor) = x *. factor
   function is called does not change its type.
 - Inside a declaration, types are settled in reading order. When two uses of a
   name disagree, the later one is reported, with the type the earlier one
-  gave.
+  gave. A [comparison](#comparing) and the read of a [field](#fields) wait
+  for the end of the declaration to learn the type of what they work on.
 - No type contains itself, so a function cannot be passed to itself or return
   itself: `fun f(x) = x(x)` is an error. Neither can a value be one of its own
   parts: `Some(x) == x` is an error, because `x` would be an `Option` of
@@ -584,8 +585,8 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
   their own. A constructor that cannot be read as the type keeps the name:
   `type Thing = Shape(Shape)`, where `Shape` takes no arguments.
 
-The only way to get at what a value carries is to
-[match](#pattern-matching) on it.
+What a value carries is reached with a [match](#pattern-matching), or with a
+dot where its type is a [record](#fields).
 
 ### Constructors
 
@@ -648,9 +649,9 @@ for `origin`.
   its own. `Point` is a type like `Shape`. It is printed as `Point`, compared
   with `==`, and exposed with its constructor or without.
 - **A field is not a value.** Its name stands in front of a `=` between the
-  parentheses of its constructor, or on its own there, and nowhere else. So
-  a field `x` takes no name from the file: a parameter or a value can be
-  called `x` as well.
+  parentheses of its constructor, on its own there, or
+  [after a dot](#fields), and nowhere else. So a field `x` takes no name from
+  the file: a parameter or a value can be called `x` as well.
 - **A value is built by name:** `Point(x = 0.0, y = 0.0)`, with every field,
   in the order the type declares them. `x = 0.0` gives a value where
   `x : Float` gives a type. `Point(0.0, 0.0)` is an error that says to write
@@ -677,10 +678,120 @@ for `origin`.
   gives another module the constructor and its fields, and `exposing (Point)`
   gives it neither: the type is then [opaque](#what-a-module-exposes).
 
-Reading one field with a dot, `point.x`, and building a value from another
-one with some fields changed are
-[designed and not built](#reading-and-updating-a-field). Until then a field
-is read with a `match`.
+### Fields
+
+A type with one constructor that names its data is a record. A dot reads one
+of its fields, and `..` builds a value from another one with some of its
+fields changed.
+
+```
+type Point = Point(x : Float, y : Float)
+
+type User = User(name : String, active : Bool, visits : Int)
+
+type Company = Company(name : String, owner : User)
+
+fun moved(point, dx) = Point(..point, x = point.x +. dx)
+
+fun label(user) = if user.active then user.name else "(gone)"
+
+fun owner_of(company) = company.owner.name
+
+fun visited(user) = User(..user, active = True, visits = user.visits + 1)
+
+main = label(visited(User(name = "Ada", active = False, visits = 2)))
+```
+
+`midnite check` prints
+
+```
+type Point = Point(x : Float, y : Float)
+type User = User(name : String, active : Bool, visits : Int)
+type Company = Company(name : String, owner : User)
+fun moved(point : Point, dx : Float) : Point
+fun label(user : User) : String
+fun owner_of(company : Company) : String
+fun visited(user : User) : User
+main : String
+```
+
+and `midnite run` prints `Ada`.
+
+- **`value.field` reads a field** of a type that has one constructor, whose
+  data has names. A type with several constructors is taken apart with
+  `match`, and so is data without names.
+- **There is no whitespace around the dot.** A capitalised name before a dot
+  is still a [module](#qualified-names): `Shape.origin.x` is the `x` of the
+  `origin` of `Shape`.
+- **A read binds as tightly as a call.** `-point.x`, `not user.active` and
+  `line.start.x` read first, and a field that holds a function is called
+  like one: `button.on_click(1)`.
+- **The type of `value` says which field is meant,** so two types can both
+  have a `name`. Where the type is known at the dot, the field is looked up
+  there, and a field that the type does not have is an error that lists the
+  ones it has.
+- **Where the type is not known yet, the read waits for the end of the
+  declaration it is in,** as a [comparison](#comparing) does. Everything the
+  declaration says about `value` counts, before the dot or after it: an
+  annotation, a function it is passed to, a pattern it is matched with, an
+  update that copies it.
+- **If the declaration says nothing, the name of the field decides,** when
+  exactly one record type in scope has a field of that name. `Company` has a
+  `name` too, and `label` is fine: `active` says that `user` is a `User`, and
+  `user.name` is read after that. A type is in scope when the file declares
+  it or an import lists it with `(..)`. Each field decides alone: the
+  compiler does not look for the one type that has every field that is read.
+- **Otherwise the read is an error, and an annotation is required.** This is
+  the one place where it is: on a value whose fields are read, when nothing
+  else in its declaration says what it is and the name of the field is
+  shared, or belongs to no type in scope. The hint names the types and gives
+  the annotation, as in `it : User`.
+- **A type never comes from a use,** here as everywhere. How a function is
+  called does not decide what its parameter is, and no function is generic
+  in "any type with a `name`".
+- **A local `fun` settles the reads on its own parameters** when its
+  definition ends. A read on a parameter of the function around it waits for
+  that function, and so does a read on the parameter of an `fn`.
+- **The result of a function is read by its type,** whatever its module: a
+  file needs no import to read a field of a value that it holds.
+- **A new record type can make an old function an error:** a second type with
+  a field called `active` leaves `label` without an answer until `user` is
+  annotated. It never changes what a function means.
+- **Only a module that has the constructor can read a field.** A type that is
+  exposed without its constructor is [opaque](#what-a-module-exposes), and
+  nothing outside its module reads a field of one or updates one.
+
+```
+fun describe(company : Company) = "the company "
+
+fun title(company) = describe(company) <> company.name    # (Company) -> String
+fun names(users : List(User)) = List.map(users, fn (user) -> user.name)
+fun name_of(it) = it.name                                 # error: a User or a Company?
+fun name_of(it : User) = it.name                          # (User) -> String
+```
+
+An update builds a new value from an old one:
+
+- **`Point(..point, x = 3.0)` is a `Point` with the fields of `point`, except
+  the ones that are listed.** The `..` and the old value come first, then one
+  field or more, written as they are when a value is built: by name, in
+  order, and a variable with the name of a field on its own. `..` reads as it
+  does in `Shape(..)`: all of them.
+- **The constructor says what `point` is,** so an update never waits for a
+  type, and it says what a read of `point` beside it means. Nothing happens
+  to the old value.
+- **The new value has the type of the old one.** With
+  `type Box(a) = Box(value : a, label : String)`, `Box(..box, value = 1)`
+  copies a `Box(Int)`. Turning a `Box(String)` into a `Box(Int)` takes every
+  field: `Box(value = 1, label = box.label)`.
+- **An update that lists every field is an error,** since it copies nothing:
+  the value is built without the `..`.
+- **It is for a type with one constructor,** like the dot.
+
+Spellings from other languages are errors that say what to write:
+`{ point | x = 3.0 }`, `{ point with x = 3.0 }` and `{ ...point, x: 3.0 }`
+for an update, three dots in `Point(...point, x = 3.0)`, `pair.0` for a part
+without a name, and `list.length` for `List.length(list)`.
 
 ## Strings
 
@@ -961,7 +1072,7 @@ group from the left unless noted.
 | `-.` (prefix) | `Float` | `Float` | |
 | `^` | `Int` | `Int` | Groups from the right: `2 ^ 3 ^ 2` is `2 ^ 9` |
 | `^.` | `Float` | `Float` | Groups from the right |
-| call `f(…)` | | | Binds tightest |
+| call `f(…)`, field `value.field` | | | Bind tightest |
 
 `if`, `let` and `fn` extend as far to the right as they can, so
 `if c then 1 else 2 + 3` adds inside the `else` branch. A `match` ends at its
@@ -1228,7 +1339,8 @@ fun to_int(id) =
   `exposing (Shape(..))` exposes the type and every constructor.
   `exposing (UserId)` exposes the name alone, which makes the type opaque:
   another module can write it in an annotation and pass its values along, and
-  can neither build one nor take one apart.
+  can neither build one nor take one apart, nor read or update a
+  [field](#fields) of one.
 - **Outside its module, a `match` on an opaque type** can use only a name or
   `_`.
 - **An opaque type keeps `==` outside its module.** Whether a type will be
@@ -1619,6 +1731,9 @@ expr        = "if" expr "then" expr "else" expr
             | prefix-op expr
             | expr binary-op expr
             | expr "(" [ argument { "," argument } ] ")"
+            | expr "." lower
+            | [ module-name "." ] upper "(" ".." expr "," argument
+              { "," argument } ")"
             | "(" expr ")"
             | "[" [ expr { "," expr } ] "]"
             | int | float | string
@@ -1651,7 +1766,10 @@ that is a parameter of a `type-decl`, is a type variable and cannot start
 with `_`. A `lower` can end in one `?` where it is the name of a `function`
 or of a `foreign`, where it stands in an `expr`, and where it is an `exposed`,
 and nowhere else. An `argument` or a `part` has a name only where the
-[constructor names its data](#named-data). The `upper` of a `constraint` is
+[constructor names its data](#named-data), and an `argument` after a `..`
+is a name with a value or a name on its own. There is no whitespace around
+the dot that reads a [field](#fields), and its `lower` has no `?`. The
+`upper` of a `constraint` is
 `Eq` or `Comparable`. A
 `module-name` is written with no whitespace around its dots, and neither is
 there any around the dot between it and the name that follows. Every `upper`
@@ -1693,6 +1811,8 @@ and `foreign` is a `lower` everywhere else.
 | A constructor that carries data, `Circle(Float)` | `function Circle($0) { return { $: "Circle", $0: $0 }; }` |
 | A constructor that carries none, `None` | `const None = { $: "None" };` |
 | A constructor that names its data, `Point(x : Float, y : Float)` | The same function and the same object as without the names: `Point(x = 1.0, y = 2.0)` is `Point(1.0, 2.0)`, which is `{ $: "Point", $0: 1.0, $1: 2.0 }` |
+| A field, `point.y` | `point.$1`: the place of the field in its type |
+| An update, `Point(..point, x = 3.0)` | `{ ...point, $0: 3.0 }`: a new object with the keys of the old one, in the same order |
 | `match` in a function body | An `if` … `else if` chain that tests `$` and reads `$0`, `$1`, … into `const`s. The last branch is not tested, and neither is the only constructor of a type |
 | `match` on something other than a name | The same, after a `const $m1 = …` that computes it once |
 | `match` inside a larger expression | An arrow function that is called on the spot |
@@ -1886,79 +2006,6 @@ What happens to the indentation of the lines is not decided.
 - **Native code is the real target,** generated by hand rather than through
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
-
-### Reading and updating a field
-
-A type with one constructor that [names its data](#named-data) is a record,
-and a dot will read one of its fields.
-
-```
-type Point = Point(x : Float, y : Float)
-
-fun x_of(point) = point.x                                 # (Point) -> Float
-fun moved(point, dx) = Point(..point, x = point.x +. dx)  # (Point, Float) -> Point
-```
-
-```
-type User = User(name : String, active : Bool, count : Int)
-type Company = Company(name : String, count : Int)
-
-fun label(user) = if user.active then user.name else ""   # (User) -> String
-fun title(company) = describe(company) <> company.name    # fine if `describe` takes a Company
-fun names(users : List(User)) = List.map(users, fn (u) -> u.name)
-fun name_of(it) = it.name                                 # error: a User or a Company?
-fun name_of(it : User) = it.name                          # (User) -> String
-```
-
-- **`value.field` reads a field** of a type that has one constructor, whose
-  data has names. There is no whitespace around the dot, and a capitalised
-  name before a dot is still a [module](#qualified-names). A type with
-  several constructors is taken apart with `match`.
-- **The type of `value` says which field is meant,** so two types can both
-  have a `name`. Where the type is known at the dot, the field is looked up
-  there, and a field that the type does not have is an error that lists the
-  ones it has.
-- **Where the type is not known yet, the read waits for the end of the
-  declaration it is in,** as a [comparison](#comparing) does. Everything the
-  declaration says about `value` counts, before the dot or after it: an
-  annotation, a function it is passed to, a pattern it is matched with. That
-  is how `title` works above.
-- **If the declaration says nothing, the name of the field decides,** when
-  exactly one record type in scope has a field of that name, as `active` does
-  in `label`. A type is in scope when the file declares it or an import lists
-  it with `(..)`. Each field decides alone: the compiler does not look for
-  the one type that has every field that is read.
-- **Otherwise the read is an error, and an annotation is required.** This is
-  the one place where it is: on a value whose fields are read, when nothing
-  else in its declaration says what it is and the name of the field is
-  shared. The hint names the types and gives the annotation, as in
-  `it : User`.
-- **A type never comes from a use,** here as everywhere. How `name_of` is
-  called does not decide what `it` is, and no function is generic in "any
-  type with a `name`".
-- **A local `fun` settles the reads on its own parameters** when its
-  definition ends. A read on a parameter of the function around it waits for
-  that function.
-- **The result of a function is read by its type,** whatever its module: a
-  file needs no import to read a field of a value that it holds.
-- **A new record type can make an old function an error:** a second type with
-  a field called `active` leaves `label` without an answer until `user` is
-  annotated. It never changes what a function means.
-- **Only a module that has the constructor can read a field.** A type that is
-  exposed without its constructor is opaque, and nothing outside its module
-  reads a field of one or updates one.
-
-An update builds a new value from an old one:
-
-- **`Point(..point, x = 3.0)` is a `Point` with the fields of `point`, except
-  the ones that are listed.** The `..` and the old value come first, then one
-  field or more, written as they are when a value is built: by name, in
-  order, and a variable with the name of a field on its own. `..` reads as it
-  does in `Shape(..)`: all of them.
-- **The constructor says what `point` is,** so an update never waits for a
-  type. The new value has the type of the old one, and nothing happens to
-  the old one.
-- **It is for a type with one constructor,** like the dot.
 
 ### Named arguments
 

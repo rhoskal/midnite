@@ -173,6 +173,55 @@ them, and its constructor takes the data in order.
   > '
   {"$":"Point","$0":4,"$1":2} 4
 
+A dot reads a field of a type with one constructor, and `..` copies a value
+with some of its fields changed. What `label` reads from `user` is all that
+says what a `user` is.
+
+  $ midnite run fields.nite
+  Report(place = Point(x = 3.5, y = 2.0), boss = "Ada", labels = ["(gone)", "Ada"], count = 3)
+  $ midnite check fields.nite
+  type Point = Point(x : Float, y : Float)
+  type User = User(name : String, active : Bool, visits : Int)
+  type Company = Company(name : String, owner : User)
+  fun moved(point : Point, dx : Float) : Point
+  fun label(user : User) : String
+  fun owner_of(company : Company) : String
+  fun visited(user : User) : User
+  ada : User
+  acme : Company
+  main : Report
+  type Report = Report(place : Point, boss : String, labels : List(String), count : Int)
+
+A field that two types have does not say which of them a value is, and how
+the function is called does not count.
+
+  $ midnite run shared.nite
+  shared.nite:5:19: error: nothing in `name_of` says what `it` is, and `Company` and `User` each have a field named `name`
+  
+   5 | fun name_of(it) = it.name
+     |                   ^^^^^^^
+  
+  hint: how `name_of` is called does not count; write `it : Company`, for example
+  
+  midnite: could not compile shared.nite
+  [123]
+
+In JavaScript a field is read by its place, and an update is a new object:
+the old one is as it was.
+
+  $ midnite build fields.nite
+  Compiled fields.nite to fields.mjs
+  $ node --input-type=module -e '
+  > import { Point, moved } from "./fields.mjs";
+  > const point = Point(1, 2);
+  > console.log(JSON.stringify(moved(point, 3)), JSON.stringify(point));
+  > '
+  {"$":"Point","$0":4,"$1":2} {"$":"Point","$0":1,"$1":2}
+  $ grep -A 2 "^function moved" fields.mjs
+  function moved(point, dx) {
+    return { ...point, $0: point.$0 + dx };
+  }
+
 Two values of a declared type are equal when they were built by the same
 constructor from equal parts. A `NaN` inside one is not equal to itself, as it
 is not on its own.

@@ -1,0 +1,27 @@
+type Point = Point(x : Float, y : Float)
+
+type User = User(name : String, active : Bool, visits : Int)
+
+type Company = Company(name : String, owner : User)
+
+fun moved(point, dx) = Point(..point, x = point.x +. dx)
+
+fun label(user) = if user.active then user.name else "(gone)"
+
+fun owner_of(company) = company.owner.name
+
+fun visited(user) = User(..user, active = True, visits = user.visits + 1)
+
+ada = User(name = "Ada", active = False, visits = 2)
+
+acme = Company(name = "Acme", owner = visited(ada))
+
+main =
+  Report
+    ( place = moved(Point(x = 1.0, y = 2.0), 2.5)
+    , boss = owner_of(acme)
+    , labels = List.map([ada, acme.owner], label)
+    , count = acme.owner.visits
+    )
+
+type Report = Report(place : Point, boss : String, labels : List(String), count : Int)

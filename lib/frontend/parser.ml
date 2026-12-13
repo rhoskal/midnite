@@ -71,6 +71,12 @@ let no_braces =
   "a value with named fields is built by its constructor: after `type Point = \
    Point(x : Float, y : Float)`, write `Point(x = 0.0, y = 0.0)`"
 
+(* What to say about a brace where other languages copy a value with some of
+   its fields changed. *)
+let no_braces_to_copy =
+  "a value is copied with some of its fields changed by its constructor, with \
+   `..` in front of the value: `Point(..point, x = 1.0)`"
+
 (* What to say where the type [name] is declared the way other languages
    declare a record. *)
 let a_record name =
@@ -102,6 +108,17 @@ let juxtaposed ~up_to_binding parser =
     | _ -> List.rev taken
   in
   loop []
+
+(* Whether the brace that is the current token opens an update as another
+   language writes one: [{ point | x = 1.0 }] in Elm, [{ point with x = 1.0 }]
+   in OCaml and [{ ...point, x: 1.0 }] in JavaScript. *)
+let copies_in_braces parser =
+  let lexer = Lexer.copy parser.lexer in
+  match Lexer.next_token lexer with
+  | { kind = Error _; lexeme = "..."; _ } -> true
+  | { kind = LowerIdent _; _ } -> (
+      match (Lexer.next_token lexer).kind with Bar | With -> true | _ -> false)
+  | _ -> false
 
 (* Whether [tok], the next token, is a name that other languages use as the
    keyword of a match and is meant as one here: [case … of] or [switch … {].
@@ -504,18 +521,126 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
         (Printf.sprintf "the arguments of a %s go in parentheses" what)
   | LParen when call_power >= min_power ->
       ignore (advance parser);
-      let constructs =
+      let constructor =
         match left.node with
-        | Constructor _ | QualifiedConstructor _ -> true
-        | _ -> false
+        | Constructor name -> Some name
+        | QualifiedConstructor name -> Some (Ast.qualified_source name)
+        | _ -> None
+      in
+      let constructs = Option.is_some constructor in
+      (* [Point(..point, x = 1.0)]. The token is read directly: [peek] reports
+         a [..] anywhere else. *)
+      let from =
+        match (parser.current, constructor) with
+        | { kind = Error _; lexeme = "..."; location }, Some name ->
+            (* [Point(...point, x = 1.0)], as JavaScript spreads a value. *)
+            Diagnostics.fail location
+              ~hint:(Printf.sprintf "write `%s(..value, …)`" name)
+              "the value that an update copies follows two dots, not three"
+        | { kind = DotDot; location; _ }, _ ->
+            if not constructs then
+              Diagnostics.fail location
+                ~hint:
+                  "`..` copies the fields of a value into a new one, after the \
+                   constructor of that value: `Point(..point, x = 1.0)`"
+                "`..` stands in the parentheses of a constructor";
+            parser.current <- Lexer.next_token parser.lexer;
+            let from = parse_expr parser 0 in
+            let changes_none () =
+              Diagnostics.fail
+                (Location.merge location from.location)
+                ~hint:
+                  "an update gives at least one field a new value, as in \
+                   `Point(..point, x = 1.0)`; without one, write the value \
+                   itself"
+                "this copies every field and changes none"
+            in
+            if (peek parser).kind = Token.RParen then changes_none ();
+            ignore
+              (expect parser Token.Comma
+                 "`,` after the value that this `..` copies");
+            (match parser.current with
+            | { kind = RParen; _ } -> changes_none ()
+            | { kind = DotDot; location; _ } ->
+                Diagnostics.fail location
+                  ~hint:
+                    "to take fields from two values, read each one where it is \
+                     given, as in `x = other.x`"
+                  "an update copies the fields of one value"
+            | _ -> ());
+            Some from
+        | _ -> None
       in
       let arguments = parse_arguments parser ~constructs in
       let close =
         expect parser Token.RParen "`,` or `)` in this argument list"
       in
       let location = Location.merge left.location close.location in
-      let call = Ast.mk location (Ast.Call (left, arguments)) in
+      let call =
+        Ast.mk location
+          (match from with
+          | None -> Ast.Call (left, arguments)
+          | Some from ->
+              Ast.Update { constructor = left; from; changes = arguments })
+      in
       parse_infix parser call min_power ~after_comparison:false
+  | Dot when call_power >= min_power -> (
+      (* [value.field]. The tokens are read directly: [peek] reports a [.]
+         anywhere else. A capitalised name in front of a dot never gets here:
+         it is a module. *)
+      parser.current <- Lexer.next_token parser.lexer;
+      let next = parser.current in
+      match next.kind with
+      | _ when next.location.position.line > tok.location.position.line ->
+          (* The dot ends its line, as it does while a program is being
+             written. The name on the next line is not what it reads. *)
+          Diagnostics.fail tok.location
+            "expected the name of a field after `.`, but the line ends here"
+      | LowerIdent name when name <> Ast.unused ->
+          if
+            left.location.span.stop <> tok.location.span.start
+            || tok.location.span.stop <> next.location.span.start
+          then
+            Diagnostics.fail tok.location
+              ~hint:(Printf.sprintf "write `.%s` right after the value" name)
+              "a field is read without spaces around the dot";
+          no_question_mark next "a field"
+            ~hint:
+              (Printf.sprintf
+                 "a `?` says that a function returns a Bool; a field has a \
+                  name without one, such as `%s`");
+          ignore (advance parser);
+          let access =
+            Ast.mk
+              (Location.merge left.location next.location)
+              (Ast.Access (left, Ast.mk next.location name))
+          in
+          parse_infix parser access min_power ~after_comparison:false
+      | UpperIdent name ->
+          Diagnostics.fail next.location
+            ~hint:
+              (Printf.sprintf
+                 "a dot after a value reads a field, and the name of a field \
+                  starts with a lowercase letter, as in `.%s`"
+                 (String.uncapitalize_ascii name))
+            (Printf.sprintf
+               "expected the name of a field after `.`, but found %s"
+               (found next))
+      | Int _ ->
+          (* [pair.0], as Rust and Swift read a part by its place. *)
+          Diagnostics.fail next.location
+            ~hint:
+              "a field is read by its name; data without names is taken apart \
+               with `match`"
+            (Printf.sprintf
+               "expected the name of a field after `.`, but found %s"
+               (found next))
+      | _ ->
+          let next = peek parser in
+          Diagnostics.fail next.location
+            (Printf.sprintf
+               "expected the name of a field after `.`, but found %s"
+               (found next)))
   | kind -> (
       match infix_operator kind with
       | Some (op, left_power, right_power) when left_power >= min_power ->
@@ -541,7 +666,8 @@ and parse_prefix parser : Ast.expr =
      is read directly: [peek] would only say that the brace is unexpected. *)
   (match parser.current with
   | { kind = Error _; lexeme = "{"; location } ->
-      Diagnostics.fail location ~hint:no_braces
+      Diagnostics.fail location
+        ~hint:(if copies_in_braces parser then no_braces_to_copy else no_braces)
         "a value is not written between braces"
   | _ -> ());
   let tok = peek parser in
@@ -638,6 +764,16 @@ and parse_prefix parser : Ast.expr =
    says that the callee is written as a constructor. *)
 and parse_arguments parser ~constructs : Ast.argument list =
   comma_separated parser (fun parser ->
+      (* [Point(x = 1.0, ..point)]. The token is read directly: [peek] takes
+         a [..] for a range. *)
+      (match parser.current with
+      | { kind = DotDot; location; _ } when constructs ->
+          Diagnostics.fail location
+            ~hint:
+              "write the `..` and the value it copies first, as in \
+               `Point(..point, x = 1.0)`"
+            "the value that an update copies comes before the fields it changes"
+      | _ -> ());
       let tok = peek parser in
       match (tok.kind, (peek_second parser).kind) with
       | LowerIdent name, Equals when name <> Ast.unused ->

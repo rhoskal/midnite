@@ -65,7 +65,10 @@ raise it instead of working around the rule.
   front, as in `Float.round` and `List.map`, unless an import lists it.
 - **Types are inferred.** Every annotation is optional, a `fun` is generic in
   what its definition leaves open, and a type comes from the definition, never
-  from its uses. Do not add anything that inference could not handle.
+  from its uses. Do not add anything that inference could not handle. The
+  one annotation that a program can need is on a value whose fields are
+  read, where nothing in its declaration says what it is and the name of the
+  field is shared.
 - **Failures are values:** `Result` and `Option`. A function over a list
   that may have no answer returns an `Option`. Nothing returns a `Result`
   yet, and until then an arithmetic operation with no answer stops the
@@ -108,8 +111,14 @@ raise it instead of working around the rule.
 - A constructor that names its data is built and matched by name, in the
   order its type declares the names. The parser keeps a name with its value
   or its pattern, the type checker sees to the names and their order, and the
-  backend goes by position: the names reach it only so that `midnite run` can
-  print them.
+  backend goes by position: the names reach it only for the keys that an
+  update changes, and so that `midnite run` can print them.
+- The type of a value says which field a dot reads. A read whose value has
+  no type yet waits for the end of the declaration it is in, as a comparison
+  does, and the checker settles the reads before the comparisons. A local
+  `fun` is not generic in the type of a field that is still waiting for a
+  declaration around it. The checker tells the backend the place of each
+  field that is read, by where its name is written.
 - The lexer never fails; invalid input becomes an error token that the parser
   reports. Expressions are parsed with a Pratt parser.
 - A diagnostic points at the exact source location, says what is wrong in

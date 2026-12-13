@@ -118,6 +118,13 @@ type expr_node =
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
   | Call of expr * argument list  (** [callee(arguments)] *)
+  | Access of expr * string located
+      (** [value.field]: the data of that name in a value whose type has one
+          constructor. *)
+  | Update of { constructor : expr; from : expr; changes : argument list }
+      (** [Point(..from, x = 1.0)]: a value built by [constructor], a
+          [Constructor] or a [QualifiedConstructor], with the data of [from]
+          except for [changes], of which there is at least one. *)
   | If of expr * expr * expr  (** [if condition then a else b] *)
   | Let of decl list * expr  (** [let declarations in body] *)
   | Lambda of param list * expr
@@ -294,8 +301,9 @@ val field_names : constructor_decl -> string list
 val children : expr -> expr list
 (** [children expr] is the expressions directly inside [expr], in source order:
     the operands of an operator, the callee and the arguments of a call, the
-    definitions and the body of a [let], the body of an [fn], and the subject
-    and the branch bodies of a [match]. *)
+    value whose field is read, the value that an update starts from and the ones
+    it changes, the definitions and the body of a [let], the body of an [fn],
+    and the subject and the branch bodies of a [match]. *)
 
 val unused : string
 (** The name that marks a parameter as not used: ["_"]. *)
