@@ -112,14 +112,14 @@ let geometry =
   ("Geometry/Shape.nite", "module Geometry.Shape exposing (area)\narea = 1")
 
 (* A library whose one module is not imported by default. *)
-let characters =
+let units =
   [
-    ("Char", "module Char exposing (code)\nforeign fun code(c : String) : Int");
+    ("Unit", "module Unit exposing (code)\nforeign fun code(c : String) : Int");
   ]
 
 (* A library whose one module imports [name]. *)
 let needing name =
-  [ ("Char", Printf.sprintf "module Char exposing (a)\nimport %s\na = 1" name) ]
+  [ ("Unit", Printf.sprintf "module Unit exposing (a)\nimport %s\na = 1" name) ]
 
 let loaded ?library entry texts =
   match load ?library entry texts with
@@ -129,10 +129,11 @@ let loaded ?library entry texts =
 let test_library_comes_first () =
   check (list string) "files"
     [
+      "midnite/Option.nite=Option";
       "midnite/Int.nite=Int";
       "midnite/Float.nite=Float";
       "midnite/String.nite=String";
-      "midnite/Option.nite=Option";
+      "midnite/Char.nite=Char";
       "midnite/Pair.nite=Pair";
       "midnite/List.nite=List";
       "midnite/Result.nite=Result";
@@ -142,7 +143,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    [ true; true; true; true; true; true; true; false; false ]
+    [ true; true; true; true; true; true; true; true; false; false ]
     (List.map
        (fun (file : Loader.file) -> file.standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -179,6 +180,7 @@ let test_default_imports () =
       "*Int";
       "*Float";
       "*String";
+      "*Char";
       "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";
@@ -192,6 +194,7 @@ let test_default_imports () =
       "*Int";
       "*Float";
       "*String";
+      "*Char";
       "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";
@@ -205,9 +208,10 @@ let test_library_files_import_what_they_say () =
     (fun (file : Loader.file) ->
       if file.standard then
         check (list string) file.path
-          (if file.name = Some "List" then
-             [ "Option (Option(..))"; "Pair (Pair(..))" ]
-           else [])
+          (match file.name with
+          | Some "List" -> [ "Option (Option(..))"; "Pair (Pair(..))" ]
+          | Some "Int" -> [ "Option (Option(..))" ]
+          | _ -> [])
           (imports_of file.path files))
     files
 
@@ -236,14 +240,14 @@ let test_partial_library () =
 let test_library_files_import_each_other () =
   let library =
     [
-      ("Char", "module Char exposing (a)\nimport Unit\na = 1");
-      ("Unit", "module Unit exposing (Unit(..))\ntype Unit = Unit");
+      ("Unit", "module Unit exposing (a)\nimport Bool\na = 1");
+      ("Bool", "module Bool exposing (b)\nb = 1");
     ]
   in
   check (list string) "files"
-    [ "midnite/Unit.nite=Unit"; "midnite/Char.nite=Char"; "main.nite" ]
+    [ "midnite/Bool.nite=Bool"; "midnite/Unit.nite=Unit"; "main.nite" ]
     (List.map described
-       (loaded ~library "main.nite" [ ("main.nite", "import Char\nmain = 1") ]))
+       (loaded ~library "main.nite" [ ("main.nite", "import Unit\nmain = 1") ]))
 
 let test_standard_source () =
   let library = Standard_library.modules in
@@ -285,7 +289,10 @@ let test_library_declares_foreign_functions () =
       (fun (foreign : Ast.foreign_decl) -> foreign.name.node)
       file.program.foreign
   in
-  check (list string) "Int" [ "to_float"; "to_string" ] (foreign "Int");
+  check (list string) "Int"
+    [ "to_float"; "to_string"; "as_char" ]
+    (foreign "Int");
+  check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"
     [ "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
     (foreign "Float");
@@ -337,6 +344,7 @@ let test_other_names_are_kept () =
       "*Int";
       "*Float";
       "*String";
+      "*Char";
       "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";
@@ -694,15 +702,15 @@ let () =
                  shape;
                ]);
           test_case "a standard module that is not there yet" `Quick
-            (fails_with "main.nite:1:8: the module `Char` does not exist yet"
+            (fails_with "main.nite:1:8: the module `Unit` does not exist yet"
                "main.nite"
-               [ ("main.nite", "import Char\nmain = 1") ]);
+               [ ("main.nite", "import Unit\nmain = 1") ]);
           test_case "a standard module that is not there yet gets a hint" `Quick
             (hints
                "the name is kept for the standard library, which has no such \
                 module yet; a module of a program needs another name"
                "main.nite"
-               [ ("main.nite", "import Char exposing (Char)\nmain = 1") ]);
+               [ ("main.nite", "import Unit exposing (Unit)\nmain = 1") ]);
           test_case "a standard module that a file is named after" `Quick
             (fails_with "main.nite:1:8: the module `Unit` does not exist yet"
                "main.nite"
@@ -723,8 +731,8 @@ let () =
           test_case "a library can be without a default module" `Quick
             test_partial_library;
           test_case "a module of it that is not a default is imported" `Quick
-            (loads [ "main.nite" ] ~library:characters "main.nite"
-               [ ("main.nite", "import Char\nmain = 1") ]);
+            (loads [ "main.nite" ] ~library:units "main.nite"
+               [ ("main.nite", "import Unit\nmain = 1") ]);
           test_case "a file named like a module of it can be the entry" `Quick
             (loads [ "Float.nite" ] "Float.nite" [ ("Float.nite", "main = 1") ]);
           test_case "a module of it is not the file of that name" `Quick
@@ -736,26 +744,26 @@ let () =
             test_library_files_import_each_other;
           test_case "its files import nothing else" `Quick
             (fails_with ~library:(needing "Shape")
-               "midnite/Char.nite:2:8: there is no module named `Shape`"
+               "midnite/Unit.nite:2:8: there is no module named `Shape`"
                "main.nite"
-               [ ("main.nite", "import Char\nmain = 1"); shape ]);
+               [ ("main.nite", "import Unit\nmain = 1"); shape ]);
           test_case "its files import nothing else, with a hint" `Quick
             (hints ~library:(needing "Shape")
                "a file of the standard library imports modules of the standard \
                 library only"
                "main.nite"
-               [ ("main.nite", "import Char\nmain = 1"); shape ]);
+               [ ("main.nite", "import Unit\nmain = 1"); shape ]);
           test_case "its files cannot import each other in a cycle" `Quick
             (fails_with
                ~library:
                  [
-                   ("Char", "module Char exposing (a)\nimport Unit\na = 1");
-                   ("Unit", "module Unit exposing (b)\nimport Char\nb = 1");
+                   ("Unit", "module Unit exposing (a)\nimport Bool\na = 1");
+                   ("Bool", "module Bool exposing (b)\nimport Unit\nb = 1");
                  ]
-               "midnite/Unit.nite:2:8: this import closes a cycle: `Char` \
-                imports `Unit` and `Unit` imports `Char`"
+               "midnite/Bool.nite:2:8: this import closes a cycle: `Unit` \
+                imports `Bool` and `Bool` imports `Unit`"
                "main.nite"
-               [ ("main.nite", "import Char\nmain = 1") ]);
+               [ ("main.nite", "import Unit\nmain = 1") ]);
           test_case "its text is found by the path of a diagnostic" `Quick
             test_standard_source;
           test_case "its modules have the reserved names" `Quick
@@ -1363,8 +1371,8 @@ let () =
                  shape;
                ]);
           test_case "a standard module that is not a default one" `Quick
-            (loads [ "main.nite" ] ~library:characters "main.nite"
-               [ ("main.nite", "import Char as C\nmain = 1") ]);
+            (loads [ "main.nite" ] ~library:units "main.nite"
+               [ ("main.nite", "import Unit as U\nmain = 1") ]);
           test_case "the name the module has" `Quick
             (fails_with
                "main.nite:1:17: `Shape` is the name of the module already"

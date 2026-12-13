@@ -10,6 +10,9 @@ type token_kind =
   | String of string
       (** A string literal such as ["hello"]. The payload is the text it stands
           for, as UTF-8, with every escape replaced by its character. *)
+  | Char of Uchar.t
+      (** A character literal such as ['a'] or ['\n']. The payload is the one
+          character it stands for. *)
   | LowerIdent of string
       (** A name starting with a lowercase letter or [_]: values, functions and
           parameters. A [_] on its own is lexed as a name too; the parser gives
@@ -104,6 +107,11 @@ val string_literal : string -> string
 (** [string_literal text] is the literal that stands for [text], quotes
     included: a quote, a backslash and every control character are written as
     escapes, and everything else as it is. *)
+
+val char_literal : Uchar.t -> string
+(** [char_literal character] is the literal that stands for [character], quotes
+    included: a single quote, a backslash and a control character are written as
+    escapes, and any other character as it is. *)
 
 val kind_name : token_kind -> string
 (** [kind_name kind] is the name of the constructor, without its payload, for

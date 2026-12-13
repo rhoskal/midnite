@@ -389,10 +389,11 @@ let test_what_a_file_imports () =
     (list (option string))
     "the modules of the standard library"
     [
+      Some "Option";
       Some "Int";
       Some "Float";
       Some "String";
-      Some "Option";
+      Some "Char";
       Some "Pair";
       Some "List";
       Some "Result";
@@ -406,6 +407,7 @@ let test_what_a_file_imports () =
       ("Int", [], []);
       ("Float", [], []);
       ("String", [], []);
+      ("Char", [], []);
       ("List", [], []);
       ("Option", [], [ "None"; "Some" ]);
       ("Result", [], [ "Err"; "Ok" ]);
@@ -988,10 +990,10 @@ let () =
                   ("ceiling", "Float");
                   ("truncate", "Float");
                 ]);
-          test_case "a name that both modules expose is told both" `Quick
+          test_case "a name that several modules expose is told each" `Quick
             (hints
-               "`Float` and `Int` each expose a `to_string`: write \
-                `Float.to_string` or `Int.to_string`"
+               "`Char`, `Float` and `Int` each expose a `to_string`: write \
+                `Char.to_string`, `Float.to_string` or `Int.to_string`"
                "main = to_string(1)");
           test_case "the name that Int.to_string had" `Quick
             (rejects "1:8: there is no function named `int_to_string` in scope"
@@ -1306,6 +1308,15 @@ let () =
                   ("String.endsWith", "String.ends_with?");
                   ("String.fromInt", "Int.to_string");
                   ("String.fromFloat", "Float.to_string");
+                  ("String.fromChar", "Char.to_string");
+                  ("String.from_char", "Char.to_string");
+                  ("Char.toCode", "Char.to_int");
+                  ("Char.to_code", "Char.to_int");
+                  ("Char.code", "Char.to_int");
+                  ("Char.fromCode", "Int.to_char");
+                  ("Char.from_code", "Int.to_char");
+                  ("Char.from_int", "Int.to_char");
+                  ("Char.chr", "Int.to_char");
                   ("Option.withDefault", "Option.with_default");
                   ("Option.value", "Option.with_default");
                   ("Option.unwrap_or", "Option.with_default");
@@ -3085,8 +3096,8 @@ let () =
                "type Wrapper = Wrapper(Missing)\nmain = 1");
           test_case "an unknown type is told how types come about" `Quick
             (hints
-               "the built-in types are `Int`, `Float`, `Bool`, `String` and \
-                `List`; any other type is declared with `type`"
+               "the built-in types are `Int`, `Float`, `Bool`, `String`, \
+                `Char` and `List`; any other type is declared with `type`"
                "type Wrapper = Wrapper(Missing)\nmain = 1");
           test_case "a constructor where a type belongs" `Quick
             (rejects "2:24: there is no type named `Circle`"
@@ -7102,6 +7113,168 @@ main = twice("a")|});
                 import Float exposing (to_string)\n\
                 main = to_string(1)");
         ] );
+      ( "characters",
+        [
+          test_case "a Char" `Quick (accepts "Char" "main = 'a'");
+          test_case "an escape" `Quick (accepts "Char" {|main = '\n'|});
+          test_case "an annotation" `Quick (accepts "Char" "main : Char = 'a'");
+          test_case "a Char as an argument and a result" `Quick
+            (has_type "same" "(Char) -> Char"
+               "fun same(char : Char) : Char = char\nmain = same('a')");
+          test_case "a list of them" `Quick
+            (accepts "List(Char)" "main = ['h', 'i']");
+          test_case "a Char inside a declared type" `Quick
+            (accepts "Option(Char)" "main = Some('a')");
+          test_case "a Char in the data of a constructor" `Quick
+            (accepts "Key" "type Key = Key(char : Char)\nmain = Key(char = 'a')");
+          test_case "two Chars can be tested for being equal" `Quick
+            (accepts "Bool" "main = 'a' == 'a' and 'a' /= 'b'");
+          test_case "an equality of Chars is not compared part by part" `Quick
+            (compares_structurally 0 "main = 'a' == 'b'");
+          test_case "a Char meets Eq" `Quick
+            (accepts "Bool" (generic_same ^ "main = same('a', 'b')"));
+          test_case "Char.to_int" `Quick
+            (accepts "Int" "main = Char.to_int('a')");
+          test_case "Char.to_string" `Quick
+            (accepts "String" {|main = Char.to_string('a') <> "b"|});
+          test_case "Int.to_char" `Quick
+            (accepts "Option(Char)" "main = Int.to_char(97)");
+          test_case "their types" `Quick
+            (accepts "List((Char) -> Int)" "main = [Char.to_int]");
+          test_case "a parameter that is converted is a Char" `Quick
+            (has_signature "code" "fun code(char : Char) : Int"
+               "fun code(char) = Char.to_int(char)\nmain = code('a')");
+          test_case "piped" `Quick
+            (accepts "String" "main = 'a' |> Char.to_string()");
+          test_case "listed in an import" `Quick
+            (accepts "Int" "import Char exposing (to_int)\nmain = to_int('a')");
+        ] );
+      ( "character errors",
+        [
+          test_case "a type named Char" `Quick
+            (rejects "1:6: the type `Char` is already defined"
+               "type Char = Char(Int)\nmain = 1");
+          test_case "a type named Char is told it is built in" `Quick
+            (hints "`Char` is a built-in type" "type Char = Char(Int)\nmain = 1");
+          test_case "a Char on the left of <>" `Quick
+            (rejects "1:8: `<>` needs a String on each side, but this is a Char"
+               {|main = 'a' <> "b"|});
+          test_case "a Char literal beside <> is told the quotes of a String"
+            `Quick
+            (hints "a String is written between double quotes: `\"a\"`"
+               {|main = 'a' <> "b"|});
+          test_case "the quote of a String is escaped there" `Quick
+            (hints "a String is written between double quotes: `\"\\\"\"`"
+               {|main = "say " <> '"'|});
+          test_case "a Char that is no literal is told how to convert" `Quick
+            (hints "convert this Char with `Char.to_string(…)`"
+               "fun f(char : Char) = char <> \"b\"\nmain = f('a')");
+          test_case "a Char on the left of +" `Quick
+            (rejects "1:8: `+` needs an Int on each side, but this is a Char"
+               "main = 'a' + 1");
+          test_case "a Char beside + is told how to convert" `Quick
+            (hints "convert this Char with `Char.to_int(…)`" "main = 'a' + 1");
+          test_case "a String where a Char is needed" `Quick
+            (rejects
+               "1:20: argument 1 of `Char.to_int` must be a Char, but this is \
+                a String"
+               {|main = Char.to_int("a")|});
+          test_case "a String of one character is told the quotes of a Char"
+            `Quick
+            (hints "a Char is written between single quotes: `'a'`"
+               {|main = Char.to_int("a")|});
+          test_case "the quote of a Char is escaped there" `Quick
+            (hints "a Char is written between single quotes: `'\\''`"
+               {|main = Char.to_int("'")|});
+          test_case "a String of several is told how many" `Quick
+            (hints "a Char is exactly one character, and this String holds 2"
+               {|main = Char.to_int("ab")|});
+          test_case "characters are counted, and not bytes" `Quick
+            (hints "a Char is exactly one character, and this String holds 2"
+               "main = Char.to_int(\"\xc3\xa9\xf0\x9f\x98\x80\")");
+          test_case "a String of none is told so" `Quick
+            (hints "a Char is exactly one character, and this String holds none"
+               {|main = Char.to_int("")|});
+          test_case "a String that is no literal gets no hint" `Quick
+            (has_no_hint "fun f(text : String) = Char.to_int(text)\nmain = 1");
+          test_case "a Char where a String is declared" `Quick
+            (rejects
+               "1:17: `main` is annotated as a String, but its definition is a \
+                Char"
+               "main : String = 'a'");
+          test_case "a Char where a String is declared is told the quotes"
+            `Quick
+            (hints "a String is written between double quotes: `\"a\"`"
+               "main : String = 'a'");
+          test_case "a Char among Strings is told the quotes" `Quick
+            (hints "a String is written between double quotes: `\"b\"`"
+               {|main = ["a", 'b']|});
+          test_case "an equality of a Char and a String" `Quick
+            (rejects
+               "1:15: `==` compares two values of the same type, but the left \
+                side is a Char and the right side is a String"
+               {|main = 'a' == "a"|});
+          test_case "an order between Chars" `Quick
+            (rejects "1:8: `<` compares numbers, but this is a Char"
+               "main = 'a' < 'b'");
+          test_case "an order between Chars is told to compare their numbers"
+            `Quick
+            (hints
+               "only Ints and Floats have an order; compare the numbers of the \
+                two Chars, as in `Char.to_int(a) < Char.to_int(b)`"
+               "main = 'a' < 'b'");
+          test_case "a Char does not meet Comparable" `Quick
+            (rejects
+               "2:12: argument 1 of `max` must be an Int or a Float, but this \
+                is a Char"
+               (generic_max ^ "main = max('a', 'b')"));
+          test_case "a Char given to Int.to_string is told its twin" `Quick
+            (hints
+               "`Int.to_string` takes an Int; for a Char, use \
+                `Char.to_string(…)`"
+               "main = Int.to_string('a')");
+          test_case "a Char given to Float.to_string is told its twin" `Quick
+            (hints
+               "`Float.to_string` takes a Float; for a Char, use \
+                `Char.to_string(…)`"
+               "main = Float.to_string('a')");
+          test_case "an Int given to Char.to_string is told its twin" `Quick
+            (hints
+               "`Char.to_string` takes a Char; for an Int, use \
+                `Int.to_string(…)`"
+               "main = Char.to_string(1)");
+          test_case "a Float given to Char.to_string is told its twin" `Quick
+            (hints
+               "`Char.to_string` takes a Char; for a Float, use \
+                `Float.to_string(…)`"
+               "main = Char.to_string(1.5)");
+          test_case "an Int given to Char.to_int" `Quick
+            (hints "this is already an Int, so there is nothing to convert"
+               "main = Char.to_int(97)");
+          test_case "a Char given to Int.to_char" `Quick
+            (hints "this is already a Char, so there is nothing to convert"
+               "main = Int.to_char('a')");
+          test_case "a String given to Int.to_char gets no hint" `Quick
+            (has_no_hint {|main = Int.to_char("a")|});
+          test_case "a function of Char as a method" `Quick
+            (rejects
+               "1:12: a dot reads a field of a type with one constructor, and \
+                this is a Char"
+               "main = 'a'.to_int");
+          test_case "a function of Char as a method is told the call" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `Char.to_int(…)`, or pipe the \
+                value into the call, `… |> Char.to_int()`"
+               "main = 'a'.to_int");
+          test_case "not on a Char" `Quick
+            (rejects "1:12: `not` needs a Bool, but this is a Char"
+               "main = not 'a'");
+          test_case "a Char that is called" `Quick
+            (rejects
+               "1:8: this is a Char, not a function, so it cannot be called"
+               "main = 'f'(1)");
+        ] );
       ( "lists",
         [
           test_case "a list of Ints" `Quick
@@ -7425,14 +7598,15 @@ main = Team("a", ["b", "c"])|});
           test_case "a program can declare a Just of its own" `Quick
             (accepts "Maybe(Int)"
                "type Maybe(a) = Just(a) | Nothing\nmain = Just(1)");
-          test_case "Char" `Quick
-            (rejects "1:11: there is no type named `Char`"
-               "fun f(x : Char) = x\nmain = 1");
-          test_case "Char is told there is no such type" `Quick
-            (hints
-               "there is no type for a single character; one character is a \
-                String, such as `\"a\"`"
-               "fun f(x : Char) = x\nmain = 1");
+          test_case "Character" `Quick
+            (rejects "1:11: there is no type named `Character`"
+               "fun f(x : Character) = x\nmain = 1");
+          test_case "Character is told Char" `Quick
+            (hints "the type of one character is `Char`"
+               "fun f(x : Character) = x\nmain = 1");
+          test_case "Rune is told Char" `Quick
+            (hints "the type of one character is `Char`"
+               "fun f(x : Rune) = x\nmain = 1");
           test_case "Str" `Quick
             (hints "the type of a string is `String`"
                "fun f(x : Str) = x\nmain = 1");
@@ -8193,13 +8367,13 @@ main = f(None)|});
                  ("A.nite", "module A exposing (T, g)\ntype T = T\ng : A.T = T");
                ]);
           test_case "a standard module" `Quick
-            (rejects "1:8: the module `Char` does not exist yet"
-               "main = Char.is_digit(\"7\")");
+            (rejects "1:8: the module `Unit` does not exist yet"
+               "main = Unit.unit");
           test_case "a standard module gets a hint" `Quick
             (hints
                "the name is kept for the standard library, which has no such \
                 module yet"
-               "main = Char.is_digit(\"7\")");
+               "main = Unit.unit");
           test_case "a standard module that is there" `Quick
             (accepts "Int" "main = Float.round(1.5)");
           test_case "a value that a standard module does not have" `Quick
@@ -8207,7 +8381,8 @@ main = f(None)|});
                "main = Int.max");
           test_case "a value that a standard module does not have gets a hint"
             `Quick
-            (hints "`Int` exposes `to_float` and `to_string`" "main = Int.max");
+            (hints "`Int` exposes `to_char`, `to_float` and `to_string`"
+               "main = Int.max");
           test_case "a type of a standard module by its whole name" `Quick
             (accepts "Option(Int)" "main : Option.Option(Int) = Some(1)");
           test_case "a constructor of a standard module by its whole name"

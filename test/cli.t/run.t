@@ -961,6 +961,58 @@ file has as well. A function that may have no answer gives an `Option`.
   yes no yes yes yes no yes no yes no yes yes
   =-=-=-=-=
 
+A `Char` is one character, written between single quotes. `midnite run`
+prints one the way it is written, also when it is all there is to print, and
+`Int.to_char` has no character for a number that is not one's.
+
+  $ midnite run library/chars.nite
+  Report(codes = [44, 39, 128512], chars = ['a', 'é', '\n', '\t', '\'', '\\', '"', '\u{7}', '😀'], made = [Some('a'), Some('é'), None, None, None], text = "a!😀", same = True)
+  $ midnite check library/chars.nite
+  type Report = Report(codes : List(Int), chars : List(Char), made : List(Option(Char)), text : String, same : Bool)
+  comma : Char
+  quote : Char
+  smile : Char
+  fun code(char : Char) : Int
+  fun shout(char : Char) : String
+  main : Report
+  $ cat > letter.nite << EOF
+  > main = '\u{e9}'
+  > EOF
+  $ midnite run letter.nite
+  'é'
+
+In JavaScript a `Char` is the number of its character, so two of them are
+compared as numbers are, and `Char.to_int` is the value itself.
+
+  $ midnite build library/chars.nite -o chars/chars.mjs
+  Compiled library/chars.nite to chars/chars.mjs
+  $ grep -e '^const [a-z]' -e 'return.*char' chars/chars.mjs
+    return char;
+    return String.fromCodePoint(char) + "!";
+  const comma = 44;
+  const quote = 39;
+  const smile = 128512;
+  const main = Report($list([code(comma), code(quote), code(smile)]), $list([97, 233, 10, 9, quote, 92, 34, 7, smile]), $list([$Int.to_char(97), $Int.to_char(233), $Int.to_char(-1), $Int.to_char(55296), $Int.to_char(1114112)]), shout(97) + String.fromCodePoint(smile), comma === 44 && quote !== comma);
+  $ find chars -type f | LC_ALL=C sort
+  chars/chars.mjs
+  chars/midnite/Int.mjs
+  chars/midnite/Option.mjs
+
+A `Char` is exactly one character, so none between the quotes is an error.
+More than one is still how another language writes a string.
+
+  $ cat > several.nite << EOF
+  > main = ['a', '']
+  > EOF
+  $ midnite run several.nite
+  several.nite:1:14: error: `''` holds no character, and a Char is exactly one; the empty String is `""`
+  
+   1 | main = ['a', '']
+     |              ^^
+  
+  midnite: could not compile several.nite
+  [123]
+
 What a function of the library works on comes first, and every other value
 is given by name, so a call says what each of them is.
 

@@ -1,0 +1,32 @@
+type Report =
+  Report(
+    codes : List(Int),
+    chars : List(Char),
+    made : List(Option(Char)),
+    text : String,
+    same : Bool
+  )
+
+comma = ','
+quote = '\''
+smile = '\u{1F600}'
+
+fun code(char) = Char.to_int(char)
+
+fun shout(char) = Char.to_string(char) <> "!"
+
+main =
+  Report(
+    codes = [code(comma), code(quote), code(smile)],
+    chars = ['a', 'é', '\n', '\t', quote, '\\', '"', '\u{7}', smile],
+    made =
+      [
+        Int.to_char(97),
+        Int.to_char(233),
+        Int.to_char(-1),
+        Int.to_char(55296),
+        Int.to_char(1114112)
+      ],
+    text = shout('a') <> Char.to_string(smile),
+    same = comma == ',' and quote /= comma
+  )

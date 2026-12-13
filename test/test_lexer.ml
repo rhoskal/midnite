@@ -751,9 +751,6 @@ let test_quotes_of_other_languages () =
     "`'hello'` is not a string in Midnite; write `\"hello\"`, with double \
      quotes"
     (error_message "'hello'");
-  check string "an empty string"
-    "`''` is not a string in Midnite; write `\"\"`, with double quotes"
-    (error_message "''");
   check string "a double quote inside"
     "`'say \"hi\"'` is not a string in Midnite; write `\"say \\\"hi\\\"\"`, \
      with double quotes"
@@ -762,18 +759,10 @@ let test_quotes_of_other_languages () =
     "`'it\\'s'` is not a string in Midnite; write `\"it's\"`, with double \
      quotes"
     (error_message {|'it\'s'|});
-  check string "a character"
-    "`'a'` is not a character in Midnite, which has no type for one; write the \
-     String `\"a\"`"
-    (error_message "'a'");
-  check string "a character that is not ASCII"
-    "`'\xc3\xa9'` is not a character in Midnite, which has no type for one; \
-     write the String `\"\xc3\xa9\"`"
-    (error_message "'\xc3\xa9'");
-  check string "an escaped character"
-    "`'\\n'` is not a character in Midnite, which has no type for one; write \
-     the String `\"\\n\"`"
-    (error_message {|'\n'|});
+  check string "an escape among the characters"
+    "`'a\\nb'` is not a string in Midnite; write `\"a\\nb\"`, with double \
+     quotes"
+    (error_message {|'a\nb'|});
   check string "backticks"
     "a string takes double quotes, not backticks; write `\"hello\"`"
     (error_message "`hello`");
@@ -802,6 +791,158 @@ let test_quotes_of_other_languages () =
     "1: `'a b'`: `'a b'` is not a string in Midnite; write `\"a b\"`, with \
      double quotes"
     (string_error "'a b')")
+
+(* The number of the character that the only token in [source] stands for. *)
+let char_value source =
+  match tokens source with
+  | [ { kind = Token.Char character; _ } ] -> Uchar.to_int character
+  | _ -> fail ("expected a single Char token for: " ^ source)
+
+let test_char_literals () =
+  check int "a letter" 97 (char_value "'a'");
+  check int "a space" 32 (char_value "' '");
+  check int "a double quote, as it is" 34 (char_value {|'"'|});
+  check int "a character that is not ASCII" 0xE9 (char_value "'\xc3\xa9'");
+  check int "a character outside the first plane" 0x1F600
+    (char_value "'\xf0\x9f\x98\x80'");
+  check (list string) "kinds"
+    [ "LowerIdent"; "Equals"; "Char" ]
+    (kinds "comma = ','");
+  check (list string) "the lexeme has its quotes" [ "'a'" ] (lexemes "'a'");
+  check (list string) "two of them in a call"
+    [ "f"; "("; "'a'"; ","; "'b'"; ")" ]
+    (lexemes "f('a', 'b')");
+  check (list string) "one right before a name is one all the same"
+    [ "Char"; "Then" ] (kinds "'a'then");
+  match tokens "x = '\xc3\xa9' <> y" with
+  | [ _; _; char; op; _ ] ->
+      check int "its column" 5 char.location.position.column;
+      check (pair int int) "its bytes" (4, 8)
+        (char.location.span.start, char.location.span.stop);
+      check int "what follows counts it as one column" 9
+        op.location.position.column
+  | _ -> fail "expected five tokens"
+
+let test_char_escapes () =
+  check int "a line break" 10 (char_value {|'\n'|});
+  check int "a tab" 9 (char_value {|'\t'|});
+  check int "a carriage return" 13 (char_value {|'\r'|});
+  check int "its own quote" 39 (char_value {|'\''|});
+  check int "a backslash" 92 (char_value {|'\\'|});
+  check int "a number" 0xE9 (char_value {|'\u{e9}'|});
+  check int "a number of six digits" 0x10FFFF (char_value {|'\u{10FFFF}'|});
+  check int "zero" 0 (char_value {|'\u{0}'|})
+
+let test_char_escape_errors () =
+  check string "the quote of a string"
+    "`\\\"` is not an escape in a Char; a `\"` needs no `\\` in front of it"
+    (error_message {|'\"'|});
+  check string "the whole literal is the token"
+    "1: `'\\q'`: `\\q` is not an escape in a Char; the escapes are `\\n`, \
+     `\\t`, `\\r`, `\\'`, `\\\\` and `\\u{…}`"
+    (string_error {|'\q'|});
+  check string "a number as C writes it"
+    "`\\x41` is not an escape in a Char; a character is written by its number \
+     as `\\u{41}`"
+    (error_message {|'\x41'|});
+  check string "a number without braces"
+    "`\\u0041` is not an escape in a Char; the number of a character goes in \
+     braces, as `\\u{0041}`"
+    (error_message {|'\u0041'|});
+  check string "a number that UTF-16 sets aside"
+    "`\\u{D800}` is not a character; the numbers from D800 to DFFF are set \
+     aside for UTF-16 and never stand for a character of their own"
+    (error_message {|'\u{D800}'|});
+  check string "a number beyond the last"
+    "`\\u{110000}` is not a character; the largest one is `\\u{10FFFF}`"
+    (error_message {|'\u{110000}'|});
+  check string "too many digits"
+    "`\\u{0000041}` has more than six digits; the number of a character has \
+     six at most, and the largest one is `\\u{10FFFF}`"
+    (error_message {|'\u{0000041}'|});
+  check string "not a number"
+    "`\\u{zz}` is not a character; the number of one goes between the braces \
+     in hexadecimal, as in `\\u{1F600}`"
+    (error_message {|'\u{zz}'|});
+  check string "no closing brace"
+    "`\\u{41` is missing its closing `}`, as in `\\u{1F600}`"
+    (error_message {|'\u{41'|})
+
+let test_char_raw_characters () =
+  check string "a tab" "a tab in a Char is written `'\\t'`"
+    (error_message "'\t'");
+  check string "another control character"
+    "the control character U+0007 in a Char is written `'\\u{7}'`"
+    (error_message "'\x07'");
+  check string "a byte that is not UTF-8"
+    "this Char holds a byte that is not UTF-8 text" (error_message "'\xff'")
+
+let test_chars_of_none_or_several () =
+  check string "none"
+    "`''` holds no character, and a Char is exactly one; the empty String is \
+     `\"\"`"
+    (error_message "''");
+  check string "its own quote without a backslash"
+    "1: `'''`: `'''` is not a Char; a `'` between the quotes takes a `\\` in \
+     front of it, as in `'\\''`"
+    (string_error "'''");
+  check string "a backslash without another"
+    "5: `'\\'`: `'\\'` is not closed: its `\\'` writes a `'`; a `\\` between \
+     the quotes takes another in front of it, as in `'\\\\'`"
+    (string_error {|x = '\'|});
+  check (list string) "what follows that one is lexed as usual"
+    [ "LowerIdent"; "LParen"; "Error"; "Comma"; "Int"; "RParen" ]
+    (kinds {|f('\', 1)|});
+  check string "several are a string of another language"
+    "`'ab'` is not a string in Midnite; write `\"ab\"`, with double quotes"
+    (error_message "'ab'");
+  check string "a letter and an accent that combines with it"
+    "`'e\xcc\x81'` holds 2 characters, `e` and `\\u{301}`, and a Char is \
+     exactly one; together they are the String `\"e\xcc\x81\"`"
+    (error_message "'e\xcc\x81'");
+  check string "the two letters of a flag"
+    "`'\xf0\x9f\x87\xab\xf0\x9f\x87\xb7'` holds 2 characters, `\\u{1F1EB}` and \
+     `\\u{1F1F7}`, and a Char is exactly one; together they are the String \
+     `\"\xf0\x9f\x87\xab\xf0\x9f\x87\xb7\"`"
+    (error_message "'\xf0\x9f\x87\xab\xf0\x9f\x87\xb7'");
+  check string "three that an emoji joins"
+    "`'\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb'` holds 3 characters, \
+     `\xf0\x9f\x91\xa9`, `\\u{200D}` and `\xf0\x9f\x92\xbb`, and a Char is \
+     exactly one; together they are the String \
+     `\"\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb\"`"
+    (error_message "'\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb'");
+  check string "several that do not look like one"
+    "`'caf\xc3\xa9'` is not a string in Midnite; write `\"caf\xc3\xa9\"`, with \
+     double quotes"
+    (error_message "'caf\xc3\xa9'")
+
+let test_chars_of_other_languages () =
+  check string "a question mark, as Elixir and Ruby write one"
+    "`?a` is not a character in Midnite; write `'a'`, between single quotes"
+    (error_message "?a");
+  check string "with an escape"
+    "`?\\n` is not a character in Midnite; write `'\\n'`, between single quotes"
+    (error_message {|?\n|});
+  check string "the quote itself"
+    "`?'` is not a character in Midnite; write `'\\''`, between single quotes"
+    (error_message "?'");
+  check string "one that is not ASCII"
+    "9: `?\xc3\xa9`: `?\xc3\xa9` is not a character in Midnite; write \
+     `'\xc3\xa9'`, between single quotes"
+    (string_error "main = [?\xc3\xa9, 1]");
+  check (list string) "what follows is lexed as usual"
+    [ "LBracket"; "Error"; "Comma"; "Error"; "RBracket" ]
+    (kinds "[?a, ?b]");
+  check string "a choice as C writes it, with a space on one side only"
+    "3: `?`: `?` is not an operator in Midnite; it can only end the name of a \
+     function, as in `empty?`, and a choice between two values is written `if \
+     … then … else …`"
+    (string_error "x ?a : b");
+  check string "more than one character after it"
+    "3: `?`: `?` is not an operator in Midnite; it can only end the name of a \
+     function, as in `empty?`, and a choice between two values is written `if \
+     … then … else …`"
+    (string_error "x ?ab")
 
 let test_columns_count_characters () =
   match tokens "\"h\xc3\xa9llo \xf0\x9f\x98\x80\" <> 1" with
@@ -1109,6 +1250,17 @@ let () =
             test_quotes_of_other_languages;
           test_case "columns count characters" `Quick
             test_columns_count_characters;
+        ] );
+      ( "characters",
+        [
+          test_case "literals" `Quick test_char_literals;
+          test_case "escapes" `Quick test_char_escapes;
+          test_case "escapes that do not exist" `Quick test_char_escape_errors;
+          test_case "characters that need an escape" `Quick
+            test_char_raw_characters;
+          test_case "none and several" `Quick test_chars_of_none_or_several;
+          test_case "characters of other languages" `Quick
+            test_chars_of_other_languages;
         ] );
       ( "lists",
         [

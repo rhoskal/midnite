@@ -147,7 +147,7 @@ let juxtaposed ~up_to_binding parser =
     in
     match tok.kind with
     | UpperIdent _ when up_to_binding && takes_apart parser -> List.rev taken
-    | Int _ | Float _ | String _ | UpperIdent _ -> take ()
+    | Int _ | Float _ | String _ | Char _ | UpperIdent _ -> take ()
     | LowerIdent _ when not up_to_binding -> take ()
     | LowerIdent _ -> (
         match (peek_second parser).kind with
@@ -191,7 +191,8 @@ let reads_as_foreign_match parser (tok : Token.token) =
       | LParen | LBracket -> scan (depth + 1) ~after_operand:false
       | RParen | RBracket -> depth > 0 && scan (depth - 1) ~after_operand:true
       | (Comma | Equals | Colon) when depth = 0 -> false
-      | Int _ | Float _ | String _ | LowerIdent _ | UpperIdent _ | End ->
+      | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _ | End
+        ->
           scan depth ~after_operand:true
       | _ -> scan depth ~after_operand:false
   in
@@ -518,7 +519,7 @@ let not_side_by_side parser name =
   let side_by_side =
     match parser.current.kind with
     | UpperIdent _ -> not (takes_apart parser)
-    | Int _ | Float _ | String _ -> true
+    | Int _ | Float _ | String _ | Char _ -> true
     | LowerIdent _ -> (
         match (peek_second parser).kind with
         | Equals | Colon -> false
@@ -679,7 +680,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       not_composed parser left tok (peek_second parser)
   | Colon
     when match (peek_second parser).kind with
-         | LowerIdent _ | LBracket | Int _ | Float _ | String _ -> true
+         | LowerIdent _ | LBracket | Int _ | Float _ | String _ | Char _ -> true
          | _ -> false ->
       (* [first : rest], as Haskell writes it. Nothing that follows an
          expression is a [:], and what comes after this one is not a type. *)
@@ -867,8 +868,9 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
                body of the `fn` with it"
             "what stands on the right of a `|>` is a call, and an `fn` is not \
              one"
-      | Int _ | Float _ | String _ | LowerIdent _ | UpperIdent _ | LBracket
-      | LParen | Minus | MinusDot | Not | If | Let | Match | Tilde | Error _ ->
+      | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _
+      | LBracket | LParen | Minus | MinusDot | Not | If | Let | Match | Tilde
+      | Error _ ->
           ()
       | _ ->
           Diagnostics.fail next.location ~hint:pipes_into_a_call
@@ -944,6 +946,9 @@ and parse_prefix parser : Ast.expr =
   | String text ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.String text)
+  | Char character ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.Char character)
   | LBracket -> parse_list parser
   | LowerIdent name when name = Ast.unused ->
       Diagnostics.fail tok.location
@@ -1150,7 +1155,7 @@ and parse_list parser : Ast.expr =
                 Some
                   "there are no list comprehensions; `List.map(list, f)` and \
                    `List.filter(list, f)` do their work"
-            | Int _ | Float _ | String _ | LowerIdent _ | UpperIdent _
+            | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _
             | LBracket ->
                 Some "the elements of a list are separated by `,`"
             | _ -> None)
@@ -1482,7 +1487,7 @@ and parse_pattern_operand parser : Ast.pattern =
       | LowerIdent "when" ->
           (* A guard, which the caller reports. *)
           Ast.mk alone (constructed [])
-      | Int _ | Float _ | String _ | UpperIdent _ | LowerIdent _ ->
+      | Int _ | Float _ | String _ | Char _ | UpperIdent _ | LowerIdent _ ->
           (* [Circle radius], as Elm and OCaml write it. Nothing that follows
              a pattern is a name or a number. *)
           let at = parser.current.location in
@@ -1515,6 +1520,12 @@ and parse_pattern_operand parser : Ast.pattern =
   | String text ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.PatternString text)
+  | Char _ ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "match a name and compare it in the branch, as in `| c -> if c == \
+           'a' then … else …`"
+        "a Char cannot be a pattern yet"
   | LBracket -> parse_list_pattern parser
   | LParen -> (
       (* Parentheses group, as they do in an expression. They leave no node

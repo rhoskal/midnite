@@ -190,6 +190,7 @@ let rec show (expr : Ast.expr) =
   | Ast.Int n -> Int64.to_string n
   | Ast.Float f -> Printf.sprintf "%F" f
   | Ast.String text -> Token.string_literal text
+  | Ast.Char character -> Token.char_literal character
   | Ast.List elements ->
       Printf.sprintf "[%s]" (String.concat " " (List.map show elements))
   | Ast.Var name | Ast.Constructor name -> name
@@ -809,6 +810,57 @@ let () =
           test_case "an if takes the rest of a <>" `Quick
             (parses_as {|(<> a (if c "!" (<> "?" b)))|}
                {|a <> if c then "!" else "?" <> b|});
+        ] );
+      ( "characters",
+        [
+          test_case "a character" `Quick (parses_as "'a'" "'a'");
+          test_case "a character is what its escape stands for" `Quick
+            (parses_as {|'\n'|} {|'\u{a}'|});
+          test_case "its own quote" `Quick (parses_as {|'\''|} {|'\''|});
+          test_case "a character as an argument" `Quick
+            (parses_as "(call f 'a' 1)" "f('a', 1)");
+          test_case "characters in a list" `Quick
+            (parses_as "['a' 'b']" "['a', 'b']");
+          test_case "a comparison with one" `Quick
+            (parses_as "(== c 'a')" "c == 'a'");
+          test_case "one before a pipe" `Quick
+            (parses_as "(|> 'a' (call Char.to_int))" "'a' |> Char.to_int()");
+        ] );
+      ( "character errors",
+        [
+          test_case "a Char as a pattern" `Quick
+            (fails_with "1:23: a Char cannot be a pattern yet"
+               "main = match x with | 'a' -> 1 end");
+          test_case "a Char as a pattern is told to compare in the branch"
+            `Quick
+            (hints
+               "match a name and compare it in the branch, as in `| c -> if c \
+                == 'a' then … else …`"
+               "main = match x with | 'a' -> 1 end");
+          test_case "a Char beside a constructor" `Quick
+            (fails_with "1:12: the arguments of a constructor go in parentheses"
+               "main = Key 'a'");
+          test_case "a Char beside a constructor is told the parentheses" `Quick
+            (hints "write `Key('a')`" "main = Key 'a'");
+          test_case "two characters side by side in a list" `Quick
+            (fails_with
+               "1:13: expected `,` or `]` in this list, but found the \
+                character `'b'`"
+               "main = ['a' 'b']");
+          test_case "two characters side by side in a list are told the comma"
+            `Quick
+            (hints "the elements of a list are separated by `,`"
+               "main = ['a' 'b']");
+          test_case "one colon before a Char" `Quick
+            (fails_with
+               "1:10: `:` is not an operator in Midnite; write `::` to put an \
+                element in front of a list"
+               "main = c : 'a'");
+          test_case "a literal that is not one" `Quick
+            (fails_with
+               "1:8: `''` holds no character, and a Char is exactly one; the \
+                empty String is `\"\"`"
+               "main = ''");
         ] );
       ( "lists",
         [

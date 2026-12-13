@@ -1,7 +1,23 @@
-module Int exposing (to_float, to_string)
+module Int exposing (to_float, to_string, to_char)
+
+import Option exposing (Option(..))
 
 # The same number as a Float.
 foreign fun to_float(n : Int) : Float
 
 # The digits of the number, with a `-` in front of a negative one.
 foreign fun to_string(n : Int) : String
+
+# The character with that number, or None when no character has it: a
+# negative number, one from 55296 through 57343, which UTF-16 sets aside, and
+# one beyond 1114111, the last.
+fun to_char(n : Int) : Option(Char) =
+  if n < 0 or n > 1114111 then
+    None
+  else if 55296 <= n and n <= 57343 then
+    None
+  else
+    Some(as_char(n))
+
+# The character with that number, which has to be the number of one.
+foreign fun as_char(n : Int) : Char

@@ -32,13 +32,14 @@ type need =
           except a function type and a type that holds a function. *)
   | Comparable
       (** Its values have an order. [Int] and [Float] have one, and nothing else
-          does: not a [String], and not a list. A type with an order has [Eq] as
-          well. *)
+          does: not a [String], not a [Char], and not a list. A type with an
+          order has [Eq] as well. *)
 
 type t =
   | Int
   | Float
   | String
+  | Char  (** One character: a Unicode scalar value. *)
   | Named of string * t list
       (** A type that has a name and is applied to types: one that a [type]
           declaration introduces, such as [Shape] or [Option(Int)], or a list,

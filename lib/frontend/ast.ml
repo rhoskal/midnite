@@ -58,6 +58,7 @@ type expr_node =
   | Int of int64
   | Float of float
   | String of string
+  | Char of Uchar.t
   | List of expr list
   | Var of string
   | Constructor of string
@@ -227,7 +228,7 @@ let field_names (constructor : constructor_decl) =
 
 let children (expr : expr) : expr list =
   match expr.node with
-  | Int _ | Float _ | String _ | Var _ | Constructor _ | QualifiedVar _
+  | Int _ | Float _ | String _ | Char _ | Var _ | Constructor _ | QualifiedVar _
   | QualifiedConstructor _ ->
       []
   | List elements -> elements
