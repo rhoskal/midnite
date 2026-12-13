@@ -147,7 +147,7 @@ fun even?(n) = n mod 2 == 0
 
 fun between?(n, low, high) = low <= n and n <= high
 
-main = List.filter(List.range(1, ~through = 10), even?)
+main = List.range(1, ~through = 10) |> List.filter(even?)
 ```
 
 - **The `?` is part of the name.** `even?` and `even` are two names. A call
@@ -1715,15 +1715,15 @@ modules:
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
 | `String` | The functions `contains?`, `starts_with?`, `ends_with?` and `repeat` |
 | `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `partition`, `fold`, `reverse`, `take`, `drop`, `flatten`, `zip`, `unzip`, `range` and `join` |
-| `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default` and `map` |
-| `Result` | The type `Result` with its constructors, `Ok` and `Err`, and the functions `with_default`, `map` and `map_error` |
+| `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default`, `map` and `and_then` |
+| `Result` | The type `Result` with its constructors, `Ok` and `Err`, and the functions `with_default`, `map`, `and_then` and `map_error` |
 | `Pair` | The type `Pair` with its constructor, `Pair`, and the functions `first` and `second` |
 
 ```
 fun half(n) =
   if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
 
-main = List.map(List.range(7, ~through = 8), half)
+main = List.range(7, ~through = 8) |> List.map(half)
 ```
 
 `midnite run` prints `[Err("7 is odd"), Ok(4)]`, and nothing in the file
@@ -1851,8 +1851,10 @@ The functions over them:
 |---|---|---|
 | `Option.with_default(option, ~fallback)` | `(Option(a), a) -> a` | The value of a `Some`, and `fallback` for `None`: `Option.with_default(List.first([]), ~fallback = 0)` is `0` |
 | `Option.map(option, f)` | `(Option(a), (a) -> b) -> Option(b)` | A `Some` of what `f` makes of the value of a `Some`. `None` stays `None` |
+| `Option.and_then(option, f)` | `(Option(a), (a) -> Option(b)) -> Option(b)` | What `f` makes of the value of a `Some`, which is an `Option` already. `None` stays `None`, and `f` is not called |
 | `Result.with_default(result, ~fallback)` | `(Result(a, b), a) -> a` | The value of an `Ok`, and `fallback` for an `Err`, whatever its error |
 | `Result.map(result, f)` | `(Result(a, b), (a) -> c) -> Result(c, b)` | An `Ok` of what `f` makes of the value of an `Ok`. An `Err` stays as it is |
+| `Result.and_then(result, f)` | `(Result(a, b), (a) -> Result(c, b)) -> Result(c, b)` | What `f` makes of the value of an `Ok`, which is a `Result` already. An `Err` stays as it is, and `f` is not called |
 | `Result.map_error(result, f)` | `(Result(a, b), (b) -> c) -> Result(a, c)` | An `Err` of what `f` makes of the error of an `Err`. An `Ok` stays as it is |
 
 ```
@@ -1860,10 +1862,10 @@ fun half(n) =
   if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
 
 fun first_doubled(numbers) =
-  Option.with_default(
-    Option.map(List.first(numbers), fn (n) -> n * 2),
-    ~fallback = 0
-  )
+  numbers
+  |> List.first()
+  |> Option.map(fn (n) -> n * 2)
+  |> Option.with_default(~fallback = 0)
 
 main =
   [
@@ -1879,19 +1881,63 @@ main =
   it after it, as in [`List`](#list-and-string).
 - **`fallback` is computed whether it is needed or not,** like any other
   argument. Where it is costly, a `match` computes it only in its branch.
-- **`with_default` and `map` are each in both modules, and `map` is in `List`
-  too,** so the module in front says which one is meant, and an import can
-  list each name from one module.
+- **`with_default`, `map` and `and_then` are each in both modules, and `map`
+  is in `List` too,** so the module in front says which one is meant, and an
+  import can list each name from one module.
+- **A second step that may fail in its turn has `and_then`,** which is
+  [described below](#chaining-an-option-or-a-result).
 - **A `match` is still what does everything else,** such as two different
-  answers for `Some` and `None`, or a second step that may fail in its turn.
-  The functions for that second step, which Elm calls `andThen`, are
-  [designed and not built](#chaining-an-option-or-a-result).
+  answers for `Some` and `None`, or an `Option` made into a `Result`.
 - **What another language calls one of them is an error that names it:**
   `Option.withDefault`, `Option.value` and `Option.unwrap_or` say
   `Option.with_default`, and `Result.mapError` and `Result.map_err` say
   `Result.map_error`.
 - **The fallback is given by name,** like
   [every value after the first](#the-standard-library) in the library.
+
+### Chaining an `Option` or a `Result`
+
+`and_then` is for a next step that may fail in its turn, which Elm calls
+`andThen`. [`Option` and `Result`](#option-and-result) each have one:
+
+```
+fun half(n) =
+  if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
+
+fun eighth(n) = half(n) |> Result.and_then(half) |> Result.and_then(half)
+
+# The name at the place that the first of `places` gives.
+fun chosen(places, names) =
+  places
+  |> List.first()
+  |> Option.and_then(fn (index) -> List.at(names, ~index))
+  |> Option.with_default(~fallback = "nobody")
+
+main = [eighth(40), eighth(12)]
+```
+
+`midnite run` prints `[Ok(5), Err("3 is odd")]`.
+
+- **`and_then` is `map` for a function that can fail itself.** `Option.map`
+  with such a function gives an `Option(Option(a))`, and `Option.and_then`
+  gives an `Option(a)`: `None` if either step had no answer.
+- **The chain stops at the first step that fails.** The steps after it are
+  not called, and what comes out is that step's `None` or `Err`.
+- **Every step of a `Result` chain has one type of error.**
+  [`Result.map_error`](#option-and-result) makes the error of a step into
+  the one that the others have.
+- **A step that cannot fail is for `map`.** Given to `and_then` it is an
+  error: "argument 2 of `Option.and_then` must be a function of type
+  `(Int) -> Option(a)`, but this is a function of type `(Int) -> Int`".
+- **The name is the same in both modules,** as `map` and `with_default` are,
+  and the module in front says which one is meant.
+- **The function comes after what it works on, and has no name,** by the
+  [rule of the library](#the-standard-library).
+- **What another language calls one of them is an error that names it:**
+  `andThen`, `flat_map`, `flatMap`, `bind`, `try` and `chain`, in either
+  module, say `and_then`.
+- **Nothing turns an `Option` into a `Result` or back.** A `match` does, and
+  a function for it is an [open question](decisions.md).
 
 ### `Pair`
 
@@ -1991,7 +2037,7 @@ fun describe(numbers) =
         <> ", " <> Int.to_string(total(numbers)) <> " in all"
   end
 
-main = describe(List.filter(List.range(1, ~through = 10), even?))
+main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
 ```
 
 `midnite run` prints `5 from 2, 30 in all`.
@@ -2339,52 +2385,6 @@ not of the language, and so does running out of memory:
 The compiler rejects everything in this section today. The design is settled
 enough to write down, so that new work heads the same way. The points still
 open are in [decisions.md](decisions.md).
-
-### Chaining an `Option` or a `Result`
-
-[`Option` and `Result`](#option-and-result) each get a function for a next
-step that may fail in its turn, which Elm calls `andThen`:
-
-| Function | Type | Result |
-|---|---|---|
-| `Option.and_then(option, f)` | `(Option(a), (a) -> Option(b)) -> Option(b)` | What `f` makes of the value of a `Some`, which is an `Option` already. `None` stays `None`, and `f` is not called |
-| `Result.and_then(result, f)` | `(Result(a, b), (a) -> Result(c, b)) -> Result(c, b)` | What `f` makes of the value of an `Ok`, which is a `Result` already. An `Err` stays as it is, and `f` is not called |
-
-```
-fun half(n) =
-  if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
-
-fun eighth(n) = half(n) |> Result.and_then(half) |> Result.and_then(half)
-
-# The name at the place that the first of `places` gives.
-fun chosen(places, names) =
-  places
-  |> List.first()
-  |> Option.and_then(fn (index) -> List.at(names, ~index))
-  |> Option.with_default(~fallback = "nobody")
-
-main = [eighth(40), eighth(12)]
-```
-
-`midnite run` will print `[Ok(5), Err("3 is odd")]`.
-
-- **`and_then` is `map` for a function that can fail itself.** `Option.map`
-  with such a function gives an `Option(Option(a))`, and `Option.and_then`
-  gives an `Option(a)`: `None` if either step had no answer.
-- **The chain stops at the first step that fails.** The steps after it are
-  not called, and what comes out is that step's `None` or `Err`.
-- **Every step of a `Result` chain has one type of error.**
-  [`Result.map_error`](#option-and-result) makes the error of a step into
-  the one that the others have.
-- **The name is the same in both modules,** as `map` and `with_default` are,
-  and the module in front says which one is meant.
-- **The function comes after what it works on, and has no name,** by the
-  [rule of the library](#the-standard-library).
-- **What another language calls one of them will be an error that names
-  it:** `andThen`, `flat_map`, `flatMap`, `bind`, `try` and `chain`, in
-  either module.
-- **Nothing turns an `Option` into a `Result` or back.** A `match` does, and
-  a function for it is an [open question](decisions.md).
 
 ### Standard types
 

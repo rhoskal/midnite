@@ -620,12 +620,24 @@ let other_names =
     (("Option", "value"), ("Option", "with_default"));
     (("Option", "unwrap_or"), ("Option", "with_default"));
     (("Option", "unwrap"), ("Option", "with_default"));
+    (("Option", "andThen"), ("Option", "and_then"));
+    (("Option", "flat_map"), ("Option", "and_then"));
+    (("Option", "flatMap"), ("Option", "and_then"));
+    (("Option", "bind"), ("Option", "and_then"));
+    (("Option", "try"), ("Option", "and_then"));
+    (("Option", "chain"), ("Option", "and_then"));
     (("Result", "withDefault"), ("Result", "with_default"));
     (("Result", "value"), ("Result", "with_default"));
     (("Result", "unwrap_or"), ("Result", "with_default"));
     (("Result", "unwrap"), ("Result", "with_default"));
     (("Result", "mapError"), ("Result", "map_error"));
     (("Result", "map_err"), ("Result", "map_error"));
+    (("Result", "andThen"), ("Result", "and_then"));
+    (("Result", "flat_map"), ("Result", "and_then"));
+    (("Result", "flatMap"), ("Result", "and_then"));
+    (("Result", "bind"), ("Result", "and_then"));
+    (("Result", "try"), ("Result", "and_then"));
+    (("Result", "chain"), ("Result", "and_then"));
     (("Pair", "fst"), ("Pair", "first"));
     (("Pair", "snd"), ("Pair", "second"));
   ]

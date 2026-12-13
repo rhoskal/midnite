@@ -1310,12 +1310,24 @@ let () =
                   ("Option.value", "Option.with_default");
                   ("Option.unwrap_or", "Option.with_default");
                   ("Option.unwrap", "Option.with_default");
+                  ("Option.andThen", "Option.and_then");
+                  ("Option.flat_map", "Option.and_then");
+                  ("Option.flatMap", "Option.and_then");
+                  ("Option.bind", "Option.and_then");
+                  ("Option.try", "Option.and_then");
+                  ("Option.chain", "Option.and_then");
                   ("Result.withDefault", "Result.with_default");
                   ("Result.value", "Result.with_default");
                   ("Result.unwrap_or", "Result.with_default");
                   ("Result.unwrap", "Result.with_default");
                   ("Result.mapError", "Result.map_error");
                   ("Result.map_err", "Result.map_error");
+                  ("Result.andThen", "Result.and_then");
+                  ("Result.flat_map", "Result.and_then");
+                  ("Result.flatMap", "Result.and_then");
+                  ("Result.bind", "Result.and_then");
+                  ("Result.try", "Result.and_then");
+                  ("Result.chain", "Result.and_then");
                   ("Pair.fst", "Pair.first");
                   ("Pair.snd", "Pair.second");
                 ]);
@@ -1457,12 +1469,15 @@ let () =
                [
                  ("with_default", "(Option(a), a) -> a");
                  ("map", "(Option(a), (a) -> b) -> Option(b)");
+                 ("and_then", "(Option(a), (a) -> Option(b)) -> Option(b)");
                ]);
           test_case "every function of Result has its type" `Quick
             (library_functions "Result" ~constructors:[ "Ok"; "Err" ]
                [
                  ("with_default", "(Result(a, b), a) -> a");
                  ("map", "(Result(a, b), (a) -> c) -> Result(c, b)");
+                 ( "and_then",
+                   "(Result(a, b), (a) -> Result(c, b)) -> Result(c, b)" );
                  ("map_error", "(Result(a, b), (b) -> c) -> Result(a, c)");
                ]);
           test_case "a default for an element that may not be there" `Quick
@@ -1524,12 +1539,86 @@ let () =
                 end\n\
                 main = with_default(Some(1), 0) + Option.with_default(None, \
                 ~fallback = 2)");
-          test_case "a function that chains is not there yet" `Quick
-            (rejects "1:15: the module `Option` has no value named `and_then`"
-               "main = Option.and_then(Some(1), fn (n) -> Some(n + 1))");
-          test_case "a function that chains is told what the module has" `Quick
-            (hints "`Option` exposes `map` and `with_default`"
-               "main = Option.and_then(Some(1), fn (n) -> Some(n + 1))");
+          test_case "a next step that may have no answer" `Quick
+            (accepts "Option(String)"
+               "fun named(n) = if n > 0 then Some(Int.to_string(n)) else None\n\
+                main = Option.and_then(List.first([1, 2]), named)");
+          test_case "a next step makes no Option of an Option" `Quick
+            (accepts "Option(Int)"
+               "main = Option.and_then(Some(Some(1)), fn (inner) -> inner)");
+          test_case "the steps of an Option through a pipe" `Quick
+            (accepts "String"
+               "fun chosen(places, names) =\n\
+               \  places\n\
+               \  |> List.first()\n\
+               \  |> Option.and_then(fn (index) -> List.at(names, ~index))\n\
+               \  |> Option.with_default(~fallback = \"nobody\")\n\
+                main = chosen([1], [\"ann\", \"bob\"])");
+          test_case "a step that always has an answer is for map" `Quick
+            (rejects
+               "1:33: argument 2 of `Option.and_then` must be a function of \
+                type `(Int) -> Option(a)`, but this is a function of type \
+                `(Int) -> Int`"
+               "main = Option.and_then(Some(1), fn (n) -> n + 1)");
+          test_case "a next step that can fail" `Quick
+            (accepts "Result(Int, String)"
+               "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
+                main = Result.and_then(half(8), half)");
+          test_case "the steps of a Result through a pipe" `Quick
+            (accepts "Result(String, String)"
+               "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
+                main =\n\
+               \  half(8)\n\
+               \  |> Result.and_then(half)\n\
+               \  |> Result.and_then(half)\n\
+               \  |> Result.map(Int.to_string)");
+          test_case "every step of a Result has one type of error" `Quick
+            (rejects
+               "2:35: argument 2 of `Result.and_then` must be a function of \
+                type `(Int) -> Result(a, String)`, but this is a function of \
+                type `(Int) -> Result(Int, Int)`"
+               "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
+                main = half(4) |> Result.and_then(fn (n) -> if n > 1 then \
+                Ok(n) else Err(0))");
+          test_case "the error of a step made into the one of the others" `Quick
+            (accepts "Result(Int, String)"
+               "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
+                fun small(n) = if n < 10 then Ok(n) else Err(n)\n\
+                main =\n\
+               \  half(4)\n\
+               \  |> Result.and_then(fn (n) -> small(n) |> \
+                Result.map_error(Int.to_string))");
+          test_case "an Option in the chain of a Result" `Quick
+            (rejects
+               "2:8: the value before a `|>` is the first argument of \
+                `Result.and_then`, which must be a Result(a, b), but this is \
+                an Option(Int)"
+               "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
+                main = Some(4) |> Result.and_then(half)");
+          test_case "a Result in the chain of an Option" `Quick
+            (rejects
+               "2:8: the value before a `|>` is the first argument of \
+                `Option.and_then`, which must be an Option(a), but this is a \
+                Result(Int, String)"
+               "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
+                main = half(4) |> Option.and_then(fn (n) -> Some(n))");
+          test_case "the next step has no name" `Quick
+            (rejects
+               "1:36: the parameter `f` of `Option.and_then` has no `~`, so \
+                its argument is not given by name"
+               "main = Some(1) |> Option.and_then(~f = fn (n) -> Some(n))");
+          test_case "the same name listed from one of the modules" `Quick
+            (accepts "Option(Int)"
+               "import Option exposing (and_then)\n\
+                main = and_then(Some(1), fn (n) -> Some(n + 1))");
+          test_case "a function that turns one into the other is not there"
+            `Quick
+            (rejects "1:15: the module `Option` has no value named `to_result`"
+               "main = Option.to_result(Some(1), ~error = \"none\")");
+          test_case "a name that is not there is told what the module has"
+            `Quick
+            (hints "`Option` exposes `and_then`, `map` and `with_default`"
+               "main = Option.to_result(Some(1), ~error = \"none\")");
         ] );
       ( "if",
         [

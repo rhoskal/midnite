@@ -1,0 +1,22 @@
+# Half of an even number, or why an odd one has none.
+fun half(n) =
+  if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
+
+fun eighth(n) = half(n) |> Result.and_then(half) |> Result.and_then(half)
+
+# The name at the place that the first of `places` gives.
+fun chosen(places, names) =
+  places
+  |> List.first()
+  |> Option.and_then(fn (index) -> List.at(names, ~index))
+  |> Option.with_default(~fallback = "nobody")
+
+main =
+  Pair(
+    [eighth(40), eighth(12), eighth(7)],
+    [
+      chosen([1], ["ann", "bob"]),
+      chosen([5], ["ann", "bob"]),
+      chosen([], ["ann", "bob"])
+    ]
+  )

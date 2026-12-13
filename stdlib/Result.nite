@@ -1,4 +1,4 @@
-module Result exposing (Result(..), with_default, map, map_error)
+module Result exposing (Result(..), with_default, map, and_then, map_error)
 
 # What an operation that can fail gives back: its value, or why there is none.
 type Result(value, error) = Ok(value) | Err(error)
@@ -14,6 +14,16 @@ fun with_default(result : Result(a, error), ~fallback : a) : a =
 fun map(result : Result(a, error), f : (a) -> b) : Result(b, error) =
   match result with
   | Ok(value) -> Ok(f(value))
+  | Err(error) -> Err(error)
+  end
+
+# What `f` makes of the value of an Ok, which is a Result already: a next
+# step that can fail too. An Err stays as it is.
+fun and_then(
+  result : Result(a, error), f : (a) -> Result(b, error)
+) : Result(b, error) =
+  match result with
+  | Ok(value) -> f(value)
   | Err(error) -> Err(error)
   end
 

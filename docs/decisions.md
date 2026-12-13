@@ -777,12 +777,12 @@ reopen.
 
 ## Why the pipe is this way
 
-The pipe is built, and [described](language.md#the-pipe-operator) as it is.
-The two functions that chain an `Option` or a `Result` are
-[designed](language.md#chaining-an-option-or-a-result). That the piped value
-is the first argument was never open: the library is data first, and every
-other value has a name. These are the choices in the rest that someone will
-want to reopen.
+The pipe is built, and [described](language.md#the-pipe-operator) as it is,
+and so are the two functions that
+[chain an `Option` or a `Result`](language.md#chaining-an-option-or-a-result).
+That the piped value is the first argument was never open: the library is
+data first, and every other value has a name. These are the choices in the
+rest that someone will want to reopen.
 
 - **The right of a pipe is a call, with its parentheses.** Elm, F#, OCaml
   and Gleam pipe into a bare name, `numbers |> List.length`. Here a call has
