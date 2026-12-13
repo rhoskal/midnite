@@ -54,8 +54,9 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   that order. It compares UTF-16 units, so it puts `"\u{1F600}"` before
   `"\u{FF5E}"`, and using it would let the backend's storage show. Getting it
   right takes a helper and a `Comparable` that is no longer "a JavaScript
-  number", and nothing can sort or look up by key yet. Adding the order later
-  breaks no program.
+  number", so it waited for something to need it. It is designed now, with
+  the order of a `Char`, and not built (see "Why characters and the rest of
+  `String` are this way").
 - **`==` on `String`s does not normalise.** An `é` written as one character
   and an `e` with a combining accent look the same and are not equal. Making
   them equal would put a Unicode table, and its version, into `==`. A function
@@ -541,11 +542,8 @@ that someone will want to reopen.
   breaks no program, and each of these needs a decision that was not ready.
   A sort has to say where a `Float` that is not a number goes, and a list of
   `String`s cannot be sorted before a `String` has an order. `sum` would be
-  two functions, one for each type of number. Splitting a `String` has to
-  say what an empty separator does, which is a question about characters,
-  and so has replacing, for an empty `String` to find. Trimming and changing
-  case need Unicode's tables. Reading a number has to say which texts are
-  numbers, and no program reads input yet. There
+  two functions, one for each type of number. Changing the case of a
+  `String` needs Unicode's tables (see the open questions). There
   is no `String.empty?`, because `text == ""` says it; `List.empty?` is
   there because `list == []` needs elements that can be compared.
 - **Every value after the first has a name in the library.** The library is
@@ -864,12 +862,218 @@ rest that someone will want to reopen.
   side. Nothing shifts the bits of an `Int` yet, so there is nothing to say
   in its place.
 
+## Why characters and the rest of `String` are this way
+
+`Char`, the functions that take a `String` apart, the patterns over text and
+the order of a `Char` and of a `String` are designed,
+[described](language.md#characters-and-the-rest-of-string) as they will be,
+and not built. That a character is a Unicode scalar value, that everything
+counts characters and that `==` does not normalise were settled before. These
+are the choices in the rest that someone will want to reopen.
+
+- **The test for each function was a second backend.** JavaScript is the
+  only backend and will not stay the only one, and its strings have a
+  function for nearly everything here, each a little off. `length`, `slice`
+  and `padStart` count UTF-16 units. `split("")` and `replaceAll("", …)` cut
+  between them. `trim` goes by a list of its own, `<` compares units,
+  `Number` reads `""` as zero, and `toUpperCase` follows the Unicode version
+  of the engine. Taking any of them as the definition would have made the
+  language whatever JavaScript does. So each function is said in characters
+  and held to one test: a backend that stores UTF-8 and links no Unicode
+  library has to give the same answer, at a cost that it would have chosen
+  itself. What fails the test is not in this round.
+- **With four of them, nearly all the others could be written in Midnite.**
+  `String.to_list`, `List.to_string`, `Char.to_int` and `Int.to_char` are
+  enough to define every other function here except the two that read a
+  number, which have to know how large a number the backend holds and how to
+  round one. A backend will implement more than those four itself, for
+  speed. The property is worth keeping all the same: a function over text
+  that could not be written from those four would be leaning on its backend,
+  and a definition in Midnite is something to test a backend's own against.
+- **A `String` always holds whole characters, and `Int.to_char` is what
+  keeps that true.** If a `Char` could be any number up to `10FFFF`, half of
+  a UTF-16 pair would be one, `List.to_string` could put it into a `String`,
+  and that `String` would have no UTF-8 at all. So `Int.to_char` returns an
+  `Option`, and every function that cuts a `String` cuts between two
+  characters. It is also what lets a backend search by bytes or by units and
+  answer for characters, as `String.contains?` does today.
+- **No function promises a position in constant time.** A `String.at` that
+  had to be fast would decide how every backend stores a `String`: four
+  bytes for each character, or an index beside the text. Said as a walk, it
+  leaves UTF-8 and UTF-16 as they are, and a backend that does better breaks
+  nothing. `String.length` is the same promise.
+- **A `Char` is written between single quotes,** as in Elm, OCaml and Rust.
+  `?a`, as in Elixir and Ruby, collides with the `?` that ends the name of a
+  predicate: after a name it is part of that name. Double quotes with the
+  type deciding, as in Swift, would make `"a"` a `Char` here and a `String`
+  there, which is a type that comes from a use. A prefix, as in `c"a"`, is
+  free and reads like nothing else in the language. No literal at all, with
+  `Char`s only out of functions, leaves no pattern for one. The price of
+  the quotes: `'a'` was an error that pointed to `"a"`, for those who write
+  a `String` that way, and is a type error now where a `String` was meant.
+  The message for that mismatch says the same thing.
+- **Each literal escapes its own quote and not the other's.** `\'` in a
+  `String` was an error already, and `\"` in a `Char` is its mirror. Most
+  languages take both in both, which is two ways to write a `"` in a `Char`.
+  Allowing either later breaks no program.
+- **A `Char` is a number to JavaScript, not a string of one character.** As
+  a string it would be compared by UTF-16 units, which is the wrong order
+  between a character of two units and one from `E000` to `FFFF`, and the
+  helper that compares a type left open could not tell a `Char` from a
+  `String`. As a number, `==`, `<` and a pattern are JavaScript's own, and
+  `Comparable` stays "a JavaScript number" until `String` joins it. The cost
+  is in printing, which has to know a `Char` from an `Int`, and `midnite run`
+  carries the types of `main` already, to know an `Int` from a `Float`. A
+  native backend holds a `Char` in 32 bits. Neither can be observed.
+- **`length`, `at`, `take` and `drop` are the four that `List` has, and
+  there is no `slice`.** A slice has to say whether its end is included,
+  what a negative position means and what happens past the end, and
+  languages disagree on each. A `drop` and then a `take` say it with rules
+  that the library has already. `String.at` is there because `List.at` is,
+  though both walk. The stricter choice was to leave it out, as Rust does,
+  and let `String.to_list(text) |> List.at(~index = 2)` show the cost.
+- **The fill of a pad is a `Char`.** This is the function that waited for
+  `Char`. A `String` there has two cases with no good answer: an empty one,
+  and one that is longer than the gap, which JavaScript cuts, so that
+  `"7".padStart(3, "ab")` is `"ab7"`. A `Char` has neither. The two ends are
+  `start` and `end`, the words of `starts_with?` and `ends_with?`; `left`
+  and `right` are wrong for a script that is written from the right.
+- **A `String` is walked as a list.** There is no `String.map`,
+  `String.fold` or `String.any?`: `String.to_list` gives a list, and `List`
+  has them. That is a cell for each character, on any backend, where a
+  function over the `String` itself would make none, so a large text is
+  costly to walk this way. Functions that walk in place can be added without
+  breaking a program (see the open questions), and were left until programs
+  show which are wanted.
+- **`Int.to_char` and `List.to_string` are where the rule puts them.** A
+  function lives in the module of its first argument, and the rule was kept
+  where it reads oddly instead of bent: `Char.from_int` and
+  `String.from_list` would be the first two functions of a second
+  convention. Elixir has `List.to_string` under that name. `String.to_int`
+  is the same rule, where other languages have `Int.parse`.
+- **The empty `String` is found before every character and at the end.**
+  `String.contains?`, `String.starts_with?` and `String.ends_with?` are
+  built, and all three say `True` for `""`: it is at the start, at the end
+  and everywhere between. Splitting on it then gives
+  `["", "a", "b", "c", ""]`, as in Rust and Elixir, by the one rule that
+  holds for every separator: a part more than the times it is found, and
+  `List.join` undoes the split. JavaScript, Elm and Go give the characters,
+  `["a", "b", "c"]`, which is what someone who writes it mostly wants. That
+  takes an exception at each end, it is the one input for which JavaScript's
+  own `split` returns an empty list, and it is a second way to get the
+  characters, as `String`s. Giving the whole text back, `["abc"]`, is
+  harmless, and says that `""` is found nowhere, against `contains?`. None
+  of the three can be changed for another later, so the rule of picking the
+  stricter one does not choose among them. The strict choice was a separator
+  that cannot be empty, a `Char`, as in OCaml's `split_on_char`, at the
+  price of `", "` and `"\r\n"`.
+- **`String.split` returns a `List(String)`, although the list is never
+  empty.** A type for a list that cannot be empty would say so, and was
+  weighed. What it buys is one thing, a first element without an `Option`.
+  What it costs is a second list type in a language without overloading: a
+  `map`, a `filter` and a `length` of its own, or a conversion at every use,
+  when the parts of a split mostly go on to `List.map`, `List.filter` and
+  `List.join`. Elm, OCaml, Elixir and Gleam return the plain list. The price
+  here is a branch for `[]` that never runs, in a `match` that takes the
+  first part, and since nothing stops a program that branch has to make a
+  value. A pattern in brackets reads a known number of parts without it.
+  Changing the type later breaks every program that splits, so this is
+  decided and not put off: if such a type comes, it comes with a function
+  from a `List` to an `Option` of it, and `String.split` stays as it is.
+- **The separator is `~separator`, and replacing takes `~each` and `~by`.**
+  `~on`, as in Gleam, reads better in one call. `~separator` is the name
+  that `List.join` has, and the two calls undo each other: one word for one
+  thing. `~each` says that every one is replaced, where JavaScript's
+  `replace` takes the first. The word that reads best for the other value is
+  `with`, which is reserved. `~by` reads nearly as well and asks nothing of
+  the parser.
+- **`String.replace` is defined as a split and a join,** as in Elm. That
+  leaves it no question of its own: which finds overlap, whether what is put
+  in is searched again, what an empty `String` to find does. The last comes
+  out as `"-a-b-c-"`, which is what JavaScript, Python, Rust and Elixir give
+  for a replace.
+- **White space is 25 characters, written into the reference.** Trimming was
+  put off as needing Unicode's tables. It needs one list, and a short one
+  that changes rarely. Naming Unicode's property would tie the answer to a
+  version of Unicode, and on JavaScript to the engine; writing the list out
+  makes it the language's. Two other lists were possible. ASCII alone, as
+  OCaml trims, leaves a no-break space at the end of text that was pasted
+  from a page. JavaScript's own `trim` differs from Unicode's list in two
+  characters: it takes `FEFF` and leaves `85`. `Char.whitespace?` is exposed
+  so that what a trim does can be said in the language.
+- **Changing case is left out, and so is asking whether a `Char` is a
+  letter.** `ß` becomes `SS`, a sigma at the end of a word is lowered
+  differently from one inside it, Turkish has an `i` that English does not,
+  and versions of Unicode add letters. On JavaScript the answer would be the
+  engine's, so a program could print differently on two versions of Node.js,
+  and a native backend would have to carry the tables. That is a decision
+  about Unicode's data as a whole (see the open questions). For the letters
+  `a` to `z` alone, a `Char` has an order and `Int.to_char` is there, so a
+  program can write it.
+- **Reading a number returns an `Option`, and that says what a `Result` is
+  for.** It is the first function whose failure anyone would call an error,
+  so it sets the rule: an `Option` where there is one way to have no answer
+  and the call tells which, a `Result` where the caller cannot tell why.
+  `String.to_int` has one failure, that the text is not a number, and the
+  caller holds the text. A `Result` would need an error made up now: a
+  message in English inside the library, or a type whose constructors could
+  never grow, since a new one breaks every `match` on it. Elm, OCaml and
+  Elixir all answer without a reason. It also keeps the first chains in one
+  type: `List.first`, `List.at` and `List.find` return `Option`s, and a
+  `Result` here would have needed a function from one to the other at once
+  (see the open questions). A function that says why a text is not a number
+  can be added beside this one. By the same rule, the failures that stop a
+  program today would each be an `Option` if they became values, and whether
+  they do is still open.
+- **A number is read strictly, and no white space is skipped.** What a text
+  has to look like cannot be loosened later without changing what programs
+  do, so nothing here is "stricter for now". The rule was picked for what is
+  being done: a text that is read is being checked. `" 42"`, `"+5"`,
+  `"1_000"` and `"0x1F"` are each something that one reader takes and
+  another refuses, and a program that wants one of them says so, with
+  `String.trim` or `String.replace`. An `Int` literal takes underscores and
+  this does not: a literal is written by a programmer and a text by anyone.
+  The exponent of a `Float` is read although a literal has none, because
+  `Float.to_string` writes one for a large number, and a language should
+  read what it writes. It is read with a `+` or without, because JavaScript
+  writes `1e+21` and another backend may not. `"NaN"` and `"Infinity"` are
+  refused: nobody types them as a number, and a `Float` that is not a number
+  spoils every sum it enters.
+- **A `Char` is a pattern, and a range of them is not.** A `Char` is exact,
+  like an `Int`, so nothing that keeps a `Float` out of a pattern applies.
+  `'a'..'z'` parses, and `..` is being kept out of expressions and patterns.
+  With an order on `Char`, a comparison in the branch says it.
+- **A pattern matches the start of a `String`, and no other part.** Elixir
+  writes it the same way. A function would do, such as
+  `String.drop_prefix(text, ~prefix)` with an `Option`, and a function is
+  the default. The pattern earns its place where there are several
+  prefixes: a `match` stays one flat list, where the function nests a
+  `match` for each, and `String.starts_with?` with `String.drop` writes the
+  length of every prefix a second time, as a number. It is narrow on
+  purpose. Only a literal stands on the left, because a name there has
+  nowhere to stop. A pattern on the right, a second literal and a pattern
+  for the end of a `String` all parse (see the grammar constraints), and
+  each can be allowed later. What it costs the compiler is the check for a
+  branch that can never be chosen, which has to know that `"a" <> _` takes
+  everything that `"ab"` would.
+- **`Char` has an order from the start, and `String` gets its own in the
+  same round.** For a `Char` there is one candidate, its number, and without
+  it a test for a digit or a small letter goes through `Char.to_int`. A
+  `String` was waiting for something to need its order, such as sorting. It
+  comes now because nothing was left to decide, and because `'a' < 'b'`
+  compiling while `"a" < "b"` does not would have every program write the
+  comparison by hand, over two lists. It is the last stage and the one to
+  let slip. On JavaScript it turns `<` on a `String`, and on a type that a
+  function leaves open, into a helper, which is slower for the numbers in a
+  generic function too. On a native backend it is a comparison of bytes,
+  passed to a generic function like any other.
+
 ## Grammar constraints
 
 Found with throwaway LALR(1) grammars covering declarations, calls, `if`,
 `let` blocks, lambdas, `match`, operators and types, and later modules,
-records and named arguments, written without precedence declarations so that
-nothing is hidden. The syntax
+records and named arguments, and last the pipe and characters, written
+without precedence declarations so that nothing is hidden. The syntax
 as chosen parses without conflicts. These are the walls nearby:
 
 - **A binding that starts with `(`** inside a `let` block, such as
@@ -965,6 +1169,22 @@ as chosen parses without conflicts. These are the walls nearby:
   `hiding` and `include`, each have to be reserved to parse; `to` does not.
   The whole module grammar still parses with everything under "room that
   `end` leaves", and with record access.
+- **Room that characters leave.** A `Char` literal as an expression and as a
+  pattern, and a pattern for the start of a `String` one level under `::`,
+  parse without conflicts, alone and together, with the pipe, records and
+  named arguments in place. So do these beside them: `<>` between any two
+  patterns, which covers a pattern on the right of a literal and a literal
+  on the right of a name; a range of two `Char`s or of two `Int`s as a
+  pattern, also beside `..` as an operator; several patterns on a branch and
+  a condition on one, which are under "room that `end` leaves" and still
+  parse; and a binding in a `let` that starts with a `String` or a `Char`,
+  also beside `list[i]`, since no expression is followed by a literal. What
+  keeps those out is what they would mean, not the grammar.
+- **The single quote was free, and `?a` is not.** Every `'` was an error, no
+  name holds one, and `'a -> 'b` never has exactly one character between two
+  quotes, so the lexer reads a `Char` by looking no further than its closing
+  quote. A `?` that follows a name is part of that name, so `?a` for a
+  character would mean two things after one.
 
 ## Open questions
 
@@ -972,8 +1192,8 @@ as chosen parses without conflicts. These are the walls nearby:
   the only two. Still open: whether a program will ever declare a constraint
   of its own, which nothing needs yet; and what a collection with keys does,
   since a dictionary keyed by a declared type wants an order and declared
-  types have none. A `String` is the likeliest key and has no order yet
-  either. Opaque types add one more, a type that wants to give up `==`,
+  types have none. A `String` is the likeliest key, and its order is
+  designed. Opaque types add one more, a type that wants to give up `==`,
   which has a question of its own below. A type variable takes one constraint
   today, which is enough only because `Comparable` includes `Eq`; a third
   constraint that neither includes would need a way to write two.
@@ -1001,11 +1221,34 @@ as chosen parses without conflicts. These are the walls nearby:
   a program, and it parses without a new reserved word. A marker on the
   declaration is also the likeliest home for the opt-out, so the two are to
   be designed together, with the first collection that has keys.
-- **Taking a `String` apart.** What a character is has been settled, and
-  nothing else about it. Open: how a `Char` is written, since single quotes
-  are an error today that points to double quotes; which functions count and
-  reach characters; what splitting on an empty `String` gives; and whether a
-  pattern can match the start of a `String`, which the grammar has room for.
+- **Unicode's data in the library.** Nothing in the language or in the
+  library consults a table of Unicode, and the functions over text were
+  designed to keep it so. These wait for a decision about that: changing the
+  case of a `String`, asking whether a `Char` is a letter or a capital,
+  comparing without regard to case, finding what a reader sees as one
+  character, normalising, and the order that the readers of one language
+  expect. Open: which version of Unicode the answers follow, and whether
+  that is the compiler's, so that a program means one thing wherever it
+  runs; how a native backend carries the tables, and whether a program that
+  uses none of them pays for them; whether the JavaScript backend may use
+  its engine's, whose version is not the compiler's to choose; and whether
+  any of it is the standard library's or belongs in a package beside it. A
+  function for the letters `a` to `z` alone, under a name that says so,
+  needs none of this and could come first.
+- **What a `String` can still be given.** Each of these was left out as the
+  stricter choice, and adding it breaks no program: a `slice`; the first and
+  the last character, and a `take` and a `drop` from the end; functions that
+  walk a `String` without making a list of it, such as a fold; splitting
+  into lines, into words, or at the first separator only, which gives a
+  pair; where a part is found; replacing the first one only; trimming other
+  characters than white space; `String.empty?` and `String.reverse`; reading
+  a number in another base, or from the start of a text with the rest given
+  back, as Elixir's `Integer.parse` does; a function that says why a text is
+  not a number, with a `Result`; the `Int` that a digit stands for; a range
+  of `Char`s in a pattern; and a pattern for the end of a `String`, or a
+  pattern on the right of the `<>`. Not on this list, because nothing is
+  designed: a type for a list that is never empty, which `String.split`
+  would not change to.
 - **From an `Option` to a `Result` and back.** A chain often starts with a
   step that has no answer to give, such as `List.first`, and goes on with one
   that says why it failed. The function between them would be
@@ -1018,7 +1261,11 @@ as chosen parses without conflicts. These are the walls nearby:
   `Result.fromMaybe` and `Result.toMaybe` do in Elm, or whether the two
   types move into one module. The first costs the output something as well:
   with `Option` importing `Result`, every program that builds a `Some` loads
-  both modules.
+  both modules. Reading a number will return an `Option`, so the first
+  chains over text stay in one type. A program that checks what it reads
+  will want to say which text was wrong, with an error of its own, and
+  `String.to_int(text) |> Option.to_result(~error = BadAge(text))` is the
+  call it would write. That is the case to judge this by.
 - **Putting a value into a string.** `"hello, #{name}"` reads better than
   `"hello, " <> name`, and it is type safe under one rule: what stands between
   the braces is an expression of type `String`, and the literal means the
@@ -1073,7 +1320,9 @@ as chosen parses without conflicts. These are the walls nearby:
   Proposed: `Int` is a 64-bit signed integer and `Float` a 64-bit IEEE double,
   defined by the native target. Undecided: whether overflow wraps or stops the
   program. `^` makes this pressing, since on JavaScript `10 ^ 21` is already
-  inexact.
+  inexact. `String.to_int` will depend on the answer in a way that a program
+  can see: it is `None` for a number that does not fit an `Int`, which on
+  JavaScript is one beyond 2^53 - 1.
 - **`~` at the call.** A named argument is written `~width = 3`, with the
   mark that its parameter has in the declaration, as in OCaml. The `=` alone
   would say as much: between the parentheses of a call, `width = 3` can be
@@ -1086,13 +1335,18 @@ as chosen parses without conflicts. These are the walls nearby:
   the mark will be read most, since the value without a name is on the other
   side of the `|>` and what stands between the parentheses is mostly named:
   `|> List.take(~count = 3) |> List.join(~separator = ", ")`. That is the
-  place to judge it by. Dropping it changes every call that names an
+  place to judge it by, and the functions over a `String` are designed to
+  give it programs: every value after the text has a name, as in
+  `|> String.split(~separator = ",") |> List.map(String.trim)`, and the
+  first programs that read text will be pipelines of them. Dropping it
+  changes every call that names an
   argument, which a tool can do, and that is why the data of a constructor
   was kept without the mark.
 - **A reserved word as the name of an argument.** `with` is the word that
-  would read best in `List.zip(names, ~with = ages)`, and later in something
-  like `String.replace(text, ~each = "a", ~with = "b")`. It is reserved, so
-  it cannot follow a `~`. At a call nothing but a name can follow the mark,
+  would read best in `List.zip(names, ~with = ages)`, and it was the first
+  word for what `String.replace` puts in, which is designed as `~by`. It is
+  reserved, so it cannot follow a `~`. At a call nothing but a name can
+  follow the mark,
   so the parser could allow it there. The parameter is a value in the body
   of its function, though, and there the word still starts something else:
   the name at the call would have to differ from the name in the body, as a

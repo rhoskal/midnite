@@ -6,7 +6,8 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-a type for one character, are [at the end](#designed-not-implemented-yet).
+`Char`, a type for one character, and the functions that take a `String`
+apart, are [at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
 
@@ -518,7 +519,8 @@ main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
   type that [`==` works on](#comparing), which is every type that holds no
   function. `Comparable` holds for `Int` and `Float`, the types that `<`
   works on, and a `Comparable` type is `Eq` as well. Declared types get no
-  order, and neither do `String` and lists.
+  order, and neither do `String` and lists. The order of a `String` is
+  [designed and not built](#the-order-of-a-char-and-of-a-string).
 - **A `where` clause** comes after the return type, or after the parameters
   where no return type is written, and before the `=`. It lists one
   constraint for each type variable that needs one, separated by commas:
@@ -906,15 +908,18 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   normalised, so an `é` written as one character is not equal to an `e`
   followed by a combining accent, `"e\u{301}"`.
 - **A `String` has no order.** `<` and the other three are errors on it, and a
-  `String` does not meet [`Comparable`](#constraints).
+  `String` does not meet [`Comparable`](#constraints). Its order is
+  [designed and not built](#the-order-of-a-char-and-of-a-string).
 - **A `String` pattern** matches that text and nothing else. There is no
-  pattern for a part of a `String`.
+  pattern for a part of a `String`. One for the start of a `String` is
+  [designed and not built](#patterns-over-text).
 - **The functions over a `String`** are in the module
   [`String`](#list-and-string): `String.contains?("midnite", ~part = "nit")` is `True`. `List.join` makes one `String` out of a list of them.
 - **Nothing takes a `String` apart yet.** There is no type for a single
   character, and no operation counts the characters of a `String` or reaches
-  one of them. A `String` is not a list of characters. What a character
-  [will be](#characters-and-the-rest-of-string) is settled.
+  one of them. A `String` is not a list of characters. `Char` and the
+  functions that will do all of this are
+  [designed and not built](#characters-and-the-rest-of-string).
 - **A value is not written into a `String`.** `${` and `#{` are errors inside
   a literal, so that either can come to mean that later without changing a
   program. The two characters themselves are written `\u{24}{` and
@@ -1844,6 +1849,7 @@ type Result(value, error) = Ok(value) | Err(error)
 - **`List.first`, `List.last`, `List.at` and `List.find` return an
   `Option`.** Nothing returns a `Result` yet: an arithmetic operation with no
   answer still [stops the program](#failures-at-run-time).
+  [Which of the two a function returns](#failures-and-effects) is settled.
 
 The functions over them:
 
@@ -2085,9 +2091,9 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
   its `?` too: `List.is_empty` says `List.empty?`, and `String.contains` says
   `String.contains?`.
 - **Not there yet:** what counts or reaches the characters of a `String`,
-  such as its length, [waits for `Char`](#characters-and-the-rest-of-string),
-  and sorting a list and splitting a `String` are
-  [not designed](#not-designed-yet).
+  splits it, trims it or reads a number from it is
+  [designed and not built](#characters-and-the-rest-of-string), and sorting
+  a list is [not designed](#not-designed-yet).
 
 ### Foreign functions
 
@@ -2401,19 +2407,631 @@ Until then a program that needs one declares it.
 
 ### Characters and the rest of `String`
 
-The [functions over strings](#list-and-string) that are built leave out
-every one that counts the characters of a `String` or reaches one of them: a
-length, a position, a part of a `String`, padding. Those wait for a type for
-one character.
+A program will take a `String` apart: count its characters and reach them,
+split it, replace a part of it, trim it and read a number from it. One
+character gets a type of its own, `Char`. A pattern will match a `Char` or
+the start of a `String`, and both types get an order.
 
-- A character is a Unicode scalar value, which is what `\u{…}` writes, and it
-  will have a type of its own, `Char`. The functions that count the
-  characters of a `String` or take one apart will count those. What a reader
-  sees as one character, a grapheme cluster, can be more than one of them,
-  and will be a function in a library. How a `Char` is written, and what can
-  be done with one, is not designed.
-- A `String` will get an order, the order of the numbers of its characters,
-  when something needs one, such as sorting or the keys of a dictionary.
+```
+type Entry = Entry(name : String, score : Int)
+
+fun parse(line) =
+  match String.split(line, ~separator = ":") with
+  | [name, points] ->
+      points
+      |> String.trim()
+      |> String.to_int()
+      |> Option.map(fn (score) -> Entry(name = String.trim(name), score))
+  | _ -> None
+  end
+
+fun row(entry) =
+  String.pad_end(entry.name, ~width = 7, ~fill = '.')
+    <> String.pad_start(Int.to_string(entry.score), ~width = 4, ~fill = '.')
+
+fun show(line) =
+  parse(line)
+  |> Option.map(row)
+  |> Option.with_default(~fallback = "not an entry: " <> line)
+
+main =
+  " Ada : 12\nGrace:7\nnobody\nLin: x"
+  |> String.split(~separator = "\n")
+  |> List.map(show)
+  |> List.join(~separator = "\n")
+```
+
+`midnite run` will print
+
+```
+Ada......12
+Grace.....7
+not an entry: nobody
+not an entry: Lin: x
+```
+
+- **Everything counts characters.** A character is a Unicode scalar value,
+  which is what `\u{…}` writes. No function counts the units that a backend
+  stores a `String` in, so nothing here can observe whether those are the
+  units of UTF-16 or the bytes of UTF-8.
+- **What a reader sees as one character can be several.** An `é` written as
+  an `e` and a combining accent is two characters, and so is a flag. What
+  the reader sees, a grapheme cluster, takes Unicode's tables to find, and
+  will be a function in a library.
+- **The parts of the design:** [`Char`](#char),
+  [counting and reaching characters](#counting-and-reaching-characters),
+  [splitting, replacing and trimming](#splitting-replacing-and-trimming),
+  [reading a number](#reading-a-number),
+  [patterns over text](#patterns-over-text),
+  [the order of a `Char` and of a `String`](#the-order-of-a-char-and-of-a-string),
+  [what all of it asks of a backend](#what-these-ask-of-a-backend) and
+  [what other languages write for it](#what-other-languages-write-for-these).
+
+### `Char`
+
+A `Char` is one character, written between single quotes:
+
+```
+comma = ','
+quote = '\''
+smile = '\u{1F600}'
+
+main = [Char.to_int(comma), Char.to_int(quote), Char.to_int(smile)]
+```
+
+`midnite run` will print `[44, 39, 128512]`, and `midnite check`
+
+```
+comma : Char
+quote : Char
+smile : Char
+main : List(Int)
+```
+
+- **A literal holds exactly one character.** Any character can stand between
+  the quotes as it is, except a `'`, a `\`, a line break and the other
+  control characters, which are written as escapes: `'é'`, `'😀'`, `' '`,
+  `'\n'`, `'\''`, `'\\'`, `'\u{e9}'`.
+- **The escapes are those of a [string](#strings), but for the quotes.** A
+  `Char` has `\'` and no `\"`, and a `String` has `\"` and no `\'`. Each
+  escapes the quote that would end it and writes the other as it is: `'"'`
+  and `"it's"`. So `'\"'` will be an error, as `"\'"` is one today.
+- **None and several are errors.** `''` says that a `Char` is one character
+  and that the empty `String` is `""`. `'ab'` says what it says today, to
+  write the `String` `"ab"`, and a quote with no other on its line stays the
+  error that it is.
+- **Two characters can look like one.** An `é` typed as an `e` and a
+  combining accent is `e` and `\u{301}`, and a flag is two characters as
+  well. Such a literal is an error that names the characters between the
+  quotes and says that together they are a `String`.
+- **`Char` is a built-in type and a module of the library,** as `Int`,
+  `Float` and `String` are, and every file has it
+  [without an import](#names-in-scope-without-an-import). A program cannot
+  declare a type or a module of that name.
+- **A `Char` is not a `String` of one character, and not an `Int`.** Nothing
+  turns one into the other by itself: `'a' <> "b"` and `'a' + 1` are errors,
+  and `Char.to_string` and `Char.to_int` convert. Where a literal of the
+  wrong kind stands, the error says how the other is written: `"a"` for a
+  `String` and `'a'` for a `Char`.
+- **`==` and `/=` compare two `Char`s** by their numbers, so nothing is
+  normalised. A `Char` also has
+  [an order](#the-order-of-a-char-and-of-a-string).
+- **A `Char` literal is [a pattern](#patterns-over-text).**
+- **`midnite run` prints a `Char` the way it is written,** with its quotes
+  and its escapes: `'a'`, `'\n'`, `'\''`, and `['h', 'i']` for a list of
+  them. That goes for a `main` that is a `Char` too: only a `String` is
+  printed as its text.
+- **A quote in front of a type variable is still its own error,** which
+  says that a type variable is a plain lowercase name. `'a -> 'b` never has
+  exactly one character between two quotes, so it is never read as a `Char`.
+
+The functions over a `Char`, and the one that makes one of an `Int`:
+
+| Function | Type | Result |
+|---|---|---|
+| `Char.to_int(char)` | `(Char) -> Int` | The number of the character: `Char.to_int('a')` is `97` |
+| `Char.to_string(char)` | `(Char) -> String` | The `String` of that one character: `Char.to_string('a')` is `"a"` |
+| `Char.digit?(char)` | `(Char) -> Bool` | Whether it is one of the ten from `'0'` to `'9'` |
+| `Char.whitespace?(char)` | `(Char) -> Bool` | Whether it is white space: one of the 25 characters listed below |
+| `Int.to_char(n)` | `(Int) -> Option(Char)` | The character with that number: `Int.to_char(97)` is `Some('a')`. `None` when no character has it |
+
+- **The number of a character is the one that Unicode gives it,** which
+  `\u{…}` writes in hexadecimal: `Char.to_int('\u{e9}')` is `233`.
+- **Every `Int` from 0 through 1114111 is the number of a character, except
+  55296 through 57343.** Those are `D800` to `DFFF`, which UTF-16 sets
+  aside. `Int.to_char` is `None` for them, for a negative number and for a
+  larger one, and whether Unicode has given a number a meaning yet is not
+  asked. `Int.to_char(Char.to_int(char))` is `Some(char)` for every `Char`.
+- **A digit is one of ten.** `Char.digit?` is `True` for `'0'` to `'9'`,
+  which are the digits that [a number is read from](#reading-a-number), and
+  for no digit of another script.
+- **White space is one of 25 characters:** `\u{9}` to `\u{D}`, which are the
+  tab, the line feed, the vertical tab, the form feed and the carriage
+  return; the space, `\u{20}`; `\u{85}`; the no-break space, `\u{A0}`;
+  `\u{1680}`; `\u{2000}` to `\u{200A}`; `\u{2028}`; `\u{2029}`; `\u{202F}`;
+  `\u{205F}`; and `\u{3000}`. It is the list that Unicode calls White_Space,
+  written out here so that it is the language's own and does not change with
+  a version of Unicode. `\u{FEFF}` and `\u{200B}`, which have no width, are
+  not on it.
+- **Nothing says whether a `Char` is a letter or a capital, and nothing
+  changes its case.** Both take Unicode's tables and are
+  [not designed](#not-designed-yet). A program that means the letters `a` to
+  `z` [compares](#the-order-of-a-char-and-of-a-string):
+  `'a' <= c and c <= 'z'`.
+- **Each is in the module of its first argument,** by the
+  [rule of the library](#the-standard-library): making a `Char` of an `Int`
+  is `Int.to_char`, and not `Char.from_int`.
+
+### Counting and reaching characters
+
+`String` gets the functions that count its characters, reach one, take a
+part of it and bring it to a width, and the two that turn it into a list of
+its characters and back:
+
+```
+fun stars(password) = String.repeat("*", ~times = String.length(password))
+
+fun backwards(text) =
+  text |> String.to_list() |> List.reverse() |> List.to_string()
+
+main =
+  [
+    stars("sésame"),
+    backwards("stressed"),
+    String.take("midnite", ~count = 3) <> String.drop("midnite", ~count = 5),
+    String.pad_start("7", ~width = 3, ~fill = '0')
+  ]
+```
+
+`midnite run` will print `["******", "desserts", "midte", "007"]`.
+
+| Function | Type | Result |
+|---|---|---|
+| `String.length(text)` | `(String) -> Int` | The number of characters: `String.length("héllo")` is `5`, and `String.length("")` is `0` |
+| `String.at(text, ~index)` | `(String, Int) -> Option(Char)` | The character at a position, counted from 0: `String.at("abc", ~index = 1)` is `Some('b')`. `None` when the `String` has no such position, as for a negative one |
+| `String.take(text, ~count)` | `(String, Int) -> String` | The first `count` characters, or the whole `String` when it has no more. `""` when `count` is 0 or less |
+| `String.drop(text, ~count)` | `(String, Int) -> String` | The `String` without its first `count` characters, or `""` when it has no more. The whole `String` when `count` is 0 or less |
+| `String.pad_start(text, ~width, ~fill)` | `(String, Int, Char) -> String` | `text` with as many `fill` in front of it as bring it to `width` characters: `String.pad_start("7", ~width = 3, ~fill = '0')` is `"007"`. `text` as it is when it has `width` characters or more |
+| `String.pad_end(text, ~width, ~fill)` | `(String, Int, Char) -> String` | The same with the `fill` after it: `String.pad_end("ab", ~width = 4, ~fill = '.')` is `"ab.."` |
+| `String.to_list(text)` | `(String) -> List(Char)` | The characters, in order: `String.to_list("hé")` is `['h', 'é']`. `[]` for `""` |
+| `List.to_string(chars)` | `(List(Char)) -> String` | The `String` of those characters, in order: `List.to_string(['h', 'i'])` is `"hi"`. `""` for `[]` |
+
+- **They count characters,** not what a reader sees and not what a backend
+  stores: `String.length("😀")` is `1`, and `String.length("e\u{301}")` is
+  `2`, though it shows as one `é`.
+- **`length`, `at`, `take` and `drop` are the four that
+  [`List`](#list-and-string) has,** under the same names, with the same
+  names for their arguments and the same answers at the edges. A position
+  counts from 0, `String.at` is `None` where there is no such position, and
+  a `count` of 0 or less takes nothing and drops nothing.
+- **A part from the middle is a `drop` and then a `take`:**
+  `text |> String.drop(~count = 2) |> String.take(~count = 3)` is the three
+  characters from position 2 on. There is no `slice`.
+- **A pad never cuts.** A `String` that has `width` characters or more comes
+  back as it is.
+- **The fill is a `Char`,** so nothing has to say what a fill of no
+  characters does, or one of several.
+- **`start` and `end` are those of `String.starts_with?` and
+  `String.ends_with?`:** where the text begins and where it stops. That is
+  the left and the right only in a script that is written from the left.
+- **A width is a number of characters,** not of columns on a screen, where
+  some characters take two columns and a combining accent none.
+- **`String.to_list` and `List.to_string` undo each other:**
+  `List.to_string(String.to_list(text)) == text`.
+- **Everything else over the characters of a `String` is a function of
+  `List`,** on the list that `String.to_list` gives: `List.map`,
+  `List.filter`, `List.any?`, `List.reverse`. A `match` on that list reads a
+  `String` one character at a time.
+- **Each of them may walk the `String`.** No backend is asked to count
+  characters, or to reach one, in less time than a walk along the `String`
+  takes. So `String.at` in a loop over the positions can be as slow as
+  `List.at` is there, and `String.to_list` walks once.
+- **`List.to_string` is in `List`,** the module of its first argument, as
+  [`List.join`](#list-and-string) is.
+- **There is still no `String.empty?`:** `text == ""` says it.
+
+### Splitting, replacing and trimming
+
+The three that the [first program above](#characters-and-the-rest-of-string)
+reads its lines with:
+
+| Function | Type | Result |
+|---|---|---|
+| `String.split(text, ~separator)` | `(String, String) -> List(String)` | The parts of `text` between the places where `separator` is found: `String.split("a,b,,c", ~separator = ",")` is `["a", "b", "", "c"]` |
+| `String.replace(text, ~each, ~by)` | `(String, String, String) -> String` | `text` with `by` in the place of every `each`: `String.replace("a-b-c", ~each = "-", ~by = "+")` is `"a+b+c"` |
+| `String.trim(text)` | `(String) -> String` | `text` without the white space at its start and at its end: `String.trim("  hello, world \n")` is `"hello, world"` |
+| `String.trim_start(text)` | `(String) -> String` | `text` without the white space at its start |
+| `String.trim_end(text)` | `(String) -> String` | `text` without the white space at its end |
+
+Splitting:
+
+- **There is one part more than the times the separator is found,** so the
+  list is never empty. A `text` without the separator is the one part:
+  `String.split("abc", ~separator = ",")` is `["abc"]`, and
+  `String.split("", ~separator = ",")` is `[""]`.
+- **A separator at the start, at the end or next to another leaves an empty
+  part there:** `String.split(",a,", ~separator = ",")` is `["", "a", ""]`.
+  Nothing is left out, and `List.filter` drops the parts that a program does
+  not want.
+- **The separator is found from the left, and never in characters that an
+  earlier find has taken:** `String.split("aaa", ~separator = "aa")` is
+  `["", "a"]`.
+- **It can be of any length,** as in `", "` and `"\r\n"`. It is compared by
+  characters, as `==` does, and nothing is normalised.
+- **The empty `String` is found before every character and at the end,**
+  which is where [`String.contains?`](#list-and-string) and the two beside
+  it say today that it is. So `String.split("abc", ~separator = "")` is
+  `["", "a", "b", "c", ""]`, and `String.split("", ~separator = "")` is
+  `["", ""]`. The characters of a `String` are `String.to_list(text)`.
+- **`List.join` undoes a split:**
+  `String.split(text, ~separator) |> List.join(~separator)` is `text`,
+  whatever the two are.
+- **The type is `List(String)`, and it stays that.** That the list is never
+  empty is said here and not by the type: there is no type for a list that
+  cannot be empty. A `match` that wants the first part writes a branch for
+  `[]` all the same. Where the number of parts matters, a pattern in
+  brackets reads it, as `[name, points]` does
+  [above](#characters-and-the-rest-of-string).
+
+Replacing:
+
+- **`String.replace` is a split and a join:**
+  `String.replace(text, ~each, ~by)` is
+  `String.split(text, ~separator = each) |> List.join(~separator = by)`.
+  That says the rest. Every `each` is replaced, from the left, and none is
+  found inside what an earlier one took. What is put in is not searched
+  again: `String.replace("aaa", ~each = "a", ~by = "aa")` is `"aaaaaa"`.
+- **An empty `each` puts `by` before every character and at the end:**
+  `String.replace("abc", ~each = "", ~by = "-")` is `"-a-b-c-"`.
+- **Nothing replaces the first one only.**
+
+Trimming:
+
+- **White space is what [`Char.whitespace?`](#char) says it is,** the same
+  25 characters on every backend.
+- **Only the ends are trimmed.** `String.trim(" a  b ")` is `"a  b"`, and a
+  `String` of nothing but white space becomes `""`.
+- **`start` and `end` are those of the pads.**
+- **Nothing changes the case of a `String`.** That takes Unicode's tables
+  and is [not designed](#not-designed-yet).
+
+### Reading a number
+
+A `String` that writes a number is read with one of two functions, and each
+answers with an `Option`:
+
+| Function | Type | Result |
+|---|---|---|
+| `String.to_int(text)` | `(String) -> Option(Int)` | The `Int` that `text` writes: `String.to_int("42")` is `Some(42)`. `None` when `text` is not an `Int` |
+| `String.to_float(text)` | `(String) -> Option(Float)` | The `Float` nearest to the number that `text` writes: `String.to_float("2.5")` is `Some(2.5)`. `None` when `text` is not a number |
+
+```
+fun third_number(line) =
+  line
+  |> String.split(~separator = ",")
+  |> List.at(~index = 2)
+  |> Option.and_then(fn (field) -> field |> String.trim() |> String.to_int())
+
+main = [third_number("a, b, 30"), third_number("a, b, c"), third_number("a, b")]
+```
+
+`midnite run` will print `[Some(30), None, None]`.
+
+| Text | `String.to_int` | `String.to_float` |
+|---|---|---|
+| `"42"` | `Some(42)` | `Some(42.0)` |
+| `"-7"` | `Some(-7)` | `Some(-7.0)` |
+| `"007"` | `Some(7)` | `Some(7.0)` |
+| `"2.5"` | `None` | `Some(2.5)` |
+| `"1e3"`, `"1E+3"` | `None` | `Some(1000.0)` |
+| `".5"`, `"5."` | `None` | `None` |
+| `""`, `"-"`, `"+5"`, `" 42"`, `"42 "` | `None` | `None` |
+| `"1_000"`, `"1,000"`, `"0x1F"` | `None` | `None` |
+| `"\u{664}\u{662}"`, which is 42 in Arabic digits | `None` | `None` |
+| `"NaN"`, `"Infinity"` | `None` | `None` |
+
+- **`String.to_int` reads a `-` or none, then one digit or more from `0` to
+  `9`, and nothing else.** No `+`, no space, no `_` between the digits, no
+  `0x`, and no digit of another script. Zeros in front are read, and they
+  never mean another base.
+- **`String.to_float` reads the same, then a point with digits after it or
+  none, then an exponent or none.** A point has a digit on each side, as in
+  a literal. An exponent is an `e` or an `E`, a `+`, a `-` or neither, and
+  one digit or more. A text without a point is read too: `"2"` is
+  `Some(2.0)`.
+- **White space is not skipped.** A text that may have some is trimmed
+  first: `text |> String.trim() |> String.to_int()`.
+- **A number that is too large is `None`.** For `String.to_int` that is one
+  that does not fit an `Int`. For `String.to_float` it is one beyond the
+  largest `Float`, and one too small to tell from zero reads as `0.0`.
+- **`"NaN"` and `"Infinity"` are `None`,** although `Float.to_string` writes
+  them. A text that is read is being checked, and neither is a number that
+  whoever wrote the text meant.
+- **What the language writes, it reads back.**
+  `String.to_int(Int.to_string(n))` is `Some(n)` for every `Int`, and
+  `String.to_float(Float.to_string(x))` is `Some(x)` for every `Float` that
+  is a number and not infinite. That is why an exponent is read, with a `+`
+  or without, though a literal has none yet.
+- **A `-` in front negates,** so `"-0"` reads as `Some(0)` and as the
+  `Float` that `-0.0` is.
+- **Each returns an `Option`.** There is one way to have no answer, and the
+  caller holds the text. [Failures and effects](#failures-and-effects) says
+  which failures are an `Option` and which a `Result`.
+- **Each is a function like any other,** so it is handed to
+  [`Option.and_then`](#chaining-an-option-or-a-result) as it is:
+  `List.first(fields) |> Option.and_then(String.to_int)`.
+- **They are in `String`,** the module of their first argument: not
+  `Int.parse` and not `Float.from_string`.
+
+### Patterns over text
+
+A [`match`](#pattern-matching) will take text apart as it takes a list
+apart, one `Char` at a time or by how a `String` starts:
+
+```
+# How many `(` are still open at the end, or None where a `)` closes nothing.
+fun depth(chars, opened) =
+  match chars with
+  | [] -> Some(opened)
+  | '(' :: rest -> depth(rest, opened + 1)
+  | ')' :: rest -> if opened == 0 then None else depth(rest, opened - 1)
+  | _ :: rest -> depth(rest, opened)
+  end
+
+fun amount(text) =
+  text |> String.trim() |> String.to_int() |> Option.with_default(~fallback = 0)
+
+fun step(total, command) =
+  match command with
+  | "add " <> text -> total + amount(text)
+  | "sub " <> text -> total - amount(text)
+  | "reset" -> 0
+  | _ -> total
+  end
+
+main =
+  Pair(
+    depth(String.to_list("f(a, (b))"), 0),
+    ["add 50", "sub 9", "reset", "add  40", "add two", "add 2"]
+    |> List.fold(step, ~initial = 0)
+  )
+```
+
+`midnite run` will print `Pair(Some(0), 42)`.
+
+Two [patterns](#patterns) are new:
+
+| Pattern | Matches |
+|---|---|
+| `'a'`, `'\n'` | That `Char` |
+| `"http:" <> rest`, `"#" <> _` | A `String` that starts with those characters. The name is the rest of it, which may be `""` |
+
+A `Char`:
+
+- **A `Char` literal matches that `Char`,** as an `Int` literal matches that
+  `Int`. It is written as it is in an expression, escapes included.
+- **No list of them covers every `Char`,** so a `match` on a `Char` ends
+  with a name or with `_`, as one on an `Int` does.
+- **There is no pattern for a range of them.** `'a'..'z'` is an error that
+  says to match a name and compare it in the branch.
+- **Not on the left of a [binding in a `let`](#patterns-in-a-let),** where
+  a pattern cannot fail.
+
+The start of a `String`:
+
+- **`"http:" <> rest` matches a `String` that starts with `http:`,** and
+  `rest` is what follows, which is `""` when nothing does. The pattern looks
+  like the expression that builds such a `String`, as `first :: rest` does
+  for a list.
+- **A literal stands on the left, and a name or `_` on the right.** That is
+  the whole pattern, and each of these is an error that says what to write:
+
+  | Written | What the error will say |
+  |---|---|
+  | `scheme <> rest` | That only a literal can stand on the left: a name there has nowhere to stop |
+  | `name <> ".nite"` | The same, and that `String.ends_with?` asks about the end of a `String` |
+  | `"a" <> "b" <> rest`, `"a" <> "b"` | To write the one literal: `"ab" <> rest`, `"ab"` |
+  | `"" <> rest` | That it matches every `String`: write `rest` |
+  | `'a' <> rest` | That a `Char` is not a `String`: write `"a" <> rest` |
+  | `"http:" ++ rest`, `"http:" + rest` | That two `String`s are joined with `<>` |
+
+- **The characters are compared as `==` compares them.** Nothing is
+  normalised, and the pattern never cuts a character in two.
+- **`<>` binds more tightly than `::` in a pattern,** as in an expression:
+  `"--" <> flag :: rest` is a list whose first element starts with `--`.
+  The pattern nests inside others like any pattern: `Some("id:" <> id)`,
+  `["set", "x=" <> value]`.
+- **It says what it matches:** the value is a `String`, and so is the name.
+- **A branch that a prefix above it already takes is an error,** as any
+  branch that [can never be chosen](#every-case-is-covered) is:
+  `"https:" <> rest` under `"http" <> rest`, or `"http://x"` under it. The
+  longer of two prefixes comes first.
+- **No prefix covers every `String`,** so the `match` still ends with a name
+  or with `_`.
+- **Only in a `match`.** On the left of a binding in a `let` it is an error
+  that points to `match`, since a `String` may start with something else.
+
+The [grammar](#grammar) gains a literal and two patterns:
+
+```
+expr        = … | char ;
+pattern     = … | char | string "<>" ( lower | "_" ) ;
+char        = "'" ( character | escape ) "'" ;
+escape      = … | "\'" ;
+```
+
+A `character` in a `char` is any character but `'`, `\`, a line break and the
+other control characters. The escape `\'` stands only in a `char` and `\"`
+only in a `string`. `<>` binds more tightly than `::` in a `pattern`.
+
+### The order of a `Char` and of a `String`
+
+`<` and the three beside it will compare two `Char`s and two `String`s:
+
+```
+fun first_of(a, b) = if a < b then a else b
+
+fun small?(c) = 'a' <= c and c <= 'z'
+
+fun snake_case?(name) =
+  match String.to_list(name) with
+  | [] -> False
+  | first :: rest ->
+      (small?(first) or first == '_')
+        and List.all?(rest, fn (c) -> small?(c) or Char.digit?(c) or c == '_')
+  end
+
+main =
+  Pair(
+    [
+      first_of("pear", "peach"),
+      first_of("Zebra", "apple"),
+      first_of("a", "ab")
+    ],
+    [snake_case?("total_2"), snake_case?("2nd"), snake_case?("Total")]
+  )
+```
+
+`midnite run` will print
+`Pair(["peach", "Zebra", "a"], [True, False, False])`, and `midnite check`
+
+```
+fun first_of(a : a, b : a) : a where a : Comparable
+fun small?(c : Char) : Bool
+fun snake_case?(name : String) : Bool
+main : Pair(List(String), List(Bool))
+```
+
+- **`Char` and `String` will meet [`Comparable`](#constraints),** beside
+  `Int` and `Float`. `<`, `<=`, `>` and `>=` work on two of either, and a
+  function that is generic in what it compares takes them.
+- **A `Char` is ordered by its number:** `'0' < '9'`, `'A' < 'Z'`,
+  `'Z' < 'a'` and `'z' < 'é'`.
+- **Two `String`s are ordered by their first difference.** Their characters
+  are compared in turn, by their numbers, and the first two that differ
+  decide. A `String` that is the start of another comes before it:
+  `"" < "a"` and `"a" < "ab"`.
+- **It is not the order of a dictionary.** Every capital comes before every
+  small letter, so `"Zebra" < "apple"`, and an accented letter comes after
+  `z`. The order that the readers of one language expect takes Unicode's
+  tables and the name of that language, and will be a function in a
+  library.
+- **It agrees with `==`.** Two `String`s are equal exactly when neither
+  comes before the other, and nothing is normalised for either.
+- **It is the same order on every backend.** It goes by the numbers of the
+  characters and never by the units that a `String` is stored in.
+- **Nothing else gets an order.** A `Bool`, a list and a declared type have
+  none, and that goes for a `List(Char)`.
+
+### What these ask of a backend
+
+JavaScript is one backend and will not be the only one. Each function above
+is defined so that a backend that stores a `String` as UTF-8 and has no
+Unicode library gives the answers that JavaScript gives:
+
+- **Every function is said in characters.** None counts, cuts or compares by
+  what a `String` is stored in, so UTF-16 and UTF-8 give one answer.
+- **A `String` always holds whole characters.** `String.take`,
+  `String.drop`, a split, a trim and a pattern for the start of a `String`
+  cut between two characters, and `Int.to_char` gives no half of a UTF-16
+  pair, so `List.to_string` cannot build one. A backend can rely on its
+  `String`s being well formed, and a search by bytes or by units then finds
+  exactly what a search by characters would.
+- **None of it needs Unicode's data.** White space is 25 characters that are
+  written out [above](#char), a digit is one of ten, and `==` and `<` go by
+  numbers. A backend carries no table, and no answer changes with a version
+  of Unicode or with the engine that a program runs on. Whatever would need
+  such data, such as the case of a letter, is not here.
+- **No function promises more than a walk.** Reaching a position, or
+  counting characters, may take as long as walking the `String` does. A
+  backend is free to do better, and no program can rely on that.
+- **The order of two `String`s is the order of their bytes in UTF-8,** so a
+  native backend compares bytes. It is not the order of UTF-16 units.
+- **How large an `Int` can be is the backend's for now,** and
+  `String.to_int` follows it: a number that does not fit is `None`.
+- **`String.to_float` gives the nearest `Float`,** which is the answer of
+  the reader of numbers that every platform has. It reads an exponent with a
+  `+` or without, so that whatever a backend's `Float.to_string` writes is
+  read back.
+
+What the JavaScript backend will do, and where its own functions are not the
+answer:
+
+- **A `Char` is a JavaScript number,** the number of the character: `'a'`
+  is `97`. `==`, `<` and a `Char` pattern are then JavaScript's own `===`,
+  `<` and `c === 97`. `midnite run` tells a `Char` from an `Int` by the
+  types of `main`, as it tells an `Int` from a `Float`.
+- **What counts characters gets a helper that walks them.** JavaScript's
+  `length`, `slice` and `padStart` count UTF-16 units, and `"😀".length` is
+  `2`.
+- **A split uses JavaScript's own for a separator that is not empty,** which
+  finds it where it would be found by characters. The empty one gets a
+  helper: JavaScript cuts between UTF-16 units there. A replace needs
+  nothing of its own, being the split and the join.
+- **A trim gets a helper** with the 25 characters. JavaScript's `trim` takes
+  `\u{FEFF}` and leaves `\u{85}`.
+- **Reading a number checks the text first.** JavaScript's `Number` reads
+  `""`, `" 12 "`, `"0x10"` and `"Infinity"` as numbers, and rounds an
+  integer that is too large without saying so.
+- **`<` on two `String`s, and on a type that a function leaves open, gets a
+  helper** that compares by characters. JavaScript's `<` compares UTF-16
+  units and puts `"\u{1F600}"` before `"\u{FF5E}"`.
+- **A pattern for the start of a `String`** is `text.startsWith("http:")`,
+  and the name is `text.slice(5)`: the length of the literal in UTF-16
+  units, which is known when the program is compiled.
+- **A limit of this backend:** `String.to_int` is `None` for a number beyond
+  2^53 - 1, which is where an [`Int` literal](#javascript-output) is an
+  error there.
+
+### What other languages write for these
+
+Each will be an error that says what to write:
+
+| Written | What the error will say |
+|---|---|
+| `'ab'`, `'hello'` | What it says today: a `String` takes double quotes, `"ab"` |
+| `''` | That a `Char` is one character, and that the empty `String` is `""` |
+| `'''`, `'\"'` | To write `'\''` and `'"'`: a `Char` escapes its own quote only |
+| `?a` | That a `Char` is written `'a'` |
+| `'a'..'z'` in a pattern | That no pattern is a range: match a name and compare it in the branch, `'a' <= c and c <= 'z'` |
+| `text.length`, `text.trim()`, `text.split(",")` | The call it stands for, `String.length(text)`, or the same piped, `text \|> String.length()` |
+| `text[0]` | To write `String.at(text, ~index = 0)` for a `String`, beside `List.at` for a list |
+| `String.split(text, ",")`, `String.replace(text, "a", "b")` | Which names to write, as for [every function of the library](#the-standard-library) |
+| `String.replace(text, ~each = "a", ~with = "b")` | That `with` is a reserved word, and that the name is `~by` |
+| The types `Character` and `Rune` | That the type of one character is `Char` |
+
+What another language calls one of the functions will be an error that names
+it, [as for the ones that are built](#list-and-string):
+
+| Written | The function |
+|---|---|
+| `String.len`, `String.size` | `String.length` |
+| `String.get`, `String.nth`, `String.char_at`, `String.charAt` | `String.at` |
+| `String.left` | `String.take` |
+| `String.drop_left`, `String.dropLeft` | `String.drop` |
+| `String.slice`, `String.sub`, `String.substring` | `String.drop` and then `String.take` |
+| `String.pad_left`, `String.padLeft`, `String.pad_leading`, `String.padStart` | `String.pad_start` |
+| `String.pad_right`, `String.padRight`, `String.pad_trailing`, `String.padEnd` | `String.pad_end` |
+| `String.toList`, `String.chars`, `String.to_chars`, `String.codepoints`, `String.to_charlist` | `String.to_list` |
+| `String.fromList`, `String.from_list`, `String.of_list`, `String.from_chars` | `List.to_string` |
+| `String.reverse` | `String.to_list`, `List.reverse` and `List.to_string` |
+| `String.fromChar`, `String.from_char` | `Char.to_string` |
+| `Char.toCode`, `Char.to_code`, `Char.code` | `Char.to_int` |
+| `Char.fromCode`, `Char.from_code`, `Char.from_int`, `Char.chr` | `Int.to_char` |
+| `Char.isDigit`, `Char.is_digit`, `Char.digit` | `Char.digit?` |
+| `Char.isSpace`, `Char.is_space`, `Char.is_whitespace`, `Char.whitespace` | `Char.whitespace?` |
+| `String.split_on_char`, `String.split_on` | `String.split` |
+| `String.lines` | `String.split(text, ~separator = "\n")` |
+| `String.replace_all`, `String.replaceAll` | `String.replace` |
+| `String.strip` | `String.trim` |
+| `String.trim_left`, `String.trimLeft`, `String.trim_leading`, `String.trimStart`, `String.lstrip` | `String.trim_start` |
+| `String.trim_right`, `String.trimRight`, `String.trim_trailing`, `String.trimEnd`, `String.rstrip` | `String.trim_end` |
+| `String.toInt`, `String.to_integer`, `Int.parse`, `Int.from_string`, `Int.of_string` | `String.to_int` |
+| `String.toFloat`, `Float.parse`, `Float.from_string`, `Float.of_string` | `String.to_float` |
+| `int_of_string`, `parse_int`, `parseInt` | `String.to_int` |
+| `float_of_string`, `parse_float`, `parseFloat` | `String.to_float` |
+| `String.is_empty`, `String.isEmpty`, `String.empty?` | `text == ""` |
+| `String.to_upper`, `String.toUpper`, `String.upcase`, `Char.is_upper` and the like | That nothing changes or asks about the case of a letter yet |
 
 ### Strings that span lines
 
@@ -2424,9 +3042,19 @@ What happens to the indentation of the lines is not decided.
 ### Failures and effects
 
 - **Failures are values:** `Result` and `Option`, not exceptions. Both types
-  [are there](#option-and-result). Which of today's
-  [run-time failures](#failures-at-run-time) turn into a `Result` is not
-  decided.
+  [are there](#option-and-result).
+- **An `Option` is for one way to have no answer, which the call itself
+  tells:** the list is empty, the position is not there, the text is
+  [not a number](#reading-a-number). The caller holds everything there is to
+  say about it.
+- **A `Result` is for a failure that the caller cannot tell from the call:**
+  a function that can fail in more than one way, which a program would treat
+  differently. Its error is a declared type that a `match` takes apart, and
+  never a `String` that holds a message. Nothing returns a `Result` yet. The
+  first are expected with effects, where a file can be missing or can be
+  closed to the program.
+- **Whether today's [run-time failures](#failures-at-run-time) become
+  values is not decided.**
 - **The language is pure, with managed side effects as in Elm.** That is why
   `main` is a value and not a function. How effects are described is not
   designed.
@@ -2440,9 +3068,10 @@ Type aliases, patterns in place of a parameter, conditions and alternatives
 on a branch of a `match`, an operator that makes one function of two, putting
 a value into a string literal, packages, foreign functions that a program
 declares, and how numbers are represented. In the library: sorting a list,
-turning an `Option` into a `Result` or back, reading a number from a
-`String`, and splitting a `String`, replacing a part of one, trimming it or
-changing its case. There are no tuples: a [pair](#pair) holds two values, and more belong
+turning an `Option` into a `Result` or back, and what takes Unicode's
+tables, which is changing the case of a `String`, saying whether a `Char` is
+a letter, and finding what a reader sees as one character. There are no
+tuples: a [pair](#pair) holds two values, and more belong
 in a type that [names each one](#named-data). `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a
 [function that returns a `Bool`](#predicates). The open questions for some of
