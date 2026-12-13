@@ -16,6 +16,13 @@ type context = {
           a type needs no test to know how it was built. A constructor of this
           file is here by its name, and one of another module with the module in
           front: [Shape.Circle]. *)
+  fields : (string, string list) Hashtbl.t;
+      (** The names of the data of each constructor that names it, in order,
+          under the same names as in {!field-alone}. *)
+  reads : (int * int, int) Hashtbl.t;
+      (** Where the name of each field that is read with a dot starts and stops
+          in the source, with the place of that field in the data of its
+          constructor. *)
   elsewhere : (string, string) Hashtbl.t;
       (** The names that the file writes on their own and that another module
           declares, each with that module: what its imports list. *)
@@ -126,7 +133,7 @@ let constructor_key context identifier =
    arguments of that constructor under [$0], [$1] and so on. A list is one of
    those, built by the two constructors that {!Semantics.Coverage} names. *)
 let tag = "$"
-let field index = Printf.sprintf "$%d" index
+let field_at index = Printf.sprintf "$%d" index
 
 (* Whether [target] was built by [constructor]. *)
 let built_by target constructor =
@@ -395,7 +402,7 @@ and parts context target tests (patterns : Ast.pattern list) =
   List.fold_left
     (fun (tests, names) (index, pattern) ->
       let more_tests, more_names =
-        pattern_tests context (Js.Member (target, field index)) pattern
+        pattern_tests context (Js.Member (target, field_at index)) pattern
       in
       (tests @ more_tests, names @ more_names))
     (tests, [])
@@ -461,6 +468,48 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       match binary_op op with
       | Operator op -> Js.Binary (op, left, right)
       | Helper wanted -> Js.Call (helper context wanted, [ left; right ]))
+  | Access (value, field) -> (
+      (* The type of the value says which field this is, and only the type
+         checker knows the type. *)
+      match
+        Hashtbl.find_opt context.reads
+          (field.location.span.start, field.location.span.stop)
+      with
+      | Some index -> Js.Member (expression context value, field_at index)
+      | None -> invalid_arg "Codegen: a field that the type checker did not see"
+      )
+  | Update { constructor; from; changes } ->
+      (* A copy of the object with new values for some of its keys. The keys
+         keep their order, which comparing two values goes by. *)
+      let key =
+        match constructor.node with
+        | Constructor identifier -> constructor_key context identifier
+        | QualifiedConstructor { qualifier; name } ->
+            module_called context qualifier.node ^ "." ^ name.node
+        | _ -> invalid_arg "Codegen: an update without a constructor"
+      in
+      let fields =
+        match Hashtbl.find_opt context.fields key with
+        | Some fields -> fields
+        | None -> invalid_arg "Codegen: an update of data without names"
+      in
+      let place written =
+        match List.find_index (String.equal written) fields with
+        | Some index -> field_at index
+        | None -> invalid_arg "Codegen: an update of a field that is not there"
+      in
+      Js.Spread
+        ( expression context from,
+          List.map
+            (fun (change : Ast.argument) ->
+              match change with
+              | Field (written, value) ->
+                  (place written.node, expression context value)
+              | Positional ({ node = Var written; _ } as value) ->
+                  (place written, expression context value)
+              | Positional _ ->
+                  invalid_arg "Codegen: a change without the name of its field")
+            changes )
   | Call (callee, arguments) -> (
       (* An argument with a name is in the place of its field, which the type
          checker has seen to. *)
@@ -670,7 +719,7 @@ let constructor
   match arguments with
   | [] -> Js.Const (name identifier, Js.Object [ built_by ])
   | _ ->
-      let fields = List.mapi (fun index _ -> field index) arguments in
+      let fields = List.mapi (fun index _ -> field_at index) arguments in
       Js.Function
         ( name identifier,
           fields,
@@ -703,6 +752,8 @@ let program ~(others : Type_checker.checked list) ~down
       helpers = [];
       structural = Hashtbl.create 16;
       alone = Hashtbl.create 16;
+      fields = Hashtbl.create 16;
+      reads = Hashtbl.create 16;
       elsewhere = Hashtbl.create 16;
       called = Hashtbl.create 16;
       own = checked.name;
@@ -729,6 +780,32 @@ let program ~(others : Type_checker.checked list) ~down
         (location.span.start, location.span.stop)
         ())
     checked.structural_equalities;
+  List.iter
+    (fun ((location : Location.t), index) ->
+      Hashtbl.replace context.reads
+        (location.span.start, location.span.stop)
+        index)
+    checked.field_reads;
+  let note_fields prefix (declarations : Type_checker.type_declaration list) =
+    List.iter
+      (fun (declaration : Type_checker.type_declaration) ->
+        List.iter
+          (fun (constructor : Type_checker.constructor_declaration) ->
+            if constructor.fields <> [] then
+              Hashtbl.replace context.fields
+                (prefix ^ constructor.name)
+                constructor.fields)
+          declaration.constructors)
+      declarations
+  in
+  note_fields "" checked.type_declarations;
+  List.iter
+    (fun (other : Type_checker.checked) ->
+      Option.iter
+        (fun module_name ->
+          note_fields (module_name ^ ".") other.type_declarations)
+        other.name)
+    others;
   List.iter
     (fun only -> Hashtbl.replace context.alone only ())
     (only_constructors checked.type_declarations);

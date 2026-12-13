@@ -96,6 +96,17 @@
       branches of a [match] must all have the type of the first.
     - A [match] has to cover every value, and each branch has to be reachable;
       {!Coverage} decides both.
+    - A dot reads a field of a value whose type has one constructor that names
+      its data, and the type says which field is meant. Where nothing has said
+      the type at the dot, the read waits for the end of the declaration it is
+      in, the way a comparison does. If nothing in the declaration says it, the
+      name of the field does, when one type that the file declares or that an
+      import lists with [(..)] has a field of that name; otherwise the read is
+      an error. No function is generic in "a type with this field".
+    - An update, [Point(..point, x = 1.0)], names the constructor, so it never
+      waits: the value it copies has the type that the constructor builds, and
+      so has the new one. It gives a new value to some of the fields and not to
+      all of them.
     - Two values of a declared type can be tested for being equal unless the
       type carries a function, directly or through another type. Two lists can
       be when their elements can, and no list has an order.
@@ -216,6 +227,12 @@ type checked = {
           of a type that its function leaves open, which can be either when the
           program runs. Those values are equal when they are built the same way,
           which a backend has to work out. *)
+  field_reads : (Location.t * int) list;
+      (** Every field that the file reads with a dot, by the location of the
+          name after the dot, with the place of that field in the data of its
+          constructor, counted from 0. A backend that keeps data by place has
+          nothing else to go by: which type the value has is not written there.
+      *)
 }
 (** A file that passed type checking. Every type in it is named the way the file
     would write it. *)

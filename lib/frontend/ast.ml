@@ -66,6 +66,8 @@ type expr_node =
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
   | Call of expr * argument list
+  | Access of expr * string located
+  | Update of { constructor : expr; from : expr; changes : argument list }
   | If of expr * expr * expr
   | Let of decl list * expr
   | Lambda of param list * expr
@@ -207,6 +209,8 @@ let children (expr : expr) : expr list =
   | Unary (_, operand) -> [ operand ]
   | Binary (_, left, right) -> [ left; right ]
   | Call (callee, arguments) -> callee :: List.map argument_value arguments
+  | Access (value, _) -> [ value ]
+  | Update { from; changes; _ } -> from :: List.map argument_value changes
   | If (condition, then_branch, else_branch) ->
       [ condition; then_branch; else_branch ]
   | Let (declarations, body) -> List.map decl_body declarations @ [ body ]

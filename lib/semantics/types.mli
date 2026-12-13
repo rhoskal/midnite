@@ -129,6 +129,13 @@ val generalize : level:int -> t -> unit
     lives deeper than [level] into a quantified one with the same need. [level]
     is the level of the surroundings of the declaration whose type [ty] is. *)
 
+val hold : level:int -> t -> unit
+(** [hold ~level ty] moves every unsolved variable of [ty] that lives deeper
+    than [level] up to [level], so that {!generalize} leaves it alone for a
+    declaration whose surroundings are at [level]. It is for a type that such a
+    declaration cannot be generic in, because something further out has yet to
+    say what it is. *)
+
 val instantiate : level:int -> t -> t * (t * need) list
 (** [instantiate ~level ty] is [ty] with each quantified variable replaced by a
     fresh variable at [level] that has the same need. It comes with the fresh

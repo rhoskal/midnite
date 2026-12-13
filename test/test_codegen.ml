@@ -1532,6 +1532,200 @@ export { Point, y_of, main };
 fun y_of(point) = match point with | Point(_, y) -> y end
 main = y_of(Point(x = 1.0, y = 2.0))|});
         ] );
+      ( "fields",
+        [
+          test_case "a field is read by its place" `Quick
+            (generates
+               {|function Point($0, $1) {
+  return { $: "Point", $0: $0, $1: $1 };
+}
+
+function y_of(point) {
+  return point.$1;
+}
+
+const main = y_of(Point(1.0, 2.0));
+
+export { Point, y_of, main };
+|}
+               {|type Point = Point(x : Float, y : Float)
+fun y_of(point) = point.y
+main = y_of(Point(x = 1.0, y = 2.0))|});
+          test_case "a name has the place that the type of the value gives it"
+            `Quick
+            (generates
+               {|function User($0, $1, $2) {
+  return { $: "User", $0: $0, $1: $1, $2: $2 };
+}
+
+function Company($0, $1) {
+  return { $: "Company", $0: $0, $1: $1 };
+}
+
+function counts(user, company) {
+  return user.$2 + company.$1;
+}
+
+const main = counts(User("Ada", true, 2), Company("Acme", 40));
+
+export { User, Company, counts, main };
+|}
+               {|type User = User(name : String, active : Bool, count : Int)
+type Company = Company(name : String, count : Int)
+fun counts(user : User, company : Company) = user.count + company.count
+main = counts(User(name = "Ada", active = True, count = 2), Company(name = "Acme", count = 40))|});
+          test_case "a field of a field" `Quick
+            (generates
+               {|function Point($0, $1) {
+  return { $: "Point", $0: $0, $1: $1 };
+}
+
+function Line($0, $1) {
+  return { $: "Line", $0: $0, $1: $1 };
+}
+
+function width(line) {
+  return line.$1.$0 - line.$0.$0;
+}
+
+const main = width(Line(Point(1.0, 0.0), Point(4.5, 0.0)));
+
+export { Point, Line, width, main };
+|}
+               {|type Point = Point(x : Float, y : Float)
+type Line = Line(start : Point, stop : Point)
+fun width(line) = line.stop.x -. line.start.x
+main = width(Line(start = Point(x = 1.0, y = 0.0), stop = Point(x = 4.5, y = 0.0)))|});
+          test_case "a field that holds a function is called" `Quick
+            (generates
+               {|function Button($0, $1) {
+  return { $: "Button", $0: $0, $1: $1 };
+}
+
+function press(button, times) {
+  return button.$1(times);
+}
+
+const main = press(Button("more", (n) => n + 1), 2);
+
+export { Button, press, main };
+|}
+               {|type Button = Button(label : String, on_click : (Int) -> Int)
+fun press(button, times) = button.on_click(times)
+main = press(Button(label = "more", on_click = fn (n) -> n + 1), 2)|});
+          test_case "a field of an expression that needs parentheses" `Quick
+            (generates
+               {|function Point($0, $1) {
+  return { $: "Point", $0: $0, $1: $1 };
+}
+
+const main = (true ? Point(1.0, 2.0) : Point(3.0, 4.0)).$1;
+
+export { Point, main };
+|}
+               {|type Point = Point(x : Float, y : Float)
+main = (if True then Point(x = 1.0, y = 2.0) else Point(x = 3.0, y = 4.0)).y|});
+          test_case "an update spreads the old value" `Quick
+            (generates
+               {|function Point($0, $1) {
+  return { $: "Point", $0: $0, $1: $1 };
+}
+
+function moved(point, dx) {
+  return { ...point, $0: point.$0 + dx };
+}
+
+const main = moved(Point(1.0, 2.0), 0.5);
+
+export { Point, moved, main };
+|}
+               {|type Point = Point(x : Float, y : Float)
+fun moved(point, dx) = Point(..point, x = point.x +. dx)
+main = moved(Point(x = 1.0, y = 2.0), 0.5)|});
+          test_case "an update of several fields, one by a name on its own"
+            `Quick
+            (generates
+               {|function User($0, $1, $2) {
+  return { $: "User", $0: $0, $1: $1, $2: $2 };
+}
+
+function reset(user, count) {
+  return { ...user, $1: false, $2: count };
+}
+
+const main = reset(User("Ada", true, 2), 0);
+
+export { User, reset, main };
+|}
+               {|type User = User(name : String, active : Bool, count : Int)
+fun reset(user, count) = User(..user, active = False, count)
+main = reset(User(name = "Ada", active = True, count = 2), 0)|});
+          test_case "an update and a read in a function that goes round" `Quick
+            (generates
+               {|function Counter($0, $1) {
+  return { $: "Counter", $0: $0, $1: $1 };
+}
+
+function run(counter, n) {
+  while (true) {
+    if (n === 0) {
+      return counter.$1;
+    } else {
+      counter = { ...counter, $1: counter.$1 + n };
+      n = n - 1;
+      continue;
+    }
+  }
+}
+
+const main = run(Counter(0, 0), 3);
+
+export { Counter, run, main };
+|}
+               {|type Counter = Counter(count : Int, total : Int)
+fun run(counter, n) =
+  if n == 0 then counter.total
+  else run(Counter(..counter, total = counter.total + n), n - 1)
+main = run(Counter(count = 0, total = 0), 3)|});
+          test_case "a value that reads or copies another one comes after it"
+            `Quick
+            (generates
+               {|function Point($0, $1) {
+  return { $: "Point", $0: $0, $1: $1 };
+}
+
+const base = Point(0.0, 0.0);
+
+const first = { ...base, $0: 2.0 };
+
+const main = first.$0 + 1.0;
+
+export { Point, base, first, main };
+|}
+               {|type Point = Point(x : Float, y : Float)
+main = first.x +. 1.0
+first = Point(..base, x = 2.0)
+base = Point(x = 0.0, y = 0.0)|});
+          test_case "an update as the body of an anonymous function" `Quick
+            (generates
+               {|import * as $List from "./midnite/List.mjs";
+
+function Point($0, $1) {
+  return { $: "Point", $0: $0, $1: $1 };
+}
+
+function flipped(points) {
+  return $List.map(points, (point) => ({ ...point, $1: 0.0 - point.$1 }));
+}
+
+const main = 1;
+
+export { Point, flipped, main };
+|}
+               {|type Point = Point(x : Float, y : Float)
+fun flipped(points) = List.map(points, fn (point) -> Point(..point, y = 0.0 -. point.y))
+main = 1|});
+        ] );
       ( "match",
         [
           test_case "in a function body becomes an if chain" `Quick
@@ -2607,6 +2801,75 @@ const main = $Shape.area($Shape.unit);
 export { main };
 |}
                (with_shape "import Shape\nmain = Shape.area(Shape.unit)"));
+          test_case "a field of a type of another module" `Quick
+            (generates_module "entry"
+               {|import * as $Points from "./Points.mjs";
+
+function moved(point) {
+  return { ...point, $0: point.$1 };
+}
+
+const main = moved($Points.origin).$0 + $Points.origin.$1;
+
+export { moved, main };
+|}
+               [
+                 ( "Points.nite",
+                   "module Points exposing (Point(..), origin)\n\
+                    type Point = Point(x : Float, y : Float)\n\
+                    origin = Point(x = 0.0, y = 0.0)" );
+                 ( "main.nite",
+                   "import Points\n\
+                    fun moved(point) = Points.Point(..point, x = point.y)\n\
+                    main = moved(Points.origin).x +. Points.origin.y" );
+               ]);
+          test_case "an update by a constructor that an import lists or renames"
+            `Quick
+            (generates_module "entry"
+               {|import * as $Geometry$Points from "./Geometry/Points.mjs";
+
+function up(point) {
+  return { ...point, $1: 1.0 };
+}
+
+function across(point) {
+  return { ...point, $0: point.$1 };
+}
+
+const main = 1;
+
+export { up, across, main };
+|}
+               [
+                 ( "Geometry/Points.nite",
+                   "module Geometry.Points exposing (Point(..))\n\
+                    type Point = Point(x : Float, y : Float)" );
+                 ( "main.nite",
+                   "import Geometry.Points as P exposing (Point(..))\n\
+                    fun up(point) = Point(..point, y = 1.0)\n\
+                    fun across(point) = P.Point(..point, x = point.y)\n\
+                    main = 1" );
+               ]);
+          test_case "a field of a type whose module the file does not import"
+            `Quick
+            (generates_module "entry"
+               {|import * as $Drawing from "./Drawing.mjs";
+
+const main = $Drawing.start.$1;
+
+export { main };
+|}
+               [
+                 ( "Points.nite",
+                   "module Points exposing (Point(..), origin)\n\
+                    type Point = Point(x : Float, y : Float)\n\
+                    origin = Point(x = 0.0, y = 0.0)" );
+                 ( "Drawing.nite",
+                   "module Drawing exposing (start)\n\
+                    import Points\n\
+                    start = Points.origin" );
+                 ("main.nite", "import Drawing\nmain = Drawing.start.y");
+               ]);
           test_case "so is a name that the import lists" `Quick
             (generates_module "entry"
                {|import * as $Shape from "./Shape.mjs";

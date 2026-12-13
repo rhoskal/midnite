@@ -14,27 +14,6 @@ let primitive_types : (string * Types.t) list =
    the same is true. *)
 type holds_function = { constructor : string; inside : string option }
 
-(* A type that a [type] declaration introduces. [Bool] and [List] are declared
-   before the file starts, and the types of the modules that were checked
-   before this file are declared in theirs. *)
-type declared = {
-  parameters : string list;
-  constructors : string list;
-      (** In the order the declaration lists them, and under the names this file
-          has them by. *)
-  defined_at : Location.t option;
-      (** [None] for a built-in type, and for a type of the standard library
-          that the file has by default. For any other type of another module,
-          where this file imports it. *)
-  holds_function : holds_function option;
-  from_module : string option;
-      (** The module that declares it, unless that is this file. *)
-  sealed : bool;
-      (** Whether its constructors are out of this file's reach: the type is
-          another module's, which does not expose them, or which this file does
-          not import. {!field-constructors} is then empty. *)
-}
-
 type constructor = {
   of_type : string;
   arity : int;  (** How many arguments it takes. *)
@@ -54,6 +33,37 @@ type constructor = {
       (** The module that declares it, unless that is this file. *)
 }
 
+(* What a dot after a value of a declared type can read. *)
+type readable =
+  | One of string * constructor
+      (** The type has one constructor, under the name that its own module has
+          it by, and that constructor says what the fields are. A file can read
+          them whether or not it can write the constructor. *)
+  | Several  (** The type has more than one constructor. *)
+  | Kept  (** The module of the type does not expose its constructors. *)
+
+(* A type that a [type] declaration introduces. [Bool] and [List] are declared
+   before the file starts, and the types of the modules that were checked
+   before this file are declared in theirs. *)
+type declared = {
+  parameters : string list;
+  constructors : string list;
+      (** In the order the declaration lists them, and under the names this file
+          has them by. *)
+  defined_at : Location.t option;
+      (** [None] for a built-in type, and for a type of the standard library
+          that the file has by default. For any other type of another module,
+          where this file imports it. *)
+  holds_function : holds_function option;
+  from_module : string option;
+      (** The module that declares it, unless that is this file. *)
+  sealed : bool;
+      (** Whether its constructors are out of this file's reach: the type is
+          another module's, which does not expose them, or which this file does
+          not import. {!field-constructors} is then empty. *)
+  readable : readable;
+}
+
 (* A list is a value of a type with two constructors, as if a program could
    write [type List(a) = [] | a :: List(a)]. Neither has a name that a program
    can spell as a constructor, so everything that goes by the constructors of
@@ -68,6 +78,7 @@ let builtin_declarations =
          holds_function = None;
          from_module = None;
          sealed = false;
+         readable = Several;
        }
   |> Names.add "List"
        {
@@ -77,6 +88,7 @@ let builtin_declarations =
          holds_function = None;
          from_module = None;
          sealed = false;
+         readable = Several;
        }
 
 let builtin_constructors =
@@ -234,6 +246,16 @@ type asker =
           (** The type that stands in for each of its constrained type variables
               here, with the constraint. *)
     }
+  | Read of {
+      whole : Location.t;  (** The read, [value.field]. *)
+      value : Ast.expr;
+      field : string Ast.located;
+      value_type : Types.t;
+          (** The type of [value], which nothing had said at the dot. *)
+      result : Types.t;
+          (** What stands for the type of the field until the type that it is a
+              field of is known. *)
+    }
 
 (* An {!asker} that is waiting for the end of the declaration it is in. *)
 type waiting = {
@@ -283,6 +305,10 @@ type env = {
   equalities : (Location.t * Types.t) list ref;
       (** Every [==] and [/=] of the file, with the type of what it compares.
           The backend compares values of a declared type differently. *)
+  reads : (Location.t * int) list ref;
+      (** Every field that the file reads with a dot, by where the name of the
+          field is written, with the place of that field in the data of its
+          constructor. The backend reads by place. *)
 }
 
 (* What to call a type that is not known, except for what it has to be able
@@ -1768,9 +1794,301 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
              (Printf.sprintf "an annotation has to say, as in `x : %s`"
                 (with_ints to_annotate)))
         message
+  | Read _ -> invalid_arg "Type_checker: a read that the reads did not settle"
+
+(* The type of the field that a dot reads in [value], whose type [ty] is known
+   at least to its name. The place of the field goes to the backend. [level]
+   is where the type variables of the field's type live, if it has any. *)
+let read_field env ~level (value : Ast.expr) (field : string Ast.located) ty :
+    Types.t =
+  let it =
+    match value.node with Var name -> Printf.sprintf "`%s`" name | _ -> "this"
+  in
+  (* [list.length], as a language with methods calls a function. *)
+  let as_a_function module_name =
+    match Names.find_opt module_name env.modules.imports with
+    | Some imported when Names.mem field.node imported.interface.values ->
+        Some
+          (Printf.sprintf
+             "a function is called with its module in front and the value \
+              between its parentheses: write `%s.%s(%s)`"
+             module_name field.node
+             (match value.node with Var name -> name | _ -> "…"))
+    | Some _ | None -> None
+  in
+  let not_a_record hints =
+    Diagnostics.fail field.location ?hint:(first_hint hints)
+      (Printf.sprintf
+         "a dot reads a field of a type with one constructor, and %s is %s" it
+         (a ty))
+  in
+  match resolve ty with
+  | Named (type_name, _) -> (
+      let declared = Names.find type_name env.types in
+      match declared.readable with
+      | One (own_name, constructor) -> (
+          match
+            List.find_index (String.equal field.node) constructor.fields
+          with
+          | Some index ->
+              let arguments, result =
+                match fst (Types.instantiate ~level constructor.scheme) with
+                | Function (arguments, result) -> (arguments, result)
+                | _ ->
+                    invalid_arg
+                      "Type_checker: the type of a constructor is not a \
+                       function"
+              in
+              (match Types.unify ~has_equality:(has_equality env) result ty with
+              | Ok () -> ()
+              | Error _ ->
+                  invalid_arg
+                    "Type_checker: a constructor that does not build its type");
+              env.reads := (field.location, index) :: !(env.reads);
+              List.nth arguments index
+          | None when constructor.fields = [] ->
+              Diagnostics.fail field.location
+                ~hint:
+                  (Printf.sprintf
+                     "take the value apart with `match`, or give the data a \
+                      name where `%s` is declared, as in `%s(%s : …)`"
+                     type_name own_name field.node)
+                (Printf.sprintf
+                   "`%s` does not name its data, so it has no field named `%s`"
+                   type_name field.node)
+          | None ->
+              Diagnostics.fail field.location
+                ~hint:
+                  (match constructor.fields with
+                  | [ only ] -> Printf.sprintf "its only field is `%s`" only
+                  | fields -> Printf.sprintf "its fields are %s" (listed fields))
+                (Printf.sprintf "`%s` has no field named `%s`" type_name
+                   field.node))
+      | Kept ->
+          let owner = Option.value declared.from_module ~default:type_name in
+          Diagnostics.fail field.location
+            ~hint:
+              (Printf.sprintf
+                 "`%s` exposes the type without its constructors, so only `%s` \
+                  can read what a value of it holds; use the functions that \
+                  `%s` exposes for that"
+                 owner owner owner)
+            (Printf.sprintf "the fields of `%s` are private to `%s`" type_name
+               owner)
+      | Several ->
+          not_a_record
+            [
+              as_a_function type_name;
+              (match type_name with
+              | "Bool" | "List" -> None
+              | _ ->
+                  Some
+                    (Printf.sprintf
+                       "`%s` has more than one constructor; take the value \
+                        apart with `match`"
+                       type_name));
+            ])
+  | Int -> not_a_record [ as_a_function "Int" ]
+  | Float -> not_a_record [ as_a_function "Float" ]
+  | String -> not_a_record [ as_a_function "String" ]
+  | Function _ -> not_a_record []
+  | Variable _ ->
+      not_a_record
+        [
+          Option.map
+            (fun name ->
+              Printf.sprintf
+                "`%s` is a type variable%s, so it can stand for any type, and \
+                 nothing can be assumed about it"
+                name (of_owner env name))
+            (rigid_name ty);
+        ]
+
+(* The types in scope that have a field called [field], by name: the ones that
+   the file declares, and the ones that an import lists with [(..)]. *)
+let types_with_field env field =
+  List.rev
+    (Names.fold
+       (fun name (declared : declared) found ->
+         match (declared.readable, declared.constructors) with
+         | One (_, constructor), [ written ]
+           when (not (String.contains written '.'))
+                && List.mem field constructor.fields ->
+             name :: found
+         | _ -> found)
+       env.types [])
+
+(* The type called [name] with nothing said about its parameters. *)
+let applied_to_unknowns env ~level name =
+  Named
+    ( name,
+      List.map
+        (fun _ -> Types.fresh ~level)
+        (Names.find name env.types).parameters )
+
+(* Look again at the fields that were read from a value whose type was not
+   known at the dot, now that the declarations called [owners] have been
+   checked.
+
+   A type that has been found since says which field is meant. Where nothing
+   in the declaration says the type, the name of the field does, if one type
+   in scope has a field of that name, and each such read is settled on its
+   own: the next one may find its type known by then. Otherwise the read is an
+   error, since nothing will ever say. A read of a value that belongs to a
+   declaration further out keeps waiting, and the type of its field is not
+   something a declaration in here can be generic in. *)
+let settle_reads env ~owners ~are_functions =
+  let level = env.level + 1 in
+  let belongs_here ty =
+    match resolve ty with
+    | Variable { contents = Unsolved (own, _) } -> own > env.level
+    | _ -> false
+  in
+  let value_type (waiting : waiting) =
+    match waiting.asker with
+    | Read { value_type; _ } -> value_type
+    | Comparison _ | Use _ -> invalid_arg "Type_checker: not a read"
+  in
+  (* The type of the value is known: look the field up in it. *)
+  let look_up (waiting : waiting) =
+    match waiting.asker with
+    | Read { whole; value; field; value_type; result } ->
+        let field_type = read_field env ~level value field value_type in
+        unify_at env whole ~expected:result ~actual:field_type
+          ~otherwise:(fun unmet ->
+            let a = describing [ field_type; result ] in
+            Diagnostics.fail whole ?hint:unmet
+              (Printf.sprintf
+                 "the field `%s` of `%s` is %s, but it is used here as %s"
+                 field.node
+                 (match resolve value_type with
+                 | Named (name, _) -> name
+                 | _ -> "this value")
+                 (a field_type) (a result)))
+    | Comparison _ | Use _ -> ()
+  in
+  let undecided (waiting : waiting) =
+    match waiting.asker with
+    | Read { whole; value; field; _ } -> (
+        let owner =
+          match
+            List.find_opt (fun name -> List.mem name owners) waiting.written_in
+          with
+          | Some owner -> owner
+          | None -> List.hd owners
+        in
+        let it =
+          match value.node with
+          | Var name -> Printf.sprintf "`%s`" name
+          | _ -> "this value"
+        in
+        let hint what_to_write =
+          if are_functions then
+            Printf.sprintf "how `%s` is called does not count; %s" owner
+              what_to_write
+          else what_to_write
+        in
+        (* [among] says that the example is one of the types it could be. *)
+        let annotation ?(among = false) example =
+          match value.node with
+          | Var name ->
+              Printf.sprintf "write `%s : %s`%s" name example
+                (if among then ", for example" else "")
+          | _ ->
+              Printf.sprintf
+                "an annotation has to say, as in `x : %s` on a parameter"
+                example
+        in
+        match types_with_field env field.node with
+        | [] ->
+            Diagnostics.fail whole
+              ~hint:
+                (hint
+                   (Printf.sprintf
+                      "the name of a field says what its value is only for a \
+                       type that the file declares, or that an import lists \
+                       with `(..)`; for any other type, %s"
+                      (annotation "Type")))
+              (Printf.sprintf
+                 "nothing in `%s` says what %s is, and no type in scope has a \
+                  field named `%s`"
+                 owner it field.node)
+        | candidates ->
+            let example = applied_to_unknowns env ~level (List.hd candidates) in
+            Diagnostics.fail whole
+              ~hint:
+                (hint
+                   (annotation ~among:true (Types.printer [ example ] example)))
+              (Printf.sprintf
+                 "nothing in `%s` says what %s is, and %s each have a field \
+                  named `%s`"
+                 owner it (listed candidates) field.node))
+    | Comparison _ | Use _ -> ()
+  in
+  let is_known waiting = not (is_unknown (value_type waiting)) in
+  let rec rounds pending =
+    match List.partition is_known pending with
+    | (_ :: _ as known), unknown ->
+        List.iter look_up known;
+        rounds unknown
+    | [], _ -> (
+        (* What a declaration further out has yet to say, no declaration in
+           here is generic in. One read can be of what another one gives, so
+           this goes on until nothing changes. *)
+        let rec hold_back () =
+          let held =
+            List.filter
+              (fun (waiting : waiting) ->
+                match waiting.asker with
+                | Read { value_type; result; _ }
+                  when (not (belongs_here value_type))
+                       && List.exists belongs_here (Types.unsolved result) ->
+                    Types.hold ~level:env.level result;
+                    true
+                | _ -> false)
+              pending
+          in
+          if held <> [] then hold_back ()
+        in
+        hold_back ();
+        (* The first read that the name of its field settles. *)
+        let decided =
+          List.find_map
+            (fun (waiting : waiting) ->
+              match waiting.asker with
+              | Read { field; value_type; _ } when belongs_here value_type -> (
+                  match types_with_field env field.node with
+                  | [ only ] -> Some (waiting, value_type, only)
+                  | _ -> None)
+              | _ -> None)
+            pending
+        in
+        match decided with
+        | Some (waiting, value_type, type_name) ->
+            (* What is asked of the value can rule the type out, which the
+               look-up then reports as a type that is not this one. *)
+            ignore
+              (Types.unify ~has_equality:(has_equality env) value_type
+                 (applied_to_unknowns env ~level type_name));
+            if is_unknown value_type then undecided waiting;
+            look_up waiting;
+            rounds (List.filter (fun other -> other != waiting) pending)
+        | None -> pending)
+  in
+  let is_read (waiting : waiting) =
+    match waiting.asker with Read _ -> true | Comparison _ | Use _ -> false
+  in
+  let left = rounds (List.filter is_read (List.rev !(env.waiting))) in
+  List.iter
+    (fun waiting -> if belongs_here (value_type waiting) then undecided waiting)
+    left;
+  env.waiting :=
+    List.filter
+      (fun waiting -> (not (is_read waiting)) || List.memq waiting left)
+      !(env.waiting)
 
 (* Look again at what is waiting, now that the declarations called [owners]
-   have been checked. [env] is where those are declared, [left_open] is the
+   have been checked. [env] is where those are declared, [left_open] gives the
    variables that their types leave unsolved, and [scopes] is the type
    variables in scope in each of them that is a [fun], for the messages.
 
@@ -1781,11 +2099,17 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
    ever say what it is, which is an error. What belongs to a declaration
    further out keeps waiting. *)
 let settle env ~owners ~left_open ~scopes ~are_functions =
+  (* The fields first: what a read finds out is what a comparison of its
+     result waits for. *)
+  settle_reads env ~owners ~are_functions;
   let belongs_here ty =
     match resolve ty with
     | Variable { contents = Unsolved (level, _) } -> level > env.level
     | _ -> false
   in
+  (* Asked for only now: a read can leave a type open that was not there
+     before it was settled, as the [a] of a [Box(a)] is. *)
+  let left_open = left_open () in
   let is_left_open variable = List.exists (is_variable variable) left_open in
   let keeps_waiting (waiting : waiting) =
     let asked =
@@ -1807,6 +2131,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
               | Equality | Fixed _ | In_front | Appended -> Types.Eq );
           ]
       | Use { asked; _ } -> asked
+      | Read _ -> []
     in
     let unknown =
       List.concat_map
@@ -1823,6 +2148,9 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
         here
     in
     match (undecided, waiting.asker) with
+    | _, Read _ ->
+        (* The ones that are left wait for a declaration further out. *)
+        true
     | [], _ ->
         List.iter (fun (variable, need) -> Types.add_need variable need) generic;
         further_out <> []
@@ -1946,11 +2274,19 @@ let by_name name fields =
   Printf.sprintf "%s(%s)" name
     (String.concat ", " (List.map (fun field -> field ^ " = …") fields))
 
+(* Where the data of a constructor is written by name. *)
+type naming =
+  | In_call  (** Every field, each with its value. *)
+  | In_pattern  (** Every field, each with a pattern or a [_]. *)
+  | In_update
+      (** Some of the fields, each with its new value: the others are copied. *)
+
 (* Fail unless [given], what stands between the parentheses of the constructor
-   [name], is each of [fields] once, in the order the type declares them.
-   [whole] is the call or the pattern, and [in_pattern] says which of the two
-   it is: only a pattern can have a [_] for a field. *)
-let line_up ~in_pattern (whole : Location.t) name fields (given : given list) =
+   [name], is each of [fields] once, in the order the type declares them, or
+   some of them for an update. [whole] is the call, the pattern or the update,
+   and [naming] says which of the three it is. *)
+let line_up naming (whole : Location.t) name fields (given : given list) =
+  let in_pattern = naming = In_pattern in
   let count = List.length fields in
   let too_many () =
     Diagnostics.fail whole
@@ -1962,6 +2298,13 @@ let line_up ~in_pattern (whole : Location.t) name fields (given : given list) =
   List.iteri
     (fun index item ->
       match (item, List.nth_opt fields index) with
+      | Unnamed { at; _ }, _ when naming = In_update ->
+          Diagnostics.fail at
+            ~hint:
+              (Printf.sprintf
+                 "write the name of the field in front, as in `%s = …`"
+                 (List.hd fields))
+            "an update names each field that it changes"
       | Unnamed { at; _ }, Some _ when not in_pattern ->
           Diagnostics.fail at
             ~hint:(Printf.sprintf "write `%s`" (by_name name fields))
@@ -2019,9 +2362,15 @@ let line_up ~in_pattern (whole : Location.t) name fields (given : given list) =
         ( passed @ left_out,
           List.map (fun _ -> Ast.unused) passed @ (as_written :: written) )
   in
-  match place [] fields given with
-  | [], _ -> ()
-  | left_out, written ->
+  match (place [] fields given, naming) with
+  | ([], _), In_update ->
+      Diagnostics.fail whole
+        ~hint:(Printf.sprintf "write `%s`" (by_name name fields))
+        (Printf.sprintf
+           "this gives every field of `%s` a new value, so it copies nothing"
+           name)
+  | ([], _), (In_call | In_pattern) | _, In_update -> ()
+  | (left_out, written), (In_call | In_pattern) ->
       Diagnostics.fail whole
         ~hint:
           (if in_pattern then
@@ -2036,6 +2385,15 @@ let line_up ~in_pattern (whole : Location.t) name fields (given : given list) =
            (if in_pattern then "pattern " else "")
            (plural (List.length left_out) "field")
            (listed left_out) name)
+
+(* What an argument gives to a constructor whose data is called [fields]. *)
+let given_value fields (argument : Ast.argument) =
+  match argument with
+  | Field (field, _) -> Names (field, field.node ^ " = …")
+  | Positional { node = Var field; location } when List.mem field fields ->
+      Names (Ast.mk location field, field)
+  | Positional value ->
+      Unnamed { at = value.location; written = "…"; is_a_name = false }
 
 (* Check [pattern] against [matched], the type of the value it takes apart,
    and bring the names it introduces into scope. A pattern says what type it
@@ -2172,7 +2530,7 @@ let rec check_pattern ?subject env (pattern : Ast.pattern) matched : env =
                     (Printf.sprintf "the data of `%s` has no names" name.node))
             arguments
       | fields ->
-          line_up ~in_pattern:true pattern.location name.node fields
+          line_up In_pattern pattern.location name.node fields
             (List.map
                (fun (argument : Ast.pattern_argument) ->
                  match argument with
@@ -2388,6 +2746,26 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
       expected
   | Binary (op, left, right) -> infer_binary env expr op left right
   | Call (callee, arguments) -> infer_call ?expected env expr callee arguments
+  | Access (value, field) -> (
+      let value_type = infer env value in
+      match resolve value_type with
+      | Variable { contents = Unsolved (own, _) } ->
+          (* Nothing says what the value is yet. The rest of the declaration
+             may, so the read waits for its end. The type of the field lives
+             where the type of the value does: a declaration in between is
+             not generic in it. *)
+          let result = Types.fresh ~level:(min own env.level) in
+          env.waiting :=
+            {
+              asker =
+                Read { whole = expr.location; value; field; value_type; result };
+              written_in = env.inside;
+            }
+            :: !(env.waiting);
+          result
+      | _ -> read_field env ~level:env.level value field value_type)
+  | Update { constructor; from; changes } ->
+      infer_update env expr constructor from changes
   | If (condition, then_branch, else_branch) ->
       let condition_type = infer env condition in
       unify_at env condition.location ~expected:Types.bool
@@ -2792,18 +3170,8 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
                 "the arguments of a function have no names")
         arguments
   | fields ->
-      line_up ~in_pattern:false call.location (Option.get name) fields
-        (List.map
-           (fun (argument : Ast.argument) ->
-             match argument with
-             | Field (field, _) -> Names (field, field.node ^ " = …")
-             | Positional { node = Var field; location }
-               when List.mem field fields ->
-                 Names (Ast.mk location field, field)
-             | Positional value ->
-                 Unnamed
-                   { at = value.location; written = "…"; is_a_name = false })
-           arguments));
+      line_up In_call call.location (Option.get name) fields
+        (List.map (given_value fields) arguments));
   let arguments = List.map Ast.argument_value arguments in
   let expected = List.length params in
   let actual = List.length arguments in
@@ -2881,6 +3249,104 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
                 Printf.sprintf "argument %d of %s must be %s, but this is %s"
                   (index + 1) described (a param) (a argument_type))))
     (List.combine params arguments);
+  result
+
+(* [Point(..from, x = 1.0)]: a value of the type of [from], with new values
+   for some of its fields. The constructor says what [from] is. *)
+and infer_update env (update : Ast.expr) (callee : Ast.expr) (from : Ast.expr)
+    (changes : Ast.argument list) : Types.t =
+  let callee = unqualified env callee in
+  let name =
+    match callee.node with
+    | Constructor name -> name
+    | _ -> invalid_arg "Type_checker: an update without a constructor"
+  in
+  let constructor =
+    match Names.find_opt name env.constructors with
+    | Some constructor -> constructor
+    | None ->
+        unknown_constructor env (Ast.mk callee.location name) ~matched:None
+  in
+  if constructor.fields = [] then
+    Diagnostics.fail callee.location
+      ~hint:
+        "an update copies the fields of a value, each by its name; build this \
+         one with every part, or give the data names where the type is \
+         declared"
+      (Printf.sprintf "`%s` does not name its data, so it has no fields to copy"
+         name);
+  (match (Names.find constructor.of_type env.types).constructors with
+  | [ _ ] -> ()
+  | constructors ->
+      Diagnostics.fail callee.location
+        ~hint:
+          (Printf.sprintf
+             "`%s` has %d constructors, so the value could have been built by \
+              another one; take it apart with `match` and build the new one in \
+              the branch for `%s`"
+             constructor.of_type (List.length constructors) name)
+        "an update is for a type with one constructor");
+  let field_types, result = instantiate_constructor env constructor in
+  (* The fields whose type is not the same for every value of the type, as
+     that of the [value] of a [Box(a)]. *)
+  let open_fields =
+    List.map
+      (fun ty -> Types.unsolved ty <> [])
+      (fst (instantiate_constructor env constructor))
+  in
+  let from_type = infer ~expected:result env from in
+  unify_at env from.location ~expected:result ~actual:from_type
+    ~otherwise:(fun unmet ->
+      let a = describing [ result; from_type ] in
+      Diagnostics.fail from.location
+        ?hint:(mismatch_hint env from unmet ~expected:result ~actual:from_type)
+        (Printf.sprintf "`%s` copies the fields of %s, but this is %s" name
+           (a result) (a from_type)));
+  line_up In_update update.location name constructor.fields
+    (List.map (given_value constructor.fields) changes);
+  List.iter
+    (fun (change : Ast.argument) ->
+      let field =
+        match change with
+        | Field (field, _) -> field.node
+        | Positional { node = Var field; _ } -> field
+        | Positional _ ->
+            invalid_arg "Type_checker: data without a name got past the check"
+      in
+      let value = Ast.argument_value change in
+      let expected =
+        List.assoc field (List.combine constructor.fields field_types)
+      in
+      let actual = infer ~expected env value in
+      let a = describing [ expected; actual; result ] in
+      let mismatch hint =
+        Diagnostics.fail value.location ?hint
+          (Printf.sprintf "the field `%s` of `%s` must be %s, but this is %s"
+             field name (a expected) (a actual))
+      in
+      if List.assoc field (List.combine constructor.fields open_fields) then
+        (* The type of this field is part of the type of the value, and that
+           is the one thing an update cannot change. *)
+        match Types.unify ~has_equality:(has_equality env) expected actual with
+        | Ok () -> ()
+        | Error _ ->
+            mismatch
+              (Some
+                 (Printf.sprintf
+                    "an update keeps the type of the value it copies, and this \
+                     one is %s; to give `%s` a value of another type, build \
+                     the new value with every field: `%s`"
+                    (a result) field
+                    (by_name name constructor.fields)))
+      else
+        unify_at env value.location ~expected ~actual ~otherwise:(fun unmet ->
+            mismatch
+              (first_hint
+                 [
+                   conversion_hint value ~expected ~actual;
+                   mismatch_hint env value unmet ~expected ~actual;
+                 ])))
+    changes;
   result
 
 (* Check the definition of a value and return its type. *)
@@ -3026,10 +3492,10 @@ and check_functions env (declarations : Ast.decl list) : env =
      the type of that function, so this comes before the types are closed. *)
   settle env
     ~owners:(List.map (fun (fn : unfinished) -> fn.name.node) functions)
-    ~left_open:
-      (List.concat_map
-         (fun (fn : unfinished) -> Types.unsolved fn.own_type)
-         functions)
+    ~left_open:(fun () ->
+      List.concat_map
+        (fun (fn : unfinished) -> Types.unsolved fn.own_type)
+        functions)
     ~scopes:
       (List.map
          (fun (fn : unfinished) -> (fn.name.node, fn.type_variables))
@@ -3321,8 +3787,9 @@ let check_group env (group : Ast.decl list) : env =
           { env with level = env.level + 1; inside = [ name.node ] }
           name annotation body
       in
-      settle env ~owners:[ name.node ] ~left_open:(Types.unsolved ty) ~scopes:[]
-        ~are_functions:false;
+      settle env ~owners:[ name.node ]
+        ~left_open:(fun () -> Types.unsolved ty)
+        ~scopes:[] ~are_functions:false;
       if name.node = "main" then
         main_is_a_value ~declared_with_fun:false name.location ty;
       (match Types.unsolved ty with
@@ -3476,6 +3943,8 @@ let declare_types ~modules ~(types : declared Names.t)
             holds_function = None;
             from_module = None;
             sealed = false;
+            (* Until the constructors are declared, below. *)
+            readable = Several;
           }
           types)
       types declarations
@@ -3678,6 +4147,23 @@ let declare_types ~modules ~(types : declared Names.t)
     List.fold_left
       (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
       Name_set.empty declarations
+  in
+  (* A type with one constructor is one whose fields a dot can read. *)
+  let types =
+    List.fold_left
+      (fun types (decl : Ast.type_decl) ->
+        match decl.constructors with
+        | [ only ] ->
+            let declared = Names.find decl.name.node types in
+            Names.add decl.name.node
+              {
+                declared with
+                readable =
+                  One (only.name.node, Names.find only.name.node constructors);
+              }
+              types
+        | _ -> types)
+      types declarations
   in
   (functions_held ~own types constructors, constructors)
 
@@ -3980,6 +4466,28 @@ let open_imports ~standard ~(interfaces : interface Names.t)
                     declared.holds_function;
                 from_module = Some module_name;
                 sealed = not in_reach;
+                (* The fields of a type are read by whoever holds a value of
+                   it, with an import of its module or without one, as long
+                   as the module exposes its constructors. *)
+                readable =
+                  (match
+                     ( declared.readable,
+                       Names.find_opt name interface.exposed_types )
+                   with
+                  | One (own_name, _), Some true ->
+                      let constructor =
+                        Names.find own_name interface.constructors
+                      in
+                      One
+                        ( own_name,
+                          {
+                            constructor with
+                            of_type = view (module_name ^ "." ^ name);
+                            scheme = Types.rename view constructor.scheme;
+                            from_module = Some module_name;
+                          } )
+                  | One _, (Some false | None) -> Kept
+                  | (Several | Kept), _ -> declared.readable);
               }
               types)
           interface.types types)
@@ -4258,6 +4766,7 @@ let check_declarations ~standard ~interfaces (program : Ast.program) =
       types;
       constructors;
       equalities = ref [];
+      reads = ref [];
       names = opened.names;
       type_variables = Names.empty;
       level = 0;
@@ -4404,6 +4913,7 @@ type checked = {
   constraints : (string * (string * need) list) list;
   main_type : ty option;
   structural_equalities : Location.t list;
+  field_reads : (Location.t * int) list;
 }
 
 type printed_constructor = {
@@ -4785,6 +5295,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       constraints;
       main_type;
       structural_equalities;
+      field_reads = !(env.reads);
     },
     interface,
     printed )

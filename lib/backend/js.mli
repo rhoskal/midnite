@@ -30,6 +30,9 @@ type expr =
   | Ident of string
   | Array of expr list  (** [[a, b]] *)
   | Object of (string * expr) list  (** [{ key: value, … }] *)
+  | Spread of expr * (string * expr) list
+      (** [{ ...base, key: value, … }]: the properties of [base], with new
+          values for some of them. *)
   | Member of expr * string  (** [target.property] *)
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr

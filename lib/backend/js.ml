@@ -22,6 +22,7 @@ type expr =
   | Ident of string
   | Array of expr list
   | Object of (string * expr) list
+  | Spread of expr * (string * expr) list
   | Member of expr * string
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
@@ -153,8 +154,8 @@ let binary_info op =
 (* How loosely the outermost part of [expression] binds. *)
 let level expression =
   match expression with
-  | Number _ | Bool _ | String _ | Ident _ | Array _ | Object _ | Member _
-  | Call _ ->
+  | Number _ | Bool _ | String _ | Ident _ | Array _ | Object _ | Spread _
+  | Member _ | Call _ ->
       primary_level
   | Unary _ -> unary_level
   | Binary (op, _, _) ->
@@ -190,6 +191,17 @@ let rec expr buffer indent required expression =
       List.iteri
         (fun index (key, value) ->
           if index > 0 then add ", ";
+          add (if is_identifier key then key else string_literal key);
+          add ": ";
+          expr buffer indent arrow_level value)
+        properties;
+      add " }"
+  | Spread (base, properties) ->
+      add "{ ...";
+      expr buffer indent arrow_level base;
+      List.iter
+        (fun (key, value) ->
+          add ", ";
           add (if is_identifier key then key else string_literal key);
           add ": ";
           expr buffer indent arrow_level value)
@@ -241,7 +253,7 @@ let rec expr buffer indent required expression =
       add (String.concat ", " params);
       add ") => ";
       match body with
-      | Expression (Object _ as value) ->
+      | Expression ((Object _ | Spread _) as value) ->
           (* A brace after the arrow would start a block. *)
           add "(";
           expr buffer indent arrow_level value;

@@ -202,15 +202,12 @@ let rec show (expr : Ast.expr) =
         (show right)
   | Ast.Call (callee, arguments) ->
       Printf.sprintf "(call %s)"
-        (String.concat " "
-           (show callee
-           :: List.map
-                (fun (argument : Ast.argument) ->
-                  match argument with
-                  | Positional value -> show value
-                  | Field (name, value) ->
-                      Printf.sprintf "%s=%s" name.node (show value))
-                arguments))
+        (String.concat " " (show callee :: List.map show_argument arguments))
+  | Ast.Access (value, field) ->
+      Printf.sprintf "(. %s %s)" (show value) field.node
+  | Ast.Update { constructor; from; changes } ->
+      Printf.sprintf "(update %s ..%s %s)" (show constructor) (show from)
+        (String.concat " " (List.map show_argument changes))
   | Ast.If (condition, then_branch, else_branch) ->
       Printf.sprintf "(if %s %s %s)" (show condition) (show then_branch)
         (show else_branch)
@@ -229,6 +226,11 @@ let rec show (expr : Ast.expr) =
                   (Ast.pattern_source branch.pattern)
                   (show branch.body))
               branches))
+
+and show_argument (argument : Ast.argument) =
+  match argument with
+  | Positional value -> show value
+  | Field (name, value) -> Printf.sprintf "%s=%s" name.node (show value)
 
 and show_params (params : Ast.param list) =
   let param (param : Ast.param) =
@@ -547,6 +549,28 @@ let test_field_locations () =
       check (pair int int) "where the value is" (10, 11) (span value.location);
       check (pair int int) "a name on its own" (13, 14) (span alone.location)
   | _ -> fail "expected a call with a field and a name"
+
+let test_access_locations () =
+  let expr = parse "line.start.x" in
+  match expr.node with
+  | Ast.Access (({ node = Ast.Access (_, start); _ } as inner), x) ->
+      check (pair int int) "the whole read" (0, 12) (span expr.location);
+      check (pair int int) "the value it reads from" (0, 10)
+        (span inner.location);
+      check (pair int int) "the first field" (5, 10) (span start.location);
+      check (pair int int) "the second field" (11, 12) (span x.location)
+  | _ -> fail "expected a field of a field"
+
+let test_update_locations () =
+  let expr = parse "Point(..line.start, x = 1)" in
+  match expr.node with
+  | Ast.Update { constructor; from; changes = [ Field (name, value) ] } ->
+      check (pair int int) "the whole update" (0, 26) (span expr.location);
+      check (pair int int) "the constructor" (0, 5) (span constructor.location);
+      check (pair int int) "the value it copies" (8, 18) (span from.location);
+      check (pair int int) "the name of the field" (20, 21) (span name.location);
+      check (pair int int) "the new value" (24, 25) (span value.location)
+  | _ -> fail "expected an update of one field"
 
 let test_pattern_locations () =
   let expr = parse "match x with | Some(-1) -> 2 end" in
@@ -1322,6 +1346,88 @@ let () =
           test_case "a field knows where its name is" `Quick
             test_field_locations;
         ] );
+      ( "field reads",
+        [
+          test_case "a field of a name" `Quick
+            (parses_as "(. point x)" "point.x");
+          test_case "a field of a field" `Quick
+            (parses_as "(. (. line start) x)" "line.start.x");
+          test_case "a field of a call" `Quick
+            (parses_as "(. (call f x) y)" "f(x).y");
+          test_case "a field of a value of another module" `Quick
+            (parses_as "(. Shape.origin x)" "Shape.origin.x");
+          test_case "a field of a value that was just built" `Quick
+            (parses_as "(. (call Point x=0. y=1.) y)"
+               "Point(x = 0.0, y = 1.0).y");
+          test_case "a field of something in parentheses" `Quick
+            (parses_as "(. (if a b c) x)" "(if a then b else c).x");
+          test_case "a field that is called" `Quick
+            (parses_as "(call (. button on_click) 1)" "button.on_click(1)");
+          test_case "a read binds tighter than an operator" `Quick
+            (parses_as "(+. (. a x) (. b x))" "a.x +. b.x");
+          test_case "a read binds tighter than a power" `Quick
+            (parses_as "(^ (. a n) 2)" "a.n ^ 2");
+          test_case "a read binds tighter than a minus sign" `Quick
+            (parses_as "(- (. a n))" "-a.n");
+          test_case "a read binds tighter than not" `Quick
+            (parses_as "(not (. user active))" "not user.active");
+          test_case "a read as an argument" `Quick
+            (parses_as "(call f (. a x) (. b y))" "f(a.x, b.y)");
+          test_case "a read as the value of a field" `Quick
+            (parses_as "(call Point x=(. a x) y=0.)" "Point(x = a.x, y = 0.0)");
+          test_case "a read in a list" `Quick
+            (parses_as "[(. a x) (. b x)]" "[a.x, b.x]");
+          test_case "a read as the subject of a match" `Quick
+            (parses_as "(match (. user role) [Admin -> 1] [_ -> 2])"
+               "match user.role with | Admin -> 1 | _ -> 2 end");
+          test_case "a read ends where the next declaration starts" `Quick
+            (program_parses_as "(a = (. b c)) (d = 1)" "a = b.c d = 1");
+          test_case "a field of a number is for the type checker to refuse"
+            `Quick
+            (parses_as "(. 1 x)" "1.x");
+          test_case "a read knows where its parts are" `Quick
+            test_access_locations;
+        ] );
+      ( "updates",
+        [
+          test_case "one field" `Quick
+            (parses_as "(update Point ..point x=1.)" "Point(..point, x = 1.0)");
+          test_case "several fields" `Quick
+            (parses_as "(update User ..user name=\"Ada\" active=True)"
+               "User(..user, name = \"Ada\", active = True)");
+          test_case "a name on its own" `Quick
+            (parses_as "(update Point ..point x)" "Point(..point, x)");
+          test_case "a constructor of another module" `Quick
+            (parses_as "(update Shape.Point ..point x=1. y)"
+               "Shape.Point(..point, x = 1.0, y)");
+          test_case "the value it copies can be a read" `Quick
+            (parses_as "(update Point ..(. line start) x=0.)"
+               "Point(..line.start, x = 0.0)");
+          test_case "the value it copies can be a call" `Quick
+            (parses_as "(update Point ..(call f a b) x=0.)"
+               "Point(..f(a, b), x = 0.0)");
+          test_case "the value it copies can be any expression" `Quick
+            (parses_as "(update Point ..(if a b c) x=0.)"
+               "Point(..if a then b else c, x = 0.0)");
+          test_case "the new value can read the old one" `Quick
+            (parses_as "(update Point ..point x=(+. (. point x) 1.))"
+               "Point(..point, x = point.x +. 1.0)");
+          test_case "an update inside an update" `Quick
+            (parses_as
+               "(update Line ..line start=(update Point ..(. line start) x=0.))"
+               "Line(..line, start = Point(..line.start, x = 0.0))");
+          test_case "a field of an update" `Quick
+            (parses_as "(. (update Point ..point x=1.) y)"
+               "Point(..point, x = 1.0).y");
+          test_case "a space after the two dots" `Quick
+            (parses_as "(update Point ..point x=1.)" "Point(.. point, x = 1.0)");
+          test_case
+            "the parser leaves a field without a name to the type checker"
+            `Quick
+            (parses_as "(update Point ..point 1.)" "Point(..point, 1.0)");
+          test_case "an update knows where its parts are" `Quick
+            test_update_locations;
+        ] );
       ( "type application",
         [
           test_case "a type applied to a type" `Quick
@@ -1800,6 +1906,177 @@ let () =
                "a type is declared with `type`, as in `type Shape = …`; the \
                 names of values and functions start with a lowercase letter"
                "Shape = Circle | Square");
+        ] );
+      ( "field read errors",
+        [
+          test_case "a space before the dot" `Quick
+            (fails_with "1:14: a field is read without spaces around the dot"
+               "main = point .x");
+          test_case "a space before the dot gets a hint" `Quick
+            (hints "write `.x` right after the value" "main = point .x");
+          test_case "a space after the dot" `Quick
+            (fails_with "1:13: a field is read without spaces around the dot"
+               "main = point. x");
+          test_case "spaces around the dot" `Quick
+            (fails_with "1:14: a field is read without spaces around the dot"
+               "main = point . x");
+          test_case "a dot at the start of the next line" `Quick
+            (fails_with "2:3: a field is read without spaces around the dot"
+               "main = point\n  .x");
+          test_case "a dot at the end of a line" `Quick
+            (fails_with
+               "1:13: expected the name of a field after `.`, but the line \
+                ends here"
+               "main = point.\nother = 1");
+          test_case "a dot at the end of a line has nothing to suggest" `Quick
+            (has_no_hint "main = point.\nother = 1");
+          test_case "a dot at the end of the file" `Quick
+            (fails_with
+               "1:14: expected the name of a field after `.`, but found the \
+                end of the file"
+               "main = point.");
+          test_case "a capitalised name after the dot" `Quick
+            (fails_with
+               "1:14: expected the name of a field after `.`, but found the \
+                name `X`"
+               "main = point.X");
+          test_case "a capitalised name after the dot gets a hint" `Quick
+            (hints
+               "a dot after a value reads a field, and the name of a field \
+                starts with a lowercase letter, as in `.x`"
+               "main = point.X");
+          test_case "a number after the dot, as in Rust" `Quick
+            (fails_with
+               "1:13: expected the name of a field after `.`, but found the \
+                number `0`"
+               "main = pair.0");
+          test_case "a number after the dot gets a hint" `Quick
+            (hints
+               "a field is read by its name; data without names is taken apart \
+                with `match`"
+               "main = pair.0");
+          test_case "an underscore after the dot" `Quick
+            (fails_with
+               "1:14: expected the name of a field after `.`, but found the \
+                name `_`"
+               "main = point._");
+          test_case "a string after the dot" `Quick
+            (fails_with
+               "1:14: expected the name of a field after `.`, but found the \
+                string `\"x\"`"
+               "main = point.\"x\"");
+          test_case "a parenthesis after the dot" `Quick
+            (fails_with
+               "1:14: expected the name of a field after `.`, but found `(`"
+               "main = point.(x)");
+          test_case "a field that ends in a question mark" `Quick
+            (fails_with
+               "1:13: `active?` is a field, and only the name of a function \
+                can end in `?`"
+               "main = user.active?");
+          test_case "a field that ends in a question mark gets its name" `Quick
+            (hints
+               "a `?` says that a function returns a Bool; a field has a name \
+                without one, such as `active`"
+               "main = user.active?");
+          test_case "two dots after a value" `Quick
+            (fails_with
+               "1:13: `..` is not an operator in Midnite; write `List.range(1, \
+                5)` for the numbers from 1 to 5"
+               "main = point..x");
+          test_case "a field is not assigned" `Quick
+            (fails_with "1:16: expected a declaration, but found `=`"
+               "main = point.x = 1");
+        ] );
+      ( "update errors",
+        [
+          test_case "two dots in the call of a function" `Quick
+            (fails_with "1:10: `..` stands in the parentheses of a constructor"
+               "main = f(..point, x = 1.0)");
+          test_case "two dots in the call of a function get a hint" `Quick
+            (hints
+               "`..` copies the fields of a value into a new one, after the \
+                constructor of that value: `Point(..point, x = 1.0)`"
+               "main = f(..point, x = 1.0)");
+          test_case "no field after the value" `Quick
+            (fails_with "1:14: this copies every field and changes none"
+               "main = Point(..point)");
+          test_case "no field after the value gets a hint" `Quick
+            (hints
+               "an update gives at least one field a new value, as in \
+                `Point(..point, x = 1.0)`; without one, write the value itself"
+               "main = Point(..point)");
+          test_case "no field after the comma" `Quick
+            (fails_with "1:14: this copies every field and changes none"
+               "main = Point(..point, )");
+          test_case "no comma after the value" `Quick
+            (fails_with
+               "1:22: expected `,` after the value that this `..` copies, but \
+                found the name `x`"
+               "main = Point(..point x = 1.0)");
+          test_case "the value after the fields" `Quick
+            (fails_with
+               "1:23: the value that an update copies comes before the fields \
+                it changes"
+               "main = Point(x = 1.0, ..point)");
+          test_case "the value after the fields gets a hint" `Quick
+            (hints
+               "write the `..` and the value it copies first, as in \
+                `Point(..point, x = 1.0)`"
+               "main = Point(x = 1.0, ..point)");
+          test_case "two values to copy" `Quick
+            (fails_with "1:23: an update copies the fields of one value"
+               "main = Point(..point, ..other, x = 1.0)");
+          test_case "two values to copy get a hint" `Quick
+            (hints
+               "to take fields from two values, read each one where it is \
+                given, as in `x = other.x`"
+               "main = Point(..point, ..other, x = 1.0)");
+          test_case "nothing after the two dots" `Quick
+            (fails_with "1:16: expected an expression, but found `)`"
+               "main = Point(..)");
+          test_case "three dots, as in JavaScript" `Quick
+            (fails_with
+               "1:14: the value that an update copies follows two dots, not \
+                three"
+               "main = Point(...point, x = 1.0)");
+          test_case "three dots get a hint" `Quick
+            (hints "write `Point(..value, …)`" "main = Point(...point, x = 1.0)");
+          test_case "three dots after a constructor of another module" `Quick
+            (hints "write `Shape.Point(..value, …)`"
+               "main = Shape.Point(...point, x = 1.0)");
+          test_case "three dots in the call of a function" `Quick
+            (fails_with
+               "1:10: `...` is not an operator in Midnite; write `first :: \
+                rest` for a first element and the rest of a list, or `++` to \
+                append two lists"
+               "main = f(...point)");
+          test_case "two dots in a list" `Quick
+            (fails_with
+               "1:9: `..` is not an operator in Midnite; write `List.range(1, \
+                5)` for the numbers from 1 to 5"
+               "main = [..xs]");
+          test_case "an update in braces, as in Elm" `Quick
+            (fails_with "1:8: a value is not written between braces"
+               "main = { point | x = 1.0 }");
+          test_case "an update in braces, as in Elm, gets a hint" `Quick
+            (hints
+               "a value is copied with some of its fields changed by its \
+                constructor, with `..` in front of the value: `Point(..point, \
+                x = 1.0)`"
+               "main = { point | x = 1.0 }");
+          test_case "an update in braces, as in OCaml" `Quick
+            (hints
+               "a value is copied with some of its fields changed by its \
+                constructor, with `..` in front of the value: `Point(..point, \
+                x = 1.0)`"
+               "main = { point with x = 1.0 }");
+          test_case "an update in braces, as in JavaScript" `Quick
+            (hints
+               "a value is copied with some of its fields changed by its \
+                constructor, with `..` in front of the value: `Point(..point, \
+                x = 1.0)`"
+               "main = { ...point, x: 1.0 }");
         ] );
       ( "type errors",
         [
@@ -3093,14 +3370,10 @@ let () =
             (fails_with
                "1:14: expected a name after `Shape.`, but found the name `_`"
                "main = Shape._");
-          test_case "a dot after a value" `Quick
-            (fails_with "1:18: unexpected character `.`" "main = Shape.area.x");
-          test_case "a dot after a lowercase name" `Quick
-            (fails_with "1:9: unexpected character `.`" "main = a.b");
-          test_case "a dot after a call" `Quick
-            (fails_with "1:12: unexpected character `.`" "main = f(x).y");
-          test_case "a dot after a number" `Quick
-            (fails_with "1:9: unexpected character `.`" "main = 1.x");
+          test_case "a dot where no value is in front of it" `Quick
+            (fails_with "1:8: unexpected character `.`" "main = .x");
+          test_case "a dot after an operator" `Quick
+            (fails_with "1:12: unexpected character `.`" "main = a + .x");
           test_case "two dots, with spaces" `Quick
             (fails_with
                "1:10: `..` is not an operator in Midnite; write `List.range(1, \

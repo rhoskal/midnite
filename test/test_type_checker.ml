@@ -197,13 +197,17 @@ let drawing =
 let with_geometry source = [ geometry; drawing; ("main.nite", source) ]
 
 (* A module whose types name their data: one with its constructor and one
-   without. *)
+   without, and a value of each. *)
 let geometry_points =
   ( "Points.nite",
-    "module Points exposing (Point(..), Hidden, origin)\n\
+    "module Points exposing (Point(..), Hidden, origin, hidden)\n\
      type Point = Point(x : Float, y : Float)\n\
      type Hidden = Hidden(value : Int)\n\
-     origin = Point(x = 0.0, y = 0.0)" )
+     origin = Point(x = 0.0, y = 0.0)\n\
+     hidden = Hidden(value = 1)" )
+
+(* A program whose entry is [source] and imports {!geometry_points}. *)
+let with_points source = [ geometry_points; ("main.nite", source) ]
 
 (* The standard library with one more module in it. [Unit] is a name that is
    kept for the library and that it has no module for, so a test can say what
@@ -490,6 +494,11 @@ let point_type = "type Point = Point(x : Float, y : Float)\n"
 let named_shape_type =
   "type Shape = Circle(radius : Float) | Rectangle(width : Float, height : \
    Float)\n"
+
+(* Two records that share the names of two fields, and one that is generic. *)
+let user_type = "type User = User(name : String, active : Bool, count : Int)\n"
+let company_type = "type Company = Company(name : String, count : Int)\n"
+let box_type = "type Box(a) = Box(value : a, label : String)\n"
 
 (* Functions that compare values of a type their definitions leave open. *)
 let generic_max = "fun max(a, b) = if a > b then a else b\n"
@@ -3249,6 +3258,755 @@ let () =
                 ]
                 (printed
                    [ geometry_points; ("main.nite", "import Points\nmain = 1") ]));
+        ] );
+      ( "reading a field",
+        [
+          test_case "of a parameter with an annotation" `Quick
+            (has_signature "x_of" "fun x_of(point : Point) : Float"
+               (point_type ^ "fun x_of(point : Point) = point.x\nmain = 1"));
+          test_case "of a value" `Quick
+            (accepts "Float"
+               (point_type ^ "origin = Point(x = 0.0, y = 0.5)\nmain = origin.y"));
+          test_case "of a value that was just built" `Quick
+            (accepts "Float" (point_type ^ "main = Point(x = 1.0, y = 2.0).y"));
+          test_case "of what a function returns" `Quick
+            (accepts "Float"
+               (point_type
+              ^ "fun at(x, y) = Point(x, y)\nmain = at(1.0, 2.0).x +. 1.0"));
+          test_case "of a field" `Quick
+            (has_signature "left" "fun left(line : Line) : Float"
+               (point_type
+              ^ "type Line = Line(start : Point, stop : Point)\n\
+                 fun left(line : Line) = line.start.x\n\
+                 main = 1"));
+          test_case "a field of the type that a parameter stands for" `Quick
+            (has_signature "value_of" "fun value_of(box : Box(a)) : a"
+               (box_type ^ "fun value_of(box : Box(a)) = box.value\nmain = 1"));
+          test_case "a field of a generic type has the type of its value" `Quick
+            (accepts "Int"
+               (box_type ^ "main = Box(value = 1, label = \"\").value"));
+          test_case "a field that holds a function is called" `Quick
+            (accepts "Int"
+               "type Button = Button(on_click : (Int) -> Int)\n\
+                main = Button(on_click = fn (n) -> n + 1).on_click(2)");
+          test_case "the type says which of two fields is meant" `Quick
+            (has_signature "counts"
+               "fun counts(user : User, company : Company) : Int"
+               (user_type ^ company_type
+              ^ "fun counts(user : User, company : Company) = user.count + \
+                 company.count\n\
+                 main = 1"));
+          test_case "a field takes no name from the file" `Quick
+            (has_signature "f" "fun f(x : Point) : Float"
+               (point_type
+              ^ "y = 1.0\nfun f(x : Point) = x.x +. x.y +. y\nmain = 1"));
+          test_case "in an anonymous function whose parameter is known" `Quick
+            (has_signature "names"
+               "fun names(users : List(User)) : List(String)"
+               (user_type ^ company_type
+              ^ "fun names(users : List(User)) = List.map(users, fn (u) -> \
+                 u.name)\n\
+                 main = 1"));
+          test_case "of a local value" `Quick
+            (accepts "Float"
+               (point_type
+              ^ "main =\n\
+                \  let\n\
+                \    origin = Point(x = 0.0, y = 0.0)\n\
+                \  in\n\
+                \    origin.x"));
+        ] );
+      ( "a field that says what its value is",
+        [
+          test_case "the one type with a field of that name" `Quick
+            (has_signature "x_of" "fun x_of(point : Point) : Float"
+               (point_type ^ "fun x_of(point) = point.x\nmain = 1"));
+          test_case "a name that two types share waits for one that they do not"
+            `Quick
+            (has_signature "label" "fun label(user : User) : String"
+               (user_type ^ company_type
+              ^ "fun label(user) = if user.active then user.name else \"\"\n\
+                 main = 1"));
+          test_case "the read that decides can come last" `Quick
+            (has_signature "label" "fun label(user : User) : Bool"
+               (user_type ^ company_type
+              ^ "fun label(user) = if user.name == \"\" then False else \
+                 user.active\n\
+                 main = 1"));
+          test_case "the type of the field is known from then on" `Quick
+            (has_signature "total" "fun total(point : Point) : Float"
+               (point_type ^ "fun total(point) = point.x +. point.y\nmain = 1"));
+          test_case "a generic type" `Quick
+            (has_signature "value_of" "fun value_of(box : Box(a)) : a"
+               (box_type ^ "fun value_of(box) = box.value\nmain = 1"));
+          test_case "a field of a field" `Quick
+            (has_signature "left" "fun left(line : Line) : Float"
+               (point_type
+              ^ "type Line = Line(start : Point, stop : Point)\n\
+                 fun left(line) = line.start.x\n\
+                 main = 1"));
+          test_case "the parameter of an anonymous function" `Quick
+            (has_signature "xs_of"
+               "fun xs_of(points : List(Point)) : List(Float)"
+               (point_type
+              ^ "fun xs_of(points) = List.map(points, fn (point) -> point.x)\n\
+                 main = 1"));
+          test_case "in a value" `Quick
+            (accepts "List(Float)"
+               (point_type ^ "main = List.map([], fn (point) -> point.x)"));
+          test_case "a comparison of two fields" `Quick
+            (has_signature "same" "fun same(a : Point, b : Point) : Bool"
+               (point_type ^ "fun same(a, b) = a.x == b.x\nmain = 1"));
+          test_case "a comparison of a field of any type is a constraint" `Quick
+            (has_signature "holds?"
+               "fun holds?(box : Box(a), value : a) : Bool where a : Eq"
+               (box_type
+              ^ "fun holds?(box, value) = box.value == value\nmain = 1"));
+          test_case "an order of a field of any type is a constraint" `Quick
+            (has_signature "bigger?"
+               "fun bigger?(a : Box(a), b : Box(a)) : Bool where a : Comparable"
+               (box_type ^ "fun bigger?(a, b) = a.value > b.value\nmain = 1"));
+          test_case "what the field is used as has to agree" `Quick
+            (rejects
+               "2:19: the field `x` of `Point` is a Float, but it is used here \
+                as an Int"
+               (point_type ^ "fun next(point) = point.x + 1\nmain = 1"));
+          test_case "a value that turns out to be something else" `Quick
+            (rejects
+               "2:41: a dot reads a field of a type with one constructor, and \
+                `it` is an Int"
+               (point_type
+              ^ "fun f(it) = if it == 1 then 0.0 else it.x\nmain = 1"));
+        ] );
+      ( "a field whose value the declaration says",
+        [
+          test_case "a use after the dot" `Quick
+            (has_signature "title" "fun title(company : Company) : String"
+               (user_type ^ company_type
+              ^ "fun describe(company : Company) = \"a company\"\n\
+                 fun title(company) = company.name <> describe(company)\n\
+                 main = 1"));
+          test_case "a use before the dot" `Quick
+            (has_signature "title" "fun title(company : Company) : String"
+               (user_type ^ company_type
+              ^ "fun describe(company : Company) = \"a company\"\n\
+                 fun title(company) = describe(company) <> company.name\n\
+                 main = 1"));
+          test_case "a pattern" `Quick
+            (has_signature "name_of" "fun name_of(it : Company) : String"
+               (user_type ^ company_type
+              ^ "fun name_of(it) = match it with | Company(_, _) -> it.name end\n\
+                 main = 1"));
+          test_case "an update" `Quick
+            (has_signature "shout" "fun shout(it : Company) : Company"
+               (user_type ^ company_type
+              ^ "fun shout(it) = Company(..it, name = it.name <> \"!\")\n\
+                 main = 1"));
+          test_case "the other branch of an if" `Quick
+            (has_signature "named" "fun named(it : Company) : Company"
+               (user_type ^ company_type
+              ^ "fun named(it) = if it.name == \"\" then Company(name = \"?\", \
+                 count = 0) else it\n\
+                 main = 1"));
+          test_case "a comparison with a value that is known" `Quick
+            (has_signature "f" "fun f(a : User, b : User) : Bool"
+               (user_type ^ company_type
+              ^ "fun f(a, b) = if b.active then a == b and a.name == \"\" else \
+                 False\n\
+                 main = 1"));
+          test_case "the argument of an anonymous function that is called"
+            `Quick
+            (accepts "String"
+               (user_type ^ company_type
+              ^ "main = (fn (it) -> it.name)(Company(name = \"Acme\", count = \
+                 1))"));
+          test_case "a function of the same group" `Quick
+            (has_signature "first" "fun first(it : Company, n : Int) : String"
+               (user_type ^ company_type
+              ^ "fun first(it, n) = if n == 0 then it.name else second(it, n - \
+                 1)\n\
+                 fun second(it : Company, n) = first(it, n)\n\
+                 main = 1"));
+        ] );
+      ( "a field whose value nothing says",
+        [
+          test_case "a name that two types share" `Quick
+            (rejects
+               "3:19: nothing in `name_of` says what `it` is, and `Company` \
+                and `User` each have a field named `name`"
+               (user_type ^ company_type ^ "fun name_of(it) = it.name\nmain = 1"));
+          test_case "a name that two types share gets the annotation" `Quick
+            (hints
+               "how `name_of` is called does not count; write `it : Company`, \
+                for example"
+               (user_type ^ company_type ^ "fun name_of(it) = it.name\nmain = 1"));
+          test_case "an annotation settles it" `Quick
+            (has_signature "name_of" "fun name_of(it : User) : String"
+               (user_type ^ company_type
+              ^ "fun name_of(it : User) = it.name\nmain = 1"));
+          test_case "how the function is called does not count" `Quick
+            (rejects
+               "3:19: nothing in `name_of` says what `it` is, and `Company` \
+                and `User` each have a field named `name`"
+               (user_type ^ company_type
+              ^ "fun name_of(it) = it.name\n\
+                 main = name_of(Company(name = \"Acme\", count = 1))"));
+          test_case "what the field is used as does not count" `Quick
+            (rejects
+               "3:17: nothing in `even?` says what `it` is, and `Company` and \
+                `User` each have a field named `count`"
+               (user_type ^ company_type
+              ^ "fun even?(it) = it.count mod 2 == 0\nmain = 1"));
+          test_case "each field decides alone" `Quick
+            (rejects
+               "4:13: nothing in `f` says what `it` is, and `A` and `C` each \
+                have a field named `x`"
+               "type A = A(x : Int, y : Int)\n\
+                type B = B(y : Int, z : Int)\n\
+                type C = C(x : Int, z : Int)\n\
+                fun f(it) = it.x + it.y\n\
+                main = 1");
+          test_case "a new type can leave an old function without an answer"
+            `Quick
+            (rejects
+               "4:22: nothing in `label` says what `user` is, and `Flag` and \
+                `User` each have a field named `active`"
+               (user_type ^ company_type
+              ^ "type Flag = Flag(active : Bool)\n\
+                 fun label(user) = if user.active then user.name else \"\"\n\
+                 main = 1"));
+          test_case "a generic type gets its parameters in the annotation"
+            `Quick
+            (hints
+               "how `f` is called does not count; write `it : Box(a)`, for \
+                example"
+               (box_type
+              ^ "type Crate = Crate(value : Int)\n\
+                 fun f(it) = it.value\n\
+                 main = 1"));
+          test_case "a name that no type has" `Quick
+            (rejects
+               "2:13: nothing in `f` says what `it` is, and no type in scope \
+                has a field named `nmae`"
+               (user_type ^ "fun f(it) = it.nmae\nmain = 1"));
+          test_case "a name that no type has gets a hint" `Quick
+            (hints
+               "how `f` is called does not count; the name of a field says \
+                what its value is only for a type that the file declares, or \
+                that an import lists with `(..)`; for any other type, write \
+                `it : Type`"
+               (user_type ^ "fun f(it) = it.nmae\nmain = 1"));
+          test_case "a type with several constructors has no say" `Quick
+            (rejects
+               "2:13: nothing in `f` says what `it` is, and no type in scope \
+                has a field named `radius`"
+               (named_shape_type ^ "fun f(it) = it.radius\nmain = 1"));
+          test_case "a value that is not a name" `Quick
+            (rejects
+               "3:15: nothing in `f` says what this value is, and `Company` \
+                and `User` each have a field named `name`"
+               (user_type ^ company_type ^ "fun f(g, x) = g(x).name\nmain = 1"));
+          test_case "a value that is not a name gets a hint" `Quick
+            (hints
+               "how `f` is called does not count; an annotation has to say, as \
+                in `x : Company` on a parameter"
+               (user_type ^ company_type ^ "fun f(g, x) = g(x).name\nmain = 1"));
+          test_case "a local value" `Quick
+            (rejects
+               "3:25: nothing in `f` says what `b` is, and `Company` and \
+                `User` each have a field named `name`"
+               (user_type ^ company_type
+              ^ "fun f(a) = let b = a in b.name\nmain = 1"));
+        ] );
+      ( "a value without that field",
+        [
+          test_case "a field that the type does not have" `Quick
+            (rejects "2:23: `User` has no field named `nmae`"
+               (user_type ^ "fun f(it : User) = it.nmae\nmain = 1"));
+          test_case "a field that the type does not have gets the ones it has"
+            `Quick
+            (hints "its fields are `name`, `active` and `count`"
+               (user_type ^ "fun f(it : User) = it.nmae\nmain = 1"));
+          test_case "a type with one field" `Quick
+            (hints "its only field is `code`"
+               "type Secret = Secret(code : Int)\n\
+                fun f(it : Secret) = it.value\n\
+                main = 1");
+          test_case "a field that only the other type has" `Quick
+            (rejects "3:47: `User` has no field named `owner`"
+               (user_type
+              ^ "type Company = Company(name : String, owner : User)\n\
+                 fun f(it) = if it.active then it.name else it.owner\n\
+                 main = 1"));
+          test_case "a type with several constructors" `Quick
+            (rejects
+               "2:30: a dot reads a field of a type with one constructor, and \
+                `shape` is a Shape"
+               (named_shape_type
+              ^ "fun f(shape : Shape) = shape.radius\nmain = 1"));
+          test_case "a type with several constructors is sent to match" `Quick
+            (hints
+               "`Shape` has more than one constructor; take the value apart \
+                with `match`"
+               (named_shape_type
+              ^ "fun f(shape : Shape) = shape.radius\nmain = 1"));
+          test_case "an Option" `Quick
+            (hints
+               "`Option` has more than one constructor; take the value apart \
+                with `match`"
+               (point_type ^ "fun f(point : Option(Point)) = point.x\nmain = 1"));
+          test_case "a type that does not name its data" `Quick
+            (rejects
+               "2:25: `Meters` does not name its data, so it has no field \
+                named `value`"
+               "type Meters = Meters(Float)\n\
+                fun f(it : Meters) = it.value\n\
+                main = 1");
+          test_case "a type that does not name its data gets a hint" `Quick
+            (hints
+               "take the value apart with `match`, or give the data a name \
+                where `Meters` is declared, as in `Meters(value : …)`"
+               "type Meters = Meters(Float)\n\
+                fun f(it : Meters) = it.value\n\
+                main = 1");
+          test_case "a list, as a language with methods finds its length" `Quick
+            (rejects
+               "1:28: a dot reads a field of a type with one constructor, and \
+                `xs` is a List(Int)"
+               "fun f(xs : List(Int)) = xs.length\nmain = 1");
+          test_case "a list is told how a function is called" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `List.length(xs)`"
+               "fun f(xs : List(Int)) = xs.length\nmain = 1");
+          test_case "a number is told how a function is called" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `Int.to_string(n)`"
+               "fun f(n : Int) = n.to_string\nmain = 1");
+          test_case "a value that is not a name is left out of the hint" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `List.length(…)`"
+               "main = [1, 2].length");
+          test_case "a name that is no function of the module" `Quick
+            (has_no_hint "fun f(text : String) = text.size\nmain = 1");
+          test_case "a String" `Quick
+            (rejects
+               "1:29: a dot reads a field of a type with one constructor, and \
+                `text` is a String"
+               "fun f(text : String) = text.size\nmain = 1");
+          test_case "a Float, which is what a field of a field can be" `Quick
+            (rejects
+               "2:24: a dot reads a field of a type with one constructor, and \
+                this is a Float"
+               (point_type ^ "fun f(p : Point) = p.x.y\nmain = 1"));
+          test_case "a function" `Quick
+            (rejects
+               "1:29: a dot reads a field of a type with one constructor, and \
+                `g` is a function of type `(Int) -> Int`"
+               "fun f(g : (Int) -> Int) = g.x\nmain = 1");
+          test_case "a type variable" `Quick
+            (rejects
+               "1:20: a dot reads a field of a type with one constructor, and \
+                `it` is a value of type `a`"
+               "fun f(it : a) = it.name\nmain = 1");
+          test_case "a type variable gets a hint" `Quick
+            (hints
+               "`a` is a type variable of `f`, so it can stand for any type, \
+                and nothing can be assumed about it"
+               "fun f(it : a) = it.name\nmain = 1");
+          test_case "a field that is called like a function" `Quick
+            (rejects
+               "2:20: this is a Float, not a function, so it cannot be called"
+               (point_type ^ "fun f(p : Point) = p.x()\nmain = 1"));
+          test_case "a field that is called before its value is known" `Quick
+            (rejects
+               "2:12: the field `x` of `Point` is a Float, but it is used here \
+                as a function of type `() -> a`"
+               (point_type ^ "fun f(p) = p.x()\nmain = 1"));
+        ] );
+      ( "reading a field in a local function",
+        [
+          test_case "a field of its own parameter" `Quick
+            (has_signature "xs_of"
+               "fun xs_of(points : List(Point)) : List(Float)"
+               (point_type
+              ^ "fun xs_of(points) =\n\
+                \  let\n\
+                \    fun x_of(point) = point.x\n\
+                \  in\n\
+                \    List.map(points, x_of)\n\
+                 main = 1"));
+          test_case "its own parameter is settled where it ends" `Quick
+            (rejects
+               "5:21: nothing in `inner` says what `it` is, and `Company` and \
+                `User` each have a field named `name`"
+               (user_type ^ company_type
+              ^ "fun outer(user : User) =\n\
+                \  let\n\
+                \    fun inner(it) = it.name\n\
+                \  in\n\
+                \    inner(user)\n\
+                 main = 1"));
+          test_case "a parameter of the function around it waits for that one"
+            `Quick
+            (has_signature "title" "fun title(company : Company) : String"
+               (user_type ^ company_type
+              ^ "fun describe(company : Company) = \"a company\"\n\
+                 fun title(company) =\n\
+                \  let\n\
+                \    fun named(suffix) = company.name <> suffix\n\
+                \  in\n\
+                \    named(describe(company))\n\
+                 main = 1"));
+          test_case "a parameter of the function around it that nothing settles"
+            `Quick
+            (rejects
+               "5:25: nothing in `title` says what `company` is, and `Company` \
+                and `User` each have a field named `name`"
+               (user_type ^ company_type
+              ^ "fun title(company) =\n\
+                \  let\n\
+                \    fun named(suffix) = company.name <> suffix\n\
+                \  in\n\
+                \    named(\"!\")\n\
+                 main = 1"));
+          test_case "the local function is still generic in what is its own"
+            `Quick
+            (has_signature "both"
+               "fun both(box : Box(a)) : Pair(Pair(String, Int), Pair(String, \
+                String))"
+               (box_type ^ pair_type
+              ^ "fun both(box) =\n\
+                \  let\n\
+                \    fun beside(other) = Pair(box.label, other)\n\
+                \  in\n\
+                \    Pair(beside(1), beside(\"one\"))\n\
+                 main = 1"));
+          test_case "it is not generic in the type of a field that waits" `Quick
+            (rejects
+               "7:21: `<>` needs a String on each side, but this is an Int"
+               (box_type ^ pair_type
+              ^ "fun both(box) =\n\
+                \  let\n\
+                \    fun get() = box.value\n\
+                \  in\n\
+                \    Pair(get() + 1, get() <> \"\")\n\
+                 main = 1"));
+          test_case "the type of a field that waits is one type" `Quick
+            (has_signature "both"
+               "fun both(box : Box(a)) : Pair(Pair(a, Int), Pair(a, String))"
+               (box_type ^ pair_type
+              ^ "fun both(box) =\n\
+                \  let\n\
+                \    fun beside(other) = Pair(box.value, other)\n\
+                \  in\n\
+                \    Pair(beside(1), beside(\"one\"))\n\
+                 main = 1"));
+          test_case "a function that it returns" `Quick
+            (has_signature "same_as"
+               "fun same_as(box : Box(a)) : (a) -> Bool where a : Eq"
+               (box_type
+              ^ "fun same_as(box) =\n\
+                \  let\n\
+                \    fun same(other) = box.value == other\n\
+                \  in\n\
+                \    same\n\
+                 main = 1"));
+        ] );
+      ( "updating a value",
+        [
+          test_case "one field" `Quick
+            (has_signature "moved"
+               "fun moved(point : Point, dx : Float) : Point"
+               (point_type
+              ^ "fun moved(point, dx) = Point(..point, x = point.x +. dx)\n\
+                 main = 1"));
+          test_case "a name on its own" `Quick
+            (has_signature "at_x" "fun at_x(point : Point, x : Float) : Point"
+               (point_type ^ "fun at_x(point, x) = Point(..point, x)\nmain = 1"));
+          test_case "several fields" `Quick
+            (has_signature "reset" "fun reset(user : User) : User"
+               (user_type
+              ^ "fun reset(user) = User(..user, active = False, count = 0)\n\
+                 main = 1"));
+          test_case "a value" `Quick
+            (accepts "Point"
+               (point_type
+              ^ "origin = Point(x = 0.0, y = 0.0)\n\
+                 main = Point(..origin, y = 1.0)"));
+          test_case "the constructor says what the value is" `Quick
+            (has_signature "renamed" "fun renamed(it : Company) : Company"
+               (user_type ^ company_type
+              ^ "fun renamed(it) = Company(..it, name = \"Acme\")\nmain = 1"));
+          test_case "a generic type" `Quick
+            (has_signature "relabel"
+               "fun relabel(box : Box(a), label : String) : Box(a)"
+               (box_type
+              ^ "fun relabel(box, label) = Box(..box, label)\nmain = 1"));
+          test_case "a field of the type that the value is generic in" `Quick
+            (has_signature "put" "fun put(box : Box(a), value : a) : Box(a)"
+               (box_type ^ "fun put(box, value) = Box(..box, value)\nmain = 1"));
+          test_case "an update inside an update" `Quick
+            (has_signature "flat" "fun flat(line : Line) : Line"
+               (point_type
+              ^ "type Line = Line(start : Point, stop : Point)\n\
+                 fun flat(line) = Line(..line, stop = Point(..line.stop, y = \
+                 line.start.y))\n\
+                 main = 1"));
+          test_case "a value of another type" `Quick
+            (rejects
+               "3:32: `Company` copies the fields of a Company, but this is a \
+                User"
+               (user_type ^ company_type
+              ^ "fun f(user : User) = Company(..user, name = \"Acme\")\n\
+                 main = 1"));
+          test_case "a field that the type does not have" `Quick
+            (rejects "2:31: `Point` has no field named `z`"
+               (point_type ^ "fun f(point) = Point(..point, z = 1.0)\nmain = 1"));
+          test_case "a field that the type does not have gets the ones it has"
+            `Quick
+            (hints "its fields are `x` and `y`"
+               (point_type ^ "fun f(point) = Point(..point, z = 1.0)\nmain = 1"));
+          test_case "a value of the wrong type for its field" `Quick
+            (rejects
+               "2:35: the field `x` of `Point` must be a Float, but this is an \
+                Int"
+               (point_type ^ "fun f(point) = Point(..point, x = 1)\nmain = 1"));
+          test_case "a value of the wrong type gets a hint" `Quick
+            (hints "write this number as `1.0`"
+               (point_type ^ "fun f(point) = Point(..point, x = 1)\nmain = 1"));
+          test_case "a name on its own of the wrong type" `Quick
+            (rejects
+               "2:40: the field `x` of `Point` must be a Float, but this is an \
+                Int"
+               (point_type
+              ^ "fun f(point, x : Int) = Point(..point, x)\nmain = 1"));
+          test_case "a field without its name" `Quick
+            (rejects "2:31: an update names each field that it changes"
+               (point_type ^ "fun f(point) = Point(..point, 1.0)\nmain = 1"));
+          test_case "a field without its name gets a hint" `Quick
+            (hints "write the name of the field in front, as in `x = …`"
+               (point_type ^ "fun f(point) = Point(..point, 1.0)\nmain = 1"));
+          test_case "fields out of order" `Quick
+            (rejects
+               "2:40: the fields of `Point` are written in the order that the \
+                type declares them"
+               (point_type
+              ^ "fun f(point) = Point(..point, y = 1.0, x = 2.0)\nmain = 1"));
+          test_case "a field given twice" `Quick
+            (rejects "2:40: `x` is given twice"
+               (point_type
+              ^ "fun f(point) = Point(..point, x = 1.0, x = 2.0)\nmain = 1"));
+          test_case "every field" `Quick
+            (rejects
+               "2:16: this gives every field of `Point` a new value, so it \
+                copies nothing"
+               (point_type
+              ^ "fun f(point) = Point(..point, x = 1.0, y = 2.0)\nmain = 1"));
+          test_case "every field gets a hint" `Quick
+            (hints "write `Point(x = …, y = …)`"
+               (point_type
+              ^ "fun f(point) = Point(..point, x = 1.0, y = 2.0)\nmain = 1"));
+          test_case "a type with several constructors" `Quick
+            (rejects "2:16: an update is for a type with one constructor"
+               (named_shape_type
+              ^ "fun f(shape) = Circle(..shape, radius = 1.0)\nmain = 1"));
+          test_case "a type with several constructors is sent to match" `Quick
+            (hints
+               "`Shape` has 2 constructors, so the value could have been built \
+                by another one; take it apart with `match` and build the new \
+                one in the branch for `Circle`"
+               (named_shape_type
+              ^ "fun f(shape) = Circle(..shape, radius = 1.0)\nmain = 1"));
+          test_case "a constructor that does not name its data" `Quick
+            (rejects
+               "2:13: `Meters` does not name its data, so it has no fields to \
+                copy"
+               "type Meters = Meters(Float)\n\
+                fun f(it) = Meters(..it, value = 1.0)\n\
+                main = 1");
+          test_case "a constructor that does not name its data gets a hint"
+            `Quick
+            (hints
+               "an update copies the fields of a value, each by its name; \
+                build this one with every part, or give the data names where \
+                the type is declared"
+               "type Meters = Meters(Float)\n\
+                fun f(it) = Meters(..it, value = 1.0)\n\
+                main = 1");
+          test_case "a constructor that is not declared" `Quick
+            (rejects "1:13: there is no constructor named `Point`"
+               "fun f(it) = Point(..it, x = 1.0)\nmain = 1");
+          test_case "a field of another type than the value has" `Quick
+            (rejects
+               "2:47: the field `value` of `Box` must be a String, but this is \
+                an Int"
+               (box_type
+              ^ "fun f(box : Box(String)) = Box(..box, value = 1)\nmain = 1"));
+          test_case "an update keeps the type of its value" `Quick
+            (hints
+               "an update keeps the type of the value it copies, and this one \
+                is a Box(String); to give `value` a value of another type, \
+                build the new value with every field: `Box(value = …, label = \
+                …)`"
+               (box_type
+              ^ "fun f(box : Box(String)) = Box(..box, value = 1)\nmain = 1"));
+          test_case "a field that would hold its old value" `Quick
+            (rejects
+               "2:33: the field `value` of `Box` must be a value of type `a`, \
+                but this is an Option(a)"
+               (box_type
+              ^ "fun f(box) = Box(..box, value = Some(box.value))\nmain = 1"));
+          test_case "a field of one type for every value gets the usual hint"
+            `Quick
+            (hints "convert this Int with `Int.to_string(…)`"
+               (box_type ^ "fun f(box) = Box(..box, label = 1)\nmain = 1"));
+        ] );
+      ( "fields across modules",
+        [
+          test_case "a file needs no import list to read a field" `Quick
+            (files_have_signatures [ "main : Float" ]
+               (with_points "import Points\nmain = Points.origin.x"));
+          test_case "a type with its module in front" `Quick
+            (files_have_signatures
+               [ "fun x_of(point : Points.Point) : Float"; "main : Int" ]
+               (with_points
+                  "import Points\n\
+                   fun x_of(point : Points.Point) = point.x\n\
+                   main = 1"));
+          test_case "the name of a field does not say a type that is not listed"
+            `Quick
+            (files_reject
+               "main.nite:2:19: nothing in `x_of` says what `point` is, and no \
+                type in scope has a field named `x`"
+               (with_points "import Points\nfun x_of(point) = point.x\nmain = 1"));
+          test_case "a type that is listed without its constructor has no say"
+            `Quick
+            (files_reject
+               "main.nite:2:19: nothing in `x_of` says what `point` is, and no \
+                type in scope has a field named `x`"
+               (with_points
+                  "import Points exposing (Point)\n\
+                   fun x_of(point) = point.x\n\
+                   main = 1"));
+          test_case "the name of a field says a type that is listed with (..)"
+            `Quick
+            (files_have_signatures
+               [ "fun x_of(point : Point) : Float"; "main : Int" ]
+               (with_points
+                  "import Points exposing (Point(..))\n\
+                   fun x_of(point) = point.x\n\
+                   main = 1"));
+          test_case "a listed type and one of the file that share a name" `Quick
+            (files_reject
+               "main.nite:3:19: nothing in `x_of` says what `point` is, and \
+                `Point` and `Vector` each have a field named `x`"
+               (with_points
+                  "import Points exposing (Point(..))\n\
+                   type Vector = Vector(x : Float, y : Float)\n\
+                   fun x_of(point) = point.x\n\
+                   main = 1"));
+          test_case "a type of the file beside one that is not listed" `Quick
+            (files_have_signatures
+               [
+                 "type Vector = Vector(x : Float, y : Float)";
+                 "fun x_of(point : Vector) : Float";
+                 "main : Int";
+               ]
+               (with_points
+                  "import Points\n\
+                   type Vector = Vector(x : Float, y : Float)\n\
+                   fun x_of(point) = point.x\n\
+                   main = 1"));
+          test_case "a message names the type the way the file does" `Quick
+            (files_reject
+               "main.nite:2:37: `Points.Point` has no field named `z`"
+               (with_points
+                  "import Points\n\
+                   fun f(point : Points.Point) = point.z\n\
+                   main = 1"));
+          test_case "a message names the type by what the file calls its module"
+            `Quick
+            (files_reject "main.nite:2:32: `P.Point` has no field named `z`"
+               (with_points
+                  "import Points as P\n\
+                   fun f(point : P.Point) = point.z\n\
+                   main = 1"));
+          test_case "a type without its constructor keeps its fields" `Quick
+            (files_reject
+               "main.nite:2:22: the fields of `Points.Hidden` are private to \
+                `Points`"
+               (with_points "import Points\nmain = Points.hidden.value"));
+          test_case "a type without its constructor gets a hint" `Quick
+            (files_hint
+               "`Points` exposes the type without its constructors, so only \
+                `Points` can read what a value of it holds; use the functions \
+                that `Points` exposes for that"
+               (with_points "import Points\nmain = Points.hidden.value"));
+          test_case "a type without its constructor that is listed" `Quick
+            (files_reject
+               "main.nite:2:25: the fields of `Hidden` are private to `Points`"
+               (with_points
+                  "import Points exposing (Hidden)\n\
+                   fun f(it : Hidden) = it.value\n\
+                   main = 1"));
+          test_case "the fields of a type that is kept say nothing" `Quick
+            (files_reject
+               "main.nite:2:13: nothing in `f` says what `it` is, and no type \
+                in scope has a field named `value`"
+               (with_points
+                  "import Points exposing (Hidden)\n\
+                   fun f(it) = it.value\n\
+                   main = 1"));
+          test_case "the module of a type that is kept reads its fields" `Quick
+            (files_have_signatures [ "main : Int" ]
+               [
+                 ( "Vault.nite",
+                   "module Vault exposing (Vault, sealed, opened)\n\
+                    type Vault = Vault(code : Int)\n\
+                    sealed = Vault(code = 7)\n\
+                    fun opened(vault) = vault.code" );
+                 ("main.nite", "import Vault\nmain = Vault.opened(Vault.sealed)");
+               ]);
+          test_case "a value of a module that the file does not import" `Quick
+            (files_have_signatures [ "main : Float" ]
+               [
+                 geometry_points;
+                 ( "Drawing.nite",
+                   "module Drawing exposing (start)\n\
+                    import Points\n\
+                    start = Points.origin" );
+                 ("main.nite", "import Drawing\nmain = Drawing.start.y");
+               ]);
+          test_case "an update with the module in front" `Quick
+            (files_have_signatures
+               [
+                 "fun moved(point : Points.Point) : Points.Point";
+                 "main : Float";
+               ]
+               (with_points
+                  "import Points\n\
+                   fun moved(point) = Points.Point(..point, x = 1.0)\n\
+                   main = moved(Points.origin).x"));
+          test_case "an update of a type that an import lists" `Quick
+            (files_have_signatures [ "main : Point" ]
+               (with_points
+                  "import Points exposing (Point(..))\n\
+                   main = Point(..Points.origin, y = 2.0)"));
+          test_case "an update of a type without its constructor" `Quick
+            (files_reject
+               "main.nite:2:15: the constructor `Hidden` is private to `Points`"
+               (with_points
+                  "import Points\n\
+                   main = Points.Hidden(..Points.hidden, value = 2)"));
+          test_case "an update names the constructor the way the file does"
+            `Quick
+            (files_hint "write `Points.Point(x = …, y = …)`"
+               (with_points
+                  "import Points\n\
+                   main = Points.Point(..Points.origin, x = 1.0, y = 2.0)"));
         ] );
       ( "match",
         [
