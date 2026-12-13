@@ -1061,6 +1061,83 @@ it is there.
   midnite: could not compile passes.nite
   [123]
 
+What other languages write for a pipe is an error that says what to write
+here: a `|` on its own, a method, a function applied with an operator, and
+two functions made into one.
+
+  $ cat > bar.nite << EOF
+  > main = [1, 2, 3] | List.length()
+  > EOF
+  $ midnite run bar.nite
+  bar.nite:1:18: error: `|` is not an operator in Midnite; write `|>` to pass a value to a function, or `or` between two Bools
+  
+   1 | main = [1, 2, 3] | List.length()
+     |                  ^
+  
+  midnite: could not compile bar.nite
+  [123]
+  $ cat > method.nite << EOF
+  > numbers = [1, 2, 3]
+  > 
+  > main = numbers.take(2)
+  > EOF
+  $ midnite run method.nite
+  method.nite:3:16: error: a dot reads a field of a type with one constructor, and `numbers` is a List(Int)
+  
+   3 | main = numbers.take(2)
+     |                ^^^^
+  
+  hint: a function is called with its module in front and the value between its parentheses: write `List.take(numbers, ~count = …)`, or pipe the value into the call, `numbers |> List.take(~count = …)`
+  
+  midnite: could not compile method.nite
+  [123]
+  $ cat > applied.nite << EOF
+  > fun double(n) = n * 2
+  > 
+  > main = double <| 3
+  > EOF
+  $ midnite run applied.nite
+  applied.nite:3:15: error: `<|` is not an operator in Midnite; write the call with its parentheses, as in `f(x)`
+  
+   3 | main = double <| 3
+     |               ^^
+  
+  midnite: could not compile applied.nite
+  [123]
+  $ cat > composed.nite << EOF
+  > fun double(n) = n * 2
+  > 
+  > fun negate(n) = 0 - n
+  > 
+  > main = List.map([1, 2, 3], double >> negate)
+  > EOF
+  $ midnite run composed.nite
+  composed.nite:5:35: error: `>>` is not an operator in Midnite
+  
+   5 | main = List.map([1, 2, 3], double >> negate)
+     |                                   ^^
+  
+  hint: no operator makes one function of two: for `f >> g`, write `fn (x) -> g(f(x))`, or pipe a value through both, `x |> f() |> g()`
+  
+  midnite: could not compile composed.nite
+  [123]
+
+The value before a `|>` is the first argument, and nothing moves it.
+
+  $ cat > mark.nite << EOF
+  > main = 2 |> List.take([1, 2, 3], ~count = _)
+  > EOF
+  $ midnite run mark.nite
+  mark.nite:1:43: error: `_` does not mark where the value before a `|>` goes: that value is always the first argument
+  
+   1 | main = 2 |> List.take([1, 2, 3], ~count = _)
+     |                                           ^
+  
+  hint: write the call without the `|>`, with the value where the `_` is
+  
+  midnite: could not compile mark.nite
+  [123]
+
 `Option` and `Result` have functions too: a default for a value that is not
 there, and a function over the one that is. For a `Result` that goes for the
 error as well.

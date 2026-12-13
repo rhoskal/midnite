@@ -496,13 +496,55 @@ let test_pipe () =
     [ "LowerIdent"; "Pipe"; "LowerIdent"; "LParen"; "RParen" ]
     (kinds "numbers |> f()");
   check (list string) "lexemes" [ "a"; "|>"; "f" ] (lexemes "a|>f");
-  check (list string) "a space between the two"
+  check (list string) "a bar and a comparison on two lines"
     [ "LowerIdent"; "Bar"; "Greater"; "LowerIdent" ]
-    (kinds "a | > f");
+    (kinds "a |\n> f");
+  check (list string) "a bar and another comparison"
+    [ "LowerIdent"; "Bar"; "GreaterEqual"; "LowerIdent" ]
+    (kinds "a | >= f");
   check (list string) "a bar keeps what follows a pipe"
     [ "Pipe"; "GreaterEqual" ] (kinds "|>>=");
   check (list string) "two bars are still the operator of another language"
     [ "Error"; "Greater" ] (kinds "||>")
+
+let test_pipe_spellings () =
+  check string "a space between the two"
+    "`| >` is not an operator in Midnite; write `|>`, without a space"
+    (error_message "| >");
+  check (list string) "the token is the two and what is between them"
+    [ "a"; "|  \t>"; "f" ] (lexemes "a |  \t> f");
+  check (list string) "what follows is read on its own"
+    [ "LowerIdent"; "Error"; "LowerIdent"; "LParen"; "RParen" ]
+    (kinds "a | > f()");
+  check string "the other way round"
+    "`<|` is not an operator in Midnite; write the call with its parentheses, \
+     as in `f(x)`"
+    (error_message "<|");
+  check (list string) "a comparison and a bar with a space between them"
+    [ "LowerIdent"; "Less"; "Bar"; "LowerIdent" ]
+    (kinds "a < | b");
+  check string "a dollar sign at the end"
+    "`$` is not an operator in Midnite; write the call with its parentheses, \
+     as in `f(x)`"
+    (error_message "$");
+  check (list string) "a dollar sign between two names"
+    [ "LowerIdent"; "Error"; "LowerIdent" ]
+    (kinds "f $ x");
+  check (list string) "the message of a dollar sign between two names"
+    [
+      "`$` is not an operator in Midnite; write the call with its parentheses, \
+       as in `f(x)`";
+    ]
+    (List.filter_map
+       (fun (tok : Token.token) ->
+         match tok.kind with Token.Error message -> Some message | _ -> None)
+       (tokens "f $\n  x"));
+  check (list string) "a dollar sign in front of a name is another mistake"
+    [ "unexpected character `$`" ]
+    (List.filter_map
+       (fun (tok : Token.token) ->
+         match tok.kind with Token.Error message -> Some message | _ -> None)
+       (tokens "$x"))
 
 let test_copy () =
   let lexer = Lexer.create "one two three" "test.nite" in
@@ -1027,6 +1069,8 @@ let () =
           test_case "punctuation" `Quick test_punctuation;
           test_case "bar" `Quick test_bar;
           test_case "pipe" `Quick test_pipe;
+          test_case "what other languages write for a pipe" `Quick
+            test_pipe_spellings;
           test_case "arrow" `Quick test_arrow;
           test_case "operators without spaces" `Quick
             test_operators_without_spaces;

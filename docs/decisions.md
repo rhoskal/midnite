@@ -847,6 +847,22 @@ want to reopen.
   `numbers |> List.length(1)` passes one argument between its parentheses,
   and a call would report two. A hint would show the direct call to someone
   who wrote a pipeline, and a formatter could not print the pipe back.
+- **A `|` after a value starts the next branch in a `match`, whatever was
+  meant by it.** Everywhere else it is the error for what a shell writes for
+  a pipe. The parser could tell the two apart inside a `match` as well, by
+  reading ahead for the `->` of a branch, but a branch that is itself a
+  mistake has no `->` where one is looked for: two patterns with a `|`
+  between them, a guard, `first : rest`. Those have messages of their own,
+  and a guess would take them away. So the parser keeps the one thing it
+  needs to know, whether a `match` or a list is open with no parenthesis
+  opened since, and guesses nothing.
+- **`>>` and `<<` are the parser's to report, and say nothing about
+  functions between numbers.** The lexer cannot make one token of two `>`:
+  `List<List<Int>>` ends with two, and that type has a message of its own.
+  In C and the languages after it the two are shifts, so the hint about
+  making one function of two is left out where a number stands on either
+  side. Nothing shifts the bits of an `Int` yet, so there is nothing to say
+  in its place.
 
 ## Grammar constraints
 

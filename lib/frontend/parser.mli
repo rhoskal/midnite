@@ -34,7 +34,16 @@
     its parentheses, and anything that can be called can be the callee. A bare
     name and an [fn] there are rejected, and so is an operator that binds more
     tightly than [|>] and took the call for its left operand, as the [+] of
-    [x |> f() + 1] does.
+    [x |> f() + 1] does. So is a [_] that is a whole argument of that call,
+    which marks the place of the value in other languages.
+
+    A [|] that follows an expression is reported as an operator that does not
+    exist, unless something that is open reads it: a [match], whose next branch
+    it starts, or a list, which says what to write for [[first | rest]]. Between
+    parentheses and among the arguments of a call nothing reads one, whatever is
+    open around them. Two [>] or two [<] with nothing between them are reported
+    as an operator that does not exist as well. The lexer leaves them apart,
+    because a type written [List<List<Int>>] ends with two.
 
     A list literal is written in brackets, with commas between its elements and
     none after the last. Nothing that follows an expression starts with a
@@ -99,8 +108,9 @@
     otherwise only to tell a mistake from a program or to word an error: to tell
     a lowercase name that starts the next declaration from one that follows a
     constructor the way an argument does in other languages, to tell the [:] of
-    [first : rest] from one that an annotation follows, and to word an error
-    about [case … of], [switch] or a list type written [[Int]]. *)
+    [first : rest] from one that an annotation follows, to find a [_] among the
+    arguments of the call on the right of a [|>], and to word an error about
+    [case … of], [switch], [>>] or a list type written [[Int]]. *)
 
 open Common
 

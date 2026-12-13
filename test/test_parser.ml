@@ -1351,7 +1351,7 @@ let () =
                 found `=`"
                "x : (Int, Int = 1");
           test_case "lexer errors are reported where they occur" `Quick
-            (fails_with "2:3: unexpected character `$`" "main = 1 +\n  $ 2");
+            (fails_with "2:3: unexpected character `&`" "main = 1 +\n  & 2");
           test_case "plain division" `Quick
             (fails_with
                "1:10: `/` is not an operator in Midnite; write `div` to divide \
@@ -2402,6 +2402,181 @@ let () =
             (fails_with
                "1:13: `%` is not an operator in Midnite; write `mod` instead"
                "main = 1 |> % 2");
+        ] );
+      ( "what other languages write for a pipe",
+        [
+          test_case "a bar between a value and a call" `Quick
+            (fails_with
+               "1:16: `|` is not an operator in Midnite; write `|>` to pass a \
+                value to a function, or `or` between two Bools"
+               "main = numbers | List.map(double)");
+          test_case "a bar has nothing more to suggest" `Quick
+            (has_no_hint "main = numbers | List.map(double)");
+          test_case "a bar between two Bools" `Quick
+            (fails_with
+               "1:10: `|` is not an operator in Midnite; write `|>` to pass a \
+                value to a function, or `or` between two Bools"
+               "main = a | b");
+          test_case "a bar on the next line" `Quick
+            (fails_with
+               "2:3: `|` is not an operator in Midnite; write `|>` to pass a \
+                value to a function, or `or` between two Bools"
+               "main = numbers\n  | List.length()");
+          test_case "a bar in a branch starts the next branch" `Quick
+            (parses_as "(match x [A -> a] [B -> b])"
+               "match x with | A -> a | B -> b end");
+          test_case "a bar in a branch that no pattern follows" `Quick
+            (fails_with
+               "1:34: expected `->` after this pattern, but found `end`"
+               "main = match x with | A -> a | b end");
+          test_case "a bar in the parentheses of a branch" `Quick
+            (fails_with
+               "1:31: `|` is not an operator in Midnite; write `|>` to pass a \
+                value to a function, or `or` between two Bools"
+               "main = match x with | A -> (a | b) | B -> c end");
+          test_case "a bar in the arguments of a call in a branch" `Quick
+            (fails_with
+               "1:32: `|` is not an operator in Midnite; write `|>` to pass a \
+                value to a function, or `or` between two Bools"
+               "main = match x with | A -> f(a | b) | B -> c end");
+          test_case "a bar after the end of a match" `Quick
+            (fails_with
+               "1:34: `|` is not an operator in Midnite; write `|>` to pass a \
+                value to a function, or `or` between two Bools"
+               "main = match x with | A -> a end | b");
+          test_case "a branch after a match in parentheses" `Quick
+            (parses_as "(match x [A -> (match y [B -> b])] [C -> c])"
+               "match x with | A -> (match y with | B -> b end) | C -> c end");
+          test_case "a branch after a match in the arguments of a call" `Quick
+            (parses_as "(match x [A -> (call f (match y [B -> b]))] [C -> c])"
+               "match x with | A -> f(match y with | B -> b end) | C -> c end");
+          test_case "a branch after a list" `Quick
+            (parses_as "(match x [A -> [(call f a)]] [C -> c])"
+               "match x with | A -> [f(a)] | C -> c end");
+          test_case "a match in the parentheses of a list" `Quick
+            (parses_as "[(match x [A -> a] [B -> b])]"
+               "[(match x with | A -> a | B -> b end)]");
+          test_case "a list says what it has for a bar" `Quick
+            (fails_with "1:11: expected `,` or `]` in this list, but found `|`"
+               "main = [a | b]");
+          test_case "a bar in the parentheses of an element" `Quick
+            (fails_with
+               "1:12: `|` is not an operator in Midnite; write `|>` to pass a \
+                value to a function, or `or` between two Bools"
+               "main = [(a | b)]");
+          test_case "a bar after a list" `Quick
+            (fails_with
+               "1:15: `|` is not an operator in Midnite; write `|>` to pass a \
+                value to a function, or `or` between two Bools"
+               "main = [1, 2] | List.length()");
+          test_case "a space in the pipe" `Quick
+            (fails_with
+               "1:16: `| >` is not an operator in Midnite; write `|>`, without \
+                a space"
+               "main = numbers | > List.length()");
+          test_case "a space in the pipe, in a branch" `Quick
+            (fails_with
+               "1:30: `| >` is not an operator in Midnite; write `|>`, without \
+                a space"
+               "main = match x with | A -> a | > f() end");
+          test_case "a pipe the other way round" `Quick
+            (fails_with
+               "1:15: `<|` is not an operator in Midnite; write the call with \
+                its parentheses, as in `f(x)`"
+               "main = double <| 2");
+          test_case "a dollar sign between a function and its argument" `Quick
+            (fails_with
+               "1:15: `$` is not an operator in Midnite; write the call with \
+                its parentheses, as in `f(x)`"
+               "main = double $ 2");
+          test_case "one function of two, the first on the left" `Quick
+            (fails_with "1:15: `>>` is not an operator in Midnite"
+               "main = double >> negate");
+          test_case "one function of two, the first on the left, gets a hint"
+            `Quick
+            (hints
+               "no operator makes one function of two: for `f >> g`, write `fn \
+                (x) -> g(f(x))`, or pipe a value through both, `x |> f() |> \
+                g()`"
+               "main = double >> negate");
+          test_case "one function of two, the first on the right" `Quick
+            (fails_with "1:15: `<<` is not an operator in Midnite"
+               "main = negate << double");
+          test_case "one function of two, the first on the right, gets a hint"
+            `Quick
+            (hints
+               "no operator makes one function of two: for `f << g`, write `fn \
+                (x) -> f(g(x))`, or pipe a value through both, `x |> g() |> \
+                f()`"
+               "main = negate << double");
+          test_case "one function of two, in the arguments of a call" `Quick
+            (fails_with "1:33: `>>` is not an operator in Midnite"
+               "main = List.map(numbers, double >> negate)");
+          test_case "a number shifted to the left" `Quick
+            (fails_with "1:10: `<<` is not an operator in Midnite"
+               "main = 1 << 4");
+          test_case "a number shifted to the left has nothing to suggest" `Quick
+            (has_no_hint "main = 1 << 4");
+          test_case "a value shifted by a number" `Quick
+            (fails_with "1:14: `>>` is not an operator in Midnite"
+               "main = flags >> 2");
+          test_case "a value shifted by a number has nothing to suggest" `Quick
+            (has_no_hint "main = flags >> 2");
+          test_case "two comparisons with a space between them" `Quick
+            (fails_with "1:12: expected an expression, but found `>`"
+               "main = a > > b");
+          test_case "a mark for the place of the value" `Quick
+            (fails_with
+               "1:32: `_` does not mark where the value before a `|>` goes: \
+                that value is always the first argument"
+               "main = 3 |> List.take(numbers, _)");
+          test_case "a mark for the place of the value gets a hint" `Quick
+            (hints
+               "write the call without the `|>`, with the value where the `_` \
+                is"
+               "main = 3 |> List.take(numbers, _)");
+          test_case "a mark in the first place" `Quick
+            (fails_with
+               "1:29: `_` does not mark where the value before a `|>` goes: \
+                that value is always the first argument"
+               "main = numbers |> List.take(_, ~count = 3)");
+          test_case "a mark in the first place gets a hint" `Quick
+            (hints
+               "leave the `_` out: the value is passed in front of the \
+                arguments that are written"
+               "main = numbers |> List.take(_, ~count = 3)");
+          test_case "a mark for an argument that has a name" `Quick
+            (fails_with
+               "1:41: `_` does not mark where the value before a `|>` goes: \
+                that value is always the first argument"
+               "main = 3 |> List.take(numbers, ~count = _)");
+          test_case "a mark in a later call of a pipeline" `Quick
+            (fails_with
+               "1:25: `_` does not mark where the value before a `|>` goes: \
+                that value is always the first argument"
+               "main = x |> f() |> g(a, _)");
+          test_case "an underscore inside an argument is not a mark" `Quick
+            (fails_with
+               "1:15: `_` stands for something that is not used, so it has no \
+                value"
+               "main = 3 |> f(_ + 1)");
+          test_case "an underscore in a call inside is not a mark" `Quick
+            (fails_with
+               "1:17: `_` stands for something that is not used, so it has no \
+                value"
+               "main = 3 |> f(g(_))");
+          test_case "an underscore in a call without a pipe is not a mark"
+            `Quick
+            (fails_with
+               "1:13: `_` stands for something that is not used, so it has no \
+                value"
+               "main = f(a, _)");
+          test_case "a parameter that is not used, in a piped call" `Quick
+            (parses_as "(|> x (call f (fn (_) 1)))" "x |> f(fn (_) -> 1)");
+          test_case "invalid input before a mark is reported first" `Quick
+            (fails_with
+               "1:17: `%` is not an operator in Midnite; write `mod` instead"
+               "main = 3 |> f(a % 2, _)");
         ] );
       ( "field read errors",
         [
