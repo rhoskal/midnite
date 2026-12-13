@@ -37,7 +37,7 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   on every backend: JavaScript would compare identities and say `False`. Elm
   has the same problem and stops the program at run time; every type is known
   here, so it is a compile error. It also keeps how a function is represented
-  unobservable, which is what lets a built-in function passed as a value be a
+  unobservable, which is what lets a foreign function passed as a value be a
   fresh wrapper each time. A type that holds a function has no `==` for the
   same reason, and keeps everything else.
 - **Every other type has `==` without asking for it.** The stricter rule is
@@ -193,12 +193,11 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **`${` and `#{` are errors inside a string.** Either may come to mean "put a
   value here" (see the open questions). If they were plain text today, that
   day would change what existing programs print.
-- **`int_to_string` and `float_to_string`, not one `to_string`.** One function
+- **`Int.to_string` and `Float.to_string`, not one `to_string`.** One function
   for both would be overloading. A `to_string` that takes anything needs
   either a constraint that says a type can be written out, or a backend that
   can look at a value and tell what it is, which JavaScript nearly can and
-  native code cannot. In their modules they are `Int.to_string` and
-  `Float.to_string`, still two functions.
+  native code cannot.
 - **`midnite run` prints a `main` that is a `String` as its text, and any
   other value the way it is written.** Until there are effects, `main` is all
   a program can say, and a program that builds a report wants the report, not
@@ -286,17 +285,13 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   are promised, and it can ask for more than today's body needs.
 - **`round` takes halves away from zero,** as in OCaml, Rust and C.
   JavaScript and Elm round `-2.5` to `-2`.
-- **Built-in names cannot be redefined.** That falls out of no shadowing, and
-  it means `round` or `floor` cannot name a parameter. The standard library
-  ends it: the function becomes `Float.round`, and no function is in scope by
-  default.
 
 ## Why modules are this way
 
-Modules are built for the files of one program, and
-[described](language.md#modules) as they are. The standard library, foreign
-functions, modules in directories and `as` are
-[designed and not built](language.md#the-rest-of-modules). These are the
+Modules are built for the files of one program and for a first
+[standard library](language.md#the-standard-library), and
+[described](language.md#modules) as they are. Modules in directories and `as`
+are [designed and not built](language.md#the-rest-of-modules). These are the
 choices in both that someone will want to reopen.
 
 - **A module is a file with a header, not a block closed by `end`.** `end` is
@@ -323,8 +318,9 @@ choices in both that someone will want to reopen.
   its name is never used and its exposing list has no reader. It would be a
   line on every script and every example. The entry is the file the command
   names, as in Elm, so no file has to be called `Main`.
-- **No project file yet.** A module is looked for beside the entry and then
-  in the standard library, and that is enough until there are packages:
+- **No project file yet.** A module is looked for beside the entry, or in the
+  standard library when it has a standard name, and that is enough until
+  there are packages:
   dependencies from elsewhere are the first thing that needs a file to list
   them.
 - **A module is imported before its name is used.** OCaml and Elixir reach
@@ -366,6 +362,21 @@ choices in both that someone will want to reopen.
   which each open a module of functions. It is a list of imports and not a
   `Prelude` module, because that module would need both an import of
   everything and re-exports.
+- **An import of a default module adds to it, and one that adds nothing is
+  an error.** After `import Float exposing (round)` a file has `round` and
+  still has `Float.floor` and `Some`. The import that replaces the default
+  one, as `import Prelude` does in Haskell, makes a line that reads as adding
+  a name take others away, and what `Some` means in a file would depend on
+  its imports again. Making every such import an error would leave the most
+  used modules as the only ones whose functions cannot be listed. So it adds,
+  as in Elm. `import Float` on its own and
+  `import Option exposing (Option(..))` say nothing, and are errors under
+  "pick the stricter rule": a file's imports are written one way, and
+  accepting them later breaks no program. The cost comes when a module joins
+  the defaults after programs import it by hand: its plain import has to be
+  accepted from then on, or those programs stop compiling. `as` will be an
+  error on a default module for the same reason an import cannot replace
+  one: `Float` would still be there beside the new name.
 - **A qualified name has no spaces in it.** "Whitespace is not significant"
   is about layout; which characters make one token already depends on what
   touches what, as in `+.`, `1.5` and `::`. It keeps a dot with a space
@@ -417,13 +428,16 @@ choices in both that someone will want to reopen.
   modules exist, so that adding `Char` or `Unit` breaks no program.
 - **A function lives in the module of the type of its first argument.** That
   is "data first" applied to modules, and it is why converting an `Int` to a
-  `Float` is `Int.to_float` and not `Float.from_int`. The flat names go as
-  soon as the modules exist: keeping both would be two spellings of one
-  thing, and the names would stay taken, which is what the move is meant to
-  end.
+  `Float` is `Int.to_float` and not `Float.from_int`. There is no flat
+  `round` beside `Float.round`: it would be a second spelling of one thing,
+  and a name taken from every program.
+- **`Result(value, error)`, the value first,** as in OCaml and Rust; Elm puts
+  the error first. It is "data first" once more: the value is what the type
+  is about and what the functions over it will work on, and the error is the
+  rest. It is hard to change once annotations are written against it.
 - **A primitive is declared in the library's source and implemented by each
-  backend.** The alternative that keeps it in the compiler, as today, leaves
-  `Float.mn` without `round`, so the source of a module is not its listing.
+  backend.** The alternative that keeps it in the compiler leaves `Float.mn`
+  without `round`, so the source of a module is not its listing.
   The one that names backend code in the declaration, as in the early sketch
   `foreign fun … = "zig_bitwise_and"` and in Elm's kernel files, cannot serve
   two backends with one string. OCaml's `external … = "%addint"` is the model:
@@ -433,6 +447,14 @@ choices in both that someone will want to reopen.
   to be pure, to return what its signature says and never to fail without
   saying so, and nothing checks that. `foreign` is not reserved, so the rule
   takes no name from a program.
+- **A standard module is loaded only where it is used.** A module of the
+  program is imported in JavaScript by every file that imports it, used or
+  not, because the language promises that its values are computed. The
+  library is exempt: every file imports four of its modules without saying
+  so, and no program of one file would build to one file. Nothing can tell
+  the difference as long as no top-level value of the library can stop the
+  program, which the library has to keep true. `midnite run` describes only
+  the types that `main` is made of, for the same reason.
 - **One ES module for each module, each with its own `$` helpers.** The
   output mirrors the source, JavaScript's own modules compute the values in
   the order the language promises, no name has to be rewritten to keep
@@ -617,9 +639,9 @@ as chosen parses without conflicts. These are the walls nearby:
   `| Some(value) -> …` is an error in a file with a top-level `value`.
 
   Modules pull both ways. They ease the rule where it chafed first: a
-  qualified name takes nothing from a file, so with the standard library
-  `round` and `floor` are names again, and no function is in scope by
-  default. And they add to it: every
+  qualified name takes nothing from a file, so `round` and `floor` are names
+  a program can use, and no function is in scope by default. And they add to
+  it: every
   name an import lists is one more that no parameter, local value or pattern
   in that file can use. Nothing in the design of modules depends on the
   answer. All of it still works if parameters are allowed to shadow, and
@@ -734,18 +756,13 @@ as chosen parses without conflicts. These are the walls nearby:
   never fails without saying so. Opening it to programs waits for the design
   of effects and for a second backend to test the design against. The form
   that names backend code, `foreign fun f(x : Int) : Int = "name"`, is kept
-  free for it and parses beside the one without a body.
+  free for it: a `foreign fun` with a body is an error today, and the two
+  forms parse side by side.
 - **An import of everything.** Left out, for the reasons above. The case for
   it is a module that reads like a vocabulary, such as HTML tags or the
   assertions of a test library, where the module's name in front of every
   word is noise. To be decided when such a library exists; adding it breaks
   no program.
-- **Importing a default module by hand.** `Float` is imported in every file,
-  and a module is imported once. Whether a file can still write
-  `import Float exposing (round)`, to list a name from a default module, and
-  whether that replaces the default import or is an error, has not been
-  decided. Elm lets an import add to its defaults. To be settled when the
-  default imports are built.
 - **The names of future standard modules.** Nine names are reserved, the ones
   that are planned. A later `Dict` or `Set` would take a name that a program
   may already use for a module of its own, and that program would stop
@@ -755,7 +772,3 @@ as chosen parses without conflicts. These are the walls nearby:
   cannot look at `App.main` and has to test the functions that `main` is
   built from. Whether that is enough depends on what `main` becomes with
   effects. Allowing the import later breaks no program.
-- **The order of `Result`'s parameters.** Written down as
-  `Result(value, error)`, the value first, as in OCaml and Rust; Elm puts the
-  error first. To be confirmed when the type is added, since it is hard to
-  change afterwards.

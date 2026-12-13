@@ -17,6 +17,11 @@ let run file output : (unit, string) result =
         String.lowercase_ascii name
         = String.lowercase_ascii (Filename.basename target)
       in
+      (* The modules of the standard library go one directory down, and a
+         file cannot have the name of that directory. *)
+      let in_library (name, _) =
+        Filename.dirname name = Frontend.Loader.standard_directory
+      in
       match
         List.find_opt (fun (name, _) -> same_file name) compiled.modules
       with
@@ -27,11 +32,19 @@ let run file output : (unit, string) result =
                 another name with -o"
                target
                (Filename.remove_extension name))
+      | None
+        when same_file Frontend.Loader.standard_directory
+             && List.exists in_library compiled.modules ->
+          Error
+            (Printf.sprintf
+               "%s is where the modules of the standard library go; choose \
+                another name with -o"
+               target)
       | None -> (
           match
             List.iter
               (fun (name, javascript) ->
-                Cli.write (Filename.concat directory name) javascript)
+                Cli.write_module ~directory name javascript)
               compiled.modules;
             Cli.write target compiled.entry
           with
@@ -49,7 +62,8 @@ let cmd =
       "Where to write the JavaScript module of $(i,FILE). Defaults to \
        $(i,FILE) with its extension replaced by $(b,.mjs). Every module that \
        $(i,FILE) imports is written into the same directory, under its own \
-       name."
+       name, and the modules of the standard library that the program uses \
+       into $(b,midnite/) there."
     in
     Arg.(
       value & opt (some string) None & info [ "o"; "output" ] ~docv:"PATH" ~doc)

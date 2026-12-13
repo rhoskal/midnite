@@ -1,0 +1,7 @@
+module Int exposing (to_float, to_string)
+
+# The same number as a Float.
+foreign fun to_float(n : Int) : Float
+
+# The digits of the number, with a `-` in front of a negative one.
+foreign fun to_string(n : Int) : String

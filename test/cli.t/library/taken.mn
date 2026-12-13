@@ -1,0 +1,3 @@
+type Validation = Ok | Invalid(String)
+
+main = Ok

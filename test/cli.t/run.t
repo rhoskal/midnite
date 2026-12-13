@@ -103,7 +103,6 @@ Checking a program lists its types as well, each on one line.
 
   $ midnite check shapes.mn
   type Shape = Circle(Float) | Rectangle(Float, Float)
-  type Option(a) = Some(a) | None
   type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
   fun area(shape : Shape) : Float
   fun insert(tree : Tree(Int), value : Int) : Tree(Int)
@@ -112,7 +111,9 @@ Checking a program lists its types as well, each on one line.
   main : Int
 
 A constructor is exported like any other declaration. One that carries data
-is a JavaScript function, and one that carries none is a value.
+is a JavaScript function, and one that carries none is a value. `Some` and
+`None` are not declared here: they are the standard library's, and a value
+built with them is the same wherever it comes from.
 
   $ midnite build shapes.mn
   Compiled shapes.mn to shapes.mjs
@@ -141,7 +142,8 @@ is not on its own.
   $ midnite build equality.mn
   Compiled equality.mn to equality.mjs
   $ node --input-type=module -e '
-  > import { same, Some, None, Rectangle } from "./equality.mjs";
+  > import { same, Rectangle } from "./equality.mjs";
+  > import { Some, None } from "./midnite/Option.mjs";
   > const shape = Some(Rectangle(1, 2));
   > console.log(same(shape, shape), same(shape, Some(Rectangle(1, 2))), same(shape, Some(Rectangle(2, 1))), same(None, None));
   > '
@@ -195,14 +197,14 @@ module exports it under its own name, and JavaScript keeps its global.
   $ midnite build globals.mn
   Compiled globals.mn to globals.mjs
   $ node --input-type=module -e '
-  > import { Error as Failure, Ok, halve } from "./globals.mjs";
-  > console.log(JSON.stringify([halve(8), halve(7), Failure(1), Ok(2)]));
+  > import { Error as Failure, Fine, halve } from "./globals.mjs";
+  > console.log(JSON.stringify([halve(8), halve(7), Failure(1), Fine(2)]));
   > console.log(new Error("still the global").message);
   > '
-  [{"$":"Ok","$0":4},{"$":"Error","$0":7},{"$":"Error","$0":1},{"$":"Ok","$0":2}]
+  [{"$":"Fine","$0":4},{"$":"Error","$0":7},{"$":"Error","$0":1},{"$":"Fine","$0":2}]
   still the global
 
-The built-in functions can be passed like any other.
+The functions of `Int` and `Float` can be passed like any other.
 
   $ midnite run conversions.mn
   2728
@@ -335,9 +337,9 @@ So is a comparison of a type that nothing in the program settles, with what
 to write.
 
   $ midnite run compare.mn
-  compare.mn:3:11: error: `==` needs to know the type of what it compares, but nothing in `main` says what `a` is in `Option(a)`
+  compare.mn:1:11: error: `==` needs to know the type of what it compares, but nothing in `main` says what `a` is in `Option(a)`
   
-   3 | main = if None == None then 1 else 0
+   1 | main = if None == None then 1 else 0
      |           ^^^^
   
   hint: use `match` instead of comparing, or compare with a value whose type is known
@@ -479,9 +481,9 @@ counts characters, so text that is not ASCII does not move the marker.
 So is a match written the way another language writes it.
 
   $ midnite run case_of.mn
-  case_of.mn:4:3: error: `case` is not a keyword in Midnite; a match is written `match … with | pattern -> … end`
+  case_of.mn:2:3: error: `case` is not a keyword in Midnite; a match is written `match … with | pattern -> … end`
   
-   4 |   case Some(1) of
+   2 |   case Some(1) of
      |   ^^^^
   
   midnite: could not compile case_of.mn
@@ -723,6 +725,113 @@ two modules cannot import each other.
   hint: modules cannot import each other: declare what needs each other in one module, or move what both need into a module that both import
   
   midnite: could not compile broken/cycle.mn
+  [123]
+
+The standard library comes with the compiler. `Option` and `Result` are in
+every file without an import, and a function of `Int` or `Float` is written
+with its module in front.
+
+  $ midnite run library/halves.mn
+  Summary(Ok(4), Err("7 is odd"), Some(3.0), None)
+  $ midnite check library/halves.mn
+  type Summary = Summary(Result(Int, String), Result(Int, String), Option(Float), Option(Float))
+  fun half(n : Int) : Result(Int, String)
+  fun first(list : List(a)) : Option(a)
+  fun or_zero(result : Result(Int, a)) : Int
+  main : Summary
+
+An import of one of those modules adds names that are then written on their
+own. Without one, a program is free to use such a name for something else.
+
+  $ midnite run library/listed.mn
+  33
+  $ midnite run library/rounding.mn
+  3
+
+Building writes the modules of the standard library that the program builds
+values with into `midnite`, beside the output. A function that the compiler
+supplies is compiled where it is called, so `Int` has no file.
+
+  $ mkdir halves
+  $ midnite build library/halves.mn -o halves/halves.mjs
+  Compiled library/halves.mn to halves/halves.mjs
+  $ find halves -type f | LC_ALL=C sort
+  halves/halves.mjs
+  halves/midnite/Option.mjs
+  halves/midnite/Result.mjs
+  $ grep -e '^import' -e '^export' halves/halves.mjs halves/midnite/Option.mjs halves/midnite/Result.mjs
+  halves/halves.mjs:import * as $Option from "./midnite/Option.mjs";
+  halves/halves.mjs:import * as $Result from "./midnite/Result.mjs";
+  halves/halves.mjs:export { Summary, half, first, or_zero, main };
+  halves/midnite/Option.mjs:export { Some, None };
+  halves/midnite/Result.mjs:export { Ok, Err };
+  $ node --input-type=module -e '
+  > import { half, first, or_zero } from "./halves/halves.mjs";
+  > import { Ok, Err } from "./halves/midnite/Result.mjs";
+  > console.log(JSON.stringify([half(8), half(7), first(Err("no")), or_zero(Ok(5))]));
+  > '
+  [{"$":"Ok","$0":4},{"$":"Err","$0":"7 is odd"},{"$":"Some","$0":"no"},5]
+
+A program that builds no value of those types is still one file.
+
+  $ mkdir listed
+  $ midnite build library/listed.mn -o listed/listed.mjs
+  Compiled library/listed.mn to listed/listed.mjs
+  $ find listed -type f | LC_ALL=C sort
+  listed/listed.mjs
+
+The output cannot have the name of that directory.
+
+  $ midnite build library/halves.mn -o halves/midnite
+  midnite: halves/midnite is where the modules of the standard library go; choose another name with -o
+  [123]
+
+A function of the standard library is not in scope without its module, an
+import that adds nothing is left out, and a name that every file has cannot be
+declared again.
+
+  $ midnite run library/flat.mn
+  library/flat.mn:1:8: error: there is no function named `round` in scope
+  
+   1 | main = round(2.5)
+     |        ^^^^^
+  
+  hint: `Float` exposes `round`: write `Float.round`, or list it in the import, as in `import Float exposing (round)`
+  
+  midnite: could not compile library/flat.mn
+  [123]
+  $ midnite run library/redundant.mn
+  library/redundant.mn:1:8: error: `Float` is imported in every file
+  
+   1 | import Float
+     |        ^^^^^
+  
+  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (round)`
+  
+  midnite: could not compile library/redundant.mn
+  [123]
+  $ midnite run library/taken.mn
+  library/taken.mn:1:19: error: the constructor `Ok` is already defined
+  
+   1 | type Validation = Ok | Invalid(String)
+     |                   ^^
+  
+  hint: `Ok` is a constructor of `Result`, a type of the standard library that every file has without an import; give this one another name
+  
+  midnite: could not compile library/taken.mn
+  [123]
+
+Only the standard library declares a function that the compiler supplies.
+
+  $ midnite run library/foreign.mn
+  library/foreign.mn:1:1: error: only the standard library can declare a foreign function
+  
+   1 | foreign fun sqrt(x : Float) : Float
+     | ^^^^^^^
+  
+  hint: a foreign function is one that each backend of the compiler supplies; define `sqrt` in Midnite, with `fun sqrt(…) = …`
+  
+  midnite: could not compile library/foreign.mn
   [123]
 
 Only Midnite source files are accepted.

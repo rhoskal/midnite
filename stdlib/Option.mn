@@ -1,0 +1,4 @@
+module Option exposing (Option(..))
+
+# A value that may not be there.
+type Option(a) = Some(a) | None

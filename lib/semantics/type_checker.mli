@@ -26,6 +26,13 @@
       it or lists it in an import, and [Shape.Shape] otherwise. So what a
       message shows can be written in that file, and two types never look alike.
     - The [main] of a module belongs to its file: no other module can use it.
+    - An import that a file has by default, which {!Frontend.Loader} puts in
+      front of the ones it writes, is an import like any other, except that a
+      message about a name it brings says that every file has it. A file that
+      imports such a module itself as well adds to what the default one lists.
+    - A foreign function has the type its signature states. Only a file of the
+      standard library declares one, and nothing is in scope that no file
+      declares: there are no built-in functions.
 
     How inference is arranged:
 
@@ -88,12 +95,10 @@
     - A name cannot be redefined while an earlier definition of it is still in
       scope (no shadowing). That includes the parameters of an [fn] and the
       names in a pattern. A parameter written [_] names nothing.
-    - A function is a value: a [fun], an [fn] or a built-in function can be
+    - A function is a value: a [fun], an [fn] or a foreign function can be
       passed, returned and bound, and anything of a function type can be called.
     - A top-level value cannot be defined in terms of itself, and a mention
       inside an [fn] counts.
-    - The built-in functions are in scope everywhere, so their names cannot be
-      redefined either.
     - A file without a header must define a value named [main]. A [main] cannot
       be a function, in whatever file it is. *)
 
@@ -118,20 +123,6 @@ val string_of_ty : ty -> string
 (** [string_of_ty ty] is the type as written in source, e.g. ["Int"] or
     ["(a) -> Int"]. *)
 
-(** The functions that exist without being declared. *)
-type builtin =
-  | To_float  (** [to_float : (Int) -> Float] *)
-  | Round  (** [round : (Float) -> Int], halves away from zero *)
-  | Floor  (** [floor : (Float) -> Int], towards negative infinity *)
-  | Ceiling  (** [ceiling : (Float) -> Int], towards positive infinity *)
-  | Truncate  (** [truncate : (Float) -> Int], towards zero *)
-  | Int_to_string  (** [int_to_string : (Int) -> String], in digits *)
-  | Float_to_string
-      (** [float_to_string : (Float) -> String], the way a [Float] is printed *)
-
-val builtin : string -> builtin option
-(** [builtin name] is the built-in function called [name], if there is one. *)
-
 (** A constraint: what a function asks of a type that it leaves open. *)
 type need = Types.need =
   | Eq  (** Two values of the type can be tested for being equal. *)
@@ -148,7 +139,8 @@ type type_declaration = {
 (** A [type] declaration of the program. *)
 
 type import = {
-  module_name : string;  (** The module that the file imports. *)
+  module_name : string;
+      (** The module that the file imports, by default or because it says so. *)
   values : string list;
       (** The values and functions of the module that the file writes without
           the module's name in front: the ones its import lists. *)
@@ -161,7 +153,10 @@ type import = {
 type checked = {
   name : string option;
       (** The name of the module, or [None] for a file without a header. *)
-  imports : import list;  (** In the order the file writes them. *)
+  standard : bool;  (** Whether it is a file of the standard library. *)
+  imports : import list;
+      (** One for each module, the ones the file has by default first and then
+          in the order the file writes them. *)
   exposed : string list option;
       (** What the header exposes of the things that exist when the program
           runs: values, functions, and the constructors of the types it lists
@@ -170,6 +165,9 @@ type checked = {
   type_declarations : type_declaration list;
       (** The types the file declares, in source order. The built-in [Bool] and
           [List] are not among them. *)
+  foreign : (string * int) list;
+      (** The foreign functions the file declares, in source order, each with
+          how many arguments it takes. A backend supplies every one of them. *)
   functions : Ast.decl list;  (** Top-level functions, in source order. *)
   values : Ast.decl list;
       (** Top-level values, ordered so that each one comes after every value its
@@ -219,17 +217,20 @@ type program = {
 (** A program that passed type checking. *)
 
 val check_program :
-  ?runs:bool -> Ast.program list -> (program, Diagnostics.t) result
-(** [check_program files] type checks a program. [files] are its files, each
-    after the modules it imports and the entry last, which is the order
-    {!Frontend.Loader.load} returns them in.
+  ?runs:bool ->
+  library:(string * string) list ->
+  Loader.file list ->
+  (program, Diagnostics.t) result
+(** [check_program ~library files] type checks a program. [files] are its files,
+    the ones of the standard library that it reaches included, each after the
+    modules it imports and the entry last, which is what {!Frontend.Loader.load}
+    returns for the same [library]. Of [library] only the names of its modules
+    are read: a module that it has and a file does not import is reported as not
+    imported, and one that it does not have yet as not existing.
 
     [runs] says that the program is going to be run, and defaults to [false]. An
     entry with a header then has to define a [main] and list it. An entry
     without a header has to define one either way. *)
-
-val check : Ast.program -> (checked, Diagnostics.t) result
-(** [check file] type checks a program of one file. *)
 
 val signatures : checked -> string list
 (** [signatures checked] is every top-level declaration as it would be written

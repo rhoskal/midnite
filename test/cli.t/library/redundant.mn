@@ -1,0 +1,3 @@
+import Float
+
+main = Float.round(2.5)

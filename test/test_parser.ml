@@ -291,8 +291,23 @@ let show_import (import : Ast.import) =
     | [] -> ""
     | exposing -> " " ^ show_exposing exposing)
 
-(* The header of a file and its imports, then its types, then its functions
-   and values. *)
+let show_foreign (foreign : Ast.foreign_decl) =
+  Printf.sprintf "(foreign %s (%s) : %s%s)" foreign.name.node
+    (show_params foreign.params)
+    (show_type foreign.return_type)
+    (match foreign.constraints with
+    | [] -> ""
+    | constraints ->
+        " where "
+        ^ String.concat ", "
+            (List.map
+               (fun (constraint_ : Ast.constraint_decl) ->
+                 Printf.sprintf "%s : %s" constraint_.variable.node
+                   constraint_.constraint_name.node)
+               constraints))
+
+(* The header of a file and its imports, then its types, then its foreign
+   functions, then its functions and values. *)
 let program source =
   match Parser.parse_program ~filename:"test.mn" source with
   | Ok program ->
@@ -300,6 +315,7 @@ let program source =
         (List.map show_header (Option.to_list program.header)
         @ List.map show_import program.imports
         @ List.map show_type_decl program.types
+        @ List.map show_foreign program.foreign
         @ List.map show_decl program.declarations)
   | Error diagnostic -> fail diagnostic.message
 
@@ -329,6 +345,21 @@ let has_no_hint source () =
   match Parser.parse_program ~filename:"test.mn" source with
   | Ok _ -> fail ("expected a parse error for: " ^ source)
   | Error diagnostic -> check (option string) source None diagnostic.hint
+
+let test_foreign_locations () =
+  match
+    Parser.parse_program ~filename:"test.mn"
+      "foreign fun same(a : t, b : t) : Bool where t : Eq\nx = 1"
+  with
+  | Ok { foreign = [ same ]; declarations = [ _ ]; _ } ->
+      let span (location : Common.Location.t) =
+        (location.span.start, location.span.stop)
+      in
+      check (pair int int) "the keyword" (0, 7) (span same.keyword);
+      check (pair int int) "its name" (12, 16) (span same.name.location);
+      check (pair int int) "the declaration" (0, 50) (span same.location)
+  | Ok _ -> fail "expected a foreign function and a value"
+  | Error diagnostic -> fail diagnostic.message
 
 let test_expression_must_end () =
   match Parser.parse_expression ~filename:"test.mn" "1 2" with
@@ -2862,6 +2893,155 @@ let () =
           test_case "nothing after the dot in a pattern" `Quick
             (fails_with "1:30: expected a name after `Shape.`, but found `->`"
                "main = match s with | Shape. -> 1 end");
+        ] );
+      ( "foreign functions",
+        [
+          test_case "a foreign function" `Quick
+            (program_parses_as "(foreign round (x : Float) : Int)"
+               "foreign fun round(x : Float) : Int");
+          test_case "several parameters" `Quick
+            (program_parses_as
+               "(foreign clamp (x : Int, low : Int, high : Int) : Int)"
+               "foreign fun clamp(x : Int, low : Int, high : Int) : Int");
+          test_case "no parameters" `Quick
+            (program_parses_as "(foreign pi () : Float)"
+               "foreign fun pi() : Float");
+          test_case "a type variable" `Quick
+            (program_parses_as "(foreign length (list : List(a)) : Int)"
+               "foreign fun length(list : List(a)) : Int");
+          test_case "a function type" `Quick
+            (program_parses_as
+               "(foreign map (list : List(a), f : ((a) -> b)) : List(b))"
+               "foreign fun map(list : List(a), f : (a) -> b) : List(b)");
+          test_case "a where clause" `Quick
+            (program_parses_as
+               "(foreign same (a : t, b : t) : Bool where t : Eq)"
+               "foreign fun same(a : t, b : t) : Bool where t : Eq");
+          test_case "the next declaration starts after the type" `Quick
+            (program_parses_as
+               "(foreign round (x : Float) : Int) (foreign floor (x : Float) : \
+                Int) (half = 1)"
+               "foreign fun round(x : Float) : Int\n\
+                foreign fun floor(x : Float) : Int\n\
+                half = 1");
+          test_case "a value after a type that takes no arguments" `Quick
+            (program_parses_as
+               "(foreign pi () : Float) (tau = (*. (call pi) 2.))"
+               "foreign fun pi() : Float\ntau = pi() *. 2.0");
+          test_case "a function after a function type" `Quick
+            (program_parses_as
+               "(foreign adder (n : Int) : ((Int) -> Int)) (fun twice (n) = n)"
+               "foreign fun adder(n : Int) : (Int) -> Int\nfun twice(n) = n");
+          test_case "among the other declarations" `Quick
+            (program_parses_as
+               "(module Float [round half]) (type T = T) (foreign round (x : \
+                Float) : Int) (half = 1) (fun f () = 2)"
+               "module Float exposing (round, half)\n\
+                half = 1\n\
+                foreign fun round(x : Float) : Int\n\
+                type T = T\n\
+                fun f() = 2");
+          test_case "foreign is a name anywhere else" `Quick
+            (program_parses_as
+               "(foreign = 1) (fun f (foreign) = foreign) (main = (call f \
+                foreign))"
+               "foreign = 1\nfun f(foreign) = foreign\nmain = f(foreign)");
+          test_case "a value named foreign, annotated" `Quick
+            (program_parses_as "(foreign : Int = 1)" "foreign : Int = 1");
+          test_case "where a foreign function is" `Quick test_foreign_locations;
+        ] );
+      ( "foreign function errors",
+        [
+          test_case "no name" `Quick
+            (fails_with
+               "1:13: expected a function name after `foreign fun`, but found \
+                `(`"
+               "foreign fun (x : Float) : Int");
+          test_case "a name in uppercase" `Quick
+            (fails_with "1:13: function names start with a lowercase letter"
+               "foreign fun Round(x : Float) : Int");
+          test_case "no parameter list" `Quick
+            (fails_with
+               "1:19: expected `(` after the function name `round`, but found \
+                `:`"
+               "foreign fun round : Int");
+          test_case "a parameter without its type" `Quick
+            (fails_with
+               "1:19: the parameter `x` of the foreign function `round` needs \
+                its type"
+               "foreign fun round(x) : Int");
+          test_case "a parameter without its type gets a hint" `Quick
+            (hints
+               "a foreign function has no definition for a type to come from: \
+                write `x : Type`"
+               "foreign fun round(x) : Int");
+          test_case "the second parameter without its type" `Quick
+            (fails_with
+               "1:27: the parameter `b` of the foreign function `same` needs \
+                its type"
+               "foreign fun same(a : Int, b) : Bool");
+          test_case "no return type" `Quick
+            (fails_with
+               "2:1: expected `:` and what the foreign function `round` \
+                returns, but found the name `x`"
+               "foreign fun round(x : Float)\nx = 1");
+          test_case "no return type at the end of the file" `Quick
+            (fails_with
+               "1:29: expected `:` and what the foreign function `round` \
+                returns, but found the end of the file"
+               "foreign fun round(x : Float)");
+          test_case "no return type gets a hint" `Quick
+            (hints
+               "a foreign function has no definition for a type to come from: \
+                write `foreign fun round(…) : Type`"
+               "foreign fun round(x : Float)");
+          test_case "a body" `Quick
+            (fails_with "1:36: the foreign function `round` cannot have a body"
+               "foreign fun round(x : Float) : Int = 1");
+          test_case "a body gets a hint" `Quick
+            (hints
+               "each backend of the compiler supplies `round`: remove the `=` \
+                and what follows it, or declare the function with `fun` alone"
+               "foreign fun round(x : Float) : Int = 1");
+          test_case "a body after a where clause" `Quick
+            (fails_with "1:52: the foreign function `same` cannot have a body"
+               "foreign fun same(a : t, b : t) : Bool where t : Eq = a == b");
+          test_case "a body and no return type" `Quick
+            (fails_with
+               "1:30: expected `:` and what the foreign function `round` \
+                returns, but found `=`"
+               "foreign fun round(x : Float) = 1");
+          test_case "foreign in front of a value" `Quick
+            (fails_with
+               "1:9: expected `=` after `foreign`, but found the name `pi`"
+               "foreign pi : Float = 3.14");
+          test_case "foreign fun inside a let block" `Quick
+            (fails_with "1:12: expected `=` after `foreign`, but found `fun`"
+               "main = let foreign fun f(x : Int) : Int in 1");
+          test_case "external, as in OCaml" `Quick
+            (fails_with
+               "1:1: `external` is not a keyword in Midnite; a program cannot \
+                declare a function that is defined somewhere else"
+               "external fun round(x : Float) : Int\nmain = 1");
+          test_case "external gets a hint" `Quick
+            (hints
+               "a function is defined in Midnite, with `fun name(…) = …`; one \
+                that the compiler supplies is a `foreign fun`, which only the \
+                standard library declares"
+               "external fun round(x : Float) : Int\nmain = 1");
+          test_case "external in front of a name" `Quick
+            (fails_with
+               "1:1: `external` is not a keyword in Midnite; a program cannot \
+                declare a function that is defined somewhere else"
+               "external round : Float -> Int\nmain = 1");
+          test_case "extern, as in Rust" `Quick
+            (fails_with
+               "1:1: `extern` is not a keyword in Midnite; a program cannot \
+                declare a function that is defined somewhere else"
+               "extern fun round(x : Float) : Int\nmain = 1");
+          test_case "external is a name of a value" `Quick
+            (program_parses_as "(external = 1) (extern = 2)"
+               "external = 1\nextern = 2");
         ] );
       ( "modules as other languages write them",
         [

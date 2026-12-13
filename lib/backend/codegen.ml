@@ -19,6 +19,13 @@ type context = {
   elsewhere : (string, string) Hashtbl.t;
       (** The names that the file writes on their own and that another module
           declares, each with that module: what its imports list. *)
+  own : string option;  (** The module that the file is, if it has a header. *)
+  foreign : (string, int) Hashtbl.t;
+      (** The foreign functions of the program, by module and name,
+          [Float.round], each with the number of its arguments. No ES module
+          holds one: its code is written out wherever it is used. *)
+  used : (string, unit) Hashtbl.t;
+      (** The modules whose ES module the file reaches into. *)
   mutable temporaries : int;
       (** How many names have been made up in the declaration being compiled. *)
 }
@@ -59,19 +66,27 @@ let parameters (params : Ast.param list) =
    file can be the same, and no helper starts with a capital. *)
 let namespace module_name = "$" ^ module_name
 
-(* Where the ES module of [module_name] is, seen from another module of the
-   program: they all go into one directory. *)
-let module_file module_name = module_name ^ ".mjs"
+(* Where the ES module of a file goes, from the directory that holds the
+   program: a module of the program directly in it, under its own name, and a
+   module of the standard library in a directory of its own, which no module
+   of a program can be called. *)
+let module_file (file : Type_checker.checked) =
+  match file.name with
+  | Some module_name when file.standard ->
+      Loader.standard_directory ^ "/" ^ module_name ^ ".mjs"
+  | Some module_name -> module_name ^ ".mjs"
+  | None -> invalid_arg "Codegen: only the entry can be without a header"
 
 (* Something that [module_name] exports, under its Midnite name. *)
-let exported_by module_name identifier =
+let exported_by context module_name identifier =
+  Hashtbl.replace context.used module_name ();
   Js.Member (Js.Ident (namespace module_name), identifier)
 
 (* A top-level name of the file or of a module it imports, as the file writes
    it on its own. *)
 let reference context identifier =
   match Hashtbl.find_opt context.elsewhere identifier with
-  | Some module_name -> exported_by module_name identifier
+  | Some module_name -> exported_by context module_name identifier
   | None -> Js.Ident (name identifier)
 
 (* The name of a constructor in {!field-alone}. *)
@@ -145,39 +160,82 @@ let binary_op (op : Ast.binary_op) : compiled_op =
   | Cons -> Helper Cons
   | Append -> Helper Append
 
-(* A call to a built-in function is compiled in place rather than as a call by
-   name. *)
-let builtin_call context (builtin : Type_checker.builtin) arguments : Js.expr =
-  let whole math_function =
+(* What a call to each foreign function of the standard library compiles to,
+   by the module and the name of the function. The code is written in place
+   rather than called by name. *)
+let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
+  let whole math_function context arguments =
     Js.Call
       ( helper context Runtime.To_int,
         [ Js.Call (Js.Member (Js.Ident "Math", math_function), arguments) ] )
   in
-  match (builtin, arguments) with
-  | To_float, [ int ] ->
-      (* Every Int is already a JavaScript number. Adding zero only turns the
-         negative zero that Int arithmetic can produce into a plain zero. *)
-      Js.Binary (Js.Add, int, Js.Number "0")
-  | To_float, _ -> invalid_arg "Codegen: to_float takes one argument"
-  | Round, _ -> Js.Call (helper context Runtime.Round, arguments)
-  | Floor, _ -> whole "floor"
-  | Ceiling, _ -> whole "ceil"
-  | Truncate, _ -> whole "trunc"
-  | Int_to_string, _ ->
+  [
+    ( "Int.to_float",
+      fun _ arguments ->
+        match arguments with
+        | [ int ] ->
+            (* Every Int is already a JavaScript number. Adding zero only turns
+               the negative zero that Int arithmetic can produce into a plain
+               zero. *)
+            Js.Binary (Js.Add, int, Js.Number "0")
+        | _ -> invalid_arg "Codegen: Int.to_float takes one argument" );
+    ( "Int.to_string",
       (* The digits of a whole number, and [0] for the negative zero that Int
          arithmetic can produce. *)
-      Js.Call (Js.Ident "String", arguments)
-  | Float_to_string, _ ->
-      Js.Call (helper context Runtime.Float_to_string, arguments)
+      fun _ arguments -> Js.Call (Js.Ident "String", arguments) );
+    ( "Float.round",
+      fun context arguments -> Js.Call (helper context Runtime.Round, arguments)
+    );
+    ("Float.floor", whole "floor");
+    ("Float.ceiling", whole "ceil");
+    ("Float.truncate", whole "trunc");
+    ( "Float.to_string",
+      fun context arguments ->
+        Js.Call (helper context Runtime.Float_to_string, arguments) );
+  ]
 
-(* A built-in function used as a value. It has no JavaScript function of its
+let implemented = List.map fst foreign_calls
+
+(* The foreign function that [expr] names, if it names one: its module and
+   name, [Float.round], and the number of its arguments. A file writes one
+   with its module, or on its own where an import lists it or the file itself
+   declares it. *)
+let foreign_function context (expr : Ast.expr) =
+  let found key =
+    Option.map
+      (fun arity -> (key, arity))
+      (Hashtbl.find_opt context.foreign key)
+  in
+  match expr.node with
+  | QualifiedVar { qualifier; name } -> found (qualifier.node ^ "." ^ name.node)
+  | Var identifier -> (
+      match (Hashtbl.find_opt context.elsewhere identifier, context.own) with
+      | Some module_name, _ -> found (module_name ^ "." ^ identifier)
+      | None, Some own -> found (own ^ "." ^ identifier)
+      | None, None -> None)
+  | _ -> None
+
+let foreign_call context key arguments : Js.expr =
+  match List.assoc_opt key foreign_calls with
+  | Some compile -> compile context arguments
+  | None ->
+      invalid_arg
+        (Printf.sprintf "Codegen: the foreign function %s has no code" key)
+
+(* A foreign function used as a value. It has no JavaScript function of its
    own to refer to, so one is written on the spot around the code that a call
-   compiles to. Every built-in takes one argument so far. *)
-let builtin_value context (builtin : Type_checker.builtin) : Js.expr =
-  let parameter = "x" in
+   compiles to. *)
+let foreign_value context (key, arity) : Js.expr =
+  let parameters =
+    match arity with
+    | 1 -> [ "x" ]
+    | _ -> List.init arity (fun index -> Printf.sprintf "x%d" (index + 1))
+  in
   Js.Arrow
-    ( [ parameter ],
-      Js.Expression (builtin_call context builtin [ Js.Ident parameter ]) )
+    ( parameters,
+      Js.Expression
+        (foreign_call context key
+           (List.map (fun parameter -> Js.Ident parameter) parameters)) )
 
 (* A function that calls itself as the last thing it does is compiled to a
    loop: the call gives the parameters their next values and starts the next
@@ -296,9 +354,12 @@ and parts context target tests (patterns : Ast.pattern list) =
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
   | Int n -> integer expr.location n
-  | QualifiedVar { qualifier; name } | QualifiedConstructor { qualifier; name }
-    ->
-      exported_by qualifier.node name.node
+  | QualifiedVar { qualifier; name } -> (
+      match foreign_function context expr with
+      | Some foreign -> foreign_value context foreign
+      | None -> exported_by context qualifier.node name.node)
+  | QualifiedConstructor { qualifier; name } ->
+      exported_by context qualifier.node name.node
   | Float value -> Js.Number (float_literal value)
   | String text -> Js.String text
   | List [] -> helper context Runtime.Empty
@@ -307,9 +368,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         ( helper context Runtime.List,
           [ Js.Array (List.map (expression context) elements) ] )
   | Var identifier -> (
-      (* A built-in name cannot be redefined, so the name alone tells. *)
-      match Type_checker.builtin identifier with
-      | Some builtin -> builtin_value context builtin
+      match foreign_function context expr with
+      | Some foreign -> foreign_value context foreign
       | None -> reference context identifier)
   | Constructor "True" -> Js.Bool true
   | Constructor "False" -> Js.Bool false
@@ -352,13 +412,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       | Helper wanted -> Js.Call (helper context wanted, [ left; right ]))
   | Call (callee, arguments) -> (
       let arguments = List.map (expression context) arguments in
-      let builtin =
-        match callee.node with
-        | Var identifier -> Type_checker.builtin identifier
-        | _ -> None
-      in
-      match builtin with
-      | Some builtin -> builtin_call context builtin arguments
+      match foreign_function context callee with
+      | Some (key, _) -> foreign_call context key arguments
       | None -> Js.Call (expression context callee, arguments))
   | If (condition, then_branch, else_branch) ->
       Js.Conditional
@@ -416,7 +471,7 @@ and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
       (* The value is looked at many times, so it needs a name. *)
       let target, named =
         match subject.node with
-        | Var identifier when Type_checker.builtin identifier = None ->
+        | Var identifier when foreign_function context subject = None ->
             (reference context identifier, [])
         | _ ->
             context.temporaries <- context.temporaries + 1;
@@ -578,18 +633,35 @@ let only_constructors (declarations : Type_checker.type_declaration list) =
       | _ -> None)
     declarations
 
-(* The ES module for one file. [others] is the files of its program, which
-   say how the values it gets from them are built. *)
-let program ?(others = []) (checked : Type_checker.checked) : Js.stmt list =
+(* The ES module for one file, and the modules whose ES modules it imports.
+   [others] is the files of its program, which say how the values it gets from
+   them are built. *)
+let program ~(others : Type_checker.checked list)
+    (checked : Type_checker.checked) : Js.stmt list * string list =
   let context =
     {
       helpers = [];
       structural = Hashtbl.create 16;
       alone = Hashtbl.create 16;
       elsewhere = Hashtbl.create 16;
+      own = checked.name;
+      foreign = Hashtbl.create 16;
+      used = Hashtbl.create 16;
       temporaries = 0;
     }
   in
+  List.iter
+    (fun (other : Type_checker.checked) ->
+      Option.iter
+        (fun module_name ->
+          List.iter
+            (fun (identifier, arity) ->
+              Hashtbl.replace context.foreign
+                (module_name ^ "." ^ identifier)
+                arity)
+            other.foreign)
+        other.name)
+    others;
   List.iter
     (fun (location : Location.t) ->
       Hashtbl.replace context.structural
@@ -630,17 +702,40 @@ let program ?(others = []) (checked : Type_checker.checked) : Js.stmt list =
         declaration context decl)
       declarations
   in
+  (* A module of the program is imported whether the file uses it or not: its
+     values are computed either way. No value of the standard library can
+     stop a program, so a module of it is imported where something of it is
+     used. *)
+  let imported =
+    List.filter_map
+      (fun (import : Type_checker.import) ->
+        let other =
+          List.find
+            (fun (other : Type_checker.checked) ->
+              other.name = Some import.module_name)
+            others
+        in
+        if other.standard && not (Hashtbl.mem context.used import.module_name)
+        then None
+        else Some other)
+      checked.imports
+  in
   let imports =
-    match checked.imports with
+    match imported with
     | [] -> []
-    | imports ->
+    | imported ->
         [
           Js.Import
             (List.map
-               (fun (import : Type_checker.import) ->
-                 ( namespace import.module_name,
-                   "./" ^ module_file import.module_name ))
-               imports);
+               (fun (other : Type_checker.checked) ->
+                 let module_name = Option.get other.name in
+                 ( namespace module_name,
+                   (* The modules of the standard library are side by side. *)
+                   "./"
+                   ^
+                   if checked.standard then module_name ^ ".mjs"
+                   else module_file other ))
+               imported);
         ]
   in
   let helpers =
@@ -668,14 +763,16 @@ let program ?(others = []) (checked : Type_checker.checked) : Js.stmt list =
       (List.map fst constructors
       @ List.map (fun decl -> (Ast.decl_name decl).node) declarations)
   in
-  [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
-  @ imports @ helpers
-  @ List.map constructor constructors
-  @ compiled
-  @ match exports with [] -> [] | exports -> [ Js.Export exports ]
-
-let generate checked =
-  Diagnostics.catch (fun () -> Js.to_string (program checked))
+  let exports =
+    match exports with [] -> [] | exports -> [ Js.Export exports ]
+  in
+  ( [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
+    @ imports @ helpers
+    @ List.map constructor constructors
+    @ compiled @ exports,
+    List.map
+      (fun (other : Type_checker.checked) -> Option.get other.name)
+      imported )
 
 type compiled = { entry : string; modules : (string * string) list }
 
@@ -686,10 +783,35 @@ let generate_program (checked : Type_checker.program) =
       let sources =
         List.map
           (fun (file : Type_checker.checked) ->
-            (file, Js.to_string (program ~others:checked.modules file)))
+            let statements, imported = program ~others:checked.modules file in
+            (file, Js.to_string statements, imported))
           checked.modules
       in
-      match List.rev sources with
+      (* A module of the standard library is part of the output only if a file
+         that is part of it imports it. A file comes after the modules it
+         imports, so going from the entry backwards meets every importer
+         before what it imports. *)
+      let needed = Hashtbl.create 16 in
+      let kept =
+        List.fold_left
+          (fun kept ((file : Type_checker.checked), source, imported) ->
+            let wanted =
+              (not file.standard)
+              ||
+              match file.name with
+              | Some module_name -> Hashtbl.mem needed module_name
+              | None -> false
+            in
+            if wanted then begin
+              List.iter
+                (fun module_name -> Hashtbl.replace needed module_name ())
+                imported;
+              (file, source) :: kept
+            end
+            else kept)
+          [] (List.rev sources)
+      in
+      match List.rev kept with
       | [] -> invalid_arg "Codegen: a program has at least one file"
       | (_, entry) :: others ->
           {
@@ -697,11 +819,7 @@ let generate_program (checked : Type_checker.program) =
             modules =
               List.rev_map
                 (fun ((file : Type_checker.checked), source) ->
-                  match file.name with
-                  | Some module_name -> (module_file module_name, source)
-                  | None ->
-                      invalid_arg
-                        "Codegen: only the entry can be without a header")
+                  (module_file file, source))
                 others;
           })
 
@@ -842,25 +960,51 @@ let runner ~entry (checked : Type_checker.program) =
         (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ], [])
     | String -> (main, [], [])
     | Named _ as ty ->
+        (* The declared types that a value of [ty] can hold, by the names the
+           entry writes them with. *)
+        let reached = Hashtbl.create 16 in
+        let rec reach (ty : Type_checker.ty) =
+          match ty with
+          | Int | Float | String | Variable _ -> ()
+          | Function (parameters, result) ->
+              List.iter reach parameters;
+              reach result
+          | Named (identifier, arguments) ->
+              List.iter reach arguments;
+              if not (Hashtbl.mem reached identifier) then begin
+                Hashtbl.replace reached identifier ();
+                List.iter
+                  (fun (printed : Type_checker.printed_type) ->
+                    if printed.written = identifier then
+                      List.iter
+                        (fun (_, _, arguments) -> List.iter reach arguments)
+                        printed.built_by)
+                  checked.printed
+              end
+        in
+        reach ty;
         let types =
           Js.Object
-            (List.map
+            (List.filter_map
                (fun (printed : Type_checker.printed_type) ->
-                 ( printed.written,
-                   Js.Object
-                     (List.map
-                        (fun (carried, written, arguments) ->
-                          ( carried,
-                            Js.Array
-                              [
-                                Js.String written;
+                 if not (Hashtbl.mem reached printed.written) then None
+                 else
+                   Some
+                     ( printed.written,
+                       Js.Object
+                         (List.map
+                            (fun (carried, written, arguments) ->
+                              ( carried,
                                 Js.Array
-                                  (List.map
-                                     (described
-                                        ~parameters:printed.type_parameters)
-                                     arguments);
-                              ] ))
-                        printed.built_by) ))
+                                  [
+                                    Js.String written;
+                                    Js.Array
+                                      (List.map
+                                         (described
+                                            ~parameters:printed.type_parameters)
+                                         arguments);
+                                  ] ))
+                            printed.built_by) ))
                checked.printed)
         in
         ( Js.Call
