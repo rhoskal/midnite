@@ -112,6 +112,131 @@ let library_functions ?(constructors = []) module_name expected () =
     (Some (List.sort compare (constructors @ List.map fst expected)))
     (Option.map (List.sort compare) exposed)
 
+(* What a function of the library works on comes first, by position, and so
+   does a function that it applies. Every other value is given by name, so
+   that a call says what each of them is: [List.take(list, ~count = 3)].
+   [List.zip] works on two lists alike, and takes both by position. *)
+let test_library_names_every_other_value () =
+  let works_on_two = [ ("List", "zip") ] in
+  let checked = ref 0 in
+  List.iter
+    (fun (module_name, source) ->
+      match Parser.parse_program ~filename:(module_name ^ ".nite") source with
+      | Error diagnostic -> fail diagnostic.message
+      | Ok program ->
+          let exposed =
+            match program.header with
+            | Some header ->
+                List.filter_map
+                  (fun (item : Ast.exposed) ->
+                    match item with
+                    | ExposedValue name -> Some name.node
+                    | ExposedType _ -> None)
+                  header.exposing
+            | None -> fail (module_name ^ " has no header")
+          in
+          (* How many values the function takes by position. *)
+          let by_position (params : Ast.param list) =
+            List.length
+              (List.filter
+                 (fun (param : Ast.param) ->
+                   (not param.named)
+                   &&
+                   match param.annotation with
+                   | Some { node = TypeFunction _; _ } -> false
+                   | Some _ -> true
+                   | None ->
+                       fail
+                         (Printf.sprintf "%s has a parameter without its type"
+                            module_name))
+                 params)
+          in
+          let functions =
+            List.filter_map
+              (fun (decl : Ast.decl) ->
+                match decl.node with
+                | Function { name; params; _ } -> Some (name.node, params)
+                | Value _ -> None)
+              program.declarations
+            @ List.map
+                (fun (foreign : Ast.foreign_decl) ->
+                  (foreign.name.node, foreign.params))
+                program.foreign
+          in
+          List.iter
+            (fun (name, params) ->
+              if List.mem name exposed then begin
+                incr checked;
+                check int
+                  (Printf.sprintf "the values that %s.%s takes by position"
+                     module_name name)
+                  (if List.mem (module_name, name) works_on_two then 2 else 1)
+                  (by_position params)
+              end)
+            functions)
+    Standard_library.modules;
+  check bool "the functions of the library were looked at" true (!checked > 30)
+
+(* A call of a function of the library that gives a value after the first
+   without its name is told the name, and the call with the name is taken. *)
+let test_library_calls_say_the_name () =
+  List.iter
+    (fun (function_name, name, without, with_name) ->
+      let source call = Printf.sprintf "fun it() = %s\nmain = 1" call in
+      check string without
+        (Printf.sprintf "the argument `%s` of `%s` is passed by name" name
+           function_name)
+        (diagnostic (source without)).message;
+      check (option string) without
+        (Some (Printf.sprintf "write `~%s = …`" name))
+        (diagnostic (source without)).hint;
+      ignore (checked (source with_name)))
+    [
+      ("List.at", "index", "List.at([1], 0)", "List.at([1], ~index = 0)");
+      ( "List.contains?",
+        "element",
+        "List.contains?([1], 1)",
+        "List.contains?([1], ~element = 1)" );
+      ( "List.fold",
+        "initial",
+        "List.fold([1], 0, fn (sum, n) -> sum + n)",
+        "List.fold([1], fn (sum, n) -> sum + n, ~initial = 0)" );
+      ("List.take", "count", "List.take([1], 1)", "List.take([1], ~count = 1)");
+      ("List.drop", "count", "List.drop([1], 1)", "List.drop([1], ~count = 1)");
+      ( "List.range",
+        "through",
+        "List.range(1, 5)",
+        "List.range(1, ~through = 5)" );
+      ( "List.join",
+        "separator",
+        "List.join([\"a\"], \", \")",
+        "List.join([\"a\"], ~separator = \", \")" );
+      ( "String.contains?",
+        "part",
+        "String.contains?(\"ab\", \"a\")",
+        "String.contains?(\"ab\", ~part = \"a\")" );
+      ( "String.starts_with?",
+        "prefix",
+        "String.starts_with?(\"ab\", \"a\")",
+        "String.starts_with?(\"ab\", ~prefix = \"a\")" );
+      ( "String.ends_with?",
+        "suffix",
+        "String.ends_with?(\"ab\", \"b\")",
+        "String.ends_with?(\"ab\", ~suffix = \"b\")" );
+      ( "String.repeat",
+        "times",
+        "String.repeat(\"ab\", 2)",
+        "String.repeat(\"ab\", ~times = 2)" );
+      ( "Option.with_default",
+        "fallback",
+        "Option.with_default(Some(1), 0)",
+        "Option.with_default(Some(1), ~fallback = 0)" );
+      ( "Result.with_default",
+        "fallback",
+        "Result.with_default(Ok(1), 0)",
+        "Result.with_default(Ok(1), ~fallback = 0)" );
+    ]
+
 (* [source] type checks, and [midnite check] prints [expected] for its
    function [name]: the signature in full, constraints included. *)
 let has_signature name expected source () =
@@ -268,9 +393,9 @@ let test_what_a_file_imports () =
       Some "Float";
       Some "String";
       Some "Option";
+      Some "Pair";
       Some "List";
       Some "Result";
-      Some "Pair";
     ]
     (names true);
   let main = entry program in
@@ -912,14 +1037,22 @@ let () =
                  ("all?", "(List(a), (a) -> Bool) -> Bool");
                  ("map", "(List(a), (a) -> b) -> List(b)");
                  ("filter", "(List(a), (a) -> Bool) -> List(a)");
-                 ("fold", "(List(a), b, (b, a) -> b) -> b");
+                 ( "partition",
+                   "(List(a), (a) -> Bool) -> Pair(List(a), List(a))" );
+                 ("fold", "(List(a), (b, a) -> b, b) -> b");
                  ("reverse", "(List(a)) -> List(a)");
                  ("take", "(List(a), Int) -> List(a)");
                  ("drop", "(List(a), Int) -> List(a)");
                  ("flatten", "(List(List(a))) -> List(a)");
+                 ("zip", "(List(a), List(b)) -> List(Pair(a, b))");
+                 ("unzip", "(List(Pair(a, b))) -> Pair(List(a), List(b))");
                  ("range", "(Int, Int) -> List(Int)");
                  ("join", "(List(String), String) -> String");
                ]);
+          test_case "every value after the first has a name" `Quick
+            test_library_names_every_other_value;
+          test_case "a call without a name is told the name" `Quick
+            test_library_calls_say_the_name;
           test_case "every function of String has its type" `Quick
             (library_functions "String"
                [
@@ -928,29 +1061,110 @@ let () =
                  ("ends_with?", "(String, String) -> Bool");
                  ("repeat", "(String, Int) -> String");
                ]);
+          test_case "the end of a range is given by name" `Quick
+            (accepts "List(Int)" "main = List.range(1, ~through = 5)");
+          test_case "the end of a range without its name" `Quick
+            (rejects
+               "1:22: the argument `through` of `List.range` is passed by name"
+               "main = List.range(1, 5)");
+          test_case "the end of a range without its name gets a hint" `Quick
+            (hints "write `~through = …`" "main = List.range(1, 5)");
+          test_case "the start of a range has no name" `Quick
+            (rejects
+               "1:20: the parameter `from` of `List.range` has no `~`, so its \
+                argument is not given by name"
+               "main = List.range(~from = 1, ~through = 5)");
+          test_case "a range under a name of another language" `Quick
+            (rejects "1:23: `List.range` has no parameter named `to`"
+               "main = List.range(1, ~to = 5)");
+          test_case "a range under a name of another language gets a hint"
+            `Quick
+            (hints "the argument that it takes by name is `~through`"
+               "main = List.range(1, ~to = 5)");
+          test_case "a range that an import lists takes the name too" `Quick
+            (accepts "List(Int)"
+               "import List exposing (range)\nmain = range(1, ~through = 5)");
+          test_case "what a search looks for is given by name" `Quick
+            (accepts "List(Bool)"
+               "main = [\n\
+               \  String.contains?(\"hello\", ~part = \"ell\"),\n\
+               \  String.starts_with?(\"hello\", ~prefix = \"he\"),\n\
+               \  String.ends_with?(\"hello\", ~suffix = \"lo\")\n\
+                ]");
+          test_case "a part without its name" `Quick
+            (rejects
+               "1:34: the argument `part` of `String.contains?` is passed by \
+                name"
+               "main = String.contains?(\"hello\", \"ell\")");
+          test_case "a part without its name gets a hint" `Quick
+            (hints "write `~part = …`"
+               "main = String.contains?(\"hello\", \"ell\")");
+          test_case "a prefix without its name" `Quick
+            (rejects
+               "1:37: the argument `prefix` of `String.starts_with?` is passed \
+                by name"
+               "main = String.starts_with?(\"hello\", \"he\")");
+          test_case "a suffix without its name" `Quick
+            (rejects
+               "1:35: the argument `suffix` of `String.ends_with?` is passed \
+                by name"
+               "main = String.ends_with?(\"hello\", \"lo\")");
           test_case "a function over each element" `Quick
             (accepts "List(String)"
-               "main = List.map(List.range(1, 3), Int.to_string)");
+               "main = List.map(List.range(1, ~through = 3), Int.to_string)");
+          test_case "the elements a function is True for, and the others" `Quick
+            (accepts "Pair(List(Int), List(Int))"
+               "main = List.partition([1, 2, 3], fn (n) -> n > 1)");
+          test_case "the two lists of a partition are taken apart" `Quick
+            (has_signature "count"
+               "fun count(list : List(a), f : (a) -> Bool) : Int"
+               "fun count(list, f) = let Pair(kept, _) = List.partition(list, \
+                f) in List.length(kept)\n\
+                main = 1");
+          test_case "what a partition is asked has to be a Bool" `Quick
+            (rejects
+               "1:34: argument 2 of `List.partition` must be a function of \
+                type `(Int) -> Bool`, but this is a function of type `(Int) -> \
+                Int`"
+               "main = List.partition([1, 2, 3], fn (n) -> n + 1)");
+          test_case "two lists as one list of pairs" `Quick
+            (accepts "List(Pair(Int, String))"
+               "main = List.zip([1, 2], [\"one\", \"two\"])");
+          test_case "a list of pairs as two lists" `Quick
+            (accepts "Pair(List(Int), List(String))"
+               "main = List.unzip([Pair(1, \"one\"), Pair(2, \"two\")])");
+          test_case "a list that is not of pairs" `Quick
+            (rejects
+               "1:19: argument 1 of `List.unzip` must be a List(Pair(a, b)), \
+                but this is a List(Int)"
+               "main = List.unzip([1, 2])");
           test_case "the function decides the type of the new elements" `Quick
             (accepts "List(Float)"
                "main = List.map([1, 2], fn (n) -> Int.to_float(n) /. 2.0)");
           test_case "a fold to another type" `Quick
             (accepts "String"
-               "main = List.fold([1, 2], \"\", fn (text, n) -> text <> \
-                Int.to_string(n))");
+               "main = List.fold([1, 2], fn (text, n) -> text <> \
+                Int.to_string(n), ~initial = \"\")");
+          test_case "a fold without what it starts with" `Quick
+            (rejects "1:8: this call leaves out `~initial` of `List.fold`"
+               "main = List.fold([1, 2], fn (sum, n) -> sum + n)");
+          test_case "a fold without what it starts with gets a hint" `Quick
+            (hints "write `List.fold(…, …, ~initial = …)`"
+               "main = List.fold([1, 2], fn (sum, n) -> sum + n)");
           test_case "an element that may not be there is an Option" `Quick
             (accepts "Int"
                "main = match List.first([1, 2]) with | Some(n) -> n | None -> \
                 0 end");
           test_case "a position is an Option too" `Quick
-            (accepts "Option(String)" "main = List.at([\"a\", \"b\"], 1)");
+            (accepts "Option(String)"
+               "main = List.at([\"a\", \"b\"], ~index = 1)");
           test_case "a list of lists becomes one list" `Quick
             (accepts "List(Int)" "main = List.flatten([[1], [], [2, 3]])");
           test_case "joining takes Strings" `Quick
             (rejects
                "1:18: argument 1 of `List.join` must be a List(String), but \
                 this is a List(Int)"
-               "main = List.join([1, 2], \", \")");
+               "main = List.join([1, 2], ~separator = \", \")");
           test_case "the list comes first" `Quick
             (rejects "1:17: this is a function, but a List(a) is expected here"
                "main = List.map(fn (n) -> n + 1, [1])");
@@ -963,21 +1177,20 @@ let () =
             (rejects
                "1:23: argument 1 of `List.contains?` must be a List(a), but \
                 this is a List((b) -> b)"
-               "main = List.contains?([fn (n) -> n], fn (n) -> n)");
+               "main = List.contains?([fn (n) -> n], ~element = fn (n) -> n)");
           test_case "membership among functions gets a hint" `Quick
             (hints
                "`a` has to be `Eq`, but two functions cannot be tested for \
                 being the same"
-               "main = List.contains?([fn (n) -> n], fn (n) -> n)");
+               "main = List.contains?([fn (n) -> n], ~element = fn (n) -> n)");
           test_case "wrong number of arguments" `Quick
-            (rejects
-               "1:8: `List.fold` takes 3 arguments, but this call passes 2"
-               "main = List.fold([1, 2], 0)");
+            (rejects "1:8: `List.map` takes 2 arguments, but this call passes 1"
+               "main = List.map([1, 2])");
           test_case "a String function on a list" `Quick
             (rejects
                "1:25: argument 1 of `String.contains?` must be a String, but \
                 this is a List(String)"
-               "main = String.contains?([\"a\"], \"a\")");
+               "main = String.contains?([\"a\"], ~part = \"a\")");
           test_case "passed as a value" `Quick
             (accepts "List(Bool)" "main = List.map([[1], []], List.empty?)");
           test_case "a foreign function of String passed as a value" `Quick
@@ -987,7 +1200,8 @@ let () =
           test_case "List is a type and a module" `Quick
             (accepts "List(Int)" "main : List(Int) = List.reverse([1, 2])");
           test_case "String is a type and a module" `Quick
-            (accepts "String" "main : String = String.repeat(\"ab\", 2)");
+            (accepts "String"
+               "main : String = String.repeat(\"ab\", ~times = 2)");
           test_case "the module of List has no type" `Quick
             (rejects "1:10: the module `List` has no type named `List`"
                "x : List.List(Int) = [1]\nmain = 1");
@@ -1079,6 +1293,8 @@ let () =
                   ("List.reduce", "List.fold");
                   ("List.rev", "List.reverse");
                   ("List.concat", "List.flatten");
+                  ("List.split_with", "List.partition");
+                  ("List.combine", "List.zip");
                   ("List.is_empty", "List.empty?");
                   ("List.isEmpty", "List.empty?");
                   ("String.join", "List.join");
@@ -1249,17 +1465,19 @@ let () =
                  ("map_error", "(Result(a, b), (b) -> c) -> Result(a, c)");
                ]);
           test_case "a default for an element that may not be there" `Quick
-            (accepts "Int" "main = Option.with_default(List.first([1, 2]), 0)");
+            (accepts "Int"
+               "main = Option.with_default(List.first([1, 2]), ~fallback = 0)");
           test_case "the default has the type of the value" `Quick
             (rejects
-               "1:48: argument 2 of `Option.with_default` must be an Int, but \
-                this is a String"
-               "main = Option.with_default(List.first([1, 2]), \"none\")");
+               "1:60: the argument `fallback` of `Option.with_default` must be \
+                an Int, but this is a String"
+               "main = Option.with_default(List.first([1, 2]), ~fallback = \
+                \"none\")");
           test_case "the Option comes first" `Quick
             (rejects
                "1:28: argument 1 of `Option.with_default` must be an \
                 Option(a), but this is an Int"
-               "main = Option.with_default(0, Some(1))");
+               "main = Option.with_default(0, ~fallback = Some(1))");
           test_case "a function over the value decides the new type" `Quick
             (accepts "Option(String)"
                "main = Option.map(List.first([1, 2]), Int.to_string)");
@@ -1269,7 +1487,7 @@ let () =
                 `(Int) -> a`, but this is a function of type `(Float) -> Int`"
                "main = Option.map(Some(1), Float.round)");
           test_case "a default for a Result needs no type for the error" `Quick
-            (accepts "Int" "main = Result.with_default(Ok(1), 0)");
+            (accepts "Int" "main = Result.with_default(Ok(1), ~fallback = 0)");
           test_case "a function over the value keeps the error" `Quick
             (accepts "Result(String, Bool)"
                "fun check(n) = if n > 0 then Ok(n) else Err(False)\n\
@@ -1287,12 +1505,12 @@ let () =
                 main = Result.map_error(check(1), Int.to_string)");
           test_case "passed as a value" `Quick
             (accepts "List(Int)"
-               "fun or_zero(option) = Option.with_default(option, 0)\n\
+               "fun or_zero(option) = Option.with_default(option, ~fallback = 0)\n\
                 main = List.map([Some(1), None], or_zero)");
           test_case "listed in an import" `Quick
             (accepts "Int"
                "import Option exposing (with_default)\n\
-                main = with_default(Some(1), 0)");
+                main = with_default(Some(1), ~fallback = 0)");
           test_case "the same name listed from both modules" `Quick
             (rejects "2:25: `with_default` is already imported"
                "import Option exposing (with_default)\n\
@@ -1303,7 +1521,8 @@ let () =
                "fun with_default(option, fallback) =\n\
                \  match option with | Some(value) -> value | None -> fallback \
                 end\n\
-                main = with_default(Some(1), 0) + Option.with_default(None, 2)");
+                main = with_default(Some(1), 0) + Option.with_default(None, \
+                ~fallback = 2)");
           test_case "a function that chains is not there yet" `Quick
             (rejects "1:15: the module `Option` has no value named `and_then`"
                "main = Option.and_then(Some(1), fn (n) -> Some(n + 1))");

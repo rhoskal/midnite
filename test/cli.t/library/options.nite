@@ -5,7 +5,7 @@ type Report =
 fun half(n) =
   if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
 
-fun or_zero(option) = Option.with_default(option, 0)
+fun or_zero(option) = Option.with_default(option, ~fallback = 0)
 
 fun explained(result) = Result.map_error(result, fn (why) -> "no: " <> why)
 
@@ -15,8 +15,8 @@ main =
       or_zero(List.first([7, 8])),
       or_zero(List.first([])),
       or_zero(Option.map(List.last([7, 8]), fn (n) -> n * 2)),
-      Result.with_default(half(8), -1),
-      Result.with_default(half(7), -1)
+      Result.with_default(half(8), ~fallback = -1),
+      Result.with_default(half(7), ~fallback = -1)
     ],
     [
       Option.map(List.first([7, 8]), Int.to_string),

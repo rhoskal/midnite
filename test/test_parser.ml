@@ -892,9 +892,9 @@ let () =
           test_case "an element taken by its position is told the function"
             `Quick
             (hints
-               "write `List.at(list, 0)` for the first element, `List.at(list, \
-                1)` for the second and so on; it is an `Option`, and `None` \
-                when the list has no such position"
+               "write `List.at(list, ~index = 0)` for the first element, \
+                `List.at(list, ~index = 1)` for the second and so on; it is an \
+                `Option`, and `None` when the list has no such position"
                "main = xs[0]");
           test_case "a list beside a function, as in Elm" `Quick
             (fails_with "1:12: the arguments of a function go in parentheses"
@@ -937,7 +937,7 @@ let () =
           test_case "two dots, as in Elixir" `Quick
             (fails_with
                "1:10: `..` is not an operator in Midnite; write `List.range(1, \
-                5)` for the numbers from 1 to 5"
+                ~through = 5)` for the numbers from 1 to 5"
                "main = [1..5]");
           test_case "an at sign, as in OCaml" `Quick
             (fails_with
@@ -2245,7 +2245,7 @@ let () =
           test_case "two dots after a value" `Quick
             (fails_with
                "1:13: `..` is not an operator in Midnite; write `List.range(1, \
-                5)` for the numbers from 1 to 5"
+                ~through = 5)` for the numbers from 1 to 5"
                "main = point..x");
           test_case "a field is not assigned" `Quick
             (fails_with "1:16: expected a declaration, but found `=`"
@@ -2317,7 +2317,7 @@ let () =
           test_case "two dots in a list" `Quick
             (fails_with
                "1:9: `..` is not an operator in Midnite; write `List.range(1, \
-                5)` for the numbers from 1 to 5"
+                ~through = 5)` for the numbers from 1 to 5"
                "main = [..xs]");
           test_case "an update in braces, as in Elm" `Quick
             (fails_with "1:8: a value is not written between braces"
@@ -3770,12 +3770,12 @@ let () =
           test_case "two dots, with spaces" `Quick
             (fails_with
                "1:10: `..` is not an operator in Midnite; write `List.range(1, \
-                5)` for the numbers from 1 to 5"
+                ~through = 5)` for the numbers from 1 to 5"
                "main = 1 .. 2");
           test_case "two dots after a module" `Quick
             (fails_with
                "1:13: `..` is not an operator in Midnite; write `List.range(1, \
-                5)` for the numbers from 1 to 5"
+                ~through = 5)` for the numbers from 1 to 5"
                "main = Shape..area");
           test_case "a constructor with its argument beside it" `Quick
             (fails_with "1:21: the arguments of a constructor go in parentheses"

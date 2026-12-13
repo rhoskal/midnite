@@ -1,14 +1,19 @@
 module List exposing (
   empty?, length, first, last, at, contains?, find, any?, all?,
-  map, filter, fold, reverse, take, drop, flatten, range, join
+  map, filter, partition, fold, reverse, take, drop, flatten, zip, unzip,
+  range, join
 )
 
 import Option exposing (Option(..))
+import Pair exposing (Pair(..))
 
 # Every function here that walks a list calls itself as the last thing it
 # does, or leaves the walking to one that does, so none of them is bounded by
 # the stack. That is why `map` and its like build their answer back to front
 # and reverse it.
+#
+# The list comes first, and a function that is applied to its elements after
+# it. Every other value is given by name.
 
 # Whether the list has no elements.
 fun empty?(list : List(a)) : Bool =
@@ -44,14 +49,14 @@ fun last(list : List(a)) : Option(a) =
 
 # The element at a position, counted from 0, or None when the list has no
 # such position.
-fun at(list : List(a), index : Int) : Option(a) =
-  if index < 0 then None else first(drop(list, index))
+fun at(list : List(a), ~index : Int) : Option(a) =
+  if index < 0 then None else first(drop(list, ~count = index))
 
 # Whether an element of the list is equal to `element`.
-fun contains?(list : List(a), element : a) : Bool where a : Eq =
+fun contains?(list : List(a), ~element : a) : Bool where a : Eq =
   match list with
   | [] -> False
-  | head :: tail -> head == element or contains?(tail, element)
+  | head :: tail -> head == element or contains?(tail, ~element)
   end
 
 # The first element that `f` is True for, or None when there is none.
@@ -96,13 +101,28 @@ fun filter_onto(list : List(a), f : (a) -> Bool, kept : List(a)) : List(a) =
       filter_onto(tail, f, if f(head) then head :: kept else kept)
   end
 
+# The elements that `f` is True for and the others, as a pair of lists, each
+# in the same order.
+fun partition(list : List(a), f : (a) -> Bool) : Pair(List(a), List(a)) =
+  partition_onto(list, f, [], [])
+
+fun partition_onto(
+  list : List(a), f : (a) -> Bool, kept : List(a), others : List(a)
+) : Pair(List(a), List(a)) =
+  match list with
+  | [] -> Pair(reverse(kept), reverse(others))
+  | head :: tail ->
+      if f(head) then partition_onto(tail, f, head :: kept, others)
+      else partition_onto(tail, f, kept, head :: others)
+  end
+
 # One value made of the whole list. `f` takes the value so far and an
 # element, and gives the next value: it starts with `initial` and the first
 # element, and goes on to the last.
-fun fold(list : List(a), initial : b, f : (b, a) -> b) : b =
+fun fold(list : List(a), f : (b, a) -> b, ~initial : b) : b =
   match list with
   | [] -> initial
-  | head :: tail -> fold(tail, f(initial, head), f)
+  | head :: tail -> fold(tail, f, ~initial = f(initial, head))
   end
 
 # The same elements, from the last to the first.
@@ -116,7 +136,7 @@ fun reverse_onto(list : List(a), reversed : List(a)) : List(a) =
   end
 
 # The first `count` elements, or the whole list when it has no more.
-fun take(list : List(a), count : Int) : List(a) =
+fun take(list : List(a), ~count : Int) : List(a) =
   reverse(take_onto(list, count, []))
 
 fun take_onto(list : List(a), count : Int, taken : List(a)) : List(a) =
@@ -130,31 +150,66 @@ fun take_onto(list : List(a), count : Int, taken : List(a)) : List(a) =
 
 # The list without its first `count` elements, or the empty list when it has
 # no more.
-fun drop(list : List(a), count : Int) : List(a) =
+fun drop(list : List(a), ~count : Int) : List(a) =
   if count <= 0 then
     list
   else
     match list with
     | [] -> []
-    | _ :: tail -> drop(tail, count - 1)
+    | _ :: tail -> drop(tail, ~count = count - 1)
     end
 
 # The elements of every list, as one list.
 fun flatten(lists : List(List(a))) : List(a) =
-  fold(reverse(lists), [], fn (flat, list) -> list ++ flat)
+  fold(reverse(lists), fn (flat, list) -> list ++ flat, ~initial = [])
 
-# The whole numbers from `low` to `high`, both of them included, and the
-# empty list when `low` is above `high`.
-fun range(low : Int, high : Int) : List(Int) =
-  range_onto(low, high, [])
+# The first elements of the two lists as a pair, then the second ones, and so
+# on to the end of the shorter list.
+fun zip(left : List(a), right : List(b)) : List(Pair(a, b)) =
+  reverse(zip_onto(left, right, []))
+
+fun zip_onto(
+  left : List(a), right : List(b), zipped : List(Pair(a, b))
+) : List(Pair(a, b)) =
+  match left with
+  | [] -> zipped
+  | l :: ls ->
+      match right with
+      | [] -> zipped
+      | r :: rs -> zip_onto(ls, rs, Pair(l, r) :: zipped)
+      end
+  end
+
+# The first parts of the pairs and their second parts, as a pair of lists,
+# each in the same order.
+fun unzip(pairs : List(Pair(a, b))) : Pair(List(a), List(b)) =
+  unzip_onto(pairs, [], [])
+
+fun unzip_onto(
+  pairs : List(Pair(a, b)), lefts : List(a), rights : List(b)
+) : Pair(List(a), List(b)) =
+  match pairs with
+  | [] -> Pair(reverse(lefts), reverse(rights))
+  | Pair(left, right) :: tail ->
+      unzip_onto(tail, left :: lefts, right :: rights)
+  end
+
+# The whole numbers from `from` through `through`, both of them included, and
+# the empty list when `from` is above `through`.
+fun range(from : Int, ~through : Int) : List(Int) =
+  range_onto(from, through, [])
 
 fun range_onto(low : Int, high : Int, numbers : List(Int)) : List(Int) =
   if high < low then numbers else range_onto(low, high - 1, high :: numbers)
 
 # The Strings of a list as one String, with `separator` between each two.
-fun join(list : List(String), separator : String) : String =
+fun join(list : List(String), ~separator : String) : String =
   match list with
   | [] -> ""
   | head :: tail ->
-      fold(tail, head, fn (joined, text) -> joined <> separator <> text)
+      fold(
+        tail,
+        fn (joined, text) -> joined <> separator <> text,
+        ~initial = head
+      )
   end

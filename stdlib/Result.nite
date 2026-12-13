@@ -4,7 +4,7 @@ module Result exposing (Result(..), with_default, map, map_error)
 type Result(value, error) = Ok(value) | Err(error)
 
 # The value of an Ok, or `fallback` for an Err.
-fun with_default(result : Result(a, error), fallback : a) : a =
+fun with_default(result : Result(a, error), ~fallback : a) : a =
   match result with
   | Ok(value) -> value
   | Err(_) -> fallback

@@ -9,10 +9,14 @@ fun merge(left, right) =
 
 # The least and the greatest of a number and a list of more.
 fun bounds(first, rest) =
-  List.fold(rest, Pair(first, first), fn (so_far, n) ->
-    Pair(
-      if n < Pair.first(so_far) then n else Pair.first(so_far),
-      if n > Pair.second(so_far) then n else Pair.second(so_far)
-    ))
+  List.fold(
+    rest,
+    fn (so_far, n) ->
+      Pair(
+        if n < Pair.first(so_far) then n else Pair.first(so_far),
+        if n > Pair.second(so_far) then n else Pair.second(so_far)
+      ),
+    ~initial = Pair(first, first)
+  )
 
 main = Pair(merge([1, 4, 9], [2, 3, 10]), bounds(3, [8, 1, 5]))

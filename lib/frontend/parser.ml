@@ -11,8 +11,8 @@ let create lexer =
 
 (* What to say about a [..] that is not the [(..)] of an exposing list. *)
 let not_a_range =
-  "`..` is not an operator in Midnite; write `List.range(1, 5)` for the \
-   numbers from 1 to 5"
+  "`..` is not an operator in Midnite; write `List.range(1, ~through = 5)` for \
+   the numbers from 1 to 5"
 
 (* The next token, without consuming it. Invalid input found by the lexer is
    reported as soon as the parser reaches it. So are a [.] and a [..]: each
@@ -536,9 +536,9 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       (* [list[0]]. Nothing that follows an expression is a [[]. *)
       Diagnostics.fail tok.location
         ~hint:
-          "write `List.at(list, 0)` for the first element, `List.at(list, 1)` \
-           for the second and so on; it is an `Option`, and `None` when the \
-           list has no such position"
+          "write `List.at(list, ~index = 0)` for the first element, \
+           `List.at(list, ~index = 1)` for the second and so on; it is an \
+           `Option`, and `None` when the list has no such position"
         "an element of a list is not taken with brackets"
   | LBracket
     when match left.node with

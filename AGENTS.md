@@ -156,10 +156,12 @@ raise it instead of working around the rule.
   and the `foreign fun`s of the library name the same functions, so add to
   both.
 - The library is written in Midnite where it can be, and its functions are
-  data first and take their arguments by position. One that walks a list
-  calls itself as the last thing it does, so that it is a loop on a list of
-  any length; a test checks that no function of the library is left calling
-  itself. What a module there does not expose is reported to a program as
+  data first. What one works on has no `~`, and neither has a function that
+  it applies. Every other value has one, as in
+  `List.take(list, ~count = 3)`, so that a call says what each value is; a
+  test checks that. One that walks a list calls itself as the last thing it
+  does, so that it is a loop on a list of any length; a test checks that no
+  function of the library is left calling itself. What a module there does not expose is reported to a program as
   not there. The checker has a table of what other languages call the
   library's functions, `List.head` for `List.first`, and each row has a
   test. A new function goes into that module's table in `docs/language.md`.

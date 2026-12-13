@@ -147,7 +147,7 @@ fun even?(n) = n mod 2 == 0
 
 fun between?(n, low, high) = low <= n and n <= high
 
-main = List.filter(List.range(1, 10), even?)
+main = List.filter(List.range(1, ~through = 10), even?)
 ```
 
 - **The `?` is part of the name.** `even?` and `even` are two names. A call
@@ -905,8 +905,7 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
 - **A `String` pattern** matches that text and nothing else. There is no
   pattern for a part of a `String`.
 - **The functions over a `String`** are in the module
-  [`String`](#list-and-string): `String.contains?("midnite", "nit")` is
-  `True`. `List.join` makes one `String` out of a list of them.
+  [`String`](#list-and-string): `String.contains?("midnite", ~part = "nit")` is `True`. `List.join` makes one `String` out of a list of them.
 - **Nothing takes a `String` apart yet.** There is no type for a single
   character, and no operation counts the characters of a `String` or reaches
   one of them. A `String` is not a list of characters. What a character
@@ -999,8 +998,9 @@ main : String
   functions cannot be compared, and a list has no order.
 - **There is no syntax for an element at a position,** for a range such as
   `1..5`, or for a list comprehension. Each is a function of the
-  [library](#list-and-string): `List.at(list, 0)`, `List.range(1, 5)`, and
-  `List.map` with `List.filter`. `list[0]` and `1..5` are errors that say so.
+  [library](#list-and-string): `List.at(list, ~index = 0)`,
+  `List.range(1, ~through = 5)`, and `List.map` with `List.filter`.
+  `list[0]` and `1..5` are errors that say so.
 
 ## Pattern matching
 
@@ -1107,9 +1107,13 @@ type Point = Point(x : Float, y : Float)
 
 # The least and the greatest of a number and a list of more.
 fun bounds(first, rest) =
-  List.fold(rest, Pair(first, first), fn (so_far, n) ->
-    let Pair(low, high) = so_far in
-    Pair(if n < low then n else low, if n > high then n else high))
+  List.fold(
+    rest,
+    fn (so_far, n) ->
+      let Pair(low, high) = so_far in
+      Pair(if n < low then n else low, if n > high then n else high),
+    ~initial = Pair(first, first)
+  )
 
 fun spread(first, rest) =
   let
@@ -1559,7 +1563,7 @@ modules:
 | `Int` | The functions `to_float` and `to_string` |
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
 | `String` | The functions `contains?`, `starts_with?`, `ends_with?` and `repeat` |
-| `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `fold`, `reverse`, `take`, `drop`, `flatten`, `range` and `join` |
+| `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `partition`, `fold`, `reverse`, `take`, `drop`, `flatten`, `zip`, `unzip`, `range` and `join` |
 | `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default` and `map` |
 | `Result` | The type `Result` with its constructors, `Ok` and `Err`, and the functions `with_default`, `map` and `map_error` |
 | `Pair` | The type `Pair` with its constructor, `Pair`, and the functions `first` and `second` |
@@ -1568,7 +1572,7 @@ modules:
 fun half(n) =
   if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
 
-main = List.map(List.range(7, 8), half)
+main = List.map(List.range(7, ~through = 8), half)
 ```
 
 `midnite run` prints `[Err("7 is odd"), Ok(4)]`, and nothing in the file
@@ -1584,6 +1588,15 @@ imports anything.
   and joining a list of `String`s is `List.join`. `List.range` is the one
   that does not: its arguments are the two ends of a list, not something it
   works on.
+- **Every value after the first has a [name](#named-arguments).** What a
+  function works on comes first, by position, and so does a function that
+  it applies: `List.map(list, f)`. Every other value is given by name, so
+  that a call says what each of them is: `List.take(list, ~count = 3)`,
+  `List.join(words, ~separator = ", ")`,
+  `String.starts_with?(url, ~prefix = "http")`,
+  `List.range(1, ~through = 5)`. A call without the name is an error that
+  says which name to write. `List.zip(names, ages)` works on two lists
+  alike, and takes both by position.
 - **What a module of the library does not expose is not there.**
   `List.map_onto` is an error that says `List` has no such value, although
   `List.nite` declares one for its own use.
@@ -1685,9 +1698,9 @@ The functions over them:
 
 | Function | Type | Result |
 |---|---|---|
-| `Option.with_default(option, fallback)` | `(Option(a), a) -> a` | The value of a `Some`, and `fallback` for `None`: `Option.with_default(List.first([]), 0)` is `0` |
+| `Option.with_default(option, ~fallback)` | `(Option(a), a) -> a` | The value of a `Some`, and `fallback` for `None`: `Option.with_default(List.first([]), ~fallback = 0)` is `0` |
 | `Option.map(option, f)` | `(Option(a), (a) -> b) -> Option(b)` | A `Some` of what `f` makes of the value of a `Some`. `None` stays `None` |
-| `Result.with_default(result, fallback)` | `(Result(a, b), a) -> a` | The value of an `Ok`, and `fallback` for an `Err`, whatever its error |
+| `Result.with_default(result, ~fallback)` | `(Result(a, b), a) -> a` | The value of an `Ok`, and `fallback` for an `Err`, whatever its error |
 | `Result.map(result, f)` | `(Result(a, b), (a) -> c) -> Result(c, b)` | An `Ok` of what `f` makes of the value of an `Ok`. An `Err` stays as it is |
 | `Result.map_error(result, f)` | `(Result(a, b), (b) -> c) -> Result(a, c)` | An `Err` of what `f` makes of the error of an `Err`. An `Ok` stays as it is |
 
@@ -1696,16 +1709,23 @@ fun half(n) =
   if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
 
 fun first_doubled(numbers) =
-  Option.with_default(Option.map(List.first(numbers), fn (n) -> n * 2), 0)
+  Option.with_default(
+    Option.map(List.first(numbers), fn (n) -> n * 2),
+    ~fallback = 0
+  )
 
 main =
-  [first_doubled([7, 8]), first_doubled([]), Result.with_default(half(7), -1)]
+  [
+    first_doubled([7, 8]),
+    first_doubled([]),
+    Result.with_default(half(7), ~fallback = -1)
+  ]
 ```
 
 `midnite run` prints `[14, 0, -1]`.
 
 - **The `Option` or the `Result` comes first,** and a function that works on
-  it last, as in [`List`](#list-and-string).
+  it after it, as in [`List`](#list-and-string).
 - **`fallback` is computed whether it is needed or not,** like any other
   argument. Where it is costly, a `match` computes it only in its branch.
 - **`with_default` and `map` are each in both modules, and `map` is in `List`
@@ -1719,8 +1739,8 @@ main =
   `Option.withDefault`, `Option.value` and `Option.unwrap_or` say
   `Option.with_default`, and `Result.mapError` and `Result.map_err` say
   `Result.map_error`.
-- **The arguments are given by position, and that is provisional,** as it is
-  for [`List` and `String`](#list-and-string).
+- **The fallback is given by name,** like
+  [every value after the first](#the-standard-library) in the library.
 
 ### `Pair`
 
@@ -1772,8 +1792,8 @@ The functions over it:
   `fst` and `Pair.fst` say `Pair.first`, `snd` and `Pair.snd` say
   `Pair.second`, and `Tuple` as a type, a constructor or a module says
   `Pair`.
-- **The functions of `List` that return pairs,** such as a `partition` and a
-  `zip`, are [designed and not built](#more-of-list).
+- **`List.partition`, `List.zip` and `List.unzip`** are the functions of the
+  library that [return pairs](#list-and-string).
 
 ### `List` and `String`
 
@@ -1785,29 +1805,32 @@ The functions over [lists](#lists) and [strings](#strings):
 | `List.length(list)` | `(List(a)) -> Int` | The number of elements |
 | `List.first(list)` | `(List(a)) -> Option(a)` | The first element, or `None` for the empty list |
 | `List.last(list)` | `(List(a)) -> Option(a)` | The last element, or `None` for the empty list |
-| `List.at(list, index)` | `(List(a), Int) -> Option(a)` | The element at a position, counted from 0: `List.at(["a", "b"], 1)` is `Some("b")`. `None` when the list has no such position, as for a negative one |
-| `List.contains?(list, element)` | `(List(a), a) -> Bool where a : Eq` | Whether an element of the list is equal to `element` |
+| `List.at(list, ~index)` | `(List(a), Int) -> Option(a)` | The element at a position, counted from 0: `List.at(["a", "b"], ~index = 1)` is `Some("b")`. `None` when the list has no such position, as for a negative one |
+| `List.contains?(list, ~element)` | `(List(a), a) -> Bool where a : Eq` | Whether an element of the list is equal to `element`: `List.contains?([1, 2], ~element = 2)` is `True` |
 | `List.find(list, f)` | `(List(a), (a) -> Bool) -> Option(a)` | The first element that `f` is `True` for, or `None` when there is none |
 | `List.any?(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for an element; `False` for the empty list |
 | `List.all?(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for every element; `True` for the empty list |
 | `List.map(list, f)` | `(List(a), (a) -> b) -> List(b)` | What `f` makes of each element, in the same order |
 | `List.filter(list, f)` | `(List(a), (a) -> Bool) -> List(a)` | The elements that `f` is `True` for, in the same order |
-| `List.fold(list, initial, f)` | `(List(a), b, (b, a) -> b) -> b` | One value made of the whole list. `f` takes the value so far and an element, and gives the next value: it starts with `initial` and the first element, and goes on to the last. The empty list gives `initial` |
+| `List.partition(list, f)` | `(List(a), (a) -> Bool) -> Pair(List(a), List(a))` | The elements that `f` is `True` for and the others, as a [pair](#pair) of lists, each in the same order: `List.partition([1, 2, 3, 4], even?)` is `Pair([2, 4], [1, 3])` |
+| `List.fold(list, f, ~initial)` | `(List(a), (b, a) -> b, b) -> b` | One value made of the whole list. `f` takes the value so far and an element, and gives the next value: it starts with `initial` and the first element, and goes on to the last. The empty list gives `initial` |
 | `List.reverse(list)` | `(List(a)) -> List(a)` | The same elements, from the last to the first |
-| `List.take(list, count)` | `(List(a), Int) -> List(a)` | The first `count` elements, or the whole list when it has no more. `[]` when `count` is 0 or less |
-| `List.drop(list, count)` | `(List(a), Int) -> List(a)` | The list without its first `count` elements, or `[]` when it has no more. The whole list when `count` is 0 or less |
+| `List.take(list, ~count)` | `(List(a), Int) -> List(a)` | The first `count` elements, or the whole list when it has no more. `[]` when `count` is 0 or less |
+| `List.drop(list, ~count)` | `(List(a), Int) -> List(a)` | The list without its first `count` elements, or `[]` when it has no more. The whole list when `count` is 0 or less |
 | `List.flatten(lists)` | `(List(List(a))) -> List(a)` | The elements of every list, as one list |
-| `List.range(low, high)` | `(Int, Int) -> List(Int)` | The whole numbers from `low` to `high`, both included: `List.range(1, 3)` is `[1, 2, 3]`. `[]` when `low` is above `high` |
-| `List.join(list, separator)` | `(List(String), String) -> String` | The `String`s of the list as one, with `separator` between each two: `List.join(["a", "b"], ", ")` is `"a, b"` |
-| `String.contains?(text, part)` | `(String, String) -> Bool` | Whether `part` is somewhere in `text`. `""` is in every `String` |
-| `String.starts_with?(text, prefix)` | `(String, String) -> Bool` | Whether `text` begins with `prefix` |
-| `String.ends_with?(text, suffix)` | `(String, String) -> Bool` | Whether `text` ends with `suffix` |
-| `String.repeat(text, times)` | `(String, Int) -> String` | `text`, `times` times over: `String.repeat("ab", 3)` is `"ababab"`. `""` when `times` is 0 or less |
+| `List.zip(left, right)` | `(List(a), List(b)) -> List(Pair(a, b))` | The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list: `List.zip([1, 2, 3], ["a", "b"])` is `[Pair(1, "a"), Pair(2, "b")]` |
+| `List.unzip(pairs)` | `(List(Pair(a, b))) -> Pair(List(a), List(b))` | The first parts of the pairs and their second parts, as a pair of lists, each in the same order: `List.unzip([Pair(1, "a"), Pair(2, "b")])` is `Pair([1, 2], ["a", "b"])` |
+| `List.range(from, ~through)` | `(Int, Int) -> List(Int)` | The whole numbers from `from` through `through`, both included: `List.range(1, ~through = 3)` is `[1, 2, 3]`. `[]` when `from` is above `through` |
+| `List.join(list, ~separator)` | `(List(String), String) -> String` | The `String`s of the list as one, with `separator` between each two: `List.join(["a", "b"], ~separator = ", ")` is `"a, b"` |
+| `String.contains?(text, ~part)` | `(String, String) -> Bool` | Whether `part` is somewhere in `text`: `String.contains?("midnite", ~part = "nit")` is `True`. `""` is in every `String` |
+| `String.starts_with?(text, ~prefix)` | `(String, String) -> Bool` | Whether `text` begins with `prefix`: `String.starts_with?("midnite", ~prefix = "mid")` is `True` |
+| `String.ends_with?(text, ~suffix)` | `(String, String) -> Bool` | Whether `text` ends with `suffix`: `String.ends_with?("midnite", ~suffix = "nite")` is `True` |
+| `String.repeat(text, ~times)` | `(String, Int) -> String` | `text`, `times` times over: `String.repeat("ab", ~times = 3)` is `"ababab"`. `""` when `times` is 0 or less |
 
 ```
 fun even?(n) = n mod 2 == 0
 
-fun total(numbers) = List.fold(numbers, 0, fn (sum, n) -> sum + n)
+fun total(numbers) = List.fold(numbers, fn (sum, n) -> sum + n, ~initial = 0)
 
 fun describe(numbers) =
   match List.first(numbers) with
@@ -1817,12 +1840,12 @@ fun describe(numbers) =
         <> ", " <> Int.to_string(total(numbers)) <> " in all"
   end
 
-main = describe(List.filter(List.range(1, 10), even?))
+main = describe(List.filter(List.range(1, ~through = 10), even?))
 ```
 
 `midnite run` prints `5 from 2, 30 in all`.
 
-- **The data comes first,** and a function that works on it last:
+- **The data comes first,** and a function that works on it after it:
   `List.map(list, f)`. The function that `List.fold` takes follows the same
   rule, with the value so far in front of the element.
 - **A function that may have no answer returns an `Option`:** `List.first`,
@@ -1831,16 +1854,28 @@ main = describe(List.filter(List.range(1, 10), even?))
 - **A function that returns a `Bool` ends in `?`,** every one of them: it is
   a [predicate](#predicates).
 - **A position counts from 0.**
-- **Membership is `List.contains?(list, x)`,** not an operator, and a run of
-  numbers is `List.range(1, 5)`. `..` means nothing outside an
-  [exposing list](#imports) and is kept free.
+- **Membership is `List.contains?(list, ~element = x)`,** not an operator,
+  and a run of numbers is `List.range(1, ~through = 5)`. `..` means nothing
+  outside an [exposing list](#imports) and is kept free.
 - **`String.contains?` and the two beside it compare characters the way `==`
   does.** Nothing is normalised.
-- **The arguments are given by position, and that is provisional.** No
-  function here takes an argument [by name](#named-arguments) yet. Which of
-  them will is not decided: `List.range(low, high)`,
-  `List.take(list, count)` and the searches in a `String` are the ones in
-  question.
+- **Every value after the list or the `String` is given by name,** as the
+  `~` in the table says, which is the
+  [rule of the library](#the-standard-library). `List.range(1, 5)` and
+  `List.take(list, 3)` are errors that say which name to write.
+- **What `List.fold` starts with comes after its function,** because an
+  argument with a name [comes last](#named-arguments):
+  `List.fold(numbers, add, ~initial = 0)`.
+- **A name is no part of the type of a function,** so one of these that is
+  passed along is called by position, in the order of its parameters:
+  `List.fold` is a `(List(a), (b, a) -> b, b) -> b`.
+- **A function with two things to return gives a [pair](#pair):**
+  `List.partition` and `List.unzip` a pair of lists, which a
+  [binding in a `let`](#patterns-in-a-let) takes apart, as in
+  `let Pair(evens, odds) = List.partition(numbers, even?) in …`.
+- **`List.zip` stops at the end of the shorter list** and leaves the rest of
+  the longer one out, so that `List.zip(names, List.range(1, ~through = 100))`
+  numbers the names, however many there are.
 - **A list of any length.** Each function is written so that the backend
   [makes a loop of it](#javascript-output), and takes no more of the stack
   for a long list than for a short one.
@@ -1848,8 +1883,8 @@ main = describe(List.filter(List.range(1, 10), even?))
   the three that look into a `String`, which are
   [foreign functions](#foreign-functions).
 - **What another language calls one of them is an error that names it:**
-  `List.head` says `List.first`, `List.foldl` says `List.fold`, and
-  `String.join` says `List.join`. That goes for a predicate written without
+  `List.head` says `List.first`, `List.foldl` says `List.fold`,
+  `List.combine` says `List.zip`, and `String.join` says `List.join`. That goes for a predicate written without
   its `?` too: `List.is_empty` says `List.empty?`, and `String.contains` says
   `String.contains?`.
 - **Not there yet:** what counts or reaches the characters of a `String`,
@@ -2022,8 +2057,8 @@ and `foreign` is a `lower` everywhere else.
 | `Float.floor(x)`, `Float.ceiling(x)`, `Float.truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
 | `Int.to_string(n)` | `String(n)` |
 | `Float.to_string(x)` | `$float_to_string(x)`: `String(x)`, with `.0` after a whole number that JavaScript writes without an exponent |
-| `String.contains?(text, part)`, `String.starts_with?(text, prefix)`, `String.ends_with?(text, suffix)` | `text.includes(part)`, `text.startsWith(prefix)`, `text.endsWith(suffix)` |
-| A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, 3)` | `$List.map(list, f)`, `$String.repeat(text, 3)`: a member of its module, as for any other module |
+| `String.contains?(text, ~part)`, `String.starts_with?(text, ~prefix)`, `String.ends_with?(text, ~suffix)` | `text.includes(part)`, `text.startsWith(prefix)`, `text.endsWith(suffix)` |
+| A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, ~times = 3)` | `$List.map(list, f)`, `$String.repeat(text, 3)`: a member of its module, as for any other module |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
 | A name that ends in `?`, such as `empty?` | `empty$q`, and exported under that name too: no JavaScript name holds a `?`. `List.empty?(list)` is `$List.empty$q(list)` |
 | A constructor with the name of a JavaScript global, such as `Error` | `Error$`, still exported as `Error`, so that the module keeps JavaScript's own |
@@ -2046,8 +2081,8 @@ that some file imports in JavaScript are written: a program of one file
 builds to one file as long as it uses nothing that a standard module defines
 in Midnite, and `Some(1)` brings `midnite/Option.mjs` with it. A `match` on
 an `Option` does not, since it only reads the value. `List.length(list)`
-brings `midnite/List.mjs`, and with it `midnite/Option.mjs`, which that
-module imports.
+brings `midnite/List.mjs`, and with it `midnite/Option.mjs` and
+`midnite/Pair.mjs`, which that module imports.
 
 Limits that come from the JavaScript backend, not from the language:
 
@@ -2197,16 +2232,6 @@ What happens to the indentation of the lines is not decided.
 - **Native code is the real target,** generated by hand rather than through
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
-
-### More of `List`
-
-Two functions that have two things to return, and return a
-[pair](#pair):
-
-- `List.partition(list, f)` gives the elements that `f` is `True` for and
-  the others, each in the order they were in.
-- `List.zip(left, right)` makes a list of pairs out of two lists, and
-  `List.unzip` two lists out of a list of pairs.
 
 ### Not designed yet
 

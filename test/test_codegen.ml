@@ -601,7 +601,10 @@ let many_comparisons =
    that no function of the library names itself. *)
 let test_library_functions_are_loops () =
   let compiled =
-    modules [ ("main.nite", {|main = String.repeat("a", List.length([1]))|}) ]
+    modules
+      [
+        ("main.nite", {|main = String.repeat("a", ~times = List.length([1]))|});
+      ]
   in
   let is_name_character character =
     match character with
@@ -3621,7 +3624,8 @@ export { or_zero, main };
 |}
                [
                  ( "main.nite",
-                   "fun or_zero(option) = Option.with_default(option, 0)\n\
+                   "fun or_zero(option) = Option.with_default(option, \
+                    ~fallback = 0)\n\
                     main = 1" );
                ]);
           test_case "a function of Result brings its module and no other" `Quick
@@ -3629,7 +3633,8 @@ export { or_zero, main };
                [ "midnite/Result.mjs"; "entry" ]
                [
                  ( "main.nite",
-                   "fun or_zero(result) = Result.with_default(result, 0)\n\
+                   "fun or_zero(result) = Result.with_default(result, \
+                    ~fallback = 0)\n\
                     main = 1" );
                ]);
           test_case "a match looks at the value and needs no module" `Quick
@@ -3771,7 +3776,9 @@ const main = $List.length($List.range(1, 3));
 
 export { main };
 |}
-               [ ("main.nite", "main = List.length(List.range(1, 3))") ]);
+               [
+                 ("main.nite", "main = List.length(List.range(1, ~through = 3))");
+               ]);
           test_case "so is one that an import lists" `Quick
             (generates_module "entry"
                {|import * as $List from "./midnite/List.mjs";
@@ -3783,18 +3790,28 @@ export { main };
                [
                  ( "main.nite",
                    "import List exposing (reverse)\n\
-                    main = reverse(List.range(1, 3))" );
+                    main = reverse(List.range(1, ~through = 3))" );
                ]);
-          test_case "the module of List comes with the Option it answers with"
+          test_case
+            "the module of List comes with the Option and the Pair it answers \
+             with"
             `Quick
             (is_written_as
-               [ "midnite/Option.mjs"; "midnite/List.mjs"; "entry" ]
+               [
+                 "midnite/Option.mjs";
+                 "midnite/Pair.mjs";
+                 "midnite/List.mjs";
+                 "entry";
+               ]
                [ ("main.nite", "main = List.length([1])") ]);
-          test_case "the module of List imports Option from beside it" `Quick
+          test_case "the module of List imports the two from beside it" `Quick
             (fun () ->
               check bool "import" true
                 (String.starts_with
-                   ~prefix:{|import * as $Option from "./Option.mjs";|}
+                   ~prefix:
+                     {|import * as $Option from "./Option.mjs";
+import * as $Pair from "./Pair.mjs";
+|}
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "the module of List exports what it exposes" `Quick
@@ -3803,26 +3820,26 @@ export { main };
                 (String.ends_with
                    ~suffix:
                      "export { empty$q, length, first, last, at, contains$q, \
-                      find, any$q, all$q, map, filter, fold, reverse, take, \
-                      drop, flatten, range, join };\n"
+                      find, any$q, all$q, map, filter, partition, fold, \
+                      reverse, take, drop, flatten, zip, unzip, range, join };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
             (compiles_to {|"hello".includes("ell")|}
-               {|String.contains?("hello", "ell")|});
+               {|String.contains?("hello", ~part = "ell")|});
           test_case "the start of a String" `Quick
             (compiles_to {|"hello".startsWith("he")|}
-               {|String.starts_with?("hello", "he")|});
+               {|String.starts_with?("hello", ~prefix = "he")|});
           test_case "the end of a String" `Quick
             (compiles_to {|"hello".endsWith("lo")|}
-               {|String.ends_with?("hello", "lo")|});
+               {|String.ends_with?("hello", ~suffix = "lo")|});
           test_case "a search in a String that is put together" `Quick
             (compiles_to {|("a" + "b").includes("b")|}
-               {|String.contains?("a" <> "b", "b")|});
+               {|String.contains?("a" <> "b", ~part = "b")|});
           test_case "a search as a value" `Quick
             (compiles_to
                {|$List.filter($list(["ab", "c"]), (x) => x.endsWith("b"))|}
-               {|List.filter(["ab", "c"], fn (x) -> String.ends_with?(x, "b"))|});
+               {|List.filter(["ab", "c"], fn (x) -> String.ends_with?(x, ~suffix = "b"))|});
           test_case "a function of String that the compiler supplies, passed on"
             `Quick
             (generates_module "entry"
@@ -3841,11 +3858,11 @@ export { both, main };
                ]);
           test_case "a program that only searches Strings is one file" `Quick
             (is_written_as [ "entry" ]
-               [ ("main.nite", {|main = String.contains?("ab", "a")|}) ]);
+               [ ("main.nite", {|main = String.contains?("ab", ~part = "a")|}) ]);
           test_case "a function of String that is written in Midnite" `Quick
             (is_written_as
                [ "midnite/String.mjs"; "entry" ]
-               [ ("main.nite", {|main = String.repeat("ab", 2)|}) ]);
+               [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
           test_case "the module of String" `Quick
             (generates_module "midnite/String.mjs"
                {|function repeat(text, times) {
@@ -3866,7 +3883,7 @@ function repeat_onto(text, times, repeated) {
 
 export { repeat };
 |}
-               [ ("main.nite", {|main = String.repeat("ab", 2)|}) ]);
+               [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
           test_case "the functions of the library are loops" `Quick
             test_library_functions_are_loops;
         ] );

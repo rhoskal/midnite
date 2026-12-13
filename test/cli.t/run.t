@@ -961,6 +961,23 @@ file has as well. A function that may have no answer gives an `Option`.
   yes no yes yes yes no yes no yes no yes yes
   =-=-=-=-=
 
+What a function of the library works on comes first, and every other value
+is given by name, so a call says what each of them is.
+
+  $ cat > range.nite << EOF
+  > main = List.range(1, 5)
+  > EOF
+  $ midnite run range.nite
+  range.nite:1:22: error: the argument `through` of `List.range` is passed by name
+  
+   1 | main = List.range(1, 5)
+     |                      ^
+  
+  hint: write `~through = …`
+  
+  midnite: could not compile range.nite
+  [123]
+
 `Option` and `Result` have functions too: a default for a value that is not
 there, and a function over the one that is. For a `Result` that goes for the
 error as well.
@@ -1000,6 +1017,19 @@ Two values in parentheses are not a pair.
   midnite: could not compile tuple.nite
   [123]
 
+`List` has the functions with two things to return, and they return a pair:
+`List.partition`, and `List.zip` with its opposite. A `zip` goes as far as the
+shorter list.
+
+  $ midnite run library/zipped.nite
+  Report(halves = Pair([2, 4, 6], [1, 3, 5, 7]), none = Pair([], []), zipped = [Pair("a", 0), Pair("b", 1), Pair("c", 2)], shorter = [Pair(1, "a"), Pair(2, "b"), Pair(3, "c")], empty = [], unzipped = Pair(["a", "b", "c"], [0, 1, 2]))
+  $ midnite check library/zipped.nite
+  type Report = Report(halves : Pair(List(Int), List(Int)), none : Pair(List(Int), List(Int)), zipped : List(Pair(String, Int)), shorter : List(Pair(Int, String)), empty : List(Pair(Int, Int)), unzipped : Pair(List(String), List(Int)))
+  names : List(String)
+  fun even?(n : Int) : Bool
+  fun numbered(list : List(a)) : List(Pair(a, Int))
+  main : Report
+
 A binding in a `let` block takes a value apart with the pattern on its left,
 where that pattern matches every value: a pair, or a value of any type with
 one constructor.
@@ -1009,7 +1039,6 @@ one constructor.
   $ midnite check library/apart.nite
   type Point = Point(x : Float, y : Float)
   fun even?(n : Int) : Bool
-  fun split(numbers : List(Int), evens : List(Int), odds : List(Int)) : Pair(List(Int), List(Int))
   fun describe(numbers : List(Int)) : String
   fun norm(point : Point) : Float
   main : Pair(String, Float)
@@ -1040,8 +1069,8 @@ The names are constants in JavaScript, and nothing is tested.
   }
 
 They are written in Midnite, so a program that calls one gets the module it
-is in, and `List` answers with an `Option`. A search in a `String` is
-compiled where it is called.
+is in, and `List` answers with an `Option` or a `Pair`, so it brings their
+modules. A search in a `String` is compiled where it is called.
 
   $ mkdir lists strings
   $ midnite build library/lists.nite -o lists/lists.mjs
@@ -1052,13 +1081,16 @@ compiled where it is called.
   lists/lists.mjs
   lists/midnite/List.mjs
   lists/midnite/Option.mjs
+  lists/midnite/Pair.mjs
   strings/midnite/List.mjs
   strings/midnite/Option.mjs
+  strings/midnite/Pair.mjs
   strings/midnite/String.mjs
   strings/strings.mjs
   $ grep -e '^import' lists/lists.mjs lists/midnite/List.mjs strings/strings.mjs
   lists/lists.mjs:import * as $List from "./midnite/List.mjs";
   lists/midnite/List.mjs:import * as $Option from "./Option.mjs";
+  lists/midnite/List.mjs:import * as $Pair from "./Pair.mjs";
   strings/strings.mjs:import * as $String from "./midnite/String.mjs";
   strings/strings.mjs:import * as $List from "./midnite/List.mjs";
   $ grep -A 2 'function framed' strings/strings.mjs
@@ -1106,7 +1138,7 @@ list of a million elements here, first on the large stack of `midnite run`
 and then on the one that Node.js has by default.
 
   $ midnite run library/million.nite
-  Report([1000000, 500000500000, 1000000, 500000, 999999, 999999, 2000000, 1000000], [True, True, True, True, True, True, True, True, True])
+  Report([1000000, 500000500000, 1000000, 500000, 999999, 999999, 2000000, 1000000, 500000, 1000000, 1000000], [True, True, True, True, True, True, True, True, True])
   $ mkdir million
   $ midnite build library/million.nite -o million/million.mjs
   Compiled library/million.nite to million/million.mjs
@@ -1146,7 +1178,7 @@ told `List.at`.
    3 | main = letters[1]
      |               ^
   
-  hint: write `List.at(list, 0)` for the first element, `List.at(list, 1)` for the second and so on; it is an `Option`, and `None` when the list has no such position
+  hint: write `List.at(list, ~index = 0)` for the first element, `List.at(list, ~index = 1)` for the second and so on; it is an `Option`, and `None` when the list has no such position
   
   midnite: could not compile library/position.nite
   [123]
@@ -1187,6 +1219,7 @@ directory goes back up for what it imports.
   nested_out/app.mjs
   nested_out/midnite/List.mjs
   nested_out/midnite/Option.mjs
+  nested_out/midnite/Pair.mjs
   $ grep -e '^import' nested_out/app.mjs nested_out/Geometry/Solid/Cube.mjs
   nested_out/app.mjs:import * as $List from "./midnite/List.mjs";
   nested_out/app.mjs:import * as $Geometry$Shape from "./Geometry/Shape.mjs";
