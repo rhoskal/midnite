@@ -12,6 +12,7 @@
     + [and]
     + [not] (prefix)
     + [==] [/=] [<] [<=] [>] [>=] (cannot be chained)
+    + [|>] (what stands on its right is a call)
     + [::] [++] (right-associative)
     + [<>] (right-associative)
     + [+] [-] [+.] [-.]
@@ -27,6 +28,13 @@
     [match] is a list of branches, each starting with [|], and [end] closes it:
     what follows [end] can be an operator or the arguments of a call, as after a
     parenthesis.
+
+    A pipe, [value |> f(a)], is a node of its own, with the value, the callee
+    and the arguments that are written. What stands on its right is a call, with
+    its parentheses, and anything that can be called can be the callee. A bare
+    name and an [fn] there are rejected, and so is an operator that binds more
+    tightly than [|>] and took the call for its left operand, as the [+] of
+    [x |> f() + 1] does.
 
     A list literal is written in brackets, with commas between its elements and
     none after the last. Nothing that follows an expression starts with a

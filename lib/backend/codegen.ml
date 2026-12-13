@@ -306,23 +306,42 @@ and slot = {
    in it, and no helper is called anything that starts this way. *)
 let next_value parameter = "$next_" ^ parameter
 
-(* The arguments of each call that [expr], whose value is returned, makes to
-   [callee] as the last thing it does. Shadowing is not allowed, so the name
-   can only mean the function. The right side of [and] and of [or] is such a
-   place too: once it is reached, its value is the value of the whole. *)
-let rec tail_calls callee (expr : Ast.expr) : Ast.expr list list =
+(* What [expr] calls and what it passes, in order, if it is a call. The value
+   before a [|>] is the first argument of the call on its right, and that is
+   all there is to a pipe here. *)
+let called (expr : Ast.expr) : (Ast.expr * Ast.expr list) option =
   match expr.node with
-  | Call ({ node = Var identifier; _ }, arguments) when identifier = callee ->
-      [ List.map Ast.argument_value arguments ]
-  | If (_, then_branch, else_branch) ->
+  | Call (callee, arguments) ->
+      Some (callee, List.map Ast.argument_value arguments)
+  | Pipe { value; callee; arguments; _ } ->
+      Some (callee, value :: List.map Ast.argument_value arguments)
+  | _ -> None
+
+(* The arguments of the call that [expr] makes to the function [callee] under
+   its own name, if it is such a call. Shadowing is not allowed, so the name
+   can only mean the function. *)
+let calls callee (expr : Ast.expr) : Ast.expr list option =
+  match called expr with
+  | Some ({ node = Var identifier; _ }, arguments) when identifier = callee ->
+      Some arguments
+  | _ -> None
+
+(* The arguments of each call that [expr], whose value is returned, makes to
+   [callee] as the last thing it does. The right side of [and] and of [or] is
+   such a place too: once it is reached, its value is the value of the
+   whole. *)
+let rec tail_calls callee (expr : Ast.expr) : Ast.expr list list =
+  match (calls callee expr, expr.node) with
+  | Some arguments, _ -> [ arguments ]
+  | None, If (_, then_branch, else_branch) ->
       tail_calls callee then_branch @ tail_calls callee else_branch
-  | Let (_, rest) -> tail_calls callee rest
-  | Match { branches; _ } ->
+  | None, Let (_, rest) -> tail_calls callee rest
+  | None, Match { branches; _ } ->
       List.concat_map
         (fun (branch : Ast.branch) -> tail_calls callee branch.body)
         branches
-  | Binary ((And | Or), _, right) -> tail_calls callee right
-  | _ -> []
+  | None, Binary ((And | Or), _, right) -> tail_calls callee right
+  | None, _ -> []
 
 (* Add every name that [expr] mentions to [names]. *)
 let rec note_names names (expr : Ast.expr) =
@@ -513,17 +532,16 @@ let rec expression context (expr : Ast.expr) : Js.expr =
               | Positional _ | Named _ ->
                   invalid_arg "Codegen: a change without the name of its field")
             changes )
-  | Call (callee, arguments) -> (
+  | Call _ | Pipe _ -> (
       (* An argument with a name is in the place of its field, which the type
-         checker has seen to. *)
-      let arguments =
-        List.map
-          (fun argument -> expression context (Ast.argument_value argument))
-          arguments
-      in
-      match foreign_function context callee with
-      | Some (key, _) -> foreign_call context key arguments
-      | None -> Js.Call (expression context callee, arguments))
+         checker has seen to, and the value before a [|>] comes first. *)
+      match called expr with
+      | Some (callee, arguments) -> (
+          let arguments = List.map (expression context) arguments in
+          match foreign_function context callee with
+          | Some (key, _) -> foreign_call context key arguments
+          | None -> Js.Call (expression context callee, arguments))
+      | None -> invalid_arg "Codegen: a call that calls nothing")
   | If (condition, then_branch, else_branch) ->
       Js.Conditional
         ( expression context condition,
@@ -550,9 +568,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
    that grows with the square of its length. *)
 and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
   match (expr.node, loop) with
-  | Call ({ node = Var identifier; _ }, arguments), Some loop
-    when identifier = loop.callee ->
-      turn context loop (List.map Ast.argument_value arguments)
+  | (Call _ | Pipe _), Some loop when Option.is_some (calls loop.callee expr) ->
+      turn context loop (Option.get (calls loop.callee expr))
   | Let (locals, rest), _ ->
       let declared = List.concat_map (local context) locals in
       declared @ body context loop rest

@@ -73,6 +73,9 @@
     what the values are built from; the type checker says which comparisons
     those are. The helper goes along a list in a loop.
 
+    A pipe is the call it stands for: [value |> f(a)] compiles to what
+    [f(value, a)] does, and it is a call wherever the rest of this says one.
+
     A function that calls itself as the last thing it does becomes a loop: the
     call gives the parameters their next values and goes round again, so it
     takes no stack however long it goes on. The last thing a function does is

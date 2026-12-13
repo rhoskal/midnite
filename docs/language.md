@@ -6,8 +6,7 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-a pipe operator and a type for one character, are
-[at the end](#designed-not-implemented-yet).
+a type for one character, are [at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
 
@@ -224,8 +223,11 @@ main : List(String)
   shape a [function type](#function-types) has. A name can be written only
   where a function is called by its own name: a `fun` of the file or of a
   `let` block, or one of another module, as in
-  `Text.pad("7", ~width = 2, ~fill = "0")`. A function that is passed along,
-  held in a value or returned from a call takes its arguments by position.
+  `Text.pad("7", ~width = 2, ~fill = "0")`. A call on the right of a
+  [`|>`](#the-pipe-operator) is such a call, with its first argument on the
+  left: `"7" |> pad(~width = 2, ~fill = "0")`. A function that is passed
+  along, held in a value or returned from a call takes its arguments by
+  position.
 - **A parameter without a `~` takes no name.** `column(~text = "total", …)`
   is an error that says to write the value on its own.
 - **A use is written the way its declaration is.** A parameter is declared
@@ -251,6 +253,7 @@ Spellings from other languages are errors that say what to write:
 | Name | `total` |
 | Constructor | `True`, `None`, `Circle(1.0)` |
 | Function call | `add(1, 2)`, `one()`, `adder(3)(10)` |
+| Pipe | `numbers \|> List.length()` |
 | Operator | `a + b`, `not ready`, `-n`, `first :: rest` |
 | Parentheses | `(a + b) * c` |
 | Conditional | `if n < 0 then 0 else n` |
@@ -1190,6 +1193,7 @@ group from the left unless noted.
 | `not` (prefix) | `Bool` | `Bool` | `not a == b` means `not (a == b)` |
 | `==` `/=` | two values of one type that holds no function | `Bool` | Cannot be chained |
 | `<` `<=` `>` `>=` | two `Int`s or two `Float`s | `Bool` | Cannot be chained |
+| `\|>` | a value and a call that takes it first | what the call returns | [What is on its right is a call](#the-pipe-operator) |
 | `::` | an element and a list of its type | that list type | Groups from the right: `1 :: 2 :: []` |
 | `++` | two lists of one type | that list type | Groups from the right, and with `::`: `a :: b ++ c` is `a :: (b ++ c)` |
 | `<>` | `String` | `String` | Groups from the right |
@@ -1210,7 +1214,9 @@ group from the left unless noted.
 `<>` binds tighter than `::` and `++`, and all three sit between arithmetic and
 the comparisons: `first <> separator :: rest` puts a joined `String` in front
 of a list, `n + 1 :: rest` puts a sum in front of one, and
-`a ++ b == c` compares the appended list.
+`a ++ b == c` compares the appended list. A [`|>`](#the-pipe-operator) sits
+below those three and above the comparisons, so it passes on a whole sum or a
+whole list, and what its call returns is compared.
 
 Spellings from other languages are reported with the Midnite one: `/`, `//`,
 `%`, `**`, `!=`, `&&`, `||`, `=>`, a `\` in front of a function's parameters
@@ -1273,6 +1279,117 @@ main = None == None                              # error: nothing says what `a` 
 A `match` needs to know none of this:
 `match tree with | Leaf -> True | _ -> False end` works for every tree and
 asks nothing of what the tree holds.
+
+### The pipe operator
+
+`|>` passes the value on its left to the call on its right, as the first
+argument of that call:
+
+```
+fun even?(n) = n mod 2 == 0
+
+main =
+  List.range(1, ~through = 10)
+  |> List.filter(even?)
+  |> List.take(~count = 3)
+  |> List.map(Int.to_string)
+  |> List.join(~separator = ", ")
+```
+
+`midnite run` prints `2, 4, 6`. Without the pipe the same calls nest, and
+read from the inside out:
+
+```
+main =
+  List.join(
+    List.map(
+      List.take(List.filter(List.range(1, ~through = 10), even?), ~count = 3),
+      Int.to_string
+    ),
+    ~separator = ", "
+  )
+```
+
+- **`value |> f(a, b)` means `f(value, a, b)`.** The value goes in front of
+  the arguments that are written. A pipe is another way to write a call and
+  nothing more: the types, the names of the arguments and what the program
+  does are those of the call.
+- **What stands on the right is a call, with its parentheses:**
+  `numbers |> List.length()`. A function is called with parentheses here as
+  everywhere, and a name without them is the function as a value, so
+  `numbers |> List.length` is an error that says to write `List.length()`.
+  So is an `fn` on the right, and anything else that is not a call.
+- **Anything that can be called can be piped into,** by the one rule: a
+  `fun` of the file or of another module, a parameter or a value that holds
+  a function, and a [constructor](#constructors) that carries data without
+  names, so that `n |> Some()` is `Some(n)`.
+- **The value is always the first argument.** `10 |> adder(3)` is
+  `adder(10, 3)`, an error where `adder` takes one argument, and never
+  `adder(3)(10)`: the function that `adder(3)` returns is called with its own
+  parentheses, `10 |> adder(3)()`. Nothing marks another place for the value
+  to go to. A value that is not the first argument of the next call gets a
+  name in a `let`, or the call is written out.
+- **An argument with a name is given by name, as in any call.**
+  `numbers |> List.take(~count = 3)` is the call
+  `List.take(numbers, ~count = 3)`, and `numbers |> List.take(3)` is the
+  error that `List.take(numbers, 3)` is. A piped call names its function, so
+  [the names](#named-arguments) are checked wherever they are in a call that
+  is written out.
+- **The value takes the place of a parameter without a `~`.** So nothing is
+  piped into a function whose first parameter has a `~`, into a function
+  without parameters, or into a constructor that
+  [names its data](#named-data), which is given by name.
+- **`|>` binds more loosely than the operators that make a value and more
+  tightly than the ones that ask about one.** It has a row of its own in the
+  [table](#operators), between the comparisons and `::` and `++`:
+
+  ```
+  a + b |> Int.to_string()            # pipes the sum
+  first :: rest |> List.reverse()     # reverses the whole list
+  numbers |> List.length() == 3       # compares what the call returns
+  not numbers |> List.empty?()        # not (numbers |> List.empty?())
+  x == y |> f()                       # x == (y |> f())
+  ```
+
+- **It groups from the left:** `a |> f() |> g()` is `g(f(a))`.
+- **An operator that binds more tightly takes the call with it.**
+  `numbers |> List.length() + 1` pipes into `List.length() + 1`, which is
+  not a call, so it is an error that says to put the pipeline in
+  parentheses: `(numbers |> List.length()) + 1`.
+- **A pipeline is written over as many lines as it needs.** Whitespace is
+  not significant, and no expression starts with `|>`, so a line that begins
+  with one goes on with the expression above it. That is the habit, and not
+  a rule: `|>` at the end of a line means the same.
+- **`if`, `let` and `fn` extend as far to the right as they can,** past a
+  `|>` as past any other operator. A pipe that follows one belongs to its
+  last part:
+
+  ```
+  if ready then numbers else []
+  |> List.map(double)                 # else ([] |> List.map(double))
+  ```
+
+  To pipe the whole `if`, put it in parentheses. A `match` ends at its
+  `end`, so `match … end |> f()` pipes the `match`.
+- **`|>` is one token.** In a branch of a `match`, a line that starts with
+  `|>` goes on with the body of the branch, and one that starts with `|` is
+  the next branch.
+- **Types are settled in reading order,** as everywhere: the value first,
+  then the arguments. The parameter of an `fn` in a later step has its type
+  from the value that reaches it, as in
+  `users |> List.map(fn (user) -> user.name)`.
+- **An error speaks of what is written.** A value that does not fit the
+  first parameter is reported at the value: "the value before a `|>` is the
+  first argument of `List.take`, which must be a List(a), but this is an
+  Int". A call with too many arguments or too few says how many the function
+  takes and where the ones it got are: "`List.length` takes 1 argument, but
+  this call passes 2: the value before the `|>` and 1 between the
+  parentheses". Where a message counts, as in "argument 2 of `pad`", it
+  counts the way the function declares its parameters, and the value before
+  the `|>` is argument 1.
+- **The JavaScript is that of the call:** `f(value, a, b)`. A function that
+  calls itself through a pipe as the last thing it does is
+  [a loop](#javascript-output), like one that calls itself directly.
 
 ## Modules
 
@@ -1948,6 +2065,7 @@ expr        = "if" expr "then" expr "else" expr
             | "match" expr "with" branch { branch } "end"
             | prefix-op expr
             | expr binary-op expr
+            | expr "|>" expr
             | expr "(" [ argument { "," argument } ] ")"
             | expr "." lower
             | [ module-name "." ] upper "(" ".." expr "," argument
@@ -1976,6 +2094,7 @@ escape      = "\n" | "\t" | "\r" | '\"' | "\\" | "\u{" hex { hex } "}" ;
 
 Operator precedence is given by the table above rather than by the grammar,
 and `::` groups from the right in a `pattern` as it does in an `expr`. The
+`expr` on the right of a `|>` is a [call](#the-pipe-operator). The
 `pattern` of a `local` starts with an `upper`, names at least one part and
 [matches every value](#patterns-in-a-let). A
 `character` is any character but `"`, `\`, a line break and the other control
@@ -2015,6 +2134,7 @@ and `foreign` is a `lower` everywhere else.
 | A name of another module, written with its module or without | `$Shape.area`, `$Geometry$Shape.area` |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
 | A [named](#named-arguments) parameter and its argument, `~width` and `~width = 3` | The parameter and the argument in their places, `width` and `3`: a name is checked and dropped |
+| A [pipe](#the-pipe-operator), `value \|> f(a, b)` | The call, `f(value, a, b)`. A pipeline is its calls, one inside the next |
 | A `fun` that calls itself as the last thing it does | `function f(a, b) { while (true) { … } }`: such a call assigns the parameters their next values, `a = …; b = …;`, and goes round with `continue` |
 | Type annotations, generic functions, constraints | Nothing: types are checked and dropped, a generic function is one JavaScript function, and nothing is passed for a constraint |
 | Top-level value | `const`, emitted after the functions, in the order the values need each other |
@@ -2094,7 +2214,8 @@ Limits that come from the JavaScript backend, not from the language:
 - **A function that calls itself as the last thing it does is a loop,** and
   takes no stack however often it goes round. The last thing a function does
   is its body, and from there the branches of an `if` or a `match`, what
-  follows the `in` of a `let`, and the right side of an `and` or an `or`. The
+  follows the `in` of a `let`, and the right side of an `and` or an `or`. A
+  call on the right of a `|>` is a call like any other there. The
   `contains?` in [Lists](#lists) ends that way, and so does any function that
   carries its answer along in a parameter:
 
@@ -2186,118 +2307,15 @@ The compiler rejects everything in this section today. The design is settled
 enough to write down, so that new work heads the same way. The points still
 open are in [decisions.md](decisions.md).
 
-### The pipe operator
+### What other languages write for a pipe
 
-`|>` passes the value on its left to the call on its right, as the first
-argument of that call:
-
-```
-fun even?(n) = n mod 2 == 0
-
-main =
-  List.range(1, ~through = 10)
-  |> List.filter(even?)
-  |> List.take(~count = 3)
-  |> List.map(Int.to_string)
-  |> List.join(~separator = ", ")
-```
-
-`midnite run` will print `2, 4, 6`. Without the pipe the same calls nest, and
-read from the inside out:
-
-```
-main =
-  List.join(
-    List.map(
-      List.take(List.filter(List.range(1, ~through = 10), even?), ~count = 3),
-      Int.to_string
-    ),
-    ~separator = ", "
-  )
-```
-
-- **`value |> f(a, b)` means `f(value, a, b)`.** The value goes in front of
-  the arguments that are written. A pipe is another way to write a call and
-  nothing more: the types, the names of the arguments and what the program
-  does are those of the call.
-- **What stands on the right is a call, with its parentheses:**
-  `numbers |> List.length()`. A function is called with parentheses here as
-  everywhere, and a name without them is the function as a value, so
-  `numbers |> List.length` is an error that says to write `List.length()`.
-  So is an `fn` on the right, and anything else that is not a call.
-- **Anything that can be called can be piped into,** by the one rule: a
-  `fun` of the file or of another module, a parameter or a value that holds
-  a function, and a [constructor](#constructors) that carries data without
-  names, so that `n |> Some()` is `Some(n)`.
-- **The value is always the first argument.** `10 |> adder(3)` is
-  `adder(10, 3)`, an error where `adder` takes one argument, and never
-  `adder(3)(10)`: the function that `adder(3)` returns is called with its own
-  parentheses, `10 |> adder(3)()`. Nothing marks another place for the value
-  to go to. A value that is not the first argument of the next call gets a
-  name in a `let`, or the call is written out.
-- **An argument with a name is given by name, as in any call.**
-  `numbers |> List.take(~count = 3)` is the call
-  `List.take(numbers, ~count = 3)`, and `numbers |> List.take(3)` is the
-  error that `List.take(numbers, 3)` is. A piped call names its function, so
-  [the names](#named-arguments) are checked wherever they are in a call that
-  is written out.
-- **The value takes the place of a parameter without a `~`.** So nothing is
-  piped into a function whose first parameter has a `~`, into a function
-  without parameters, or into a constructor that
-  [names its data](#named-data), which is given by name.
-- **`|>` binds more loosely than the operators that make a value and more
-  tightly than the ones that ask about one.** It has a row of its own in the
-  [table](#operators), between the comparisons and `::` and `++`:
-
-  ```
-  a + b |> Int.to_string()            # pipes the sum
-  first :: rest |> List.reverse()     # reverses the whole list
-  numbers |> List.length() == 3       # compares what the call returns
-  not numbers |> List.empty?()        # not (numbers |> List.empty?())
-  x == y |> f()                       # x == (y |> f())
-  ```
-
-- **It groups from the left:** `a |> f() |> g()` is `g(f(a))`.
-- **An operator that binds more tightly takes the call with it.**
-  `numbers |> List.length() + 1` pipes into `List.length() + 1`, which is
-  not a call, so it is an error that says to write
-  `(numbers |> List.length()) + 1`.
-- **A pipeline is written over as many lines as it needs.** Whitespace is
-  not significant, and no expression starts with `|>`, so a line that begins
-  with one goes on with the expression above it. That is the habit, and not
-  a rule: `|>` at the end of a line means the same.
-- **`if`, `let` and `fn` extend as far to the right as they can,** past a
-  `|>` as past any other operator. A pipe that follows one belongs to its
-  last part:
-
-  ```
-  if ready then numbers else []
-  |> List.map(double)                 # else ([] |> List.map(double))
-  ```
-
-  To pipe the whole `if`, put it in parentheses. A `match` ends at its
-  `end`, so `match … end |> f()` pipes the `match`.
-- **`|>` is one token.** In a branch of a `match`, a line that starts with
-  `|>` goes on with the body of the branch, and one that starts with `|` is
-  the next branch. `| >` with a space between is an error that says to write
-  `|>`.
-- **Types are settled in reading order,** as everywhere: the value first,
-  then the arguments. The parameter of an `fn` in a later step has its type
-  from the value that reaches it, as in
-  `users |> List.map(fn (user) -> user.name)`.
-- **An error speaks of what is written.** A value that does not fit the
-  first parameter is reported at the value, as the value before the `|>`. A
-  call with too many arguments or too few says how many the function takes,
-  and that one of those passed is the value before the `|>`.
-- **The JavaScript is that of the call:** `f(value, a, b)`. A function that
-  calls itself through a pipe as the last thing it does is
-  [a loop](#javascript-output), like one that calls itself directly.
-
-Spellings from other languages will be errors that say what to write:
+The [pipe operator](#the-pipe-operator) is built. These spellings from other
+languages will be errors that say what to write:
 
 | Written | What the error says |
 |---|---|
 | `numbers \| List.map(f)` | `\|` is not an operator: `\|>` passes a value to a function, and `or` stands between two `Bool`s |
+| `x \| > f()` | To write `\|>` without a space |
 | `f <\| x`, `f $ x` | To write the call with its parentheses, `f(x)` |
 | `f >> g`, `f << g` | That no operator makes one function of two: `fn (x) -> g(f(x))`, or a value piped through both |
 | `numbers.map(f)` | What it says today, to write `List.map(numbers, …)`, and that a chain of such calls is `numbers \|> List.map(…)` |

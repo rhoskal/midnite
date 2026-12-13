@@ -777,11 +777,12 @@ reopen.
 
 ## Why the pipe is this way
 
-The pipe and the two functions that chain an `Option` or a `Result` are
-designed, and [described](language.md#the-pipe-operator) as they will be.
-That the piped value is the first argument was never open: the library is
-data first, and every other value has a name. These are the choices in the
-rest that someone will want to reopen.
+The pipe is built, and [described](language.md#the-pipe-operator) as it is.
+The two functions that chain an `Option` or a `Result` are
+[designed](language.md#chaining-an-option-or-a-result). That the piped value
+is the first argument was never open: the library is data first, and every
+other value has a name. These are the choices in the rest that someone will
+want to reopen.
 
 - **The right of a pipe is a call, with its parentheses.** Elm, F#, OCaml
   and Gleam pipe into a bare name, `numbers |> List.length`. Here a call has
@@ -928,11 +929,11 @@ as chosen parses without conflicts. These are the walls nearby:
   them: `name : value` for an argument; a `;` between the unnamed and the
   named parameters, in place of the `~`; a second name for a parameter,
   `from = low : Int`; a constructor pattern in place of a parameter; `..` for
-  the other fields in a pattern; `match a, b with` and `| p, q -> …`; a pipe,
-  `|>`; and a range, `a..b` or `[a..b]`, beside the `..` of an update, though
-  the two ranges still conflict with each other. Records in braces parse as
-  a whole too: a literal, a type with a row variable, `{ point | x = 1.0 }`,
-  a pattern, and a binding that starts with `{`.
+  the other fields in a pattern; `match a, b with` and `| p, q -> …`; and a
+  range, `a..b` or `[a..b]`, beside the `..` of an update, though the two
+  ranges still conflict with each other. Records in braces parse as a whole
+  too: a literal, a type with a row variable, `{ point | x = 1.0 }`, a
+  pattern, and a binding that starts with `{`.
 - **Walls that records found.** `point with (x = 1.0)` has 1 shift/reduce
   conflict with `match … with`. `point { x = 1.0 }` parses alone and has 1
   with a binding that starts with `{`. `record Point(x : Float)` has 1 with

@@ -105,6 +105,12 @@
       of another module: every such argument is there, under its name, in the
       order of the declaration. It is no part of the type of the function, so
       one that is passed along or held in a value is called by position.
+    - A pipe, [value |> f(a)], is checked as the call [f(value, a)]. The value
+      is the first argument, so it is checked before the ones between the
+      parentheses, and it takes the place of a parameter without a [~]: nothing
+      is piped into a first parameter that has one, into a function without
+      parameters or into a constructor that names its data. A message tells the
+      value before the [|>] from the arguments between the parentheses.
     - A dot reads a field of a value whose type has one constructor that names
       its data, and the type says which field is meant. Where nothing has said
       the type at the dot, the read waits for the end of the declaration it is

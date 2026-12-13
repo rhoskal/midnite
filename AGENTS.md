@@ -47,8 +47,8 @@ raise it instead of working around the rule.
 - **Few operators.** A function is the default, and a new operator has to
   earn its place. The aim is a language that does not fill up with symbols,
   as Haskell's libraries do, not one that never gets another. A pipe, `|>`,
-  is one that earns it: `value |> f(a)` means `f(value, a)`. It is designed,
-  in `docs/language.md`, and not built yet.
+  is one that earned it: `value |> f(a)` means `f(value, a)`, and what
+  stands on its right is always a call, with its parentheses.
 - **Whitespace is not significant.**
 - **`fun` declares a named function and `fn` an anonymous one.** A function
   with a name is always a `fun`: a value is never just an `fn`. Top-level
@@ -130,6 +130,14 @@ raise it instead of working around the rule.
   carries those of the functions it exposes, and a call is checked against
   them only where it names the function. The types never see a name, and the
   backend passes the arguments in the order they are written.
+- A pipe is a node of its own in the AST, with the value, the callee, the
+  arguments that are written and the place of the call. The parser sees to
+  it that the right of a `|>` is a call. The type checker checks the call
+  with the value as its first argument, and its messages tell that value
+  from the arguments between the parentheses. The backend has one function
+  that says what a call is, for a call and for a pipe, and compiles the two
+  alike, which is what makes a function that calls itself through a pipe a
+  loop.
 - The type of a value says which field a dot reads. A read whose value has
   no type yet waits for the end of the declaration it is in, as a comparison
   does, and the checker settles the reads before the comparisons. A local

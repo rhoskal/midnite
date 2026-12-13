@@ -2326,9 +2326,24 @@ let call_shape name (parameters : parameters) =
    declaration says, and no others. [parameters] is what the declaration says,
    for a [fun] that is called by its own name, [name]; anything else is called
    by position. The names are a check on what is written: once it passes, the
-   arguments stand in the order of the parameters. *)
-let named_as_declared (call : Location.t) ~name ~described
-    (parameters : parameters option) (arguments : Ast.argument list) =
+   arguments stand in the order of the parameters. [piped] is where the value
+   before a [|>] is, when the call is on the right of one: that value is the
+   first argument, and [arguments] are the ones after it. *)
+let named_as_declared ?(piped : Location.t option) (call : Location.t) ~name
+    ~described (parameters : parameters option) (arguments : Ast.argument list)
+    =
+  (* The value before a [|>] has no name to be passed by. *)
+  (match (piped, parameters, name) with
+  | Some value, Some ((first, true) :: _ as parameters), Some name ->
+      Diagnostics.fail value
+        ~hint:
+          (Printf.sprintf "write the call out: `%s`"
+             (call_shape name parameters))
+        (Printf.sprintf
+           "the argument `%s` of %s is passed by name, and the value before a \
+            `|>` has no name"
+           first described)
+  | _ -> ());
   let named =
     List.filter_map
       (fun (parameter, by_name) -> if by_name then Some parameter else None)
@@ -2353,7 +2368,11 @@ let named_as_declared (call : Location.t) ~name ~described
   in
   let not_by_name (given : string Ast.located) =
     Diagnostics.fail given.location
-      ~hint:"write the value on its own, in the place of that parameter"
+      ~hint:
+        (match (piped, parameters) with
+        | Some _, Some ((first, _) :: _) when first = given.node ->
+            "the value before the `|>` is the argument of that parameter"
+        | _ -> "write the value on its own, in the place of that parameter")
       (Printf.sprintf
          "the parameter `%s` of %s has no `~`, so its argument is not given by \
           name"
@@ -2414,11 +2433,24 @@ let named_as_declared (call : Location.t) ~name ~described
             | Field _ | Named _ -> None)
           arguments
       in
-      let unnamed = List.length parameters - List.length named in
+      (* The values that are written without a name: the value before a
+         [|>] is one that the function takes and that is not written here. A
+         function without parameters takes none, and the call is reported
+         for what it passes. *)
+      let unnamed =
+        max 0
+          (List.length parameters - List.length named
+          - if Option.is_some piped then 1 else 0)
+      in
       let missing =
         List.filter (fun parameter -> not (List.mem parameter given)) named
       in
-      let shape = Printf.sprintf "write `%s`" (call_shape name parameters) in
+      let shape =
+        match (piped, parameters) with
+        | Some _, _ :: after ->
+            Printf.sprintf "write `… |> %s`" (call_shape name after)
+        | _ -> Printf.sprintf "write `%s`" (call_shape name parameters)
+      in
       match (List.nth_opt positional unnamed, missing) with
       | Some (extra : Ast.expr), parameter :: _ ->
           (* A value on its own where an argument with a name belongs. *)
@@ -2982,7 +3014,10 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
                (Ast.unary_op_symbol op) (a expected) (a actual)));
       expected
   | Binary (op, left, right) -> infer_binary env expr op left right
-  | Call (callee, arguments) -> infer_call ?expected env expr callee arguments
+  | Call (callee, arguments) ->
+      infer_call ?expected env expr.location callee arguments
+  | Pipe { value; callee; arguments; call } ->
+      infer_call ?expected ~piped:value env call callee arguments
   | Access (value, field) -> (
       let value_type = infer env value in
       match resolve value_type with
@@ -3314,8 +3349,12 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
         env.equalities := (whole.location, left_type) :: !(env.equalities);
       Types.bool
 
-and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
-    (arguments : Ast.argument list) : Types.t =
+(* A call: [at] is where it is written. [piped] is the value before the [|>]
+   when the call is on the right of one. It is the first argument, in front
+   of [arguments], and the messages tell it from the ones that are written
+   between the parentheses. *)
+and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
+    (callee : Ast.expr) (arguments : Ast.argument list) : Types.t =
   let callee = unqualified env callee in
   (* Anything that is a function can be called. Messages name it when it has a
      name. *)
@@ -3370,7 +3409,9 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
            known about its type all the same: that its values are compared,
            which a function cannot be. *)
         let params =
-          List.map (fun _ -> Types.fresh ~level:env.level) arguments
+          List.map
+            (fun _ -> Types.fresh ~level:env.level)
+            (Option.to_list piped @ List.map Ast.argument_value arguments)
         in
         let result = Types.fresh ~level:env.level in
         match
@@ -3380,7 +3421,7 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
         | Ok () -> (params, result)
         | Error _ -> not_a_function ())
     | _ when match callee.node with Constructor _ -> true | _ -> false ->
-        takes_no_arguments call.location (Option.get name)
+        takes_no_arguments at (Option.get name)
     | _ -> not_a_function ()
   in
   (* The names of the data, where the callee is a constructor that names its
@@ -3399,8 +3440,8 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
             entry.parameters)
     | _ -> None
   in
-  (match (fields, callee.node) with
-  | [], Constructor name ->
+  (match (fields, callee.node, piped) with
+  | [], Constructor name, _ ->
       List.iter
         (fun (argument : Ast.argument) ->
           match argument with
@@ -3410,10 +3451,21 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
                 (Printf.sprintf "the data of `%s` has no names" name)
           | Named (field, _) -> no_tilde_in_data field)
         arguments
-  | [], _ ->
-      named_as_declared call.location ~name ~described parameters arguments
-  | fields, _ ->
-      line_up In_call call.location (Option.get name) fields
+  | [], _, _ ->
+      named_as_declared
+        ?piped:(Option.map (fun (value : Ast.expr) -> value.location) piped)
+        at ~name ~described parameters arguments
+  | fields, _, Some value ->
+      (* The data is given by name, every piece of it. *)
+      let name = Option.get name in
+      Diagnostics.fail value.location
+        ~hint:(Printf.sprintf "write the call out: `%s`" (by_name name fields))
+        (Printf.sprintf
+           "the data of `%s` is given by name, and the value before a `|>` has \
+            no name"
+           name)
+  | fields, _, None ->
+      line_up In_call at (Option.get name) fields
         (List.map (given_value fields) arguments));
   (* [~width] on its own passes the variable of that name. *)
   List.iter
@@ -3431,14 +3483,37 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
             (Printf.sprintf "there is no value named `%s` in scope" variable)
       | _ -> ())
     arguments;
-  let arguments = List.map Ast.argument_value arguments in
+  let written = List.length arguments in
+  let arguments =
+    Option.to_list piped @ List.map Ast.argument_value arguments
+  in
+  let is_piped = Option.is_some piped in
   let expected = List.length params in
   let actual = List.length arguments in
   if expected <> actual then
-    Diagnostics.fail call.location
+    Diagnostics.fail at
       ?hint:
         (first_hint
            [
+             (* [10 |> adder(3)], where it is what [adder(3)] returns that
+                takes the value. *)
+             (match (is_piped, resolve result) with
+             | true, Function _ when written = expected ->
+                 Some
+                   (Printf.sprintf
+                      "a `|>` puts its value in front of the arguments that \
+                       are written; to call the function that %s returns with \
+                       it, add `()` after the call"
+                      (match name with
+                      | Some _ -> described
+                      | None -> "this call"))
+             | true, _ when expected = 0 ->
+                 Some
+                   (Printf.sprintf
+                      "a `|>` passes its value as the first argument, and %s \
+                       takes none"
+                      described)
+             | _ -> None);
              (* [Pair(1, 2, 3)], as a language with tuples of any size
                 would have it. *)
              (match callee.node with
@@ -3454,10 +3529,19 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
              | _ -> None);
              settled_hint env callee;
            ])
-      (Printf.sprintf "%s takes %d %s, but this call passes %d" described
+      (Printf.sprintf "%s takes %d %s, but this call passes %d%s" described
          expected
          (plural expected "argument")
-         actual);
+         actual
+         (* The value before a [|>] is passed, and it is not written where
+            the others are. *)
+         (match (is_piped, written) with
+         | false, _ -> ""
+         | true, 0 -> ": the value before the `|>`"
+         | true, _ ->
+             Printf.sprintf
+               ": the value before the `|>` and %d between the parentheses"
+               written));
   (* The function of [Int] or of [Float] that is called, if it is one: its
      module and its name there. All of them are conversions so far. *)
   let conversion =
@@ -3517,12 +3601,32 @@ and infer_call ?expected env (call : Ast.expr) (callee : Ast.expr)
                        ~actual:argument_type;
                      settled_hint env callee;
                      in_progress_hint env callee index param;
+                     (* An argument is counted as the function declares it,
+                        and in a piped call the first is not written where
+                        the others are. *)
+                     (match
+                        Option.bind parameters (fun parameters ->
+                            List.nth_opt parameters index)
+                      with
+                     | Some (_, true) -> None
+                     | Some (_, false) | None ->
+                         if is_piped && index > 0 then
+                           Some
+                             (Printf.sprintf
+                                "the value before the `|>` is argument 1 of %s"
+                                described)
+                         else None);
                    ])
             (match
                ( List.nth_opt fields index,
                  Option.bind parameters (fun parameters ->
                      List.nth_opt parameters index) )
              with
+            | _ when is_piped && index = 0 ->
+                Printf.sprintf
+                  "the value before a `|>` is the first argument of %s, which \
+                   must be %s, but this is %s"
+                  described (a param) (a argument_type)
             | Some field, _ ->
                 Printf.sprintf "the field `%s` of %s must be %s, but this is %s"
                   field described (a param) (a argument_type)
