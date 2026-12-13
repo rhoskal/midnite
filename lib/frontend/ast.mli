@@ -75,6 +75,10 @@ type pattern_node =
       (** A [String] literal, given as the text it stands for. *)
   | PatternChar of Uchar.t
       (** A [Char] literal, given as the character it stands for. *)
+  | PatternPrefix of string * pattern
+      (** ["http:" <> rest]: a [String] that starts with that text, which is
+          never empty, with a pattern for what follows it. That pattern is a
+          name or [_]. *)
   | PatternList of pattern list
       (** A list of exactly as many elements as there are patterns, with a
           pattern for each: [[]], [[only]], [[first, second]]. *)

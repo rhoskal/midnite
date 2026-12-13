@@ -1369,11 +1369,6 @@ and parse_match parser : Ast.expr =
                       "a pattern cannot split a list where two were appended; \
                        match its first element and the rest with `first :: \
                        rest`"
-                | LessGreater ->
-                    (* ["http://" <> rest], as Elixir writes it. *)
-                    Some
-                      "a pattern matches a whole String; there is no pattern \
-                       for a part of one"
                 | _ -> None)
               (Printf.sprintf "expected `->` after this pattern, but found %s"
                  (found tok)));
@@ -1405,7 +1400,7 @@ and parse_match parser : Ast.expr =
 (* A pattern. [::] groups from the right, as it does in an expression, so the
    pattern after it is a whole pattern. *)
 and parse_pattern parser : Ast.pattern =
-  let first = parse_pattern_operand parser in
+  let first = parse_pattern_start parser in
   (* The token is read directly: what follows a pattern is for the caller to
      report. *)
   match parser.current.kind with
@@ -1417,7 +1412,117 @@ and parse_pattern parser : Ast.pattern =
         (Ast.PatternCons (first, rest))
   | _ -> first
 
-(* A pattern that [::] can stand next to. *)
+(* A pattern that [::] can stand next to: one for the start of a [String],
+   ["http:" <> rest], or else an operand. [<>] binds more tightly than [::],
+   as it does in an expression. The pattern has a literal on its left and a
+   name or [_] on its right, and every other way to write a [<>] in a pattern
+   is reported here, so that the message is the same inside another pattern.
+   The tokens are read directly: what follows a pattern is for the caller to
+   report. *)
+and parse_pattern_start parser : Ast.pattern =
+  let left = parse_pattern_operand parser in
+  let example =
+    "`\"http:\" <> rest` matches a String that starts with `http:`"
+  in
+  (* The name that stands after a [<>], if one does, for a hint to end with. *)
+  let rest_after_joiner () =
+    match (parser.current.kind, (peek_second parser).kind) with
+    | LessGreater, LowerIdent name -> Printf.sprintf " <> %s" name
+    | _ -> ""
+  in
+  match (parser.current.kind, left.node) with
+  | LessGreater, PatternString text -> (
+      ignore (advance parser);
+      let tok = peek parser in
+      match tok.kind with
+      | LowerIdent name ->
+          if name <> Ast.unused then no_question_mark tok "a name in a pattern";
+          ignore (advance parser);
+          let rest =
+            Ast.mk tok.location
+              (if name = Ast.unused then Ast.PatternWildcard
+               else Ast.PatternName name)
+          in
+          let whole = Location.merge left.location tok.location in
+          if text = "" then
+            Diagnostics.fail whole
+              ~hint:(Printf.sprintf "write `%s`" name)
+              (Printf.sprintf "`\"\" <> %s` matches every String" name);
+          (match parser.current.kind with
+          | LessGreater ->
+              Diagnostics.fail parser.current.location
+                ~hint:
+                  "nothing can be joined to it; take the rest apart in the \
+                   branch, where `String.ends_with?` asks about its end"
+                (Printf.sprintf
+                   "`%s` is the whole rest of the String, so the pattern ends \
+                    there"
+                   name)
+          | _ -> ());
+          Ast.mk whole (Ast.PatternPrefix (text, rest))
+      | String other ->
+          ignore (advance parser);
+          Diagnostics.fail
+            (Location.merge left.location tok.location)
+            ~hint:
+              (Printf.sprintf "write `%s%s`"
+                 (Token.string_literal (text ^ other))
+                 (rest_after_joiner ()))
+            "two literals that are joined in a pattern are written as one"
+      | _ ->
+          Diagnostics.fail tok.location
+            ~hint:
+              (example
+             ^ ", and `rest` is the name of what follows; `_` in its place \
+                names nothing")
+            (Printf.sprintf
+               "expected a name or `_` after `<>` in this pattern, but found %s"
+               (found tok)))
+  | LessGreater, PatternChar character ->
+      let text = Buffer.create 4 in
+      Buffer.add_utf_8_uchar text character;
+      let rest =
+        match rest_after_joiner () with "" -> " <> rest" | rest -> rest
+      in
+      Diagnostics.fail left.location
+        ~hint:
+          (Printf.sprintf "write `%s%s`"
+             (Token.string_literal (Buffer.contents text))
+             rest)
+        "a Char is not a String, and a String starts with a String"
+  | LessGreater, _ ->
+      ignore (advance parser);
+      Diagnostics.fail left.location
+        ~hint:
+          (match (left.node, parser.current.kind) with
+          | (PatternName _ | PatternWildcard), String suffix ->
+              Printf.sprintf
+                "a name there has nowhere to stop: %s; \
+                 `String.ends_with?(text, ~suffix = %s)` asks about the end of \
+                 one"
+                example
+                (Token.string_literal suffix)
+          | (PatternName _ | PatternWildcard), _ ->
+              "a name there has nowhere to stop: " ^ example
+          | _ -> example)
+        "only a String literal can stand on the left of `<>` in a pattern"
+  | ((PlusPlus | Plus) as joiner), PatternString text ->
+      let symbol = match joiner with Plus -> "+" | _ -> "++" in
+      let rest =
+        match (peek_second parser).kind with
+        | LowerIdent name -> name
+        | _ -> "rest"
+      in
+      Diagnostics.fail parser.current.location
+        ~hint:
+          (Printf.sprintf "write `%s <> %s`" (Token.string_literal text) rest)
+        (Printf.sprintf
+           "two Strings are joined with `<>`, in a pattern too, and not with \
+            `%s`"
+           symbol)
+  | _ -> left
+
+(* A pattern that [<>] or [::] can stand next to. *)
 and parse_pattern_operand parser : Ast.pattern =
   let tok = peek parser in
   let no_floats (at : Location.t) =
@@ -1687,6 +1792,14 @@ and parse_let parser : Ast.expr =
              every value, and a list can always be longer or shorter; use a \
              `match`"
           (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
+    | String _ when (peek_second parser).kind = LessGreater ->
+        (* ["http:" <> rest = url]. *)
+        Diagnostics.fail tok.location
+          ~hint:
+            "a binding takes a value apart only with a pattern that matches \
+             every value, and a String may start with something else; use a \
+             `match`"
+          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
     | Equals ->
         (* [(low, high) = …] after another binding, which has been read as a
            call, or a pattern that is no binding at all. *)
@@ -1748,6 +1861,7 @@ and parse_taken_apart parser : Ast.local =
     match pattern.node with
     | PatternName _ -> true
     | PatternWildcard | PatternInt _ | PatternString _ | PatternChar _ -> false
+    | PatternPrefix (_, rest) -> names rest
     | PatternList parts -> List.exists names parts
     | PatternCons (first, rest) -> names first || names rest
     | PatternConstructor (_, arguments) | PatternQualified (_, arguments) ->

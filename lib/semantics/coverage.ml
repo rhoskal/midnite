@@ -3,6 +3,7 @@ type pattern =
   | Number of int64
   | Text of string
   | Character of Uchar.t
+  | Prefix of string
   | Constructed of string * pattern list
 
 type siblings = string -> (string * int) list
@@ -33,20 +34,38 @@ let specialize constructor arity rows =
       | Constructed (name, arguments), rest ->
           if name = constructor then Some (arguments @ rest) else None
       | Anything, rest -> Some (anything arity @ rest)
-      | (Number _ | Text _ | Character _), _ -> None)
+      | (Number _ | Text _ | Character _ | Prefix _), _ -> None)
     rows
 
 (* The rows that can still match when the first value is the one that
    [literal] stands for, a [Number], a [Text] or a [Character], without that
-   value. *)
+   value. A [Text] is also matched by a [Prefix] that it starts with. *)
 let specialize_literal literal rows =
   List.filter_map
     (fun row ->
-      match first_of row with
-      | ((Number _ | Text _ | Character _) as other), rest ->
+      match (first_of row, literal) with
+      | (Prefix start, rest), Text text ->
+          if String.starts_with ~prefix:start text then Some rest else None
+      | (Prefix _, _), _ -> None
+      | (((Number _ | Text _ | Character _) as other), rest), _ ->
           if other = literal then Some rest else None
+      | (Anything, rest), _ -> Some rest
+      | (Constructed _, _), _ -> None)
+    rows
+
+(* The rows that match every [String] that starts with [start], without that
+   value: the ones that take anything, and a [Prefix] that [start] starts
+   with. Among the strings that start with [start], fewest rows match one that
+   goes on with a character that no row names, and these are the rows that
+   match that one. *)
+let specialize_prefix start rows =
+  List.filter_map
+    (fun row ->
+      match first_of row with
+      | Prefix shorter, rest ->
+          if String.starts_with ~prefix:shorter start then Some rest else None
       | Anything, rest -> Some rest
-      | Constructed _, _ -> None)
+      | (Number _ | Text _ | Character _ | Constructed _), _ -> None)
     rows
 
 (* The rows that match whatever the first value is, without that value. *)
@@ -55,11 +74,11 @@ let default rows =
     (fun row ->
       match first_of row with
       | Anything, rest -> Some rest
-      | (Number _ | Text _ | Character _ | Constructed _), _ -> None)
+      | (Number _ | Text _ | Character _ | Prefix _ | Constructed _), _ -> None)
     rows
 
 (* The constructors that the first patterns of [rows] name, and the numbers,
-   strings and characters. *)
+   strings, starts of strings and characters. *)
 let named rows =
   List.fold_left
     (fun (constructors, literals) row ->
@@ -68,7 +87,7 @@ let named rows =
           ( (if List.mem name constructors then constructors
              else name :: constructors),
             literals )
-      | ((Number _ | Text _ | Character _) as literal), _ ->
+      | ((Number _ | Text _ | Character _ | Prefix _) as literal), _ ->
           (constructors, literal :: literals)
       | Anything, _ -> (constructors, literals))
     ([], []) rows
@@ -94,6 +113,7 @@ let rec useful ~siblings rows row =
         (arguments @ rest)
   | ((Number _ | Text _ | Character _) as literal) :: rest ->
       useful ~siblings (specialize_literal literal rows) rest
+  | Prefix start :: rest -> useful ~siblings (specialize_prefix start rows) rest
   | Anything :: rest -> (
       match constructors ~siblings rows with
       | Some (all, None) ->
@@ -108,8 +128,9 @@ let rec useful ~siblings rows row =
       | Some (_, Some _) | None ->
           (* Some value starts with none of what the rows name: a constructor
              that is left out or, since no list of them is complete, another
-             number, another string or another character. Only the rows that
-             take anything can stop it. *)
+             number, another string or another character. A string can start
+             with none of what the rows say one starts with, too. Only the
+             rows that take anything can stop it. *)
           useful ~siblings (default rows) rest)
 
 (* A list of [width] values that no row matches, as patterns. *)
@@ -139,11 +160,30 @@ let rec uncovered ~siblings rows width =
         let first =
           match snd (named rows) with
           | [] -> Anything
-          | Text _ :: _ as texts ->
-              (* The empty string, or else the shortest run of the letter [a]
-                 that no row names. *)
+          | (Text _ | Prefix _) :: _ as texts ->
+              (* The empty string, which starts with nothing that a row can
+                 name, or else the shortest run of one letter that no row
+                 names: the first letter from [a] on that no row has a string
+                 start with. *)
+              let starts letter =
+                List.exists
+                  (fun text ->
+                    match text with
+                    | Prefix start -> String.starts_with ~prefix:letter start
+                    | _ -> false)
+                  texts
+              in
+              let rec letter_from candidate =
+                let letter = Buffer.create 4 in
+                Buffer.add_utf_8_uchar letter candidate;
+                let letter = Buffer.contents letter in
+                if starts letter then letter_from (Uchar.succ candidate)
+                else letter
+              in
+              let letter = letter_from (Uchar.of_char 'a') in
               let rec unused candidate =
-                if List.mem (Text candidate) texts then unused (candidate ^ "a")
+                if List.mem (Text candidate) texts then
+                  unused (candidate ^ letter)
                 else candidate
               in
               Text (unused "")
@@ -196,6 +236,8 @@ let rec to_string pattern =
   | Number number -> Int64.to_string number
   | Text text -> Frontend.Token.string_literal text
   | Character character -> Frontend.Token.char_literal character
+  | Prefix start ->
+      Printf.sprintf "%s <> _" (Frontend.Token.string_literal start)
   | Constructed (name, [ _; _ ]) when name = cons -> (
       match front [] pattern with
       | elements, Constructed (name, []) when name = empty_list ->

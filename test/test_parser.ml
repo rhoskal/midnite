@@ -1934,6 +1934,264 @@ let () =
             (parses_as {|(match x [["a", _] -> 1] ["b" :: _ -> 2])|}
                {|match x with | ["a", _] -> 1 | "b" :: _ -> 2 end|});
         ] );
+      ( "patterns for the start of a String",
+        [
+          test_case "a literal, then a name for the rest" `Quick
+            (parses_as {|(match x ["http:" <> rest -> 1] [_ -> 2])|}
+               {|match x with | "http:" <> rest -> 1 | _ -> 2 end|});
+          test_case "a rest that is not named" `Quick
+            (parses_as {|(match x ["#" <> _ -> 1] [_ -> 2])|}
+               {|match x with | "#" <> _ -> 1 | _ -> 2 end|});
+          test_case "the literal is written with its escapes" `Quick
+            (parses_as {|(match x ["a\n" <> rest -> 1])|}
+               {|match x with | "\u{61}\n" <> rest -> 1 end|});
+          test_case "inside a constructor" `Quick
+            (parses_as {|(match x [Some("id:" <> id) -> 1])|}
+               {|match x with | Some("id:" <> id) -> 1 end|});
+          test_case "as a field of a constructor" `Quick
+            (parses_as {|(match x [Link(url = "http:" <> rest) -> 1])|}
+               {|match x with | Link(url = "http:" <> rest) -> 1 end|});
+          test_case "in a list" `Quick
+            (parses_as {|(match x [["set", "x=" <> value] -> 1])|}
+               {|match x with | ["set", "x=" <> value] -> 1 end|});
+          test_case "<> binds more tightly than ::" `Quick (fun () ->
+              match
+                (parse {|match x with | "--" <> flag :: rest -> 1 end|}).node
+              with
+              | Ast.Match
+                  {
+                    branches =
+                      [
+                        {
+                          pattern =
+                            {
+                              node =
+                                PatternCons
+                                  ( {
+                                      node =
+                                        PatternPrefix
+                                          ( "--",
+                                            { node = PatternName "flag"; _ } );
+                                      _;
+                                    },
+                                    { node = PatternName "rest"; _ } );
+                              _;
+                            };
+                          _;
+                        };
+                      ];
+                    _;
+                  } ->
+                  ()
+              | _ -> fail "expected a list whose first element has a start");
+          test_case "after the two colons" `Quick
+            (parses_as {|(match x [first :: "--" <> flag -> 1])|}
+               {|match x with | first :: "--" <> flag -> 1 end|});
+          test_case "in parentheses" `Quick
+            (parses_as {|(match x ["a" <> rest -> 1])|}
+               {|match x with | ("a" <> rest) -> 1 end|});
+          test_case "a literal in parentheses" `Quick
+            (parses_as {|(match x ["a" <> rest -> 1])|}
+               {|match x with | ("a") <> rest -> 1 end|});
+          test_case "the pattern covers the literal and the name" `Quick
+            (fun () ->
+              match (parse {|match x with | "ab" <> rest -> 1 end|}).node with
+              | Ast.Match
+                  {
+                    branches =
+                      [
+                        {
+                          pattern =
+                            { node = PatternPrefix (_, rest); _ } as pattern;
+                          _;
+                        };
+                      ];
+                    _;
+                  } ->
+                  check (pair int int) "pattern" (15, 27)
+                    (pattern.location.span.start, pattern.location.span.stop);
+                  check (pair int int) "rest" (23, 27)
+                    (rest.location.span.start, rest.location.span.stop)
+              | _ -> fail "expected a match of one branch");
+          test_case "a String on its own is still a whole String" `Quick
+            (fun () ->
+              match (parse {|match x with | "ab" -> 1 end|}).node with
+              | Ast.Match
+                  {
+                    branches =
+                      [ { pattern = { node = PatternString "ab"; _ }; _ } ];
+                    _;
+                  } ->
+                  ()
+              | _ -> fail "expected a String pattern");
+        ] );
+      ( "errors in a pattern for the start of a String",
+        [
+          test_case "a name on the left" `Quick
+            (fails_with
+               "1:23: only a String literal can stand on the left of `<>` in a \
+                pattern"
+               {|main = match x with | scheme <> rest -> 1 end|});
+          test_case "a name on the left is told why not" `Quick
+            (hints
+               "a name there has nowhere to stop: `\"http:\" <> rest` matches \
+                a String that starts with `http:`"
+               {|main = match x with | scheme <> rest -> 1 end|});
+          test_case "the end of a String" `Quick
+            (fails_with
+               "1:23: only a String literal can stand on the left of `<>` in a \
+                pattern"
+               {|main = match x with | name <> ".nite" -> 1 end|});
+          test_case "the end of a String is told the function that asks" `Quick
+            (hints
+               "a name there has nowhere to stop: `\"http:\" <> rest` matches \
+                a String that starts with `http:`; `String.ends_with?(text, \
+                ~suffix = \".nite\")` asks about the end of one"
+               {|main = match x with | name <> ".nite" -> 1 end|});
+          test_case "the end of a String inside a constructor" `Quick
+            (fails_with
+               "1:28: only a String literal can stand on the left of `<>` in a \
+                pattern"
+               {|main = match x with | Some(name <> ".nite") -> 1 end|});
+          test_case "a constructor on the left" `Quick
+            (fails_with
+               "1:23: only a String literal can stand on the left of `<>` in a \
+                pattern"
+               {|main = match x with | Some(a) <> rest -> 1 end|});
+          test_case "a constructor on the left is told what the pattern is"
+            `Quick
+            (hints
+               "`\"http:\" <> rest` matches a String that starts with `http:`"
+               {|main = match x with | Some(a) <> rest -> 1 end|});
+          test_case "an Int on the left" `Quick
+            (fails_with
+               "1:23: only a String literal can stand on the left of `<>` in a \
+                pattern"
+               {|main = match x with | 5 <> rest -> 1 end|});
+          test_case "two literals and a name" `Quick
+            (fails_with
+               "1:23: two literals that are joined in a pattern are written as \
+                one"
+               {|main = match x with | "a" <> "b" <> rest -> 1 end|});
+          test_case "two literals and a name are told the one literal" `Quick
+            (hints {|write `"ab" <> rest`|}
+               {|main = match x with | "a" <> "b" <> rest -> 1 end|});
+          test_case "two literals" `Quick
+            (fails_with
+               "1:23: two literals that are joined in a pattern are written as \
+                one"
+               {|main = match x with | "a" <> "b" -> 1 end|});
+          test_case "two literals are told the one literal" `Quick
+            (hints {|write `"ab"`|}
+               {|main = match x with | "a" <> "b" -> 1 end|});
+          test_case "two literals are joined with their escapes" `Quick
+            (hints {|write `"a\"\n" <> _`|}
+               {|main = match x with | "a\"" <> "\n" <> _ -> 1 end|});
+          test_case "the empty String on the left" `Quick
+            (fails_with {|1:23: `"" <> rest` matches every String|}
+               {|main = match x with | "" <> rest -> 1 end|});
+          test_case "the empty String on the left is told to write the name"
+            `Quick
+            (hints "write `rest`" {|main = match x with | "" <> rest -> 1 end|});
+          test_case "the empty String in front of _" `Quick
+            (fails_with {|1:23: `"" <> _` matches every String|}
+               {|main = match x with | "" <> _ -> 1 end|});
+          test_case "the empty String in front of _ is told to write _" `Quick
+            (hints "write `_`" {|main = match x with | "" <> _ -> 1 end|});
+          test_case "a Char on the left" `Quick
+            (fails_with
+               "1:23: a Char is not a String, and a String starts with a String"
+               "main = match x with | 'a' <> rest -> 1 end");
+          test_case "a Char on the left is told the String" `Quick
+            (hints {|write `"a" <> rest`|}
+               "main = match x with | 'a' <> rest -> 1 end");
+          test_case "a Char on the left keeps the _ after it" `Quick
+            (hints {|write `"a" <> _`|}
+               "main = match x with | 'a' <> _ -> 1 end");
+          test_case "a double quote as a Char on the left" `Quick
+            (hints {|write `"\"" <> rest`|}
+               "main = match x with | '\"' <> rest -> 1 end");
+          test_case "a Char on the left with no name after it" `Quick
+            (hints {|write `"a" <> rest`|}
+               "main = match x with | 'a' <> \"b\" -> 1 end");
+          test_case "the operator that appends lists" `Quick
+            (fails_with
+               "1:31: two Strings are joined with `<>`, in a pattern too, and \
+                not with `++`"
+               {|main = match x with | "http:" ++ rest -> 1 end|});
+          test_case "the operator that appends lists is told what to write"
+            `Quick
+            (hints {|write `"http:" <> rest`|}
+               {|main = match x with | "http:" ++ rest -> 1 end|});
+          test_case "a plus" `Quick
+            (fails_with
+               "1:31: two Strings are joined with `<>`, in a pattern too, and \
+                not with `+`"
+               {|main = match x with | "http:" + rest -> 1 end|});
+          test_case "a plus keeps the name after it" `Quick
+            (hints {|write `"http:" <> tail`|}
+               {|main = match x with | "http:" + tail -> 1 end|});
+          test_case "two names appended are still about lists" `Quick
+            (hints
+               "a pattern cannot split a list where two were appended; match \
+                its first element and the rest with `first :: rest`"
+               "main = match x with | a ++ b -> 1 end");
+          test_case "something joined to the rest" `Quick
+            (fails_with
+               "1:35: `rest` is the whole rest of the String, so the pattern \
+                ends there"
+               {|main = match x with | "a" <> rest <> "b" -> 1 end|});
+          test_case "something joined to the rest is told to look in the branch"
+            `Quick
+            (hints
+               "nothing can be joined to it; take the rest apart in the \
+                branch, where `String.ends_with?` asks about its end"
+               {|main = match x with | "a" <> rest <> "b" -> 1 end|});
+          test_case "a constructor on the right" `Quick
+            (fails_with
+               "1:30: expected a name or `_` after `<>` in this pattern, but \
+                found the name `Some`"
+               {|main = match x with | "a" <> Some(b) -> 1 end|});
+          test_case "a constructor on the right is told what the pattern is"
+            `Quick
+            (hints
+               "`\"http:\" <> rest` matches a String that starts with `http:`, \
+                and `rest` is the name of what follows; `_` in its place names \
+                nothing"
+               {|main = match x with | "a" <> Some(b) -> 1 end|});
+          test_case "a number on the right" `Quick
+            (fails_with
+               "1:30: expected a name or `_` after `<>` in this pattern, but \
+                found the number `5`"
+               {|main = match x with | "a" <> 5 -> 1 end|});
+          test_case "nothing on the right" `Quick
+            (fails_with
+               "1:30: expected a name or `_` after `<>` in this pattern, but \
+                found `->`"
+               {|main = match x with | "a" <> -> 1 end|});
+          test_case "a name that ends in a question mark" `Quick
+            (fails_with
+               "1:30: `rest?` is a name in a pattern, and only the name of a \
+                function can end in `?`"
+               {|main = match x with | "a" <> rest? -> 1 end|});
+          test_case "on the left of a binding in a let" `Quick
+            (fails_with
+               "1:12: expected a binding or `in`, but found the string \
+                `\"http:\"`"
+               {|main = let "http:" <> rest = url in rest|});
+          test_case "on the left of a binding is told to use a match" `Quick
+            (hints
+               "a binding takes a value apart only with a pattern that matches \
+                every value, and a String may start with something else; use a \
+                `match`"
+               {|main = let "http:" <> rest = url in rest|});
+          test_case "after another binding in a let" `Quick
+            (hints
+               "a binding takes a value apart only with a pattern that matches \
+                every value, and a String may start with something else; use a \
+                `match`"
+               "main = let a = 1\n\"http:\" <> rest = url in rest");
+        ] );
       ( "character patterns",
         [
           test_case "a Char" `Quick
@@ -3581,14 +3839,6 @@ let () =
         ] );
       ( "string pattern errors",
         [
-          test_case "the start of a String, as in Elixir" `Quick
-            (fails_with "1:31: expected `->` after this pattern, but found `<>`"
-               {|main = match x with | "http:" <> rest -> 1 end|});
-          test_case "the start of a String cannot be matched" `Quick
-            (hints
-               "a pattern matches a whole String; there is no pattern for a \
-                part of one"
-               {|main = match x with | "http:" <> rest -> 1 end|});
           test_case "a String beside a constructor" `Quick
             (fails_with "1:28: the arguments of a constructor go in parentheses"
                {|main = match x with | Some "a" -> 1 end|});

@@ -6,7 +6,7 @@ a program declares, with pattern matching, inferred types, generic functions
 and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-a pattern for the start of a `String`, are
+the order of a `String`, are
 [at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -912,9 +912,10 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
 - **A `String` has no order.** `<` and the other three are errors on it, and a
   `String` does not meet [`Comparable`](#constraints). Its order is
   [designed and not built](#the-order-of-a-string).
-- **A `String` pattern** matches that text and nothing else. There is no
-  pattern for a part of a `String`. One for the start of a `String` is
-  [designed and not built](#a-pattern-for-the-start-of-a-string).
+- **A `String` pattern** matches that text and nothing else, and
+  `"http:" <> rest` matches a `String` that starts with those characters:
+  see [a pattern for the start of a `String`](#a-pattern-for-the-start-of-a-string).
+  No pattern matches any other part of one.
 - **The functions over a `String`** are in the module
   [`String`](#list-and-string): `String.contains?("midnite", ~part = "nit")` is `True`. `List.join` makes one `String` out of a list of them.
 - **A `String` is taken apart by functions that count characters,** which
@@ -1212,6 +1213,7 @@ end
 | `Rectangle(width = w, height)`, `Rectangle(width, _)` | The same for a constructor that [names its data](#named-data): each part by the name of its field, in order |
 | `0`, `42`, `-1` | That `Int` |
 | `"hello"`, `""` | That `String` |
+| `"http:" <> rest`, `"#" <> _` | A `String` that [starts with those characters](#a-pattern-for-the-start-of-a-string). The name is the rest of it, which may be `""` |
 | `'a'`, `'\n'` | That [`Char`](#characters) |
 | `[]` | The empty list |
 | `[first, second]`, `[only]` | A list of exactly as many elements as there are patterns, if each pattern matches the element in its place |
@@ -1223,7 +1225,8 @@ end
 - Patterns nest to any depth: `Node(Leaf, here, _)`, `Some(Some(0))`,
   `Some(first :: _)`, `[[only]]`.
 - **`::` groups from the right,** as it does in an expression:
-  `first :: second :: rest` matches a list of two or more. Parentheses group
+  `first :: second :: rest` matches a list of two or more, and `<>` binds
+  more tightly than it does. Parentheses group
   the other way, as in `(first :: _) :: others` for a list whose first element
   is itself a list that is not empty. They only group: there are no tuples,
   and `(a, b)` is an error that says to write `Pair(a, b)`, the pattern of a
@@ -1268,7 +1271,8 @@ fun area(shape : Shape) : Float =
 - The check looks inside nested patterns: with the branches `Some(Circle(_))`
   and `None`, nothing matches `Some(Rectangle(_, _))`.
 - No list of numbers covers every `Int`, so a `match` on an `Int` ends with a
-  name or with `_`. The same goes for a `String` and for a `Char`.
+  name or with `_`. The same goes for a `String` and for a `Char`, and for
+  the [starts of a `String`](#a-pattern-for-the-start-of-a-string).
 - A list is covered by `[]` and `_ :: _` between them. Patterns in brackets
   each match one length, so they never cover a list on their own: with the
   branches `[]` and `[only]`, nothing matches `_ :: _ :: _`.
@@ -1276,6 +1280,67 @@ fun area(shape : Shape) : Float =
   a `_`, or after branches that between them match everything it does.
 
 A `match` therefore never fails while the program runs.
+
+### A pattern for the start of a `String`
+
+A `match` takes a `String` apart by how it starts, as it takes a list apart
+by its first element:
+
+```
+fun amount(text) =
+  text |> String.trim() |> String.to_int() |> Option.with_default(~fallback = 0)
+
+fun step(total, command) =
+  match command with
+  | "add " <> text -> total + amount(text)
+  | "sub " <> text -> total - amount(text)
+  | "reset" -> 0
+  | _ -> total
+  end
+
+main =
+  ["add 50", "sub 9", "reset", "add  40", "add two", "add 2"]
+  |> List.fold(step, ~initial = 0)
+```
+
+`midnite run` prints `42`.
+
+- **`"http:" <> rest` matches a `String` that starts with `http:`,** and
+  `rest` is what follows, which is `""` when nothing does. The pattern looks
+  like the expression that builds such a `String`, as `first :: rest` does
+  for a list.
+- **A literal stands on the left, and a name or `_` on the right.** That is
+  the whole pattern, and each of these is an error that says what to write:
+
+  | Written | What the error says |
+  |---|---|
+  | `scheme <> rest` | That only a `String` literal can stand on the left: a name there has nowhere to stop |
+  | `name <> ".nite"` | The same, and that `String.ends_with?` asks about the end of a `String` |
+  | `"a" <> "b" <> rest`, `"a" <> "b"` | To write the one literal: `"ab" <> rest`, `"ab"` |
+  | `"" <> rest` | That it matches every `String`: write `rest` |
+  | `'a' <> rest` | That a `Char` is not a `String`: write `"a" <> rest` |
+  | `"http:" ++ rest`, `"http:" + rest` | That two `String`s are joined with `<>` |
+  | `"a" <> rest <> "b"` | That the name is the whole rest of the `String`, so the pattern ends there |
+
+- **The characters are compared as `==` compares them.** Nothing is
+  normalised, and the pattern never cuts a character in two.
+- **`<>` binds more tightly than `::` in a pattern,** as in an expression:
+  `"--" <> flag :: rest` is a list whose first element starts with `--`.
+  The pattern nests inside others like any pattern: `Some("id:" <> id)`,
+  `["set", "x=" <> value]`.
+- **It says what it matches:** the value is a `String`, and so is the name.
+- **A branch that a start above it already takes is an error,** as any
+  branch that [can never be chosen](#every-case-is-covered) is:
+  `"https:" <> rest` under `"http" <> rest`, or `"http://x"` under it. The
+  longer of two starts comes first.
+- **No list of starts covers every `String`,** so the `match` still ends
+  with a name or with `_`.
+- **Only in a `match`.** On the left of a
+  [binding in a `let`](#patterns-in-a-let) it is an error that points to
+  `match`, since a `String` may start with something else.
+- **Only the start.** Nothing matches the end of a `String` or a part in
+  its middle: `String.ends_with?` and `String.contains?` ask, and
+  `String.split` cuts.
 
 ### Patterns in a `let`
 
@@ -2649,7 +2714,7 @@ pattern     = pattern "::" pattern
             | lower
             | "_"
             | [ "-" ] int
-            | string
+            | string [ "<>" ( lower | "_" ) ]
             | char ;
 part        = [ lower "=" ] pattern ;
 
@@ -2660,7 +2725,9 @@ escape      = "\n" | "\t" | "\r" | '\"' | "\'" | "\\"
 ```
 
 Operator precedence is given by the table above rather than by the grammar,
-and `::` groups from the right in a `pattern` as it does in an `expr`. The
+and `::` groups from the right in a `pattern` as it does in an `expr`, where
+`<>` binds more tightly than `::`. The `string` in front of a `<>` in a
+`pattern` is not empty. The
 `expr` on the right of a `|>` is a [call](#the-pipe-operator). The
 `pattern` of a `local` starts with an `upper`, names at least one part and
 [matches every value](#patterns-in-a-let). A
@@ -2736,6 +2803,7 @@ and `foreign` is a `lower` everywhere else.
 | `match` inside a larger expression | An arrow function that is called on the spot |
 | An `Int` pattern, `True`, `False` | `n === 0`, `b`, `!b` |
 | A `String` pattern | `s === "hello"` |
+| A pattern for the start of a `String`, `"http:" <> rest` | `s.startsWith("http:")`, and `const rest = s.slice(5);`: the length of the literal in UTF-16 units, which is known when the program is compiled |
 | A `Char` pattern | `c === 97` |
 | The patterns `[]`, `first :: rest`, `[only]` | Tests of `$` along the cells, as for the constructors of a declared type: `l.$ === "[]"`, `l.$ === "::"`, `l.$ === "::" && l.$1.$ === "[]"` |
 | A parameter written `_` | `_`, then `_$1`, `_$2`, … when there are several |
@@ -2909,10 +2977,10 @@ Until then a program that needs one declares it.
 One character has a type of its own, [`Char`](#characters), which is built,
 with its pattern and its order, and so is what
 [counts the characters of a `String` and reaches them](#the-characters-of-a-string),
-what [splits one, replaces a part of it and trims it](#splitting-replacing-and-trimming)
-and what [reads a number from one](#reading-a-number). Two parts of the
-design are left: a pattern will match the start of a `String`, and a
-`String` gets an order.
+what [splits one, replaces a part of it and trims it](#splitting-replacing-and-trimming),
+what [reads a number from one](#reading-a-number) and the
+[pattern for the start of one](#a-pattern-for-the-start-of-a-string). One
+part of the design is left: a `String` gets an order.
 
 - **Everything counts characters.** A character is a Unicode scalar value,
   which is what `\u{…}` writes. No function counts the units that a backend
@@ -2923,79 +2991,8 @@ design are left: a pattern will match the start of a `String`, and a
   the reader sees, a grapheme cluster, takes Unicode's tables to find, and
   will be a function in a library.
 - **The parts of the design:**
-  [a pattern for the start of a `String`](#a-pattern-for-the-start-of-a-string),
   [the order of a `String`](#the-order-of-a-string) and
   [what all of it asks of a backend](#what-these-ask-of-a-backend).
-
-### A pattern for the start of a `String`
-
-A [`match`](#pattern-matching) will take a `String` apart by how it starts,
-as it takes a list apart by its first element:
-
-```
-fun amount(text) =
-  text |> String.trim() |> String.to_int() |> Option.with_default(~fallback = 0)
-
-fun step(total, command) =
-  match command with
-  | "add " <> text -> total + amount(text)
-  | "sub " <> text -> total - amount(text)
-  | "reset" -> 0
-  | _ -> total
-  end
-
-main =
-  ["add 50", "sub 9", "reset", "add  40", "add two", "add 2"]
-  |> List.fold(step, ~initial = 0)
-```
-
-`midnite run` will print `42`.
-
-One [pattern](#patterns) is new:
-
-| Pattern | Matches |
-|---|---|
-| `"http:" <> rest`, `"#" <> _` | A `String` that starts with those characters. The name is the rest of it, which may be `""` |
-
-- **`"http:" <> rest` matches a `String` that starts with `http:`,** and
-  `rest` is what follows, which is `""` when nothing does. The pattern looks
-  like the expression that builds such a `String`, as `first :: rest` does
-  for a list.
-- **A literal stands on the left, and a name or `_` on the right.** That is
-  the whole pattern, and each of these is an error that says what to write:
-
-  | Written | What the error will say |
-  |---|---|
-  | `scheme <> rest` | That only a literal can stand on the left: a name there has nowhere to stop |
-  | `name <> ".nite"` | The same, and that `String.ends_with?` asks about the end of a `String` |
-  | `"a" <> "b" <> rest`, `"a" <> "b"` | To write the one literal: `"ab" <> rest`, `"ab"` |
-  | `"" <> rest` | That it matches every `String`: write `rest` |
-  | `'a' <> rest` | That a `Char` is not a `String`: write `"a" <> rest` |
-  | `"http:" ++ rest`, `"http:" + rest` | That two `String`s are joined with `<>` |
-
-- **The characters are compared as `==` compares them.** Nothing is
-  normalised, and the pattern never cuts a character in two.
-- **`<>` binds more tightly than `::` in a pattern,** as in an expression:
-  `"--" <> flag :: rest` is a list whose first element starts with `--`.
-  The pattern nests inside others like any pattern: `Some("id:" <> id)`,
-  `["set", "x=" <> value]`.
-- **It says what it matches:** the value is a `String`, and so is the name.
-- **A branch that a prefix above it already takes is an error,** as any
-  branch that [can never be chosen](#every-case-is-covered) is:
-  `"https:" <> rest` under `"http" <> rest`, or `"http://x"` under it. The
-  longer of two prefixes comes first.
-- **No prefix covers every `String`,** so the `match` still ends with a name
-  or with `_`.
-- **Only in a `match`.** On the left of a binding in a `let` it is an error
-  that points to `match`, since a `String` may start with something else.
-
-The [grammar](#grammar) gains a pattern:
-
-```
-pattern     = … | string "<>" ( lower | "_" ) ;
-```
-
-`<>` binds more tightly than `::` in a `pattern`.
 
 ### The order of a `String`
 
@@ -3093,13 +3090,11 @@ answer:
 - **A `Char` is a JavaScript number** [already](#javascript-output), the
   number of the character, which is what makes `<` and a `Char` pattern
   JavaScript's own `<` and `c === 97`. What reads a number is built too, and
-  checks the text before JavaScript's `Number` reads it.
+  checks the text before JavaScript's `Number` reads it, and so is the
+  pattern for the start of a `String`, which is `startsWith` and a `slice`.
 - **`<` on two `String`s, and on a type that a function leaves open, gets a
   helper** that compares by characters. JavaScript's `<` compares UTF-16
   units and puts `"\u{1F600}"` before `"\u{FF5E}"`.
-- **A pattern for the start of a `String`** is `text.startsWith("http:")`,
-  and the name is `text.slice(5)`: the length of the literal in UTF-16
-  units, which is known when the program is compiled.
 
 ### Strings that span lines
 

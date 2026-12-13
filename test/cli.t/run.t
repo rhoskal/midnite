@@ -1345,6 +1345,129 @@ and a literal in quotes where a number is needed is told to lose them.
   midnite: could not compile twice.nite
   [123]
 
+A pattern matches the start of a `String`: a literal, `<>`, and a name for
+what follows, which may be nothing. It nests inside other patterns, and binds
+more tightly than `::`.
+
+  $ midnite run library/commands.nite
+  Pair(42, Pair(["verbose", "", "out"], ["42", "", "?", "", "😀!", "only a smile", "é", ""]))
+  $ midnite check library/commands.nite
+  fun amount(text : String) : Int
+  fun step(total : Int, command : String) : Int
+  fun flags(arguments : List(String)) : List(String)
+  fun id(field : Option(String)) : String
+  fun after_smile(text : String) : String
+  main : Pair(Int, Pair(List(String), List(String)))
+
+In JavaScript the test is `startsWith`, and the rest is cut after the UTF-16
+units of the literal, which the compiler counts.
+
+  $ midnite build library/commands.nite -o commands/commands.mjs
+  Compiled library/commands.nite to commands/commands.mjs
+  $ grep -B 1 -A 2 -e 'startsWith' commands/commands.mjs
+  function step(total, command) {
+    if (command.startsWith("add ")) {
+      const text = command.slice(4);
+      return total + amount(text);
+    } else if (command.startsWith("sub ")) {
+      const text = command.slice(4);
+      return total - amount(text);
+  --
+        return $empty;
+      } else if (arguments$.$ === "::" && arguments$.$0.startsWith("--")) {
+        const flag = arguments$.$0.slice(2);
+        const rest = arguments$.$1;
+  --
+  function id(field) {
+    if (field.$ === "Some" && field.$0.startsWith("id:")) {
+      const number = field.$0.slice(3);
+      return number;
+  --
+  function after_smile(text) {
+    if (text.startsWith("😀é")) {
+      const rest = text.slice(3);
+      return rest;
+    } else if (text.startsWith("😀")) {
+      return "only a smile";
+    } else {
+
+A branch under a shorter start that it has can never be chosen, no list of
+starts covers every `String`, and only a literal can stand on the left.
+
+  $ cat > scheme.nite << EOF
+  > fun scheme(url) =
+  >   match url with
+  >   | "http" <> _ -> "web"
+  >   | "https:" <> _ -> "safe web"
+  >   | _ -> "other"
+  >   end
+  > main = scheme("https://midnite.dev")
+  > EOF
+  $ midnite run scheme.nite
+  scheme.nite:4:5: error: this branch can never be chosen
+  
+   4 |   | "https:" <> _ -> "safe web"
+     |     ^^^^^^^^^^^^^
+  
+  hint: `"http" <> _` on line 3 comes first and already matches everything this pattern does
+  
+  midnite: could not compile scheme.nite
+  [123]
+  $ cat > starts.nite << EOF
+  > fun kind(line) =
+  >   match line with
+  >   | "#" <> _ -> "a comment"
+  >   | "-" <> _ -> "an item"
+  >   end
+  > main = kind("# a")
+  > EOF
+  $ midnite run starts.nite
+  starts.nite:2:3: error: this `match` does not cover every case: nothing matches `""`
+  
+   2 |   match line with
+     |   ^^^^^
+  
+  hint: no list of strings covers every String; match the rest with a name or with `_`, as in `| _ -> …`
+  
+  midnite: could not compile starts.nite
+  [123]
+  $ cat > ending.nite << EOF
+  > fun source?(file) =
+  >   match file with
+  >   | name <> ".nite" -> True
+  >   | _ -> False
+  >   end
+  > main = source?("main.nite")
+  > EOF
+  $ midnite run ending.nite
+  ending.nite:3:5: error: only a String literal can stand on the left of `<>` in a pattern
+  
+   3 |   | name <> ".nite" -> True
+     |     ^^^^
+  
+  hint: a name there has nowhere to stop: `"http:" <> rest` matches a String that starts with `http:`; `String.ends_with?(text, ~suffix = ".nite")` asks about the end of one
+  
+  midnite: could not compile ending.nite
+  [123]
+  $ cat > joined.nite << EOF
+  > fun local?(url) =
+  >   match url with
+  >   | "http:" <> "//localhost" <> _ -> True
+  >   | _ -> False
+  >   end
+  > main = local?("http://localhost:8000")
+  > EOF
+  $ midnite run joined.nite
+  joined.nite:3:5: error: two literals that are joined in a pattern are written as one
+  
+   3 |   | "http:" <> "//localhost" <> _ -> True
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^
+  
+  hint: write `"http://localhost" <> _`
+  
+  midnite: could not compile joined.nite
+  [123]
+
 What a function of the library works on comes first, and every other value
 is given by name, so a call says what each of them is.
 

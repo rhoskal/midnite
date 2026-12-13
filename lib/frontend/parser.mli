@@ -63,10 +63,14 @@
     literal, a list of patterns in brackets, or two patterns with [::] between
     them, for the first element of a list and the rest. [::] groups to the
     right, as it does in an expression, and parentheses group a pattern without
-    leaving a node behind. A range of two literals, as in ['a'..'z'], is not a
-    pattern, and the error says to compare in the branch. A [_] on its own is
-    never a name: it stands for a parameter or a part of a pattern that is not
-    used, and it is rejected as an expression and as the name of a declaration.
+    leaving a node behind. A [String] literal with [<>] and a name or [_] after
+    it, as in ["http:" <> rest], is a pattern for the start of a [String], and
+    [<>] binds more tightly than [::]. Any other [<>] in a pattern is an error
+    that says what to write, and so is that pattern at the start of a binding of
+    a [let]. A range of two literals, as in ['a'..'z'], is not a pattern, and
+    the error says to compare in the branch. A [_] on its own is never a name:
+    it stands for a parameter or a part of a pattern that is not used, and it is
+    rejected as an expression and as the name of a declaration.
 
     Type annotations are optional everywhere they can be written: on the
     parameters of a [fun] or an [fn], after the parameters of a [fun], and on a

@@ -1525,6 +1525,123 @@ export { Full, Empty, f, main };
                {|type Slot(a) = Full(a) | Empty
 fun f(o) = match o with | Full("x" :: rest) -> rest | Full(other) -> other | Empty -> [] end
 main = f(Empty)|});
+          test_case "the start of a String is tested with startsWith" `Quick
+            (generates
+               {|function rest_of(url) {
+  if (url.startsWith("http:")) {
+    const rest = url.slice(5);
+    return rest;
+  } else {
+    return url;
+  }
+}
+
+const main = rest_of("http://x");
+
+export { rest_of, main };
+|}
+               {|fun rest_of(url) = match url with | "http:" <> rest -> rest | _ -> url end
+main = rest_of("http://x")|});
+          test_case "a rest that is not named is not cut off" `Quick
+            (generates
+               {|function comment$q(line) {
+  if (line.startsWith("#")) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+const main = comment$q("# a");
+
+export { comment$q, main };
+|}
+               {|fun comment?(line) = match line with | "#" <> _ -> True | _ -> False end
+main = comment?("# a")|});
+          test_case "the rest is cut after the UTF-16 units of the start" `Quick
+            (generates
+               {|function after(text) {
+  if (text.startsWith("😀é\"")) {
+    const rest = text.slice(4);
+    return rest;
+  } else {
+    return "";
+  }
+}
+
+const main = after("");
+
+export { after, main };
+|}
+               {|fun after(text) = match text with | "\u{1F600}é\"" <> rest -> rest | _ -> "" end
+main = after("")|});
+          test_case "the start of a String inside a constructor" `Quick
+            (generates
+               {|import * as $Option from "./midnite/Option.mjs";
+
+function id_of(field) {
+  if (field.$ === "Some" && field.$0.startsWith("id:")) {
+    const id = field.$0.slice(3);
+    return id;
+  } else {
+    return "";
+  }
+}
+
+const main = id_of($Option.None);
+
+export { id_of, main };
+|}
+               {|fun id_of(field) = match field with | Some("id:" <> id) -> id | _ -> "" end
+main = id_of(None)|});
+          test_case "the start of the first element of a list, in a loop" `Quick
+            (generates
+               {|const $empty = { $: "[]" };
+
+function $cons(first, rest) {
+  return { $: "::", $0: first, $1: rest };
+}
+
+function flags(arguments$, found) {
+  while (true) {
+    if (arguments$.$ === "[]") {
+      return found;
+    } else if (arguments$.$ === "::" && arguments$.$0.startsWith("--")) {
+      const flag = arguments$.$0.slice(2);
+      const rest = arguments$.$1;
+      arguments$ = rest;
+      found = $cons(flag, found);
+      continue;
+    } else {
+      const rest = arguments$.$1;
+      arguments$ = rest;
+      continue;
+    }
+  }
+}
+
+const main = flags($empty, $empty);
+
+export { flags, main };
+|}
+               {|fun flags(arguments, found) = match arguments with | [] -> found | "--" <> flag :: rest -> flags(rest, flag :: found) | _ :: rest -> flags(rest, found) end
+main = flags([], [])|});
+          test_case "the start of a value that is computed once" `Quick
+            (generates
+               {|const main = (() => {
+  const $m1 = "ab" + "c";
+  if ($m1.startsWith("a")) {
+    const rest = $m1.slice(1);
+    return rest;
+  } else {
+    const other = $m1;
+    return other;
+  }
+})();
+
+export { main };
+|}
+               {|main = match "ab" <> "c" with | "a" <> rest -> rest | other -> other end|});
         ] );
       ( "custom types",
         [

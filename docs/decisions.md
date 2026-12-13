@@ -868,11 +868,12 @@ rest that someone will want to reopen.
 `==` and `<`, and its functions. So is what
 [counts the characters of a `String`](language.md#the-characters-of-a-string)
 and reaches them, what
-[splits one, replaces a part of it and trims it](language.md#splitting-replacing-and-trimming)
-and what [reads a number from one](language.md#reading-a-number). The
-pattern for the start of a `String` and its order are designed,
-[described](language.md#characters-and-the-rest-of-string) as they will be,
-and not built. That a character is a Unicode scalar value, that everything
+[splits one, replaces a part of it and trims it](language.md#splitting-replacing-and-trimming),
+what [reads a number from one](language.md#reading-a-number) and the
+[pattern for the start of one](language.md#a-pattern-for-the-start-of-a-string).
+The order of a `String` is designed,
+[described](language.md#the-order-of-a-string) as it will be, and not
+built. That a character is a Unicode scalar value, that everything
 counts characters and that `==` does not normalise were settled before. These
 are the choices in the rest that someone will want to reopen.
 
