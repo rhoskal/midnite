@@ -1584,6 +1584,13 @@ main = pad("7", ~width = 3, ~fill = "0")|});
             (compiles_to "$List.take($List.reverse($List.range(1, 3)), 2)"
                "List.range(1, ~through = 3) |> List.reverse() |> \
                 List.take(~count = 2)");
+          test_case "a chain of steps that may have no answer" `Quick
+            (compiles_to
+               "$Option.with_default($Option.and_then($List.first($list([1, \
+                2])), (n) => $List.at($list([3, 4]), n)), 0)"
+               "[1, 2] |> List.first() |> Option.and_then(fn (n) -> \
+                List.at([3, 4], ~index = n)) |> Option.with_default(~fallback \
+                = 0)");
           test_case "a foreign function is compiled where it is piped into"
             `Quick
             (compiles_to "$round(2.5) + 0"
@@ -3647,7 +3654,16 @@ function map(option, f) {
   }
 }
 
-export { Some, None, with_default, map };
+function and_then(option, f) {
+  if (option.$ === "Some") {
+    const value = option.$0;
+    return f(value);
+  } else {
+    return None;
+  }
+}
+
+export { Some, None, with_default, map, and_then };
 |}
                [ ("main.nite", "main = Some(1)") ]);
           test_case "the module of Result" `Quick
@@ -3679,6 +3695,16 @@ function map(result, f) {
   }
 }
 
+function and_then(result, f) {
+  if (result.$ === "Ok") {
+    const value = result.$0;
+    return f(value);
+  } else {
+    const error = result.$0;
+    return Err(error);
+  }
+}
+
 function map_error(result, f) {
   if (result.$ === "Ok") {
     const value = result.$0;
@@ -3689,7 +3715,7 @@ function map_error(result, f) {
   }
 }
 
-export { Ok, Err, with_default, map, map_error };
+export { Ok, Err, with_default, map, and_then, map_error };
 |}
                [ ("main.nite", "main : Result(Int, String) = Ok(1)") ]);
           test_case "a constructor with its module in front" `Quick

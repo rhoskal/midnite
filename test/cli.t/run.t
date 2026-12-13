@@ -886,8 +886,8 @@ supplies is compiled where it is called, so `Int` has no file.
   halves/halves.mjs:import * as $Option from "./midnite/Option.mjs";
   halves/halves.mjs:import * as $Result from "./midnite/Result.mjs";
   halves/halves.mjs:export { Summary, half, first, or_zero, main };
-  halves/midnite/Option.mjs:export { Some, None, with_default, map };
-  halves/midnite/Result.mjs:export { Ok, Err, with_default, map, map_error };
+  halves/midnite/Option.mjs:export { Some, None, with_default, map, and_then };
+  halves/midnite/Result.mjs:export { Ok, Err, with_default, map, and_then, map_error };
   $ node --input-type=module -e '
   > import { half, first, or_zero } from "./halves/halves.mjs";
   > import { Ok, Err } from "./halves/midnite/Result.mjs";
@@ -1150,6 +1150,33 @@ error as well.
   fun or_zero(option : Option(Int)) : Int
   fun explained(result : Result(a, String)) : Result(a, String)
   main : Report
+
+`and_then` is for a next step that can fail in its turn: each module has
+one, and a chain of them stops at the first step that has no answer.
+
+  $ midnite run library/chains.nite
+  Pair([Ok(5), Err("3 is odd"), Err("7 is odd")], ["bob", "nobody", "nobody"])
+  $ midnite check library/chains.nite
+  fun half(n : Int) : Result(Int, String)
+  fun eighth(n : Int) : Result(Int, String)
+  fun chosen(places : List(Int), names : List(String)) : String
+  main : Pair(List(Result(Int, String)), List(String))
+
+What another language calls it is told the name here.
+
+  $ cat > flat.nite << EOF
+  > main = Some(1) |> Option.flat_map(fn (n) -> Some(n + 1))
+  > EOF
+  $ midnite run flat.nite
+  flat.nite:1:26: error: the module `Option` has no value named `flat_map`
+  
+   1 | main = Some(1) |> Option.flat_map(fn (n) -> Some(n + 1))
+     |                          ^^^^^^^^
+  
+  hint: the function is `Option.and_then`
+  
+  midnite: could not compile flat.nite
+  [123]
 
 A `Pair` is two values together, for a function that has two things to
 return and for a `match` on two values at once. Every file has it.

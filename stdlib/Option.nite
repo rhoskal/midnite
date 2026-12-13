@@ -1,4 +1,4 @@
-module Option exposing (Option(..), with_default, map)
+module Option exposing (Option(..), with_default, map, and_then)
 
 # A value that may not be there.
 type Option(a) = Some(a) | None
@@ -14,5 +14,13 @@ fun with_default(option : Option(a), ~fallback : a) : a =
 fun map(option : Option(a), f : (a) -> b) : Option(b) =
   match option with
   | Some(value) -> Some(f(value))
+  | None -> None
+  end
+
+# What `f` makes of the value that is there, which is an Option already: a
+# next step that may have no answer either. None stays None.
+fun and_then(option : Option(a), f : (a) -> Option(b)) : Option(b) =
+  match option with
+  | Some(value) -> f(value)
   | None -> None
   end
