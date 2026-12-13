@@ -47,16 +47,15 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   `==` as well for now, and a way to opt out is an open question.
 - **A declared type has no `<`.** An order that came by itself would be the
   order the constructors are written in, so sorting them alphabetically would
-  change what a program does. `Comparable` is `Int` and `Float`.
+  change what a program does. `Comparable` is `Int`, `Float` and `Char`.
 - **A `String` has `==` and, for now, no `<`.** The order it should get is
   by the numbers of its characters, which is also the order of the bytes of
   UTF-8 and so costs a native backend nothing. JavaScript's own `<` is not
   that order. It compares UTF-16 units, so it puts `"\u{1F600}"` before
   `"\u{FF5E}"`, and using it would let the backend's storage show. Getting it
   right takes a helper and a `Comparable` that is no longer "a JavaScript
-  number", so it waited for something to need it. It is designed now, with
-  the order of a `Char`, and not built (see "Why characters and the rest of
-  `String` are this way").
+  number", so it waited for something to need it. It is designed now and not
+  built (see "Why characters and the rest of `String` are this way").
 - **`==` on `String`s does not normalise.** An `é` written as one character
   and an `e` with a combining accent look the same and are not equal. Making
   them equal would put a Unicode table, and its version, into `==`. A function
@@ -865,9 +864,9 @@ rest that someone will want to reopen.
 
 ## Why characters and the rest of `String` are this way
 
-[`Char`](language.md#characters) is built: its literal, `==` and the
-functions that convert it. The functions that take a `String` apart, the
-patterns over text and the order of a `Char` and of a `String` are designed,
+[`Char`](language.md#characters) is built: its literal and its pattern,
+`==` and `<`, and its functions. The functions that take a `String` apart,
+the pattern for the start of one and the order of a `String` are designed,
 [described](language.md#characters-and-the-rest-of-string) as they will be,
 and not built. That a character is a Unicode scalar value, that everything
 counts characters and that `==` does not normalise were settled before. These

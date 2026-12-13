@@ -397,6 +397,14 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
   | PatternName identifier -> ([], [ Js.Const (name identifier, target) ])
   | PatternInt n ->
       ([ Js.Binary (Js.StrictEqual, target, integer pattern.location n) ], [])
+  | PatternChar character ->
+      ( [
+          Js.Binary
+            ( Js.StrictEqual,
+              target,
+              Js.Number (string_of_int (Uchar.to_int character)) );
+        ],
+        [] )
   | PatternString text ->
       ([ Js.Binary (Js.StrictEqual, target, Js.String text) ], [])
   | PatternConstructor ({ node = "True"; _ }, _) -> ([ target ], [])

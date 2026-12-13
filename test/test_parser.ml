@@ -828,15 +828,6 @@ let () =
         ] );
       ( "character errors",
         [
-          test_case "a Char as a pattern" `Quick
-            (fails_with "1:23: a Char cannot be a pattern yet"
-               "main = match x with | 'a' -> 1 end");
-          test_case "a Char as a pattern is told to compare in the branch"
-            `Quick
-            (hints
-               "match a name and compare it in the branch, as in `| c -> if c \
-                == 'a' then … else …`"
-               "main = match x with | 'a' -> 1 end");
           test_case "a Char beside a constructor" `Quick
             (fails_with "1:12: the arguments of a constructor go in parentheses"
                "main = Key 'a'");
@@ -1940,6 +1931,74 @@ let () =
           test_case "Strings in a list" `Quick
             (parses_as {|(match x [["a", _] -> 1] ["b" :: _ -> 2])|}
                {|match x with | ["a", _] -> 1 | "b" :: _ -> 2 end|});
+        ] );
+      ( "character patterns",
+        [
+          test_case "a Char" `Quick
+            (parses_as {|(match x ['a' -> 1] ['\n' -> 2])|}
+               {|match x with | 'a' -> 1 | '\n' -> 2 end|});
+          test_case "a Char is written with its escape" `Quick
+            (parses_as {|(match x ['a' -> 1] ['\'' -> 2])|}
+               {|match x with | '\u{61}' -> 1 | '\'' -> 2 end|});
+          test_case "a Char inside a constructor" `Quick
+            (parses_as "(match x [Some('a') -> 1])"
+               "match x with | Some('a') -> 1 end");
+          test_case "Chars in a list" `Quick
+            (parses_as "(match x [['a', _] -> 1] ['b' :: _ -> 2])"
+               "match x with | ['a', _] -> 1 | 'b' :: _ -> 2 end");
+          test_case "a Char pattern covers its quotes" `Quick (fun () ->
+              match (parse "match x with | 'a' -> 1 end").node with
+              | Ast.Match { branches = [ { pattern; _ } ]; _ } ->
+                  check (pair int int) "char" (15, 18)
+                    (pattern.location.span.start, pattern.location.span.stop)
+              | _ -> fail "expected a match of one branch");
+        ] );
+      ( "ranges are not patterns",
+        [
+          test_case "a range of Chars" `Quick
+            (fails_with "1:23: a range cannot be a pattern"
+               "main = match x with | 'a'..'z' -> 1 | _ -> 0 end");
+          test_case "a range of Chars is told to compare in the branch" `Quick
+            (hints
+               "match a name and compare it in the branch, as in `| c -> if \
+                'a' <= c and c <= 'z' then … else …`"
+               "main = match x with | 'a'..'z' -> 1 | _ -> 0 end");
+          test_case "a range of Ints" `Quick
+            (fails_with "1:23: a range cannot be a pattern"
+               "main = match x with | 1..5 -> 1 | _ -> 0 end");
+          test_case "a range of Ints is told to compare in the branch" `Quick
+            (hints
+               "match a name and compare it in the branch, as in `| n -> if 1 \
+                <= n and n <= 5 then … else …`"
+               "main = match x with | 1..5 -> 1 | _ -> 0 end");
+          test_case "a range from a negative Int" `Quick
+            (hints
+               "match a name and compare it in the branch, as in `| n -> if -1 \
+                <= n and n <= 5 then … else …`"
+               "main = match x with | -1..5 -> 1 | _ -> 0 end");
+          test_case "a range inside a constructor" `Quick
+            (fails_with "1:28: a range cannot be a pattern"
+               "main = match x with | Some('0'..'9') -> 1 | _ -> 0 end");
+          test_case "a range inside a list" `Quick
+            (fails_with "1:24: a range cannot be a pattern"
+               "main = match x with | ['a'..'z'] -> 1 | _ -> 0 end");
+          test_case "a range with no end" `Quick
+            (fails_with "1:23: a range cannot be a pattern"
+               "main = match x with | 1.. -> 1 | _ -> 0 end");
+          test_case "a range with no end is told to compare in the branch"
+            `Quick
+            (hints "match a name and compare it in the branch"
+               "main = match x with | 1.. -> 1 | _ -> 0 end");
+          test_case "the whole range is underlined" `Quick (fun () ->
+              match
+                Parser.parse_program ~filename:"test.nite"
+                  "main = match x with | 'a'..'z' -> 1 | _ -> 0 end"
+              with
+              | Ok _ -> fail "expected a parse error"
+              | Error diagnostic ->
+                  check (pair int int) "range" (22, 30)
+                    ( diagnostic.location.span.start,
+                      diagnostic.location.span.stop ));
         ] );
       ( "underscore",
         [

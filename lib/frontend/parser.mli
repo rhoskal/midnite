@@ -59,13 +59,14 @@
     constructors are separated by [|], and the first one follows the [=].
 
     A pattern is a constructor with a pattern for each argument, a name, [_], an
-    [Int] literal, which may have a [-] in front, a [String] literal, a list of
-    patterns in brackets, or two patterns with [::] between them, for the first
-    element of a list and the rest. [::] groups to the right, as it does in an
-    expression, and parentheses group a pattern without leaving a node behind. A
-    [_] on its own is never a name: it stands for a parameter or a part of a
-    pattern that is not used, and it is rejected as an expression and as the
-    name of a declaration.
+    [Int] literal, which may have a [-] in front, a [String] literal, a [Char]
+    literal, a list of patterns in brackets, or two patterns with [::] between
+    them, for the first element of a list and the rest. [::] groups to the
+    right, as it does in an expression, and parentheses group a pattern without
+    leaving a node behind. A range of two literals, as in ['a'..'z'], is not a
+    pattern, and the error says to compare in the branch. A [_] on its own is
+    never a name: it stands for a parameter or a part of a pattern that is not
+    used, and it is rejected as an expression and as the name of a declaration.
 
     Type annotations are optional everywhere they can be written: on the
     parameters of a [fun] or an [fn], after the parameters of a [fun], and on a

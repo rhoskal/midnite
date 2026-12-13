@@ -1408,6 +1408,31 @@ and parse_pattern_operand parser : Ast.pattern =
          compare it in the branch, as in `| x -> if x == 1.5 then … else …`"
       "a Float cannot be a pattern"
   in
+  (* ['a'..'z'] and [1..5], as Rust and Elixir match a range. [low] is the
+     literal that has just been read, from [from] on, and a name that the
+     hint can give to what is matched. The tokens are read directly: [peek]
+     has a message of its own for a [..], which is about an expression. *)
+  let no_ranges ?(from = tok.location) (low : string) name =
+    match parser.current.kind with
+    | DotDot ->
+        let dots = parser.current in
+        parser.current <- Lexer.next_token parser.lexer;
+        let high = parser.current in
+        let whole, bounds =
+          match high.kind with
+          | Char _ | Int _ ->
+              ( Location.merge from high.location,
+                Printf.sprintf
+                  ", as in `| %s -> if %s <= %s and %s <= %s then … else …`"
+                  name low name name high.lexeme )
+          | _ -> (Location.merge from dots.location, "")
+        in
+        Diagnostics.fail whole
+          ~hint:
+            (Printf.sprintf "match a name and compare it in the branch%s" bounds)
+          "a range cannot be a pattern"
+    | _ -> ()
+  in
   match tok.kind with
   | LowerIdent name when name = Ast.unused ->
       ignore (advance parser);
@@ -1500,6 +1525,7 @@ and parse_pattern_operand parser : Ast.pattern =
       | _ -> Ast.mk alone (constructed []))
   | Int n ->
       ignore (advance parser);
+      no_ranges tok.lexeme "n";
       Ast.mk tok.location (Ast.PatternInt n)
   | Minus -> (
       ignore (advance parser);
@@ -1507,6 +1533,7 @@ and parse_pattern_operand parser : Ast.pattern =
       match number.kind with
       | Int n ->
           ignore (advance parser);
+          no_ranges ("-" ^ number.lexeme) "n";
           Ast.mk
             (Location.merge tok.location number.location)
             (Ast.PatternInt (Int64.neg n))
@@ -1520,12 +1547,10 @@ and parse_pattern_operand parser : Ast.pattern =
   | String text ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.PatternString text)
-  | Char _ ->
-      Diagnostics.fail tok.location
-        ~hint:
-          "match a name and compare it in the branch, as in `| c -> if c == \
-           'a' then … else …`"
-        "a Char cannot be a pattern yet"
+  | Char character ->
+      ignore (advance parser);
+      no_ranges tok.lexeme "c";
+      Ast.mk tok.location (Ast.PatternChar character)
   | LBracket -> parse_list_pattern parser
   | LParen -> (
       (* Parentheses group, as they do in an expression. They leave no node
@@ -1703,7 +1728,7 @@ and parse_taken_apart parser : Ast.local =
   let rec names (pattern : Ast.pattern) =
     match pattern.node with
     | PatternName _ -> true
-    | PatternWildcard | PatternInt _ | PatternString _ -> false
+    | PatternWildcard | PatternInt _ | PatternString _ | PatternChar _ -> false
     | PatternList parts -> List.exists names parts
     | PatternCons (first, rest) -> names first || names rest
     | PatternConstructor (_, arguments) | PatternQualified (_, arguments) ->

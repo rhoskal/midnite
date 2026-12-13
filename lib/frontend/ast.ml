@@ -43,6 +43,7 @@ type pattern_node =
   | PatternName of string
   | PatternInt of int64
   | PatternString of string
+  | PatternChar of Uchar.t
   | PatternList of pattern list
   | PatternCons of pattern * pattern
   | PatternConstructor of string located * pattern_argument list
@@ -285,6 +286,7 @@ let rec pattern_source (pattern : pattern) =
   | PatternName name -> name
   | PatternInt n -> Int64.to_string n
   | PatternString text -> Token.string_literal text
+  | PatternChar character -> Token.char_literal character
   | PatternConstructor (name, arguments) ->
       applied name.node (List.map pattern_argument_source arguments)
   | PatternQualified (name, arguments) ->

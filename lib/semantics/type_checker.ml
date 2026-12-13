@@ -329,7 +329,7 @@ type env = {
 let in_words ty =
   match resolve ty with
   | Variable { contents = Unsolved (_, Some Comparable) } ->
-      Some "an Int or a Float"
+      Some "an Int, a Float or a Char"
   | Variable { contents = Unsolved (_, Some Eq) } ->
       Some "a value that `==` can compare"
   | _ -> None
@@ -626,6 +626,13 @@ let other_names =
     (("Char", "from_code"), ("Int", "to_char"));
     (("Char", "from_int"), ("Int", "to_char"));
     (("Char", "chr"), ("Int", "to_char"));
+    (("Char", "isDigit"), ("Char", "digit?"));
+    (("Char", "is_digit"), ("Char", "digit?"));
+    (("Char", "digit"), ("Char", "digit?"));
+    (("Char", "isSpace"), ("Char", "whitespace?"));
+    (("Char", "is_space"), ("Char", "whitespace?"));
+    (("Char", "is_whitespace"), ("Char", "whitespace?"));
+    (("Char", "whitespace"), ("Char", "whitespace?"));
     (("Option", "withDefault"), ("Option", "with_default"));
     (("Option", "value"), ("Option", "with_default"));
     (("Option", "unwrap_or"), ("Option", "with_default"));
@@ -652,6 +659,39 @@ let other_names =
     (("Pair", "snd"), ("Pair", "second"));
   ]
 
+(* What a program may look for in the standard library that is no one function
+   there: the module and the name that it may write, and what to say. *)
+let other_ways =
+  let no_case =
+    "nothing says whether a Char is a letter or a capital yet, and nothing \
+     changes its case: that takes Unicode's tables; for the letters `a` to \
+     `z`, compare, as in `'a' <= char and char <= 'z'`"
+  in
+  List.map
+    (fun name -> (("Char", name), no_case))
+    [
+      "isUpper";
+      "is_upper";
+      "is_uppercase";
+      "isLower";
+      "is_lower";
+      "is_lowercase";
+      "isAlpha";
+      "is_alpha";
+      "is_alphabetic";
+      "is_letter";
+      "toUpper";
+      "to_upper";
+      "to_uppercase";
+      "uppercase_ascii";
+      "upcase";
+      "toLower";
+      "to_lower";
+      "to_lowercase";
+      "lowercase_ascii";
+      "downcase";
+    ]
+
 (* Fail unless [interface] exposes a value or a function called [name]. *)
 let offers_value (interface : interface) (name : string Ast.located) =
   let module_name = interface.module_name in
@@ -670,10 +710,14 @@ let offers_value (interface : interface) (name : string Ast.located) =
     else
       Diagnostics.fail name.location
         ~hint:
-          (match List.assoc_opt (module_name, name.node) other_names with
-          | Some (its_module, its_name) when interface.standard ->
+          (match
+             ( List.assoc_opt (module_name, name.node) other_names,
+               List.assoc_opt (module_name, name.node) other_ways )
+           with
+          | Some (its_module, its_name), _ when interface.standard ->
               Printf.sprintf "the function is `%s.%s`" its_module its_name
-          | Some _ | None ->
+          | None, Some what_to_write when interface.standard -> what_to_write
+          | _ ->
               exposes interface "value"
                 (List.map fst (Names.bindings interface.values)))
         (Printf.sprintf "the module `%s` has no value named `%s`" module_name
@@ -1311,29 +1355,33 @@ let characters_of text =
   in
   from 0 []
 
+(* What to say of [character], written between the quotes of a [Char] where a
+   [String] is needed. *)
+let between_double_quotes character =
+  let text = Buffer.create 4 in
+  Buffer.add_utf_8_uchar text character;
+  Printf.sprintf "a String is written between double quotes: `%s`"
+    (Token.string_literal (Buffer.contents text))
+
+(* What to say of [text], written between the quotes of a [String] where a
+   [Char] is needed. *)
+let between_single_quotes text =
+  match characters_of text with
+  | [ only ] ->
+      Printf.sprintf "a Char is written between single quotes: `%s`"
+        (Token.char_literal only)
+  | characters ->
+      Printf.sprintf "a Char is exactly one character, and this String holds %s"
+        (match List.length characters with
+        | 0 -> "none"
+        | count -> string_of_int count)
+
 (* What to write for [expr], a literal between the quotes of a [Char] where a
    [String] is needed, or the other way around. *)
 let quotes_hint (expr : Ast.expr) ~expected ~actual =
   match (expr.node, resolve expected, resolve actual) with
-  | Char character, String, Char ->
-      let text = Buffer.create 4 in
-      Buffer.add_utf_8_uchar text character;
-      Some
-        (Printf.sprintf "a String is written between double quotes: `%s`"
-           (Token.string_literal (Buffer.contents text)))
-  | String text, Char, String -> (
-      match characters_of text with
-      | [ only ] ->
-          Some
-            (Printf.sprintf "a Char is written between single quotes: `%s`"
-               (Token.char_literal only))
-      | characters ->
-          Some
-            (Printf.sprintf
-               "a Char is exactly one character, and this String holds %s"
-               (match List.length characters with
-               | 0 -> "none"
-               | count -> string_of_int count)))
+  | Char character, String, Char -> Some (between_double_quotes character)
+  | String text, Char, String -> Some (between_single_quotes text)
   | _ -> None
 
 (* What to do about [expr] when it is one kind of number and the other kind is
@@ -1671,7 +1719,7 @@ let unmet_hint env ~expected ~actual (need : Types.need) ~needed_by ~lacking =
     Some
       (match reason with
       | Some reason -> Printf.sprintf "%s, but %s" has_to_be reason
-      | None -> has_to_be ^ ", and only `Int` and `Float` are")
+      | None -> has_to_be ^ ", and only `Int`, `Float` and `Char` are")
 
 (* Whether two values of the declared type [name] can be tested for being
    equal, provided the types it is applied to can. *)
@@ -1717,31 +1765,31 @@ let rec obstacle env ty =
 let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
   let symbol = Ast.binary_op_symbol op in
   match (rule_of op, resolve ty, obstacle env ty) with
-  | Ordering, ((Named _ | Function _ | String | Char) as known), _ ->
+  | Ordering, ((Named _ | Function _ | String) as known), _ ->
       Diagnostics.fail operand.location
         ?hint:
           (match known with
           | String ->
               Some
-                "only Ints and Floats have an order; two Strings can be tested \
-                 for being equal, with `==`, but not for which comes first"
-          | Char ->
-              Some
-                "only Ints and Floats have an order; compare the numbers of \
-                 the two Chars, as in `Char.to_int(a) < Char.to_int(b)`"
+                "only Ints, Floats and Chars have an order; two Strings can be \
+                 tested for being equal, with `==`, but not for which comes \
+                 first"
           | Named ("List", _) ->
               Some
-                "only Ints and Floats have an order; to order two lists, take \
-                 them apart with `match` and compare the numbers inside"
+                "only Ints, Floats and Chars have an order; to order two \
+                 lists, take them apart with `match` and compare what is \
+                 inside"
           | Named (name, _) when name <> "Bool" ->
               Some
                 (Printf.sprintf
-                   "only Ints and Floats have an order; to order two values of \
-                    `%s`, take them apart with `match` and compare the numbers \
-                    inside"
+                   "only Ints, Floats and Chars have an order; to order two \
+                    values of `%s`, take them apart with `match` and compare \
+                    what is inside"
                    name)
           | _ -> None)
-        (Printf.sprintf "`%s` compares numbers, but this is %s" symbol (a ty))
+        (Printf.sprintf
+           "`%s` compares two Ints, two Floats or two Chars, but this is %s"
+           symbol (a ty))
   | Equality, Function _, _ ->
       (* Whether two functions are the same has no answer that every backend
          would agree on, so the question cannot be asked. *)
@@ -1870,7 +1918,7 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
       let needs_to_know =
         match unknown with
         | (_, (Comparable : Types.need)) :: _ ->
-            "whether it compares Ints or Floats"
+            "whether it compares Ints, Floats or Chars"
         | _ -> "the type of what it compares"
       in
       let message =
@@ -2804,13 +2852,38 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
                "this pattern is an Int, but the value matched here is %s"
                (a matched)));
       env
-  | PatternString _ ->
+  | PatternString text ->
       unify_at env pattern.location ~expected:matched ~actual:String
         ~otherwise:(fun unmet ->
           Diagnostics.fail pattern.location
-            ?hint:(first_hint [ unmet; why () ])
+            ?hint:
+              (first_hint
+                 [
+                   (match resolve matched with
+                   | Char -> Some (between_single_quotes text)
+                   | _ -> None);
+                   unmet;
+                   why ();
+                 ])
             (Printf.sprintf
                "this pattern is a String, but the value matched here is %s"
+               (a matched)));
+      env
+  | PatternChar character ->
+      unify_at env pattern.location ~expected:matched ~actual:Char
+        ~otherwise:(fun unmet ->
+          Diagnostics.fail pattern.location
+            ?hint:
+              (first_hint
+                 [
+                   (match resolve matched with
+                   | String -> Some (between_double_quotes character)
+                   | _ -> None);
+                   unmet;
+                   why ();
+                 ])
+            (Printf.sprintf
+               "this pattern is a Char, but the value matched here is %s"
                (a matched)));
       env
   | PatternList elements ->
@@ -2902,6 +2975,7 @@ let rec simplified env (pattern : Ast.pattern) : Coverage.pattern =
       invalid_arg "Type_checker: a pattern that kept its module"
   | PatternInt number -> Number number
   | PatternString text -> Text text
+  | PatternChar character -> Character character
   | PatternConstructor (name, arguments) ->
       Constructed
         ( name.node,
@@ -2964,7 +3038,7 @@ let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
         wanted pattern
         ||
         match pattern with
-        | Number _ | Text _ | Anything -> false
+        | Number _ | Text _ | Character _ | Anything -> false
         | Constructed (_, arguments) -> List.exists (has wanted) arguments
       in
       let has_number =
@@ -2973,6 +3047,10 @@ let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
       let has_text =
         has (fun pattern -> match pattern with Text _ -> true | _ -> false)
       in
+      let has_character =
+        has (fun pattern ->
+            match pattern with Character _ -> true | _ -> false)
+      in
       Diagnostics.fail keyword
         ~hint:
           (if has_number example then
@@ -2980,6 +3058,9 @@ let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
               or with `_`, as in `| _ -> …`"
            else if has_text example then
              "no list of strings covers every String; match the rest with a \
+              name or with `_`, as in `| _ -> …`"
+           else if has_character example then
+             "no list of characters covers every Char; match the rest with a \
               name or with `_`, as in `| _ -> …`"
            else
              "add a branch for it, or finish with `| _ -> …` to match whatever \
@@ -3404,7 +3485,14 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       unify_at env right.location ~expected:left_type ~actual:right_type
         ~otherwise:(fun unmet ->
           let a = describing [ left_type; right_type ] in
-          Diagnostics.fail right.location ?hint:unmet
+          Diagnostics.fail right.location
+            ?hint:
+              (first_hint
+                 [
+                   unmet;
+                   quotes_hint right ~expected:left_type ~actual:right_type;
+                   quotes_hint left ~expected:right_type ~actual:left_type;
+                 ])
             (Printf.sprintf
                "`%s` compares two values of the same type, but the left side \
                 is %s and the right side is %s"

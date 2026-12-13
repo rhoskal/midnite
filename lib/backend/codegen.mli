@@ -52,7 +52,8 @@
     string as UTF-16, which nothing in Midnite can observe yet: no operation
     counts the characters of a string or takes one apart. A [Char] is a
     JavaScript number, the number of its character, so that two of them are
-    compared the way two [Int]s are.
+    compared and ordered the way two [Int]s are, and a [Char] pattern tests a
+    number.
 
     A list is built the way a value of a declared type is, from two constructors
     that have no names in Midnite: [[]] is the object [{ $: "[]" }], built once,

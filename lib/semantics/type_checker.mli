@@ -89,6 +89,8 @@
       list is checked, compared and covered the way a declared type is.
     - [String] is not: like [Int] and [Float] it is a type that no declaration
       could describe. A [String] can be tested for being equal and has no order.
+    - [Char] is one more of those. It has the order of the numbers of its
+      characters, and a [Char] literal is a pattern, as an [Int] literal is.
     - A constructor is generic in the parameters of its type, like a [fun]: each
       use of [None] or of [Some] gets its own copy of the type.
     - A pattern says what type it matches, so it settles the type of the value

@@ -20,6 +20,7 @@ type pattern =
   | Anything  (** A name or [_]. *)
   | Number of int64  (** An [Int] literal. *)
   | Text of string  (** A [String] literal, as the text it stands for. *)
+  | Character of Uchar.t  (** A [Char] literal. *)
   | Constructed of string * pattern list
       (** A constructor and a pattern for each of its arguments. *)
 
@@ -40,8 +41,8 @@ val missing : siblings:siblings -> pattern list -> pattern option
 (** [missing ~siblings patterns] is an example of a value that none of
     [patterns] matches, written as a pattern, or [None] when they cover every
     value. Where any value would do, the example says [Anything]. No list of
-    numbers or of strings covers every one, so the example is then a number or a
-    string that no pattern names. *)
+    numbers, of strings or of characters covers every one, so the example is
+    then a number, a string or a character that no pattern names. *)
 
 val unreachable : siblings:siblings -> earlier:pattern list -> pattern -> bool
 (** [unreachable ~siblings ~earlier pattern] is whether every value that

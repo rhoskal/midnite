@@ -1,0 +1,20 @@
+fun kind(char) =
+  match char with
+  | ' ' -> "a space"
+  | '\n' -> "the end of a line"
+  | _ ->
+      if Char.digit?(char) then
+        "a digit"
+      else if 'a' <= char and char <= 'z' then
+        "a small letter"
+      else if Char.whitespace?(char) then
+        "white space"
+      else
+        "something else"
+  end
+
+fun largest(a, b) = if a > b then a else b
+
+kinds = List.map([' ', '\n', '7', 'q', '\t', '\u{3000}', 'Q', 'é'], kind)
+
+main = Pair(kinds, largest('a', 'z'))

@@ -866,7 +866,9 @@ let () =
                 side is an Int and the right side is a Float"
                "main = 1 < 2.0");
           test_case "ordering of bools" `Quick
-            (rejects "1:8: `<` compares numbers, but this is a Bool"
+            (rejects
+               "1:8: `<` compares two Ints, two Floats or two Chars, but this \
+                is a Bool"
                "main = True < False");
           test_case "int division on floats" `Quick
             (rejects "1:8: `div` needs an Int on each side, but this is a Float"
@@ -1317,6 +1319,13 @@ let () =
                   ("Char.from_code", "Int.to_char");
                   ("Char.from_int", "Int.to_char");
                   ("Char.chr", "Int.to_char");
+                  ("Char.isDigit", "Char.digit?");
+                  ("Char.is_digit", "Char.digit?");
+                  ("Char.digit", "Char.digit?");
+                  ("Char.isSpace", "Char.whitespace?");
+                  ("Char.is_space", "Char.whitespace?");
+                  ("Char.is_whitespace", "Char.whitespace?");
+                  ("Char.whitespace", "Char.whitespace?");
                   ("Option.withDefault", "Option.with_default");
                   ("Option.value", "Option.with_default");
                   ("Option.unwrap_or", "Option.with_default");
@@ -2445,10 +2454,14 @@ let () =
                "fun f(a : t, b) : Bool = b < a\nmain = 1");
           test_case "ordering settled later as something that has no order"
             `Quick
-            (rejects "2:24: `<` compares numbers, but this is a Bool"
+            (rejects
+               "2:24: `<` compares two Ints, two Floats or two Chars, but this \
+                is a Bool"
                (apply ^ "main = apply(fn (x) -> x < x, True)"));
           test_case "ordering against something that has no order" `Quick
-            (rejects "1:16: `<` compares numbers, but this is a Bool"
+            (rejects
+               "1:16: `<` compares two Ints, two Floats or two Chars, but this \
+                is a Bool"
                "fun f(x) = x < True\nmain = 1");
           test_case "equality settled later as a function" `Quick
             (rejects
@@ -2748,8 +2761,8 @@ let () =
                (square ^ "main = square == square"));
           test_case "ordering" `Quick
             (rejects
-               "2:8: `<` compares numbers, but this is a function of type \
-                `(Int) -> Int`"
+               "2:8: `<` compares two Ints, two Floats or two Chars, but this \
+                is a function of type `(Int) -> Int`"
                (square ^ "main = square < square"));
           test_case "what functions return can be compared" `Quick
             (accepts "Bool" (square ^ "main = square(2) == square(-2)"));
@@ -5991,16 +6004,20 @@ let () =
                 side is an Option(Int) and the right side is an Option(Float)"
                "main = Some(1) == Some(1.5)");
           test_case "an order" `Quick
-            (rejects "2:8: `<` compares numbers, but this is a Shape"
+            (rejects
+               "2:8: `<` compares two Ints, two Floats or two Chars, but this \
+                is a Shape"
                (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
           test_case "an order is told to match" `Quick
             (hints
-               "only Ints and Floats have an order; to order two values of \
-                `Shape`, take them apart with `match` and compare the numbers \
+               "only Ints, Floats and Chars have an order; to order two values \
+                of `Shape`, take them apart with `match` and compare what is \
                 inside"
                (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
           test_case "an order of a type with a parameter" `Quick
-            (rejects "1:8: `>=` compares numbers, but this is an Option(Int)"
+            (rejects
+               "1:8: `>=` compares two Ints, two Floats or two Chars, but this \
+                is an Option(Int)"
                "main = Some(1) >= None");
           test_case "an order of Bools gets no hint" `Quick
             (has_no_hint "main = True < False");
@@ -6407,7 +6424,9 @@ let () =
                "fun f(a : t, b : t) : Bool where t : Eq = a < b\nmain = 1");
           test_case "an order of a declared type that holds a type variable"
             `Quick
-            (rejects "1:59: `<` compares numbers, but this is an Option(t)"
+            (rejects
+               "1:59: `<` compares two Ints, two Floats or two Chars, but this \
+                is an Option(t)"
                "fun f(a : t, b : Option(t)) : Bool where t : Comparable = \
                 Some(a) < b\n\
                 main = 1");
@@ -6449,15 +6468,15 @@ let () =
         [
           test_case "a Bool where an order is needed" `Quick
             (rejects
-               "2:12: argument 1 of `max` must be an Int or a Float, but this \
-                is a Bool"
+               "2:12: argument 1 of `max` must be an Int, a Float or a Char, \
+                but this is a Bool"
                (generic_max ^ "main = max(True, False)"));
           test_case "a Bool where an order is needed gets no hint" `Quick
             (has_no_hint (generic_max ^ "main = max(True, False)"));
           test_case "a declared type where an order is needed" `Quick
             (rejects
-               "3:12: argument 1 of `max` must be an Int or a Float, but this \
-                is a Shape"
+               "3:12: argument 1 of `max` must be an Int, a Float or a Char, \
+                but this is a Shape"
                (shape_type ^ generic_max
               ^ "main = max(Circle(1.0), Circle(2.0))"));
           test_case "the two arguments still have to agree" `Quick
@@ -6475,8 +6494,8 @@ let () =
           test_case "a constraint that is written is checked the same way"
             `Quick
             (rejects
-               "2:12: argument 1 of `max` must be an Int or a Float, but this \
-                is a Bool"
+               "2:12: argument 1 of `max` must be an Int, a Float or a Char, \
+                but this is a Bool"
                "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
                 a else b\n\
                 main = max(True, False)");
@@ -6538,7 +6557,9 @@ let () =
                  main = insert(bools, False)"));
           test_case "inside a declared type, an order names the type variable"
             `Quick
-            (hints "`a` has to be `Comparable`, and only `Int` and `Float` are"
+            (hints
+               "`a` has to be `Comparable`, and only `Int`, `Float` and `Char` \
+                are"
                (tree_type
               ^ "fun insert(tree, value) =\n\
                 \  match tree with\n\
@@ -6591,8 +6612,8 @@ let () =
             "a type variable without a constraint where an order is needed"
             `Quick
             (rejects
-               "2:31: argument 1 of `max` must be an Int or a Float, but this \
-                is a value of type `t`"
+               "2:31: argument 1 of `max` must be an Int, a Float or a Char, \
+                but this is a value of type `t`"
                (generic_max ^ "fun f(x : t, y : t) : t = max(x, y)\nmain = 1"));
           test_case
             "a type variable without a constraint where an order is needed \
@@ -6668,7 +6689,9 @@ let () =
               ^ "pick : (Bool, Bool) -> Bool = max\nmain = pick(True, False)"));
           test_case "an annotation that the constraint rules out gets a hint"
             `Quick
-            (hints "`a` has to be `Comparable`, and only `Int` and `Float` are"
+            (hints
+               "`a` has to be `Comparable`, and only `Int`, `Float` and `Char` \
+                are"
                (generic_max
               ^ "pick : (Bool, Bool) -> Bool = max\nmain = pick(True, False)"));
           test_case "an annotation with functions where equality is needed"
@@ -6698,34 +6721,35 @@ let () =
                (generic_same
               ^ "fun f(x) = if same(x, x) then x(1) else 0\nmain = 1"));
           test_case "a parameter that was ordered is used as a Bool" `Quick
-            (rejects "2:38: `not` needs a Bool, but this is an Int or a Float"
+            (rejects
+               "2:38: `not` needs a Bool, but this is an Int, a Float or a Char"
                (generic_max
               ^ "fun f(x) = if max(x, x) > x then not x else True\nmain = 1"));
           test_case "a parameter that was ordered is used as a Bool gets a hint"
             `Quick
             (hints
                "`x` has no annotation, so its type comes from how it is used, \
-                and an earlier use made it an Int or a Float"
+                and an earlier use made it an Int, a Float or a Char"
                (generic_max
               ^ "fun f(x) = if max(x, x) > x then not x else True\nmain = 1"));
           test_case "what was ordered is matched against a constructor" `Quick
             (rejects
                "2:35: `Some` is a constructor of `Option`, but the value \
-                matched here is an Int or a Float"
+                matched here is an Int, a Float or a Char"
                (generic_max
               ^ "fun f(x) = match max(x, x) with | Some(y) -> y | None -> 0 end\n\
                  main = 1"));
           test_case "the branches of an if" `Quick
             (rejects
                "2:40: both branches of an `if` must have the same type, but \
-                the `then` branch is an Int or a Float and the `else` branch \
-                is a Bool"
+                the `then` branch is an Int, a Float or a Char and the `else` \
+                branch is a Bool"
                (generic_max
               ^ "fun f(x) = if True then max(x, x) else True\nmain = 1"));
           test_case "a comparison of something ordered with a Bool" `Quick
             (rejects
                "2:25: `==` compares two values of the same type, but the left \
-                side is an Int or a Float and the right side is a Bool"
+                side is an Int, a Float or a Char and the right side is a Bool"
                (generic_max ^ "fun f(x) = max(x, x) == True\nmain = 1"));
           test_case
             "a function with a complete signature that calls itself with a \
@@ -6774,8 +6798,8 @@ let () =
               ^ "fun is_empty(tree) = tree == Leaf\nmain = is_empty(Leaf)"));
           test_case "an order" `Quick
             (rejects
-               "2:42: `max` needs to know whether it compares Ints or Floats, \
-                but nothing in `f` says what `a` is in `(a, a) -> a`"
+               "2:42: `max` needs to know whether it compares Ints, Floats or \
+                Chars, but nothing in `f` says what `a` is in `(a, a) -> a`"
                (generic_max
               ^ "fun f() = let h = if True then fn (x) -> max(x, x) else fn \
                  (y) -> y in 1\n\
@@ -7037,17 +7061,20 @@ main = twice("a")|});
             (hints "`++` appends lists; use `<>` to join Strings"
                {|main = ["a"] ++ "b"|});
           test_case "an order between strings" `Quick
-            (rejects "1:8: `<` compares numbers, but this is a String"
+            (rejects
+               "1:8: `<` compares two Ints, two Floats or two Chars, but this \
+                is a String"
                {|main = "a" < "b"|});
           test_case "an order between strings is told there is none" `Quick
             (hints
-               "only Ints and Floats have an order; two Strings can be tested \
-                for being equal, with `==`, but not for which comes first"
+               "only Ints, Floats and Chars have an order; two Strings can be \
+                tested for being equal, with `==`, but not for which comes \
+                first"
                {|main = "a" < "b"|});
           test_case "a String does not meet Comparable" `Quick
             (rejects
-               "2:12: argument 1 of `max` must be an Int or a Float, but this \
-                is a String"
+               "2:12: argument 1 of `max` must be an Int, a Float or a Char, \
+                but this is a String"
                (generic_max ^ {|main = max("a", "b")|}));
           test_case "an equality of a String and an Int" `Quick
             (rejects
@@ -7146,6 +7173,23 @@ main = twice("a")|});
                "fun code(char) = Char.to_int(char)\nmain = code('a')");
           test_case "piped" `Quick
             (accepts "String" "main = 'a' |> Char.to_string()");
+          test_case "two Chars can be ordered" `Quick
+            (accepts "Bool" "main = 'a' < 'b' and 'b' >= 'a'");
+          test_case "an order settles that a parameter is a Char" `Quick
+            (has_signature "lower?" "fun lower?(char : Char) : Bool"
+               "fun lower?(char) = 'a' <= char and char <= 'z'\n\
+                main = lower?('a')");
+          test_case "a Char meets Comparable" `Quick
+            (accepts "Char" (generic_max ^ "main = max('a', 'b')"));
+          test_case "Char.digit?" `Quick
+            (accepts "Bool" "main = Char.digit?('7')");
+          test_case "Char.whitespace?" `Quick
+            (accepts "Bool" "main = Char.whitespace?(' ')");
+          test_case "the types of the two" `Quick
+            (accepts "List((Char) -> Bool)"
+               "main = [Char.digit?, Char.whitespace?]");
+          test_case "one of them given to a function of List" `Quick
+            (accepts "List(Char)" "main = List.filter(['a', '1'], Char.digit?)");
           test_case "listed in an import" `Quick
             (accepts "Int" "import Char exposing (to_int)\nmain = to_int('a')");
         ] );
@@ -7214,20 +7258,76 @@ main = twice("a")|});
                "1:15: `==` compares two values of the same type, but the left \
                 side is a Char and the right side is a String"
                {|main = 'a' == "a"|});
-          test_case "an order between Chars" `Quick
-            (rejects "1:8: `<` compares numbers, but this is a Char"
-               "main = 'a' < 'b'");
-          test_case "an order between Chars is told to compare their numbers"
-            `Quick
-            (hints
-               "only Ints and Floats have an order; compare the numbers of the \
-                two Chars, as in `Char.to_int(a) < Char.to_int(b)`"
-               "main = 'a' < 'b'");
-          test_case "a Char does not meet Comparable" `Quick
+          test_case "an order between a Char and a String" `Quick
             (rejects
-               "2:12: argument 1 of `max` must be an Int or a Float, but this \
-                is a Char"
-               (generic_max ^ "main = max('a', 'b')"));
+               "1:14: `<` compares two values of the same type, but the left \
+                side is a Char and the right side is a String"
+               {|main = 'a' < "b"|});
+          test_case "an order between a Char and an Int" `Quick
+            (rejects
+               "1:14: `<` compares two values of the same type, but the left \
+                side is a Char and the right side is an Int"
+               "main = 'a' < 98");
+          test_case "a String compared with a Char is told the quotes of a Char"
+            `Quick
+            (hints "a Char is written between single quotes: `'a'`"
+               "fun f(char : Char) = char == \"a\"\nmain = f('a')");
+          test_case "a String on the left of a Char is told them too" `Quick
+            (hints "a Char is written between single quotes: `'a'`"
+               "fun f(char : Char) = \"a\" /= char\nmain = f('a')");
+          test_case "a String of several compared with a Char is told how many"
+            `Quick
+            (hints "a Char is exactly one character, and this String holds 2"
+               "fun f(char : Char) = char == \"ab\"\nmain = f('a')");
+          test_case
+            "a Char compared with a String is told the quotes of a String"
+            `Quick
+            (hints "a String is written between double quotes: `\"a\"`"
+               "fun f(text : String) = text == 'a'\nmain = f(\"a\")");
+          test_case "a comparison of two names gets no hint about quotes" `Quick
+            (has_no_hint
+               "fun f(char : Char, text : String) = char == text\n\
+                main = f('a', \"a\")");
+          test_case "a name of Char that tells a letter from another language"
+            `Quick
+            (rejects "1:13: the module `Char` has no value named `toUpper`"
+               "main = Char.toUpper('a')");
+          test_case "each such name is told that nothing knows the letters"
+            `Quick (fun () ->
+              List.iter
+                (fun written ->
+                  hints
+                    "nothing says whether a Char is a letter or a capital yet, \
+                     and nothing changes its case: that takes Unicode's \
+                     tables; for the letters `a` to `z`, compare, as in `'a' \
+                     <= char and char <= 'z'`"
+                    (Printf.sprintf "fun it() = Char.%s\nmain = 1" written)
+                    ())
+                [
+                  "isUpper";
+                  "is_upper";
+                  "is_uppercase";
+                  "isLower";
+                  "is_lower";
+                  "is_lowercase";
+                  "isAlpha";
+                  "is_alpha";
+                  "is_alphabetic";
+                  "is_letter";
+                  "toUpper";
+                  "to_upper";
+                  "to_uppercase";
+                  "uppercase_ascii";
+                  "upcase";
+                  "toLower";
+                  "to_lower";
+                  "to_lowercase";
+                  "lowercase_ascii";
+                  "downcase";
+                ]);
+          test_case "a module of a program is not told that" `Quick
+            (files_hint "`Shape` exposes `area`, `big` and `unit`"
+               (with_shape "import Shape\nmain = Shape.toUpper"));
           test_case "a Char given to Int.to_string is told its twin" `Quick
             (hints
                "`Int.to_string` takes an Int; for a Char, use \
@@ -7465,12 +7565,14 @@ main = Team("a", ["b", "c"])|});
             (hints "`+` works on Ints; use `++` to append lists"
                "main = [1] + [2]");
           test_case "an order between lists" `Quick
-            (rejects "1:8: `<` compares numbers, but this is a List(Int)"
+            (rejects
+               "1:8: `<` compares two Ints, two Floats or two Chars, but this \
+                is a List(Int)"
                "main = [1] < [2]");
           test_case "an order between lists is told there is none" `Quick
             (hints
-               "only Ints and Floats have an order; to order two lists, take \
-                them apart with `match` and compare the numbers inside"
+               "only Ints, Floats and Chars have an order; to order two lists, \
+                take them apart with `match` and compare what is inside"
                "main = [1] < [2]");
           test_case "a list that is called" `Quick
             (rejects
@@ -7794,6 +7896,64 @@ main = f(None)|});
                "fun f(n : String) = match n with | 1 -> 0 | _ -> 2 end\n\
                 main = f(\"\")");
         ] );
+      ( "character patterns",
+        [
+          test_case "a Char" `Quick
+            (has_signature "f" "fun f(char : Char) : Int"
+               {|fun f(char) = match char with | 'a' -> 1 | '\n' -> 2 | _ -> 0 end
+main = f('a')|});
+          test_case "a Char inside a constructor" `Quick
+            (accepts "Int"
+               "fun f(o) = match o with | Some('a') -> 1 | _ -> 0 end\n\
+                main = f(None)");
+          test_case "a Char in front of a list" `Quick
+            (has_signature "f" "fun f(chars : List(Char)) : Int"
+               "fun f(chars) = match chars with | 'a' :: _ -> 1 | _ -> 0 end\n\
+                main = f([])");
+          test_case "a Char against an Int" `Quick
+            (rejects
+               "1:33: this pattern is a Char, but the value matched here is an \
+                Int"
+               "fun f(n : Int) = match n with | 'a' -> 0 | _ -> 2 end\n\
+                main = f(1)");
+          test_case "a Char against a String" `Quick
+            (rejects
+               "1:36: this pattern is a Char, but the value matched here is a \
+                String"
+               "fun f(n : String) = match n with | 'a' -> 0 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a Char against a String is told the quotes of a String"
+            `Quick
+            (hints "a String is written between double quotes: `\"a\"`"
+               "fun f(n : String) = match n with | 'a' -> 0 | _ -> 2 end\n\
+                main = f(\"\")");
+          test_case "a String against a Char" `Quick
+            (rejects
+               "1:34: this pattern is a String, but the value matched here is \
+                a Char"
+               "fun f(n : Char) = match n with | \"a\" -> 0 | _ -> 2 end\n\
+                main = f('a')");
+          test_case "a String against a Char is told the quotes of a Char"
+            `Quick
+            (hints "a Char is written between single quotes: `'a'`"
+               "fun f(n : Char) = match n with | \"a\" -> 0 | _ -> 2 end\n\
+                main = f('a')");
+          test_case "a String of several against a Char is told how many" `Quick
+            (hints "a Char is exactly one character, and this String holds 2"
+               "fun f(n : Char) = match n with | \"ab\" -> 0 | _ -> 2 end\n\
+                main = f('a')");
+          test_case "the empty String against a Char is told it holds none"
+            `Quick
+            (hints "a Char is exactly one character, and this String holds none"
+               "fun f(n : Char) = match n with | \"\" -> 0 | _ -> 2 end\n\
+                main = f('a')");
+          test_case "an Int against a Char" `Quick
+            (rejects
+               "1:34: this pattern is an Int, but the value matched here is a \
+                Char"
+               "fun f(n : Char) = match n with | 1 -> 0 | _ -> 2 end\n\
+                main = f('a')");
+        ] );
       ( "coverage of lists",
         [
           test_case "the empty list and the two colons cover a list" `Quick
@@ -7948,6 +8108,53 @@ main = f(None)|});
                 2 end\n\
                 main = f(\"\")");
         ] );
+      ( "coverage of characters",
+        [
+          test_case "a name covers every Char" `Quick
+            (accepts "Int" "main = match 'a' with | 'a' -> 1 | other -> 0 end");
+          test_case "no Char on its own covers them all" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `'a'`"
+               "fun f(n) = match n with | 'b' -> 0 end\nmain = f('b')");
+          test_case "the example is a Char that no branch names" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `'c'`"
+               "fun f(n) = match n with | 'a' -> 0 | 'b' -> 1 end\n\
+                main = f('b')");
+          test_case "Chars are told that no list of them is enough" `Quick
+            (hints
+               "no list of characters covers every Char; match the rest with a \
+                name or with `_`, as in `| _ -> …`"
+               "fun f(n) = match n with | 'a' -> 0 end\nmain = f('b')");
+          test_case "a Char in a list that is missing" `Quick
+            (rejects
+               "1:12: this `match` does not cover every case: nothing matches \
+                `['b']`"
+               "fun f(n) = match n with | ['a'] -> 0 | [] -> 1 | _ :: _ :: _ \
+                -> 2 end\n\
+                main = f([])");
+          test_case "a Char twice" `Quick
+            (rejects "1:38: this branch can never be chosen"
+               "fun f(n) = match n with | 'a' -> 0 | 'a' -> 1 | _ -> 2 end\n\
+                main = f('a')");
+          test_case "a Char twice is told which comes first" `Quick
+            (hints
+               "`'a'` on line 1 comes first and already matches everything \
+                this pattern does"
+               "fun f(n) = match n with | 'a' -> 0 | 'a' -> 1 | _ -> 2 end\n\
+                main = f('a')");
+          test_case "the same Char written with an escape" `Quick
+            (rejects "1:38: this branch can never be chosen"
+               "fun f(n) = match n with | 'a' -> 0 | '\\u{61}' -> 1 | _ -> 2 end\n\
+                main = f('a')");
+          test_case "a Char in a binding of a let leaves the others out" `Quick
+            (rejects
+               "1:12: this pattern does not match every value: it leaves out \
+                `Pair('b', _)`"
+               "main = let Pair('a', x) = Pair('a', 1) in x");
+        ] );
       ( "comparing lists",
         [
           test_case "two lists can be tested for being equal" `Quick
@@ -7989,11 +8196,13 @@ main = f(None)|});
                "main = [] == []");
           test_case "a list does not meet Comparable" `Quick
             (rejects
-               "2:12: argument 1 of `max` must be an Int or a Float, but this \
-                is a List(Int)"
+               "2:12: argument 1 of `max` must be an Int, a Float or a Char, \
+                but this is a List(Int)"
                (generic_max ^ "main = max([1], [2])"));
           test_case "a String in a list does not meet Comparable" `Quick
-            (hints "`a` has to be `Comparable`, and only `Int` and `Float` are"
+            (hints
+               "`a` has to be `Comparable`, and only `Int`, `Float` and `Char` \
+                are"
                "fun largest(list, least) =\n\
                \  match list with\n\
                \  | [] -> least\n\
@@ -8186,8 +8395,8 @@ main = f(None)|});
                ]);
           test_case "a constraint of another module's function" `Quick
             (files_reject
-               "main.nite:2:18: argument 1 of `A.largest` must be an Int or a \
-                Float, but this is a String"
+               "main.nite:2:18: argument 1 of `A.largest` must be an Int, a \
+                Float or a Char, but this is a String"
                [
                  ( "A.nite",
                    "module A exposing (largest)\n\
