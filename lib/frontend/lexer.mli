@@ -15,9 +15,11 @@
     the escape that is not one, at the [$\{] that tries to put a value into the
     text, or at the opening quote when the line ends before the string does.
     Operators and quotes that other languages use for strings and lists, such as
-    ['a'], [@] and [...], are error tokens with messages of their own. A [.] and
-    a [..] are tokens wherever they stand; the parser knows the two places where
-    they belong.
+    ['a'], [@] and [...], are error tokens with messages of their own. So is
+    what they write for a pipe or beside one: [<|], a [$] with a blank or the
+    end of the line after it, and a [|] with only blanks between it and a [>],
+    which is one token. A [.] and a [..] are tokens wherever they stand; the
+    parser knows the two places where they belong.
 
     One [?] can end a lowercase name, as in [empty?], and is part of that name's
     token. A [?] anywhere else is an error token: after a keyword or a

@@ -1421,7 +1421,8 @@ let () =
           test_case "a part read with a dot is told the function" `Quick
             (hints
                "a function is called with its module in front and the value \
-                between its parentheses: write `Pair.first(…)`"
+                between its parentheses: write `Pair.first(…)`, or pipe the \
+                value into the call, `… |> Pair.first()`"
                "main = Pair(1, 2).first");
           test_case "fst, as in OCaml and Haskell" `Quick
             (rejects "1:8: there is no function named `fst` in scope"
@@ -3931,18 +3932,54 @@ let () =
           test_case "a list is told how a function is called" `Quick
             (hints
                "a function is called with its module in front and the value \
-                between its parentheses: write `List.length(xs)`"
+                between its parentheses: write `List.length(xs)`, or pipe the \
+                value into the call, `xs |> List.length()`"
                "fun f(xs : List(Int)) = xs.length\nmain = 1");
           test_case "a number is told how a function is called" `Quick
             (hints
                "a function is called with its module in front and the value \
-                between its parentheses: write `Int.to_string(n)`"
+                between its parentheses: write `Int.to_string(n)`, or pipe the \
+                value into the call, `n |> Int.to_string()`"
                "fun f(n : Int) = n.to_string\nmain = 1");
           test_case "a value that is not a name is left out of the hint" `Quick
             (hints
                "a function is called with its module in front and the value \
-                between its parentheses: write `List.length(…)`"
+                between its parentheses: write `List.length(…)`, or pipe the \
+                value into the call, `… |> List.length()`"
                "main = [1, 2].length");
+          test_case "a method that takes a function" `Quick
+            (rejects
+               "1:28: a dot reads a field of a type with one constructor, and \
+                `xs` is a List(Int)"
+               "fun f(xs : List(Int)) = xs.map(fn (x) -> x + 1)\nmain = 1");
+          test_case "a method is told the arguments that the function takes"
+            `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `List.map(xs, …)`, or pipe the \
+                value into the call, `xs |> List.map(…)`"
+               "fun f(xs : List(Int)) = xs.map(fn (x) -> x + 1)\nmain = 1");
+          test_case "a method is told the arguments that have a name" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `List.take(xs, ~count = …)`, or \
+                pipe the value into the call, `xs |> List.take(~count = …)`"
+               "fun f(xs : List(Int)) = xs.take(2)\nmain = 1");
+          test_case "a chain of methods is told the first" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `List.filter(xs, …)`, or pipe \
+                the value into the call, `xs |> List.filter(…)`"
+               "fun f(xs : List(Int)) =\n\
+               \  xs.filter(fn (x) -> x > 1).map(fn (x) -> x + 1)\n\
+                main = 1");
+          test_case "a method on a value that is not a name" `Quick
+            (hints
+               "a function is called with its module in front and the value \
+                between its parentheses: write `List.join(…, ~separator = …)`, \
+                or pipe the value into the call, `… |> List.join(~separator = \
+                …)`"
+               "main = [\"a\", \"b\"].join(\", \")");
           test_case "a name that is no function of the module" `Quick
             (has_no_hint "fun f(text : String) = text.size\nmain = 1");
           test_case "a String" `Quick

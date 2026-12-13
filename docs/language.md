@@ -865,7 +865,8 @@ An update builds a new value from an old one:
 Spellings from other languages are errors that say what to write:
 `{ point | x = 3.0 }`, `{ point with x = 3.0 }` and `{ ...point, x: 3.0 }`
 for an update, three dots in `Point(...point, x = 3.0)`, `pair.0` for a part
-without a name, and `list.length` for `List.length(list)`.
+without a name, and `list.length` for `List.length(list)` or
+`list |> List.length()`.
 
 ## Strings
 
@@ -1223,7 +1224,9 @@ Spellings from other languages are reported with the Midnite one: `/`, `//`,
 and a function type without parentheses, such as `Int -> Int`, are errors that
 say what to write instead. So are `case … of` and `switch` for a `match`,
 `data`, `enum` and `type alias` for a `type`, a guard on a branch, and
-arguments written side by side, as in `Circle 1.0` or `Option a`.
+arguments written side by side, as in `Circle 1.0` or `Option a`. So are
+`|`, `<|`, `$`, `>>` and `<<`, which are
+[what other languages write for a pipe](#the-pipe-operator) or beside one.
 
 The same goes for text and lists:
 
@@ -1327,8 +1330,9 @@ main =
   `adder(10, 3)`, an error where `adder` takes one argument, and never
   `adder(3)(10)`: the function that `adder(3)` returns is called with its own
   parentheses, `10 |> adder(3)()`. Nothing marks another place for the value
-  to go to. A value that is not the first argument of the next call gets a
-  name in a `let`, or the call is written out.
+  to go to, and a `_` among the arguments is an error that says so. A value
+  that is not the first argument of the next call gets a name in a `let`, or
+  the call is written out.
 - **An argument with a name is given by name, as in any call.**
   `numbers |> List.take(~count = 3)` is the call
   `List.take(numbers, ~count = 3)`, and `numbers |> List.take(3)` is the
@@ -1390,6 +1394,35 @@ main =
 - **The JavaScript is that of the call:** `f(value, a, b)`. A function that
   calls itself through a pipe as the last thing it does is
   [a loop](#javascript-output), like one that calls itself directly.
+
+What other languages write for a pipe, or for the operators that go with
+one, is an error that says what to write here:
+
+| Written | What the error says |
+|---|---|
+| `numbers \| List.map(f)` | `\|` is not an operator: write `\|>` to pass a value to a function, or `or` between two `Bool`s |
+| `x \| > f()` | To write `\|>`, without a space |
+| `f <\| x`, `f $ x` | To write the call with its parentheses, as in `f(x)` |
+| `f >> g`, `f << g` | That it is not an operator, and that no operator makes one function of two: write `fn (x) -> g(f(x))`, or pipe a value through both, `x \|> f() \|> g()` |
+| `numbers.map(f)` | To write `List.map(numbers, …)`, or to pipe the value into the call, `numbers \|> List.map(…)` |
+| `x \|> f(a, _)` | That `_` does not mark where the value goes: it is always the first argument |
+
+- **A `|` that follows a value is this error wherever nothing reads it.** In
+  a `match` it starts the next branch, whatever was meant by it, unless
+  parentheses or the arguments of a call are open around it, and in a list
+  it is [what a list says](#operators) about `[first | rest]`.
+- **A method gets the call it stands for,** with the arguments that the
+  function takes: `numbers.take(2)` is told to write
+  `List.take(numbers, ~count = …)` or `numbers |> List.take(~count = …)`.
+  A chain of methods is told about its first.
+- **`>>` and `<<` between numbers,** where other languages shift the bits of
+  one, are not operators either, and that error has nothing to suggest.
+- **A `$` is read this way where a space or the end of the line follows
+  it.**
+- **A `_` is this error where it is a whole argument of the call on the
+  right of a `|>`,** with or without a name: `x |> f(a, _)`,
+  `x |> f(~count = _)`. Anywhere else a `_` used as a value is the error it
+  always was.
 
 ## Modules
 
@@ -2306,23 +2339,6 @@ not of the language, and so does running out of memory:
 The compiler rejects everything in this section today. The design is settled
 enough to write down, so that new work heads the same way. The points still
 open are in [decisions.md](decisions.md).
-
-### What other languages write for a pipe
-
-The [pipe operator](#the-pipe-operator) is built. These spellings from other
-languages will be errors that say what to write:
-
-| Written | What the error says |
-|---|---|
-| `numbers \| List.map(f)` | `\|` is not an operator: `\|>` passes a value to a function, and `or` stands between two `Bool`s |
-| `x \| > f()` | To write `\|>` without a space |
-| `f <\| x`, `f $ x` | To write the call with its parentheses, `f(x)` |
-| `f >> g`, `f << g` | That no operator makes one function of two: `fn (x) -> g(f(x))`, or a value piped through both |
-| `numbers.map(f)` | What it says today, to write `List.map(numbers, …)`, and that a chain of such calls is `numbers \|> List.map(…)` |
-| `x \|> f(a, _)` | That the value before a `\|>` is always the first argument |
-
-A `|` in the body of a branch of a `match` starts the next branch, whatever
-was meant by it.
 
 ### Chaining an `Option` or a `Result`
 

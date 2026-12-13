@@ -207,6 +207,16 @@ let misspelled ?(what = "an operator") lexer length advice =
       Token.Error
         (Printf.sprintf "`%s` is not %s in Midnite; %s" lexeme what advice))
 
+(* How far from the cursor the first character is that is not a blank, from
+   [offset] on. *)
+let rec past_blanks lexer offset =
+  match peek lexer offset with
+  | Some (' ' | '\t') -> past_blanks lexer (offset + 1)
+  | _ -> offset
+
+(* What to write for an operator that applies a function, [<|] or [$]. *)
+let applies = "write the call with its parentheses, as in `f(x)`"
+
 let is_hex_digit c =
   is_digit c || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
 
@@ -540,6 +550,9 @@ let next_token lexer =
   | Some '=', _ -> fixed lexer 1 Token.Equals
   | Some '<', Some '=' -> fixed lexer 2 Token.LessEqual
   | Some '<', Some '>' -> fixed lexer 2 Token.LessGreater
+  | Some '<', Some '|' ->
+      (* [f <| x], as Elm and F# apply a function. *)
+      misspelled lexer 2 applies
   | Some '<', _ -> fixed lexer 1 Token.Less
   | Some '>', Some '=' -> fixed lexer 2 Token.GreaterEqual
   | Some '>', _ -> fixed lexer 1 Token.Greater
@@ -570,8 +583,18 @@ let next_token lexer =
   | Some '&', Some '&' -> misspelled lexer 2 "write `and` instead"
   | Some '|', Some '|' -> misspelled lexer 2 "write `or` instead"
   | Some '|', Some '>' -> fixed lexer 2 Token.Pipe
+  | Some '|', Some (' ' | '\t')
+    when let gap = past_blanks lexer 1 in
+         peek lexer gap = Some '>' && peek lexer (gap + 1) <> Some '=' ->
+      (* [x | > f()]. No pattern and no constructor starts with a [>], so this
+         [|] starts neither a branch nor a constructor. *)
+      misspelled lexer (past_blanks lexer 1 + 1) "write `|>`, without a space"
   | Some '|', _ -> fixed lexer 1 Token.Bar
   | Some '\\', _ ->
       misspelled lexer 1 ~what:"the start of a function"
         "write `fn (x) -> …` instead"
+  | Some '$', (Some (' ' | '\t' | '\n' | '\r') | None) ->
+      (* [f $ x], as Haskell applies a function. A [$] in front of a name is
+         something else, and is only unexpected. *)
+      misspelled lexer 1 applies
   | Some _, _ -> unexpected lexer

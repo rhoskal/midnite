@@ -1833,6 +1833,22 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
         message
   | Read _ -> invalid_arg "Type_checker: a read that the reads did not settle"
 
+(* How a call of the function [name] is written, as far as the names of its
+   arguments go: [pad(…, ~width = …, ~fill = …)]. [first] is what to write for
+   the first argument, when that is known. *)
+let call_shape ?first name (parameters : parameters) =
+  let written =
+    List.map
+      (fun (parameter, by_name) ->
+        if by_name then Printf.sprintf "~%s = …" parameter else "…")
+      parameters
+  in
+  Printf.sprintf "%s(%s)" name
+    (String.concat ", "
+       (match (first, written) with
+       | Some first, _ :: rest -> first :: rest
+       | _ -> written))
+
 (* The type of the field that a dot reads in [value], whose type [ty] is known
    at least to its name. The place of the field goes to the backend. [level]
    is where the type variables of the field's type live, if it has any. *)
@@ -1845,12 +1861,20 @@ let read_field env ~level (value : Ast.expr) (field : string Ast.located) ty :
   let as_a_function module_name =
     match Names.find_opt module_name env.modules.imports with
     | Some imported when Names.mem field.node imported.interface.values ->
+        let name = Printf.sprintf "%s.%s" module_name field.node in
+        let written = match value.node with Var name -> name | _ -> "…" in
         Some
           (Printf.sprintf
              "a function is called with its module in front and the value \
-              between its parentheses: write `%s.%s(%s)`"
-             module_name field.node
-             (match value.node with Var name -> name | _ -> "…"))
+              between its parentheses: write `%s`"
+             (match Names.find_opt field.node imported.interface.parameters with
+             | Some ((_, false) :: after as parameters) ->
+                 (* The value is the first argument, so a pipe passes it. *)
+                 Printf.sprintf
+                   "%s`, or pipe the value into the call, `%s |> %s"
+                   (call_shape name parameters ~first:written)
+                   written (call_shape name after)
+             | Some _ | None -> Printf.sprintf "%s(%s)" name written))
     | Some _ | None -> None
   in
   let not_a_record hints =
@@ -2311,16 +2335,6 @@ let no_tilde_in_data (name : string Ast.located) =
          "write `%s = …`, or `%s` on its own for a variable of that name"
          name.node name.node)
     "the data of a constructor is given by name without a `~`"
-
-(* How a call of the function [name] is written, as far as the names of its
-   arguments go: [pad(…, ~width = …, ~fill = …)]. *)
-let call_shape name (parameters : parameters) =
-  Printf.sprintf "%s(%s)" name
-    (String.concat ", "
-       (List.map
-          (fun (parameter, by_name) ->
-            if by_name then Printf.sprintf "~%s = …" parameter else "…")
-          parameters))
 
 (* See that a call of a function gives by name the arguments that its
    declaration says, and no others. [parameters] is what the declaration says,

@@ -4,10 +4,30 @@ type t = {
   lexer : Lexer.t;
   mutable current : Token.token; (* lookahead of 1 *)
   mutable previous_line : int; (* line of the last consumed token *)
+  mutable bar_is_read : bool;
+      (* whether something that is open reads a [|] that follows an
+         expression: a [match], whose next branch it starts, or a list, which
+         says what to write for one *)
 }
 
 let create lexer =
-  { lexer; current = Lexer.next_token lexer; previous_line = 0 }
+  {
+    lexer;
+    current = Lexer.next_token lexer;
+    previous_line = 0;
+    bar_is_read = false;
+  }
+
+(* Parse with [read] where a [|] that follows an expression [is_read] by what
+   is open around it, or is not: between parentheses nothing reads one,
+   whatever is open outside them. The parser stops at its first error, so
+   nothing is put back when [read] fails. *)
+let where_a_bar parser ~is_read read =
+  let outside = parser.bar_is_read in
+  parser.bar_is_read <- is_read;
+  let result = read () in
+  parser.bar_is_read <- outside;
+  result
 
 (* What to say about a [..] that is not the [(..)] of an exposing list. *)
 let not_a_range =
@@ -572,6 +592,64 @@ let not_piped_into (right : Ast.expr) =
       Diagnostics.fail right.location ~hint:pipes_into_a_call
         "what stands on the right of a `|>` is a call, and this is not one"
 
+(* The [_] that is a whole argument of the call that starts at the current
+   token, which is how Gleam says where the value before a [|>] goes:
+   [x |> f(a, _)]. The result says whether it is the first argument that is
+   written. The tokens are read from a copy of the lexer, up to the end of the
+   arguments or to the first one that is invalid. *)
+let hole_in_call parser : (Token.token * bool) option =
+  let lexer = Lexer.copy parser.lexer in
+  (* [before] is the token in front of [tok], and [depth] counts the
+     parentheses and brackets that are open: the arguments are at 1. *)
+  let rec scan depth (before : Token.token_kind) (tok : Token.token) =
+    let next = Lexer.next_token lexer in
+    let go_on depth = scan depth tok.kind next in
+    match tok.kind with
+    | EOF | Error _ -> None
+    | LowerIdent name
+      when name = Ast.unused && depth = 1
+           && (match before with LParen | Comma | Equals -> true | _ -> false)
+           && match next.kind with Comma | RParen -> true | _ -> false ->
+        Some (tok, before = Token.LParen)
+    | LParen | LBracket -> go_on (depth + 1)
+    | RParen | RBracket -> if depth <= 1 then None else go_on (depth - 1)
+    | (LowerIdent _ | UpperIdent _ | Dot) when depth = 0 -> go_on depth
+    | _ when depth = 0 -> None
+    | _ -> go_on depth
+  in
+  scan 0 Token.Pipe parser.current
+
+(* Fail because of [first] and [second], the two [>] or the two [<] that
+   stand together after [left]: [f >> g] and [f << g], as Elm and F# make one
+   function of two. Between numbers they shift the bits of one, as in C, and
+   then there is nothing to say about functions. *)
+let not_composed parser (left : Ast.expr) (first : Token.token)
+    (second : Token.token) =
+  let symbol = first.lexeme ^ second.lexeme in
+  let after =
+    let lexer = Lexer.copy parser.lexer in
+    ignore (Lexer.next_token lexer);
+    Lexer.next_token lexer
+  in
+  let shifts =
+    match (left.node, after.kind) with
+    | Int _, _ | _, Int _ -> true
+    | _ -> false
+  in
+  Diagnostics.fail
+    (Location.merge first.location second.location)
+    ?hint:
+      (if shifts then None
+       else
+         Some
+           (Printf.sprintf
+              "no operator makes one function of two: for `f %s g`, write `fn \
+               (x) -> %s`, or pipe a value through both, `x |> %s`"
+              symbol
+              (if symbol = ">>" then "g(f(x))" else "f(g(x))")
+              (if symbol = ">>" then "f() |> g()" else "g() |> f()")))
+    (Printf.sprintf "`%s` is not an operator in Midnite" symbol)
+
 let rec parse_expr parser min_power : Ast.expr =
   let left = parse_prefix parser in
   parse_infix parser left min_power ~after_comparison:false
@@ -587,6 +665,18 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
   let tok = parser.current in
   match tok.kind with
   | Error _ -> left
+  | Bar when not parser.bar_is_read ->
+      (* [numbers | List.map(f)], as a shell pipes, and [a | b] for [or]. *)
+      Diagnostics.fail tok.location
+        "`|` is not an operator in Midnite; write `|>` to pass a value to a \
+         function, or `or` between two Bools"
+  (* [f >> g]. The lexer leaves the two apart: a type that is written
+     [List<List<Int>>] ends with two of them. *)
+  | (Greater | Less)
+    when let next = peek_second parser in
+         next.kind = tok.kind
+         && next.location.span.start = tok.location.span.stop ->
+      not_composed parser left tok (peek_second parser)
   | Colon
     when match (peek_second parser).kind with
          | LowerIdent _ | LBracket | Int _ | Float _ | String _ -> true
@@ -630,6 +720,8 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
         | _ -> None
       in
       let constructs = Option.is_some constructor in
+      let outside = parser.bar_is_read in
+      parser.bar_is_read <- false;
       (* [Point(..point, x = 1.0)]. The token is read directly: [peek] reports
          a [..] anywhere else. *)
       let from =
@@ -674,6 +766,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
         | _ -> None
       in
       let arguments = parse_arguments parser ~constructs in
+      parser.bar_is_read <- outside;
       (* The arguments that are passed by name come last. *)
       ignore
         (List.fold_left
@@ -781,6 +874,19 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
           Diagnostics.fail next.location ~hint:pipes_into_a_call
             (Printf.sprintf "expected a call after `|>`, but found %s"
                (found next)));
+      (match hole_in_call parser with
+      | Some (hole, is_first) ->
+          Diagnostics.fail hole.location
+            ~hint:
+              (if is_first then
+                 "leave the `_` out: the value is passed in front of the \
+                  arguments that are written"
+               else
+                 "write the call without the `|>`, with the value where the \
+                  `_` is")
+            "`_` does not mark where the value before a `|>` goes: that value \
+             is always the first argument"
+      | None -> ());
       let right = parse_expr parser (pipe_power + 1) in
       match right.node with
       | Call (callee, arguments) ->
@@ -872,7 +978,9 @@ and parse_prefix parser : Ast.expr =
   | Match -> parse_match parser
   | LParen ->
       ignore (advance parser);
-      let inner = parse_expr parser 0 in
+      let inner =
+        where_a_bar parser ~is_read:false (fun () -> parse_expr parser 0)
+      in
       (* [(1, "one")], as most languages write a tuple. The token is read
          directly: the message is the one that [expect] gives. *)
       let close =
@@ -1008,7 +1116,9 @@ and parse_arguments parser ~constructs : Ast.argument list =
 and parse_list parser : Ast.expr =
   let open_tok = advance parser in
   let rec elements parsed =
-    let parsed = parse_expr parser 0 :: parsed in
+    let parsed =
+      where_a_bar parser ~is_read:true (fun () -> parse_expr parser 0) :: parsed
+    in
     (* The token is read directly: [peek] would only say that a [;] is
        unexpected. *)
     match parser.current with
@@ -1186,6 +1296,10 @@ and parse_if parser : Ast.expr =
 and parse_match parser : Ast.expr =
   let match_tok = advance parser in
   let shape = "a match looks like `match x with | pattern -> … end`" in
+  (* From here to the [end], a [|] that follows an expression starts a
+     branch, or is for this to report. *)
+  let outside = parser.bar_is_read in
+  parser.bar_is_read <- true;
   let subject = parse_expr parser 0 in
   (* [match x {], as Rust writes it. The token is read directly: [peek] would
      only say that the brace is unexpected. *)
@@ -1259,6 +1373,7 @@ and parse_match parser : Ast.expr =
           (Printf.sprintf "expected `|` or `end`, but found %s" (found tok))
   in
   let branches, end_tok = branches [] in
+  parser.bar_is_read <- outside;
   Ast.mk
     (Location.merge match_tok.location end_tok.location)
     (Ast.Match { keyword = match_tok.location; subject; branches })
