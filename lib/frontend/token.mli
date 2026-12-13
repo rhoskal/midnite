@@ -73,6 +73,9 @@ type token_kind =
   | Bar
       (** [|], between the constructors of a type and in front of each branch of
           a [match] *)
+  | Pipe
+      (** [|>], between a value and the call that takes it as its first argument
+      *)
   | Dot
       (** [.], which joins a module to a name in [Shape.area]. It has no other
           use, and the parser reports one anywhere else. *)

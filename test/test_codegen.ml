@@ -1576,6 +1576,114 @@ export { pad, main };
   if width <= 0 then text else pad(fill <> text, ~width = width - 1, ~fill)
 main = pad("7", ~width = 3, ~fill = "0")|});
         ] );
+      ( "pipes",
+        [
+          test_case "a pipe is the call, with its value first" `Quick
+            (compiles_to "$Option.Some(1)" "1 |> Some()");
+          test_case "a pipeline is the calls, one inside the next" `Quick
+            (compiles_to "$List.take($List.reverse($List.range(1, 3)), 2)"
+               "List.range(1, ~through = 3) |> List.reverse() |> \
+                List.take(~count = 2)");
+          test_case "a foreign function is compiled where it is piped into"
+            `Quick
+            (compiles_to "$round(2.5) + 0"
+               "2.5 |> Float.round() |> Int.to_float()");
+          test_case "a foreign function that is a method in JavaScript" `Quick
+            (compiles_to {|"abc".includes("b")|}
+               {|"abc" |> String.contains?(~part = "b")|});
+          test_case "the function that a call returns" `Quick
+            (generates
+               {|function adder(n) {
+  return (x) => x + n;
+}
+
+const main = adder(3)(10);
+
+export { adder, main };
+|}
+               "fun adder(n) = fn (x) -> x + n\nmain = 10 |> adder(3)()");
+          test_case "a function that calls itself through a pipe goes round"
+            `Quick
+            (defines "count"
+               {|function count(list, so_far) {
+  while (true) {
+    if (list.$ === "[]") {
+      return so_far;
+    } else {
+      const rest = list.$1;
+      list = rest;
+      so_far = so_far + 1;
+      continue;
+    }
+  }
+}
+|}
+               {|fun count(list, so_far) =
+  match list with
+  | [] -> so_far
+  | _ :: rest -> rest |> count(so_far + 1)
+  end
+main = [1, 2] |> count(0)|});
+          test_case "with an argument by name, from a branch of an if" `Quick
+            (defines "down"
+               {|function down(n, steps) {
+  while (true) {
+    if (n <= 0) {
+      return steps;
+    } else {
+      n = n - 1;
+      steps = steps + 1;
+      continue;
+    }
+  }
+}
+|}
+               {|fun down(n, ~steps) =
+  if n <= 0 then steps else n - 1 |> down(~steps = steps + 1)
+main = 3 |> down(~steps = 0)|});
+          test_case "on the right of an and" `Quick
+            (defines "all_zero$q"
+               {|function all_zero$q(list) {
+  while (true) {
+    if (list.$ === "[]") {
+      return true;
+    } else {
+      const first = list.$0;
+      const rest = list.$1;
+      if (first === 0) {
+        list = rest;
+        continue;
+      } else {
+        return false;
+      }
+    }
+  }
+}
+|}
+               {|fun all_zero?(list) =
+  match list with
+  | [] -> True
+  | first :: rest -> first == 0 and rest |> all_zero?()
+  end
+main = [0] |> all_zero?()|});
+          test_case "a piped call with work left after it stays a call" `Quick
+            (defines "length"
+               {|function length(list) {
+  if (list.$ === "[]") {
+    return 0;
+  } else {
+    const rest = list.$1;
+    return 1 + length(rest);
+  }
+}
+|}
+               {|fun length(list) =
+  match list with
+  | [] -> 0
+  | _ :: rest -> 1 + (rest |> length())
+  end
+main = [1] |> length()|});
+        ] );
       ( "fields",
         [
           test_case "a field is read by its place" `Quick

@@ -203,6 +203,9 @@ let rec show (expr : Ast.expr) =
   | Ast.Call (callee, arguments) ->
       Printf.sprintf "(call %s)"
         (String.concat " " (show callee :: List.map show_argument arguments))
+  | Ast.Pipe { value; callee; arguments; _ } ->
+      Printf.sprintf "(|> %s (call %s))" (show value)
+        (String.concat " " (show callee :: List.map show_argument arguments))
   | Ast.Access (value, field) ->
       Printf.sprintf "(. %s %s)" (show value) field.node
   | Ast.Update { constructor; from; changes } ->
@@ -406,6 +409,22 @@ let test_locations () =
       check (pair int int) "parenthesized" (7, 14)
         (product.location.span.start, product.location.span.stop)
   | _ -> fail "expected a binary expression"
+
+(* A pipe covers its value and its call, and keeps where the call is: that is
+   what a message about the call points at. *)
+let test_pipe_locations () =
+  let expr = parse "numbers |> List.take(~count = 3) |> f()" in
+  let span (location : Common.Location.t) =
+    (location.span.start, location.span.stop)
+  in
+  match expr.node with
+  | Ast.Pipe { value = { node = Ast.Pipe first; _ } as inner; call; _ } ->
+      check (pair int int) "the whole pipeline" (0, 39) (span expr.location);
+      check (pair int int) "the last call" (36, 39) (span call);
+      check (pair int int) "what is piped into it" (0, 32) (span inner.location);
+      check (pair int int) "the first call" (11, 32) (span first.call);
+      check (pair int int) "the first value" (0, 7) (span first.value.location)
+  | _ -> fail "expected a pipe into a pipe"
 
 let test_fn_location () =
   let expr = parse "f(fn (x) -> x + 1, 2)" in
@@ -1427,6 +1446,86 @@ let () =
           test_case "an argument by name knows where its name is" `Quick
             test_named_argument_locations;
         ] );
+      ( "pipes",
+        [
+          test_case "a value and the call that takes it" `Quick
+            (parses_as "(|> numbers (call List.length))"
+               "numbers |> List.length()");
+          test_case "the arguments that are written" `Quick
+            (parses_as "(|> numbers (call List.take ~count=3))"
+               "numbers |> List.take(~count = 3)");
+          test_case "pipes group from the left" `Quick
+            (parses_as "(|> (|> a (call f)) (call g b))" "a |> f() |> g(b)");
+          test_case "looser than arithmetic" `Quick
+            (parses_as "(|> (+ a (* b c)) (call f))" "a + b * c |> f()");
+          test_case "looser than the operators that make a list" `Quick
+            (parses_as "(|> (:: a (++ b c)) (call f))" "a :: b ++ c |> f()");
+          test_case "looser than the one that joins strings" `Quick
+            (parses_as "(|> (<> a b) (call f))" "a <> b |> f()");
+          test_case "looser than a minus sign in front" `Quick
+            (parses_as "(|> (- a) (call f))" "-a |> f()");
+          test_case "tighter than a comparison after it" `Quick
+            (parses_as "(== (|> a (call f)) b)" "a |> f() == b");
+          test_case "tighter than a comparison before it" `Quick
+            (parses_as "(< a (|> b (call f)))" "a < b |> f()");
+          test_case "tighter than not" `Quick
+            (parses_as "(not (|> a (call f)))" "not a |> f()");
+          test_case "tighter than and and or" `Quick
+            (parses_as "(or (and (|> a (call f)) (|> b (call g))) c)"
+               "a |> f() and b |> g() or c");
+          test_case "a comparison of two pipelines is still one comparison"
+            `Quick
+            (fails_with "1:21: `<` cannot be chained onto another comparison"
+               "main = a < b |> f() < c");
+          test_case "a pipeline in parentheses is an operand" `Quick
+            (parses_as "(+ (|> a (call f)) 1)" "(a |> f()) + 1");
+          test_case "over several lines" `Quick
+            (parses_as
+               "(|> (|> numbers (call List.filter even?)) (call List.length))"
+               "numbers\n|> List.filter(even?)\n|> List.length()");
+          test_case "with the pipe at the end of a line" `Quick
+            (parses_as
+               "(|> (|> numbers (call List.filter even?)) (call List.length))"
+               "numbers |>\nList.filter(even?) |>\nList.length()");
+          test_case "into a constructor" `Quick
+            (parses_as "(|> n (call Some))" "n |> Some()");
+          test_case "into a constructor of another module" `Quick
+            (parses_as "(|> radius (call Shape.Circle))"
+               "radius |> Shape.Circle()");
+          test_case "into the function that a call returns" `Quick
+            (parses_as "(|> x (call (call adder 3)))" "x |> adder(3)()");
+          test_case "into a function that a field holds" `Quick
+            (parses_as "(|> event (call (. button on_click)))"
+               "event |> button.on_click()");
+          test_case "parentheses around the call change nothing" `Quick
+            (parses_as "(|> x (call f a))" "x |> (f(a))");
+          test_case "an fn as an argument ends at the parenthesis" `Quick
+            (parses_as
+               "(|> (|> numbers (call List.map (fn (n) (* n 2)))) (call f))"
+               "numbers |> List.map(fn (n) -> n * 2) |> f()");
+          test_case "the else of an if takes a pipe that follows it" `Quick
+            (parses_as "(if c a (|> b (call f)))" "if c then a else b |> f()");
+          test_case "an if in parentheses is piped whole" `Quick
+            (parses_as "(|> (if c a b) (call f))" "(if c then a else b) |> f()");
+          test_case "each branch of an if can hold one" `Quick
+            (parses_as "(if c (|> a (call f)) (|> b (call g)))"
+               "if c then a |> f() else b |> g()");
+          test_case "the body of an fn takes a pipe that follows it" `Quick
+            (parses_as "(fn (x) (|> x (call f)))" "fn (x) -> x |> f()");
+          test_case "a match is piped whole" `Quick
+            (parses_as "(|> (match x [_ -> a]) (call f))"
+               "match x with | _ -> a end |> f()");
+          test_case "in a branch of a match, before the next branch" `Quick
+            (parses_as "(match x [A -> (|> a (call f))] [B -> b])"
+               "match x with | A -> a |> f() | B -> b end");
+          test_case "a branch that goes on over lines" `Quick
+            (parses_as "(match x [A -> (|> (|> a (call f)) (call g))] [B -> b])"
+               "match x with\n| A -> a\n  |> f()\n  |> g()\n| B -> b\nend");
+          test_case "the value of a binding and the body of a let" `Quick
+            (parses_as "(let [(a = (|> x (call f)))] (|> a (call g)))"
+               "let a = x |> f() in a |> g()");
+          test_case "a pipe knows where its call is" `Quick test_pipe_locations;
+        ] );
       ( "field reads",
         [
           test_case "a field of a name" `Quick
@@ -2169,6 +2268,140 @@ let () =
             (fails_with
                "1:10: `~=` is not an operator in Midnite; write `/=` instead"
                "main = a ~= b");
+        ] );
+      ( "pipe errors",
+        [
+          test_case "a function without its parentheses" `Quick
+            (fails_with
+               "1:19: what stands on the right of a `|>` is a call, with its \
+                parentheses"
+               "main = numbers |> List.length");
+          test_case "a function without its parentheses gets a hint" `Quick
+            (hints
+               "write `|> List.length()`: the value before the `|>` is its \
+                first argument"
+               "main = numbers |> List.length");
+          test_case "a name of the file without its parentheses" `Quick
+            (hints
+               "write `|> double()`: the value before the `|>` is its first \
+                argument"
+               "main = 2 |> double");
+          test_case "a constructor without its parentheses" `Quick
+            (fails_with
+               "1:13: what stands on the right of a `|>` is a call, with its \
+                parentheses"
+               "main = 2 |> Some");
+          test_case "a constructor without its parentheses gets a hint" `Quick
+            (hints
+               "write `|> Shape.Circle()`: the value before the `|>` is its \
+                first argument"
+               "main = 2.0 |> Shape.Circle");
+          test_case "a step in the middle without its parentheses" `Quick
+            (fails_with
+               "1:19: what stands on the right of a `|>` is a call, with its \
+                parentheses"
+               "main = numbers |> List.reverse |> List.length()");
+          test_case "an fn" `Quick
+            (fails_with
+               "1:19: what stands on the right of a `|>` is a call, and an \
+                `fn` is not one"
+               "main = numbers |> fn (list) -> List.length(list)");
+          test_case "an fn gets a hint" `Quick
+            (hints
+               "pipe into a function that has a name, as in `value |> \
+                double()`, or give the value a name in a `let` and write the \
+                body of the `fn` with it"
+               "main = numbers |> fn (list) -> List.length(list)");
+          test_case "an operator after the call" `Quick
+            (fails_with
+               "1:19: `+` binds more tightly than `|>`, so this is what the \
+                value is piped into, and it is not a call"
+               "main = numbers |> List.length() + 1");
+          test_case "an operator after the call gets a hint" `Quick
+            (hints
+               "to go on with what the pipeline gives, put the pipeline in \
+                parentheses: `(… |> List.length()) + …`"
+               "main = numbers |> List.length() + 1");
+          test_case "the hint leaves the arguments out" `Quick
+            (hints
+               "to go on with what the pipeline gives, put the pipeline in \
+                parentheses: `(… |> List.take(…)) ++ …`"
+               "main = numbers |> List.take(~count = 1) ++ [4]");
+          test_case "the operator that took the call, not the last one" `Quick
+            (hints
+               "to go on with what the pipeline gives, put the pipeline in \
+                parentheses: `(… |> double()) * …`"
+               "main = 1 |> double() * 2 + 3");
+          test_case "an operator after the last call of several" `Quick
+            (fails_with
+               "1:25: `<>` binds more tightly than `|>`, so this is what the \
+                value is piped into, and it is not a call"
+               "main = 1 |> double() |> Int.to_string() <> \"!\"");
+          test_case "an operator after a call that has no name" `Quick
+            (hints
+               "to go on with what the pipeline gives, put the pipeline in \
+                parentheses: `(… |> f()) + …`"
+               "main = 1 |> adder(3)() + 1");
+          test_case "a number" `Quick
+            (fails_with
+               "1:13: what stands on the right of a `|>` is a call, and this \
+                is not one"
+               "main = 1 |> 2");
+          test_case "a number gets a hint" `Quick
+            (hints
+               "a `|>` passes the value before it to a call, as the first \
+                argument of that call: `value |> f()`"
+               "main = 1 |> 2");
+          test_case "an if" `Quick
+            (fails_with
+               "1:13: what stands on the right of a `|>` is a call, and this \
+                is not one"
+               "main = 1 |> if ready then double() else triple()");
+          test_case "a field of what a call returns" `Quick
+            (fails_with
+               "1:13: what stands on the right of a `|>` is a call, and this \
+                is not one"
+               "main = 1 |> point().x");
+          test_case "an update" `Quick
+            (fails_with
+               "1:17: what stands on the right of a `|>` is a call, and this \
+                copies a value"
+               "main = point |> Point(..other, x = 1.0)");
+          test_case "an update gets a hint" `Quick
+            (hints
+               "the value that an update copies stands after its `..`, as in \
+                `Point(..point, x = 1.0)`"
+               "main = point |> Point(..other, x = 1.0)");
+          test_case "nothing after it" `Quick
+            (fails_with
+               "1:13: expected a call after `|>`, but found the end of the file"
+               "main = 1 |> ");
+          test_case "nothing after it gets a hint" `Quick
+            (hints
+               "a `|>` passes the value before it to a call, as the first \
+                argument of that call: `value |> f()`"
+               "main = 1 |> ");
+          test_case "a parenthesis that closes after it" `Quick
+            (fails_with "1:14: expected a call after `|>`, but found `)`"
+               "main = (1 |> )");
+          test_case "two in a row" `Quick
+            (fails_with "1:13: expected a call after `|>`, but found `|>`"
+               "main = 1 |> |> double()");
+          test_case "the next declaration after it" `Quick
+            (fails_with "2:1: expected a call after `|>`, but found `fun`"
+               "main = 1 |>\nfun double(n) = n * 2");
+          test_case "nothing before it" `Quick
+            (fails_with "1:8: expected an expression, but found `|>`"
+               "main = |> double()");
+          test_case "nothing before it gets a hint" `Quick
+            (hints
+               "a `|>` passes the value before it to a call, as the first \
+                argument of that call: `value |> f()`"
+               "main = |> double()");
+          test_case "invalid input after it is reported as that" `Quick
+            (fails_with
+               "1:13: `%` is not an operator in Midnite; write `mod` instead"
+               "main = 1 |> % 2");
         ] );
       ( "field read errors",
         [

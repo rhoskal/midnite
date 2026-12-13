@@ -4616,6 +4616,291 @@ let () =
                [ ("main.nite", "import Unit\nmain = Unit.pad(\"7\", 3)") ]
                ~runs:false);
         ] );
+      ( "pipes",
+        [
+          test_case "a value and the call that takes it" `Quick
+            (accepts "Int" "main = [1, 2, 3] |> List.length()");
+          test_case "a pipeline" `Quick
+            (accepts "String"
+               "fun even?(n) = n mod 2 == 0\n\
+                main =\n\
+               \  List.range(1, ~through = 10)\n\
+               \  |> List.filter(even?)\n\
+               \  |> List.take(~count = 3)\n\
+               \  |> List.map(Int.to_string)\n\
+               \  |> List.join(~separator = \", \")");
+          test_case "a function of the file" `Quick
+            (accepts "Int"
+               "fun double(n) = n * 2\nmain = 1 |> double() |> double()");
+          test_case "a function that a parameter holds" `Quick
+            (has_signature "twice" "fun twice(f : (a) -> a, x : a) : a"
+               "fun twice(f, x) = x |> f() |> f()\nmain = 1");
+          test_case "a local function" `Quick
+            (accepts "Int" "main = let fun inc(n) = n + 1 in 1 |> inc()");
+          test_case "the arguments that are given by name" `Quick
+            (accepts "String"
+               (pad_function ^ "main = \"7\" |> pad(~width = 3, ~fill = \"0\")"));
+          test_case "a variable with the name of the parameter" `Quick
+            (has_signature "column"
+               "fun column(text : String, width : Int) : String"
+               (pad_function
+              ^ "fun column(text, width) = text |> pad(~width, ~fill = \".\")\n\
+                 main = 1"));
+          test_case "a constructor that carries data" `Quick
+            (accepts "Option(Int)" "main = 1 |> Some()");
+          test_case "a constructor that carries more" `Quick
+            (accepts "Pair(Int, String)" "main = 1 |> Pair(\"one\")");
+          test_case "the function that a call returns" `Quick
+            (accepts "Int"
+               "fun adder(n) = fn (x) -> x + n\nmain = 10 |> adder(3)()");
+          test_case "a function that a field holds" `Quick
+            (has_signature "press" "fun press(button : Button) : Int"
+               "type Button = Button(on_click : (Int) -> Int)\n\
+                fun press(button : Button) = 1 |> button.on_click()\n\
+                main = 1");
+          test_case "a foreign function" `Quick
+            (accepts "Int" "main = 2.5 |> Float.round()");
+          test_case "a function whose name ends in a question mark" `Quick
+            (accepts "Bool" "main = [1] |> List.empty?()");
+          test_case "a generic function picks its type at each pipe" `Quick
+            (accepts "Pair(Int, String)"
+               "fun identity(x) = x\n\
+                main = Pair(1 |> identity(), \"a\" |> identity())");
+          test_case "what a pipeline gives is compared" `Quick
+            (accepts "Bool" "main = [1] ++ [2] |> List.length() == 2");
+          test_case "the value says what the parameter of an fn is" `Quick
+            (has_signature "names"
+               "fun names(users : List(User)) : List(String)"
+               "type User = User(name : String, age : Int)\n\
+                type Pet = Pet(name : String)\n\
+                fun names(users : List(User)) = users |> List.map(fn (user) -> \
+                user.name)\n\
+                main = 1");
+          test_case "a pipe says what the value is, as a call does" `Quick
+            (has_signature "label" "fun label(user : User) : String"
+               "type User = User(name : String, age : Int)\n\
+                type Pet = Pet(name : String)\n\
+                fun shout(user : User) = user.name <> \"!\"\n\
+                fun label(user) = user.name <> (user |> shout())\n\
+                main = 1");
+          test_case "a function that calls itself through a pipe" `Quick
+            (has_signature "count"
+               "fun count(list : List(a), so_far : Int) : Int"
+               "fun count(list, so_far) =\n\
+               \  match list with\n\
+               \  | [] -> so_far\n\
+               \  | _ :: rest -> rest |> count(so_far + 1)\n\
+               \  end\n\
+                main = 1");
+          test_case "a value is defined before a pipeline that mentions it"
+            `Quick
+            (accepts "Int"
+               "main = numbers |> List.length()\nnumbers = [1, 2, 3]");
+        ] );
+      ( "pipe errors",
+        [
+          test_case "a value on its own where a name belongs" `Quick
+            (rejects
+               "1:31: the argument `count` of `List.take` is passed by name"
+               "main = [1, 2, 3] |> List.take(3)");
+          test_case "a value on its own gets the name to write" `Quick
+            (hints "write `~count = …`" "main = [1, 2, 3] |> List.take(3)");
+          test_case "an argument that is left out" `Quick
+            (rejects "1:21: this call leaves out `~count` of `List.take`"
+               "main = [1, 2, 3] |> List.take()");
+          test_case "an argument that is left out gets the piped call" `Quick
+            (hints "write `… |> List.take(~count = …)`"
+               "main = [1, 2, 3] |> List.take()");
+          test_case "the piped call has every name and no place for the value"
+            `Quick
+            (hints "write `… |> pad(~width = …, ~fill = …)`"
+               (pad_function ^ "main = \"7\" |> pad(~width = 3)"));
+          test_case "a value that follows the piped one keeps its place" `Quick
+            (hints "write `… |> join(…, ~fill = …)`"
+               "fun join(a : String, b : String, ~fill : String) = a <> fill \
+                <> b\n\
+                main = \"a\" |> join(\"b\")");
+          test_case "names that are out of order" `Quick
+            (rejects
+               "2:33: the arguments of `pad` that are passed by name are \
+                written in the order that it declares them"
+               (pad_function ^ "main = \"7\" |> pad(~fill = \"0\", ~width = 3)"));
+          test_case "names that are out of order get the piped call" `Quick
+            (hints "write `… |> pad(~width = …, ~fill = …)`"
+               (pad_function ^ "main = \"7\" |> pad(~fill = \"0\", ~width = 3)"));
+          test_case "a name that the function does not have" `Quick
+            (rejects "2:20: `pad` has no parameter named `size`"
+               (pad_function ^ "main = \"7\" |> pad(~size = 3, ~fill = \"0\")"));
+          test_case "the piped value given again, by name" `Quick
+            (rejects
+               "2:20: the parameter `text` of `pad` has no `~`, so its \
+                argument is not given by name"
+               (pad_function
+              ^ "main = \"7\" |> pad(~text = \"8\", ~width = 3, ~fill = \"0\")"
+               ));
+          test_case "the piped value given again gets a hint" `Quick
+            (hints "the value before the `|>` is the argument of that parameter"
+               (pad_function
+              ^ "main = \"7\" |> pad(~text = \"8\", ~width = 3, ~fill = \"0\")"
+               ));
+          test_case "a first parameter that takes its argument by name" `Quick
+            (rejects
+               "2:8: the argument `width` of `box` is passed by name, and the \
+                value before a `|>` has no name"
+               "fun box(~width, ~height) = width * height\n\
+                main = 2 |> box(~height = 3)");
+          test_case "a first parameter with a name gets the call written out"
+            `Quick
+            (hints "write the call out: `box(~width = …, ~height = …)`"
+               "fun box(~width, ~height) = width * height\n\
+                main = 2 |> box(~height = 3)");
+          test_case "a constructor that names its data" `Quick
+            (rejects
+               "2:8: the data of `Point` is given by name, and the value \
+                before a `|>` has no name"
+               (point_type ^ "main = 0.0 |> Point(y = 1.0)"));
+          test_case "a constructor that names its data gets the call" `Quick
+            (hints "write the call out: `Point(x = …, y = …)`"
+               (point_type ^ "main = 0.0 |> Point(y = 1.0)"));
+          test_case "a name in a call of a function that is held" `Quick
+            (rejects
+               "1:27: an argument is passed by name only where a `fun` is \
+                called by its own name"
+               "fun apply(f, x) = x |> f(~times = 2)\nmain = 1");
+          test_case "one argument too many" `Quick
+            (rejects
+               "1:21: `List.length` takes 1 argument, but this call passes 2: \
+                the value before the `|>` and 1 between the parentheses"
+               "main = [1, 2, 3] |> List.length(1)");
+          test_case "one argument too many has no hint" `Quick
+            (has_no_hint "main = [1, 2, 3] |> List.length(1)");
+          test_case "an argument too few" `Quick
+            (rejects
+               "2:13: `add` takes 3 arguments, but this call passes 2: the \
+                value before the `|>` and 1 between the parentheses"
+               "fun add(a, b, c) = a + b + c\nmain = 1 |> add(2)");
+          test_case "the piped value alone, where more are needed" `Quick
+            (rejects
+               "2:13: `add` takes 3 arguments, but this call passes 1: the \
+                value before the `|>`"
+               "fun add(a, b, c) = a + b + c\nmain = 1 |> add()");
+          test_case "a function without parameters" `Quick
+            (rejects
+               "2:14: `one` takes 0 arguments, but this call passes 1: the \
+                value before the `|>`"
+               "fun one() = 1\nmain = 10 |> one()");
+          test_case "a function without parameters gets a hint" `Quick
+            (hints
+               "a `|>` passes its value as the first argument, and `one` takes \
+                none"
+               "fun one() = 1\nmain = 10 |> one()");
+          test_case "a call that returns the function to call" `Quick
+            (rejects
+               "2:14: `adder` takes 1 argument, but this call passes 2: the \
+                value before the `|>` and 1 between the parentheses"
+               "fun adder(n) = fn (x) -> x + n\nmain = 10 |> adder(3)");
+          test_case "a call that returns the function gets a hint" `Quick
+            (hints
+               "a `|>` puts its value in front of the arguments that are \
+                written; to call the function that `adder` returns with it, \
+                add `()` after the call"
+               "fun adder(n) = fn (x) -> x + n\nmain = 10 |> adder(3)");
+          test_case "a function that returns none gets no such hint" `Quick
+            (has_no_hint "fun double(n) = n * 2\nmain = 10 |> double(3)");
+          test_case "a constructor given too much" `Quick
+            (rejects
+               "1:13: `Some` takes 1 argument, but this call passes 2: the \
+                value before the `|>` and 1 between the parentheses"
+               "main = 1 |> Some(2)");
+          test_case "a constructor without data" `Quick
+            (rejects
+               "1:13: `None` is a constructor without data, so it takes no \
+                arguments"
+               "main = 1 |> None()");
+          test_case "a value of the wrong type" `Quick
+            (rejects
+               "1:8: the value before a `|>` is the first argument of \
+                `List.take`, which must be a List(a), but this is an Int"
+               "main = 5 |> List.take(~count = 1)");
+          test_case "a value of the wrong type for a function without a name"
+            `Quick
+            (rejects
+               "2:8: the value before a `|>` is the first argument of this \
+                function, which must be an Int, but this is a String"
+               "fun adder(n) = fn (x) -> x + n\nmain = \"a\" |> adder(3)()");
+          test_case "a step that does not take what the one before it gives"
+            `Quick
+            (rejects
+               "1:8: the value before a `|>` is the first argument of \
+                `List.reverse`, which must be a List(a), but this is an Int"
+               "main = [1, 2] |> List.length() |> List.reverse()");
+          test_case "the other kind of number gets the function for it" `Quick
+            (hints
+               "`Int.to_string` takes an Int; for a Float, use \
+                `Float.to_string(…)`"
+               "main = 1.5 |> Int.to_string()");
+          test_case "an argument is counted as the function declares it" `Quick
+            (rejects
+               "2:19: argument 2 of `pad` must be an Int, but this is a String"
+               "fun pad(text : String, width : Int) = text\n\
+                main = \"a\" |> pad(\"b\")");
+          test_case "a counted argument gets where the first one is" `Quick
+            (hints "the value before the `|>` is argument 1 of `pad`"
+               "fun pad(text : String, width : Int) = text\n\
+                main = \"a\" |> pad(\"b\")");
+          test_case "an argument with a name of the wrong type" `Quick
+            (rejects
+               "1:34: the argument `count` of `List.take` must be an Int, but \
+                this is a String"
+               "main = [1] |> List.take(~count = \"a\")");
+          test_case "an argument with a name is not counted" `Quick
+            (has_no_hint "main = [1] |> List.take(~count = \"a\")");
+          test_case "something that is not a function" `Quick
+            (rejects
+               "1:13: this is an Int, not a function, so it cannot be called"
+               "main = 1 |> 2()");
+          test_case "a function that is not there" `Quick
+            (rejects "1:18: there is no function named `missing` in scope"
+               "main = [1, 2] |> missing()");
+          test_case "a function that the library calls something else" `Quick
+            (hints "the function is `List.first`" "main = [1, 2] |> List.head()");
+          test_case "a value piped into itself" `Quick
+            (rejects
+               "1:12: this would need a type that contains itself: `a` would \
+                have to be `(a) -> b`"
+               "fun f(x) = x |> x()\nmain = 1");
+        ] );
+      ( "pipes across modules",
+        [
+          test_case "a function with its module in front" `Quick
+            (files_have_signatures [ "main : String" ]
+               (with_text
+                  "import Text\n\
+                   main = \"7\" |> Text.pad(~width = 3, ~fill = \"0\")"));
+          test_case "a function that an import lists" `Quick
+            (files_have_signatures [ "main : String" ]
+               (with_text
+                  "import Text exposing (pad)\n\
+                   main = \"7\" |> pad(~width = 3, ~fill = \"0\")"));
+          test_case "a message names the function the way the file does" `Quick
+            (files_reject
+               "main.nite:2:24: the argument `width` of `Text.pad` is passed \
+                by name"
+               (with_text "import Text\nmain = \"7\" |> Text.pad(3, \"0\")"));
+          test_case "a hint writes the piped call the way the file does" `Quick
+            (files_hint "write `… |> T.pad(~width = …, ~fill = …)`"
+               (with_text "import Text as T\nmain = \"7\" |> T.pad(~width = 3)"));
+          test_case "a call that passes too much" `Quick
+            (files_reject
+               "main.nite:2:15: `Text.shout` takes 1 argument, but this call \
+                passes 2: the value before the `|>` and 1 between the \
+                parentheses"
+               (with_text "import Text\nmain = \"7\" |> Text.shout(\"!\")"));
+          test_case "a constructor of another module" `Quick
+            (files_have_signatures [ "main : Float" ]
+               (with_shape
+                  "import Shape\nmain = 2.0 |> Shape.Circle() |> Shape.area()"));
+        ] );
       ( "match",
         [
           test_case "takes a value apart" `Quick

@@ -569,6 +569,7 @@ let next_token lexer =
   | Some '!', Some '=' -> misspelled lexer 2 "write `/=` instead"
   | Some '&', Some '&' -> misspelled lexer 2 "write `and` instead"
   | Some '|', Some '|' -> misspelled lexer 2 "write `or` instead"
+  | Some '|', Some '>' -> fixed lexer 2 Token.Pipe
   | Some '|', _ -> fixed lexer 1 Token.Bar
   | Some '\\', _ ->
       misspelled lexer 1 ~what:"the start of a function"

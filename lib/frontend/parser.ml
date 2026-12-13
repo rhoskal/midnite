@@ -263,25 +263,31 @@ let infix_operator (kind : Token.token_kind) =
   | LessEqual -> Some (Ast.LtEq, 9, 10)
   | Greater -> Some (Ast.Gt, 9, 10)
   | GreaterEqual -> Some (Ast.GtEq, 9, 10)
-  | ColonColon -> Some (Ast.Cons, 12, 11)
-  | PlusPlus -> Some (Ast.Append, 12, 11)
-  | LessGreater -> Some (Ast.Concat, 14, 13)
-  | Plus -> Some (Ast.Add, 15, 16)
-  | Minus -> Some (Ast.Sub, 15, 16)
-  | PlusDot -> Some (Ast.AddFloat, 15, 16)
-  | MinusDot -> Some (Ast.SubFloat, 15, 16)
-  | Times -> Some (Ast.Mul, 17, 18)
-  | Div -> Some (Ast.Div, 17, 18)
-  | Mod -> Some (Ast.Mod, 17, 18)
-  | TimesDot -> Some (Ast.MulFloat, 17, 18)
-  | DivDot -> Some (Ast.DivFloat, 17, 18)
-  | Power -> Some (Ast.Pow, 22, 21)
-  | PowerDot -> Some (Ast.PowFloat, 22, 21)
+  | ColonColon -> Some (Ast.Cons, 14, 13)
+  | PlusPlus -> Some (Ast.Append, 14, 13)
+  | LessGreater -> Some (Ast.Concat, 16, 15)
+  | Plus -> Some (Ast.Add, 17, 18)
+  | Minus -> Some (Ast.Sub, 17, 18)
+  | PlusDot -> Some (Ast.AddFloat, 17, 18)
+  | MinusDot -> Some (Ast.SubFloat, 17, 18)
+  | Times -> Some (Ast.Mul, 19, 20)
+  | Div -> Some (Ast.Div, 19, 20)
+  | Mod -> Some (Ast.Mod, 19, 20)
+  | TimesDot -> Some (Ast.MulFloat, 19, 20)
+  | DivDot -> Some (Ast.DivFloat, 19, 20)
+  | Power -> Some (Ast.Pow, 24, 23)
+  | PowerDot -> Some (Ast.PowFloat, 24, 23)
   | _ -> None
 
 let not_power = 7
-let negate_power = 19
-let call_power = 23
+
+(* A [|>] sits between the comparisons and the operators that make a list: it
+   takes over a whole [a :: b] or [a + b] on its left, and a comparison takes
+   over a whole pipeline. What stands on its right is a call, and it is parsed
+   asking for one more than the left power, so pipes group from the left. *)
+let pipe_power = 11
+let negate_power = 21
+let call_power = 25
 
 let is_comparison (op : Ast.binary_op) =
   match op with Eq | NotEq | Lt | LtEq | Gt | GtEq -> true | _ -> false
@@ -508,6 +514,64 @@ let not_side_by_side parser name =
       "the arguments of a constructor go in parentheses"
   end
 
+(* What a [|>] is for, as a hint says it. *)
+let pipes_into_a_call =
+  "a `|>` passes the value before it to a call, as the first argument of that \
+   call: `value |> f()`"
+
+(* Fail because [right], what was read on the right of a [|>], is not a call.
+   An [fn] never gets here: it is reported before it is read. *)
+let not_piped_into (right : Ast.expr) =
+  let name_of (expr : Ast.expr) =
+    match expr.node with
+    | Var name | Constructor name -> Some name
+    | QualifiedVar name | QualifiedConstructor name ->
+        Some (Ast.qualified_source name)
+    | _ -> None
+  in
+  (* In [f() + 1], the [+] and the call that it took for its left side. *)
+  let rec taken (expr : Ast.expr) =
+    match expr.node with
+    | Binary (op, { node = Call (callee, arguments); _ }, _) ->
+        Some (op, callee, arguments)
+    | Binary (_, left, _) -> taken left
+    | _ -> None
+  in
+  match (name_of right, taken right, right.node) with
+  | Some name, _, _ ->
+      Diagnostics.fail right.location
+        ~hint:
+          (Printf.sprintf
+             "write `|> %s()`: the value before the `|>` is its first argument"
+             name)
+        "what stands on the right of a `|>` is a call, with its parentheses"
+  | None, Some (op, callee, arguments), _ ->
+      let symbol = Ast.binary_op_symbol op in
+      let call =
+        Printf.sprintf "%s(%s)"
+          (Option.value (name_of callee) ~default:"f")
+          (match arguments with [] -> "" | _ -> "…")
+      in
+      Diagnostics.fail right.location
+        ~hint:
+          (Printf.sprintf
+             "to go on with what the pipeline gives, put the pipeline in \
+              parentheses: `(… |> %s) %s …`"
+             call symbol)
+        (Printf.sprintf
+           "`%s` binds more tightly than `|>`, so this is what the value is \
+            piped into, and it is not a call"
+           symbol)
+  | None, None, Update _ ->
+      Diagnostics.fail right.location
+        ~hint:
+          "the value that an update copies stands after its `..`, as in \
+           `Point(..point, x = 1.0)`"
+        "what stands on the right of a `|>` is a call, and this copies a value"
+  | None, None, _ ->
+      Diagnostics.fail right.location ~hint:pipes_into_a_call
+        "what stands on the right of a `|>` is a call, and this is not one"
+
 let rec parse_expr parser min_power : Ast.expr =
   let left = parse_prefix parser in
   parse_infix parser left min_power ~after_comparison:false
@@ -695,6 +759,39 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
             (Printf.sprintf
                "expected the name of a field after `.`, but found %s"
                (found next)))
+  | Pipe when pipe_power >= min_power -> (
+      (* [value |> f(a)]. What follows is a call, and the tokens that cannot
+         start one are read directly, to say so before anything else is said
+         about them. *)
+      ignore (advance parser);
+      let next = parser.current in
+      (match next.kind with
+      | Fn ->
+          Diagnostics.fail next.location
+            ~hint:
+              "pipe into a function that has a name, as in `value |> \
+               double()`, or give the value a name in a `let` and write the \
+               body of the `fn` with it"
+            "what stands on the right of a `|>` is a call, and an `fn` is not \
+             one"
+      | Int _ | Float _ | String _ | LowerIdent _ | UpperIdent _ | LBracket
+      | LParen | Minus | MinusDot | Not | If | Let | Match | Tilde | Error _ ->
+          ()
+      | _ ->
+          Diagnostics.fail next.location ~hint:pipes_into_a_call
+            (Printf.sprintf "expected a call after `|>`, but found %s"
+               (found next)));
+      let right = parse_expr parser (pipe_power + 1) in
+      match right.node with
+      | Call (callee, arguments) ->
+          let pipe =
+            Ast.mk
+              (Location.merge left.location right.location)
+              (Ast.Pipe
+                 { value = left; callee; arguments; call = right.location })
+          in
+          parse_infix parser pipe min_power ~after_comparison:false
+      | _ -> not_piped_into right)
   | kind -> (
       match infix_operator kind with
       | Some (op, left_power, right_power) when left_power >= min_power ->
@@ -814,6 +911,9 @@ and parse_prefix parser : Ast.expr =
           "a `~` marks an argument that a call passes by name, as in \
            `pad(text, ~width = 3)`, and the parameter that takes it"
         "a `~` stands in front of the name of a parameter or of an argument"
+  | Pipe ->
+      Diagnostics.fail tok.location ~hint:pipes_into_a_call
+        "expected an expression, but found `|>`"
   | Fun ->
       ignore (advance parser);
       Diagnostics.fail tok.location

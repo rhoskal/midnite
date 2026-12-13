@@ -978,6 +978,89 @@ is given by name, so a call says what each of them is.
   midnite: could not compile range.nite
   [123]
 
+A `|>` passes the value before it to the call after it, as the first argument
+of that call, so a chain of calls reads from the top down. An argument with a
+name keeps its name.
+
+  $ midnite run library/pipes.nite
+  2, 4, 6; 13; 1000000; two
+  $ midnite check library/pipes.nite
+  fun even?(n : Int) : Bool
+  fun adder(n : Int) : (Int) -> Int
+  fun evens(numbers : List(Int)) : String
+  fun count(list : List(a), so_far : Int) : Int
+  main : String
+
+The JavaScript is that of the calls, one inside the next, and a function that
+calls itself through a pipe as the last thing it does goes round a loop.
+
+  $ midnite build library/pipes.nite -o pipes/pipes.mjs
+  Compiled library/pipes.nite to pipes/pipes.mjs
+  $ grep -A 2 "^function evens" pipes/pipes.mjs
+  function evens(numbers) {
+    return $List.join($List.map($List.take($List.filter(numbers, even$q), 3), (x) => String(x)), ", ");
+  }
+  $ grep -A 11 "^function count" pipes/pipes.mjs
+  function count(list, so_far) {
+    while (true) {
+      if (list.$ === "[]") {
+        return so_far;
+      } else {
+        const rest = list.$1;
+        list = rest;
+        so_far = so_far + 1;
+        continue;
+      }
+    }
+  }
+
+What stands after a `|>` is a call, with its parentheses.
+
+  $ cat > bare.nite << EOF
+  > main = [1, 2, 3] |> List.length
+  > EOF
+  $ midnite run bare.nite
+  bare.nite:1:21: error: what stands on the right of a `|>` is a call, with its parentheses
+  
+   1 | main = [1, 2, 3] |> List.length
+     |                     ^^^^^^^^^^^
+  
+  hint: write `|> List.length()`: the value before the `|>` is its first argument
+  
+  midnite: could not compile bare.nite
+  [123]
+
+An operator that binds more tightly than `|>` would take the call for itself.
+
+  $ cat > after.nite << EOF
+  > main = [1, 2, 3] |> List.length() + 1
+  > EOF
+  $ midnite run after.nite
+  after.nite:1:21: error: `+` binds more tightly than `|>`, so this is what the value is piped into, and it is not a call
+  
+   1 | main = [1, 2, 3] |> List.length() + 1
+     |                     ^^^^^^^^^^^^^^^^^
+  
+  hint: to go on with what the pipeline gives, put the pipeline in parentheses: `(… |> List.length()) + …`
+  
+  midnite: could not compile after.nite
+  [123]
+
+A message counts the value before the `|>` among the arguments, and says that
+it is there.
+
+  $ cat > passes.nite << EOF
+  > main = [1, 2, 3] |> List.length(1)
+  > EOF
+  $ midnite run passes.nite
+  passes.nite:1:21: error: `List.length` takes 1 argument, but this call passes 2: the value before the `|>` and 1 between the parentheses
+  
+   1 | main = [1, 2, 3] |> List.length(1)
+     |                     ^^^^^^^^^^^^^^
+  
+  midnite: could not compile passes.nite
+  [123]
+
 `Option` and `Result` have functions too: a default for a value that is not
 there, and a function over the one that is. For a `Result` that goes for the
 error as well.

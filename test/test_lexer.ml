@@ -490,6 +490,20 @@ let test_bar () =
     (kinds "Some | None");
   check (list string) "lexemes" [ "|"; "x"; "->"; "x" ] (lexemes "|x->x")
 
+(* A pipe is one token, and a bar with a space after it is not part of one. *)
+let test_pipe () =
+  check (list string) "kinds"
+    [ "LowerIdent"; "Pipe"; "LowerIdent"; "LParen"; "RParen" ]
+    (kinds "numbers |> f()");
+  check (list string) "lexemes" [ "a"; "|>"; "f" ] (lexemes "a|>f");
+  check (list string) "a space between the two"
+    [ "LowerIdent"; "Bar"; "Greater"; "LowerIdent" ]
+    (kinds "a | > f");
+  check (list string) "a bar keeps what follows a pipe"
+    [ "Pipe"; "GreaterEqual" ] (kinds "|>>=");
+  check (list string) "two bars are still the operator of another language"
+    [ "Error"; "Greater" ] (kinds "||>")
+
 let test_copy () =
   let lexer = Lexer.create "one two three" "test.nite" in
   ignore (Lexer.next_token lexer);
@@ -1012,6 +1026,7 @@ let () =
           test_case "comparison operators" `Quick test_comparison_operators;
           test_case "punctuation" `Quick test_punctuation;
           test_case "bar" `Quick test_bar;
+          test_case "pipe" `Quick test_pipe;
           test_case "arrow" `Quick test_arrow;
           test_case "operators without spaces" `Quick
             test_operators_without_spaces;

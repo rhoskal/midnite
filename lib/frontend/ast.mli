@@ -119,6 +119,17 @@ type expr_node =
   | Unary of unary_op * expr
   | Binary of binary_op * expr * expr
   | Call of expr * argument list  (** [callee(arguments)] *)
+  | Pipe of {
+      value : expr;
+      callee : expr;
+      arguments : argument list;
+      call : Location.t;
+    }
+      (** [value |> callee(arguments)]: the call [callee(value, arguments)], as
+          it is written. [call] is where [callee(arguments)] is, which is what a
+          diagnostic about the call points at. It is a node of its own so that a
+          message can tell the value before the [|>] from the arguments between
+          the parentheses. *)
   | Access of expr * string located
       (** [value.field]: the data of that name in a value whose type has one
           constructor. *)

@@ -1,0 +1,27 @@
+fun even?(n) = n mod 2 == 0
+
+fun adder(n) = fn (x) -> x + n
+
+# The first three even numbers of a list, as text.
+fun evens(numbers) =
+  numbers
+  |> List.filter(even?)
+  |> List.take(~count = 3)
+  |> List.map(Int.to_string)
+  |> List.join(~separator = ", ")
+
+# The call through the pipe is the last thing this does, so it goes round.
+fun count(list, so_far) =
+  match list with
+  | [] -> so_far
+  | _ :: rest -> rest |> count(so_far + 1)
+  end
+
+main =
+  [
+    List.range(1, ~through = 10) |> evens(),
+    10 |> adder(3)() |> Int.to_string(),
+    List.range(1, ~through = 1000000) |> count(0) |> Int.to_string(),
+    if [1] ++ [2] |> List.length() == 2 then "two" else "not two"
+  ]
+  |> List.join(~separator = "; ")

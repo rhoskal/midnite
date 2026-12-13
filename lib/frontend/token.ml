@@ -53,6 +53,7 @@ type token_kind =
   | Arrow
   | Equals
   | Bar
+  | Pipe
   | Dot
   | DotDot
   | Tilde
@@ -168,6 +169,7 @@ let name_and_spelling kind =
   | Arrow -> ("Arrow", Some "->")
   | Equals -> ("Equals", Some "=")
   | Bar -> ("Bar", Some "|")
+  | Pipe -> ("Pipe", Some "|>")
   | Dot -> ("Dot", Some ".")
   | DotDot -> ("DotDot", Some "..")
   | Tilde -> ("Tilde", Some "~")
