@@ -6,7 +6,7 @@ a program declares, with pattern matching, inferred types, generic functions
 and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-the order of a `String`, are
+a string that spans lines, are
 [at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -519,10 +519,9 @@ main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
 
 - **There are two constraints,** and both are built in. `Eq` holds for every
   type that [`==` works on](#comparing), which is every type that holds no
-  function. `Comparable` holds for `Int`, `Float` and `Char`, the types that
-  `<` works on, and a `Comparable` type is `Eq` as well. Declared types get
-  no order, and neither do `String` and lists. The order of a `String` is
-  [designed and not built](#the-order-of-a-string).
+  function. `Comparable` holds for `Int`, `Float`, `Char` and `String`, the
+  types that `<` works on, and a `Comparable` type is `Eq` as well. Declared
+  types get no order, and neither do lists.
 - **A `where` clause** comes after the return type, or after the parameters
   where no return type is written, and before the `=`. It lists one
   constraint for each type variable that needs one, separated by commas:
@@ -909,9 +908,9 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
 - **`==` and `/=` compare two `String`s** character by character. Nothing is
   normalised, so an `é` written as one character is not equal to an `e`
   followed by a combining accent, `"e\u{301}"`.
-- **A `String` has no order.** `<` and the other three are errors on it, and a
-  `String` does not meet [`Comparable`](#constraints). Its order is
-  [designed and not built](#the-order-of-a-string).
+- **`<` and the three beside it order two `String`s** by the numbers of their
+  characters, so a `String` meets [`Comparable`](#constraints): see
+  [the order of a `String`](#the-order-of-a-string).
 - **A `String` pattern** matches that text and nothing else, and
   `"http:" <> rest` matches a `String` that starts with those characters:
   see [a pattern for the start of a `String`](#a-pattern-for-the-start-of-a-string).
@@ -1504,12 +1503,13 @@ The same goes for text and lists:
   `Option((Int) -> Int)` or a list of functions. The error names the
   constructor. Everything else works on such a type, `match` included.
 
-`<` `<=` `>` `>=` compare two `Int`s, two `Float`s or two `Char`s and nothing
-else. Two [`Char`s](#characters) are ordered by their numbers. A declared
-type has no order, and neither have `Bool`, `String` and a list. To order two
+`<` `<=` `>` `>=` compare two `Int`s, two `Float`s, two `Char`s or two
+`String`s and nothing else. Two [`Char`s](#characters) are ordered by their
+numbers, and two `String`s by
+[the first characters in which they differ](#the-order-of-a-string). A
+declared type has no order, and neither have `Bool` and a list. To order two
 values of a declared type or two lists, take them apart with `match` and
-compare what is inside. The order of a `String` is
-[designed and not built](#the-order-of-a-string).
+compare what is inside.
 
 What is compared is either known by the end of the declaration the comparison
 is written in, or it is a type that the `fun` around the comparison is
@@ -1528,6 +1528,65 @@ main = None == None                              # error: nothing says what `a` 
 A `match` needs to know none of this:
 `match tree with | Leaf -> True | _ -> False end` works for every tree and
 asks nothing of what the tree holds.
+
+### The order of a `String`
+
+`<` and the three beside it compare two `String`s, as they compare two
+[`Char`s](#characters):
+
+```
+fun first_of(a, b) = if a < b then a else b
+
+fun small?(c) = 'a' <= c and c <= 'z'
+
+fun snake_case?(name) =
+  match String.to_list(name) with
+  | [] -> False
+  | first :: rest ->
+      (small?(first) or first == '_')
+        and List.all?(rest, fn (c) -> small?(c) or Char.digit?(c) or c == '_')
+  end
+
+main =
+  Pair(
+    [
+      first_of("pear", "peach"),
+      first_of("Zebra", "apple"),
+      first_of("a", "ab")
+    ],
+    [snake_case?("total_2"), snake_case?("2nd"), snake_case?("Total")]
+  )
+```
+
+`midnite run` prints
+`Pair(["peach", "Zebra", "a"], [True, False, False])`, and `midnite check`
+
+```
+fun first_of(a : a, b : a) : a where a : Comparable
+fun small?(c : Char) : Bool
+fun snake_case?(name : String) : Bool
+main : Pair(List(String), List(Bool))
+```
+
+- **`String` meets [`Comparable`](#constraints),** beside `Int`, `Float`
+  and `Char`. `<`, `<=`, `>` and `>=` work on two of them, and a function
+  that is generic in what it compares takes them.
+- **Two `String`s are ordered by their first difference.** Their characters
+  are compared in turn, as two `Char`s are, by their numbers, and the first
+  two that differ decide. A `String` that is the start of another comes
+  before it:
+  `"" < "a"` and `"a" < "ab"`.
+- **It is not the order of a dictionary.** Every capital comes before every
+  small letter, so `"Zebra" < "apple"`, and an accented letter comes after
+  `z`. The order that the readers of one language expect takes Unicode's
+  tables and the name of that language, and will be a function in a
+  library.
+- **It agrees with `==`.** Two `String`s are equal exactly when neither
+  comes before the other, and nothing is normalised for either.
+- **It is the same order on every backend.** It goes by the numbers of the
+  characters and never by the units that a `String` is stored in.
+- **Nothing else gets an order.** A `Bool`, a list and a declared type have
+  none, and that goes for a `List(Char)` and a `List(String)`.
 
 ### The pipe operator
 
@@ -2639,6 +2698,43 @@ not an entry: nobody
 not an entry: Lin: x
 ```
 
+### What these ask of a backend
+
+JavaScript is one backend and will not be the only one. Each function over a
+`String` or a `Char`, the
+[pattern for the start of a `String`](#a-pattern-for-the-start-of-a-string)
+and [its order](#the-order-of-a-string) are defined so that a backend that
+stores a `String` as UTF-8 and has no Unicode library gives the answers that
+JavaScript gives:
+
+- **Every function is said in characters.** None counts, cuts or compares by
+  what a `String` is stored in, so UTF-16 and UTF-8 give one answer.
+- **A `String` always holds whole characters.** `String.take`,
+  `String.drop`, a split, a trim and a pattern for the start of a `String`
+  cut between two characters, and `Int.to_char` gives no half of a UTF-16
+  pair, so `List.to_string` cannot build one. A backend can rely on its
+  `String`s being well formed, and a search by bytes or by units then finds
+  exactly what a search by characters would.
+- **None of it needs Unicode's data.** White space is 25 characters that are
+  [written out](#characters), a digit is one of ten, and `==` and `<` go by
+  numbers. A backend carries no table, and no answer changes with a version
+  of Unicode or with the engine that a program runs on. Whatever would need
+  such data, such as the case of a letter, is not here.
+- **No function promises more than a walk.** Reaching a position, or
+  counting characters, may take as long as walking the `String` does. A
+  backend is free to do better, and no program can rely on that.
+- **The order of two `String`s is the order of their bytes in UTF-8,** so a
+  native backend compares bytes. It is not the order of UTF-16 units.
+- **How large an `Int` can be is the backend's for now,** and
+  `String.to_int` follows it: a number that does not fit is `None`.
+- **`String.to_float` gives the nearest `Float`,** which is the answer of
+  the reader of numbers that every platform has. It reads an exponent with a
+  `+` or without, so that whatever a backend's `Float.to_string` writes is
+  read back.
+
+Where JavaScript's own functions are not the answer, the
+[JavaScript backend](#javascript-output) has a helper in their place.
+
 ### Foreign functions
 
 A function that Midnite cannot define is declared in the standard library
@@ -2809,7 +2905,8 @@ and `foreign` is a `lower` everywhere else.
 | A parameter written `_` | `_`, then `_$1`, `_$2`, … when there are several |
 | `==` `/=` on `Int`, `Float`, `Bool`, `String` and `Char`, and `xor` | `===` `!==` `!==` |
 | `==` `/=` on a list, on any other declared type, and on a type that a function leaves open | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part, and numbers, `Bool`s and `String`s with `===`. It goes along the last part in a loop |
-| `<` `<=` `>` `>=` | The same operators, also on a type that a function leaves open: an `Int`, a `Float` and a `Char` are each a JavaScript number |
+| `<` `<=` `>` `>=` on `Int`, `Float` and `Char` | The same operators: each of the three is a JavaScript number |
+| `<` `<=` `>` `>=` on `String`, and on a type that a function leaves open | `$compare(a, b) < 0`, with `<=`, `>` or `>=` in its place: a helper that walks two strings to the first character in which they differ, where JavaScript's own `<` goes by UTF-16 units and puts `"\u{1F600}"` before `"\u{FF5E}"`. For two numbers it says what JavaScript's operators say, a `NaN` included |
 | `and` `or` `not` | `&&` `\|\|` `!`. An `and` or an `or` that is the last thing a function does becomes an `if` statement when its right side holds a `let`, a `match` or a call that goes round the loop |
 | `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
 | `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers that keep the result a whole number and throw where there is no answer |
@@ -2915,7 +3012,9 @@ Limits that come from the JavaScript backend, not from the language:
   them, and so is what cuts between two. JavaScript looks for one `String`
   in another by UTF-16 units as well, and `String.contains?` and the two
   beside it still answer for characters: a `String` of Midnite never holds
-  half of a character that takes two units.
+  half of a character that takes two units. JavaScript orders two strings by
+  UTF-16 units too, so `<` on two `String`s is a helper, and a function that
+  is generic in what it orders calls that helper for numbers as well.
 - A `String` cannot be longer than JavaScript allows, about 536 million
   UTF-16 units on Node.js 24. A `<>`, a `List.join` or a `String.repeat` that
   would make a longer one stops the program with
@@ -2971,130 +3070,6 @@ type Unit = Unit
 ```
 
 Until then a program that needs one declares it.
-
-### Characters and the rest of `String`
-
-One character has a type of its own, [`Char`](#characters), which is built,
-with its pattern and its order, and so is what
-[counts the characters of a `String` and reaches them](#the-characters-of-a-string),
-what [splits one, replaces a part of it and trims it](#splitting-replacing-and-trimming),
-what [reads a number from one](#reading-a-number) and the
-[pattern for the start of one](#a-pattern-for-the-start-of-a-string). One
-part of the design is left: a `String` gets an order.
-
-- **Everything counts characters.** A character is a Unicode scalar value,
-  which is what `\u{…}` writes. No function counts the units that a backend
-  stores a `String` in, so nothing here can observe whether those are the
-  units of UTF-16 or the bytes of UTF-8.
-- **What a reader sees as one character can be several.** An `é` written as
-  an `e` and a combining accent is two characters, and so is a flag. What
-  the reader sees, a grapheme cluster, takes Unicode's tables to find, and
-  will be a function in a library.
-- **The parts of the design:**
-  [the order of a `String`](#the-order-of-a-string) and
-  [what all of it asks of a backend](#what-these-ask-of-a-backend).
-
-### The order of a `String`
-
-`<` and the three beside it will compare two `String`s, as they compare two
-[`Char`s](#characters):
-
-```
-fun first_of(a, b) = if a < b then a else b
-
-fun small?(c) = 'a' <= c and c <= 'z'
-
-fun snake_case?(name) =
-  match String.to_list(name) with
-  | [] -> False
-  | first :: rest ->
-      (small?(first) or first == '_')
-        and List.all?(rest, fn (c) -> small?(c) or Char.digit?(c) or c == '_')
-  end
-
-main =
-  Pair(
-    [
-      first_of("pear", "peach"),
-      first_of("Zebra", "apple"),
-      first_of("a", "ab")
-    ],
-    [snake_case?("total_2"), snake_case?("2nd"), snake_case?("Total")]
-  )
-```
-
-`midnite run` will print
-`Pair(["peach", "Zebra", "a"], [True, False, False])`, and `midnite check`
-
-```
-fun first_of(a : a, b : a) : a where a : Comparable
-fun small?(c : Char) : Bool
-fun snake_case?(name : String) : Bool
-main : Pair(List(String), List(Bool))
-```
-
-- **`String` will meet [`Comparable`](#constraints),** beside `Int`, `Float`
-  and `Char`. `<`, `<=`, `>` and `>=` work on two of them, and a function
-  that is generic in what it compares takes them.
-- **Two `String`s are ordered by their first difference.** Their characters
-  are compared in turn, as two `Char`s are, by their numbers, and the first
-  two that differ decide. A `String` that is the start of another comes
-  before it:
-  `"" < "a"` and `"a" < "ab"`.
-- **It is not the order of a dictionary.** Every capital comes before every
-  small letter, so `"Zebra" < "apple"`, and an accented letter comes after
-  `z`. The order that the readers of one language expect takes Unicode's
-  tables and the name of that language, and will be a function in a
-  library.
-- **It agrees with `==`.** Two `String`s are equal exactly when neither
-  comes before the other, and nothing is normalised for either.
-- **It is the same order on every backend.** It goes by the numbers of the
-  characters and never by the units that a `String` is stored in.
-- **Nothing else gets an order.** A `Bool`, a list and a declared type have
-  none, and that goes for a `List(Char)`.
-
-### What these ask of a backend
-
-JavaScript is one backend and will not be the only one. Each function above
-is defined so that a backend that stores a `String` as UTF-8 and has no
-Unicode library gives the answers that JavaScript gives:
-
-- **Every function is said in characters.** None counts, cuts or compares by
-  what a `String` is stored in, so UTF-16 and UTF-8 give one answer.
-- **A `String` always holds whole characters.** `String.take`,
-  `String.drop`, a split, a trim and a pattern for the start of a `String`
-  cut between two characters, and `Int.to_char` gives no half of a UTF-16
-  pair, so `List.to_string` cannot build one. A backend can rely on its
-  `String`s being well formed, and a search by bytes or by units then finds
-  exactly what a search by characters would.
-- **None of it needs Unicode's data.** White space is 25 characters that are
-  [written out](#characters), a digit is one of ten, and `==` and `<` go by
-  numbers. A backend carries no table, and no answer changes with a version
-  of Unicode or with the engine that a program runs on. Whatever would need
-  such data, such as the case of a letter, is not here.
-- **No function promises more than a walk.** Reaching a position, or
-  counting characters, may take as long as walking the `String` does. A
-  backend is free to do better, and no program can rely on that.
-- **The order of two `String`s is the order of their bytes in UTF-8,** so a
-  native backend compares bytes. It is not the order of UTF-16 units.
-- **How large an `Int` can be is the backend's for now,** and
-  `String.to_int` follows it: a number that does not fit is `None`.
-- **`String.to_float` gives the nearest `Float`,** which is the answer of
-  the reader of numbers that every platform has. It reads an exponent with a
-  `+` or without, so that whatever a backend's `Float.to_string` writes is
-  read back.
-
-What the JavaScript backend will do, and where its own functions are not the
-answer:
-
-- **A `Char` is a JavaScript number** [already](#javascript-output), the
-  number of the character, which is what makes `<` and a `Char` pattern
-  JavaScript's own `<` and `c === 97`. What reads a number is built too, and
-  checks the text before JavaScript's `Number` reads it, and so is the
-  pattern for the start of a `String`, which is `startsWith` and a `slice`.
-- **`<` on two `String`s, and on a type that a function leaves open, gets a
-  helper** that compares by characters. JavaScript's `<` compares UTF-16
-  units and puts `"\u{1F600}"` before `"\u{FF5E}"`.
 
 ### Strings that span lines
 

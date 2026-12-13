@@ -79,6 +79,12 @@
     what the values are built from; the type checker says which comparisons
     those are. The helper goes along a list in a loop.
 
+    [<], [<=], [>] and [>=] are JavaScript's own on numbers, which an [Int], a
+    [Float] and a [Char] are. On two [String]s, and on a type that a function
+    leaves open, they ask a helper which of the two comes first, by characters:
+    JavaScript orders two strings by their UTF-16 units. The type checker says
+    which comparisons those are as well.
+
     A pipe is the call it stands for: [value |> f(a)] compiles to what
     [f(value, a)] does, and it is a call wherever the rest of this says one.
 

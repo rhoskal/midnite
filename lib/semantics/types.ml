@@ -84,8 +84,7 @@ let unify ~has_equality expected actual =
              (Unmet { need; needed_by = Variable variable; lacking = part }))
       in
       match part with
-      | Int | Float | Char -> ()
-      | String -> if need = Comparable then unmet ()
+      | Int | Float | Char | String -> ()
       | Function _ -> unmet ()
       | Named (name, arguments) ->
           (* A declared type has no order, and neither has a list. It has

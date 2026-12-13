@@ -285,26 +285,26 @@ that type is a constraint, written in a `where` clause or inferred, and
   fun contains(tree : Tree(a), value : a) : Bool where a : Eq
   main : Int
 
-In JavaScript nothing is passed for a constraint: `<` is the one JavaScript
-has, and `==` at an open type goes through the helper that compares part by
-part.
+In JavaScript nothing is passed for a constraint. At an open type `<` goes
+through a helper that says which of two values comes first, since they can be
+`String`s, and `==` through the helper that compares part by part.
 
   $ midnite build constraints.nite
   Compiled constraints.nite to constraints.mjs
   $ grep -c "\$equal(here, value)" constraints.mjs
   1
-  $ grep -c "a > b ? a : b" constraints.mjs
+  $ grep -c "\$compare(a, b) > 0 ? a : b" constraints.mjs
   1
   $ node --input-type=module -e '
   > import { max, insert, contains, Leaf } from "./constraints.mjs";
-  > console.log(max(1, 2), max(2.5, 1.5), contains(insert(insert(Leaf, 3), 1), 1), contains(insert(Leaf, 3), 4));
+  > console.log(max(1, 2), max(2.5, 1.5), max("b", "a"), contains(insert(insert(Leaf, 3), 1), 1), contains(insert(Leaf, 3), 4));
   > '
-  2 2.5 true false
+  2 2.5 b true false
 
 A use that does not meet a constraint is a type error.
 
   $ midnite run unmet.nite
-  unmet.nite:4:12: error: argument 1 of `max` must be an Int, a Float or a Char, but this is a Bool
+  unmet.nite:4:12: error: argument 1 of `max` must be an Int, a Float, a Char or a String, but this is a Bool
   
    4 | main = max(True, False)
      |            ^^^^
@@ -1466,6 +1466,72 @@ starts covers every `String`, and only a literal can stand on the left.
   hint: write `"http://localhost" <> _`
   
   midnite: could not compile joined.nite
+  [123]
+
+Two `String`s have an order: that of the first characters in which they
+differ, by their numbers, with a `String` that another starts with before it.
+A function that is generic in what it compares takes `String`s, and is the same
+function for numbers.
+
+  $ midnite run library/order.nite
+  Pair(Pair(["peach", "Zebra", "a"], [True, False, False]), Pair([[True, True, False, False], [False, True, False, True], [False, False, True, True], [True, True, False, False], [False, True, True]], [[True, True, False, False], [False, False, True, True], [False, False, False, False], [False, True, False, True]]))
+  $ midnite check library/order.nite
+  fun first_of(a : a, b : a) : a where a : Comparable
+  fun small?(c : Char) : Bool
+  fun snake_case?(name : String) : Bool
+  fun order(a : a, b : a) : List(Bool) where a : Comparable
+  nan : Float
+  main : Pair(Pair(List(String), List(Bool)), Pair(List(List(Bool)), List(List(Bool))))
+
+JavaScript orders two strings by their UTF-16 units, which puts a character
+above `\u{FFFF}` before some that are below it, so `<` on two `String`s is a
+helper that goes by characters. On numbers it stays JavaScript's own.
+
+  $ midnite build library/order.nite -o order/order.mjs
+  Compiled library/order.nite to order/order.mjs
+  $ grep -A 11 -e '^function .compare' order/order.mjs
+  function $compare(a, b) {
+    if (typeof a !== "string") {
+      return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
+    }
+    const length = Math.min(a.length, b.length);
+    for (let index = 0; index < length; index++) {
+      if (a.charCodeAt(index) !== b.charCodeAt(index)) {
+        return a.codePointAt(index) - b.codePointAt(index);
+      }
+    }
+    return a.length - b.length;
+  }
+  $ grep -A 2 -e '^function first_of' -e '^function small' order/order.mjs
+  function first_of(a, b) {
+    return $compare(a, b) < 0 ? a : b;
+  }
+  --
+  function small$q(c) {
+    return 97 <= c && c <= 122;
+  }
+
+The four operators say about two `String`s what the order of their characters
+says, also where JavaScript's own order differs: the program asks about every
+two of 57 `String`s.
+
+  $ midnite run library/agree.nite
+  Pair(True, 3249)
+
+A list of `String`s has no order, and neither has anything else.
+
+  $ cat > lists_order.nite << EOF
+  > main = ["a", "b"] < ["a", "c"]
+  > EOF
+  $ midnite run lists_order.nite
+  lists_order.nite:1:8: error: `<` compares two Ints, two Floats, two Chars or two Strings, but this is a List(String)
+  
+   1 | main = ["a", "b"] < ["a", "c"]
+     |        ^^^^^^^^^^
+  
+  hint: only Ints, Floats, Chars and Strings have an order; to order two lists, take them apart with `match` and compare what is inside
+  
+  midnite: could not compile lists_order.nite
   [123]
 
 What a function of the library works on comes first, and every other value

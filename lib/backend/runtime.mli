@@ -60,6 +60,11 @@ type helper =
       (** [$is_float(text)]: whether a [String] writes a [Float] that is not
           infinite: what [$is_int] reads, then a point with digits after it or
           none, then an exponent or none. *)
+  | Compare
+      (** [$compare(a, b)]: a number below zero when [a] comes before [b], above
+          zero when it comes after, and zero when the two are equal, for two
+          [String]s, by their characters, or for two numbers. With a [NaN] among
+          two numbers it is a [NaN]. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

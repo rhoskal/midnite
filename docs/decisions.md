@@ -47,15 +47,15 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   `==` as well for now, and a way to opt out is an open question.
 - **A declared type has no `<`.** An order that came by itself would be the
   order the constructors are written in, so sorting them alphabetically would
-  change what a program does. `Comparable` is `Int`, `Float` and `Char`.
-- **A `String` has `==` and, for now, no `<`.** The order it should get is
-  by the numbers of its characters, which is also the order of the bytes of
-  UTF-8 and so costs a native backend nothing. JavaScript's own `<` is not
-  that order. It compares UTF-16 units, so it puts `"\u{1F600}"` before
-  `"\u{FF5E}"`, and using it would let the backend's storage show. Getting it
-  right takes a helper and a `Comparable` that is no longer "a JavaScript
-  number", so it waited for something to need it. It is designed now and not
-  built (see "Why characters and the rest of `String` are this way").
+  change what a program does. `Comparable` is `Int`, `Float`, `Char` and
+  `String`.
+- **The order of a `String` is by the numbers of its characters,** which is
+  also the order of the bytes of UTF-8 and so costs a native backend
+  nothing. JavaScript's own `<` is not that order. It compares UTF-16 units,
+  so it puts `"\u{1F600}"` before `"\u{FF5E}"`, and using it would let the
+  backend's storage show. Getting it right takes a helper and a `Comparable`
+  that is no longer "a JavaScript number" (see "Why characters and the rest
+  of `String` are this way").
 - **`==` on `String`s does not normalise.** An `é` written as one character
   and an `e` with a combining accent look the same and are not equal. Making
   them equal would put a Unicode table, and its version, into `==`. A function
@@ -540,8 +540,7 @@ that someone will want to reopen.
   down.
 - **The first functions over lists and strings are few.** Adding one later
   breaks no program, and each of these needs a decision that was not ready.
-  A sort has to say where a `Float` that is not a number goes, and a list of
-  `String`s cannot be sorted before a `String` has an order. `sum` would be
+  A sort has to say where a `Float` that is not a number goes. `sum` would be
   two functions, one for each type of number. Changing the case of a
   `String` needs Unicode's tables (see the open questions). There
   is no `String.empty?`, because `text == ""` says it; `List.empty?` is
@@ -869,11 +868,9 @@ rest that someone will want to reopen.
 [counts the characters of a `String`](language.md#the-characters-of-a-string)
 and reaches them, what
 [splits one, replaces a part of it and trims it](language.md#splitting-replacing-and-trimming),
-what [reads a number from one](language.md#reading-a-number) and the
-[pattern for the start of one](language.md#a-pattern-for-the-start-of-a-string).
-The order of a `String` is designed,
-[described](language.md#the-order-of-a-string) as it will be, and not
-built. That a character is a Unicode scalar value, that everything
+what [reads a number from one](language.md#reading-a-number), the
+[pattern for the start of one](language.md#a-pattern-for-the-start-of-a-string)
+and [its order](language.md#the-order-of-a-string). That a character is a Unicode scalar value, that everything
 counts characters and that `==` does not normalise were settled before. These
 are the choices in the rest that someone will want to reopen.
 
@@ -1104,11 +1101,14 @@ are the choices in the rest that someone will want to reopen.
   `String` was waiting for something to need its order, such as sorting. It
   comes now because nothing was left to decide, and because `'a' < 'b'`
   compiling while `"a" < "b"` does not would have every program write the
-  comparison by hand, over two lists. It is the last stage and the one to
-  let slip. On JavaScript it turns `<` on a `String`, and on a type that a
-  function leaves open, into a helper, which is slower for the numbers in a
-  generic function too. On a native backend it is a comparison of bytes,
-  passed to a generic function like any other.
+  comparison by hand, over two lists. On JavaScript it turns `<` on a
+  `String`, and on a type that a function leaves open, into a helper, which
+  is slower for the numbers in a generic function too. The helper says which
+  of two values comes first with a number below zero, zero or above it, and
+  each of the four operators asks that of the number. For two `Float`s of
+  which one is not a number it answers with a `NaN`, so that all four stay
+  `False` there, as they are outside a generic function. On a native backend
+  it is a comparison of bytes, passed to a generic function like any other.
 
 ## Grammar constraints
 
