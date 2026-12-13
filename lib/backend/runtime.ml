@@ -20,12 +20,13 @@ type helper =
   | Trim_end
   | Is_int
   | Is_float
+  | Compare
 
 let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
-    Is_int; Is_float;
+    Is_int; Is_float; Compare;
   ]
 [@@ocamlformat "disable"]
 
@@ -52,6 +53,7 @@ let name helper =
   | Trim_end -> "$trim_end"
   | Is_int -> "$is_int"
   | Is_float -> "$is_float"
+  | Compare -> "$compare"
 
 let requires helper =
   match helper with
@@ -62,7 +64,7 @@ let requires helper =
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
   | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons | Length
-  | Offset | Space | Is_int | Is_float ->
+  | Offset | Space | Is_int | Is_float | Compare ->
       []
 
 let source helper =
@@ -296,5 +298,27 @@ let source helper =
       (* [Number] gives an infinity for a number beyond the largest Float. *)
       {|function $is_float(text) {
   return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
+}
+|}
+  | Compare ->
+      (* Two numbers, or two strings. A [NaN] comes neither before nor after
+         anything and is not equal to it, and the answer is then a [NaN] too,
+         which is neither below zero nor above it nor zero.
+
+         Two strings are walked to the first unit in which they differ. Where
+         that unit starts a character, [codePointAt] reads the whole character,
+         and where it is the second half of one, the first halves were the
+         same, so the halves are in the order of the characters. *)
+      {|function $compare(a, b) {
+  if (typeof a !== "string") {
+    return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
+  }
+  const length = Math.min(a.length, b.length);
+  for (let index = 0; index < length; index++) {
+    if (a.charCodeAt(index) !== b.charCodeAt(index)) {
+      return a.codePointAt(index) - b.codePointAt(index);
+    }
+  }
+  return a.length - b.length;
 }
 |}

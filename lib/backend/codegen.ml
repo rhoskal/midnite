@@ -11,6 +11,9 @@ type context = {
   structural : (int * int, unit) Hashtbl.t;
       (** Where the [==] and [/=] expressions that compare values of a declared
           type start and stop in the source. *)
+  by_characters : (int * int, unit) Hashtbl.t;
+      (** The same for the [<], [<=], [>] and [>=] expressions that can compare
+          two [String]s. *)
   alone : (string, unit) Hashtbl.t;
       (** The constructors that are the only one of their type. A value of such
           a type needs no test to know how it was built. A constructor of this
@@ -576,6 +579,20 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             [ expression context left; expression context right ] )
       in
       if op = Eq then equal else Js.Unary (Js.Not, equal)
+  | Binary (((Lt | LtEq | Gt | GtEq) as op), left, right)
+    when Hashtbl.mem context.by_characters
+           (expr.location.span.start, expr.location.span.stop) -> (
+      (* JavaScript's own operators order two strings by their UTF-16 units,
+         which is not the order of their characters. The helper says which of
+         the two comes first, and the operator asks that of its answer. *)
+      let compared =
+        Js.Call
+          ( helper context Runtime.Compare,
+            [ expression context left; expression context right ] )
+      in
+      match binary_op op with
+      | Operator op -> Js.Binary (op, compared, Js.Number "0")
+      | Helper _ -> invalid_arg "Codegen: a comparison that is a helper")
   | Binary (Concat, _, _) -> (
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
@@ -889,6 +906,7 @@ let program ~(others : Type_checker.checked list) ~down
     {
       helpers = [];
       structural = Hashtbl.create 16;
+      by_characters = Hashtbl.create 16;
       alone = Hashtbl.create 16;
       fields = Hashtbl.create 16;
       reads = Hashtbl.create 16;
@@ -918,6 +936,12 @@ let program ~(others : Type_checker.checked list) ~down
         (location.span.start, location.span.stop)
         ())
     checked.structural_equalities;
+  List.iter
+    (fun (location : Location.t) ->
+      Hashtbl.replace context.by_characters
+        (location.span.start, location.span.stop)
+        ())
+    checked.text_orderings;
   List.iter
     (fun ((location : Location.t), index) ->
       Hashtbl.replace context.reads

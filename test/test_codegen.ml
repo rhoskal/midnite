@@ -1247,6 +1247,46 @@ export { to_char };
                [ ("main.nite", "main = Int.to_string(1) <> \"!\"") ]);
           test_case "an order of Chars is the order of their numbers" `Quick
             (compiles_to "97 < 98 && 98 >= 97" "'a' < 'b' and 'b' >= 'a'");
+          test_case "an order of Strings asks which comes first" `Quick
+            (generates
+               {|function $compare(a, b) {
+  if (typeof a !== "string") {
+    return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
+  }
+  const length = Math.min(a.length, b.length);
+  for (let index = 0; index < length; index++) {
+    if (a.charCodeAt(index) !== b.charCodeAt(index)) {
+      return a.codePointAt(index) - b.codePointAt(index);
+    }
+  }
+  return a.length - b.length;
+}
+
+function before$q(a, b) {
+  return $compare(a, b) < 0;
+}
+
+const main = before$q("a", "b") && $compare("b", "a") <= 0 && $compare("b", "a") > 0 && $compare("a", "a") >= 0;
+
+export { before$q, main };
+|}
+               {|fun before?(a : String, b : String) = a < b
+main = before?("a", "b") and "b" <= "a" and "b" > "a" and "a" >= "a"|});
+          test_case "an order of numbers beside one of Strings is JavaScript's"
+            `Quick
+            (compiles_to {|$compare("a", "b") < 0 && 1 < 2 && 1.5 >= 2.5|}
+               {|"a" < "b" and 1 < 2 and 1.5 >= 2.5|});
+          test_case "an order that is settled later as one of Ints" `Quick
+            (generates
+               {|function f(a, b) {
+  return a < b && a === 0;
+}
+
+const main = f(1, 2);
+
+export { f, main };
+|}
+               "fun f(a, b) = a < b and a == 0\nmain = f(1, 2)");
           test_case "a Char pattern tests the number" `Quick
             (generates
                {|function kind(char) {
@@ -3225,11 +3265,23 @@ main = same(Circle(1.0), Circle(1.0)) and not differ(Circle(1.0), Circle(1.0)) a
         ] );
       ( "constraints",
         [
-          test_case "an order at a type left open is the one JavaScript has"
-            `Quick
+          test_case "an order at a type left open asks which comes first" `Quick
             (generates
-               {|function max(a, b) {
-  return a > b ? a : b;
+               {|function $compare(a, b) {
+  if (typeof a !== "string") {
+    return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
+  }
+  const length = Math.min(a.length, b.length);
+  for (let index = 0; index < length; index++) {
+    if (a.charCodeAt(index) !== b.charCodeAt(index)) {
+      return a.codePointAt(index) - b.codePointAt(index);
+    }
+  }
+  return a.length - b.length;
+}
+
+function max(a, b) {
+  return $compare(a, b) > 0 ? a : b;
 }
 
 const main = max(3, 7);
@@ -3280,8 +3332,21 @@ main = same(1, 1) and differ(True, False)|});
           test_case "what is known beside a constraint is compared with ==="
             `Quick
             (generates
-               {|function f(x, n) {
-  return x < x || n === 0;
+               {|function $compare(a, b) {
+  if (typeof a !== "string") {
+    return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
+  }
+  const length = Math.min(a.length, b.length);
+  for (let index = 0; index < length; index++) {
+    if (a.charCodeAt(index) !== b.charCodeAt(index)) {
+      return a.codePointAt(index) - b.codePointAt(index);
+    }
+  }
+  return a.length - b.length;
+}
+
+function f(x, n) {
+  return $compare(x, x) < 0 || n === 0;
 }
 
 const main = f(1.5, 0);

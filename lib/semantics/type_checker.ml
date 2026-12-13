@@ -318,6 +318,9 @@ type env = {
   equalities : (Location.t * Types.t) list ref;
       (** Every [==] and [/=] of the file, with the type of what it compares.
           The backend compares values of a declared type differently. *)
+  orderings : (Location.t * Types.t) list ref;
+      (** Every [<], [<=], [>] and [>=] of the file, with the type of what it
+          compares. A backend may compare two [String]s differently. *)
   reads : (Location.t * int) list ref;
       (** Every field that the file reads with a dot, by where the name of the
           field is written, with the place of that field in the data of its
@@ -329,7 +332,7 @@ type env = {
 let in_words ty =
   match resolve ty with
   | Variable { contents = Unsolved (_, Some Comparable) } ->
-      Some "an Int, a Float or a Char"
+      Some "an Int, a Float, a Char or a String"
   | Variable { contents = Unsolved (_, Some Eq) } ->
       Some "a value that `==` can compare"
   | _ -> None
@@ -1406,7 +1409,7 @@ type rule =
   | Fixed of Types.t * Types.t
       (** Both operands have the first type; result is the second. *)
   | Equality  (** Operands of the same type, whatever it is. *)
-  | Ordering  (** Two [Int]s or two [Float]s. *)
+  | Ordering  (** Two [Int]s, two [Float]s, two [Char]s or two [String]s. *)
   | In_front
       (** An element on the left and a list of such elements on the right; the
           result is a list of the same type. *)
@@ -1840,7 +1843,7 @@ let unmet_hint env ~expected ~actual (need : Types.need) ~needed_by ~lacking =
     Some
       (match reason with
       | Some reason -> Printf.sprintf "%s, but %s" has_to_be reason
-      | None -> has_to_be ^ ", and only `Int`, `Float` and `Char` are")
+      | None -> has_to_be ^ ", and only `Int`, `Float`, `Char` and `String` are")
 
 (* Whether two values of the declared type [name] can be tested for being
    equal, provided the types it is applied to can. *)
@@ -1886,30 +1889,26 @@ let rec obstacle env ty =
 let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
   let symbol = Ast.binary_op_symbol op in
   match (rule_of op, resolve ty, obstacle env ty) with
-  | Ordering, ((Named _ | Function _ | String) as known), _ ->
+  | Ordering, ((Named _ | Function _) as known), _ ->
       Diagnostics.fail operand.location
         ?hint:
           (match known with
-          | String ->
-              Some
-                "only Ints, Floats and Chars have an order; two Strings can be \
-                 tested for being equal, with `==`, but not for which comes \
-                 first"
           | Named ("List", _) ->
               Some
-                "only Ints, Floats and Chars have an order; to order two \
-                 lists, take them apart with `match` and compare what is \
+                "only Ints, Floats, Chars and Strings have an order; to order \
+                 two lists, take them apart with `match` and compare what is \
                  inside"
           | Named (name, _) when name <> "Bool" ->
               Some
                 (Printf.sprintf
-                   "only Ints, Floats and Chars have an order; to order two \
-                    values of `%s`, take them apart with `match` and compare \
-                    what is inside"
+                   "only Ints, Floats, Chars and Strings have an order; to \
+                    order two values of `%s`, take them apart with `match` and \
+                    compare what is inside"
                    name)
           | _ -> None)
         (Printf.sprintf
-           "`%s` compares two Ints, two Floats or two Chars, but this is %s"
+           "`%s` compares two Ints, two Floats, two Chars or two Strings, but \
+            this is %s"
            symbol (a ty))
   | Equality, Function _, _ ->
       (* Whether two functions are the same has no answer that every backend
@@ -1941,7 +1940,9 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
           (match stated with
           | Some _ -> only_eq_reason name
           | None -> unconstrained_reason env name Comparable)
-        (Printf.sprintf "`%s` compares two Ints or two Floats, but this is %s"
+        (Printf.sprintf
+           "`%s` compares two Ints, two Floats, two Chars or two Strings, but \
+            this is %s"
            symbol (a ty))
   | Equality, known, Some (A_type_variable name) ->
       Diagnostics.fail operand.location
@@ -1998,8 +1999,8 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
         match rule_of op with
         | Ordering ->
             Printf.sprintf
-              "`%s` compares two Ints or two Floats, but nothing in `%s` says \
-               which these are"
+              "`%s` compares two Ints, two Floats, two Chars or two Strings, \
+               but nothing in `%s` says which these are"
               symbol owner
         | (Equality | Fixed _ | In_front | Appended) when partly_known ->
             let unknown =
@@ -3679,7 +3680,8 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
           }
           :: !(env.waiting);
       if rule = Equality then
-        env.equalities := (whole.location, left_type) :: !(env.equalities);
+        env.equalities := (whole.location, left_type) :: !(env.equalities)
+      else env.orderings := (whole.location, left_type) :: !(env.orderings);
       Types.bool
 
 (* A call: [at] is where it is written. [piped] is the value before the [|>]
@@ -5551,6 +5553,7 @@ let check_declarations ~standard ~interfaces (program : Ast.program) =
       types;
       constructors;
       equalities = ref [];
+      orderings = ref [];
       reads = ref [];
       names = opened.names;
       type_variables = Names.empty;
@@ -5702,6 +5705,7 @@ type checked = {
   constraints : (string * (string * need) list) list;
   main_type : ty option;
   structural_equalities : Location.t list;
+  text_orderings : Location.t list;
   field_reads : (Location.t * int) list;
 }
 
@@ -5876,6 +5880,16 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
         | Types.Variable _ -> Some location
         | _ -> None)
       !(env.equalities)
+  in
+  (* A type that a function leaves open can be [String] each time the
+     function is called. *)
+  let text_orderings =
+    List.filter_map
+      (fun (location, compared) ->
+        match Types.resolve compared with
+        | Types.String | Types.Variable _ -> Some location
+        | _ -> None)
+      !(env.orderings)
   in
   let own_types =
     List.fold_left
@@ -6103,6 +6117,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       constraints;
       main_type;
       structural_equalities;
+      text_orderings;
       field_reads = !(env.reads);
     },
     interface,

@@ -88,8 +88,9 @@
       patterns for lists are those constructors under their own syntax, so a
       list is checked, compared and covered the way a declared type is.
     - [String] is not: like [Int] and [Float] it is a type that no declaration
-      could describe. A [String] can be tested for being equal and has no order.
-      A pattern for the start of one, ["http:" <> rest], matches a [String] and
+      could describe. A [String] can be tested for being equal, and two of them
+      have an order: that of the first characters in which they differ. A
+      pattern for the start of one, ["http:" <> rest], matches a [String] and
       names a [String].
     - [Char] is one more of those. It has the order of the numbers of its
       characters, and a [Char] literal is a pattern, as an [Int] literal is.
@@ -247,6 +248,12 @@ type checked = {
           of a type that its function leaves open, which can be either when the
           program runs. Those values are equal when they are built the same way,
           which a backend has to work out. *)
+  text_orderings : Location.t list;
+      (** The location of every [<], [<=], [>] and [>=] expression that compares
+          two [String]s, or two values of a type that its function leaves open,
+          which can be [String]s when the program runs. Two [String]s are
+          ordered by their characters, which a backend that stores them in other
+          units has to see to. *)
   field_reads : (Location.t * int) list;
       (** Every field that the file reads with a dot, by the location of the
           name after the dot, with the place of that field in the data of its
