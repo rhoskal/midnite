@@ -76,9 +76,11 @@ raise it instead of working around the rule.
   one annotation that a program can need is on a value whose fields are
   read, where nothing in its declaration says what it is and the name of the
   field is shared.
-- **Failures are values:** `Result` and `Option`. A function over a list
-  that may have no answer returns an `Option`. Nothing returns a `Result`
-  yet, and until then an arithmetic operation with no answer stops the
+- **Failures are values:** `Result` and `Option`. A function that has one
+  way to have no answer, which the call itself tells, returns an `Option`.
+  A `Result` is for a failure that the caller cannot tell from the call,
+  and its error is a declared type, never a `String`. Nothing returns a
+  `Result` yet, and an arithmetic operation with no answer still stops the
   program.
 - **When unsure, pick the stricter rule.** Loosening a rule later breaks no
   program; tightening one does.
