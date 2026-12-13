@@ -1,0 +1,62 @@
+type Report =
+  Report(List(List(Int)), List(Option(Int)), List(Bool), List(Int), List(String))
+
+numbers = List.range(1, 10)
+
+fun even(n) = n mod 2 == 0
+
+fun squares(list) = List.map(list, fn (n) -> n * n)
+
+fun second(list) = List.at(list, 1)
+
+fun has_both(list, one, other) =
+  List.contains(list, one) and List.contains(list, other)
+
+main =
+  Report(
+    [
+      squares(numbers),
+      List.filter(numbers, even),
+      List.reverse(numbers),
+      List.take(numbers, 3),
+      List.drop(numbers, 7),
+      List.take(numbers, -1),
+      List.drop(numbers, 20),
+      List.flatten([[1, 2], [], [3]]),
+      List.range(3, 1),
+      List.range(-1, 1)
+    ],
+    [
+      List.first(numbers),
+      List.last(numbers),
+      second(numbers),
+      List.at(numbers, 0),
+      List.at(numbers, 9),
+      List.at(numbers, 10),
+      List.at(numbers, -1),
+      List.find(numbers, fn (n) -> n > 4),
+      List.find(numbers, fn (n) -> n > 10),
+      List.first([])
+    ],
+    [
+      List.is_empty(numbers),
+      List.is_empty([]),
+      has_both(numbers, 1, 10),
+      List.contains(numbers, 11),
+      List.any(numbers, even),
+      List.all(numbers, even),
+      List.any([], even),
+      List.all([], even)
+    ],
+    [
+      List.length(numbers),
+      List.length([]),
+      List.fold(numbers, 0, fn (total, n) -> total + n)
+    ],
+    [
+      List.join(List.map(numbers, Int.to_string), ", "),
+      List.join(["only"], ", "),
+      List.join([], ", "),
+      List.fold(["a", "b", "c"], ">", fn (text, letter) -> text <> letter)
+    ]
+  )

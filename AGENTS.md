@@ -55,14 +55,16 @@ raise it instead of working around the rule.
   exposes it. A name from another module is written with the module in front,
   `Shape.area`, unless the import lists it, and nothing imports everything.
 - **The standard library is part of the compiler.** Every file has its
-  `Int`, `Float`, `Option` and `Result` without an import. That brings
-  capitalised names only: a function always has its module in front, as in
-  `Float.round`, unless an import lists it.
+  `Int`, `Float`, `String`, `List`, `Option` and `Result` without an import.
+  That brings capitalised names only: a function always has its module in
+  front, as in `Float.round` and `List.map`, unless an import lists it.
 - **Types are inferred.** Every annotation is optional, a `fun` is generic in
   what its definition leaves open, and a type comes from the definition, never
   from its uses. Do not add anything that inference could not handle.
-- **Failures are values:** `Result` and `Option`. Nothing returns one yet,
-  and until then an operation with no answer stops the program.
+- **Failures are values:** `Result` and `Option`. A function over a list
+  that may have no answer returns an `Option`. Nothing returns a `Result`
+  yet, and until then an arithmetic operation with no answer stops the
+  program.
 - **When unsure, pick the stricter rule.** Loosening a rule later breaks no
   program; tightening one does.
 - **JavaScript is a stepping stone to a native backend.** Do not shape the
@@ -108,6 +110,14 @@ raise it instead of working around the rule.
   what a call to each compiles to, in place. A test checks that the table
   and the `foreign fun`s of the library name the same functions, so add to
   both.
+- The library is written in Midnite where it can be, and its functions are
+  data first and take their arguments by position. One that walks a list
+  calls itself as the last thing it does, so that it is a loop on a list of
+  any length; a test checks that no function of the library is left calling
+  itself. What a module there does not expose is reported to a program as
+  not there. The checker has a table of what other languages call the
+  library's functions, `List.head` for `List.first`, and each row has a
+  test. A new function goes into that module's table in `docs/language.md`.
 - A diagnostic carries the name of its file, and a command renders it with
   the source of that file.
 - Every module except the `bin/main.ml` entry point has an `.mli` with doc
@@ -116,20 +126,18 @@ raise it instead of working around the rule.
 ## Modules: what is left
 
 Modules are built for the files of one program, and the standard library has
-its first four modules. The rest is designed and not built: the Designed
-section of `docs/language.md` has the design and its two remaining stages,
-and `docs/decisions.md` has the reasoning, the grammar probes and the open
-questions. Build one stage to a change, and move what a stage builds out of
-"Designed, not implemented yet" as it lands. This is what each part of the
-compiler still has to change:
+its first six modules, with the functions over lists and strings. One stage
+is designed and not built, dotted module names and `as`: the Designed section
+of `docs/language.md` has the design, and `docs/decisions.md` has the
+reasoning, the grammar probes and the open questions. Move what the stage
+builds out of "Designed, not implemented yet" as it lands. This is what each
+part of the compiler still has to change:
 
-- **`stdlib/`.** `List.mn` and `String.mn`, with functions written in
-  Midnite where they can be. A new file there is embedded without another
-  rule.
+- **`stdlib/`.** Nothing. A new file there is embedded without another rule,
+  and a program reaches it only under a reserved name.
 - **Parser and AST.** Nothing: dotted module names and `as` are parsed
   already.
-- **Loader.** `List` and `String` join the default imports when they have
-  functions. Dotted names and `as` are rejected here as not built yet, and a
+- **Loader.** Dotted names and `as` are rejected here as not built yet, and a
   reserved name without a module as not existing yet; each of those checks
   goes with its stage.
 - **Type checker.** An alias is one more name that a file writes for a

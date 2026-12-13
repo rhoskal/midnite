@@ -6,7 +6,7 @@ declares, with pattern matching, inferred types, generic functions and
 constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-functions over lists and strings, are
+modules in directories, are
 [at the end](#designed-not-implemented-yet). For why
 things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -599,10 +599,13 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   `String` does not meet [`Comparable`](#constraints).
 - **A `String` pattern** matches that text and nothing else. There is no
   pattern for a part of a `String`.
+- **The functions over a `String`** are in the module
+  [`String`](#list-and-string): `String.contains("midnite", "nit")` is
+  `True`. `List.join` makes one `String` out of a list of them.
 - **Nothing takes a `String` apart yet.** There is no type for a single
   character, and no operation counts the characters of a `String` or reaches
   one of them. A `String` is not a list of characters. What a character
-  [will be](#functions-over-strings-and-lists) is settled.
+  [will be](#characters-and-the-rest-of-string) is settled.
 - **A value is not written into a `String`.** `${` and `#{` are errors inside
   a literal, so that either can come to mean that later without changing a
   program. The two characters themselves are written `\u{24}{` and
@@ -651,6 +654,10 @@ main =
     <> (if contains([1, 2, 3], length(["a", "b"])) then "!" else "?")
 ```
 
+These four are written out to show how a list is taken apart. A program
+does not need to: they are `List.length`, `List.map`, `List.contains` and
+`List.join` in the [standard library](#list-and-string).
+
 `midnite run` prints `hello, Ada; hello, stranger; hello, Grace!`, and
 `midnite check` prints
 
@@ -685,11 +692,10 @@ main : String
 - **`==` and `/=` compare two lists** of one type: they are equal when they
   have the same length and equal elements in the same order. A list of
   functions cannot be compared, and a list has no order.
-- **There is no way to reach an element by its position,** no range such as
-  `1..5`, and no list comprehension. A function that takes the list apart
-  with `match` does the work.
-- **There is no library yet.** `length`, `map` and the like are functions a
-  program writes for itself, as above.
+- **There is no syntax for an element at a position,** for a range such as
+  `1..5`, or for a list comprehension. Each is a function of the
+  [library](#list-and-string): `List.at(list, 0)`, `List.range(1, 5)`, and
+  `List.map` with `List.filter`. `list[0]` and `1..5` are errors that say so.
 
 ## Pattern matching
 
@@ -958,8 +964,8 @@ module are designed and [not built yet](#the-rest-of-modules).
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
   `String`, `Bool`, `List`, `Char`, `Option`, `Result` and `Unit`. A program
-  cannot have a module with one of these names. `Int`, `Float`, `Option` and
-  `Result` [exist](#the-standard-library), and the others do not yet.
+  cannot have a module with one of these names. `Bool`, `Char` and `Unit` do
+  not exist yet, and the others [do](#the-standard-library).
 
 ### Imports
 
@@ -1126,13 +1132,15 @@ goes by the entry. Two different types never print alike.
 ## The standard library
 
 The standard library is written in Midnite and ships inside the compiler, so
-there is nothing to install and its version is the compiler's. It is four
+there is nothing to install and its version is the compiler's. It is six
 modules:
 
 | Module | Exposes |
 |---|---|
 | `Int` | The functions `to_float` and `to_string` |
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
+| `String` | The functions `contains`, `starts_with`, `ends_with` and `repeat` |
+| `List` | The functions `is_empty`, `length`, `first`, `last`, `at`, `contains`, `find`, `any`, `all`, `map`, `filter`, `fold`, `reverse`, `take`, `drop`, `flatten`, `range` and `join` |
 | `Option` | The type `Option` with its constructors, `Some` and `None` |
 | `Result` | The type `Result` with its constructors, `Ok` and `Err` |
 
@@ -1140,20 +1148,25 @@ modules:
 fun half(n) =
   if n mod 2 == 0 then Ok(n div 2) else Err(Int.to_string(n) <> " is odd")
 
-main = [half(8), half(7)]
+main = List.map(List.range(7, 8), half)
 ```
 
-`midnite run` prints `[Ok(4), Err("7 is odd")]`, and nothing in the file
+`midnite run` prints `[Err("7 is odd"), Ok(4)]`, and nothing in the file
 imports anything.
 
 - **A module with a standard name is looked for in the standard library,**
-  and nowhere else. The [names are reserved](#files-and-modules), the five
-  without a module included: `String.length` is an error that says the module
-  does not exist yet. `Int` and `Float` are each a type and a module.
+  and nowhere else. The [names are reserved](#files-and-modules), the three
+  without a module included: `Char.is_digit` is an error that says the module
+  does not exist yet. `Int`, `Float`, `String` and `List` are each a type and
+  a module.
 - **A function lives in the module of the type of its first argument.**
-  Turning an `Int` into a `Float` is `Int.to_float`, not `Float.from_int`.
-- **The functions over lists and strings**
-  [are not built yet](#functions-over-strings-and-lists).
+  Turning an `Int` into a `Float` is `Int.to_float`, not `Float.from_int`,
+  and joining a list of `String`s is `List.join`. `List.range` is the one
+  that does not: its arguments are the two ends of a list, not something it
+  works on.
+- **What a module of the library does not expose is not there.**
+  `List.map_onto` is an error that says `List` has no such value, although
+  `List.mn` declares one for its own use.
 
 ### Names in scope without an import
 
@@ -1164,16 +1177,16 @@ imports anything.
   ```
   import Int
   import Float
+  import String
+  import List
   import Option exposing (Option(..))
   import Result exposing (Result(..))
   ```
-
-  `List` and `String` join it when they have functions.
 - **The defaults bring capitalised names only:** modules, and types with
   their constructors. No function is in scope without its module's name, so
-  rounding is `Float.round`, and `round` is free to be a name in a program.
-  A call of `round` in a file that declares none is an error that names
-  `Float.round`.
+  rounding is `Float.round`, and `round` is free to be a name in a program,
+  as `length`, `map` and `first` are. A call of `round` in a file that
+  declares none is an error that names `Float.round`.
 - **The default imports are the one exception** to importing a module before
   its name is used.
 - **`Option`, `Result`, `Some`, `None`, `Ok` and `Err` are taken in every
@@ -1239,9 +1252,88 @@ type Result(value, error) = Ok(value) | Err(error)
 - **Each can be written with its module,** as in `Option.Some(1)` and
   `Result.Result(Int, String)`, and never needs to be. A message prints
   `Option(Int)`.
-- **Nothing in the language returns one yet.** An operation with no answer
-  still [stops the program](#failures-at-run-time), and the two modules have
-  no functions.
+- **`List.first`, `List.last`, `List.at` and `List.find` return an
+  `Option`.** Nothing returns a `Result` yet: an arithmetic operation with no
+  answer still [stops the program](#failures-at-run-time).
+- **The two modules have no functions yet,** so a `match` is what takes an
+  `Option` or a `Result` apart.
+
+### `List` and `String`
+
+The functions over [lists](#lists) and [strings](#strings):
+
+| Function | Type | Result |
+|---|---|---|
+| `List.is_empty(list)` | `(List(a)) -> Bool` | Whether the list has no elements |
+| `List.length(list)` | `(List(a)) -> Int` | The number of elements |
+| `List.first(list)` | `(List(a)) -> Option(a)` | The first element, or `None` for the empty list |
+| `List.last(list)` | `(List(a)) -> Option(a)` | The last element, or `None` for the empty list |
+| `List.at(list, index)` | `(List(a), Int) -> Option(a)` | The element at a position, counted from 0: `List.at(["a", "b"], 1)` is `Some("b")`. `None` when the list has no such position, as for a negative one |
+| `List.contains(list, element)` | `(List(a), a) -> Bool where a : Eq` | Whether an element of the list is equal to `element` |
+| `List.find(list, f)` | `(List(a), (a) -> Bool) -> Option(a)` | The first element that `f` is `True` for, or `None` when there is none |
+| `List.any(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for an element; `False` for the empty list |
+| `List.all(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for every element; `True` for the empty list |
+| `List.map(list, f)` | `(List(a), (a) -> b) -> List(b)` | What `f` makes of each element, in the same order |
+| `List.filter(list, f)` | `(List(a), (a) -> Bool) -> List(a)` | The elements that `f` is `True` for, in the same order |
+| `List.fold(list, initial, f)` | `(List(a), b, (b, a) -> b) -> b` | One value made of the whole list. `f` takes the value so far and an element, and gives the next value: it starts with `initial` and the first element, and goes on to the last. The empty list gives `initial` |
+| `List.reverse(list)` | `(List(a)) -> List(a)` | The same elements, from the last to the first |
+| `List.take(list, count)` | `(List(a), Int) -> List(a)` | The first `count` elements, or the whole list when it has no more. `[]` when `count` is 0 or less |
+| `List.drop(list, count)` | `(List(a), Int) -> List(a)` | The list without its first `count` elements, or `[]` when it has no more. The whole list when `count` is 0 or less |
+| `List.flatten(lists)` | `(List(List(a))) -> List(a)` | The elements of every list, as one list |
+| `List.range(low, high)` | `(Int, Int) -> List(Int)` | The whole numbers from `low` to `high`, both included: `List.range(1, 3)` is `[1, 2, 3]`. `[]` when `low` is above `high` |
+| `List.join(list, separator)` | `(List(String), String) -> String` | The `String`s of the list as one, with `separator` between each two: `List.join(["a", "b"], ", ")` is `"a, b"` |
+| `String.contains(text, part)` | `(String, String) -> Bool` | Whether `part` is somewhere in `text`. `""` is in every `String` |
+| `String.starts_with(text, prefix)` | `(String, String) -> Bool` | Whether `text` begins with `prefix` |
+| `String.ends_with(text, suffix)` | `(String, String) -> Bool` | Whether `text` ends with `suffix` |
+| `String.repeat(text, times)` | `(String, Int) -> String` | `text`, `times` times over: `String.repeat("ab", 3)` is `"ababab"`. `""` when `times` is 0 or less |
+
+```
+fun even(n) = n mod 2 == 0
+
+fun total(numbers) = List.fold(numbers, 0, fn (sum, n) -> sum + n)
+
+fun describe(numbers) =
+  match List.first(numbers) with
+  | None -> "nothing"
+  | Some(n) ->
+      Int.to_string(List.length(numbers)) <> " from " <> Int.to_string(n)
+        <> ", " <> Int.to_string(total(numbers)) <> " in all"
+  end
+
+main = describe(List.filter(List.range(1, 10), even))
+```
+
+`midnite run` prints `5 from 2, 30 in all`.
+
+- **The data comes first,** and a function that works on it last:
+  `List.map(list, f)`. The function that `List.fold` takes follows the same
+  rule, with the value so far in front of the element.
+- **A function that may have no answer returns an `Option`:** `List.first`,
+  `List.last`, `List.at` and `List.find`. No function here stops a program,
+  short of a [limit of the backend](#javascript-output).
+- **A position counts from 0.**
+- **Membership is `List.contains(list, x)`,** not an operator, and a run of
+  numbers is `List.range(1, 5)`. `..` means nothing outside an
+  [exposing list](#imports) and is kept free.
+- **`String.contains` and the two beside it compare characters the way `==`
+  does.** Nothing is normalised.
+- **The arguments are given by position, and that is provisional.**
+  [Named arguments](#named-arguments) are not decided, and a function that
+  takes several arguments of one type, such as `List.range(low, high)`, may
+  get names for them.
+- **A list of any length.** Each function is written so that the backend
+  [makes a loop of it](#javascript-output), and takes no more of the stack
+  for a long list than for a short one.
+- **They are written in Midnite,** in `List.mn` and `String.mn`, apart from
+  the three that look into a `String`, which are
+  [foreign functions](#foreign-functions).
+- **What another language calls one of them is an error that names it:**
+  `List.head` says `List.first`, `List.foldl` says `List.fold`, and
+  `String.join` says `List.join`.
+- **Not there yet:** what counts or reaches the characters of a `String`,
+  such as its length, [waits for `Char`](#characters-and-the-rest-of-string),
+  and sorting a list and splitting a `String` are
+  [not designed](#not-designed-yet).
 
 ### Foreign functions
 
@@ -1377,6 +1469,8 @@ and `foreign` is a `lower` everywhere else.
 | `Float.floor(x)`, `Float.ceiling(x)`, `Float.truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
 | `Int.to_string(n)` | `String(n)` |
 | `Float.to_string(x)` | `$float_to_string(x)`: `String(x)`, with `.0` after a whole number that JavaScript writes without an exponent |
+| `String.contains(text, part)`, `String.starts_with(text, prefix)`, `String.ends_with(text, suffix)` | `text.includes(part)`, `text.startsWith(prefix)`, `text.endsWith(suffix)` |
+| A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, 3)` | `$List.map(list, f)`, `$String.repeat(text, 3)`: a member of its module, as for any other module |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
 | A constructor with the name of a JavaScript global, such as `Error` | `Error$`, still exported as `Error`, so that the module keeps JavaScript's own |
 
@@ -1394,7 +1488,9 @@ name of a module, and the entry cannot be written under it. Only the modules
 that some file imports in JavaScript are written: a program of one file
 builds to one file as long as it uses nothing that a standard module defines
 in Midnite, and `Some(1)` brings `midnite/Option.mjs` with it. A `match` on
-an `Option` does not, since it only reads the value.
+an `Option` does not, since it only reads the value. `List.length(list)`
+brings `midnite/List.mjs`, and with it `midnite/Option.mjs`, which that
+module imports.
 
 Limits that come from the JavaScript backend, not from the language:
 
@@ -1432,6 +1528,10 @@ Limits that come from the JavaScript backend, not from the language:
   module from `midnite build` runs on the stack of whatever imports it, and
   on the default stack of Node.js 24 the same two functions work up to about
   8,700 and 6,800 elements.
+- **The functions of [`List`](#list-and-string) are loops,** each of them,
+  and so is `String.repeat`: they walk a list of any length on any stack.
+  The ones that build a list in the order of another, such as `List.map`,
+  build it from the back and then reverse it, so they walk the list twice.
 - An expression nested more than about 1,700 levels deep, such as a `::`
   chain of 2,000 elements written out one by one, is more than Node.js reads
   on its default stack: the module from `midnite build` does not load there.
@@ -1443,7 +1543,13 @@ Limits that come from the JavaScript backend, not from the language:
   printing calls itself for everything but a list, so a value that is nested
   very deeply in another way can still overflow the stack.
 - A `String` is held as UTF-16. Nothing in the language can observe that
-  today.
+  today. JavaScript looks for one `String` in another by UTF-16 units, and
+  `String.contains` and the two beside it still answer for characters: a
+  `String` of Midnite never holds half of a character that takes two units.
+- A `String` cannot be longer than JavaScript allows, about 536 million
+  UTF-16 units on Node.js 24. A `<>`, a `List.join` or a `String.repeat` that
+  would make a longer one stops the program with
+  `runtime error: Invalid string length`.
 - `Float.to_string` and `midnite run` write a `Float` at or beyond `1e21`, and
   a very small one, the way JavaScript does: `1e+21`, `1e-7`.
 
@@ -1458,18 +1564,20 @@ failure in one line. `midnite build` emits none of this.
 
 ## Failures at run time
 
-No function of the standard library and no operator returns a
-[`Result`](#option-and-result) yet, so an operation with no answer stops the
-program with a one-line error:
+A function over a list that may have no answer returns an
+[`Option`](#list-and-string). Nothing returns a
+[`Result`](#option-and-result) yet, so these operations with no answer stop
+the program with a one-line error:
 
 - `div` or `mod` by zero;
 - `^` with a negative exponent;
 - `Float.round`, `Float.floor`, `Float.ceiling` or `Float.truncate` of a
   `Float` that is not a number, is infinite, or is too large for an `Int`.
 
-So does a recursion that is too deep for the backend, which is
-[a limit of the backend](#javascript-output) and not of the language, and so
-does running out of memory: `runtime error: the program ran out of memory`.
+So do a recursion that is too deep for the backend and a `String` that is
+too long for it, which are [limits of the backend](#javascript-output) and
+not of the language, and so does running out of memory:
+`runtime error: the program ran out of memory`.
 
 `Float` arithmetic never stops the program: `1.0 /. 0.0` is `Infinity` and
 `0.0 /. 0.0` is `NaN`. Neither does a `match`, whose branches
@@ -1484,7 +1592,7 @@ open are in [decisions.md](decisions.md).
 ### The rest of modules
 
 [Modules](#modules) are built for the files of one program, in one directory,
-and the [standard library](#the-standard-library) has its first four. What is
+and the [standard library](#the-standard-library) has its first six. What is
 left of their design is modules in directories, and a second name for a
 module:
 
@@ -1534,14 +1642,10 @@ A `module-name` is written without whitespace around its dots.
 
 #### Stages
 
-Modules among a program's own files were the first stage, and the standard
-library with its default imports and foreign functions the second. Two
-remain:
-
-1. **Functions over lists and strings,** in `List` and `String`. The ones
-   that count or reach the characters of a `String` wait for `Char`, which is
-   not designed.
-2. **Dotted module names and `as`.**
+Modules among a program's own files were the first stage, the standard
+library with its default imports and foreign functions the second, and the
+functions over lists and strings the third. One remains: dotted module names
+and `as`.
 
 #### Not part of this design
 
@@ -1564,20 +1668,13 @@ type Unit = Unit
 
 Until then a program that needs one declares it.
 
-### Functions over strings and lists
+### Characters and the rest of `String`
 
-[Strings](#strings) and [lists](#lists) are built, with their literals,
-operators and patterns, and with no library: a program writes its own
-`length` and `map`. The functions will be in the
-[standard library](#the-standard-library), in the modules `List` and
-`String`, data first, as in `List.map(list, f)`. They will take their
-arguments by position and are provisional until
-[named arguments](#named-arguments) are decided: a function that takes
-several arguments of one type may get names for them.
+The [functions over strings](#list-and-string) that are built leave out
+every one that counts the characters of a `String` or reaches one of them: a
+length, a position, a part of a `String`, padding. Those wait for a type for
+one character.
 
-- Membership is a function such as `List.contains(list, x)`, not an operator.
-- A run of numbers is a function such as `List.range(1, 5)`, not an operator.
-  `..` means nothing outside an [exposing list](#imports) and is kept free.
 - A character is a Unicode scalar value, which is what `\u{…}` writes, and it
   will have a type of its own, `Char`. The functions that count the
   characters of a `String` or take one apart will count those. What a reader
@@ -1612,13 +1709,16 @@ Only one point is designed: the name of an argument will not be part of a
 function's type. A name belongs to the `fun` that declares it and can be used
 where that function is called by name. A function that is passed as a value
 takes its arguments by position, so `(Int, Int) -> Int` stays the only shape
-a function type has. The syntax is [not decided](decisions.md).
+a function type has. The syntax is [not decided](decisions.md). Until it is,
+the [library](#list-and-string) takes every argument by position.
 
 ### Not designed yet
 
 Records, type aliases, patterns in a `let` or in place of a parameter,
 conditions and alternatives on a branch of a `match`, putting a value into a
 string literal, packages, foreign functions that a program declares, and how
-numbers are represented. Tuples may never come, since a record can do their
-work. The open questions for some of these are in
-[decisions.md](decisions.md).
+numbers are represented. In the library: sorting a list, functions over an
+`Option` or a `Result`, reading a number from a `String`, and splitting a
+`String`, replacing a part of one, trimming it or changing its case. Tuples
+may never come, since a record can do their work. The open questions for
+some of these are in [decisions.md](decisions.md).

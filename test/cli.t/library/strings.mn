@@ -1,0 +1,28 @@
+fun framed(text) =
+  String.starts_with(text, "<") and String.ends_with(text, ">")
+
+fun rule(title) = title <> "\n" <> String.repeat("=-", 4) <> "="
+
+main =
+  rule(
+    List.join(
+      List.map(
+        [
+          String.contains("midnite", "nit"),
+          String.contains("midnite", "day"),
+          String.contains("midnite", ""),
+          String.contains("a😀b", "\u{1F600}"),
+          String.starts_with("midnite", "mid"),
+          String.starts_with("midnite", "nite"),
+          String.ends_with("midnite", "nite"),
+          String.ends_with("midnite", "mid"),
+          framed("<p>"),
+          framed("<p"),
+          String.repeat("ab", 0) == "",
+          String.repeat("ab", -1) == ""
+        ],
+        fn (answer) -> if answer then "yes" else "no"
+      ),
+      " "
+    )
+  )
