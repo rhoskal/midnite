@@ -1,0 +1,37 @@
+# Whether the language reads back the `Int` that it writes.
+fun int_back?(n) = String.to_int(Int.to_string(n)) == Some(n)
+
+# Whether it reads back the `Float` that it writes.
+fun float_back?(x) = String.to_float(Float.to_string(x)) == Some(x)
+
+ints = [0, 1, -1, 42, -1000000, 9007199254740991, -9007199254740991]
+
+floats =
+  [
+    0.0,
+    1.0,
+    -2.5,
+    0.1 +. 0.2,
+    1.0 /. 3.0,
+    123456789.0 *. 1000000000000000.0,
+    0.000001 /. 1000.0
+  ]
+
+main =
+  Pair(
+    Pair(List.all?(ints, int_back?), List.all?(floats, float_back?)),
+    Pair(
+      [
+        String.to_int("9007199254740991"),
+        String.to_int("9007199254740992"),
+        String.to_int("-9007199254740992"),
+        String.to_int("-0")
+      ],
+      [
+        String.to_float("1e400"),
+        String.to_float("1e-400"),
+        String.to_float("-0"),
+        String.to_float("0.1")
+      ]
+    )
+  )

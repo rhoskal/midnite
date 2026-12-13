@@ -4429,6 +4429,16 @@ let () =
                 foreign fun round(x : Float) : Int\n\
                 type T = T\n\
                 fun f() = 2");
+          test_case "one after a value that ends in a constructor" `Quick
+            (program_parses_as "(foreign pi () : Float) (nothing = None)"
+               "nothing = None\nforeign fun pi() : Float");
+          test_case "one after a function that ends in a constructor" `Quick
+            (program_parses_as
+               "(foreign as_int (text : String) : Int) (fun to_int (text) = \
+                (if (call int? text) (call Some (call as_int text)) None))"
+               "fun to_int(text) = if int?(text) then Some(as_int(text)) else \
+                None\n\
+                foreign fun as_int(text : String) : Int");
           test_case "foreign is a name anywhere else" `Quick
             (program_parses_as
                "(foreign = 1) (fun f (foreign) = foreign) (main = (call f \

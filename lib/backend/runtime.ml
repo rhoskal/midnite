@@ -18,11 +18,14 @@ type helper =
   | Space
   | Trim_start
   | Trim_end
+  | Is_int
+  | Is_float
 
 let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
+    Is_int; Is_float;
   ]
 [@@ocamlformat "disable"]
 
@@ -47,6 +50,8 @@ let name helper =
   | Space -> "$space"
   | Trim_start -> "$trim_start"
   | Trim_end -> "$trim_end"
+  | Is_int -> "$is_int"
+  | Is_float -> "$is_float"
 
 let requires helper =
   match helper with
@@ -57,7 +62,7 @@ let requires helper =
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
   | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons | Length
-  | Offset | Space ->
+  | Offset | Space | Is_int | Is_float ->
       []
 
 let source helper =
@@ -277,5 +282,19 @@ let source helper =
     end--;
   }
   return text.slice(0, end);
+}
+|}
+  | Is_int ->
+      (* JavaScript's own [Number] reads [""], [" 12 "] and ["0x10"] as numbers,
+         so the text is checked first. A number beyond 2^53 - 1 is not exact,
+         and rounding never brings one back under it. *)
+      {|function $is_int(text) {
+  return /^-?[0-9]+$/.test(text) && Number.isSafeInteger(Number(text));
+}
+|}
+  | Is_float ->
+      (* [Number] gives an infinity for a number beyond the largest Float. *)
+      {|function $is_float(text) {
+  return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
 }
 |}

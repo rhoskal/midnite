@@ -1237,6 +1237,114 @@ error that names it.
   midnite: could not compile shout.nite
   [123]
 
+`String.to_int` and `String.to_float` read a number from a `String`, and each
+is `None` for a text that does not write one: nothing around the number is
+skipped, and nothing but the digits `0` to `9` is a digit.
+
+  $ midnite run library/numbers.nite
+  Pair([Some(30), None, None], Pair([Some(42), Some(-7), Some(7), None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None], [Some(42.0), Some(-7.0), Some(7.0), Some(2.5), Some(1000.0), Some(1000.0), None, None, None, None, None, None, None, None, None, None, None, None, None]))
+  $ midnite check library/numbers.nite
+  fun third_number(line : String) : Option(Int)
+  texts : List(String)
+  main : Pair(List(Option(Int)), Pair(List(Option(Int)), List(Option(Float))))
+
+What the language writes, it reads back, and a number that is too large is
+`None`.
+
+  $ midnite run library/limits.nite
+  Pair(Pair(True, True), Pair([Some(9007199254740991), None, None, Some(0)], [None, Some(0.0), Some(0.0), Some(0.1)]))
+
+With the functions that split, trim and pad, the two read a text line by line
+and write it out again.
+
+  $ midnite run library/entries.nite
+  Ada......12
+  Grace.....7
+  not an entry: nobody
+  not an entry: Lin: x
+  $ midnite check library/entries.nite
+  type Entry = Entry(name : String, score : Int)
+  fun parse(line : String) : Option(Entry)
+  fun row(entry : Entry) : String
+  fun show(line : String) : String
+  main : String
+
+In JavaScript the text is checked before `Number` reads it, since `Number`
+reads more than a number.
+
+  $ midnite build library/numbers.nite -o numbers/numbers.mjs
+  Compiled library/numbers.nite to numbers/numbers.mjs
+  $ grep -A 2 -e '^function .is_' numbers/midnite/String.mjs
+  function $is_int(text) {
+    return /^-?[0-9]+$/.test(text) && Number.isSafeInteger(Number(text));
+  }
+  --
+  function $is_float(text) {
+    return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
+  }
+  $ grep -A 1 -e '^function to_' numbers/midnite/String.mjs
+  function to_int(text) {
+    return $is_int(text) ? $Option.Some(Number(text) + 0) : $Option.None;
+  --
+  function to_float(text) {
+    return $is_float(text) ? $Option.Some(Number(text)) : $Option.None;
+
+A name that another language has for one of them is an error that names it,
+and a literal in quotes where a number is needed is told to lose them.
+
+  $ cat > parse.nite << EOF
+  > main = Int.parse("5")
+  > EOF
+  $ midnite run parse.nite
+  parse.nite:1:12: error: the module `Int` has no value named `parse`
+  
+   1 | main = Int.parse("5")
+     |            ^^^^^
+  
+  hint: the function is `String.to_int`
+  
+  midnite: could not compile parse.nite
+  [123]
+  $ cat > global.nite << EOF
+  > main = parseFloat("2.5")
+  > EOF
+  $ midnite run global.nite
+  global.nite:1:8: error: there is no function named `parseFloat` in scope
+  
+   1 | main = parseFloat("2.5")
+     |        ^^^^^^^^^^
+  
+  hint: the function is `String.to_float`
+  
+  midnite: could not compile global.nite
+  [123]
+  $ cat > in_quotes.nite << EOF
+  > main = Float.round("2.5")
+  > EOF
+  $ midnite run in_quotes.nite
+  in_quotes.nite:1:20: error: argument 1 of `Float.round` must be a Float, but this is a String
+  
+   1 | main = Float.round("2.5")
+     |                    ^^^^^
+  
+  hint: a Float is written without quotes: `2.5`
+  
+  midnite: could not compile in_quotes.nite
+  [123]
+  $ cat > twice.nite << EOF
+  > main = String.to_int(5)
+  > EOF
+  $ midnite run twice.nite
+  twice.nite:1:22: error: argument 1 of `String.to_int` must be a String, but this is an Int
+  
+   1 | main = String.to_int(5)
+     |                      ^
+  
+  hint: this is already an Int, so there is nothing to convert
+  
+  midnite: could not compile twice.nite
+  [123]
+
 What a function of the library works on comes first, and every other value
 is given by name, so a call says what each of them is.
 

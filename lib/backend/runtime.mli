@@ -5,8 +5,8 @@
     than produce [NaN] or [Infinity], conversions from [Float] to [Int], the
     text of a [Float], the test for two values of a declared type or two lists
     being equal, what builds a list, and what counts the characters of a
-    [String], which JavaScript holds in units of UTF-16, splits one or trims it.
-    A module only includes the helpers it uses.
+    [String], which JavaScript holds in units of UTF-16, splits one, trims it or
+    says whether it writes a number. A module only includes the helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -53,6 +53,13 @@ type helper =
           with. *)
   | Trim_end
       (** [$trim_end(text)]: a [String] without the white space it ends with. *)
+  | Is_int
+      (** [$is_int(text)]: whether a [String] writes an [Int]: a [-] or none and
+          then digits, for a number that is exact in JavaScript. *)
+  | Is_float
+      (** [$is_float(text)]: whether a [String] writes a [Float] that is not
+          infinite: what [$is_int] reads, then a point with digits after it or
+          none, then an exponent or none. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

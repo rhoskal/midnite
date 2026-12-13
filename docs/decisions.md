@@ -867,10 +867,10 @@ rest that someone will want to reopen.
 [`Char`](language.md#characters) is built: its literal and its pattern,
 `==` and `<`, and its functions. So is what
 [counts the characters of a `String`](language.md#the-characters-of-a-string)
-and reaches them, and what
-[splits one, replaces a part of it and trims it](language.md#splitting-replacing-and-trimming).
-Reading a number, the pattern for the start of a `String` and its order are
-designed,
+and reaches them, what
+[splits one, replaces a part of it and trims it](language.md#splitting-replacing-and-trimming)
+and what [reads a number from one](language.md#reading-a-number). The
+pattern for the start of a `String` and its order are designed,
 [described](language.md#characters-and-the-rest-of-string) as they will be,
 and not built. That a character is a Unicode scalar value, that everything
 counts characters and that `==` does not normalise were settled before. These
@@ -900,7 +900,14 @@ are the choices in the rest that someone will want to reopen.
   making a cell for every character. The rest is Midnite: `String.at` is a
   `drop`, a `take` and a `match`, which is also what keeps a foreign
   function from building an `Option`; a pad is `String.repeat`; and
-  `List.to_string` is a fold with `<>`.
+  `List.to_string` is a fold with `<>`. Each of the two that read a number
+  is a function in Midnite around two that the backend supplies and `String`
+  keeps to itself: one says whether the text writes a number that the
+  backend holds, and the other reads a text that does. So the `Option` is
+  built in Midnite, and what a platform reads numbers with, `Number` in
+  JavaScript or `strtod` in C, is only ever handed a text that has passed
+  the check. Neither is the definition, and each reads more than a number:
+  white space around it, `0x`, `Infinity`.
 - **A `String` always holds whole characters, and `Int.to_char` is what
   keeps that true.** If a `Char` could be any number up to `10FFFF`, half of
   a UTF-16 pair would be one, `List.to_string` could put it into a `String`,
@@ -1066,6 +1073,13 @@ are the choices in the rest that someone will want to reopen.
   writes `1e+21` and another backend may not. `"NaN"` and `"Infinity"` are
   refused: nobody types them as a number, and a `Float` that is not a number
   spoils every sum it enters.
+- **A `String` where a number is needed is not told about
+  `String.to_int`.** The hint was tried and taken out. The function gives an
+  `Option`, so a program that follows the hint gets a second error, and where
+  the `String` stood in the wrong place for another reason, an argument too
+  many or one in the place of another, it hid the hint that said so. One case
+  keeps a hint: a literal that writes a number, `"3"`, is told to lose its
+  quotes.
 - **A `Char` is a pattern, and a range of them is not.** A `Char` is exact,
   like an `Int`, so nothing that keeps a `Float` out of a pattern applies.
   `'a'..'z'` parses, and `..` is being kept out of expressions and patterns.
@@ -1288,7 +1302,7 @@ as chosen parses without conflicts. These are the walls nearby:
   `Result.fromMaybe` and `Result.toMaybe` do in Elm, or whether the two
   types move into one module. The first costs the output something as well:
   with `Option` importing `Result`, every program that builds a `Some` loads
-  both modules. Reading a number will return an `Option`, so the first
+  both modules. Reading a number returns an `Option`, so the first
   chains over text stay in one type. A program that checks what it reads
   will want to say which text was wrong, with an error of its own, and
   `String.to_int(text) |> Option.to_result(~error = BadAge(text))` is the
@@ -1347,7 +1361,7 @@ as chosen parses without conflicts. These are the walls nearby:
   Proposed: `Int` is a 64-bit signed integer and `Float` a 64-bit IEEE double,
   defined by the native target. Undecided: whether overflow wraps or stops the
   program. `^` makes this pressing, since on JavaScript `10 ^ 21` is already
-  inexact. `String.to_int` will depend on the answer in a way that a program
+  inexact. `String.to_int` depends on the answer in a way that a program
   can see: it is `None` for a number that does not fit an `Int`, which on
   JavaScript is one beyond 2^53 - 1.
 - **`~` at the call.** A named argument is written `~width = 3`, with the

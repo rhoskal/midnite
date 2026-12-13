@@ -1,0 +1,26 @@
+type Entry = Entry(name : String, score : Int)
+
+fun parse(line) =
+  match String.split(line, ~separator = ":") with
+  | [name, points] ->
+      points
+      |> String.trim()
+      |> String.to_int()
+      |> Option.map(fn (score) -> Entry(name = String.trim(name), score))
+  | _ -> None
+  end
+
+fun row(entry) =
+  String.pad_end(entry.name, ~width = 7, ~fill = '.')
+    <> String.pad_start(Int.to_string(entry.score), ~width = 4, ~fill = '.')
+
+fun show(line) =
+  parse(line)
+  |> Option.map(row)
+  |> Option.with_default(~fallback = "not an entry: " <> line)
+
+main =
+  " Ada : 12\nGrace:7\nnobody\nLin: x"
+  |> String.split(~separator = "\n")
+  |> List.map(show)
+  |> List.join(~separator = "\n")

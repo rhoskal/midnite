@@ -1,6 +1,6 @@
 module String exposing (
   length, at, take, drop, pad_start, pad_end, to_list,
-  split, replace, trim, trim_start, trim_end,
+  split, replace, trim, trim_start, trim_end, to_int, to_float,
   contains?, starts_with?, ends_with?, repeat
 )
 
@@ -62,6 +62,31 @@ foreign fun trim_start(text : String) : String
 
 # The text without the white space at its end.
 foreign fun trim_end(text : String) : String
+
+# The Int that the text writes, or None when it writes none: a `-` or none
+# and then one digit or more, and nothing else.
+fun to_int(text : String) : Option(Int) =
+  if int?(text) then Some(as_int(text)) else None
+
+# Whether the text writes an Int, and one that an Int holds.
+foreign fun int?(text : String) : Bool
+
+# The Int that a text writes, for a text that `int?` is True for.
+foreign fun as_int(text : String) : Int
+
+# The Float nearest to the number that the text writes, or None when it
+# writes none: what an Int is written as, then a point with digits after it
+# or none, then an exponent or none.
+fun to_float(text : String) : Option(Float) =
+  if float?(text) then Some(as_float(text)) else None
+
+# Whether the text writes a number, and one that is not beyond the largest
+# Float.
+foreign fun float?(text : String) : Bool
+
+# The Float nearest to the number that a text writes, for a text that
+# `float?` is True for.
+foreign fun as_float(text : String) : Float
 
 # Whether `part` is somewhere in the text. "" is in every String.
 foreign fun contains?(text : String, ~part : String) : Bool

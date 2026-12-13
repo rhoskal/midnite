@@ -273,6 +273,22 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "String.trim_end",
       fun context arguments ->
         Js.Call (helper context Runtime.Trim_end, arguments) );
+    (* A text is read as a number by JavaScript's own [Number], once it is
+       known to write one: [Number] takes more than Midnite does. *)
+    ( "String.int?",
+      fun context arguments -> Js.Call (helper context Runtime.Is_int, arguments)
+    );
+    ( "String.as_int",
+      fun _ arguments ->
+        (* Adding zero turns the negative zero that ["-0"] reads as into a
+           plain zero. *)
+        Js.Binary (Js.Add, Js.Call (Js.Ident "Number", arguments), Js.Number "0")
+    );
+    ( "String.float?",
+      fun context arguments ->
+        Js.Call (helper context Runtime.Is_float, arguments) );
+    ( "String.as_float",
+      fun _ arguments -> Js.Call (Js.Ident "Number", arguments) );
     ( "String.to_list",
       fun context arguments ->
         match arguments with
