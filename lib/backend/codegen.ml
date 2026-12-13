@@ -44,10 +44,20 @@ let helper context (wanted : Runtime.helper) : Js.expr =
   need wanted;
   Js.Ident (Runtime.name wanted)
 
-(* Midnite names are valid JavaScript names unless JavaScript reserves them. A
-   [$] cannot appear in a Midnite name, so the suffix cannot clash. *)
+(* The name that a module exports [identifier] under. It is the Midnite name,
+   except that no JavaScript name holds a [?]: [empty?] is [empty$q]. A [$]
+   cannot appear in a Midnite name, so the suffix cannot clash. *)
+let exported identifier =
+  if Ast.is_predicate identifier then
+    String.sub identifier 0 (String.length identifier - 1) ^ "$q"
+  else identifier
+
+(* Midnite names are valid JavaScript names unless they end in [?] or
+   JavaScript reserves them. A name that it reserves is no longer one with
+   either suffix, and the two suffixes differ, so [class] and [class?] can
+   stand side by side. *)
 let name identifier =
-  if Js.reserved identifier then identifier ^ "$" else identifier
+  if Js.reserved identifier then identifier ^ "$" else exported identifier
 
 (* The JavaScript names of the parameters of a function. One that is not used
    still needs a name, and JavaScript wants them all to differ. *)
@@ -94,10 +104,10 @@ let module_file (file : Type_checker.checked) =
 let module_called context qualifier =
   Option.value (Hashtbl.find_opt context.called qualifier) ~default:qualifier
 
-(* Something that [module_name] exports, under its Midnite name. *)
+(* Something that [module_name] exports, by its Midnite name. *)
 let exported_by context module_name identifier =
   Hashtbl.replace context.used module_name ();
-  Js.Member (Js.Ident (namespace module_name), identifier)
+  Js.Member (Js.Ident (namespace module_name), exported identifier)
 
 (* A top-level name of the file or of a module it imports, as the file writes
    it on its own. *)
@@ -218,9 +228,9 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "Float.to_string",
       fun context arguments ->
         Js.Call (helper context Runtime.Float_to_string, arguments) );
-    ("String.contains", search "includes" "String.contains");
-    ("String.starts_with", search "startsWith" "String.starts_with");
-    ("String.ends_with", search "endsWith" "String.ends_with");
+    ("String.contains?", search "includes" "String.contains?");
+    ("String.starts_with?", search "startsWith" "String.starts_with?");
+    ("String.ends_with?", search "endsWith" "String.ends_with?");
   ]
 
 let implemented = List.map fst foreign_calls
@@ -801,7 +811,7 @@ let program ~(others : Type_checker.checked list) ~down
   let exports =
     List.filter_map
       (fun identifier ->
-        if is_exposed identifier then Some (name identifier, identifier)
+        if is_exposed identifier then Some (name identifier, exported identifier)
         else None)
       (List.map fst constructors
       @ List.map (fun decl -> (Ast.decl_name decl).node) declarations)

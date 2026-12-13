@@ -49,6 +49,10 @@
       its own definition and never from its callers.
     - Nothing else is generic. A value has one type, and so does a parameter
       inside the function it belongs to.
+    - A [fun] whose name ends in [?] returns a [Bool]. The name states the
+      result the way a return type would, so a body of another type is an error,
+      and so is a return type that says something else. The same holds for a
+      foreign function.
     - A type variable in a signature, such as the [a] in [fun f(x : a) : a], is
       a promise that the function works for every type. The body is checked
       against it and cannot treat it as any type in particular. Only the

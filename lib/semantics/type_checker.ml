@@ -526,27 +526,36 @@ let private_to (interface : interface) ?(what = "") (name : string Ast.located)
 
 (* What Elm, OCaml and Elixir call some functions of the standard library:
    the module and the name that a program may write, and the module and the
-   name of the function here. *)
+   name of the function here. A function that returns a [Bool] is also here
+   by its name without the [?], which is how those languages write it. *)
 let other_names =
   [
     (("List", "head"), ("List", "first"));
     (("List", "hd"), ("List", "first"));
     (("List", "nth"), ("List", "at"));
-    (("List", "member"), ("List", "contains"));
-    (("List", "mem"), ("List", "contains"));
+    (("List", "contains"), ("List", "contains?"));
+    (("List", "member"), ("List", "contains?"));
+    (("List", "member?"), ("List", "contains?"));
+    (("List", "mem"), ("List", "contains?"));
     (("List", "find_opt"), ("List", "find"));
-    (("List", "exists"), ("List", "any"));
-    (("List", "for_all"), ("List", "all"));
+    (("List", "any"), ("List", "any?"));
+    (("List", "exists"), ("List", "any?"));
+    (("List", "all"), ("List", "all?"));
+    (("List", "for_all"), ("List", "all?"));
     (("List", "foldl"), ("List", "fold"));
     (("List", "fold_left"), ("List", "fold"));
     (("List", "reduce"), ("List", "fold"));
     (("List", "rev"), ("List", "reverse"));
     (("List", "concat"), ("List", "flatten"));
-    (("List", "isEmpty"), ("List", "is_empty"));
+    (("List", "is_empty"), ("List", "empty?"));
+    (("List", "isEmpty"), ("List", "empty?"));
     (("String", "join"), ("List", "join"));
     (("String", "concat"), ("List", "join"));
-    (("String", "startsWith"), ("String", "starts_with"));
-    (("String", "endsWith"), ("String", "ends_with"));
+    (("String", "contains"), ("String", "contains?"));
+    (("String", "starts_with"), ("String", "starts_with?"));
+    (("String", "startsWith"), ("String", "starts_with?"));
+    (("String", "ends_with"), ("String", "ends_with?"));
+    (("String", "endsWith"), ("String", "ends_with?"));
     (("String", "fromInt"), ("Int", "to_string"));
     (("String", "fromFloat"), ("Float", "to_string"));
   ]
@@ -962,11 +971,23 @@ let resolve_constraint env (name : string Ast.located) : Types.need =
                an order")
         (Printf.sprintf "there is no constraint named `%s`" other)
 
+(* What to say where the function [name], whose name ends in [?], returns
+   something other than a [Bool]. *)
+let predicate_hint name =
+  Printf.sprintf
+    "a function whose name ends in `?` answers with `True` or `False`; leave \
+     the `?` out of the name if `%s` is meant to return something else"
+    name
+
 (* What the signature of the [fun] called [name] states: the type of each
    parameter and of the result, where it is written, and the type variables in
    scope in the body. A type variable that is not in scope yet is introduced
    here, as a variable that stands for any type while the body is checked, or
-   for any type that meets the constraint the [where] clause states for it. *)
+   for any type that meets the constraint the [where] clause states for it.
+
+   A name that ends in [?] states the result as well: it is a [Bool], as if
+   the signature said so, and a return type that says something else is an
+   error. *)
 let signature env ~level (name : string Ast.located) (params : Ast.param list)
     return_type (constraints : Ast.constraint_decl list) =
   let scope = ref env.type_variables in
@@ -987,7 +1008,23 @@ let signature env ~level (name : string Ast.located) (params : Ast.param list)
   let params =
     List.map (fun (param : Ast.param) -> stated param.annotation) params
   in
-  let result = stated return_type in
+  let result =
+    match (stated return_type, return_type) with
+    | Some written, Some (annotation : Ast.type_expr)
+      when Ast.is_predicate name.node ->
+        (match resolve written with
+        | Named ("Bool", []) -> ()
+        | _ ->
+            Diagnostics.fail annotation.location
+              ~hint:(predicate_hint name.node)
+              (Printf.sprintf
+                 "`%s` ends in `?`, so it returns a Bool, but it is declared \
+                  to return %s"
+                 name.node (a written)));
+        Some written
+    | None, _ when Ast.is_predicate name.node -> Some Types.bool
+    | result, _ -> result
+  in
   ignore
     (List.fold_left
        (fun earlier (constraint_ : Ast.constraint_decl) ->
@@ -2745,6 +2782,13 @@ and check_functions env (declarations : Ast.decl list) : env =
               (Printf.sprintf
                  "`%s` is declared to return %s, but its body is %s"
                  fn.name.node (a expected) (a actual))
+          else if Ast.is_predicate fn.name.node then
+            (* The [?] is what says that the result is a Bool. *)
+            Diagnostics.fail fn.body.location
+              ~hint:(predicate_hint fn.name.node)
+              (Printf.sprintf
+                 "`%s` ends in `?`, so it returns a Bool, but its body is %s"
+                 fn.name.node (a actual))
           else
             (* With no return type written, the only thing the body can
                disagree with is a use of the function inside its own

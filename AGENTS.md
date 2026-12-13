@@ -49,7 +49,9 @@ raise it instead of working around the rule.
   values take no keyword. Local declarations go in one `let … in` block.
 - **Names.** `snake_case` for values and functions. Types and constructors are
   capitalised, type variables are lowercase, and type parameters go in
-  parentheses: `List(a)`.
+  parentheses: `List(a)`. A function that returns a `Bool` ends its name in
+  `?`: `empty?`, not `is_empty`. The compiler accepts both and checks that a
+  name with a `?` is a function that returns a `Bool`.
 - **No shadowing.**
 - **A file is a module.** Everything in it is private unless its header
   exposes it. A name from another module is written with the module in front,

@@ -13,7 +13,9 @@ type token_kind =
   | LowerIdent of string
       (** A name starting with a lowercase letter or [_]: values, functions and
           parameters. A [_] on its own is lexed as a name too; the parser gives
-          it its meaning, which is "not used". *)
+          it its meaning, which is "not used". The name can end in one [?], as
+          in [empty?], and the [?] is part of it; the parser says which names
+          can have one. *)
   | UpperIdent of string
       (** A name starting with an uppercase letter: types and constructors. *)
   | Fun

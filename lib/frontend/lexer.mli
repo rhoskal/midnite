@@ -19,6 +19,10 @@
     a [..] are tokens wherever they stand; the parser knows the two places where
     they belong.
 
+    One [?] can end a lowercase name, as in [empty?], and is part of that name's
+    token. A [?] anywhere else is an error token: after a keyword or a
+    capitalised name, in the middle of a name, or on its own.
+
     The lexer maintains position information (byte offset, line, column) to
     support accurate error reporting. The source is read as UTF-8, and a column
     counts characters, not bytes. *)

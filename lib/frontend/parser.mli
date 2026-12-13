@@ -54,6 +54,11 @@
     A value whose whole definition is an [fn] is rejected here: a function with
     a name is declared with [fun].
 
+    A name that ends in [?] is the name of a function. It can stand where a
+    [fun] or a [foreign fun] is declared, where a name is used, and in a list of
+    exposed names. A value, a parameter, a name in a pattern and a type variable
+    with such a name are rejected here.
+
     A file can start with a header, [module Shape exposing (…)], and then its
     imports, each of them [import Shape], with [as Name], [exposing (…)] or both
     after it. Nothing but a comment comes before the header, and no import

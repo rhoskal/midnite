@@ -263,6 +263,10 @@ val children : expr -> expr list
 val unused : string
 (** The name that marks a parameter as not used: ["_"]. *)
 
+val is_predicate : string -> bool
+(** [is_predicate name] is whether [name] ends in [?], as in ["empty?"]. Only a
+    function can have such a name, and it returns a [Bool]. *)
+
 val qualified_source : qualified -> string
 (** [qualified_source name] is the name as it is written in source, such as
     ["Shape.area"]. *)

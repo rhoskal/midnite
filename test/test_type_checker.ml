@@ -544,10 +544,10 @@ let greetings =
   \  | [] -> []\n\
   \  | first :: rest -> f(first) :: map(rest, f)\n\
   \  end\n\
-   fun contains(list, wanted) =\n\
+   fun contains?(list, wanted) =\n\
   \  match list with\n\
   \  | [] -> False\n\
-  \  | first :: rest -> first == wanted or contains(rest, wanted)\n\
+  \  | first :: rest -> first == wanted or contains?(rest, wanted)\n\
   \  end\n\
    fun join(words, separator) =\n\
   \  match words with\n\
@@ -562,7 +562,7 @@ let greetings =
   \  end\n\
    main =\n\
   \  join(map([\"Ada\", \"\", \"Grace\"], greeting), \"; \")\n\
-  \  <> (if contains([1, 2, 3], length([\"a\", \"b\"])) then \"!\" else \"?\")"
+  \  <> (if contains?([1, 2, 3], length([\"a\", \"b\"])) then \"!\" else \"?\")"
 
 (* A function that takes a list apart, with nothing annotated. *)
 let list_length =
@@ -850,15 +850,15 @@ let () =
           test_case "every function of List has its type" `Quick
             (library_functions "List"
                [
-                 ("is_empty", "(List(a)) -> Bool");
+                 ("empty?", "(List(a)) -> Bool");
                  ("length", "(List(a)) -> Int");
                  ("first", "(List(a)) -> Option(a)");
                  ("last", "(List(a)) -> Option(a)");
                  ("at", "(List(a), Int) -> Option(a)");
-                 ("contains", "(List(a), a) -> Bool where a : Eq");
+                 ("contains?", "(List(a), a) -> Bool where a : Eq");
                  ("find", "(List(a), (a) -> Bool) -> Option(a)");
-                 ("any", "(List(a), (a) -> Bool) -> Bool");
-                 ("all", "(List(a), (a) -> Bool) -> Bool");
+                 ("any?", "(List(a), (a) -> Bool) -> Bool");
+                 ("all?", "(List(a), (a) -> Bool) -> Bool");
                  ("map", "(List(a), (a) -> b) -> List(b)");
                  ("filter", "(List(a), (a) -> Bool) -> List(a)");
                  ("fold", "(List(a), b, (b, a) -> b) -> b");
@@ -872,9 +872,9 @@ let () =
           test_case "every function of String has its type" `Quick
             (library_functions "String"
                [
-                 ("contains", "(String, String) -> Bool");
-                 ("starts_with", "(String, String) -> Bool");
-                 ("ends_with", "(String, String) -> Bool");
+                 ("contains?", "(String, String) -> Bool");
+                 ("starts_with?", "(String, String) -> Bool");
+                 ("ends_with?", "(String, String) -> Bool");
                  ("repeat", "(String, Int) -> String");
                ]);
           test_case "a function over each element" `Quick
@@ -910,29 +910,29 @@ let () =
                "main = List.map([1], Float.round)");
           test_case "membership needs elements that can be compared" `Quick
             (rejects
-               "1:22: argument 1 of `List.contains` must be a List(a), but \
+               "1:23: argument 1 of `List.contains?` must be a List(a), but \
                 this is a List((b) -> b)"
-               "main = List.contains([fn (n) -> n], fn (n) -> n)");
+               "main = List.contains?([fn (n) -> n], fn (n) -> n)");
           test_case "membership among functions gets a hint" `Quick
             (hints
                "`a` has to be `Eq`, but two functions cannot be tested for \
                 being the same"
-               "main = List.contains([fn (n) -> n], fn (n) -> n)");
+               "main = List.contains?([fn (n) -> n], fn (n) -> n)");
           test_case "wrong number of arguments" `Quick
             (rejects
                "1:8: `List.fold` takes 3 arguments, but this call passes 2"
                "main = List.fold([1, 2], 0)");
           test_case "a String function on a list" `Quick
             (rejects
-               "1:24: argument 1 of `String.contains` must be a String, but \
+               "1:25: argument 1 of `String.contains?` must be a String, but \
                 this is a List(String)"
-               "main = String.contains([\"a\"], \"a\")");
+               "main = String.contains?([\"a\"], \"a\")");
           test_case "passed as a value" `Quick
-            (accepts "List(Bool)" "main = List.map([[1], []], List.is_empty)");
+            (accepts "List(Bool)" "main = List.map([[1], []], List.empty?)");
           test_case "a foreign function of String passed as a value" `Quick
             (accepts "Bool"
                "fun both(f : (String, String) -> Bool) : Bool = f(\"ab\", \"a\")\n\
-                main = both(String.contains) and both(String.starts_with)");
+                main = both(String.contains?) and both(String.starts_with?)");
           test_case "List is a type and a module" `Quick
             (accepts "List(Int)" "main : List(Int) = List.reverse([1, 2])");
           test_case "String is a type and a module" `Quick
@@ -953,9 +953,9 @@ let () =
                "main = map([1], fn (n) -> n)");
           test_case "a name that both modules expose is told both" `Quick
             (hints
-               "`List` and `String` each expose a `contains`: write \
-                `List.contains` or `String.contains`"
-               "main = contains([1], 1)");
+               "`List` and `String` each expose a `contains?`: write \
+                `List.contains?` or `String.contains?`"
+               "main = contains?([1], 1)");
           test_case "a name that an import lists" `Quick
             (accepts "Int"
                "import List exposing (map, length)\n\
@@ -964,9 +964,9 @@ let () =
             (files_reject "main.nite:1:8: `List` is imported in every file"
                [ ("main.nite", "import List\nmain = 1") ]);
           test_case "one name listed from both modules" `Quick
-            (rejects "2:23: `contains` is already imported"
-               "import String exposing (contains)\n\
-                import List exposing (contains)\n\
+            (rejects "2:23: `contains?` is already imported"
+               "import String exposing (contains?)\n\
+                import List exposing (contains?)\n\
                 main = 1");
           test_case "a function of a program can have one of the names" `Quick
             (accepts "Int"
@@ -983,8 +983,8 @@ let () =
           test_case "what a module of the library keeps to itself gets a hint"
             `Quick
             (hints
-               "`String` exposes `contains`, `ends_with`, `repeat` and \
-                `starts_with`"
+               "`String` exposes `contains?`, `ends_with?`, `repeat` and \
+                `starts_with?`"
                "main = String.repeat_onto(\"a\", 1, \"\")");
           test_case "what a module of the library keeps to itself, in an import"
             `Quick
@@ -1009,21 +1009,29 @@ let () =
                   ("List.head", "List.first");
                   ("List.hd", "List.first");
                   ("List.nth", "List.at");
-                  ("List.member", "List.contains");
-                  ("List.mem", "List.contains");
+                  ("List.contains", "List.contains?");
+                  ("List.member", "List.contains?");
+                  ("List.member?", "List.contains?");
+                  ("List.mem", "List.contains?");
                   ("List.find_opt", "List.find");
-                  ("List.exists", "List.any");
-                  ("List.for_all", "List.all");
+                  ("List.any", "List.any?");
+                  ("List.exists", "List.any?");
+                  ("List.all", "List.all?");
+                  ("List.for_all", "List.all?");
                   ("List.foldl", "List.fold");
                   ("List.fold_left", "List.fold");
                   ("List.reduce", "List.fold");
                   ("List.rev", "List.reverse");
                   ("List.concat", "List.flatten");
-                  ("List.isEmpty", "List.is_empty");
+                  ("List.is_empty", "List.empty?");
+                  ("List.isEmpty", "List.empty?");
                   ("String.join", "List.join");
                   ("String.concat", "List.join");
-                  ("String.startsWith", "String.starts_with");
-                  ("String.endsWith", "String.ends_with");
+                  ("String.contains", "String.contains?");
+                  ("String.starts_with", "String.starts_with?");
+                  ("String.startsWith", "String.starts_with?");
+                  ("String.ends_with", "String.ends_with?");
+                  ("String.endsWith", "String.ends_with?");
                   ("String.fromInt", "Int.to_string");
                   ("String.fromFloat", "Float.to_string");
                 ]);
@@ -1091,6 +1099,131 @@ let () =
             (rejects
                "2:8: this is an Int, not a function, so it cannot be called"
                "fun f() : Int = 1\nmain = f()()");
+        ] );
+      ( "functions whose names end in a question mark",
+        [
+          test_case "one that returns a Bool" `Quick
+            (accepts "Bool" "fun even?(n) = n mod 2 == 0\nmain = even?(2)");
+          test_case "its signature" `Quick
+            (has_signature "even?" "fun even?(n : Int) : Bool"
+               "fun even?(n) = n mod 2 == 0\nmain = even?(2)");
+          test_case "with the return type written as well" `Quick
+            (accepts "Bool"
+               "fun even?(n : Int) : Bool = n mod 2 == 0\nmain = even?(2)");
+          test_case "a body that is not a Bool" `Quick
+            (rejects
+               "1:15: `big?` ends in `?`, so it returns a Bool, but its body \
+                is an Int"
+               "fun big?(n) = n + 1\nmain = 1");
+          test_case "a body that is not a Bool gets a hint" `Quick
+            (hints
+               "a function whose name ends in `?` answers with `True` or \
+                `False`; leave the `?` out of the name if `big?` is meant to \
+                return something else"
+               "fun big?(n) = n + 1\nmain = 1");
+          test_case "a return type that is not Bool" `Quick
+            (rejects
+               "1:15: `big?` ends in `?`, so it returns a Bool, but it is \
+                declared to return an Int"
+               "fun big?(n) : Int = n + 1\nmain = 1");
+          test_case "a return type that is not Bool gets a hint" `Quick
+            (hints
+               "a function whose name ends in `?` answers with `True` or \
+                `False`; leave the `?` out of the name if `big?` is meant to \
+                return something else"
+               "fun big?(n) : Int = n + 1\nmain = 1");
+          test_case "a return type that is a type variable" `Quick
+            (rejects
+               "1:20: `same?` ends in `?`, so it returns a Bool, but it is \
+                declared to return a value of type `a`"
+               "fun same?(x : a) : a = x\nmain = 1");
+          test_case "a return type that holds a Bool" `Quick
+            (rejects
+               "1:15: `any?` ends in `?`, so it returns a Bool, but it is \
+                declared to return an Option(Bool)"
+               "fun any?(x) : Option(Bool) = Some(x)\nmain = 1");
+          test_case "the name states the result, as a return type would" `Quick
+            (has_signature "same?" "fun same?(x : Bool) : Bool"
+               "fun same?(x) = x\nmain = same?(True)");
+          test_case "it can be used before its definition" `Quick
+            (accepts "Bool"
+               "main = even?(10)\n\
+                fun even?(n) = if n == 0 then True else odd?(n - 1)\n\
+                fun odd?(n) = if n == 0 then False else even?(n - 1)");
+          test_case "a use that takes its result for something else" `Quick
+            (rejects "1:16: `+` needs an Int on each side, but this is a Bool"
+               "fun f(n) = n + positive?(n)\nfun positive?(n) = n > 0\nmain = 1");
+          test_case "generic, with a constraint" `Quick
+            (has_signature "same?" "fun same?(a : t, b : t) : Bool where t : Eq"
+               "fun same?(a : t, b : t) where t : Eq = a == b\n\
+                main = same?(1, 1) and same?(\"a\", \"b\")");
+          test_case "passed as a value" `Quick
+            (accepts "List(Int)"
+               "fun even?(n) = n mod 2 == 0\n\
+                main = List.filter([1, 2, 3], even?)");
+          test_case "in a let block" `Quick
+            (accepts "Bool" "main = let fun small?(n) = n < 10 in small?(1)");
+          test_case "in a let block, with a body that is not a Bool" `Quick
+            (rejects
+               "1:28: `small?` ends in `?`, so it returns a Bool, but its body \
+                is an Int"
+               "main = let fun small?(n) = n + 10 in small?(1)");
+          test_case "a function without one can return a Bool too" `Quick
+            (has_signature "is_even" "fun is_even(n : Int) : Bool"
+               "fun is_even(n) = n mod 2 == 0\nmain = is_even(2)");
+          test_case "the two spellings are two functions" `Quick
+            (accepts "Bool"
+               "fun even(n) = n mod 2 == 0\n\
+                fun even?(n) = even(n)\n\
+                main = even?(2)");
+          test_case "one that is not defined" `Quick
+            (rejects "1:8: there is no function named `ready?` in scope"
+               "main = ready?(1)");
+          test_case "one of the library, without its module" `Quick
+            (hints
+               "`List` exposes `empty?`: write `List.empty?`, or list it in \
+                the import, as in `import List exposing (empty?)`"
+               "main = empty?([1])");
+          test_case "one of the library, listed in an import" `Quick
+            (accepts "Bool"
+               "import List exposing (empty?)\nmain = not empty?([1])");
+          test_case "exposed by a module and used in another" `Quick
+            (files_have_signatures [ "main : List(Bool)" ]
+               [
+                 ( "Parity.nite",
+                   "module Parity exposing (even?, odd?)\n\
+                    fun even?(n) = n mod 2 == 0\n\
+                    fun odd?(n) = not even?(n)" );
+                 ( "main.nite",
+                   "import Parity exposing (odd?)\n\
+                    main = [Parity.even?(2), odd?(2)]" );
+               ]);
+          test_case "one that a module keeps to itself" `Quick
+            (files_reject "main.nite:2:15: `Parity` does not expose `odd?`"
+               [
+                 ( "Parity.nite",
+                   "module Parity exposing (even?)\n\
+                    fun even?(n) = n mod 2 == 0\n\
+                    fun odd?(n) = not even?(n)" );
+                 ("main.nite", "import Parity\nmain = Parity.odd?(2)");
+               ]);
+          test_case "a foreign function" `Quick
+            (files_have_signatures
+               ~library:
+                 (with_unit
+                    "module Unit exposing (odd?)\n\
+                     foreign fun odd?(n : Int) : Bool")
+               [ "main : Bool" ]
+               [ ("main.nite", "import Unit\nmain = Unit.odd?(1)") ]);
+          test_case "a foreign function that does not return a Bool" `Quick
+            (files_reject
+               ~library:
+                 (with_unit
+                    "module Unit exposing (odd?)\n\
+                     foreign fun odd?(n : Int) : Int")
+               "midnite/Unit.nite:2:29: `odd?` ends in `?`, so it returns a \
+                Bool, but it is declared to return an Int"
+               [ ("main.nite", "import Unit\nmain = 1") ]);
         ] );
       ( "functions as values",
         [
@@ -5131,7 +5264,7 @@ main = f(None)|});
                [
                  "fun length(list : List(a)) : Int";
                  "fun map(list : List(a), f : (a) -> b) : List(b)";
-                 "fun contains(list : List(a), wanted : a) : Bool where a : Eq";
+                 "fun contains?(list : List(a), wanted : a) : Bool where a : Eq";
                  "fun join(words : List(String), separator : String) : String";
                  "fun greeting(name : String) : String";
                  "main : String";

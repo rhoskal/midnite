@@ -1,5 +1,5 @@
 module List exposing (
-  is_empty, length, first, last, at, contains, find, any, all,
+  empty?, length, first, last, at, contains?, find, any?, all?,
   map, filter, fold, reverse, take, drop, flatten, range, join
 )
 
@@ -11,7 +11,7 @@ import Option exposing (Option(..))
 # and reverse it.
 
 # Whether the list has no elements.
-fun is_empty(list : List(a)) : Bool =
+fun empty?(list : List(a)) : Bool =
   match list with
   | [] -> True
   | _ :: _ -> False
@@ -48,10 +48,10 @@ fun at(list : List(a), index : Int) : Option(a) =
   if index < 0 then None else first(drop(list, index))
 
 # Whether an element of the list is equal to `element`.
-fun contains(list : List(a), element : a) : Bool where a : Eq =
+fun contains?(list : List(a), element : a) : Bool where a : Eq =
   match list with
   | [] -> False
-  | head :: tail -> head == element or contains(tail, element)
+  | head :: tail -> head == element or contains?(tail, element)
   end
 
 # The first element that `f` is True for, or None when there is none.
@@ -62,17 +62,17 @@ fun find(list : List(a), f : (a) -> Bool) : Option(a) =
   end
 
 # Whether `f` is True for an element of the list.
-fun any(list : List(a), f : (a) -> Bool) : Bool =
+fun any?(list : List(a), f : (a) -> Bool) : Bool =
   match list with
   | [] -> False
-  | head :: tail -> f(head) or any(tail, f)
+  | head :: tail -> f(head) or any?(tail, f)
   end
 
 # Whether `f` is True for every element of the list.
-fun all(list : List(a), f : (a) -> Bool) : Bool =
+fun all?(list : List(a), f : (a) -> Bool) : Bool =
   match list with
   | [] -> True
-  | head :: tail -> f(head) and all(tail, f)
+  | head :: tail -> f(head) and all?(tail, f)
   end
 
 # What `f` makes of each element, in the same order.

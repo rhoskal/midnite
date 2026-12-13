@@ -1523,6 +1523,112 @@ let () =
           test_case "a name that starts with an underscore is a name" `Quick
             (program_parses_as "(_x = 1) (main = _x)" "_x = 1 main = _x");
         ] );
+      ( "names that end in a question mark",
+        [
+          test_case "a function" `Quick
+            (program_parses_as
+               "(fun even? (n) = (== (mod n 2) 0)) (main = (call even? 2))"
+               "fun even?(n) = n mod 2 == 0\nmain = even?(2)");
+          test_case "a function with its return type" `Quick
+            (program_parses_as "(fun zero? (n : Int) : Bool = (== n 0))"
+               "fun zero?(n : Int) : Bool = n == 0");
+          test_case "a function in a let block" `Quick
+            (program_parses_as
+               "(main = (let [(fun small? (n) = (< n 10))] (call small? 1)))"
+               "main = let fun small?(n) = n < 10 in small?(1)");
+          test_case "a function passed along" `Quick
+            (parses_as "(call List.filter numbers even?)"
+               "List.filter(numbers, even?)");
+          test_case "a function of another module" `Quick
+            (parses_as "(not (call List.empty? numbers))"
+               "not List.empty?(numbers)");
+          test_case "in a header and in an import" `Quick
+            (program_parses_as
+               "(module Shape [round? Shape]) (import List [empty? any?])"
+               "module Shape exposing (round?, Shape)\n\
+                import List exposing (empty?, any?)");
+          test_case "a foreign function" `Quick
+            (program_parses_as
+               "(foreign contains? (text : String, part : String) : Bool)"
+               "foreign fun contains?(text : String, part : String) : Bool");
+          test_case "a value" `Quick
+            (fails_with
+               "1:1: `ready?` is a value, and only the name of a function can \
+                end in `?`"
+               "ready? = True");
+          test_case "a value gets a hint" `Quick
+            (hints
+               "a `?` says that a function returns a Bool, as in `fun \
+                ready?(…) = …`; name this one `ready`"
+               "ready? = True");
+          test_case "a value with an annotation" `Quick
+            (fails_with
+               "1:1: `ready?` is a value, and only the name of a function can \
+                end in `?`"
+               "ready? : Bool = True");
+          test_case "a value in a let block" `Quick
+            (fails_with
+               "1:12: `ok?` is a value, and only the name of a function can \
+                end in `?`"
+               "main = let ok? = True in ok?");
+          test_case "a function without `fun` is told about `fun` first" `Quick
+            (fails_with
+               "1:1: `even?(` looks like the start of a function, but \
+                functions are declared with `fun`"
+               "even?(n) = n mod 2 == 0");
+          test_case "a parameter" `Quick
+            (fails_with
+               "1:13: `keep?` is a parameter, and only the name of a function \
+                can end in `?`"
+               "fun f(list, keep?) = list");
+          test_case "a parameter gets a hint" `Quick
+            (hints
+               "a `?` says that a function returns a Bool, as in `fun keep?(…) \
+                = …`; name this one `keep`"
+               "fun f(list, keep?) = list");
+          test_case "a parameter of an anonymous function" `Quick
+            (fails_with
+               "1:12: `odd?` is a parameter, and only the name of a function \
+                can end in `?`"
+               "main = fn (odd?) -> odd?");
+          test_case "a name in a pattern" `Quick
+            (fails_with
+               "1:28: `found?` is a name in a pattern, and only the name of a \
+                function can end in `?`"
+               "main = match x with | Some(found?) -> 1 | None -> 0 end");
+          test_case "a type variable" `Quick
+            (fails_with
+               "1:11: `a?` is a type variable, and only the name of a function \
+                can end in `?`"
+               "fun f(x : a?) = x");
+          test_case "a type variable is told about Option" `Quick
+            (hints "the type of a value that may be missing is `Option(a)`"
+               "fun f(x : a?) = x");
+          test_case "a type variable in a constraint" `Quick
+            (fails_with
+               "1:31: `a?` is a type variable, and only the name of a function \
+                can end in `?`"
+               "fun f(x : a, y : a) : a where a? : Eq = x");
+          test_case "a parameter of a type" `Quick
+            (fails_with
+               "1:10: `a?` is a type variable, and only the name of a function \
+                can end in `?`"
+               "type Box(a?) = Box(a)");
+          test_case "a type" `Quick
+            (fails_with
+               "1:5: `Int?` is not a valid name: a `?` can only end a name \
+                that starts with a lowercase letter; a value that may be \
+                missing has the type `Option(Int)`"
+               "x : Int? = 1");
+          test_case "an underscore" `Quick
+            (fails_with "1:5: `_` cannot name a function" "fun _?() = True");
+          test_case "a choice as C writes it" `Quick
+            (fails_with
+               "1:14: `?` is not an operator in Midnite; it can only end the \
+                name of a function, as in `empty?`, and a choice between two \
+                values is written `if … then … else …`"
+               "main = a > b ? a : b");
+        ] );
       ( "reserved words",
         [
           test_case "type" `Quick

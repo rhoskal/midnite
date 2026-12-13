@@ -1,0 +1,3 @@
+fun longest?(words) = List.length(words)
+
+main = longest?(["a", "b"])

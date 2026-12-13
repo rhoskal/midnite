@@ -278,7 +278,7 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   for numbers, is a type that comes from nowhere.
 - **A type variable that is written has to state its constraint.** Inferring
   it would be less to type, and it would make
-  `fun same(x : a, y : a) : Bool` promise less than it says. This is the
+  `fun same?(x : a, y : a) : Bool` promise less than it says. This is the
   "promise, not a wish" rule again. Only the signature that introduces a
   variable can constrain it, or a local `fun` could change what the function
   around it promised. A constraint that the body does not use is allowed, as
@@ -286,6 +286,38 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   are promised, and it can ask for more than today's body needs.
 - **`round` takes halves away from zero,** as in OCaml, Rust and C.
   JavaScript and Elm round `-2.5` to `-2`.
+- **A function that returns a `Bool` ends its name in `?`,** as in Elixir
+  and Ruby. A prefix does not fit every such function. The library had
+  `is_empty` beside `contains`, `starts_with`, `any` and `all`, four shapes
+  for one kind of function, with `has_` and `can_` still to come. One mark at
+  the end fits them all and reads as the question it is. The price is the
+  character: a `?` can never be an operator that follows a name directly,
+  which gives up Rust's `value?` for passing a failure on and `Int?` for an
+  `Option(Int)`. Neither was wanted. The first leaves a function from the
+  middle, which an expression has no way to do, and the second is another
+  spelling of a type that has one.
+- **The compiler holds the `?` to its word, and asks for it nowhere.** A name
+  that ends in `?` returns a `Bool`, and that is checked: it is what makes
+  the mark worth reading, and it costs inference nothing, being a return type
+  that is written in the name. Ruby and Elixir leave it to convention, and
+  Ruby's own `nonzero?` returns a number or `nil`. The other direction is
+  style. `is_even` is a correct program, a name is a convention
+  everywhere else, as `snake_case` is, and there are no warnings to nudge
+  with. It belongs to a linter.
+- **Only a function ends in `?`,** as in Ruby. A `Bool` in a value or in a
+  parameter is an answer and not a question. For a parameter that holds a
+  predicate, as in `fun filter(list, keep?)`, the mark would read well, and
+  its type would have to be checked like a function's. That and a reserved
+  word with a `?`, such as `match?`, are the stricter choice for now:
+  allowing either later breaks no program.
+- **There is no `!` to go with the `?`.** Ruby and Elixir mark with it the
+  function that changes its argument or raises, and no function here does
+  either.
+- **`empty?` is `empty$q` to JavaScript, as an export too.** A module could
+  export it under its own name, since `export { empty$q as "empty?" }` is
+  valid. JavaScript would then have to reach it as `List["empty?"]`, and
+  fewer tools read such a module. This is the one place where a name is not
+  exported as Midnite writes it, and it is the backend's limit.
 
 ## Why modules are this way
 
@@ -513,7 +545,7 @@ that someone will want to reopen.
   three `String`s in one call, which is where named arguments are missed
   most. Trimming and changing case need Unicode's tables. Reading a number
   has to say which texts are numbers, and no program reads input yet. There
-  is no `String.is_empty`, because `text == ""` says it; `List.is_empty` is
+  is no `String.empty?`, because `text == ""` says it; `List.empty?` is
   there because `list == []` needs elements that can be compared.
 - **`Result(value, error)`, the value first,** as in OCaml and Rust; Elm puts
   the error first. It is "data first" once more: the value is what the type
@@ -875,6 +907,12 @@ as chosen parses without conflicts. These are the walls nearby:
   only under the names it has, whether it gets one more name of its own to
   grow under, or whether a program's own modules go under a prefix once
   there are packages.
+- **What `midnite lint` asks for.** The command is a stub. Its first rule is
+  known: a function that returns a `Bool` ends in `?`. Open: whether a rule
+  can be turned off, for a file or for a line; whether `lint` only reports or
+  also rewrites, since this rule is a rename that touches every caller; and
+  whether what a linter finds is an error for the commands that compile. The
+  compiler has no warnings, and that should not change by the back door.
 - **Reading `main` from another module.** It cannot be imported, so a test
   cannot look at `App.main` and has to test the functions that `main` is
   built from. Whether that is enough depends on what `main` becomes with
