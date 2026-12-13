@@ -43,8 +43,11 @@ raise it instead of working around the rule.
   A parameter with a `~` is given by name at every call, `f(a, ~b = 1)`, and
   such parameters come last.
 - **No overloading.** A plain arithmetic operator works on `Int`s and its
-  dotted twin on `Float`s; the two types never mix implicitly. Prefer a
-  function to a new operator.
+  dotted twin on `Float`s; the two types never mix implicitly.
+- **Few operators.** A function is the default, and a new operator has to
+  earn its place. The aim is a language that does not fill up with symbols,
+  as Haskell's libraries do, not one that never gets another. A pipe, `|>`,
+  is one that earns it: it is wanted, and not designed yet.
 - **Whitespace is not significant.**
 - **`fun` declares a named function and `fn` an anonymous one.** A function
   with a name is always a `fun`: a value is never just an `fn`. Top-level
