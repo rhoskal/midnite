@@ -202,7 +202,15 @@ let rec show (expr : Ast.expr) =
         (show right)
   | Ast.Call (callee, arguments) ->
       Printf.sprintf "(call %s)"
-        (String.concat " " (List.map show (callee :: arguments)))
+        (String.concat " "
+           (show callee
+           :: List.map
+                (fun (argument : Ast.argument) ->
+                  match argument with
+                  | Positional value -> show value
+                  | Field (name, value) ->
+                      Printf.sprintf "%s=%s" name.node (show value))
+                arguments))
   | Ast.If (condition, then_branch, else_branch) ->
       Printf.sprintf "(if %s %s %s)" (show condition) (show then_branch)
         (show else_branch)
@@ -273,7 +281,15 @@ let show_type_decl (decl : Ast.type_decl) =
             | [] -> constructor.name.node
             | fields ->
                 Printf.sprintf "%s(%s)" constructor.name.node
-                  (String.concat ", " (List.map show_type fields)))
+                  (String.concat ", "
+                     (List.map
+                        (fun (field : Ast.field_decl) ->
+                          match field.name with
+                          | None -> show_type field.field_type
+                          | Some name ->
+                              Printf.sprintf "%s : %s" name.node
+                                (show_type field.field_type))
+                        fields)))
           decl.constructors))
 
 let show_exposing (exposing : Ast.exposed list) =
@@ -385,7 +401,7 @@ let test_locations () =
 let test_fn_location () =
   let expr = parse "f(fn (x) -> x + 1, 2)" in
   match expr.node with
-  | Ast.Call (_, [ lambda; _ ]) ->
+  | Ast.Call (_, [ Positional lambda; _ ]) ->
       (* From the keyword to the end of the body. *)
       check (pair int int) "fn" (2, 17)
         (lambda.location.span.start, lambda.location.span.stop)
@@ -439,7 +455,10 @@ let test_qualified_locations () =
   match expr.node with
   | Ast.Call
       ( { node = Ast.QualifiedVar area; location },
-        [ { node = Ast.QualifiedConstructor circle; location = argument } ] ) ->
+        [
+          Positional
+            { node = Ast.QualifiedConstructor circle; location = argument };
+        ] ) ->
       check (pair int int) "the whole name" (0, 19) (span location);
       check string "the module" "Geometry.Shape" area.qualifier.node;
       check (pair int int) "where the module is" (0, 14)
@@ -519,6 +538,16 @@ let test_match_location () =
       | _ -> fail "expected a match with one branch")
   | _ -> fail "expected a binary expression"
 
+let test_field_locations () =
+  let expr = parse "Point(x = 1, y)" in
+  match expr.node with
+  | Ast.Call (_, [ Field (name, value); Positional alone ]) ->
+      check string "the name" "x" name.node;
+      check (pair int int) "where the name is" (6, 7) (span name.location);
+      check (pair int int) "where the value is" (10, 11) (span value.location);
+      check (pair int int) "a name on its own" (13, 14) (span alone.location)
+  | _ -> fail "expected a call with a field and a name"
+
 let test_pattern_locations () =
   let expr = parse "match x with | Some(-1) -> 2 end" in
   match expr.node with
@@ -526,7 +555,7 @@ let test_pattern_locations () =
       check (pair int int) "constructor pattern" (15, 23)
         (pattern.location.span.start, pattern.location.span.stop);
       match pattern.node with
-      | Ast.PatternConstructor (constructor, [ number ]) ->
+      | Ast.PatternConstructor (constructor, [ PatternPositional number ]) ->
           check (pair int int) "constructor name" (15, 19)
             (constructor.location.span.start, constructor.location.span.stop);
           (* The sign is part of the number. *)
@@ -1275,6 +1304,23 @@ let () =
           test_case "a constructor before an annotated declaration" `Quick
             (program_parses_as "(a = None) (b : Int = 1)"
                "a = None\nb : Int = 1");
+          test_case "data by name" `Quick
+            (parses_as "(call Point x=0. y=(+ a 1))" "Point(x = 0.0, y = a + 1)");
+          test_case "a name on its own beside one with a value" `Quick
+            (parses_as "(call Point x y=1.)" "Point(x, y = 1.0)");
+          test_case "data by name for a constructor of another module" `Quick
+            (parses_as "(call Shape.Circle radius=1.)"
+               "Shape.Circle(radius = 1.0)");
+          test_case "a value by name can be anything" `Quick
+            (parses_as "(call Line from=(call Point x=0. y=0.) to=(if a b c))"
+               "Line(from = Point(x = 0.0, y = 0.0), to = if a then b else c)");
+          test_case "a comparison is not a name and a value" `Quick
+            (parses_as "(call f (== x 1))" "f(x == 1)");
+          test_case "the parser leaves a name in a call to the type checker"
+            `Quick
+            (parses_as "(call f x=1)" "f(x = 1)");
+          test_case "a field knows where its name is" `Quick
+            test_field_locations;
         ] );
       ( "type application",
         [
@@ -1335,6 +1381,22 @@ let () =
                "type A = B | C\nmain : A = B");
           test_case "a declaration spans its constructors" `Quick
             test_type_declaration_location;
+          test_case "data with names" `Quick
+            (program_parses_as "(type Point = Point(x : Float, y : Float))"
+               "type Point = Point(x : Float, y : Float)");
+          test_case "names in some constructors and not in others" `Quick
+            (program_parses_as
+               "(type Shape = Circle(radius : Float) | Square(Float) | Dot)"
+               "type Shape = Circle(radius : Float) | Square(Float) | Dot");
+          test_case "a named field of any type" `Quick
+            (program_parses_as
+               "(type Box(a) = Box(value : Option(a), show : ((a) -> String)))"
+               "type Box(a) = Box(value : Option(a), show : (a) -> String)");
+          test_case
+            "a type with named data ends where the next declaration starts"
+            `Quick
+            (program_parses_as "(type P = P(x : Int)) (main : P = (call P x=1))"
+               "type P = P(x : Int) main : P = P(x = 1)");
         ] );
       ( "match",
         [
@@ -1415,6 +1477,20 @@ let () =
                "match x with | Some(-1) -> 1 end");
           test_case "a pattern covers its arguments" `Quick
             test_pattern_locations;
+          test_case "a field by name" `Quick
+            (parses_as "(match x [Rectangle(width = w, height = h) -> w])"
+               "match x with | Rectangle(width = w, height = h) -> w end");
+          test_case "a field on its own, and one that is not used" `Quick
+            (parses_as "(match x [Rectangle(width, _) -> width])"
+               "match x with | Rectangle(width, _) -> width end");
+          test_case "a pattern inside a field" `Quick
+            (parses_as
+               "(match x [Line(from = Point(x = 0, y), to = first :: _) -> y])"
+               "match x with | Line(from = Point(x = 0, y), to = first :: _) \
+                -> y end");
+          test_case "a field of a constructor of another module" `Quick
+            (parses_as "(match x [Shape.Circle(radius = r) -> r])"
+               "match x with | Shape.Circle(radius = r) -> r end");
         ] );
       ( "list patterns",
         [
@@ -1674,6 +1750,31 @@ let () =
         ] );
       ( "constructor errors",
         [
+          test_case "a field with `:` in front of its value" `Quick
+            (fails_with "1:15: a field is given its value with `=`, not `:`"
+               "main = Point(x: 0.0, y: 0.0)");
+          test_case "a field with `:` is told both things it could be" `Quick
+            (hints
+               "write `x = …`; to put an element in front of a list, write `::`"
+               "main = Point(x: 0.0, y: 0.0)");
+          test_case "one colon in the argument of a function is still a list"
+            `Quick
+            (fails_with
+               "1:12: `:` is not an operator in Midnite; write `::` to put an \
+                element in front of a list"
+               "main = f(x : xs)");
+          test_case "a value in braces" `Quick
+            (fails_with "1:8: a value is not written between braces"
+               "main = { x = 0.0, y = 0.0 }");
+          test_case "a value in braces is told how to build one" `Quick
+            (hints
+               "a value with named fields is built by its constructor: after \
+                `type Point = Point(x : Float, y : Float)`, write `Point(x = \
+                0.0, y = 0.0)`"
+               "main = { x = 0.0, y = 0.0 }");
+          test_case "a name without a value" `Quick
+            (fails_with "1:17: expected an expression, but found `)`"
+               "main = Point(x =)");
           test_case "an argument beside a constructor" `Quick
             (fails_with "1:15: the arguments of a constructor go in parentheses"
                "main = Circle 1.0");
@@ -1884,14 +1985,78 @@ let () =
           test_case "empty parentheses after a constructor can be dropped"
             `Quick
             (hints "write `Circle`" "type Shape = Circle()");
-          test_case "named data" `Quick
-            (fails_with "1:21: the data of a constructor has no names"
-               "type Shape = Circle(radius : Float)");
-          test_case "named data is told to drop the name" `Quick
+          test_case "a name for the first of the data only" `Quick
+            (fails_with
+               "1:39: `Rectangle` names some of its data and not the rest"
+               "type Shape = Rectangle(width : Float, Float)");
+          test_case "a name for the second of the data only" `Quick
+            (fails_with
+               "1:31: `Rectangle` names some of its data and not the rest"
+               "type Shape = Rectangle(Float, height : Float)");
+          test_case "data that is partly named is told the rule" `Quick
+            (hints "a constructor names all of its data or none of it"
+               "type Shape = Rectangle(width : Float, Float)");
+          test_case "a field with `=` in front of its type" `Quick
+            (fails_with "1:28: the type of a field follows a `:`, not a `=`"
+               "type Shape = Circle(radius = Float)");
+          test_case "a field with `=` is told what each sign gives" `Quick
             (hints
-               "write the type alone, without `radius :`; what a constructor \
-                carries is told apart by its position"
-               "type Shape = Circle(radius : Float)");
+               "write `radius : …`; a `:` gives a type and a `=` gives a value"
+               "type Shape = Circle(radius = Float)");
+          test_case "a capitalised field" `Quick
+            (fails_with
+               "1:21: the name of a field starts with a lowercase letter"
+               "type Shape = Circle(Radius : Float)");
+          test_case "a capitalised field gets its name" `Quick
+            (hints "write `radius : …`" "type Shape = Circle(Radius : Float)");
+          test_case "a field named `_`" `Quick
+            (fails_with "1:21: `_` cannot name the data of a constructor"
+               "type Shape = Circle(_ : Float)");
+          test_case "a field named `_` is told what `_` is for" `Quick
+            (hints
+               "`_` marks a parameter or a part of a pattern that is not used; \
+                give the data a name, or write its type alone"
+               "type Shape = Circle(_ : Float)");
+          test_case "a field that ends in a question mark" `Quick
+            (fails_with
+               "1:18: `active?` is a field, and only the name of a function \
+                can end in `?`"
+               "type User = User(active? : Bool)");
+          test_case "a field that ends in a question mark gets its name" `Quick
+            (hints
+               "a `?` says that a function returns a Bool; name the field \
+                `active`"
+               "type User = User(active? : Bool)");
+          test_case "a field without a type" `Quick
+            (fails_with "1:29: expected a type such as `Int`, but found `)`"
+               "type Shape = Circle(radius :)");
+          test_case "a record in braces" `Quick
+            (fails_with "1:14: a type is not declared between braces"
+               "type Point = { x : Float, y : Float }");
+          test_case "a record in braces is told how to declare one" `Quick
+            (hints
+               "a record is a type with one constructor whose data has names: \
+                write `type Point = Point(…)`, with each field as `name : \
+                Type`"
+               "type Point = { x : Float, y : Float }");
+          test_case "`record` in place of `type`" `Quick
+            (fails_with
+               "1:1: `record` is not a keyword in Midnite; a type is declared \
+                with `type`"
+               "record Point(x : Float, y : Float)");
+          test_case "`struct` in place of `type`" `Quick
+            (fails_with
+               "1:1: `struct` is not a keyword in Midnite; a type is declared \
+                with `type`"
+               "struct Point { x : Float }");
+          test_case "`record` is told how to declare one" `Quick
+            (hints
+               "a record is a type with one constructor whose data has names: \
+                write `type Point = Point(…)`, with each field as `name : \
+                Type`"
+               "record Point(x : Float, y : Float)");
+          test_case "a value named `record` is a value" `Quick
+            (program_parses_as "(record = 1)" "record = 1");
           test_case "data beside a constructor" `Quick
             (fails_with "1:21: the data of a constructor goes in parentheses"
                "type Shape = Circle Float");
@@ -2044,6 +2209,19 @@ let () =
         ] );
       ( "pattern errors",
         [
+          test_case "a field with `:` in front of its pattern" `Quick
+            (fails_with "1:36: a field is matched with `=`, not `:`"
+               "main = match x with | Circle(radius: r) -> r end");
+          test_case
+            "a field with `:` in a pattern is told both things it could be"
+            `Quick
+            (hints
+               "write `radius = …`; the pattern for a first element and the \
+                rest of a list takes two colons: `first :: rest`"
+               "main = match x with | Circle(radius: r) -> r end");
+          test_case "a field without a pattern" `Quick
+            (fails_with "1:38: expected a pattern, but found `)`"
+               "main = match x with | Circle(radius =) -> 1 end");
           test_case "a Float" `Quick
             (fails_with "1:23: a Float cannot be a pattern"
                "main = match x with | 1.5 -> 1 end");

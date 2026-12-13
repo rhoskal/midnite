@@ -65,6 +65,20 @@ let no_type_variable_asks (tok : Token.token) =
    nothing is consumed. *)
 let peek_second parser = Lexer.next_token (Lexer.copy parser.lexer)
 
+(* What to say about a brace where other languages build a value with named
+   fields. *)
+let no_braces =
+  "a value with named fields is built by its constructor: after `type Point = \
+   Point(x : Float, y : Float)`, write `Point(x = 0.0, y = 0.0)`"
+
+(* What to say where the type [name] is declared the way other languages
+   declare a record. *)
+let a_record name =
+  Printf.sprintf
+    "a record is a type with one constructor whose data has names: write `type \
+     %s = %s(…)`, with each field as `name : Type`"
+    name name
+
 (* The names and numbers written one after another from here on, the way
    arguments are in languages that apply by putting things side by side:
    [Circle 1.0], [Option a]. With [up_to_binding], a name that starts the next
@@ -490,7 +504,12 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
         (Printf.sprintf "the arguments of a %s go in parentheses" what)
   | LParen when call_power >= min_power ->
       ignore (advance parser);
-      let arguments = parse_arguments parser in
+      let constructs =
+        match left.node with
+        | Constructor _ | QualifiedConstructor _ -> true
+        | _ -> false
+      in
+      let arguments = parse_arguments parser ~constructs in
       let close =
         expect parser Token.RParen "`,` or `)` in this argument list"
       in
@@ -518,6 +537,13 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
 (* The start of an expression: a literal, a name, a parenthesized expression,
    a prefix operator, or a keyword form. *)
 and parse_prefix parser : Ast.expr =
+  (* [{ x = 0.0, y = 0.0 }], as Elm and JavaScript write a record. The token
+     is read directly: [peek] would only say that the brace is unexpected. *)
+  (match parser.current with
+  | { kind = Error _; lexeme = "{"; location } ->
+      Diagnostics.fail location ~hint:no_braces
+        "a value is not written between braces"
+  | _ -> ());
   let tok = peek parser in
   (* A prefix operator whose symbol has just been consumed. *)
   let prefix op power =
@@ -607,8 +633,27 @@ and parse_prefix parser : Ast.expr =
       Diagnostics.fail tok.location
         (Printf.sprintf "expected an expression, but found %s" (found tok))
 
-and parse_arguments parser : Ast.expr list =
-  comma_separated parser (fun parser -> parse_expr parser 0)
+(* The arguments of a call. A name in front of a [=] is the name of a field:
+   nothing else that starts an expression is followed by one. [constructs]
+   says that the callee is written as a constructor. *)
+and parse_arguments parser ~constructs : Ast.argument list =
+  comma_separated parser (fun parser ->
+      let tok = peek parser in
+      match (tok.kind, (peek_second parser).kind) with
+      | LowerIdent name, Equals when name <> Ast.unused ->
+          ignore (advance parser);
+          ignore (advance parser);
+          Ast.Field (Ast.mk tok.location name, parse_expr parser 0)
+      | LowerIdent name, Colon when constructs && name <> Ast.unused ->
+          (* [Point(x: 1.0)], as Swift and Gleam give a field. *)
+          Diagnostics.fail (peek_second parser).location
+            ~hint:
+              (Printf.sprintf
+                 "write `%s = …`; to put an element in front of a list, write \
+                  `::`"
+                 name)
+            "a field is given its value with `=`, not `:`"
+      | _ -> Ast.Positional (parse_expr parser 0))
 
 (* A list literal. The next token is the [[]. *)
 and parse_list parser : Ast.expr =
@@ -884,7 +929,27 @@ and parse_pattern_operand parser : Ast.pattern =
       match parser.current.kind with
       | LParen ->
           ignore (advance parser);
-          let arguments = comma_separated parser parse_pattern in
+          (* A name in front of a [=] is the name of a field. *)
+          let argument parser =
+            let tok = peek parser in
+            match (tok.kind, (peek_second parser).kind) with
+            | LowerIdent field, Equals when field <> Ast.unused ->
+                ignore (advance parser);
+                ignore (advance parser);
+                Ast.PatternField
+                  (Ast.mk tok.location field, parse_pattern parser)
+            | LowerIdent field, Colon when field <> Ast.unused ->
+                (* [Circle(radius: r)], as Swift and Gleam match a field. *)
+                Diagnostics.fail (peek_second parser).location
+                  ~hint:
+                    (Printf.sprintf
+                       "write `%s = …`; the pattern for a first element and \
+                        the rest of a list takes two colons: `first :: rest`"
+                       field)
+                  "a field is matched with `=`, not `:`"
+            | _ -> Ast.PatternPositional (parse_pattern parser)
+          in
+          let arguments = comma_separated parser argument in
           let close = expect parser Token.RParen "`,` or `)` in this pattern" in
           let location = Location.merge tok.location close.location in
           if arguments = [] then
@@ -1067,6 +1132,11 @@ and parse_value parser : Ast.decl =
   | ("data" | "enum"), UpperIdent type_name ->
       Diagnostics.fail name_tok.location
         ~hint:(Printf.sprintf "write `type %s = …`" type_name)
+        (Printf.sprintf
+           "`%s` is not a keyword in Midnite; a type is declared with `type`"
+           name)
+  | ("record" | "struct"), UpperIdent type_name ->
+      Diagnostics.fail name_tok.location ~hint:(a_record type_name)
         (Printf.sprintf
            "`%s` is not a keyword in Midnite; a type is declared with `type`"
            name)
@@ -1395,8 +1465,8 @@ let parse_constructor parser : Ast.constructor_decl * Location.t =
   match tok.kind with
   | UpperIdent name -> (
       ignore (advance parser);
-      let constructor fields =
-        { Ast.name = Ast.mk tok.location name; fields }
+      let constructor fields : Ast.constructor_decl =
+        { name = Ast.mk tok.location name; fields }
       in
       (* [Circle Float], as Elm writes it, and [Circle of float * float], as
          OCaml does. A lowercase name can also be the next declaration. The
@@ -1414,21 +1484,51 @@ let parse_constructor parser : Ast.constructor_decl * Location.t =
       match parser.current.kind with
       | LParen ->
           let open_tok = advance parser in
-          let field parser =
+          (* A type, or a name for the data and then its type:
+             [radius : Float]. Each comes with where it starts. *)
+          let field parser : Ast.field_decl * Location.t =
             let tok = peek parser in
-            let ty = parse_type parser in
-            (* [Rectangle(width : Float, height : Float)] *)
-            (match (ty.node, parser.current.kind) with
-            | Ast.TypeVariable field, Colon ->
-                Diagnostics.fail tok.location
+            match (tok.kind, (peek_second parser).kind) with
+            | LowerIdent field, Colon ->
+                if field = Ast.unused then
+                  Diagnostics.fail tok.location
+                    ~hint:
+                      "`_` marks a parameter or a part of a pattern that is \
+                       not used; give the data a name, or write its type alone"
+                    "`_` cannot name the data of a constructor";
+                no_question_mark tok "a field"
                   ~hint:
                     (Printf.sprintf
-                       "write the type alone, without `%s :`; what a \
-                        constructor carries is told apart by its position"
+                       "a `?` says that a function returns a Bool; name the \
+                        field `%s`");
+                ignore (advance parser);
+                ignore (advance parser);
+                ( {
+                    name = Some (Ast.mk tok.location field);
+                    field_type = parse_type parser;
+                  },
+                  tok.location )
+            | LowerIdent field, Equals ->
+                (* [Circle(radius = Float)] *)
+                Diagnostics.fail (peek_second parser).location
+                  ~hint:
+                    (Printf.sprintf
+                       "write `%s : …`; a `:` gives a type and a `=` gives a \
+                        value"
                        field)
-                  "the data of a constructor has no names"
-            | _ -> ());
-            ty
+                  "the type of a field follows a `:`, not a `=`"
+            | _ ->
+                let ty = parse_type parser in
+                (* [Circle(Radius : Float)] *)
+                (match (ty.node, parser.current.kind) with
+                | Ast.TypeName (field, []), Colon ->
+                    Diagnostics.fail tok.location
+                      ~hint:
+                        (Printf.sprintf "write `%s : …`"
+                           (String.uncapitalize_ascii field))
+                      "the name of a field starts with a lowercase letter"
+                | _ -> ());
+                ({ name = None; field_type = ty }, tok.location)
           in
           let fields = comma_separated parser field in
           let close =
@@ -1440,7 +1540,20 @@ let parse_constructor parser : Ast.constructor_decl * Location.t =
               (Location.merge open_tok.location close.location)
               ~hint:(Printf.sprintf "write `%s`" name)
               "a constructor without data is written without parentheses";
-          (constructor fields, close.location)
+          (* All of the data has a name, or none of it has. *)
+          let named ((field : Ast.field_decl), _) = Option.is_some field.name in
+          (match
+             List.find_opt
+               (fun field -> named field <> named (List.hd fields))
+               fields
+           with
+          | Some (_, at) ->
+              Diagnostics.fail at
+                ~hint:"a constructor names all of its data or none of it"
+                (Printf.sprintf "`%s` names some of its data and not the rest"
+                   name)
+          | None -> ());
+          (constructor (List.map fst fields), close.location)
       | _ when side_by_side ->
           let at = parser.current.location in
           let as_in_ocaml = parser.current.kind = Token.LowerIdent "of" in
@@ -1554,6 +1667,13 @@ let parse_type_declaration parser : Ast.type_decl =
   ignore
     (expect parser Token.Equals
        (Printf.sprintf "`=` before the constructors of `%s`" name));
+  (* [type Point = { x : Float }], as Elm writes a record. The token is read
+     directly: [peek] would only say that the brace is unexpected. *)
+  (match parser.current with
+  | { kind = Error _; lexeme = "{"; location } ->
+      Diagnostics.fail location ~hint:(a_record name)
+        "a type is not declared between braces"
+  | _ -> ());
   let tok = peek parser in
   if tok.kind = Token.Bar then
     Diagnostics.fail tok.location

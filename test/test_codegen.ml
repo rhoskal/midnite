@@ -453,9 +453,11 @@ let test_runner_shows_declared_types () =
     }
     return typeof part === "string" ? part : part.map(fill);
   };
-  const [written, parts] = types[type[0]][value.$];
-  const carried = parts.map((part, index) =>
-    $show(value["$" + index], fill(part), types),
+  const [written, parts, names] = types[type[0]][value.$];
+  const carried = parts.map(
+    (part, index) =>
+      (names ? names[index] + " = " : "") +
+      $show(value["$" + index], fill(part), types),
   );
   if (carried.length === 0) {
     return written;
@@ -1474,6 +1476,61 @@ export { Full, Empty, apply, main };
                {|type Slot(a) = Full(a) | Empty
 fun apply(f, x) = f(x)
 main = apply(Full, 1)|});
+          test_case "data with names is built and taken apart by its place"
+            `Quick
+            (generates
+               {|function Circle($0) {
+  return { $: "Circle", $0: $0 };
+}
+
+function Rectangle($0, $1) {
+  return { $: "Rectangle", $0: $0, $1: $1 };
+}
+
+function area(shape) {
+  if (shape.$ === "Circle") {
+    const radius = shape.$0;
+    return 3.0 * radius * radius;
+  } else {
+    const w = shape.$0;
+    const h = shape.$1;
+    return w * h;
+  }
+}
+
+function square(width) {
+  return Rectangle(width, width);
+}
+
+const main = area(Rectangle(2.0, 3.5));
+
+export { Circle, Rectangle, area, square, main };
+|}
+               {|type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
+fun area(shape) = match shape with
+  | Circle(radius) -> 3.0 *. radius *. radius
+  | Rectangle(width = w, height = h) -> w *. h
+  end
+fun square(width) = Rectangle(width, height = width)
+main = area(Rectangle(width = 2.0, height = 3.5))|});
+          test_case "a field that is not used is not read" `Quick
+            (generates
+               {|function Point($0, $1) {
+  return { $: "Point", $0: $0, $1: $1 };
+}
+
+function y_of(point) {
+  const y = point.$1;
+  return y;
+}
+
+const main = y_of(Point(1.0, 2.0));
+
+export { Point, y_of, main };
+|}
+               {|type Point = Point(x : Float, y : Float)
+fun y_of(point) = match point with | Point(_, y) -> y end
+main = y_of(Point(x = 1.0, y = 2.0))|});
         ] );
       ( "match",
         [
@@ -3330,5 +3387,25 @@ export { repeat };
             (shows
                {|console.log($show($entry.main, ["Outcome"], { Outcome: { Error: ["Error", ["Int"]], Fine: ["Fine", ["Int"]] } }));|}
                "type Outcome = Error(Int) | Fine(Int)\nmain = Error(3)");
+          test_case "data with names comes with the names" `Quick
+            (shows
+               {|console.log($show($entry.main, ["Shape"], { Shape: { Circle: ["Circle", ["Float"], ["radius"]], Square: ["Square", ["Float"]], Dot: ["Dot", []] } }));|}
+               "type Shape = Circle(radius : Float) | Square(Float) | Dot\n\
+                main = Circle(radius = 1.5)");
+          test_case "the names of a type with a parameter" `Quick
+            (shows
+               {|console.log($show($entry.main, ["Box", "Int"], { Box: { Box: ["Box", [0, "Int"], ["value", "count"]] } }));|}
+               "type Box(a) = Box(value : a, count : Int)\n\
+                main = Box(value = 1, count = 2)");
+          test_case "the names of a type of another module" `Quick
+            (shows_program
+               {|console.log($show($entry.main, ["Points.Point"], { "Points.Point": { Point: ["Points.Point", ["Float", "Float"], ["x", "y"]] } }));|}
+               [
+                 ( "Points.nite",
+                   "module Points exposing (Point(..))\n\
+                    type Point = Point(x : Float, y : Float)" );
+                 ( "main.nite",
+                   "import Points\nmain = Points.Point(x = 1.0, y = 2.0)" );
+               ]);
         ] );
     ]

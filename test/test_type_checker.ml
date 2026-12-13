@@ -196,6 +196,15 @@ let drawing =
    if it likes. *)
 let with_geometry source = [ geometry; drawing; ("main.nite", source) ]
 
+(* A module whose types name their data: one with its constructor and one
+   without. *)
+let geometry_points =
+  ( "Points.nite",
+    "module Points exposing (Point(..), Hidden, origin)\n\
+     type Point = Point(x : Float, y : Float)\n\
+     type Hidden = Hidden(value : Int)\n\
+     origin = Point(x = 0.0, y = 0.0)" )
+
 (* The standard library with one more module in it. [Unit] is a name that is
    kept for the library and that it has no module for, so a test can say what
    one holds: a file of the library is the only one that declares a foreign
@@ -323,14 +332,24 @@ let all_printed files =
       Printf.sprintf "%s = %s" printed.written
         (String.concat " | "
            (List.map
-              (fun (carried, written, arguments) ->
+              (fun ({ carried; written; fields; arguments } :
+                     Type_checker.printed_constructor) ->
                 Printf.sprintf "%s as %s%s" carried written
                   (match arguments with
                   | [] -> ""
                   | arguments ->
+                      let types =
+                        List.map Type_checker.string_of_ty arguments
+                      in
                       Printf.sprintf "(%s)"
                         (String.concat ", "
-                           (List.map Type_checker.string_of_ty arguments))))
+                           (match fields with
+                           | [] -> types
+                           | _ ->
+                               List.map2
+                                 (fun field ty ->
+                                   Printf.sprintf "%s : %s" field ty)
+                                 fields types))))
               printed.built_by)))
     (checked_files files).printed
 
@@ -465,6 +484,13 @@ let tree_type = "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n"
 let pair_type = "type Pair(a, b) = Pair(a, b)\n"
 let handler_type = "type Handler = Handler((Int) -> Int)\n"
 
+(* Types whose constructors name their data. *)
+let point_type = "type Point = Point(x : Float, y : Float)\n"
+
+let named_shape_type =
+  "type Shape = Circle(radius : Float) | Rectangle(width : Float, height : \
+   Float)\n"
+
 (* Functions that compare values of a type their definitions leave open. *)
 let generic_max = "fun max(a, b) = if a > b then a else b\n"
 let generic_same = "fun same(a, b) = a == b\n"
@@ -575,7 +601,7 @@ let test_type_declarations () =
   in
   let constructors (declaration : Type_checker.type_declaration) =
     List.map
-      (fun (name, arguments) ->
+      (fun ({ name; arguments; _ } : Type_checker.constructor_declaration) ->
         (name, List.map Type_checker.string_of_ty arguments))
       declaration.constructors
   in
@@ -2825,6 +2851,404 @@ let () =
                (shape_type ^ "main = Shape(1.0)"));
           test_case "a built-in type used as a constructor" `Quick
             (hints "`Int` is a type, not a constructor" "main = Int");
+        ] );
+      ( "named data",
+        [
+          test_case "a value by name" `Quick
+            (accepts "Point" (point_type ^ "main = Point(x = 0.0, y = 1.5)"));
+          test_case "one constructor of several" `Quick
+            (accepts "Shape"
+               (named_shape_type ^ "main = Rectangle(width = 2.0, height = 3.5)"));
+          test_case "a name on its own is the field of that name" `Quick
+            (has_type "at" "(Float, Float) -> Point"
+               (point_type ^ "fun at(x, y) = Point(x, y)\nmain = 1"));
+          test_case "a name on its own beside a name with a value" `Quick
+            (has_type "along" "(Float) -> Point"
+               (point_type ^ "fun along(x) = Point(x, y = 0.0)\nmain = 1"));
+          test_case "a field of a type with a parameter" `Quick
+            (accepts "Box(Int)"
+               ("type Box(a) = Box(value : a, count : Int)\n"
+              ^ "main = Box(value = 1, count = 2)"));
+          test_case "a field settles the type of a parameter" `Quick
+            (has_type "wrap" "(a) -> Box(a)"
+               ("type Box(a) = Box(value : a)\n"
+              ^ "fun wrap(it) = Box(value = it)\nmain = 1"));
+          test_case "named data in one constructor and not in the other" `Quick
+            (accepts "List(Shape)"
+               ("type Shape = Circle(radius : Float) | Square(Float)\n"
+              ^ "main = [Circle(radius = 1.0), Square(2.0)]"));
+          test_case "two constructors can use the same name" `Quick
+            (accepts "List(Shape)"
+               ("type Shape = Circle(size : Float) | Square(size : Float)\n"
+              ^ "main = [Circle(size = 1.0), Square(size = 2.0)]"));
+          test_case "two types can use the same name" `Quick
+            (accepts "Company"
+               ("type User = User(name : String)\n"
+              ^ "type Company = Company(name : String)\n"
+              ^ "main = Company(name = \"Acme\")"));
+          test_case "a field takes no name from the file" `Quick
+            (accepts "Point" (point_type ^ "x = 1.0\nmain = Point(x, y = x)"));
+          test_case "passed as a value, the constructor goes by position" `Quick
+            (accepts "Point"
+               (point_type ^ apply
+              ^ "main = apply(fn (make) -> make(1.0, 2.0), Point)"));
+          test_case "the constructor is a function of its data" `Quick
+            (has_type "make" "(Float, Float) -> Point"
+               (point_type ^ "make : (Float, Float) -> Point = Point\nmain = 1"));
+          test_case "is compared like any value of a declared type" `Quick
+            (accepts "Bool"
+               (point_type
+              ^ "main = Point(x = 0.0, y = 0.0) == Point(x = 0.0, y = 0.0)"));
+          test_case "is printed with its names" `Quick
+            (signatures
+               [
+                 "type Point = Point(x : Float, y : Float)";
+                 "type Shape = Circle(radius : Float) | Square(Float) | Dot";
+                 "type Box(a) = Box(value : a, show : (a) -> String)";
+                 "main : Int";
+               ]
+               (point_type
+              ^ "type Shape = Circle(radius : Float) | Square(Float) | Dot\n"
+              ^ "type Box(a) = Box(value : a, show : (a) -> String)\n"
+              ^ "main = 1"));
+          test_case "a pattern by name" `Quick
+            (has_type "area" "(Shape) -> Float"
+               (named_shape_type
+              ^ "fun area(shape) = match shape with\n\
+                \  | Circle(radius = r) -> 3.0 *. r *. r\n\
+                \  | Rectangle(width = w, height = h) -> w *. h\n\
+                \  end\n\
+                 main = 1"));
+          test_case "a field on its own gives its value that name" `Quick
+            (has_type "area" "(Shape) -> Float"
+               (named_shape_type
+              ^ "fun area(shape) = match shape with\n\
+                \  | Circle(radius) -> 3.0 *. radius *. radius\n\
+                \  | Rectangle(width, height) -> width *. height\n\
+                \  end\n\
+                 main = 1"));
+          test_case "a field that is not used" `Quick
+            (has_type "width_of" "(Shape) -> Float"
+               (named_shape_type
+              ^ "fun width_of(shape) = match shape with\n\
+                \  | Circle(_) -> 0.0\n\
+                \  | Rectangle(width, _) -> width\n\
+                \  end\n\
+                 main = 1"));
+          test_case "a pattern inside a field" `Quick
+            (has_type "first_x" "(Line) -> Float"
+               (point_type ^ "type Line = Line(from : Point, to : Point)\n"
+              ^ "fun first_x(line) = match line with\n\
+                \  | Line(from = Point(x, _), to = _) -> x\n\
+                \  end\n\
+                 main = 1"));
+          test_case "a literal in a field" `Quick
+            (has_type "admin?" "(User) -> Bool"
+               ("type User = User(name : String, level : Int)\n"
+              ^ "fun admin?(user) = match user with\n\
+                \  | User(name = \"root\", _) -> True\n\
+                \  | User(_, level = 0) -> True\n\
+                \  | _ -> False\n\
+                \  end\n\
+                 main = 1"));
+          test_case "a `match` on named data covers every case" `Quick
+            (rejects
+               "2:19: this `match` does not cover every case: nothing matches \
+                `Rectangle(_, _)`"
+               (named_shape_type
+              ^ "fun area(shape) = match shape with | Circle(radius) -> radius \
+                 end\n\
+                 main = 1"));
+          test_case "a branch that a field makes unreachable" `Quick
+            (rejects "2:54: this branch can never be chosen"
+               (point_type
+              ^ "fun f(point) = match point with | Point(x, _) -> x | Point(x \
+                 = a, y = b) -> a end\n\
+                 main = 1"));
+          test_case "data without its names" `Quick
+            (rejects "2:14: the data of `Point` is given by name"
+               (point_type ^ "main = Point(0.0, 0.0)"));
+          test_case "data without its names is told what to write" `Quick
+            (hints "write `Point(x = …, y = …)`"
+               (point_type ^ "main = Point(0.0, 0.0)"));
+          test_case "a name on its own that is not a field" `Quick
+            (rejects "2:22: the data of `Point` is given by name"
+               (point_type ^ "fun at(a, b) = Point(a, b)\nmain = 1"));
+          test_case "names out of order" `Quick
+            (rejects
+               "2:23: the fields of `Point` are written in the order that the \
+                type declares them"
+               (point_type ^ "main = Point(y = 0.0, x = 1.0)"));
+          test_case "names out of order are told the order" `Quick
+            (hints "write `Point(x = …, y = …)`"
+               (point_type ^ "main = Point(y = 0.0, x = 1.0)"));
+          test_case "two names on their own do not change places" `Quick
+            (rejects
+               "2:25: the fields of `Point` are written in the order that the \
+                type declares them"
+               (point_type ^ "fun at(x, y) = Point(y, x)\nmain = 1"));
+          test_case "a field that is left out" `Quick
+            (rejects "2:8: this leaves out the field `y` of `Point`"
+               (point_type ^ "main = Point(x = 0.0)"));
+          test_case "the first field left out" `Quick
+            (rejects "2:8: this leaves out the field `x` of `Point`"
+               (point_type ^ "main = Point(y = 0.0)"));
+          test_case "every field left out" `Quick
+            (rejects "2:8: this leaves out the fields `x` and `y` of `Point`"
+               (point_type ^ "main = Point()"));
+          test_case "a field that is left out is told that all are needed"
+            `Quick
+            (hints
+               "a value is built with every field: write `Point(x = …, y = …)`"
+               (point_type ^ "main = Point(x = 0.0)"));
+          test_case "a field that the constructor does not have" `Quick
+            (rejects "2:32: `Point` has no field named `z`"
+               (point_type ^ "main = Point(x = 0.0, y = 1.0, z = 2.0)"));
+          test_case "a field that the constructor does not have gets the list"
+            `Quick
+            (hints "its fields are `x` and `y`"
+               (point_type ^ "main = Point(x = 0.0, y = 1.0, z = 2.0)"));
+          test_case "a field of another constructor of the type" `Quick
+            (rejects "2:15: `Circle` has no field named `width`"
+               (named_shape_type ^ "main = Circle(width = 1.0)"));
+          test_case "a constructor with one field names it" `Quick
+            (hints "its only field is `radius`"
+               (named_shape_type ^ "main = Circle(width = 1.0)"));
+          test_case "a field given twice" `Quick
+            (rejects "2:23: `x` is given twice"
+               (point_type ^ "main = Point(x = 0.0, x = 1.0)"));
+          test_case "a field given twice has no hint" `Quick
+            (has_no_hint (point_type ^ "main = Point(x = 0.0, x = 1.0)"));
+          test_case "one value too many" `Quick
+            (rejects "2:8: `Point` has 2 fields, but this gives 3"
+               (point_type ^ "main = Point(x = 0.0, y = 1.0, 2.0)"));
+          test_case "a field of the wrong type" `Quick
+            (rejects
+               "2:27: the field `y` of `Point` must be a Float, but this is an \
+                Int"
+               (point_type ^ "main = Point(x = 0.0, y = 1)"));
+          test_case "a field of the wrong type keeps the usual hint" `Quick
+            (hints "write this number as `1.0`"
+               (point_type ^ "main = Point(x = 0.0, y = 1)"));
+          test_case "a name on its own of the wrong type" `Quick
+            (rejects
+               "3:14: the field `x` of `Point` must be a Float, but this is an \
+                Int"
+               (point_type ^ "x = 1\nmain = Point(x, y = 1.0)"));
+          test_case "a name for data that has none" `Quick
+            (rejects "1:13: the data of `Some` has no names"
+               "main = Some(value = 1)");
+          test_case "a name for data that has none is told to drop it" `Quick
+            (hints "write the value on its own" "main = Some(value = 1)");
+          test_case "a name for the argument of a function" `Quick
+            (rejects "2:15: the arguments of a function have no names"
+               ("fun double(n) = n * 2\n" ^ "main = double(n = 1)"));
+          test_case
+            "a name for the argument of a function is told who has names" `Quick
+            (hints
+               "write the value on its own; only the data of a constructor is \
+                given by name"
+               ("fun double(n) = n * 2\n" ^ "main = double(n = 1)"));
+          test_case "a name for the argument of a parameter that is called"
+            `Quick
+            (rejects "1:16: the arguments of a function have no names"
+               "fun use(f) = f(n = 1)\nmain = 1");
+          test_case "a name for a constructor without data" `Quick
+            (rejects
+               "1:8: `None` is a constructor without data, so it takes no \
+                arguments"
+               "main = None(value = 1)");
+          test_case "a field twice in a declaration" `Quick
+            (rejects "1:31: `Point` already has a field named `x`"
+               "type Point = Point(x : Float, x : Float)\nmain = 1");
+          test_case "a field twice in a declaration is told the rule" `Quick
+            (hints
+               "a constructor uses each name once; give this one another name"
+               "type Point = Point(x : Float, x : Float)\nmain = 1");
+          test_case "a field of a type that does not exist" `Quick
+            (rejects "1:24: there is no type named `Flaot`"
+               "type Point = Point(x : Flaot)\nmain = 1");
+          test_case "a pattern without the name of its field" `Quick
+            (rejects "2:42: the data of `Circle` is matched by name"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Circle(r) -> r | _ -> 0.0 end\n\
+                 main = 1"));
+          test_case "a pattern without the name of its field gets both ways"
+            `Quick
+            (hints "write `radius = r`, or `radius` alone to call it that"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Circle(r) -> r | _ -> 0.0 end\n\
+                 main = 1"));
+          test_case "a literal without the name of its field" `Quick
+            (hints {|write `name = "root"`|}
+               ("type User = User(name : String, level : Int)\n"
+              ^ "fun f(user) = match user with | User(\"root\", _) -> 1 | _ -> \
+                 0 end\n\
+                 main = 1"));
+          test_case "a pattern that leaves a field out" `Quick
+            (rejects
+               "2:35: this pattern leaves out the field `width` of `Rectangle`"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Rectangle(height = h) -> h \
+                 | _ -> 0.0 end\n\
+                 main = 1"));
+          test_case "a pattern that leaves a field out is shown the `_`" `Quick
+            (hints
+               "write `_` for a field that the branch does not use: \
+                `Rectangle(_, height = h)`"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Rectangle(height = h) -> h \
+                 | _ -> 0.0 end\n\
+                 main = 1"));
+          test_case "a pattern that leaves the last field out" `Quick
+            (hints
+               "write `_` for a field that the branch does not use: \
+                `Rectangle(width, _)`"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Rectangle(width) -> width | \
+                 _ -> 0.0 end\n\
+                 main = 1"));
+          test_case "a pattern with its fields out of order" `Quick
+            (rejects
+               "2:57: the fields of `Rectangle` are written in the order that \
+                the type declares them"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Rectangle(height = h, width \
+                 = w) -> h | _ -> 0.0 end\n\
+                 main = 1"));
+          test_case "an underscore takes the place of the next field" `Quick
+            (rejects
+               "2:48: the fields of `Rectangle` are written in the order that \
+                the type declares them"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Rectangle(_, width) -> \
+                 width | _ -> 0.0 end\n\
+                 main = 1"));
+          test_case "a pattern for a field that the constructor does not have"
+            `Quick
+            (rejects "2:42: `Circle` has no field named `size`"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Circle(size = r) -> r | _ \
+                 -> 0.0 end\n\
+                 main = 1"));
+          test_case "a field matched twice" `Quick
+            (rejects "2:44: `x` is matched twice"
+               (point_type
+              ^ "fun f(point) = match point with | Point(x, x = other) -> x end\n\
+                 main = 1"));
+          test_case "one pattern too many" `Quick
+            (rejects "2:35: `Circle` has 1 field, but this pattern has 2"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Circle(_, _) -> 0.0 | _ -> \
+                 1.0 end\n\
+                 main = 1"));
+          test_case "a constructor with named data and no pattern" `Quick
+            (hints "write `Rectangle(_, _)` to match whatever it holds"
+               (named_shape_type
+              ^ "fun f(shape) = match shape with | Rectangle -> 0.0 | _ -> 1.0 \
+                 end\n\
+                 main = 1"));
+          test_case "a name in a pattern for data that has none" `Quick
+            (rejects "1:34: the data of `Some` has no names"
+               "fun f(it) = match it with | Some(value = v) -> v | None -> 0 end\n\
+                main = 1");
+          test_case
+            "a name in a pattern for data that has none is told to drop it"
+            `Quick
+            (hints "write the pattern on its own"
+               "fun f(it) = match it with | Some(value = v) -> v | None -> 0 end\n\
+                main = 1");
+          test_case "a field on its own cannot take a name that is in scope"
+            `Quick
+            (rejects "3:41: `x` is already defined"
+               (point_type
+              ^ "x = 1.0\n\
+                 fun f(point) = match point with | Point(x, y) -> y end\n\
+                 main = 1"));
+          test_case "a field on its own that is in scope can get another name"
+            `Quick
+            (hints
+               "`x` is also defined on line 2, and a field on its own gives \
+                its value the name of the field; give it another name here, as \
+                in `x = other`"
+               (point_type
+              ^ "x = 1.0\n\
+                 fun f(point) = match point with | Point(x, y) -> y end\n\
+                 main = 1"));
+          test_case "a field with another name does not clash" `Quick
+            (has_type "f" "(Point) -> Float"
+               (point_type
+              ^ "x = 1.0\n\
+                 fun f(point) = match point with | Point(x = other, y) -> \
+                 other +. y +. x end\n\
+                 main = 1"));
+          test_case "a pattern of the wrong type inside a field" `Quick
+            (rejects
+               "2:45: this pattern is an Int, but the value matched here is a \
+                Float"
+               (point_type
+              ^ "fun f(point) = match point with | Point(x = 0, _) -> 1 | _ -> \
+                 2 end\n\
+                 main = 1"));
+        ] );
+      ( "named data across modules",
+        [
+          test_case "a constructor that an import lists" `Quick
+            (files_have_signatures [ "main : Point" ]
+               [
+                 geometry_points;
+                 ( "main.nite",
+                   "import Points exposing (Point(..))\n\
+                    main = Point(x = 1.0, y = 2.0)" );
+               ]);
+          test_case "a constructor with its module in front" `Quick
+            (files_have_signatures [ "main : Points.Point" ]
+               [
+                 geometry_points;
+                 ( "main.nite",
+                   "import Points\nmain = Points.Point(x = 1.0, y = 2.0)" );
+               ]);
+          test_case "a pattern with its module in front" `Quick
+            (files_have_signatures
+               [ "fun x_of(point : Points.Point) : Float"; "main : Float" ]
+               [
+                 geometry_points;
+                 ( "main.nite",
+                   "import Points\n\
+                    fun x_of(point) = match point with | Points.Point(x, _) -> \
+                    x end\n\
+                    main = x_of(Points.origin)" );
+               ]);
+          test_case "a message names the constructor the way the file does"
+            `Quick
+            (files_reject
+               "main.nite:2:8: this leaves out the field `y` of `Points.Point`"
+               [
+                 geometry_points;
+                 ("main.nite", "import Points\nmain = Points.Point(x = 1.0)");
+               ]);
+          test_case "a hint writes the constructor the way the file does" `Quick
+            (files_hint "write `Points.Point(x = …, y = …)`"
+               [
+                 geometry_points;
+                 ("main.nite", "import Points\nmain = Points.Point(1.0, 2.0)");
+               ]);
+          test_case "a type without its constructor keeps its fields" `Quick
+            (files_reject
+               "main.nite:2:15: the constructor `Hidden` is private to `Points`"
+               [
+                 geometry_points;
+                 ("main.nite", "import Points\nmain = Points.Hidden(value = 1)");
+               ]);
+          test_case "the fields are part of what the program prints" `Quick
+            (fun () ->
+              check (list string) "printed"
+                [
+                  "Points.Hidden = Hidden as Points.Hidden(value : Int)";
+                  "Points.Point = Point as Points.Point(x : Float, y : Float)";
+                ]
+                (printed
+                   [ geometry_points; ("main.nite", "import Points\nmain = 1") ]));
         ] );
       ( "match",
         [

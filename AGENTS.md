@@ -105,6 +105,11 @@ raise it instead of working around the rule.
   order of values) keeps matching on `Var`. The checker reads one as a plain
   node under the name above, and the backend compiles it to a member of the
   import.
+- A constructor that names its data is built and matched by name, in the
+  order its type declares the names. The parser keeps a name with its value
+  or its pattern, the type checker sees to the names and their order, and the
+  backend goes by position: the names reach it only so that `midnite run` can
+  print them.
 - The lexer never fails; invalid input becomes an error token that the parser
   reports. Expressions are parsed with a Pratt parser.
 - A diagnostic points at the exact source location, says what is wrong in
