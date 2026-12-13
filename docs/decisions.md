@@ -922,9 +922,8 @@ as chosen parses without conflicts. These are the walls nearby:
   function for a second step that may fail in its turn, which Elm calls
   `andThen`. Without a pipe operator such calls nest, one inside the next
   and read from the inside out, and a `match` says the same thing in reading
-  order. Open: whether there is a pipe operator, which has a question of
-  its own below; and then the name, since `and_then` reads well only after a
-  pipe.
+  order. There will be a pipe operator, which has a question of its own
+  below. Open: the name, since `and_then` reads well only after a pipe.
 - **Putting a value into a string.** `"hello, #{name}"` reads better than
   `"hello, " <> name`, and it is type safe under one rule: what stands between
   the braces is an expression of type `String`, and the literal means the
@@ -1000,12 +999,19 @@ as chosen parses without conflicts. These are the walls nearby:
   the name at the call would have to differ from the name in the body, as a
   label does in Swift, or these functions take another word. Nothing needs
   the answer yet, and `List.zip` takes both its lists by position meanwhile.
-- **A pipe operator.** Not designed. It parses, as `|>`, and the rest leaves
-  it one place to fill: the parameters without a name come first, so what a
-  function works on is its first argument, as in
-  `text |> String.pad(~width = 10, ~fill = " ")`. Open: whether to have one,
-  since it is a second way to write a call, and with it the functions that
-  chain an `Option` or a `Result`, which read well only after a pipe.
+- **A pipe operator.** Wanted, and not designed. It is a second way to
+  write a call, and a new operator has to earn its place: that rule is there
+  to keep the language from filling up with symbols, as Haskell's libraries
+  do, and not to keep every operator out. A pipe earns it. Calls that nest
+  read from the inside out, and an argument with a name ends up far from the
+  function it belongs to, as the separator does in
+  `List.join(List.take(numbers, ~count = 3), ~separator = ", ")`. It parses,
+  as `|>`, and the rest leaves it one place to fill: the parameters without
+  a name come first, so what a function works on is its first argument, as
+  in `text |> String.pad(~width = 10, ~fill = " ")`. Open: everything else
+  about it, starting with what may stand on its right; and with it the
+  functions that chain an `Option` or a `Result`, which read well only after
+  a pipe.
 - **What records can still be given.** Each of these was left out as the
   stricter choice, and adding it breaks no program: named arguments in any
   order; `..` for the other fields in a pattern; the dot on a type whose
