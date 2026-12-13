@@ -20,10 +20,10 @@ main : Int =
   factorial(5)
 ```
 
-- `just run run factorial.mn` compiles the file and runs it with Node.js,
+- `just run run factorial.nite` compiles the file and runs it with Node.js,
   printing `main`.
-- `just run build factorial.mn` writes `factorial.mjs`, an ES module.
-- `just run check factorial.mn` type checks the file and prints the type of
+- `just run build factorial.nite` writes `factorial.mjs`, an ES module.
+- `just run check factorial.nite` type checks the file and prints the type of
   every declaration.
 
 See [docs/language.md](docs/language.md) for what the language supports so far

@@ -51,7 +51,9 @@ let body javascript =
 
 (* The generated module for [source], without the header comment. *)
 let javascript source =
-  match Codegen.generate_program (checked_program [ ("test.mn", source) ]) with
+  match
+    Codegen.generate_program (checked_program [ ("test.nite", source) ])
+  with
   | Error diagnostic -> fail diagnostic.message
   | Ok compiled -> body compiled.entry
 
@@ -146,7 +148,7 @@ let test_integer_too_large_for_javascript () =
     (expression "9007199254740991");
   match
     Codegen.generate_program
-      (checked_program [ ("test.mn", "main = 9007199254740992") ])
+      (checked_program [ ("test.nite", "main = 9007199254740992") ])
   with
   | Ok _ -> fail "an inexact integer literal was accepted"
   | Error diagnostic ->
@@ -160,7 +162,7 @@ let test_integer_pattern_too_large_for_javascript () =
     Codegen.generate_program
       (checked_program
          [
-           ( "test.mn",
+           ( "test.nite",
              "fun f(n) = match n with | 9007199254740992 -> 1 | _ -> 2 end\n\
               main = f(1)" );
          ])
@@ -209,7 +211,7 @@ let test_foreign_functions_have_code () =
       Standard_library.modules
   in
   let program =
-    checked_program [ ("main.mn", String.concat "" imports ^ "main = 1") ]
+    checked_program [ ("main.nite", String.concat "" imports ^ "main = 1") ]
   in
   let declared =
     List.concat_map
@@ -233,7 +235,7 @@ let test_foreign_functions_have_code () =
     (List.sort compare Codegen.implemented)
 
 let shape =
-  ( "Shape.mn",
+  ( "Shape.nite",
     "module Shape exposing (Shape(..), Size, area, unit)\n\
      type Shape = Circle(Float) | Dot\n\
      type Size = Small | Big\n\
@@ -246,13 +248,13 @@ let shape =
     \  end" )
 
 (* A program whose entry is [source] and imports {!shape}. *)
-let with_shape source = [ shape; ("main.mn", source) ]
+let with_shape source = [ shape; ("main.nite", source) ]
 
 (* {!shape} in a directory, which puts a dot in its name. *)
 let geometry =
   let header = "module Shape" in
   let source = snd shape in
-  ( "Geometry/Shape.mn",
+  ( "Geometry/Shape.nite",
     "module Geometry.Shape"
     ^ String.sub source (String.length header)
         (String.length source - String.length header) )
@@ -260,7 +262,7 @@ let geometry =
 (* A module two directories down that imports the one above, under another
    name, and a module of the standard library. *)
 let cube =
-  ( "Geometry/Solid/Cube.mn",
+  ( "Geometry/Solid/Cube.nite",
     "module Geometry.Solid.Cube exposing (Cube(..), face, smallest)\n\
      import Geometry.Shape as Shape exposing (Shape(..))\n\
      type Cube = Cube(Float)\n\
@@ -271,11 +273,11 @@ let cube =
      smallest = Some(Shape.unit)" )
 
 (* A program whose entry is [source] and imports those. *)
-let with_geometry source = [ geometry; cube; ("main.mn", source) ]
+let with_geometry source = [ geometry; cube; ("main.nite", source) ]
 
 (* An entry in a directory. *)
 let demo =
-  ( "Geometry/Demo.mn",
+  ( "Geometry/Demo.nite",
     "module Geometry.Demo exposing (main)\n\
      import Geometry.Shape as Shape\n\
      main = Shape.area(Shape.unit)" )
@@ -322,9 +324,9 @@ export { main };
 let test_program_is_a_module_for_each_file () =
   let files =
     [
-      ("A.mn", "module A exposing (a)\na = 1");
-      ("B.mn", "module B exposing (b)\nimport A\nb = A.a");
-      ("main.mn", "import B\nimport A\nmain = A.a + B.b");
+      ("A.nite", "module A exposing (a)\na = 1");
+      ("B.nite", "module B exposing (b)\nimport A\nb = A.a");
+      ("main.nite", "import B\nimport A\nmain = A.a + B.b");
     ]
   in
   check (list string) "files"
@@ -362,7 +364,7 @@ let shows_program expected files () =
 (* The module that prints the [main] of [source]. *)
 let runner source =
   Codegen.runner ~entry:"entry.mjs"
-    (checked_program ~runs:true [ ("test.mn", source) ])
+    (checked_program ~runs:true [ ("test.nite", source) ])
 
 let test_runner_prints_main () =
   let ends_with suffix source =
@@ -597,7 +599,7 @@ let many_comparisons =
    that no function of the library names itself. *)
 let test_library_functions_are_loops () =
   let compiled =
-    modules [ ("main.mn", {|main = String.repeat("a", List.length([1]))|}) ]
+    modules [ ("main.nite", {|main = String.repeat("a", List.length([1]))|}) ]
   in
   let is_name_character character =
     match character with
@@ -2463,7 +2465,9 @@ export { Circle, Dot, area, unit };
 
 const x = T(1);
 |}
-               [ ("A.mn", "module A exposing (T)\ntype T = T(Int)\nx = T(1)") ]);
+               [
+                 ("A.nite", "module A exposing (T)\ntype T = T(Int)\nx = T(1)");
+               ]);
           test_case "a file without a header exports everything" `Quick
             (generates_module "entry"
                {|const Red = { $: "Red" };
@@ -2474,7 +2478,7 @@ const main = 1;
 
 export { Red, x, main };
 |}
-               [ ("main.mn", "type Colour = Red\nx = Red\nmain = 1") ]);
+               [ ("main.nite", "type Colour = Red\nx = Red\nmain = 1") ]);
           test_case "a name with its module is a member of the import" `Quick
             (generates_module "entry"
                {|import * as $Shape from "./Shape.mjs";
@@ -2612,11 +2616,11 @@ const new$ = 1;
 export { delete$ as delete, new$ as new };
 |}
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (new, delete)\n\
                     new = 1\n\
                     fun delete(class) = class" );
-                 ("main.mn", "import A\nmain = A.delete(A.new)");
+                 ("main.nite", "import A\nmain = A.delete(A.new)");
                ]);
           test_case "and is reached under that name" `Quick
             (generates_module "entry"
@@ -2627,11 +2631,11 @@ const main = $A.delete($A.new) + $A.new;
 export { main };
 |}
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (new, delete)\n\
                     new = 1\n\
                     fun delete(class) = class" );
-                 ( "main.mn",
+                 ( "main.nite",
                    "import A exposing (new)\nmain = A.delete(A.new) + new" );
                ]);
           test_case "an import that is not used is still an import" `Quick
@@ -2660,16 +2664,16 @@ export { main };
             (shows_program
                {|console.log($show($entry.main, ["Size"], { Size: { Small: ["Shape.Small", []], Big: ["Shape.Big", []] } }));|}
                [
-                 ( "Shape.mn",
+                 ( "Shape.nite",
                    "module Shape exposing (Shape(..), Size, big)\n\
                     type Shape = Circle(Float) | Dot\n\
                     type Size = Small | Big\n\
                     big = Big" );
-                 ("main.mn", "import Shape exposing (Size)\nmain = Shape.big");
+                 ("main.nite", "import Shape exposing (Size)\nmain = Shape.big");
                ]);
           test_case "the runner of a module prints the main it exposes" `Quick
             (shows_program {|console.log(String($entry.main));|}
-               [ ("A.mn", "module A exposing (main)\nx = 1\nmain = x + 1") ]);
+               [ ("A.nite", "module A exposing (main)\nx = 1\nmain = x + 1") ]);
         ] );
       ( "modules in directories",
         [
@@ -2794,7 +2798,7 @@ export { Cube, face, smallest };
         [
           test_case "a program that only calls its functions is one file" `Quick
             (is_written_as [ "entry" ]
-               [ ("main.mn", "main = Float.round(2.5) + Float.floor(2.5)") ]);
+               [ ("main.nite", "main = Float.round(2.5) + Float.floor(2.5)") ]);
           test_case "a constructor is a member of its module" `Quick
             (generates_module "entry"
                {|import * as $Option from "./midnite/Option.mjs";
@@ -2803,11 +2807,11 @@ const main = $Option.Some(1);
 
 export { main };
 |}
-               [ ("main.mn", "main = Some(1)") ]);
+               [ ("main.nite", "main = Some(1)") ]);
           test_case "the module is written one directory down" `Quick
             (is_written_as
                [ "midnite/Option.mjs"; "entry" ]
-               [ ("main.mn", "main = Some(1)") ]);
+               [ ("main.nite", "main = Some(1)") ]);
           test_case "the module of Option" `Quick
             (generates_module "midnite/Option.mjs"
                {|function Some($0) {
@@ -2818,7 +2822,7 @@ const None = { $: "None" };
 
 export { Some, None };
 |}
-               [ ("main.mn", "main = Some(1)") ]);
+               [ ("main.nite", "main = Some(1)") ]);
           test_case "the module of Result" `Quick
             (generates_module "midnite/Result.mjs"
                {|function Ok($0) {
@@ -2831,7 +2835,7 @@ function Err($0) {
 
 export { Ok, Err };
 |}
-               [ ("main.mn", "main : Result(Int, String) = Ok(1)") ]);
+               [ ("main.nite", "main : Result(Int, String) = Ok(1)") ]);
           test_case "a constructor with its module in front" `Quick
             (generates_module "entry"
                {|import * as $Result from "./midnite/Result.mjs";
@@ -2841,7 +2845,7 @@ const main = $Result.Err("no");
 export { main };
 |}
                [
-                 ("main.mn", {|main : Result(Int, String) = Result.Err("no")|});
+                 ("main.nite", {|main : Result(Int, String) = Result.Err("no")|});
                ]);
           test_case "a constructor as a value" `Quick
             (generates_module "entry"
@@ -2855,7 +2859,9 @@ const main = apply($Option.Some, 1);
 
 export { apply, main };
 |}
-               [ ("main.mn", "fun apply(f, x) = f(x)\nmain = apply(Some, 1)") ]);
+               [
+                 ("main.nite", "fun apply(f, x) = f(x)\nmain = apply(Some, 1)");
+               ]);
           test_case "a match looks at the value and needs no module" `Quick
             (generates_module "entry"
                {|function value(option) {
@@ -2872,7 +2878,7 @@ const main = 1;
 export { value, main };
 |}
                [
-                 ( "main.mn",
+                 ( "main.nite",
                    "fun value(option) = match option with | Some(x) -> x | \
                     None -> 0 end\n\
                     main = 1" );
@@ -2880,7 +2886,7 @@ export { value, main };
           test_case "a file that only matches is one file" `Quick
             (is_written_as [ "entry" ]
                [
-                 ( "main.mn",
+                 ( "main.nite",
                    "fun value(option) = match option with | Some(x) -> x | \
                     None -> 0 end\n\
                     main = 1" );
@@ -2889,8 +2895,8 @@ export { value, main };
             (is_written_as
                [ "midnite/Option.mjs"; "midnite/Result.mjs"; "A.mjs"; "entry" ]
                [
-                 ("A.mn", "module A exposing (a)\na = Some(1)");
-                 ( "main.mn",
+                 ("A.nite", "module A exposing (a)\na = Some(1)");
+                 ( "main.nite",
                    "import A\nmain : Result(Int, String) = Ok(1)\nb = A.a" );
                ]);
           test_case "a module of a program imports it from that directory"
@@ -2903,8 +2909,8 @@ const a = $Option.Some(1);
 export { a };
 |}
                [
-                 ("A.mn", "module A exposing (a)\na = Some(1)");
-                 ("main.mn", "import A\nmain = 1\nb = A.a");
+                 ("A.nite", "module A exposing (a)\na = Some(1)");
+                 ("main.nite", "import A\nmain = 1\nb = A.a");
                ]);
           test_case "a file imports only the modules it uses itself" `Quick
             (generates_module "entry"
@@ -2917,8 +2923,8 @@ const b = $A.a;
 export { main, b };
 |}
                [
-                 ("A.mn", "module A exposing (a)\na = Some(1)");
-                 ("main.mn", "import A\nmain = 1\nb = A.a");
+                 ("A.nite", "module A exposing (a)\na = Some(1)");
+                 ("main.nite", "import A\nmain = 1\nb = A.a");
                ]);
           test_case "a function that an import lists is compiled in place"
             `Quick
@@ -2952,7 +2958,7 @@ function wrap(x) {
 
 export { wrap };
 |}
-               [ ("main.mn", "import Unit\nmain = Unit.wrap(1)") ]);
+               [ ("main.nite", "import Unit\nmain = Unit.wrap(1)") ]);
           test_case "a module of the library that another one needs is written"
             `Quick
             (is_written_as
@@ -2962,13 +2968,13 @@ export { wrap };
                      import Option exposing (Option(..))\n\
                      fun wrap(x) = Some(x)")
                [ "midnite/Option.mjs"; "midnite/Unit.mjs"; "entry" ]
-               [ ("main.mn", "import Unit\nmain = Unit.wrap(1)") ]);
+               [ ("main.nite", "import Unit\nmain = Unit.wrap(1)") ]);
           test_case "a module of the library that is imported and not used"
             `Quick
             (is_written_as
                ~library:(with_unit "module Unit exposing (one)\none = 1")
                [ "entry" ]
-               [ ("main.mn", "import Unit\nmain = 1") ]);
+               [ ("main.nite", "import Unit\nmain = 1") ]);
           test_case "a function of the library that is written in Midnite"
             `Quick
             (generates_module
@@ -2984,7 +2990,7 @@ const main = $Unit.nearest_even(2.5);
 
 export { main };
 |}
-               [ ("main.mn", "import Unit\nmain = Unit.nearest_even(2.5)") ]);
+               [ ("main.nite", "import Unit\nmain = Unit.nearest_even(2.5)") ]);
           test_case "every foreign function of the library has code" `Quick
             test_foreign_functions_have_code;
           test_case "a function of List is a member of its module" `Quick
@@ -2995,7 +3001,7 @@ const main = $List.length($List.range(1, 3));
 
 export { main };
 |}
-               [ ("main.mn", "main = List.length(List.range(1, 3))") ]);
+               [ ("main.nite", "main = List.length(List.range(1, 3))") ]);
           test_case "so is one that an import lists" `Quick
             (generates_module "entry"
                {|import * as $List from "./midnite/List.mjs";
@@ -3005,7 +3011,7 @@ const main = $List.reverse($List.range(1, 3));
 export { main };
 |}
                [
-                 ( "main.mn",
+                 ( "main.nite",
                    "import List exposing (reverse)\n\
                     main = reverse(List.range(1, 3))" );
                ]);
@@ -3013,14 +3019,14 @@ export { main };
             `Quick
             (is_written_as
                [ "midnite/Option.mjs"; "midnite/List.mjs"; "entry" ]
-               [ ("main.mn", "main = List.length([1])") ]);
+               [ ("main.nite", "main = List.length([1])") ]);
           test_case "the module of List imports Option from beside it" `Quick
             (fun () ->
               check bool "import" true
                 (String.starts_with
                    ~prefix:{|import * as $Option from "./Option.mjs";|}
                    (List.assoc "midnite/List.mjs"
-                      (modules [ ("main.mn", "main = List.length([1])") ]))));
+                      (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "the module of List exports what it exposes" `Quick
             (fun () ->
               check bool "export" true
@@ -3030,7 +3036,7 @@ export { main };
                       find, any, all, map, filter, fold, reverse, take, drop, \
                       flatten, range, join };\n"
                    (List.assoc "midnite/List.mjs"
-                      (modules [ ("main.mn", "main = List.length([1])") ]))));
+                      (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
             (compiles_to {|"hello".includes("ell")|}
                {|String.contains("hello", "ell")|});
@@ -3059,17 +3065,17 @@ const main = both((x1, x2) => x1.startsWith(x2));
 export { both, main };
 |}
                [
-                 ( "main.mn",
+                 ( "main.nite",
                    "fun both(f) = f(\"ab\", \"a\")\n\
                     main = both(String.starts_with)" );
                ]);
           test_case "a program that only searches Strings is one file" `Quick
             (is_written_as [ "entry" ]
-               [ ("main.mn", {|main = String.contains("ab", "a")|}) ]);
+               [ ("main.nite", {|main = String.contains("ab", "a")|}) ]);
           test_case "a function of String that is written in Midnite" `Quick
             (is_written_as
                [ "midnite/String.mjs"; "entry" ]
-               [ ("main.mn", {|main = String.repeat("ab", 2)|}) ]);
+               [ ("main.nite", {|main = String.repeat("ab", 2)|}) ]);
           test_case "the module of String" `Quick
             (generates_module "midnite/String.mjs"
                {|function repeat(text, times) {
@@ -3090,7 +3096,7 @@ function repeat_onto(text, times, repeated) {
 
 export { repeat };
 |}
-               [ ("main.mn", {|main = String.repeat("ab", 2)|}) ]);
+               [ ("main.nite", {|main = String.repeat("ab", 2)|}) ]);
           test_case "the functions of the library are loops" `Quick
             test_library_functions_are_loops;
         ] );

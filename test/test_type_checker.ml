@@ -42,7 +42,8 @@ let entry (program : Type_checker.program) =
   | entry :: _ -> entry
   | [] -> fail "a program without files"
 
-let check_source source = Result.map entry (check_files [ ("test.mn", source) ])
+let check_source source =
+  Result.map entry (check_files [ ("test.nite", source) ])
 
 let checked source =
   match check_source source with
@@ -101,7 +102,7 @@ let library_functions module_name expected () =
       (fun (file : Type_checker.checked) ->
         if file.standard && file.name = Some module_name then file.exposed
         else None)
-      (match check_files [ ("test.mn", "main = 1") ] with
+      (match check_files [ ("test.nite", "main = 1") ] with
       | Ok program -> program.modules
       | Error diagnostic -> fail diagnostic.message)
   in
@@ -157,7 +158,7 @@ let files_have_signatures ?library ?runs expected files () =
 (* A module to import: two types with their constructors and one without, a
    type that it keeps to itself, and values of each. *)
 let shape =
-  ( "Shape.mn",
+  ( "Shape.nite",
     "module Shape exposing (Shape(..), Size, area, unit, big)\n\
      type Shape = Circle(Float) | Rectangle(Float, Float)\n\
      type Size = Small | Big\n\
@@ -172,20 +173,20 @@ let shape =
     \  end" )
 
 (* A program whose entry is [source] and imports {!shape}. *)
-let with_shape source = [ shape; ("main.mn", source) ]
+let with_shape source = [ shape; ("main.nite", source) ]
 
 (* {!shape} in a directory, which puts a dot in its name. *)
 let geometry =
   let header = "module Shape" in
   let source = snd shape in
-  ( "Geometry/Shape.mn",
+  ( "Geometry/Shape.nite",
     "module Geometry.Shape"
     ^ String.sub source (String.length header)
         (String.length source - String.length header) )
 
 (* Another module whose name ends that way. *)
 let drawing =
-  ( "Drawing/Shape.mn",
+  ( "Drawing/Shape.nite",
     "module Drawing.Shape exposing (Shape(..), area, unit)\n\
     \     type Shape = Line(Int)\n\
     \     unit = Line(1)\n\
@@ -193,7 +194,7 @@ let drawing =
 
 (* A program whose entry is [source] and imports {!geometry}, and {!drawing}
    if it likes. *)
-let with_geometry source = [ geometry; drawing; ("main.mn", source) ]
+let with_geometry source = [ geometry; drawing; ("main.nite", source) ]
 
 (* The standard library with one more module in it. [Unit] is a name that is
    kept for the library and that it has no module for, so a test can say what
@@ -220,7 +221,7 @@ let foreign =
 
 (* A module with one type, which it exposes with its constructor. *)
 let boxed =
-  ( "A.mn",
+  ( "A.nite",
     "module A exposing (T(..), make)\ntype T = T(Int)\nfun make(n) = T(n)" )
 
 let test_what_a_file_imports () =
@@ -229,7 +230,7 @@ let test_what_a_file_imports () =
       [
         shape;
         boxed;
-        ( "main.mn",
+        ( "main.nite",
           "import Shape exposing (Shape(..), Size, area)\n\
            import A\n\
            main = area(Circle(1.0))" );
@@ -358,7 +359,7 @@ let test_printed_types () =
     [ "Slot = Full as Full(a) | Empty as Empty" ]
     (printed
        [
-         ("main.mn", "type Slot(a) = Full(a) | Empty\nmain = Empty == Full(1)");
+         ("main.nite", "type Slot(a) = Full(a) | Empty\nmain = Empty == Full(1)");
        ]);
   check (list string) "under the module's name"
     [
@@ -400,12 +401,12 @@ let test_printed_types () =
     (printed
        [
          boxed;
-         ( "B.mn",
+         ( "B.nite",
            "module B exposing (U, get)\n\
             import A\n\
             type U = U(A.T)\n\
             get = U(A.make(1))" );
-         ("main.mn", "import B\nmain = B.get");
+         ("main.nite", "import B\nmain = B.get");
        ])
 
 let test_initialization_order () =
@@ -960,8 +961,8 @@ let () =
                "import List exposing (map, length)\n\
                 main = length(map([1], fn (n) -> n + 1))");
           test_case "an import of List that lists nothing" `Quick
-            (files_reject "main.mn:1:8: `List` is imported in every file"
-               [ ("main.mn", "import List\nmain = 1") ]);
+            (files_reject "main.nite:1:8: `List` is imported in every file"
+               [ ("main.nite", "import List\nmain = 1") ]);
           test_case "one name listed from both modules" `Quick
             (rejects "2:23: `contains` is already imported"
                "import String exposing (contains)\n\
@@ -5276,7 +5277,7 @@ main = f(None)|});
                ]
                [
                  boxed;
-                 ( "B.mn",
+                 ( "B.nite",
                    "module B exposing (get)\n\
                     import A exposing (T)\n\
                     get = A.make(3)\n\
@@ -5287,12 +5288,12 @@ main = f(None)|});
             (files_have_signatures
                [ "main : List(Box(Int))" ]
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (Box(..), map, largest)\n\
                     type Box(a) = Box(a)\n\
                     fun map(box, f) = match box with | Box(x) -> Box(f(x)) end\n\
                     fun largest(a, b) = if a > b then a else b" );
-                 ( "main.mn",
+                 ( "main.nite",
                    "import A exposing (Box(..))\n\
                     main = [A.map(Box(1), fn (x) -> x + 1), Box(A.largest(3, \
                     4))]" );
@@ -5300,18 +5301,18 @@ main = f(None)|});
           test_case "a generic function is generic at every use" `Quick
             (files_have_signatures [ "main : Bool" ]
                [
-                 ("A.mn", "module A exposing (same)\nfun same(x) = x");
-                 ("main.mn", "import A\nmain = A.same(A.same(1) == 1)");
+                 ("A.nite", "module A exposing (same)\nfun same(x) = x");
+                 ("main.nite", "import A\nmain = A.same(A.same(1) == 1)");
                ]);
           test_case "a constraint of another module's function" `Quick
             (files_reject
-               "main.mn:2:18: argument 1 of `A.largest` must be an Int or a \
+               "main.nite:2:18: argument 1 of `A.largest` must be an Int or a \
                 Float, but this is a String"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (largest)\n\
                     fun largest(a, b) = if a > b then a else b" );
-                 ("main.mn", "import A\nmain = A.largest(\"a\", \"b\")");
+                 ("main.nite", "import A\nmain = A.largest(\"a\", \"b\")");
                ]);
           test_case "an import that is not used" `Quick
             (files_have_signatures [ "main : Int" ]
@@ -5328,9 +5329,9 @@ main = f(None)|});
           test_case "two modules with a constructor of one name" `Quick
             (files_have_signatures [ "main : List(Bool)" ]
                [
-                 ("A.mn", "module A exposing (T(..))\ntype T = Zero | A1");
-                 ("B.mn", "module B exposing (U(..))\ntype U = Zero | B1");
-                 ( "main.mn",
+                 ("A.nite", "module A exposing (T(..))\ntype T = Zero | A1");
+                 ("B.nite", "module B exposing (U(..))\ntype U = Zero | B1");
+                 ( "main.nite",
                    "import A exposing (T(..))\n\
                     import B\n\
                     main = [Zero == A1, B.Zero == B.B1]" );
@@ -5343,7 +5344,7 @@ main = f(None)|});
       ( "names of other modules",
         [
           test_case "a module that is not imported" `Quick
-            (files_reject "main.mn:1:8: the module `Shape` is not imported"
+            (files_reject "main.nite:1:8: the module `Shape` is not imported"
                (with_shape "main = Shape.area(1.0)"));
           test_case "a module that is not imported gets a hint" `Quick
             (files_hint
@@ -5351,22 +5352,23 @@ main = f(None)|});
                 above the first declaration of this file"
                (with_shape "main = Shape.area(1.0)"));
           test_case "a type of a module that is not imported" `Quick
-            (files_reject "main.mn:1:5: the module `Shape` is not imported"
+            (files_reject "main.nite:1:5: the module `Shape` is not imported"
                (with_shape "x : Shape.Shape = 1\nmain = 1"));
           test_case "a pattern of a module that is not imported" `Quick
-            (files_reject "main.mn:1:23: the module `Shape` is not imported"
+            (files_reject "main.nite:1:23: the module `Shape` is not imported"
                (with_shape "main = match 1 with | Shape.Circle(_) -> 1 end"));
           test_case "a module that another file imports" `Quick
-            (files_reject "main.mn:2:27: the module `A` is not imported"
+            (files_reject "main.nite:2:27: the module `A` is not imported"
                [
                  boxed;
-                 ("B.mn", "module B exposing (get)\nimport A\nget = A.make(3)");
-                 ( "main.mn",
+                 ("B.nite", "module B exposing (get)\nimport A\nget = A.make(3)");
+                 ( "main.nite",
                    "import B\nmain = match B.get with | A.T(n) -> n end" );
                ]);
           test_case "a value the module does not have" `Quick
             (files_reject
-               "main.mn:2:14: the module `Shape` has no value named `perimeter`"
+               "main.nite:2:14: the module `Shape` has no value named \
+                `perimeter`"
                (with_shape "import Shape\nmain = Shape.perimeter(Shape.unit)"));
           test_case "a value the module does not have gets a hint" `Quick
             (files_hint "`Shape` exposes `area`, `big` and `unit`"
@@ -5374,11 +5376,11 @@ main = f(None)|});
           test_case "a module that exposes no values says so" `Quick
             (files_hint "`A` exposes no values or functions"
                [
-                 ("A.mn", "module A exposing (T)\ntype T = T");
-                 ("main.mn", "import A\nmain = A.make");
+                 ("A.nite", "module A exposing (T)\ntype T = T");
+                 ("main.nite", "import A\nmain = A.make");
                ]);
           test_case "a value the module keeps private" `Quick
-            (files_reject "main.mn:2:14: `Shape` does not expose `secret`"
+            (files_reject "main.nite:2:14: `Shape` does not expose `secret`"
                (with_shape "import Shape\nmain = Shape.secret"));
           test_case "a value the module keeps private gets a hint" `Quick
             (files_hint
@@ -5386,7 +5388,7 @@ main = f(None)|});
                 it to the list in `module Shape exposing (…)`"
                (with_shape "import Shape\nmain = Shape.secret"));
           test_case "a type the module keeps private" `Quick
-            (files_reject "main.mn:2:11: `Shape` does not expose `Hidden`"
+            (files_reject "main.nite:2:11: `Shape` does not expose `Hidden`"
                (with_shape "import Shape\nx : Shape.Hidden = 1\nmain = 1"));
           test_case "a type the module keeps private gets a hint" `Quick
             (files_hint
@@ -5395,14 +5397,14 @@ main = f(None)|});
                (with_shape "import Shape\nx : Shape.Hidden = 1\nmain = 1"));
           test_case "a type the module does not have" `Quick
             (files_reject
-               "main.mn:2:11: the module `Shape` has no type named `Colour`"
+               "main.nite:2:11: the module `Shape` has no type named `Colour`"
                (with_shape "import Shape\nx : Shape.Colour = 1\nmain = 1"));
           test_case "a type the module does not have gets a hint" `Quick
             (files_hint "`Shape` exposes the types `Shape` and `Size`"
                (with_shape "import Shape\nx : Shape.Colour = 1\nmain = 1"));
           test_case "a constructor where a type belongs" `Quick
             (files_reject
-               "main.mn:2:11: the module `Shape` has no type named `Circle`"
+               "main.nite:2:11: the module `Shape` has no type named `Circle`"
                (with_shape "import Shape\nx : Shape.Circle = 1\nmain = 1"));
           test_case "a constructor where a type belongs gets a hint" `Quick
             (files_hint
@@ -5411,7 +5413,7 @@ main = f(None)|});
                (with_shape "import Shape\nx : Shape.Circle = 1\nmain = 1"));
           test_case "a constructor the module does not have" `Quick
             (files_reject
-               "main.mn:2:14: the module `Shape` has no constructor named \
+               "main.nite:2:14: the module `Shape` has no constructor named \
                 `Triangle`"
                (with_shape "import Shape\nmain = Shape.Triangle"));
           test_case "a constructor the module does not have gets a hint" `Quick
@@ -5423,7 +5425,7 @@ main = f(None)|});
                (with_shape "import Shape\nmain = Shape.Size"));
           test_case "a constructor of a type the module keeps private" `Quick
             (files_reject
-               "main.mn:2:14: the constructor `Hidden` is private to `Shape`"
+               "main.nite:2:14: the constructor `Hidden` is private to `Shape`"
                (with_shape "import Shape\nmain = Shape.Hidden(1)"));
           test_case "a constructor of a private type gets a hint" `Quick
             (files_hint
@@ -5433,7 +5435,7 @@ main = f(None)|});
                (with_shape "import Shape\nmain = Shape.Hidden(1)"));
           test_case "a name that needs its module" `Quick
             (files_reject
-               "main.mn:2:8: there is no function named `area` in scope"
+               "main.nite:2:8: there is no function named `area` in scope"
                (with_shape "import Shape\nmain = area(Shape.unit)"));
           test_case "a name that needs its module gets a hint" `Quick
             (files_hint
@@ -5446,7 +5448,8 @@ main = f(None)|});
                 import, as in `import Shape exposing (unit)`"
                (with_shape "import Shape\nmain = unit"));
           test_case "a constructor that needs its module" `Quick
-            (files_reject "main.mn:2:8: there is no constructor named `Circle`"
+            (files_reject
+               "main.nite:2:8: there is no constructor named `Circle`"
                (with_shape "import Shape\nmain = Circle(1.0)"));
           test_case "a constructor that needs its module gets a hint" `Quick
             (files_hint
@@ -5463,7 +5466,7 @@ main = f(None)|});
                   "import Shape\n\
                    main = match Shape.unit with | Circle(_) -> 1 end"));
           test_case "a type that needs its module" `Quick
-            (files_reject "main.mn:2:5: there is no type named `Size`"
+            (files_reject "main.nite:2:5: there is no type named `Size`"
                (with_shape "import Shape\nx : Size = Shape.big\nmain = 1"));
           test_case "a type that needs its module gets a hint" `Quick
             (files_hint
@@ -5471,16 +5474,18 @@ main = f(None)|});
                 it in the import, as in `import Shape exposing (Size)`"
                (with_shape "import Shape\nx : Size = Shape.big\nmain = 1"));
           test_case "a module qualifies its own value" `Quick
-            (files_reject "A.mn:3:5: a module does not qualify its own names"
-               [ ("A.mn", "module A exposing (f, g)\nf = 1\ng = A.f") ]);
+            (files_reject "A.nite:3:5: a module does not qualify its own names"
+               [ ("A.nite", "module A exposing (f, g)\nf = 1\ng = A.f") ]);
           test_case "a module qualifies its own value gets a hint" `Quick
             (files_hint
                "write `f`: this file is the module `A`, and its own names \
                 stand without it"
-               [ ("A.mn", "module A exposing (f, g)\nf = 1\ng = A.f") ]);
+               [ ("A.nite", "module A exposing (f, g)\nf = 1\ng = A.f") ]);
           test_case "a module qualifies its own type" `Quick
-            (files_reject "A.mn:3:5: a module does not qualify its own names"
-               [ ("A.mn", "module A exposing (T, g)\ntype T = T\ng : A.T = T") ]);
+            (files_reject "A.nite:3:5: a module does not qualify its own names"
+               [
+                 ("A.nite", "module A exposing (T, g)\ntype T = T\ng : A.T = T");
+               ]);
           test_case "a standard module" `Quick
             (rejects "1:8: the module `Char` does not exist yet"
                "main = Char.is_digit(\"7\")");
@@ -5524,7 +5529,7 @@ main = f(None)|});
                "main = Bool.negate(True)");
           test_case "two colons, as in Rust" `Quick
             (files_reject
-               "main.mn:2:8: a name of a module is written with a dot, not \
+               "main.nite:2:8: a name of a module is written with a dot, not \
                 with `::`"
                (with_shape "import Shape\nmain = Shape::area(Shape.unit)"));
           test_case "two colons get a hint" `Quick
@@ -5532,7 +5537,7 @@ main = f(None)|});
                "write `Shape.area`; `::` puts an element in front of a list"
                (with_shape "import Shape\nmain = Shape::area(Shape.unit)"));
           test_case "a module on its own" `Quick
-            (files_reject "main.mn:2:8: there is no constructor named `Shape`"
+            (files_reject "main.nite:2:8: there is no constructor named `Shape`"
                (with_shape "import Shape\nmain = Shape"));
           test_case "a module on its own gets a hint" `Quick
             (files_hint
@@ -5547,21 +5552,22 @@ main = f(None)|});
         [
           test_case "a value the module does not have" `Quick
             (files_reject
-               "main.mn:1:24: the module `Shape` has no value named `perimeter`"
+               "main.nite:1:24: the module `Shape` has no value named \
+                `perimeter`"
                (with_shape "import Shape exposing (perimeter)\nmain = 1"));
           test_case "a value the module keeps private" `Quick
-            (files_reject "main.mn:1:24: `Shape` does not expose `secret`"
+            (files_reject "main.nite:1:24: `Shape` does not expose `secret`"
                (with_shape "import Shape exposing (secret)\nmain = 1"));
           test_case "a type the module keeps private" `Quick
-            (files_reject "main.mn:1:24: `Shape` does not expose `Hidden`"
+            (files_reject "main.nite:1:24: `Shape` does not expose `Hidden`"
                (with_shape "import Shape exposing (Hidden)\nmain = 1"));
           test_case "a type the module does not have" `Quick
             (files_reject
-               "main.mn:1:24: the module `Shape` has no type named `Colour`"
+               "main.nite:1:24: the module `Shape` has no type named `Colour`"
                (with_shape "import Shape exposing (Colour)\nmain = 1"));
           test_case "the constructors of a type that keeps them" `Quick
             (files_reject
-               "main.mn:1:24: `Shape` exposes the type `Size` without its \
+               "main.nite:1:24: `Shape` exposes the type `Size` without its \
                 constructors"
                (with_shape "import Shape exposing (Size(..))\nmain = 1"));
           test_case "the constructors of a type that keeps them get a hint"
@@ -5573,8 +5579,8 @@ main = f(None)|});
                (with_shape "import Shape exposing (Size(..))\nmain = 1"));
           test_case "a constructor on its own" `Quick
             (files_reject
-               "main.mn:1:24: `Circle` is a constructor, and a constructor is \
-                not listed on its own"
+               "main.nite:1:24: `Circle` is a constructor, and a constructor \
+                is not listed on its own"
                (with_shape "import Shape exposing (Circle)\nmain = 1"));
           test_case "a constructor on its own gets a hint" `Quick
             (files_hint
@@ -5583,30 +5589,30 @@ main = f(None)|});
                (with_shape "import Shape exposing (Circle)\nmain = 1"));
           test_case "a constructor of a type that keeps them, on its own" `Quick
             (files_reject
-               "main.mn:1:24: the constructor `Small` is private to `Shape`"
+               "main.nite:1:24: the constructor `Small` is private to `Shape`"
                (with_shape "import Shape exposing (Small)\nmain = 1"));
           test_case "a name twice" `Quick
-            (files_reject "main.mn:1:30: `area` is listed twice"
+            (files_reject "main.nite:1:30: `area` is listed twice"
                (with_shape "import Shape exposing (area, area)\nmain = 1"));
           test_case "a name twice gets a hint" `Quick
             (files_hint "remove one of the two"
                (with_shape "import Shape exposing (area, area)\nmain = 1"));
           test_case "a type twice, once with its constructors" `Quick
-            (files_reject "main.mn:1:31: `Shape` is listed twice"
+            (files_reject "main.nite:1:31: `Shape` is listed twice"
                (with_shape "import Shape exposing (Shape, Shape(..))\nmain = 1"));
           test_case "the main of a module" `Quick
             (files_reject
-               "main.mn:1:20: the `main` of a module cannot be used in another \
-                module"
+               "main.nite:1:20: the `main` of a module cannot be used in \
+                another module"
                [
-                 ("A.mn", "module A exposing (main)\nmain = 1");
-                 ("main.mn", "import A exposing (main)\nx = 1");
+                 ("A.nite", "module A exposing (main)\nmain = 1");
+                 ("main.nite", "import A exposing (main)\nx = 1");
                ]);
         ] );
       ( "clashes with imports",
         [
           test_case "a declaration" `Quick
-            (files_reject "main.mn:2:5: `area` is already defined"
+            (files_reject "main.nite:2:5: `area` is already defined"
                (with_shape
                   "import Shape exposing (area)\nfun area(x) = x\nmain = 1"));
           test_case "a declaration gets a hint" `Quick
@@ -5616,24 +5622,24 @@ main = f(None)|});
                (with_shape
                   "import Shape exposing (area)\nfun area(x) = x\nmain = 1"));
           test_case "a value" `Quick
-            (files_reject "main.mn:2:1: `unit` is already defined"
+            (files_reject "main.nite:2:1: `unit` is already defined"
                (with_shape "import Shape exposing (unit)\nunit = 1\nmain = 1"));
           test_case "a parameter" `Quick
-            (files_reject "main.mn:2:7: `area` is already defined"
+            (files_reject "main.nite:2:7: `area` is already defined"
                (with_shape
                   "import Shape exposing (area)\nfun f(area) = area\nmain = 1"));
           test_case "a parameter of an fn" `Quick
-            (files_reject "main.mn:2:14: `area` is already defined"
+            (files_reject "main.nite:2:14: `area` is already defined"
                (with_shape
                   "import Shape exposing (area)\n\
                    main = f(fn (area) -> area)\n\
                    fun f(g) = 1"));
           test_case "a local value" `Quick
-            (files_reject "main.mn:2:12: `area` is already defined"
+            (files_reject "main.nite:2:12: `area` is already defined"
                (with_shape
                   "import Shape exposing (area)\nmain = let area = 1 in area"));
           test_case "a name in a pattern" `Quick
-            (files_reject "main.mn:2:23: `area` is already defined"
+            (files_reject "main.nite:2:23: `area` is already defined"
                (with_shape
                   "import Shape exposing (area)\n\
                    main = match 1 with | area -> area end"));
@@ -5647,7 +5653,7 @@ main = f(None)|});
                   "import Shape exposing (area)\n\
                    main = match 1 with | area -> area end"));
           test_case "a type" `Quick
-            (files_reject "main.mn:2:6: the type `Shape` is already defined"
+            (files_reject "main.nite:2:6: the type `Shape` is already defined"
                (with_shape
                   "import Shape exposing (Shape)\ntype Shape = A\nmain = 1"));
           test_case "a type gets a hint" `Quick
@@ -5659,7 +5665,7 @@ main = f(None)|});
                   "import Shape exposing (Shape)\ntype Shape = A\nmain = 1"));
           test_case "a constructor" `Quick
             (files_reject
-               "main.mn:2:10: the constructor `Circle` is already defined"
+               "main.nite:2:10: the constructor `Circle` is already defined"
                (with_shape
                   "import Shape exposing (Shape(..))\ntype T = Circle\nmain = 1"));
           test_case "a constructor gets a hint" `Quick
@@ -5678,11 +5684,11 @@ main = f(None)|});
                    type T = Circle\n\
                    main = Circle"));
           test_case "a value that two imports list" `Quick
-            (files_reject "main.mn:2:20: `f` is already imported"
+            (files_reject "main.nite:2:20: `f` is already imported"
                [
-                 ("A.mn", "module A exposing (f)\nf = 1");
-                 ("B.mn", "module B exposing (f)\nf = 2");
-                 ( "main.mn",
+                 ("A.nite", "module A exposing (f)\nf = 1");
+                 ("B.nite", "module B exposing (f)\nf = 2");
+                 ( "main.nite",
                    "import A exposing (f)\nimport B exposing (f)\nmain = f" );
                ]);
           test_case "a value that two imports list gets a hint" `Quick
@@ -5690,26 +5696,26 @@ main = f(None)|});
                "`f` is also imported from `A`, on line 1; leave it out of one \
                 of the two lists, and write `B.f` for this one"
                [
-                 ("A.mn", "module A exposing (f)\nf = 1");
-                 ("B.mn", "module B exposing (f)\nf = 2");
-                 ( "main.mn",
+                 ("A.nite", "module A exposing (f)\nf = 1");
+                 ("B.nite", "module B exposing (f)\nf = 2");
+                 ( "main.nite",
                    "import A exposing (f)\nimport B exposing (f)\nmain = f" );
                ]);
           test_case "a type that two imports list" `Quick
-            (files_reject "main.mn:2:20: the type `T` is already imported"
+            (files_reject "main.nite:2:20: the type `T` is already imported"
                [
-                 ("A.mn", "module A exposing (T)\ntype T = A1");
-                 ("B.mn", "module B exposing (T)\ntype T = B1");
-                 ( "main.mn",
+                 ("A.nite", "module A exposing (T)\ntype T = A1");
+                 ("B.nite", "module B exposing (T)\ntype T = B1");
+                 ( "main.nite",
                    "import A exposing (T)\nimport B exposing (T)\nmain = 1" );
                ]);
           test_case "a constructor that two imports bring" `Quick
             (files_reject
-               "main.mn:2:20: the constructor `Zero` is already imported"
+               "main.nite:2:20: the constructor `Zero` is already imported"
                [
-                 ("A.mn", "module A exposing (T(..))\ntype T = Zero | A1");
-                 ("B.mn", "module B exposing (U(..))\ntype U = Zero | B1");
-                 ( "main.mn",
+                 ("A.nite", "module A exposing (T(..))\ntype T = Zero | A1");
+                 ("B.nite", "module B exposing (U(..))\ntype U = Zero | B1");
+                 ( "main.nite",
                    "import A exposing (T(..))\n\
                     import B exposing (U(..))\n\
                     main = 1" );
@@ -5720,9 +5726,9 @@ main = f(None)|});
                 `A`, on line 1; write `U` without the `(..)` here, and \
                 `B.Zero` for this one"
                [
-                 ("A.mn", "module A exposing (T(..))\ntype T = Zero | A1");
-                 ("B.mn", "module B exposing (U(..))\ntype U = Zero | B1");
-                 ( "main.mn",
+                 ("A.nite", "module A exposing (T(..))\ntype T = Zero | A1");
+                 ("B.nite", "module B exposing (U(..))\ntype U = Zero | B1");
+                 ( "main.nite",
                    "import A exposing (T(..))\n\
                     import B exposing (U(..))\n\
                     main = 1" );
@@ -5731,41 +5737,42 @@ main = f(None)|});
             (files_have_signatures
                [ "f : Int"; "main : Int" ]
                [
-                 ("A.mn", "module A exposing (f)\nf = 1");
-                 ("B.mn", "module B exposing (f)\nf = 2");
-                 ("main.mn", "import A\nimport B\nf = 3\nmain = A.f + B.f + f");
+                 ("A.nite", "module A exposing (f)\nf = 1");
+                 ("B.nite", "module B exposing (f)\nf = 2");
+                 ("main.nite", "import A\nimport B\nf = 3\nmain = A.f + B.f + f");
                ]);
         ] );
       ( "what a module exposes",
         [
           test_case "a value it does not declare" `Quick
-            (files_reject "A.mn:1:20: `f` is not declared in this file"
-               [ ("A.mn", "module A exposing (f)\nx = 1") ]);
+            (files_reject "A.nite:1:20: `f` is not declared in this file"
+               [ ("A.nite", "module A exposing (f)\nx = 1") ]);
           test_case "a value it does not declare gets a hint" `Quick
             (files_hint
                "a module exposes what it declares: declare `f` in this file, \
                 or take it out of the list"
-               [ ("A.mn", "module A exposing (f)\nx = 1") ]);
+               [ ("A.nite", "module A exposing (f)\nx = 1") ]);
           test_case "a type it does not declare" `Quick
-            (files_reject "A.mn:1:20: the type `T` is not declared in this file"
-               [ ("A.mn", "module A exposing (T)\nx = 1") ]);
+            (files_reject
+               "A.nite:1:20: the type `T` is not declared in this file"
+               [ ("A.nite", "module A exposing (T)\nx = 1") ]);
           test_case "a type it does not declare gets a hint" `Quick
             (files_hint
                "a module exposes what it declares: declare `type T = …` in \
                 this file, or take it out of the list"
-               [ ("A.mn", "module A exposing (T)\nx = 1") ]);
+               [ ("A.nite", "module A exposing (T)\nx = 1") ]);
           test_case "a name twice" `Quick
-            (files_reject "A.mn:1:23: `x` is listed twice"
-               [ ("A.mn", "module A exposing (x, x)\nx = 1") ]);
+            (files_reject "A.nite:1:23: `x` is listed twice"
+               [ ("A.nite", "module A exposing (x, x)\nx = 1") ]);
           test_case "a type twice" `Quick
-            (files_reject "A.mn:1:23: `T` is listed twice"
-               [ ("A.mn", "module A exposing (T, T(..))\ntype T = T") ]);
+            (files_reject "A.nite:1:23: `T` is listed twice"
+               [ ("A.nite", "module A exposing (T, T(..))\ntype T = T") ]);
           test_case "a constructor on its own" `Quick
             (files_reject
-               "A.mn:1:20: `Circle` is a constructor, and a constructor is not \
-                listed on its own"
+               "A.nite:1:20: `Circle` is a constructor, and a constructor is \
+                not listed on its own"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (Circle)\ntype Shape = Circle | Square" );
                ]);
           test_case "a constructor on its own gets a hint" `Quick
@@ -5773,63 +5780,64 @@ main = f(None)|});
                "a type is exposed with all of its constructors or with none: \
                 write `Shape(..)`, or `Shape` to keep them private"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (Circle)\ntype Shape = Circle | Square" );
                ]);
           test_case "a type and its constructor of the same name" `Quick
             (files_have_signatures
                [ "type T = T(Int)"; "x : T" ]
                [
-                 ("A.mn", "module A exposing (T, x)\ntype T = T(Int)\nx = T(1)");
+                 ( "A.nite",
+                   "module A exposing (T, x)\ntype T = T(Int)\nx = T(1)" );
                ]);
           test_case "a function of the standard library" `Quick
-            (files_reject "A.mn:1:20: `round` is not declared in this file"
-               [ ("A.mn", "module A exposing (round)\nx = 1") ]);
+            (files_reject "A.nite:1:20: `round` is not declared in this file"
+               [ ("A.nite", "module A exposing (round)\nx = 1") ]);
           test_case "a function of the standard library that it lists" `Quick
             (files_hint
                "it is imported from `Float`, and a module exposes only what it \
                 declares; a file that needs it imports `Float` too"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (round)\n\
                     import Float exposing (round)\n\
                     x = 1" );
                ]);
           test_case "a type of the standard library" `Quick
             (files_reject
-               "A.mn:1:20: the type `Option` is not declared in this file"
-               [ ("A.mn", "module A exposing (Option)\nx = 1") ]);
+               "A.nite:1:20: the type `Option` is not declared in this file"
+               [ ("A.nite", "module A exposing (Option)\nx = 1") ]);
           test_case "a type of the standard library gets a hint" `Quick
             (files_hint
                "`Option` is a type of the standard library, which every file \
                 has without an import"
-               [ ("A.mn", "module A exposing (Option)\nx = 1") ]);
+               [ ("A.nite", "module A exposing (Option)\nx = 1") ]);
           test_case "a type of the standard library with its constructors"
             `Quick
             (files_hint
                "`Result` is a type of the standard library, which every file \
                 has without an import"
-               [ ("A.mn", "module A exposing (Result(..), x)\nx = Ok(1)") ]);
+               [ ("A.nite", "module A exposing (Result(..), x)\nx = Ok(1)") ]);
           test_case "a constructor of the standard library" `Quick
             (files_reject
-               "A.mn:1:20: `Some` is a constructor, and a constructor is not \
+               "A.nite:1:20: `Some` is a constructor, and a constructor is not \
                 listed on its own"
-               [ ("A.mn", "module A exposing (Some)\nx = 1") ]);
+               [ ("A.nite", "module A exposing (Some)\nx = 1") ]);
           test_case "a constructor of the standard library gets a hint" `Quick
             (files_hint
                "`Some` is a constructor of `Option`, a type of the standard \
                 library, which every file has without an import"
-               [ ("A.mn", "module A exposing (Some)\nx = 1") ]);
+               [ ("A.nite", "module A exposing (Some)\nx = 1") ]);
           test_case "a constructor it imports" `Quick
             (files_reject
-               "B.mn:1:20: `Circle` is a constructor, and a constructor is not \
-                listed on its own"
+               "B.nite:1:20: `Circle` is a constructor, and a constructor is \
+                not listed on its own"
                (with_shape
                   "module B exposing (Circle)\n\
                    import Shape exposing (Shape(..))\n\
                    x = 1"
                |> List.map (fun (path, source) ->
-                   ((if path = "main.mn" then "B.mn" else path), source))));
+                   ((if path = "main.nite" then "B.nite" else path), source))));
           test_case "a constructor it imports gets a hint" `Quick
             (files_hint
                "it is imported from `Shape`, and a module exposes only what it \
@@ -5839,28 +5847,28 @@ main = f(None)|});
                    import Shape exposing (Shape(..))\n\
                    x = 1"
                |> List.map (fun (path, source) ->
-                   ((if path = "main.mn" then "B.mn" else path), source))));
+                   ((if path = "main.nite" then "B.nite" else path), source))));
           test_case "a value of a type of the standard library" `Quick
             (files_have_signatures [ "main : Option(Int)" ]
                [
-                 ("A.mn", "module A exposing (x)\nx : Option(Int) = None");
-                 ("main.mn", "import A\nmain = A.x");
+                 ("A.nite", "module A exposing (x)\nx : Option(Int) = None");
+                 ("main.nite", "import A\nmain = A.x");
                ]);
           test_case "a built-in type" `Quick
             (files_hint
                "`Int` is a built-in type, which every file has without an \
                 import"
-               [ ("A.mn", "module A exposing (Int)\nx = 1") ]);
+               [ ("A.nite", "module A exposing (Int)\nx = 1") ]);
           test_case "Bool" `Quick
             (files_hint
                "`Bool` is a built-in type, which every file has without an \
                 import"
-               [ ("A.mn", "module A exposing (Bool(..))\nx = 1") ]);
+               [ ("A.nite", "module A exposing (Bool(..))\nx = 1") ]);
           test_case "a value it imports" `Quick
-            (files_reject "B.mn:1:20: `make` is not declared in this file"
+            (files_reject "B.nite:1:20: `make` is not declared in this file"
                [
                  boxed;
-                 ( "B.mn",
+                 ( "B.nite",
                    "module B exposing (make)\nimport A exposing (make)\nx = 1"
                  );
                ]);
@@ -5870,28 +5878,30 @@ main = f(None)|});
                 declares; a file that needs it imports `A` too"
                [
                  boxed;
-                 ( "B.mn",
+                 ( "B.nite",
                    "module B exposing (make)\nimport A exposing (make)\nx = 1"
                  );
                ]);
           test_case "a type it imports" `Quick
-            (files_reject "B.mn:1:20: the type `T` is not declared in this file"
+            (files_reject
+               "B.nite:1:20: the type `T` is not declared in this file"
                [
                  boxed;
-                 ("B.mn", "module B exposing (T)\nimport A exposing (T)\nx = 1");
+                 ( "B.nite",
+                   "module B exposing (T)\nimport A exposing (T)\nx = 1" );
                ]);
           test_case "a list error comes before a type error" `Quick
-            (files_reject "A.mn:1:20: `f` is not declared in this file"
-               [ ("A.mn", "module A exposing (f)\nx = 1 + \"a\"") ]);
+            (files_reject "A.nite:1:20: `f` is not declared in this file"
+               [ ("A.nite", "module A exposing (f)\nx = 1 + \"a\"") ]);
         ] );
       ( "exposed types",
         [
           test_case "a function that returns a private type" `Quick
             (files_reject
-               "A.mn:1:20: `f` is exposed, but its type mentions `Size`, which \
-                is private"
+               "A.nite:1:20: `f` is exposed, but its type mentions `Size`, \
+                which is private"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (f)\n\
                     type Size = Small | Big\n\
                     fun f(x) = if x then Small else Big" );
@@ -5901,17 +5911,17 @@ main = f(None)|});
                "the type of `f` is `(Bool) -> Size`; add `Size` to the list, \
                 which exposes the type and keeps its constructors private"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (f)\n\
                     type Size = Small | Big\n\
                     fun f(x) = if x then Small else Big" );
                ]);
           test_case "a function that takes a private type" `Quick
             (files_reject
-               "A.mn:1:20: `f` is exposed, but its type mentions `Size`, which \
-                is private"
+               "A.nite:1:20: `f` is exposed, but its type mentions `Size`, \
+                which is private"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (f)\n\
                     type Size = Small | Big\n\
                     fun f(size : Size) = 1" );
@@ -5921,17 +5931,17 @@ main = f(None)|});
                "the type of `xs` is `List(Size)`; add `Size` to the list, \
                 which exposes the type and keeps its constructors private"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (xs)\n\
                     type Size = Small | Big\n\
                     xs = [Small]" );
                ]);
           test_case "a constructor that carries one" `Quick
             (files_reject
-               "A.mn:1:20: `Shape(..)` exposes the constructor `Sized`, and \
+               "A.nite:1:20: `Shape(..)` exposes the constructor `Sized`, and \
                 its data mentions `Size`, which is private"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (Shape(..))\n\
                     type Size = Small | Big\n\
                     type Shape = Sized(List(Size)) | Dot" );
@@ -5942,7 +5952,7 @@ main = f(None)|});
                 constructors private; or write `Shape` without the `(..)`, \
                 which keeps `Sized` private too"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (Shape(..))\n\
                     type Size = Small | Big\n\
                     type Shape = Sized(List(Size)) | Dot" );
@@ -5951,7 +5961,7 @@ main = f(None)|});
             (files_have_signatures
                [ "type Size = Small | Big"; "type Shape = Sized(Size) | Dot" ]
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (Shape)\n\
                     type Size = Small | Big\n\
                     type Shape = Sized(Size) | Dot" );
@@ -5960,7 +5970,7 @@ main = f(None)|});
             (files_have_signatures
                [ "type Size = Small | Big"; "fun f(x : Bool) : Size" ]
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (f, Size)\n\
                     type Size = Small | Big\n\
                     fun f(x) = if x then Small else Big" );
@@ -5969,7 +5979,7 @@ main = f(None)|});
             (files_have_signatures [ "fun f(n : Int) : A.T" ]
                [
                  boxed;
-                 ( "B.mn",
+                 ( "B.nite",
                    "module B exposing (f)\nimport A\nfun f(n) = A.make(n)" );
                ]);
           test_case "a private function can use a private type" `Quick
@@ -5978,7 +5988,7 @@ main = f(None)|});
                  "type Size = Small | Big"; "fun f(x : Bool) : Size"; "y : Int";
                ]
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (y)\n\
                     type Size = Small | Big\n\
                     fun f(x) = if x then Small else Big\n\
@@ -5986,15 +5996,15 @@ main = f(None)|});
                ]);
           test_case "main follows the rule" `Quick
             (files_reject
-               "A.mn:1:20: `main` is exposed, but its type mentions `R`, which \
-                is private"
-               [ ("A.mn", "module A exposing (main)\ntype R = R\nmain = R") ]);
+               "A.nite:1:20: `main` is exposed, but its type mentions `R`, \
+                which is private"
+               [ ("A.nite", "module A exposing (main)\ntype R = R\nmain = R") ]);
         ] );
       ( "opaque types",
         [
           test_case "a constructor in an expression" `Quick
             (files_reject
-               "main.mn:2:14: the constructor `Small` is private to `Shape`"
+               "main.nite:2:14: the constructor `Small` is private to `Shape`"
                (with_shape "import Shape\nmain = Shape.Small"));
           test_case "a constructor in an expression gets a hint" `Quick
             (files_hint
@@ -6004,12 +6014,12 @@ main = f(None)|});
                (with_shape "import Shape\nmain = Shape.Small"));
           test_case "a constructor in a pattern" `Quick
             (files_reject
-               "main.mn:2:37: the constructor `Small` is private to `Shape`"
+               "main.nite:2:37: the constructor `Small` is private to `Shape`"
                (with_shape
                   "import Shape\n\
                    main = match Shape.big with | Shape.Small -> 1 | _ -> 2 end"));
           test_case "a constructor without its module" `Quick
-            (files_reject "main.mn:2:8: there is no constructor named `Small`"
+            (files_reject "main.nite:2:8: there is no constructor named `Small`"
                (with_shape "import Shape exposing (Size)\nmain = Small"));
           test_case "a constructor without its module has the usual hint" `Quick
             (files_hint
@@ -6026,7 +6036,7 @@ main = f(None)|});
                   "import Shape\nmain = match Shape.big with | _ -> 1 end"));
           test_case "a match with a number" `Quick
             (files_reject
-               "main.mn:2:31: this pattern is an Int, but the value matched \
+               "main.nite:2:31: this pattern is an Int, but the value matched \
                 here is a Shape.Size"
                (with_shape
                   "import Shape\nmain = match Shape.big with | 1 -> 1 end"));
@@ -6047,42 +6057,42 @@ main = f(None)|});
                (with_shape "import Shape exposing (Size)\nmain = Size"));
           test_case "one that holds a function" `Quick
             (files_reject
-               "main.mn:2:8: `==` cannot compare functions, but this is an \
+               "main.nite:2:8: `==` cannot compare functions, but this is an \
                 A.H, which holds one"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (H, h)\n\
                     type H = H((Int) -> Int)\n\
                     h = H(fn (x) -> x)" );
-                 ("main.mn", "import A\nmain = A.h == A.h");
+                 ("main.nite", "import A\nmain = A.h == A.h");
                ]);
           test_case "one that holds a function gets a hint" `Quick
             (files_hint
                "a value of `A.H` holds a function, and two functions cannot be \
                 tested for being the same"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (H, h)\n\
                     type H = H((Int) -> Int)\n\
                     h = H(fn (x) -> x)" );
-                 ("main.mn", "import A\nmain = A.h == A.h");
+                 ("main.nite", "import A\nmain = A.h == A.h");
                ]);
         ] );
       ( "types across modules",
         [
           test_case "a type is written with its module" `Quick
             (files_reject
-               "main.mn:2:19: argument 1 of `Shape.area` must be a \
+               "main.nite:2:19: argument 1 of `Shape.area` must be a \
                 Shape.Shape, but this is an Int"
                (with_shape "import Shape\nmain = Shape.area(1)"));
           test_case "a type that the import lists is written alone" `Quick
             (files_reject
-               "main.mn:2:19: argument 1 of `Shape.area` must be a Shape, but \
-                this is an Int"
+               "main.nite:2:19: argument 1 of `Shape.area` must be a Shape, \
+                but this is an Int"
                (with_shape "import Shape exposing (Shape)\nmain = Shape.area(1)"));
           test_case "a constructor in a coverage message has its module" `Quick
             (files_reject
-               "main.mn:2:8: this `match` does not cover every case: nothing \
+               "main.nite:2:8: this `match` does not cover every case: nothing \
                 matches `Shape.Rectangle(_, _)`"
                (with_shape
                   "import Shape\n\
@@ -6090,14 +6100,14 @@ main = f(None)|});
           test_case "a listed constructor in a coverage message stands alone"
             `Quick
             (files_reject
-               "main.mn:2:8: this `match` does not cover every case: nothing \
+               "main.nite:2:8: this `match` does not cover every case: nothing \
                 matches `Rectangle(_, _)`"
                (with_shape
                   "import Shape exposing (Shape(..))\n\
                    main = match Shape.unit with | Circle(_) -> 1 end"));
           test_case "a branch that repeats a constructor written another way"
             `Quick
-            (files_reject "main.mn:4:5: this branch can never be chosen"
+            (files_reject "main.nite:4:5: this branch can never be chosen"
                (with_shape
                   "import Shape exposing (Shape(..))\n\
                    main = match Shape.unit with\n\
@@ -6110,38 +6120,40 @@ main = f(None)|});
                [ "fun same(x : A.T) : Bool"; "main : A.T" ]
                [
                  boxed;
-                 ("B.mn", "module B exposing (get)\nimport A\nget = A.make(3)");
-                 ("main.mn", "import B\nfun same(x) = x == B.get\nmain = B.get");
+                 ("B.nite", "module B exposing (get)\nimport A\nget = A.make(3)");
+                 ( "main.nite",
+                   "import B\nfun same(x) = x == B.get\nmain = B.get" );
                ]);
           test_case "such a type in a message" `Quick
             (files_reject
-               "main.mn:2:8: `+` needs an Int on each side, but this is an A.T"
+               "main.nite:2:8: `+` needs an Int on each side, but this is an \
+                A.T"
                [
                  boxed;
-                 ("B.mn", "module B exposing (get)\nimport A\nget = A.make(3)");
-                 ("main.mn", "import B\nmain = B.get + 1");
+                 ("B.nite", "module B exposing (get)\nimport A\nget = A.make(3)");
+                 ("main.nite", "import B\nmain = B.get + 1");
                ]);
           test_case "two types of one name are not the same type" `Quick
             (files_reject
-               "main.mn:4:17: argument 1 of `A.make_a` must be an A.T, but \
+               "main.nite:4:17: argument 1 of `A.make_a` must be an A.T, but \
                 this is a T"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (T, make_a)\n\
                     type T = T\n\
                     fun make_a(t : T) = t" );
-                 ("main.mn", "import A\ntype T = T\nx = 1\nmain = A.make_a(T)");
+                 ("main.nite", "import A\ntype T = T\nx = 1\nmain = A.make_a(T)");
                ]);
           test_case "a type that holds a function, with its constructors" `Quick
             (files_hint
                "the constructor `A.H` of `A.H` carries a function, and two \
                 functions cannot be tested for being the same"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (H(..), h)\n\
                     type H = H((Int) -> Int)\n\
                     h = H(fn (x) -> x)" );
-                 ("main.mn", "import A\nmain = A.h == A.h");
+                 ("main.nite", "import A\nmain = A.h == A.h");
                ]);
           test_case "a type that holds one of another module" `Quick
             (files_hint
@@ -6149,19 +6161,19 @@ main = f(None)|});
                 holds a function, and two functions cannot be tested for being \
                 the same"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (H(..), h)\n\
                     type H = H((Int) -> Int)\n\
                     h = H(fn (x) -> x)" );
-                 ( "main.mn",
+                 ( "main.nite",
                    "import A\ntype W = W(A.H)\nmain = W(A.h) == W(A.h)" );
                ]);
           test_case "an error in a module names its file" `Quick
             (files_reject
-               "A.mn:2:9: `+` needs an Int on each side, but this is a String"
+               "A.nite:2:9: `+` needs an Int on each side, but this is a String"
                [
-                 ("A.mn", "module A exposing (f)\nf = 1 + \"a\"");
-                 ("main.mn", "import A\nmain = A.f + True");
+                 ("A.nite", "module A exposing (f)\nf = 1 + \"a\"");
+                 ("main.nite", "import A\nmain = A.f + True");
                ]);
         ] );
       ( "modules in directories",
@@ -6182,13 +6194,13 @@ main = f(None)|});
                    main = area(grow(Circle(1.0)))"));
           test_case "a type is written with the whole name" `Quick
             (files_reject
-               "main.mn:2:28: argument 1 of `Geometry.Shape.area` must be a \
+               "main.nite:2:28: argument 1 of `Geometry.Shape.area` must be a \
                 Geometry.Shape.Shape, but this is an Int"
                (with_geometry
                   "import Geometry.Shape\nmain = Geometry.Shape.area(1)"));
           test_case "a pattern has the whole name in front" `Quick
             (files_reject
-               "main.mn:2:8: this `match` does not cover every case: nothing \
+               "main.nite:2:8: this `match` does not cover every case: nothing \
                 matches `Geometry.Shape.Rectangle(_, _)`"
                (with_geometry
                   "import Geometry.Shape\n\
@@ -6197,7 +6209,7 @@ main = f(None)|});
                   \  end"));
           test_case "two modules can end in one name" `Quick
             (files_reject
-               "main.mn:3:28: argument 1 of `Geometry.Shape.area` must be a \
+               "main.nite:3:28: argument 1 of `Geometry.Shape.area` must be a \
                 Geometry.Shape.Shape, but this is a Drawing.Shape.Shape"
                (with_geometry
                   "import Geometry.Shape\n\
@@ -6205,15 +6217,15 @@ main = f(None)|});
                    main = Geometry.Shape.area(Drawing.Shape.unit)"));
           test_case "a module that is not imported" `Quick
             (files_reject
-               "main.mn:1:8: the module `Geometry.Shape` is not imported"
-               [ ("main.mn", "main = Geometry.Shape.area(1)") ]);
+               "main.nite:1:8: the module `Geometry.Shape` is not imported"
+               [ ("main.nite", "main = Geometry.Shape.area(1)") ]);
           test_case "a module that is not imported gets a hint" `Quick
             (files_hint
                "a name of another module needs an import: write `import \
                 Geometry.Shape` above the first declaration of this file"
-               [ ("main.mn", "main = Geometry.Shape.area(1)") ]);
+               [ ("main.nite", "main = Geometry.Shape.area(1)") ]);
           test_case "the last name alone is not the module" `Quick
-            (files_reject "main.mn:2:8: the module `Shape` is not imported"
+            (files_reject "main.nite:2:8: the module `Shape` is not imported"
                (with_geometry
                   "import Geometry.Shape\n\
                    main = Shape.area(Geometry.Shape.unit)"));
@@ -6231,9 +6243,9 @@ main = f(None)|});
                 write `Geometry.Solid.Cube.side`, or call the module `Cube` \
                 with `import Geometry.Solid.Cube as Cube`"
                [
-                 ( "Geometry/Solid/Cube.mn",
+                 ( "Geometry/Solid/Cube.nite",
                    "module Geometry.Solid.Cube exposing (side)\nside = 2" );
-                 ( "main.mn",
+                 ( "main.nite",
                    "import Geometry.Solid.Cube\nmain = Solid.Cube.side" );
                ]);
           test_case "the last name of two modules gets a hint" `Quick
@@ -6246,7 +6258,7 @@ main = f(None)|});
                    import Drawing.Shape\n\
                    main = Shape.area(1)"));
           test_case "the last name where it is a type" `Quick
-            (files_reject "main.mn:2:8: `Shape` is a type, not a module"
+            (files_reject "main.nite:2:8: `Shape` is a type, not a module"
                (with_geometry
                   "import Geometry.Shape exposing (Shape(..))\n\
                    main = Shape.area(Circle(1.0))"));
@@ -6267,45 +6279,47 @@ main = f(None)|});
                    main = Shape.Circle(1.0)"));
           test_case "a module does not qualify its own names" `Quick
             (files_reject
-               "Geometry/Shape.mn:3:9: a module does not qualify its own names"
+               "Geometry/Shape.nite:3:9: a module does not qualify its own \
+                names"
                [
-                 ( "Geometry/Shape.mn",
+                 ( "Geometry/Shape.nite",
                    "module Geometry.Shape exposing (side, twice)\n\
                     side = 2\n\
                     twice = Geometry.Shape.side * 2" );
-                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ("main.nite", "import Geometry.Shape\nmain = 1");
                ]);
           test_case "nor by its last name" `Quick
             (files_reject
-               "Geometry/Shape.mn:3:9: a module does not qualify its own names"
+               "Geometry/Shape.nite:3:9: a module does not qualify its own \
+                names"
                [
-                 ( "Geometry/Shape.mn",
+                 ( "Geometry/Shape.nite",
                    "module Geometry.Shape exposing (side, twice)\n\
                     side = 2\n\
                     twice = Shape.side * 2" );
-                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ("main.nite", "import Geometry.Shape\nmain = 1");
                ]);
           test_case "its own names stand without it" `Quick
             (files_hint
                "write `side`: this file is the module `Geometry.Shape`, and \
                 its own names stand without it"
                [
-                 ( "Geometry/Shape.mn",
+                 ( "Geometry/Shape.nite",
                    "module Geometry.Shape exposing (side, twice)\n\
                     side = 2\n\
                     twice = Shape.side * 2" );
-                 ("main.mn", "import Geometry.Shape\nmain = 1");
+                 ("main.nite", "import Geometry.Shape\nmain = 1");
                ]);
           test_case "a private name is private to the whole name" `Quick
             (files_reject
-               "main.mn:2:23: `Geometry.Shape` does not expose `secret`"
+               "main.nite:2:23: `Geometry.Shape` does not expose `secret`"
                (with_geometry
                   "import Geometry.Shape\nmain = Geometry.Shape.secret"));
           test_case "an entry in a directory can be run" `Quick
             (files_have_signatures ~runs:true [ "main : Float" ]
                [
                  geometry;
-                 ( "Geometry/Demo.mn",
+                 ( "Geometry/Demo.nite",
                    "module Geometry.Demo exposing (main)\n\
                     import Geometry.Shape as Shape\n\
                     main = Shape.area(Shape.unit)" );
@@ -6343,7 +6357,7 @@ main = f(None)|});
                    main = round(G.Circle(1.0))"));
           test_case "it is the module's only name" `Quick
             (files_reject
-               "main.mn:2:8: `Geometry.Shape` is called `Shape` in this file"
+               "main.nite:2:8: `Geometry.Shape` is called `Shape` in this file"
                (with_geometry
                   "import Geometry.Shape as Shape\n\
                    main = Geometry.Shape.area(Shape.unit)"));
@@ -6355,11 +6369,11 @@ main = f(None)|});
                   "import Geometry.Shape as Shape\n\
                    main = Geometry.Shape.area(Shape.unit)"));
           test_case "also for a module without dots" `Quick
-            (files_reject "main.mn:2:8: `Shape` is called `S` in this file"
+            (files_reject "main.nite:2:8: `Shape` is called `S` in this file"
                (with_shape "import Shape as S\nmain = Shape.area(S.unit)"));
           test_case "also in a type" `Quick
             (files_reject
-               "main.mn:2:11: `Geometry.Shape` is called `Shape` in this file"
+               "main.nite:2:11: `Geometry.Shape` is called `Shape` in this file"
                (with_geometry
                   "import Geometry.Shape as Shape\n\
                    fun f(s : Geometry.Shape.Shape) = 1\n\
@@ -6374,13 +6388,13 @@ main = f(None)|});
                    main = 1"));
           test_case "also for a constructor" `Quick
             (files_reject
-               "main.mn:2:8: `Geometry.Shape` is called `Shape` in this file"
+               "main.nite:2:8: `Geometry.Shape` is called `Shape` in this file"
                (with_geometry
                   "import Geometry.Shape as Shape\n\
                    main = Geometry.Shape.Circle(1.0)"));
           test_case "also in a pattern" `Quick
             (files_reject
-               "main.mn:3:5: `Geometry.Shape` is called `Shape` in this file"
+               "main.nite:3:5: `Geometry.Shape` is called `Shape` in this file"
                (with_geometry
                   "import Geometry.Shape as Shape\n\
                    main = match Shape.unit with\n\
@@ -6394,27 +6408,27 @@ main = f(None)|});
                   "import Geometry.Shape as S\nmain = Shape.area(S.unit)"));
           test_case "a type is written with it" `Quick
             (files_reject
-               "main.mn:2:19: argument 1 of `Shape.area` must be a \
+               "main.nite:2:19: argument 1 of `Shape.area` must be a \
                 Shape.Shape, but this is an Int"
                (with_geometry
                   "import Geometry.Shape as Shape\nmain = Shape.area(1)"));
           test_case "a type that the import lists is written alone" `Quick
             (files_reject
-               "main.mn:2:19: argument 1 of `Shape.area` must be a Shape, but \
-                this is an Int"
+               "main.nite:2:19: argument 1 of `Shape.area` must be a Shape, \
+                but this is an Int"
                (with_geometry
                   "import Geometry.Shape as Shape exposing (Shape)\n\
                    main = Shape.area(1)"));
           test_case "a constructor in a coverage message has it" `Quick
             (files_reject
-               "main.mn:2:8: this `match` does not cover every case: nothing \
+               "main.nite:2:8: this `match` does not cover every case: nothing \
                 matches `Form.Rectangle(_, _)`"
                (with_geometry
                   "import Geometry.Shape as Form\n\
                    main = match Form.unit with | Form.Circle(_) -> 1 end"));
           test_case "two modules that end in one name, apart" `Quick
             (files_reject
-               "main.mn:3:19: argument 1 of `Shape.area` must be a \
+               "main.nite:3:19: argument 1 of `Shape.area` must be a \
                 Shape.Shape, but this is a Sketch.Shape"
                (with_geometry
                   "import Geometry.Shape as Shape\n\
@@ -6423,7 +6437,7 @@ main = f(None)|});
           test_case "a type of the file with the same name is another type"
             `Quick
             (files_reject
-               "main.mn:4:16: argument 2 of `f` must be a Shape.Shape, but \
+               "main.nite:4:16: argument 2 of `f` must be a Shape.Shape, but \
                 this is a Shape"
                (with_geometry
                   "import Geometry.Shape as Shape\n\
@@ -6432,34 +6446,34 @@ main = f(None)|});
                    main = f(Mine, Mine)"));
           test_case "a type of a module the file does not import" `Quick
             (files_reject
-               "main.mn:2:8: `+` needs an Int on each side, but this is a \
+               "main.nite:2:8: `+` needs an Int on each side, but this is a \
                 Geometry.Shape.Shape"
                [
                  geometry;
-                 ( "Pen.mn",
+                 ( "Pen.nite",
                    "module Pen exposing (favourite)\n\
                     import Geometry.Shape as Shape\n\
                     favourite = Shape.unit" );
-                 ("main.mn", "import Pen\nmain = Pen.favourite + 1");
+                 ("main.nite", "import Pen\nmain = Pen.favourite + 1");
                ]);
           test_case "the same type where the file imports the module" `Quick
             (files_reject
-               "main.mn:3:8: `+` needs an Int on each side, but this is a \
+               "main.nite:3:8: `+` needs an Int on each side, but this is a \
                 Form.Shape"
                [
                  geometry;
-                 ( "Pen.mn",
+                 ( "Pen.nite",
                    "module Pen exposing (favourite)\n\
                     import Geometry.Shape as Shape\n\
                     favourite = Shape.unit" );
-                 ( "main.mn",
+                 ( "main.nite",
                    "import Pen\n\
                     import Geometry.Shape as Form\n\
                     main = Pen.favourite + 1" );
                ]);
           test_case "a message about the module has its own name" `Quick
             (files_reject
-               "main.mn:2:14: `Geometry.Shape` does not expose `secret`"
+               "main.nite:2:14: `Geometry.Shape` does not expose `secret`"
                (with_geometry
                   "import Geometry.Shape as Shape\nmain = Shape.secret"));
           test_case "and so has the hint" `Quick
@@ -6471,13 +6485,13 @@ main = f(None)|});
                   "import Geometry.Shape as Shape\nmain = Shape.secret"));
           test_case "a name that the module does not have" `Quick
             (files_reject
-               "main.mn:2:14: the module `Geometry.Shape` has no value named \
+               "main.nite:2:14: the module `Geometry.Shape` has no value named \
                 `missing`"
                (with_geometry
                   "import Geometry.Shape as Shape\nmain = Shape.missing"));
           test_case "a private name in the list of the import" `Quick
             (files_reject
-               "main.mn:1:42: `Geometry.Shape` does not expose `secret`"
+               "main.nite:1:42: `Geometry.Shape` does not expose `secret`"
                (with_geometry
                   "import Geometry.Shape as Shape exposing (secret)\nmain = 1"));
           test_case "a value that needs it in front" `Quick
@@ -6512,7 +6526,7 @@ main = f(None)|});
                    import Drawing.Shape as Sketch\n\
                    main = unit"));
           test_case "a name that two imports list" `Quick
-            (files_reject "main.mn:2:37: `area` is already imported"
+            (files_reject "main.nite:2:37: `area` is already imported"
                (with_geometry
                   "import Geometry.Shape as S exposing (area)\n\
                    import Drawing.Shape as D exposing (area)\n\
@@ -6568,11 +6582,11 @@ main = f(None)|});
           test_case "in a module of a program too" `Quick
             (files_have_signatures [ "main : Option(Int)" ]
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (first)\n\
                     fun first(list) =\n\
                    \  match list with | [] -> None | x :: _ -> Some(x) end" );
-                 ("main.mn", "import A\nmain = A.first([1, 2])");
+                 ("main.nite", "import A\nmain = A.first([1, 2])");
                ]);
           test_case "a type named Option" `Quick
             (rejects "1:6: the type `Option` is already defined"
@@ -6598,10 +6612,11 @@ main = f(None)|});
                 another name"
                "type Validation = Ok | Invalid(String)\nmain = 1");
           test_case "a constructor of that name in a module of a program" `Quick
-            (files_reject "A.mn:2:10: the constructor `None` is already defined"
+            (files_reject
+               "A.nite:2:10: the constructor `None` is already defined"
                [
-                 ("A.mn", "module A exposing (T(..))\ntype T = None | A1");
-                 ("main.mn", "import A\nmain = 1");
+                 ("A.nite", "module A exposing (T(..))\ntype T = None | A1");
+                 ("main.nite", "import A\nmain = 1");
                ]);
           test_case "a value can have the name of a module" `Quick
             (accepts "Int" "fun option(n) = n\nmain = option(1)");
@@ -6618,28 +6633,28 @@ main = f(None)|});
                "import Int exposing (to_float)\nmain = Some(to_float(1))");
           test_case "a type that an import lists and every file has" `Quick
             (files_reject ~library:lookalikes
-               "main.mn:1:23: the type `Option` is already imported"
-               [ ("main.mn", "import Unit exposing (Option)\nmain = 1") ]);
+               "main.nite:1:23: the type `Option` is already imported"
+               [ ("main.nite", "import Unit exposing (Option)\nmain = 1") ]);
           test_case "a type that an import lists and every file has gets a hint"
             `Quick
             (files_hint ~library:lookalikes
                "every file has the `Option` of the standard library without an \
                 import; leave it out of this list, and write `Unit.Option` for \
                 this one"
-               [ ("main.mn", "import Unit exposing (Option)\nmain = 1") ]);
+               [ ("main.nite", "import Unit exposing (Option)\nmain = 1") ]);
           test_case "that type by the name of its module" `Quick
             (files_have_signatures ~library:lookalikes
                [ "x : Unit.Option"; "main : Option(Unit.Option)" ]
                [
-                 ( "main.mn",
+                 ( "main.nite",
                    "import Unit\nx : Unit.Option = Unit.chosen\nmain = Some(x)"
                  );
                ]);
           test_case "a constructor that an import brings and every file has"
             `Quick
             (files_reject ~library:lookalikes
-               "main.mn:1:23: the constructor `None` is already imported"
-               [ ("main.mn", "import Unit exposing (Choice(..))\nmain = 1") ]);
+               "main.nite:1:23: the constructor `None` is already imported"
+               [ ("main.nite", "import Unit exposing (Choice(..))\nmain = 1") ]);
           test_case
             "a constructor that an import brings and every file has gets a hint"
             `Quick
@@ -6647,38 +6662,38 @@ main = f(None)|});
                "`None` is also a constructor of `Option`, a type of the \
                 standard library that every file has without an import; write \
                 `Choice` without the `(..)` here, and `Unit.None` for this one"
-               [ ("main.mn", "import Unit exposing (Choice(..))\nmain = 1") ]);
+               [ ("main.nite", "import Unit exposing (Choice(..))\nmain = 1") ]);
           test_case "that constructor by the name of its module" `Quick
             (files_have_signatures ~library:lookalikes [ "main : List(Bool)" ]
                [
-                 ( "main.mn",
+                 ( "main.nite",
                    "import Unit exposing (Choice)\n\
                     main = [Unit.None == Unit.Other, None == Some(1)]" );
                ]);
           test_case "a file of the library has only what it imports" `Quick
             (files_reject
                ~library:(with_unit "module Unit exposing (x)\nx = Some(1)")
-               "midnite/Unit.mn:2:5: there is no constructor named `Some`"
-               [ ("main.mn", "import Unit\nmain = Unit.x") ]);
+               "midnite/Unit.nite:2:5: there is no constructor named `Some`"
+               [ ("main.nite", "import Unit\nmain = Unit.x") ]);
           test_case "a file of the library names a module it does not import"
             `Quick
             (files_reject
                ~library:
                  (with_unit "module Unit exposing (x)\nx = Float.round(1.5)")
-               "midnite/Unit.mn:2:5: the module `Float` is not imported"
-               [ ("main.mn", "import Unit\nmain = Unit.x") ]);
+               "midnite/Unit.nite:2:5: the module `Float` is not imported"
+               [ ("main.nite", "import Unit\nmain = Unit.x") ]);
           test_case "a module of the library that a file does not import" `Quick
             (files_reject
                ~library:(with_unit "module Unit exposing (one)\none = 1")
-               "main.mn:1:8: the module `Unit` is not imported"
-               [ ("main.mn", "main = Unit.one") ]);
+               "main.nite:1:8: the module `Unit` is not imported"
+               [ ("main.nite", "main = Unit.one") ]);
           test_case "a module of the library that is not imported gets a hint"
             `Quick
             (files_hint
                ~library:(with_unit "module Unit exposing (one)\none = 1")
                "a name of another module needs an import: write `import Unit` \
                 above the first declaration of this file"
-               [ ("main.mn", "main = Unit.one") ]);
+               [ ("main.nite", "main = Unit.one") ]);
           test_case "a file of the library imports what it uses" `Quick
             (files_have_signatures
                ~library:
@@ -6687,50 +6702,53 @@ main = f(None)|});
                      import Option exposing (Option(..))\n\
                      x = Some(1)")
                [ "main : Option(Int)" ]
-               [ ("main.mn", "import Unit\nmain = Unit.x") ]);
+               [ ("main.nite", "import Unit\nmain = Unit.x") ]);
         ] );
       ( "foreign functions",
         [
           test_case "its type is its signature" `Quick
             (files_have_signatures ~library:foreign [ "main : Int" ]
-               [ ("main.mn", "import Unit\nmain = Unit.twice(2)") ]);
+               [ ("main.nite", "import Unit\nmain = Unit.twice(2)") ]);
           test_case "an argument of the wrong type" `Quick
             (files_reject ~library:foreign
-               "main.mn:2:19: argument 1 of `Unit.twice` must be an Int, but \
+               "main.nite:2:19: argument 1 of `Unit.twice` must be an Int, but \
                 this is a Float"
-               [ ("main.mn", "import Unit\nmain = Unit.twice(2.5)") ]);
+               [ ("main.nite", "import Unit\nmain = Unit.twice(2.5)") ]);
           test_case "listed in an import" `Quick
             (files_have_signatures ~library:foreign [ "main : Int" ]
-               [ ("main.mn", "import Unit exposing (twice)\nmain = twice(2)") ]);
+               [
+                 ("main.nite", "import Unit exposing (twice)\nmain = twice(2)");
+               ]);
           test_case "passed as a value" `Quick
             (files_have_signatures ~library:foreign
                [ "main : List((Int) -> Int)" ]
                [
-                 ("main.mn", "import Unit\nmain = [Unit.twice, Unit.four_times]");
+                 ( "main.nite",
+                   "import Unit\nmain = [Unit.twice, Unit.four_times]" );
                ]
                ~runs:false);
           test_case "a function of its file calls it" `Quick
             (files_have_signatures ~library:foreign [ "main : Int" ]
-               [ ("main.mn", "import Unit\nmain = Unit.four_times(2)") ]);
+               [ ("main.nite", "import Unit\nmain = Unit.four_times(2)") ]);
           test_case "generic in what its signature leaves open" `Quick
             (files_have_signatures ~library:foreign [ "main : List(Bool)" ]
                [
-                 ( "main.mn",
+                 ( "main.nite",
                    "import Unit\n\
                     main = [Unit.same(1, 2), Unit.same(\"a\", \"b\")]" );
                ]);
           test_case "its constraint is asked of the arguments" `Quick
             (files_reject ~library:foreign
-               "main.mn:2:18: argument 1 of `Unit.same` must be a value that \
+               "main.nite:2:18: argument 1 of `Unit.same` must be a value that \
                 `==` can compare, but this is a function of type `(a) -> a`"
                [
-                 ( "main.mn",
+                 ( "main.nite",
                    "import Unit\nmain = Unit.same(fn (x) -> x, fn (x) -> x + 1)"
                  );
                ]);
           test_case "an ordering constraint" `Quick
             (files_have_signatures ~library:foreign [ "main : Float" ]
-               [ ("main.mn", "import Unit\nmain = Unit.largest(1.5, 2.5)") ]);
+               [ ("main.nite", "import Unit\nmain = Unit.largest(1.5, 2.5)") ]);
           test_case "a foreign function that the module keeps to itself" `Quick
             (files_reject
                ~library:
@@ -6738,16 +6756,17 @@ main = f(None)|});
                     "module Unit exposing (four_times)\n\
                      foreign fun twice(n : Int) : Int\n\
                      fun four_times(n) = twice(twice(n))")
-               "main.mn:2:13: the module `Unit` has no value named `twice`"
-               [ ("main.mn", "import Unit\nmain = Unit.twice(2)") ]);
+               "main.nite:2:13: the module `Unit` has no value named `twice`"
+               [ ("main.nite", "import Unit\nmain = Unit.twice(2)") ]);
           test_case "a type that a module of the library keeps to itself" `Quick
             (files_reject
                ~library:
                  (with_unit
                     "module Unit exposing (one)\ntype Hidden = Hidden\none = 1")
-               "main.mn:2:16: the module `Unit` has no type named `Hidden`"
+               "main.nite:2:16: the module `Unit` has no type named `Hidden`"
                [
-                 ("main.mn", "import Unit\nfun f(x : Unit.Hidden) = 1\nmain = 1");
+                 ( "main.nite",
+                   "import Unit\nfun f(x : Unit.Hidden) = 1\nmain = 1" );
                ]);
           test_case "a constructor that a module of the library keeps to itself"
             `Quick
@@ -6755,16 +6774,16 @@ main = f(None)|});
                ~library:
                  (with_unit
                     "module Unit exposing (one)\ntype Hidden = Secret\none = 1")
-               "main.mn:2:13: the module `Unit` has no constructor named \
+               "main.nite:2:13: the module `Unit` has no constructor named \
                 `Secret`"
-               [ ("main.mn", "import Unit\nmain = Unit.Secret") ]);
+               [ ("main.nite", "import Unit\nmain = Unit.Secret") ]);
           test_case "a constructor of a private type where a type is expected"
             `Quick
             (files_hint "`A` exposes no types"
                [
-                 ( "A.mn",
+                 ( "A.nite",
                    "module A exposing (one)\ntype Hidden = Secret\none = 1" );
-                 ("main.mn", "import A\nfun f(x : A.Secret) = 1\nmain = 1");
+                 ("main.nite", "import A\nfun f(x : A.Secret) = 1\nmain = 1");
                ]);
           test_case "a module of the library is told what it exposes" `Quick
             (files_hint
@@ -6773,7 +6792,8 @@ main = f(None)|});
                     "module Unit exposing (one)\ntype Hidden = Hidden\none = 1")
                "`Unit` exposes no types"
                [
-                 ("main.mn", "import Unit\nfun f(x : Unit.Hidden) = 1\nmain = 1");
+                 ( "main.nite",
+                   "import Unit\nfun f(x : Unit.Hidden) = 1\nmain = 1" );
                ]);
           test_case "a name that is declared twice" `Quick
             (files_reject
@@ -6782,8 +6802,8 @@ main = f(None)|});
                     "module Unit exposing (twice)\n\
                      foreign fun twice(n : Int) : Int\n\
                      fun twice(n) = n + n")
-               "midnite/Unit.mn:3:5: `twice` is already defined"
-               [ ("main.mn", "import Unit\nmain = Unit.twice(2)") ]);
+               "midnite/Unit.nite:3:5: `twice` is already defined"
+               [ ("main.nite", "import Unit\nmain = Unit.twice(2)") ]);
           test_case "a type that its signature names and nothing declares"
             `Quick
             (files_reject
@@ -6791,8 +6811,8 @@ main = f(None)|});
                  (with_unit
                     "module Unit exposing (twice)\n\
                      foreign fun twice(n : Number) : Int")
-               "midnite/Unit.mn:2:23: there is no type named `Number`"
-               [ ("main.mn", "import Unit\nmain = Unit.twice(2)") ]);
+               "midnite/Unit.nite:2:23: there is no type named `Number`"
+               [ ("main.nite", "import Unit\nmain = Unit.twice(2)") ]);
           test_case "the ones of the standard library" `Quick
             (signatures
                [
@@ -6818,45 +6838,46 @@ main = f(None)|});
         [
           test_case "a module needs none" `Quick
             (files_have_signatures [ "x : Int" ]
-               [ ("A.mn", "module A exposing (x)\nx = 1") ]);
+               [ ("A.nite", "module A exposing (x)\nx = 1") ]);
           test_case "a script needs one, also with imports" `Quick
-            (files_reject "main.mn:2:6: this file has no `main`"
-               [ boxed; ("main.mn", "import A\nx = 1") ]);
+            (files_reject "main.nite:2:6: this file has no `main`"
+               [ boxed; ("main.nite", "import A\nx = 1") ]);
           test_case "it is never a function" `Quick
-            (files_reject "A.mn:3:5: `main` must be a value, not a function"
-               [ ("A.mn", "module A exposing (x)\nx = 1\nfun main() = 1") ]);
+            (files_reject "A.nite:3:5: `main` must be a value, not a function"
+               [ ("A.nite", "module A exposing (x)\nx = 1\nfun main() = 1") ]);
           test_case "a module that is run needs one" `Quick
-            (files_reject ~runs:true "A.mn:2:6: this file has no `main`"
-               [ ("A.mn", "module A exposing (x)\nx = 1") ]);
+            (files_reject ~runs:true "A.nite:2:6: this file has no `main`"
+               [ ("A.nite", "module A exposing (x)\nx = 1") ]);
           test_case "a module that is run needs one, and gets a hint" `Quick
             (files_hint ~runs:true
                "add an entry point, for example `main : Int = 42`, and list \
                 `main` in the header: `midnite run` prints the `main` that a \
                 module exposes"
-               [ ("A.mn", "module A exposing (x)\nx = 1") ]);
+               [ ("A.nite", "module A exposing (x)\nx = 1") ]);
           test_case "a module that is run lists its main" `Quick
-            (files_reject ~runs:true "A.mn:1:8: `A` does not expose its `main`"
-               [ ("A.mn", "module A exposing (x)\nx = 1\nmain = x") ]);
+            (files_reject ~runs:true
+               "A.nite:1:8: `A` does not expose its `main`"
+               [ ("A.nite", "module A exposing (x)\nx = 1\nmain = x") ]);
           test_case "a module that is run lists its main, and gets a hint"
             `Quick
             (files_hint ~runs:true
                "`midnite run` prints the `main` that a module exposes: add \
                 `main` to the list in `module A exposing (…)`"
-               [ ("A.mn", "module A exposing (x)\nx = 1\nmain = x") ]);
+               [ ("A.nite", "module A exposing (x)\nx = 1\nmain = x") ]);
           test_case "a module that lists its main can be run" `Quick
             (files_have_signatures ~runs:true
                [ "x : Int"; "main : Int" ]
-               [ ("A.mn", "module A exposing (x, main)\nx = 1\nmain = x") ]);
+               [ ("A.nite", "module A exposing (x, main)\nx = 1\nmain = x") ]);
           test_case "only the entry has to have one to run" `Quick
             (files_have_signatures ~runs:true [ "main : Int" ]
-               [ boxed; ("main.mn", "import A\nmain = 1") ]);
+               [ boxed; ("main.nite", "import A\nmain = 1") ]);
           test_case "the main of another module with its module" `Quick
             (files_reject
-               "main.mn:2:10: the `main` of a module cannot be used in another \
-                module"
+               "main.nite:2:10: the `main` of a module cannot be used in \
+                another module"
                [
-                 ("A.mn", "module A exposing (main)\nmain = 1");
-                 ("main.mn", "import A\nmain = A.main");
+                 ("A.nite", "module A exposing (main)\nmain = 1");
+                 ("main.nite", "import A\nmain = A.main");
                ]);
           test_case "the main of another module gets a hint" `Quick
             (files_hint
@@ -6864,22 +6885,22 @@ main = f(None)|});
                 for a value that other files use too, declare it in `A` under \
                 another name and expose that"
                [
-                 ("A.mn", "module A exposing (main)\nmain = 1");
-                 ("main.mn", "import A\nmain = A.main");
+                 ("A.nite", "module A exposing (main)\nmain = 1");
+                 ("main.nite", "import A\nmain = A.main");
                ]);
           test_case "a private main is a private value" `Quick
             (files_reject
-               "main.mn:2:10: the `main` of a module cannot be used in another \
-                module"
+               "main.nite:2:10: the `main` of a module cannot be used in \
+                another module"
                [
-                 ("A.mn", "module A exposing (x)\nx = 1\nmain = 2");
-                 ("main.mn", "import A\nmain = A.main");
+                 ("A.nite", "module A exposing (x)\nx = 1\nmain = 2");
+                 ("main.nite", "import A\nmain = A.main");
                ]);
           test_case "a hint is left out where there is none" `Quick
             (files_have_no_hint
                [
-                 ("A.mn", "module A exposing (f)\nf = 1");
-                 ("main.mn", "import A\nmain = A.f + True");
+                 ("A.nite", "module A exposing (f)\nf = 1");
+                 ("main.nite", "import A\nmain = A.f + True");
                ]);
         ] );
       ( "long programs",

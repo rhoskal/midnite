@@ -1070,7 +1070,7 @@ and parse_value parser : Ast.decl =
       Diagnostics.fail name_tok.location
         ~hint:
           (Printf.sprintf
-             "the module `%s` is the file `%s.mn`, which starts with `module \
+             "the module `%s` is the file `%s.nite`, which starts with `module \
               %s exposing (…)`"
              module_name module_name module_name)
         "`defmodule` is not a keyword in Midnite; a module is a file"
@@ -1622,7 +1622,7 @@ let parse_module_name parser ~after : string Ast.located =
       Diagnostics.fail tok.location
         ~hint:
           (Printf.sprintf
-             "write `%s Shape` for the module in the file `Shape.mn`" after)
+             "write `%s Shape` for the module in the file `Shape.nite`" after)
         "a module goes by its name, not by a path in quotes"
   | _ ->
       Diagnostics.fail tok.location

@@ -22,7 +22,7 @@ Use `nix develop` or direnv for the development environment.
   that follows imports), `semantics` (type inference and checking), `backend`
   (JavaScript), and shared locations and diagnostics.
 - `stdlib/` — the standard library, as Midnite source. A Dune rule embeds
-  every `.mn` file there in the binary.
+  every `.nite` file there in the binary.
 - `test/` — Alcotest tests, plus a cram test for the CLI in `test/cli.t` that
   needs Node.js. Its programs of several files are in directories there.
 - `docs/language.md` — the language reference: what is implemented, and what

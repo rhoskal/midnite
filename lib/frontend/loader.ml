@@ -12,7 +12,7 @@ type file = {
   program : Ast.program;
 }
 
-let extension = ".mn"
+let extension = ".nite"
 
 let reserved =
   [
