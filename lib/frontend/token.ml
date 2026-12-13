@@ -2,6 +2,7 @@ type token_kind =
   | Int of int64
   | Float of float
   | String of string
+  | Char of Uchar.t
   | LowerIdent of string
   | UpperIdent of string
   | Fun
@@ -112,12 +113,27 @@ let string_literal text =
   Buffer.add_char buffer '"';
   Buffer.contents buffer
 
+let char_literal character =
+  let buffer = Buffer.create 8 in
+  Buffer.add_char buffer '\'';
+  (match Uchar.to_int character with
+  | 0x27 -> Buffer.add_string buffer "\\'"
+  | 0x5C -> Buffer.add_string buffer "\\\\"
+  | 0x0A -> Buffer.add_string buffer "\\n"
+  | 0x09 -> Buffer.add_string buffer "\\t"
+  | 0x0D -> Buffer.add_string buffer "\\r"
+  | code when code < 0x20 || code = 0x7F -> Printf.bprintf buffer "\\u{%X}" code
+  | _ -> Buffer.add_utf_8_uchar buffer character);
+  Buffer.add_char buffer '\'';
+  Buffer.contents buffer
+
 (* The name of the constructor and, for fixed tokens, the text that spells it. *)
 let name_and_spelling kind =
   match kind with
   | Int _ -> ("Int", None)
   | Float _ -> ("Float", None)
   | String _ -> ("String", None)
+  | Char _ -> ("Char", None)
   | LowerIdent _ -> ("LowerIdent", None)
   | UpperIdent _ -> ("UpperIdent", None)
   | Fun -> ("Fun", Some "fun")
@@ -183,6 +199,8 @@ let describe kind =
   | Int n, _ -> Printf.sprintf "the number `%Ld`" n
   | Float f, _ -> Printf.sprintf "the number `%g`" f
   | String text, _ -> Printf.sprintf "the string `%s`" (string_literal text)
+  | Char character, _ ->
+      Printf.sprintf "the character `%s`" (char_literal character)
   | LowerIdent name, _ | UpperIdent name, _ ->
       Printf.sprintf "the name `%s`" name
   | EOF, _ -> "the end of the file"
@@ -199,6 +217,9 @@ let to_string (tok : token) : string =
   | Float f -> Printf.sprintf "Float(%g) [%s] @ %s" f tok.lexeme location
   | String text ->
       Printf.sprintf "String(%s) [%s] @ %s" text tok.lexeme location
+  | Char character ->
+      Printf.sprintf "Char(U+%04X) [%s] @ %s" (Uchar.to_int character)
+        tok.lexeme location
   | Error message ->
       Printf.sprintf "Error(%s) [%s] @ %s" message tok.lexeme location
   | _ -> Printf.sprintf "%s [%s] @ %s" name tok.lexeme location

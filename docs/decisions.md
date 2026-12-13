@@ -66,7 +66,7 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   position counted in either unit would tie the language to that backend, so
   whatever counts the characters of a `String` or reaches one will count
   characters.
-- **A character is a Unicode scalar value, and `Char` will be its type,** as
+- **A character is a Unicode scalar value, and `Char` is its type,** as
   in Elm. It is what `\u{…}` writes and what a column in a diagnostic counts,
   and it agrees with `==`, which compares scalar values and does not
   normalise. A grapheme cluster, which is what a reader sees as one
@@ -502,7 +502,8 @@ that someone will want to reopen.
   find when it runs, and a library that cannot be of another version than the
   compiler. Elm fetches its core as a package, and OCaml and Elixir install a
   directory beside the compiler. Its module names are reserved before the
-  modules exist, so that adding `Char` or `Unit` breaks no program.
+  modules exist, so that adding one breaks no program: `Char` came that way,
+  and `Unit` will.
 - **A function lives in the module of the type of its first argument.** That
   is "data first" applied to modules, and it is why converting an `Int` to a
   `Float` is `Int.to_float` and not `Float.from_int`. There is no flat
@@ -864,8 +865,9 @@ rest that someone will want to reopen.
 
 ## Why characters and the rest of `String` are this way
 
-`Char`, the functions that take a `String` apart, the patterns over text and
-the order of a `Char` and of a `String` are designed,
+[`Char`](language.md#characters) is built: its literal, `==` and the
+functions that convert it. The functions that take a `String` apart, the
+patterns over text and the order of a `Char` and of a `String` are designed,
 [described](language.md#characters-and-the-rest-of-string) as they will be,
 and not built. That a character is a Unicode scalar value, that everything
 counts characters and that `==` does not normalise were settled before. These
@@ -916,6 +918,18 @@ are the choices in the rest that someone will want to reopen.
   `String` was an error already, and `\"` in a `Char` is its mirror. Most
   languages take both in both, which is two ways to write a `"` in a `Char`.
   Allowing either later breaks no program.
+- **The lexer knows a few blocks of Unicode, for one message.** `'é'` typed
+  as an `e` and an accent is told from `'ab'` by a character that shows as
+  part of its neighbour: a combining accent, a variation selector, the
+  joiner of an emoji, the tone of a skin, a letter of a flag. Those are
+  blocks, which Unicode does not move, and they choose between two errors
+  and nothing else. No program means something else because of them, which
+  is why this is not the data that the library does without.
+- **`Int.to_char` checks its number in Midnite.** The backend's part is a
+  foreign function that `Int` keeps to itself, which makes a `Char` of a
+  number that is known to be one. So the ranges are written once for every
+  backend, and no foreign function has to build an `Option`, which would
+  have each backend know how a declared type is laid out.
 - **A `Char` is a number to JavaScript, not a string of one character.** As
   a string it would be compared by UTF-16 units, which is the wrong order
   between a character of two units and one from `E000` to `FFFF`, and the

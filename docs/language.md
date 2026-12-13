@@ -1,13 +1,13 @@
 # Midnite language reference
 
 This describes what the compiler implements today: named and anonymous
-functions over `Int`, `Float`, `Bool`, `String`, lists and the types a program
-declares, with pattern matching, inferred types, generic functions and
-constraints on what they are generic in, in one file or in several
+functions over `Int`, `Float`, `Bool`, `String`, `Char`, lists and the types
+a program declares, with pattern matching, inferred types, generic functions
+and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-`Char`, a type for one character, and the functions that take a `String`
-apart, are [at the end](#designed-not-implemented-yet).
+the functions that take a `String` apart, are
+[at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
 
@@ -76,11 +76,13 @@ main : Int
 | `Float` | `3.14`, `1_000.5`, `-1.5` | Needs digits on both sides of the point. No exponent form yet. |
 | `Bool` | `True`, `False` | Declared as `type Bool = True \| False` before every program. |
 | `String` | `"hello"`, `""`, `"a\nb"` | Text. See [strings](#strings). |
+| `Char` | `'a'`, `'\n'`, `'\u{e9}'` | One character. See [characters](#characters). |
 | `List(a)` | `[1, 2, 3]`, `[]` | Any number of values of one type. See [lists](#lists). |
 
 `Int` and `Float` never mix implicitly, and neither becomes a `String` by
 itself. The functions of [`Int` and `Float`](#int-and-float) convert between
-them.
+them. A `Char` is neither a `String` nor an `Int`, and its
+[functions](#characters) convert it.
 
 A program declares further types with [`type`](#type-declarations). `Bool` is
 one of those in every way but where it is written: `True` and `False` are its
@@ -915,9 +917,9 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   [designed and not built](#patterns-over-text).
 - **The functions over a `String`** are in the module
   [`String`](#list-and-string): `String.contains?("midnite", ~part = "nit")` is `True`. `List.join` makes one `String` out of a list of them.
-- **Nothing takes a `String` apart yet.** There is no type for a single
-  character, and no operation counts the characters of a `String` or reaches
-  one of them. A `String` is not a list of characters. `Char` and the
+- **Nothing takes a `String` apart yet.** One character has a type,
+  [`Char`](#characters), but no operation counts the characters of a `String`
+  or reaches one of them, and a `String` is not a list of characters. The
   functions that will do all of this are
   [designed and not built](#characters-and-the-rest-of-string).
 - **A value is not written into a `String`.** `${` and `#{` are errors inside
@@ -926,6 +928,97 @@ main = greeting("Ada") <> "; " <> greeting("")    # hello, Ada; hello, stranger
   `\u{23}{`. Until then, join the parts with `<>`.
 - **`"""` is an error.** It is kept for a
   [string that spans lines](#strings-that-span-lines).
+
+## Characters
+
+A `Char` is one character: a Unicode scalar value, which is what `\u{…}`
+writes. It is written between single quotes:
+
+```
+comma = ','
+quote = '\''
+smile = '\u{1F600}'
+
+main = [Char.to_int(comma), Char.to_int(quote), Char.to_int(smile)]
+```
+
+`midnite run` prints `[44, 39, 128512]`, and `midnite check`
+
+```
+comma : Char
+quote : Char
+smile : Char
+main : List(Int)
+```
+
+- **A literal holds exactly one character.** Any character can stand between
+  the quotes as it is, except a `'`, a `\`, a line break and the other
+  control characters, which are written as escapes: `'é'`, `'😀'`, `' '`,
+  `'\n'`, `'\''`, `'\\'`, `'\u{e9}'`.
+- **The escapes are those of a [string](#strings), but for the quotes.** A
+  `Char` has `\'` and no `\"`, and a `String` has `\"` and no `\'`. Each
+  escapes the quote that would end it and writes the other as it is: `'"'`
+  and `"it's"`. So `'\"'` is an error, as `"\'"` is.
+- **None and several are errors.** `''` says that a `Char` is exactly one
+  character and that the empty `String` is `""`, and `'''` says to write
+  `'\''`. `'ab'` is how another language writes a string, and the error says
+  to write `"ab"`. A quote with no other on its line means nothing.
+- **Two characters can look like one.** An `é` typed as an `e` and a
+  combining accent is `e` and `\u{301}`, and a flag is two characters as
+  well. Such a literal is an error that names the characters between the
+  quotes and says that together they are a `String`.
+- **`Char` is a built-in type and a module of the library,** as `Int`,
+  `Float` and `String` are, and every file has it
+  [without an import](#names-in-scope-without-an-import). A program cannot
+  declare a type or a module of that name.
+- **A `Char` is not a `String` of one character, and not an `Int`.** Nothing
+  turns one into the other by itself: `'a' <> "b"` and `'a' + 1` are errors,
+  and `Char.to_string` and `Char.to_int` convert. Where a literal of the
+  wrong kind stands, the error says how the other is written: `"a"` for a
+  `String` and `'a'` for a `Char`.
+- **`==` and `/=` compare two `Char`s** by their numbers, so nothing is
+  normalised.
+- **A `Char` has no order yet, and is not a pattern yet.** `<` on two of them
+  is an error that says to compare their numbers,
+  `Char.to_int(a) < Char.to_int(b)`, and a `Char` in a pattern is one that
+  says to match a name and compare it in the branch. Both are
+  [designed and not built](#char).
+- **`midnite run` prints a `Char` the way it is written,** with its quotes
+  and its escapes: `'a'`, `'\n'`, `'\''`, and `['h', 'i']` for a list of
+  them. That goes for a `main` that is a `Char` too: only a `String` is
+  printed as its text.
+- **A quote in front of a type variable is still its own error,** which
+  says that a type variable is a plain lowercase name. `'a -> 'b` never has
+  exactly one character between two quotes, so it is never read as a `Char`.
+- **`?a` is not a `Char`.** That is how Elixir and Ruby write one, and it is
+  an error that says to write `'a'`.
+
+The functions over a `Char`, and the one that makes one of an `Int`:
+
+| Function | Type | Result |
+|---|---|---|
+| `Char.to_int(char)` | `(Char) -> Int` | The number of the character: `Char.to_int('a')` is `97` |
+| `Char.to_string(char)` | `(Char) -> String` | The `String` of that one character: `Char.to_string('a')` is `"a"` |
+| `Int.to_char(n)` | `(Int) -> Option(Char)` | The character with that number: `Int.to_char(97)` is `Some('a')`. `None` when no character has it |
+
+- **The number of a character is the one that Unicode gives it,** which
+  `\u{…}` writes in hexadecimal: `Char.to_int('\u{e9}')` is `233`.
+- **Every `Int` from 0 through 1114111 is the number of a character, except
+  55296 through 57343.** Those are `D800` to `DFFF`, which UTF-16 sets
+  aside. `Int.to_char` is `None` for them, for a negative number and for a
+  larger one, and whether Unicode has given a number a meaning yet is not
+  asked. `Int.to_char(Char.to_int(char))` is `Some(char)` for every `Char`.
+- **Each is in the module of its first argument,** by the
+  [rule of the library](#the-standard-library): making a `Char` of an `Int`
+  is `Int.to_char`, and not `Char.from_int`.
+- **What another language calls one of them is an error that names it:**
+  `Char.code` and `Char.toCode` say `Char.to_int`, `Char.chr` and
+  `Char.fromCode` say `Int.to_char`, and `String.fromChar` says
+  `Char.to_string`. A function given the wrong one of the three says which
+  to call: `Int.to_string('a')` names `Char.to_string`.
+- **Not there yet:** `Char.digit?` and `Char.whitespace?` are
+  [designed and not built](#char), and so is whatever takes a `Char` out of
+  a `String` or [puts one in](#counting-and-reaching-characters).
 
 ## Lists
 
@@ -1238,6 +1331,7 @@ The same goes for text and lists:
 - single quotes and backticks around a string, `"""`, an escape that is not
   one, such as `\x41`, and a value put into a string with `${…}`, `#{…}` or
   `\(…)`;
+- `?a` for the `Char` `'a'`, and `''` or `'''` for a `Char`;
 - `+`, `+.`, `^` or `++` between two `String`s, `<>` or `+` between two lists,
   and `<>` between two values that are not `String`s, where `/=` was meant;
 - `[1; 2]`, a comma after the last element, `[first | rest]`, a list
@@ -1245,7 +1339,8 @@ The same goes for text and lists:
 - `list[0]`, and a list beside a function or a constructor, as in
   `sum [1, 2]`;
 - `[Int]` and `List<Int>` for the type `List(Int)`, a type variable with a
-  quote, `'a`, the types `Char`, `Str`, `Text`, `Array` and `Vec`, and the
+  quote, `'a`, the types `Character`, `Rune`, `Str`, `Text`, `Array` and `Vec`,
+  and the
   constructors `Nil` and `Cons`.
 
 ### Comparing
@@ -1508,8 +1603,8 @@ main = Float.round(Shape.area(Circle(2.0)))
   `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair` and `Unit`. A
   program
   cannot have a module with one of these names, or with a name that starts
-  with one of them and a dot, such as `List.Extra`. `Bool`, `Char` and `Unit`
-  do not exist yet, and the others [do](#the-standard-library).
+  with one of them and a dot, such as `List.Extra`. `Bool` and `Unit` do not
+  exist yet, and the others [do](#the-standard-library).
 
 ### Imports
 
@@ -1711,14 +1806,15 @@ helpers; and foreign functions that a program declares.
 ## The standard library
 
 The standard library is written in Midnite and ships inside the compiler, so
-there is nothing to install and its version is the compiler's. It is seven
+there is nothing to install and its version is the compiler's. It is eight
 modules:
 
 | Module | Exposes |
 |---|---|
-| `Int` | The functions `to_float` and `to_string` |
+| `Int` | The functions `to_float`, `to_string` and `to_char` |
 | `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
 | `String` | The functions `contains?`, `starts_with?`, `ends_with?` and `repeat` |
+| `Char` | The functions `to_int` and `to_string` |
 | `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `partition`, `fold`, `reverse`, `take`, `drop`, `flatten`, `zip`, `unzip`, `range` and `join` |
 | `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default`, `map` and `and_then` |
 | `Result` | The type `Result` with its constructors, `Ok` and `Err`, and the functions `with_default`, `map`, `and_then` and `map_error` |
@@ -1735,10 +1831,10 @@ main = List.range(7, ~through = 8) |> List.map(half)
 imports anything.
 
 - **A module with a standard name is looked for in the standard library,**
-  and nowhere else. The [names are reserved](#files-and-modules), the three
-  without a module included: `Char.digit?` is an error that says the module
-  does not exist yet. `Int`, `Float`, `String` and `List` are each a type and
-  a module.
+  and nowhere else. The [names are reserved](#files-and-modules), the two
+  without a module included: `Unit.unit` is an error that says the module
+  does not exist yet. `Int`, `Float`, `String`, `Char` and `List` are each a
+  type and a module.
 - **A function lives in the module of the type of its first argument.**
   Turning an `Int` into a `Float` is `Int.to_float`, not `Float.from_int`,
   and joining a list of `String`s is `List.join`. `List.range` is the one
@@ -1759,14 +1855,15 @@ imports anything.
 
 ### Names in scope without an import
 
-- **The built-in types stay built in:** `Int`, `Float`, `String`, `Bool` with
-  `True` and `False`, and `List`.
+- **The built-in types stay built in:** `Int`, `Float`, `String`, `Char`,
+  `Bool` with `True` and `False`, and `List`.
 - **Every file behaves as if it began with a fixed list of imports:**
 
   ```
   import Int
   import Float
   import String
+  import Char
   import List
   import Option exposing (Option(..))
   import Result exposing (Result(..))
@@ -1802,6 +1899,7 @@ imports anything.
 |---|---|---|
 | `Int.to_float(n)` | `(Int) -> Float` | The same number as a `Float` |
 | `Int.to_string(n)` | `(Int) -> String` | The digits of `n`, with a `-` in front of a negative one: `"42"`, `"-7"` |
+| `Int.to_char(n)` | `(Int) -> Option(Char)` | The [character](#characters) with that number, or `None` when no character has it |
 | `Float.round(x)` | `(Float) -> Int` | The nearest `Int`; halves go away from zero, so `Float.round(2.5)` is `3` and `Float.round(-2.5)` is `-3` |
 | `Float.floor(x)` | `(Float) -> Int` | The nearest `Int` at or below `x`: `Float.floor(-2.5)` is `-3` |
 | `Float.ceiling(x)` | `(Float) -> Int` | The nearest `Int` at or above `x`: `Float.ceiling(-2.5)` is `-2` |
@@ -1818,8 +1916,9 @@ fun report(a : Int, b : Int) : String =
 ```
 
 They are functions like any other, so `Float.round` can be passed where a
-`(Float) -> Int` is expected. There are two `to_string`s and no one function
-for both, which would be [overloading](decisions.md).
+`(Float) -> Int` is expected. There are three `to_string`s, with the one of
+[`Char`](#characters), and no one function for all of them, which would be
+[overloading](decisions.md).
 
 `Float.to_string` writes a `Float` the way `midnite run` prints one. A `Float`
 that is not a number is `"NaN"`, and the infinite ones are `"Infinity"` and
@@ -2157,7 +2256,7 @@ expr        = "if" expr "then" expr "else" expr
               { "," argument } ")"
             | "(" expr ")"
             | "[" [ expr { "," expr } ] "]"
-            | int | float | string
+            | int | float | string | char
             | [ module-name "." ] lower | [ module-name "." ] upper ;
 local       = declaration | pattern "=" expr ;
 argument    = [ lower "=" ] expr
@@ -2174,7 +2273,9 @@ pattern     = pattern "::" pattern
 part        = [ lower "=" ] pattern ;
 
 string      = '"' { character | escape } '"' ;
-escape      = "\n" | "\t" | "\r" | '\"' | "\\" | "\u{" hex { hex } "}" ;
+char        = "'" ( character | escape ) "'" ;
+escape      = "\n" | "\t" | "\r" | '\"' | "\'" | "\\"
+            | "\u{" hex { hex } "}" ;
 ```
 
 Operator precedence is given by the table above rather than by the grammar,
@@ -2182,9 +2283,12 @@ and `::` groups from the right in a `pattern` as it does in an `expr`. The
 `expr` on the right of a `|>` is a [call](#the-pipe-operator). The
 `pattern` of a `local` starts with an `upper`, names at least one part and
 [matches every value](#patterns-in-a-let). A
-`character` is any character but `"`, `\`, a line break and the other control
-characters, and `$` or `#` cannot be followed by `{`. The number in a `\u{…}`
-has six digits at most and is the number of a Unicode character.
+`character` is any character but `\`, a line break and the other control
+characters, and but the quote that would end the literal: a `"` in a
+`string` and a `'` in a `char`. In a `string`, `$` or `#` cannot be followed
+by `{`. The `escape` of a quote is `\"` in a `string` and `\'` in a `char`,
+and neither has the other's. The number in a `\u{…}` has six digits at most
+and is the number of a Unicode character.
 The `expr` of a `value` cannot be an `fn` on its own, with or without
 parentheses around it. A `lower` is never `_` on its own, which the grammar
 names where it can stand. A `lower` in a `type` or in a `constraint`, and one
@@ -2234,6 +2338,7 @@ and `foreign` is a `lower` everywhere else.
 | `Int`, `Float` | JavaScript number |
 | `True`, `False` | `true`, `false` |
 | `String` | JavaScript string, with a literal written in double quotes |
+| `Char` | JavaScript number, the number of the character: `'a'` is `97`. `midnite run` tells a `Char` from an `Int` by the types of `main`, as it tells an `Int` from a `Float` |
 | `a <> b` | `a + b` |
 | `[]` | `$empty`, which is `{ $: "[]" }`, built once |
 | `first :: rest` | `$cons(first, rest)`, which is `{ $: "::", $0: first, $1: rest }` |
@@ -2252,7 +2357,7 @@ and `foreign` is a `lower` everywhere else.
 | A `String` pattern | `s === "hello"` |
 | The patterns `[]`, `first :: rest`, `[only]` | Tests of `$` along the cells, as for the constructors of a declared type: `l.$ === "[]"`, `l.$ === "::"`, `l.$ === "::" && l.$1.$ === "[]"` |
 | A parameter written `_` | `_`, then `_$1`, `_$2`, … when there are several |
-| `==` `/=` on `Int`, `Float`, `Bool` and `String`, and `xor` | `===` `!==` `!==` |
+| `==` `/=` on `Int`, `Float`, `Bool`, `String` and `Char`, and `xor` | `===` `!==` `!==` |
 | `==` `/=` on a list, on any other declared type, and on a type that a function leaves open | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part, and numbers, `Bool`s and `String`s with `===`. It goes along the last part in a loop |
 | `<` `<=` `>` `>=` | The same operators, also on a type that a function leaves open: both `Int` and `Float` are JavaScript numbers |
 | `and` `or` `not` | `&&` `\|\|` `!`. An `and` or an `or` that is the last thing a function does becomes an `if` statement when its right side holds a `let`, a `match` or a call that goes round the loop |
@@ -2262,6 +2367,8 @@ and `foreign` is a `lower` everywhere else.
 | `Float.round(x)` | `$round(x)` |
 | `Float.floor(x)`, `Float.ceiling(x)`, `Float.truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
 | `Int.to_string(n)` | `String(n)` |
+| `Char.to_int(char)`, `Char.to_string(char)` | `char`, `String.fromCodePoint(char)` |
+| `Int.to_char(n)` | `$Int.to_char(n)`: the check of the number is written in Midnite, and what it makes a `Char` of is `n` itself |
 | `Float.to_string(x)` | `$float_to_string(x)`: `String(x)`, with `.0` after a whole number that JavaScript writes without an exponent |
 | `String.contains?(text, ~part)`, `String.starts_with?(text, ~prefix)`, `String.ends_with?(text, ~suffix)` | `text.includes(part)`, `text.startsWith(prefix)`, `text.endsWith(suffix)` |
 | A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, ~times = 3)` | `$List.map(list, f)`, `$String.repeat(text, 3)`: a member of its module, as for any other module |
@@ -2409,8 +2516,9 @@ Until then a program that needs one declares it.
 
 A program will take a `String` apart: count its characters and reach them,
 split it, replace a part of it, trim it and read a number from it. One
-character gets a type of its own, `Char`. A pattern will match a `Char` or
-the start of a `String`, and both types get an order.
+character has a type of its own, [`Char`](#characters), which is built. A
+pattern will match a `Char` or the start of a `String`, and both types get
+an order.
 
 ```
 type Entry = Entry(name : String, score : Int)
@@ -2458,7 +2566,7 @@ not an entry: Lin: x
   an `e` and a combining accent is two characters, and so is a flag. What
   the reader sees, a grapheme cluster, takes Unicode's tables to find, and
   will be a function in a library.
-- **The parts of the design:** [`Char`](#char),
+- **The parts of the design:** [the rest of `Char`](#char),
   [counting and reaching characters](#counting-and-reaching-characters),
   [splitting, replacing and trimming](#splitting-replacing-and-trimming),
   [reading a number](#reading-a-number),
@@ -2469,79 +2577,15 @@ not an entry: Lin: x
 
 ### `Char`
 
-A `Char` is one character, written between single quotes:
-
-```
-comma = ','
-quote = '\''
-smile = '\u{1F600}'
-
-main = [Char.to_int(comma), Char.to_int(quote), Char.to_int(smile)]
-```
-
-`midnite run` will print `[44, 39, 128512]`, and `midnite check`
-
-```
-comma : Char
-quote : Char
-smile : Char
-main : List(Int)
-```
-
-- **A literal holds exactly one character.** Any character can stand between
-  the quotes as it is, except a `'`, a `\`, a line break and the other
-  control characters, which are written as escapes: `'é'`, `'😀'`, `' '`,
-  `'\n'`, `'\''`, `'\\'`, `'\u{e9}'`.
-- **The escapes are those of a [string](#strings), but for the quotes.** A
-  `Char` has `\'` and no `\"`, and a `String` has `\"` and no `\'`. Each
-  escapes the quote that would end it and writes the other as it is: `'"'`
-  and `"it's"`. So `'\"'` will be an error, as `"\'"` is one today.
-- **None and several are errors.** `''` says that a `Char` is one character
-  and that the empty `String` is `""`. `'ab'` says what it says today, to
-  write the `String` `"ab"`, and a quote with no other on its line stays the
-  error that it is.
-- **Two characters can look like one.** An `é` typed as an `e` and a
-  combining accent is `e` and `\u{301}`, and a flag is two characters as
-  well. Such a literal is an error that names the characters between the
-  quotes and says that together they are a `String`.
-- **`Char` is a built-in type and a module of the library,** as `Int`,
-  `Float` and `String` are, and every file has it
-  [without an import](#names-in-scope-without-an-import). A program cannot
-  declare a type or a module of that name.
-- **A `Char` is not a `String` of one character, and not an `Int`.** Nothing
-  turns one into the other by itself: `'a' <> "b"` and `'a' + 1` are errors,
-  and `Char.to_string` and `Char.to_int` convert. Where a literal of the
-  wrong kind stands, the error says how the other is written: `"a"` for a
-  `String` and `'a'` for a `Char`.
-- **`==` and `/=` compare two `Char`s** by their numbers, so nothing is
-  normalised. A `Char` also has
-  [an order](#the-order-of-a-char-and-of-a-string).
-- **A `Char` literal is [a pattern](#patterns-over-text).**
-- **`midnite run` prints a `Char` the way it is written,** with its quotes
-  and its escapes: `'a'`, `'\n'`, `'\''`, and `['h', 'i']` for a list of
-  them. That goes for a `main` that is a `Char` too: only a `String` is
-  printed as its text.
-- **A quote in front of a type variable is still its own error,** which
-  says that a type variable is a plain lowercase name. `'a -> 'b` never has
-  exactly one character between two quotes, so it is never read as a `Char`.
-
-The functions over a `Char`, and the one that makes one of an `Int`:
+[A `Char`](#characters) is built: its literal, `==` on two of them, and the
+functions that convert one. Two functions that ask about one are still to
+come:
 
 | Function | Type | Result |
 |---|---|---|
-| `Char.to_int(char)` | `(Char) -> Int` | The number of the character: `Char.to_int('a')` is `97` |
-| `Char.to_string(char)` | `(Char) -> String` | The `String` of that one character: `Char.to_string('a')` is `"a"` |
 | `Char.digit?(char)` | `(Char) -> Bool` | Whether it is one of the ten from `'0'` to `'9'` |
 | `Char.whitespace?(char)` | `(Char) -> Bool` | Whether it is white space: one of the 25 characters listed below |
-| `Int.to_char(n)` | `(Int) -> Option(Char)` | The character with that number: `Int.to_char(97)` is `Some('a')`. `None` when no character has it |
 
-- **The number of a character is the one that Unicode gives it,** which
-  `\u{…}` writes in hexadecimal: `Char.to_int('\u{e9}')` is `233`.
-- **Every `Int` from 0 through 1114111 is the number of a character, except
-  55296 through 57343.** Those are `D800` to `DFFF`, which UTF-16 sets
-  aside. `Int.to_char` is `None` for them, for a negative number and for a
-  larger one, and whether Unicode has given a number a meaning yet is not
-  asked. `Int.to_char(Char.to_int(char))` is `Some(char)` for every `Char`.
 - **A digit is one of ten.** `Char.digit?` is `True` for `'0'` to `'9'`,
   which are the digits that [a number is read from](#reading-a-number), and
   for no digit of another script.
@@ -2558,9 +2602,8 @@ The functions over a `Char`, and the one that makes one of an `Int`:
   [not designed](#not-designed-yet). A program that means the letters `a` to
   `z` [compares](#the-order-of-a-char-and-of-a-string):
   `'a' <= c and c <= 'z'`.
-- **Each is in the module of its first argument,** by the
-  [rule of the library](#the-standard-library): making a `Char` of an `Int`
-  is `Int.to_char`, and not `Char.from_int`.
+- **A `Char` literal will be [a pattern](#patterns-over-text),** and a
+  `Char` will have [an order](#the-order-of-a-char-and-of-a-string).
 
 ### Counting and reaching characters
 
@@ -2851,18 +2894,13 @@ The start of a `String`:
 - **Only in a `match`.** On the left of a binding in a `let` it is an error
   that points to `match`, since a `String` may start with something else.
 
-The [grammar](#grammar) gains a literal and two patterns:
+The [grammar](#grammar) gains two patterns:
 
 ```
-expr        = … | char ;
 pattern     = … | char | string "<>" ( lower | "_" ) ;
-char        = "'" ( character | escape ) "'" ;
-escape      = … | "\'" ;
 ```
 
-A `character` in a `char` is any character but `'`, `\`, a line break and the
-other control characters. The escape `\'` stands only in a `char` and `\"`
-only in a `string`. `<>` binds more tightly than `::` in a `pattern`.
+`<>` binds more tightly than `::` in a `pattern`.
 
 ### The order of a `Char` and of a `String`
 
@@ -2957,10 +2995,9 @@ Unicode library gives the answers that JavaScript gives:
 What the JavaScript backend will do, and where its own functions are not the
 answer:
 
-- **A `Char` is a JavaScript number,** the number of the character: `'a'`
-  is `97`. `==`, `<` and a `Char` pattern are then JavaScript's own `===`,
-  `<` and `c === 97`. `midnite run` tells a `Char` from an `Int` by the
-  types of `main`, as it tells an `Int` from a `Float`.
+- **A `Char` is a JavaScript number** [already](#javascript-output), the
+  number of the character. `<` and a `Char` pattern will then be JavaScript's
+  own `<` and `c === 97`, as `==` is its `===`.
 - **What counts characters gets a helper that walks them.** JavaScript's
   `length`, `slice` and `padStart` count UTF-16 units, and `"😀".length` is
   `2`.
@@ -2989,16 +3026,11 @@ Each will be an error that says what to write:
 
 | Written | What the error will say |
 |---|---|
-| `'ab'`, `'hello'` | What it says today: a `String` takes double quotes, `"ab"` |
-| `''` | That a `Char` is one character, and that the empty `String` is `""` |
-| `'''`, `'\"'` | To write `'\''` and `'"'`: a `Char` escapes its own quote only |
-| `?a` | That a `Char` is written `'a'` |
 | `'a'..'z'` in a pattern | That no pattern is a range: match a name and compare it in the branch, `'a' <= c and c <= 'z'` |
 | `text.length`, `text.trim()`, `text.split(",")` | The call it stands for, `String.length(text)`, or the same piped, `text \|> String.length()` |
 | `text[0]` | To write `String.at(text, ~index = 0)` for a `String`, beside `List.at` for a list |
 | `String.split(text, ",")`, `String.replace(text, "a", "b")` | Which names to write, as for [every function of the library](#the-standard-library) |
 | `String.replace(text, ~each = "a", ~with = "b")` | That `with` is a reserved word, and that the name is `~by` |
-| The types `Character` and `Rune` | That the type of one character is `Char` |
 
 What another language calls one of the functions will be an error that names
 it, [as for the ones that are built](#list-and-string):
@@ -3015,9 +3047,6 @@ it, [as for the ones that are built](#list-and-string):
 | `String.toList`, `String.chars`, `String.to_chars`, `String.codepoints`, `String.to_charlist` | `String.to_list` |
 | `String.fromList`, `String.from_list`, `String.of_list`, `String.from_chars` | `List.to_string` |
 | `String.reverse` | `String.to_list`, `List.reverse` and `List.to_string` |
-| `String.fromChar`, `String.from_char` | `Char.to_string` |
-| `Char.toCode`, `Char.to_code`, `Char.code` | `Char.to_int` |
-| `Char.fromCode`, `Char.from_code`, `Char.from_int`, `Char.chr` | `Int.to_char` |
 | `Char.isDigit`, `Char.is_digit`, `Char.digit` | `Char.digit?` |
 | `Char.isSpace`, `Char.is_space`, `Char.is_whitespace`, `Char.whitespace` | `Char.whitespace?` |
 | `String.split_on_char`, `String.split_on` | `String.split` |

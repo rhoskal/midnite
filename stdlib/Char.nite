@@ -1,0 +1,7 @@
+module Char exposing (to_int, to_string)
+
+# The number that Unicode gives the character.
+foreign fun to_int(char : Char) : Int
+
+# The String of that one character.
+foreign fun to_string(char : Char) : String

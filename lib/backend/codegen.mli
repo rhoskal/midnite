@@ -50,7 +50,9 @@
 
     A [String] is a JavaScript string, and [<>] is [+]. JavaScript holds a
     string as UTF-16, which nothing in Midnite can observe yet: no operation
-    counts the characters of a string or takes one apart.
+    counts the characters of a string or takes one apart. A [Char] is a
+    JavaScript number, the number of its character, so that two of them are
+    compared the way two [Int]s are.
 
     A list is built the way a value of a declared type is, from two constructors
     that have no names in Midnite: [[]] is the object [{ $: "[]" }], built once,
@@ -142,10 +144,11 @@ val runner : entry:string -> Type_checker.program -> string
 
     A [main] that is a [String] is printed as the text it is. Any other value is
     printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
-    or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Float]
-    is written the way [Float.to_string] writes it, and a function is printed as
-    [<function>]. A value of a type whose constructors the entry cannot name is
-    printed all the same, with the module of each constructor in front of it.
+    or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char]
+    has them wherever it is, a [Float] is written the way [Float.to_string]
+    writes it, and a function is printed as [<function>]. A value of a type
+    whose constructors the entry cannot name is printed all the same, with the
+    module of each constructor in front of it.
 
     The runner is a module of its own. It shares no scope with the program, so a
     program is free to define [console] or [process]. *)

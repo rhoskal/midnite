@@ -437,6 +437,17 @@ let test_runner_shows_declared_types () =
       "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
     return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
   }
+  if (type === "Char") {
+    const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+    const character = String.fromCodePoint(value);
+    const control = value < 0x20 || value === 0x7f;
+    return (
+      "'" +
+      (escapes[character] ??
+        (control ? "\\u{" + value.toString(16).toUpperCase() + "}" : character)) +
+      "'"
+    );
+  }
   if (type === "Function") {
     return "<function>";
   }
@@ -1181,6 +1192,64 @@ export { apply, main };
 |}
                "fun apply(f, x) = f(x)\n\
                 main = apply(Int.to_string, 1) <> apply(Float.to_string, 2.5)");
+        ] );
+      ( "characters",
+        [
+          test_case "a Char is the number of its character" `Quick
+            (compiles_to "97" "'a'");
+          test_case "also outside the first plane" `Quick
+            (compiles_to "128512" {|'\u{1F600}'|});
+          test_case "an escape is its number too" `Quick
+            (compiles_to "10" {|'\n'|});
+          test_case "equality of Chars is strict" `Quick
+            (compiles_to "97 === 98 && 97 !== 99" "'a' == 'b' and 'a' /= 'c'");
+          test_case "Char.to_int is the number as it is" `Quick
+            (compiles_to "97 + 1" "Char.to_int('a') + 1");
+          test_case "Char.to_string" `Quick
+            (compiles_to {|String.fromCodePoint(97) + "b"|}
+               {|Char.to_string('a') <> "b"|});
+          test_case "the two as values" `Quick
+            (generates
+               {|function apply(f, x) {
+  return f(x);
+}
+
+const main = String(apply((x) => x, 97)) + apply((x) => String.fromCodePoint(x), 98);
+
+export { apply, main };
+|}
+               "fun apply(f, x) = f(x)\n\
+                main = Int.to_string(apply(Char.to_int, 'a'))\n\
+               \  <> apply(Char.to_string, 'b')");
+          test_case "Int.to_char is a function of its module" `Quick
+            (generates_module "entry"
+               {|import * as $Int from "./midnite/Int.mjs";
+
+const main = $Int.to_char(97);
+
+export { main };
+|}
+               [ ("main.nite", "main = Int.to_char(97)") ]);
+          test_case "the module of Int" `Quick
+            (generates_module "midnite/Int.mjs"
+               {|import * as $Option from "./Option.mjs";
+
+function to_char(n) {
+  return n < 0 || n > 1114111 ? $Option.None : 55296 <= n && n <= 57343 ? $Option.None : $Option.Some(n);
+}
+
+export { to_char };
+|}
+               [ ("main.nite", "main = Int.to_char(97)") ]);
+          test_case "a program that only converts an Int has no module of Int"
+            `Quick
+            (is_written_as [ "entry" ]
+               [ ("main.nite", "main = Int.to_string(1) <> \"!\"") ]);
+          test_case "a Char is printed by its type" `Quick
+            (shows {|console.log($show($entry.main, "Char", {}));|} "main = 'a'");
+          test_case "and so is a list of them" `Quick
+            (shows {|console.log($show($entry.main, ["List", "Char"], {}));|}
+               "main = ['h', 'i']");
         ] );
       ( "lists",
         [

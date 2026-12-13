@@ -66,8 +66,8 @@ raise it instead of working around the rule.
   module has one name in a file: the one its import gives it with `as`, or
   else its whole name.
 - **The standard library is part of the compiler.** Every file has its
-  `Int`, `Float`, `String`, `List`, `Option`, `Result` and `Pair` without an
-  import.
+  `Int`, `Float`, `String`, `Char`, `List`, `Option`, `Result` and `Pair`
+  without an import.
   That brings capitalised names only: a function always has its module in
   front, as in `Float.round` and `List.map`, unless an import lists it.
 - **Types are inferred.** Every annotation is optional, a `fun` is generic in
@@ -168,7 +168,9 @@ raise it instead of working around the rule.
 - A `foreign fun` has no JavaScript of its own: the backend has a table of
   what a call to each compiles to, in place. A test checks that the table
   and the `foreign fun`s of the library name the same functions, so add to
-  both.
+  both. A foreign function builds no value of a declared type: where the
+  answer is an `Option`, a function in Midnite builds it around a foreign
+  function that its module keeps to itself, as `Int.to_char` does.
 - The library is written in Midnite where it can be, and its functions are
   data first. What one works on has no `~`, and neither has a function that
   it applies. Every other value has one, as in

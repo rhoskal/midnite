@@ -33,6 +33,7 @@ let defaults =
     ("Int", []);
     ("Float", []);
     ("String", []);
+    ("Char", []);
     ("List", []);
     ("Option", [ "Option" ]);
     ("Result", [ "Result" ]);

@@ -104,6 +104,8 @@ type expr_node =
   | Float of float
   | String of string
       (** A string literal, given as the text it stands for, in UTF-8. *)
+  | Char of Uchar.t
+      (** A character literal, given as the character it stands for. *)
   | List of expr list  (** A list literal: [[]], [[1, 2, 3]]. *)
   | Var of string  (** A reference to a value, parameter or function. *)
   | Constructor of string

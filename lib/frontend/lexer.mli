@@ -14,8 +14,16 @@
     literal with a mistake in it is one error token, located at the mistake: at
     the escape that is not one, at the [$\{] that tries to put a value into the
     text, or at the opening quote when the line ends before the string does.
+
+    One character between single quotes, or one escape, is a [Char] token that
+    holds the character. Anything else between single quotes is one error token:
+    no character, several, which is how other languages write a string and can
+    look like one character, or an escape that is not one. A quote with a name
+    after it, as OCaml writes a type variable, is an error token of its own, and
+    so is [?a], as Elixir writes a character.
+
     Operators and quotes that other languages use for strings and lists, such as
-    ['a'], [@] and [...], are error tokens with messages of their own. So is
+    ['ab'], [@] and [...], are error tokens with messages of their own. So is
     what they write for a pipe or beside one: [<|], a [$] with a blank or the
     end of the line after it, and a [|] with only blanks between it and a [>],
     which is one token. A [.] and a [..] are tokens wherever they stand; the

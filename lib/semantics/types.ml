@@ -4,6 +4,7 @@ type t =
   | Int
   | Float
   | String
+  | Char
   | Named of string * t list
   | Function of t list * t
   | Variable of variable ref
@@ -30,7 +31,7 @@ let rec resolve ty =
 
 let rec rename name ty =
   match resolve ty with
-  | (Int | Float | String | Variable _) as same -> same
+  | (Int | Float | String | Char | Variable _) as same -> same
   | Named (type_name, arguments) ->
       Named (name type_name, List.map (rename name) arguments)
   | Function (params, result) ->
@@ -59,7 +60,7 @@ let unify ~has_equality expected actual =
   let solve variable level need ty =
     let rec absorb part =
       match resolve part with
-      | Int | Float | String -> ()
+      | Int | Float | String | Char -> ()
       | Named (_, arguments) -> List.iter absorb arguments
       | Function (params, result) ->
           List.iter absorb params;
@@ -84,7 +85,7 @@ let unify ~has_equality expected actual =
       in
       match part with
       | Int | Float -> ()
-      | String -> if need = Comparable then unmet ()
+      | String | Char -> if need = Comparable then unmet ()
       | Function _ -> unmet ()
       | Named (name, arguments) ->
           (* A declared type has no order, and neither has a list. It has
@@ -111,7 +112,7 @@ let unify ~has_equality expected actual =
     | Variable ({ contents = Unsolved (level, need) } as variable), ty
     | ty, Variable ({ contents = Unsolved (level, need) } as variable) ->
         solve variable level need ty
-    | Int, Int | Float, Float | String, String -> ()
+    | Int, Int | Float, Float | String, String | Char, Char -> ()
     | Named (name, arguments), Named (other_name, other_arguments)
       when name = other_name
            && List.compare_lengths arguments other_arguments = 0 ->
@@ -130,7 +131,7 @@ let unify ~has_equality expected actual =
 let generalize ~level ty =
   let rec visit ty =
     match resolve ty with
-    | Int | Float | String -> ()
+    | Int | Float | String | Char -> ()
     | Named (_, arguments) -> List.iter visit arguments
     | Function (params, result) ->
         List.iter visit params;
@@ -148,7 +149,7 @@ let generalize ~level ty =
 let hold ~level ty =
   let rec visit ty =
     match resolve ty with
-    | Int | Float | String -> ()
+    | Int | Float | String | Char -> ()
     | Named (_, arguments) -> List.iter visit arguments
     | Function (params, result) ->
         List.iter visit params;
@@ -167,7 +168,7 @@ let instantiate ~level ty =
   let replacements = ref [] in
   let rec copy ty =
     match resolve ty with
-    | (Int | Float | String) as ty -> ty
+    | (Int | Float | String | Char) as ty -> ty
     | Named (name, arguments) -> Named (name, List.map copy arguments)
     | Function (params, result) ->
         (* The parameters first, so that the needs come out in the order the
@@ -196,7 +197,7 @@ let instantiate ~level ty =
    most recently found first. *)
 let rec variables found ty =
   match resolve ty with
-  | Int | Float | String -> found
+  | Int | Float | String | Char -> found
   | Named (_, arguments) -> List.fold_left variables found arguments
   | Function (params, result) ->
       variables (List.fold_left variables found params) result
@@ -275,6 +276,7 @@ let printer types =
     | Int -> "Int"
     | Float -> "Float"
     | String -> "String"
+    | Char -> "Char"
     | Named (name, []) -> name
     | Named (name, arguments) ->
         (* Applied the way a call is written: [Option(Int)]. *)

@@ -226,6 +226,21 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
       (* The digits of a whole number, and [0] for the negative zero that Int
          arithmetic can produce. *)
       fun _ arguments -> Js.Call (Js.Ident "String", arguments) );
+    ( "Int.as_char",
+      fun _ arguments ->
+        match arguments with
+        | [ number ] ->
+            (* A Char is the number of its character already. *)
+            number
+        | _ -> invalid_arg "Codegen: Int.as_char takes one argument" );
+    ( "Char.to_int",
+      fun _ arguments ->
+        match arguments with
+        | [ char ] -> char
+        | _ -> invalid_arg "Codegen: Char.to_int takes one argument" );
+    ( "Char.to_string",
+      fun _ arguments ->
+        Js.Call (Js.Member (Js.Ident "String", "fromCodePoint"), arguments) );
     ( "Float.round",
       fun context arguments -> Js.Call (helper context Runtime.Round, arguments)
     );
@@ -433,6 +448,9 @@ and parts context target tests (patterns : Ast.pattern list) =
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
   | Int n -> integer expr.location n
+  | Char character ->
+      (* A [Char] is the number of its character. *)
+      Js.Number (string_of_int (Uchar.to_int character))
   | QualifiedVar { qualifier; name } -> (
       match foreign_function context expr with
       | Some foreign -> foreign_value context foreign
@@ -1070,8 +1088,9 @@ program.on("error", (error) => {
    the arguments of [type] in their place.
 
    A string is written as a literal, with its quotes and with the escapes that
-   {!Frontend.Token.string_literal} writes. A list is walked in a loop, so
-   that its length costs no stack. *)
+   {!Frontend.Token.string_literal} writes, and a [Char], which is the number
+   of its character here, as {!Frontend.Token.char_literal} writes it. A list
+   is walked in a loop, so that its length costs no stack. *)
 let show =
   {|function $show(value, type, types) {
   if (type === "Int") {
@@ -1089,6 +1108,17 @@ let show =
       escapes[character] ??
       "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
     return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
+  }
+  if (type === "Char") {
+    const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+    const character = String.fromCodePoint(value);
+    const control = value < 0x20 || value === 0x7f;
+    return (
+      "'" +
+      (escapes[character] ??
+        (control ? "\\u{" + value.toString(16).toUpperCase() + "}" : character)) +
+      "'"
+    );
   }
   if (type === "Function") {
     return "<function>";
@@ -1127,6 +1157,7 @@ let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
   | Int -> Js.String "Int"
   | Float -> Js.String "Float"
   | String -> Js.String "String"
+  | Char -> Js.String "Char"
   | Named ("Bool", []) -> Js.String "Bool"
   | Function _ -> Js.String "Function"
   | Named (identifier, arguments) ->
@@ -1150,9 +1181,9 @@ let runner ~entry (checked : Type_checker.program) =
   let float_to_string = Js.Ident (Runtime.name Runtime.Float_to_string) in
   (* A [main] that is a [String] is what the program has to say, so the text
      itself is printed. Anything else is printed the way it is written, a
-     string inside it included. Printing a [Float], on its own or inside
-     another value, goes through the helper that [float_to_string] compiles
-     to. *)
+     string inside it included, and a [Char] on its own as well. Printing a
+     [Float], on its own or inside another value, goes through the helper
+     that [float_to_string] compiles to. *)
   let printed, needs, helpers =
     match main_type with
     | Int -> (Js.Call (Js.Ident "String", [ main ]), [], [])
@@ -1161,13 +1192,13 @@ let runner ~entry (checked : Type_checker.program) =
     | Float ->
         (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ], [])
     | String -> (main, [], [])
-    | Named _ as ty ->
+    | (Named _ | Char) as ty ->
         (* The declared types that a value of [ty] can hold, by the names the
            entry writes them with. *)
         let reached = Hashtbl.create 16 in
         let rec reach (ty : Type_checker.ty) =
           match ty with
-          | Int | Float | String | Variable _ -> ()
+          | Int | Float | String | Char | Variable _ -> ()
           | Function (parameters, result) ->
               List.iter reach parameters;
               reach result

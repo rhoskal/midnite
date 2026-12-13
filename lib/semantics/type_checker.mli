@@ -148,6 +148,7 @@ type ty =
   | Int
   | Float
   | String
+  | Char
   | Named of string * ty list
       (** A declared type with the types it is applied to: [Bool], [Shape],
           [Option(Int)]. A list is one of these: [List(Int)]. *)
