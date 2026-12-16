@@ -1,0 +1,31 @@
+type Report =
+  Report(
+    sum : Int,
+    negative : Int,
+    face : Option(Char),
+    capital : Bool,
+    described : List(String),
+    written : String,
+    read : Option(Int))
+
+# The number of a character, as `\u{41}` writes it.
+fun capital?(char) =
+  Char.to_int(char) >= 0x41 and Char.to_int(char) <= 0x5A
+
+fun describe(code) =
+  match code with
+  | 0x0A -> "a line break"
+  | 0x20 -> "a space"
+  | -0x1 -> "nothing"
+  | _ -> if code > 0xFF_FF then "beyond the first plane" else "something else"
+  end
+
+main =
+  Report(
+    sum = 0x1F + 0xff + 0xFF,
+    negative = -0x10,
+    face = Int.to_char(0x1F600),
+    capital = capital?('Q'),
+    described = List.map([0x0a, 32, -1, 0x1F600, 0x41], describe),
+    written = Int.to_string(0xFF),
+    read = String.to_int("0x1F"))

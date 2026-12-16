@@ -150,6 +150,19 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   token is a `Float` literal means `-.`, so that nobody has to write `-.1.5`.
   Precedence is untouched: `-2.0 ^. 2.0` is `-4.0`, the same shape as `-2 ^ 2`.
   OCaml makes the sign part of the literal and gets `4.` there.
+- **An `Int` has a literal in hexadecimal, and in no other base.**
+  Hexadecimal has a use today: the number of a character is written that way
+  everywhere else, as in `'\u{1F600}'`, while `Int.to_char` and a comparison
+  with `Char.to_int(char)` had to have it in decimal. Binary and octal are
+  for bit masks and for the modes of files, and Midnite has neither
+  operations on bits nor files. `and`, `or` and `xor` are words for `Bool`s,
+  so operations on bits are a design of their own, and the two literals
+  belong with it. Until then `0b101` and `0o17` are errors that give the
+  number in decimal and in hexadecimal. Elm has the same one base beside
+  ten, with the same lowercase `x`. The `x` is lowercase only because that
+  is the stricter rule, and `0X1F` sets the prefix apart from its digits
+  less well. The digits are in either case because `\u{…}` takes them so.
+  `-0x10` is the rule for `-1.5` again and not a kind of literal.
 - **Membership is a function, not an `in` operator.** `in` already ends a
   `let` block, so `let found = x in xs` would be ambiguous, and one operator
   over every collection would be overloading.
@@ -1064,7 +1077,8 @@ are the choices in the rest that someone will want to reopen.
   `"1_000"` and `"0x1F"` are each something that one reader takes and
   another refuses, and a program that wants one of them says so, with
   `String.trim` or `String.replace`. An `Int` literal takes underscores and
-  this does not: a literal is written by a programmer and a text by anyone.
+  `0x`, and this takes neither: a literal is written by a programmer and a
+  text by anyone.
   The exponent of a `Float` is read although a literal has none, because
   `Float.to_string` writes one for a large number, and a language should
   read what it writes. It is read with a `+` or without, because JavaScript

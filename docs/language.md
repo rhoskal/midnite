@@ -72,7 +72,7 @@ main : Int
 
 | Type | Literals | Notes |
 |---|---|---|
-| `Int` | `42`, `1_000_000`, `-7` | Underscores may sit between digits. |
+| `Int` | `42`, `1_000_000`, `-7`, `0x1F` | Underscores may sit between digits. `0x` starts a number in hexadecimal. |
 | `Float` | `3.14`, `1_000.5`, `-1.5` | Needs digits on both sides of the point. No exponent form yet. |
 | `Bool` | `True`, `False` | Declared as `type Bool = True \| False` before every program. |
 | `String` | `"hello"`, `""`, `"a\nb"` | Text. See [strings](#strings). |
@@ -83,6 +83,28 @@ main : Int
 itself. The functions of [`Int` and `Float`](#int-and-float) convert between
 them. A `Char` is neither a `String` nor an `Int`, and its
 [functions](#characters) convert it.
+
+An `Int` is written in decimal, or in hexadecimal after `0x`: `0x1F` is `31`.
+
+- **The `x` is lowercase, and the digits are in either case,** as
+  [`\u{…}`](#strings) takes them: `0xff` and `0xFF` are both `255`, and
+  `0XFF` is an error.
+- **Underscores sit between digits there too:** `0xFF_FF`, and neither
+  `0x_FF` nor `0xFF_`.
+- **It is an `Int` like any other.** It is a [pattern](#patterns) wherever a
+  number in decimal is one, the `-` in front of `-0x10` is the
+  [minus](#operators) in front of any other number, and it is as large as an
+  `Int` can be. There is no `Float` in hexadecimal: `0x1.8` is an error.
+- **Only a literal is in hexadecimal.** `midnite run` and `Int.to_string`
+  write an `Int` in decimal, and
+  [`String.to_int("0x1F")`](#reading-a-number) is `None`. A message of the
+  compiler that is about the number and not about how it is written, such
+  as the one for a branch that can never be chosen, writes it in decimal
+  too.
+- **There is no other base.** `0b101` and `0o17`, as other languages write a
+  number in binary and in octal, are errors that give the number in decimal
+  and in hexadecimal: `5` or `0x5`, and `15` or `0xF`. A zero in front of a
+  number in decimal means nothing: `010` is ten.
 
 A program declares further types with [`type`](#type-declarations). `Bool` is
 one of those in every way but where it is written: `True` and `False` are its
@@ -1058,7 +1080,9 @@ main : Pair(List(Option(Int)), List(String))
 ```
 
 - **The number of a character is the one that Unicode gives it,** which
-  `\u{…}` writes in hexadecimal: `Char.to_int('\u{e9}')` is `233`.
+  `\u{…}` writes in hexadecimal: `Char.to_int('\u{e9}')` is `233`. An
+  [`Int` in hexadecimal](#types-and-literals) writes it with the same
+  digits: `0xe9` is `233`, and `Int.to_char(0x1F600)` is `Some('😀')`.
 - **Every `Int` from 0 through 1114111 is the number of a character, except
   55296 through 57343.** Those are `D800` to `DFFF`, which UTF-16 sets
   aside. `Int.to_char` is `None` for them, for a negative number and for a
@@ -2614,8 +2638,9 @@ main = [third_number("a, b, 30"), third_number("a, b, c"), third_number("a, b")]
 
 - **`String.to_int` reads a `-` or none, then one digit or more from `0` to
   `9`, and nothing else.** No `+`, no space, no `_` between the digits, no
-  `0x`, and no digit of another script. Zeros in front are read, and they
-  never mean another base.
+  `0x`, and no digit of another script, though a
+  [literal](#types-and-literals) takes a `_` and a `0x`. Zeros in front are
+  read, and they never mean another base.
 - **`String.to_float` reads the same, then a point with digits after it or
   none, then an exponent or none.** A point has a digit on each side, as in
   a literal. An exponent is an `e` or an `E`, a `+`, a `-` or neither, and
@@ -2814,6 +2839,9 @@ pattern     = pattern "::" pattern
             | char ;
 part        = [ lower "=" ] pattern ;
 
+int         = digit { [ "_" ] digit }
+            | "0x" hex { [ "_" ] hex } ;
+float       = digit { [ "_" ] digit } "." digit { [ "_" ] digit } ;
 string      = '"' { character | escape } '"' ;
 char        = "'" ( character | escape ) "'" ;
 escape      = "\n" | "\t" | "\r" | '\"' | "\'" | "\\"
@@ -2826,7 +2854,9 @@ and `::` groups from the right in a `pattern` as it does in an `expr`, where
 `pattern` is not empty. The
 `expr` on the right of a `|>` is a [call](#the-pipe-operator). The
 `pattern` of a `local` starts with an `upper`, names at least one part and
-[matches every value](#patterns-in-a-let). A
+[matches every value](#patterns-in-a-let). A `digit` is one of `0` to `9`,
+and a `hex` is a `digit` or a letter from `a` to `f`, in either case. No
+letter, digit or `_` follows an `int` or a `float` directly. A
 `character` is any character but `\`, a line break and the other control
 characters, and but the quote that would end the literal: a `"` in a
 `string` and a `'` in a `char`. In a `string`, `$` or `#` cannot be followed
@@ -2880,6 +2910,7 @@ and `foreign` is a `lower` everywhere else.
 | A foreign function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
 | `Int`, `Float` | JavaScript number |
+| An `Int` in hexadecimal, `0x1F` | The number in decimal, `31` |
 | `True`, `False` | `true`, `false` |
 | `String` | JavaScript string, with a literal written in double quotes |
 | `Char` | JavaScript number, the number of the character: `'a'` is `97`. `midnite run` tells a `Char` from an `Int` by the types of `main`, as it tells an `Int` from a `Float` |
@@ -2953,8 +2984,9 @@ brings `midnite/List.mjs`, and with it `midnite/Option.mjs` and
 Limits that come from the JavaScript backend, not from the language:
 
 - An `Int` is exact only up to 2^53 - 1. A larger integer literal is a compile
-  error; arithmetic that grows past it silently loses precision, which `^`
-  makes easy to reach (`10 ^ 21` prints as `1e+21`).
+  error, in decimal or in hexadecimal, where the largest is
+  `0x1F_FFFF_FFFF_FFFF`; arithmetic that grows past it silently loses
+  precision, which `^` makes easy to reach (`10 ^ 21` prints as `1e+21`).
 - An `Int` pattern follows the same limit as an `Int` literal, and so does
   [`String.to_int`](#reading-a-number): a text that writes an integer beyond
   2^53 - 1 reads as `None`.
@@ -3106,8 +3138,10 @@ What happens to the indentation of the lines is not decided.
 Type aliases, patterns in place of a parameter, conditions and alternatives
 on a branch of a `match`, an operator that makes one function of two, putting
 a value into a string literal, packages, foreign functions that a program
-declares, and how numbers are represented. In the library: sorting a list,
-turning an `Option` into a `Result` or back, and what takes Unicode's
+declares, how numbers are represented, and operations on the bits of an
+`Int`, with the literals in binary and in octal that belong with them. In
+the library: sorting a list, turning an `Option` into a `Result` or back,
+and what takes Unicode's
 tables, which is changing the case of a `String`, saying whether a `Char` is
 a letter, and finding what a reader sees as one character. There are no
 tuples: a [pair](#pair) holds two values, and more belong

@@ -10,6 +10,13 @@
     The lexer never fails. Input it cannot make sense of becomes a [Token.Error]
     token carrying a message, and lexing continues after it.
 
+    A number is an [Int] token or a [Float] token that holds its value. [0x1F]
+    is an [Int] written in hexadecimal. A number with a mistake in it is one
+    error token: letters right after it, an underscore that is not between two
+    digits, an [Int] that is too large, and what other languages write for a
+    number in another base, [0X1F], [0b101], [0o17] and [0x1.8], each with what
+    to write instead.
+
     A string literal is one token that holds the text its escapes stand for. A
     literal with a mistake in it is one error token, located at the mistake: at
     the escape that is not one, at the [$\{] that tries to put a value into the

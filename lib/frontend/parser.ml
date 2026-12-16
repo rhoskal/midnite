@@ -52,7 +52,7 @@ let advance parser =
   parser.current <- Lexer.next_token parser.lexer;
   tok
 
-let found (tok : Token.token) = Token.describe tok.kind
+let found = Token.describe
 
 (* A [?] ends the name of a function and of nothing else. Fail if [tok], a
    lowercase name, has one: [what] says what it is the name of here, as in "a

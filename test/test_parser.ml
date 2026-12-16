@@ -706,6 +706,12 @@ let () =
         [
           test_case "single integer" `Quick test_basic;
           test_case "0" `Quick test_zero;
+          test_case "an Int in hexadecimal" `Quick
+            (parses_as "(+ 31 65535)" "0x1F + 0xFF_FF");
+          test_case "a minus in front of an Int in hexadecimal" `Quick
+            (parses_as "(- (- 16) 16)" "-0x10 - 0x10");
+          test_case "the minus still covers a power" `Quick
+            (parses_as "(- (^ 16 2))" "-0x10 ^ 2");
         ] );
       ("binary operators", [ test_case "1 + 2" `Quick test_addition ]);
       ( "associativity",
@@ -1215,6 +1221,26 @@ let () =
                "1:12: expected `,` or `)` in this argument list, but found the \
                 number `2`"
                "main = f(1 2)");
+          test_case "a number is named as it is written" `Quick
+            (fails_with
+               "1:15: expected `,` or `)` in this argument list, but found the \
+                number `0x20`"
+               "main = f(0x1F 0x20)");
+          test_case "a number with underscores and a Float too" `Quick
+            (fails_with
+               "1:16: expected `,` or `)` in this argument list, but found the \
+                number `2.50`"
+               "main = f(1_000 2.50)");
+          test_case "a hexadecimal number that is not one" `Quick
+            (fails_with
+               "1:8: `0X1F` is not a valid number: a hexadecimal number starts \
+                with `0x`, in lowercase; write `0x1F`"
+               "main = 0X1F");
+          test_case "a binary number in a pattern" `Quick
+            (fails_with
+               "1:23: `0b101` is not a valid number: Midnite has no binary \
+                literals yet; write `5`, or `0x5` in hexadecimal"
+               "main = match x with | 0b101 -> 1 | _ -> 0 end");
           test_case "let without bindings" `Quick
             (fails_with "1:12: this `let` block has no bindings"
                "main = let in 1");
@@ -1849,6 +1875,15 @@ let () =
             (parses_as "(match x [-1 -> 1])" "match x with | -1 -> 1 end");
           test_case "a negative Int with a space after the sign" `Quick
             (parses_as "(match x [-1 -> 1])" "match x with | - 1 -> 1 end");
+          test_case "an Int in hexadecimal" `Quick
+            (parses_as "(match x [65 -> 1] [65535 -> 2])"
+               "match x with | 0x41 -> 1 | 0xFF_FF -> 2 end");
+          test_case "a negative Int in hexadecimal" `Quick
+            (parses_as "(match x [-16 -> 1])" "match x with | -0x10 -> 1 end");
+          test_case "an Int in hexadecimal inside a constructor and a list"
+            `Quick
+            (parses_as "(match x [Some([10, _]) -> 1])"
+               "match x with | Some([0xA, _]) -> 1 end");
           test_case "True and False" `Quick
             (parses_as "(match x [True -> 1] [False -> 2])"
                "match x with | True -> 1 | False -> 2 end");
@@ -2231,6 +2266,12 @@ let () =
                "match a name and compare it in the branch, as in `| n -> if 1 \
                 <= n and n <= 5 then … else …`"
                "main = match x with | 1..5 -> 1 | _ -> 0 end");
+          test_case "a range of Ints in hexadecimal keeps how they are written"
+            `Quick
+            (hints
+               "match a name and compare it in the branch, as in `| n -> if \
+                0x41 <= n and n <= 0x5A then … else …`"
+               "main = match x with | 0x41..0x5A -> 1 | _ -> 0 end");
           test_case "a range from a negative Int" `Quick
             (hints
                "match a name and compare it in the branch, as in `| n -> if -1 \

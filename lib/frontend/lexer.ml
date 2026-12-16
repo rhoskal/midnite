@@ -19,6 +19,9 @@ let is_digit c = '0' <= c && c <= '9'
 let is_letter c = ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
 let is_ident_char c = is_letter c || is_digit c || c = '_'
 
+let is_hex_digit c =
+  is_digit c || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
+
 (* The character [offset] bytes ahead of the cursor, if there is one. *)
 let peek lexer offset =
   let index = lexer.position + offset in
@@ -147,6 +150,108 @@ let number lexer =
                    "the integer `%s` is too large; the largest Int is %Ld"
                    lexeme Int64.max_int))
 
+(* A base that a number can say after a [0]: what it is called, the letter
+   that says it, here as in OCaml, and which characters are its digits. *)
+type base = { called : string; letter : char; digit : char -> bool }
+
+let hexadecimal = { called = "hexadecimal"; letter = 'x'; digit = is_hex_digit }
+
+let binary =
+  { called = "binary"; letter = 'b'; digit = (fun c -> c = '0' || c = '1') }
+
+let octal =
+  { called = "octal"; letter = 'o'; digit = (fun c -> '0' <= c && c <= '7') }
+
+(* The number that [digits] write in [base], underscores between them or
+   not, if they are digits of it and the number is an [Int]. *)
+let in_base base digits =
+  if
+    well_formed_digits digits
+    && String.for_all (fun c -> base.digit c || c = '_') digits
+  then
+    match
+      Int64.of_string_opt
+        (Printf.sprintf "0%c%s" base.letter (without_underscores digits))
+    with
+    (* OCaml reads the sixty-fourth bit as the sign. *)
+    | Some n when Int64.compare n 0L >= 0 -> Some n
+    | _ -> None
+  else None
+
+(* A number that says its base after a [0], with the cursor on the [0].
+   [0x1F] is an [Int] in hexadecimal, which is the one base beside ten, and
+   its [x] is lowercase. [0b101] and [0o17], as other languages write a
+   number in binary and in octal, are one malformed literal each, and so is
+   [0x1.8], as C writes a [Float] in hexadecimal. *)
+let based_number lexer base =
+  let start = mark lexer in
+  let uppercase = peek lexer 1 <> Some base.letter in
+  advance lexer 2;
+  let digits_from = lexer.position in
+  advance_while lexer is_ident_char;
+  let digits =
+    String.sub lexer.source digits_from (lexer.position - digits_from)
+  in
+  (* As after a number in decimal, a [.] belongs to the number only when a
+     digit follows it. *)
+  let has_point =
+    match (peek lexer 0, peek lexer 1) with
+    | Some '.', Some c when base == hexadecimal && is_digit c ->
+        advance lexer 1;
+        advance_while lexer is_ident_char;
+        true
+    | _ -> false
+  in
+  finish lexer start (fun lexeme ->
+      let invalid reason =
+        Token.Error
+          (Printf.sprintf "`%s` is not a valid number: %s" lexeme reason)
+      in
+      let value = if has_point then None else in_base base digits in
+      if base != hexadecimal then
+        invalid
+          (Printf.sprintf "Midnite has no %s literals yet; write %s" base.called
+             (match value with
+             | Some n -> Printf.sprintf "`%Ld`, or `0x%LX` in hexadecimal" n n
+             | None -> "the number in decimal, or in hexadecimal as in `0x1F`"))
+      else if uppercase then
+        invalid
+          (Printf.sprintf
+             "a hexadecimal number starts with `0x`, in lowercase%s"
+             (match value with
+             | Some _ -> Printf.sprintf "; write `0x%s`" digits
+             | None -> ""))
+      else if has_point then
+        invalid
+          "a hexadecimal number is an Int and has no point; a Float is written \
+           in decimal"
+      else if digits = "" then
+        invalid
+          "a hexadecimal number has at least one digit after its `0x`, as in \
+           `0x1F`"
+      else
+        match
+          List.find_opt
+            (fun c -> not (is_hex_digit c || c = '_'))
+            (List.of_seq (String.to_seq digits))
+        with
+        | Some c ->
+            invalid
+              (Printf.sprintf
+                 "`%c` is not a hexadecimal digit; those are `0` to `9` and \
+                  `a` to `f`, in either case"
+                 c)
+        | None when not (well_formed_digits digits) ->
+            invalid "underscores can only go between digits"
+        | None -> (
+            match value with
+            | Some n -> Token.Int n
+            | None ->
+                Token.Error
+                  (Printf.sprintf
+                     "the integer `%s` is too large; the largest Int is 0x%LX"
+                     lexeme Int64.max_int)))
+
 (* A name or a keyword. One [?] can end a name, as in [empty?], and it is part
    of the token. What such a name can be the name of is for the parser to say:
    here it only has to start with a lowercase letter and not be a keyword. *)
@@ -216,9 +321,6 @@ let rec past_blanks lexer offset =
 
 (* What to write for an operator that applies a function, [<|] or [$]. *)
 let applies = "write the call with its parentheses, as in `f(x)`"
-
-let is_hex_digit c =
-  is_digit c || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
 
 (* Whether the line ends at the cursor, or the file does. *)
 let at_line_end lexer =
@@ -704,6 +806,9 @@ let next_token lexer =
   skip_trivia lexer;
   match (peek lexer 0, peek lexer 1) with
   | None, _ -> finish lexer (mark lexer) (fun _ -> Token.EOF)
+  | Some '0', Some ('x' | 'X') -> based_number lexer hexadecimal
+  | Some '0', Some ('b' | 'B') -> based_number lexer binary
+  | Some '0', Some ('o' | 'O') -> based_number lexer octal
   | Some c, _ when is_digit c -> number lexer
   | Some c, _ when is_letter c || c = '_' -> identifier lexer
   | Some '"', Some '"' when peek lexer 2 = Some '"' ->
