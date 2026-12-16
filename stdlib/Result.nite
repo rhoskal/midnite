@@ -6,9 +6,18 @@ module Result exposing (Result(..), with_default, map, and_then, map_error)
 
 ## What an operation that can fail gives back: `Ok` with its value, or `Err`
 ## with why there is none.
+##
+## ```
+## Ok(1) /= Err("lost")
+## ```
 type Result(value, error) = Ok(value) | Err(error)
 
 ## The value of an `Ok`, or `fallback` for an `Err`.
+##
+## ```
+## Result.with_default(Ok(1), ~fallback = 0) == 1
+## Result.with_default(Err("lost"), ~fallback = 0) == 0
+## ```
 fun with_default(result : Result(a, error), ~fallback : a) : a =
   match result with
   | Ok(value) -> value
@@ -16,6 +25,11 @@ fun with_default(result : Result(a, error), ~fallback : a) : a =
   end
 
 ## What `f` makes of the value of an `Ok`. An `Err` stays as it is.
+##
+## ```
+## List.map([Ok(1), Err("lost")], fn (it) -> Result.map(it, Int.to_string))
+##   == [Ok("1"), Err("lost")]
+## ```
 fun map(result : Result(a, error), f : (a) -> b) : Result(b, error) =
   match result with
   | Ok(value) -> Ok(f(value))
@@ -24,6 +38,15 @@ fun map(result : Result(a, error), f : (a) -> b) : Result(b, error) =
 
 ## What `f` makes of the value of an `Ok`, which is a `Result` already: a
 ## next step that can fail too. An `Err` stays as it is.
+##
+## ```
+## Result.and_then(Ok(4), fn (n) -> if n > 0 then Ok(n) else Err("low"))
+##   == Ok(4)
+## Result.and_then(Ok(0), fn (n) -> if n > 0 then Ok(n) else Err("low"))
+##   == Err("low")
+## Result.and_then(Err("no"), fn (n) -> if n > 0 then Ok(n) else Err("low"))
+##   == Err("no")
+## ```
 fun and_then(
   result : Result(a, error), f : (a) -> Result(b, error)
 ) : Result(b, error) =
@@ -33,6 +56,11 @@ fun and_then(
   end
 
 ## What `f` makes of the error of an `Err`. An `Ok` stays as it is.
+##
+## ```
+## List.map([Ok(1), Err(404)], fn (it) -> Result.map_error(it, Int.to_string))
+##   == [Ok(1), Err("404")]
+## ```
 fun map_error(result : Result(value, a), f : (a) -> b) : Result(value, b) =
   match result with
   | Ok(value) -> Ok(value)

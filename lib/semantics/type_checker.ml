@@ -232,6 +232,10 @@ type modules = {
       (** The modules it imports, by the names it calls them. *)
   standard : Name_set.t;
       (** The modules that the standard library has, imported or not. *)
+  example_of : string option;
+      (** For an example in a doc comment, the module that it documents. An
+          example has imports that nobody wrote and no place to write one, so a
+          hint to it says nothing about an import. *)
 }
 
 (* A type variable in scope, and the [fun] whose signature introduced it. *)
@@ -435,7 +439,11 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
     | [ (_, imported) ] ->
         let module_name = imported.interface.module_name in
         Some
-          (if imported.called = module_name then
+          (if modules.example_of <> None then
+             Printf.sprintf
+               "an example writes the whole name of a module: write `%s.%s`"
+               module_name name.name.node
+           else if imported.called = module_name then
              (* Another name for a module has no dots. *)
              let short = List.hd (List.rev (Loader.parts qualifier.node)) in
              Printf.sprintf
@@ -476,11 +484,18 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
               "two values together are a pair, and its module is `Pair`: write \
                `Pair.%s`"
               name.name.node
-        | None ->
-            Printf.sprintf
-              "a name of another module needs an import: write `import %s` \
-               above the first declaration of this file"
-              qualifier.node)
+        | None -> (
+            match modules.example_of with
+            | Some documented ->
+                Printf.sprintf
+                  "an example sees the standard library and the module that it \
+                   documents, `%s`, and no other module yet"
+                  documented
+            | None ->
+                Printf.sprintf
+                  "a name of another module needs an import: write `import %s` \
+                   above the first declaration of this file"
+                  qualifier.node))
       (Printf.sprintf "the module `%s` is not imported" qualifier.node)
   in
   match Names.find_opt qualifier.node modules.imports with
@@ -938,6 +953,10 @@ let value_elsewhere (modules : modules) name =
     |> List.rev
   in
   match (exposing, List.assoc_opt name former_names) with
+  | [ imported ], _ when modules.example_of <> None ->
+      Some
+        (Printf.sprintf "`%s` exposes `%s`: write `%s.%s`"
+           imported.interface.module_name name imported.called name)
   | [ imported ], _ ->
       Some
         (Printf.sprintf
@@ -967,21 +986,29 @@ let value_elsewhere (modules : modules) name =
 let type_elsewhere modules name =
   Option.map
     (fun (imported : imported) ->
-      Printf.sprintf
-        "`%s` exposes the type `%s`: write `%s.%s`, or list it in the import, \
-         as in `%s exposing (%s)`"
-        imported.interface.module_name name imported.called name
-        (import_line imported) name)
+      if modules.example_of <> None then
+        Printf.sprintf "`%s` exposes the type `%s`: write `%s.%s`"
+          imported.interface.module_name name imported.called name
+      else
+        Printf.sprintf
+          "`%s` exposes the type `%s`: write `%s.%s`, or list it in the \
+           import, as in `%s exposing (%s)`"
+          imported.interface.module_name name imported.called name
+          (import_line imported) name)
     (offering modules (fun interface -> Names.mem name interface.exposed_types))
 
 let constructor_elsewhere modules name =
   Option.map
     (fun ((imported : imported), type_name) ->
-      Printf.sprintf
-        "`%s` exposes the constructor `%s`: write `%s.%s`, or import its type \
-         with its constructors, as in `%s exposing (%s(..))`"
-        imported.interface.module_name name imported.called name
-        (import_line imported) type_name)
+      if modules.example_of <> None then
+        Printf.sprintf "`%s` exposes the constructor `%s`: write `%s.%s`"
+          imported.interface.module_name name imported.called name
+      else
+        Printf.sprintf
+          "`%s` exposes the constructor `%s`: write `%s.%s`, or import its \
+           type with its constructors, as in `%s exposing (%s(..))`"
+          imported.interface.module_name name imported.called name
+          (import_line imported) type_name)
     (Names.fold
        (fun _ (imported : imported) found ->
          match (found, Names.find_opt name imported.interface.constructors) with
@@ -5022,7 +5049,7 @@ type opened = {
 
 (* Read the imports of [program], given the [interfaces] of the modules that
    were checked before it, by name. *)
-let open_imports ~standard ~(interfaces : interface Names.t)
+let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
     (program : Ast.program) : opened =
   (* Where each name that an import lists was listed, and for which module:
      two imports cannot bring the same name. *)
@@ -5341,6 +5368,7 @@ let open_imports ~standard ~(interfaces : interface Names.t)
             program.header;
         imports;
         standard;
+        example_of;
       };
     types;
     constructors;
@@ -5538,8 +5566,9 @@ let check_exposed_types (env : env) (program : Ast.program)
    with the type of each declaration, and the top-level values in the order
    they are computed. [interfaces] is what the modules checked before this
    file offer. *)
-let check_declarations ~standard ~interfaces (program : Ast.program) =
-  let opened = open_imports ~standard ~interfaces program in
+let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
+    =
+  let opened = open_imports ?example_of ~standard ~interfaces program in
   (* Bring every top-level name into scope first, so declarations can refer to
      each other in any order. Only a [fun] whose signature says everything has
      a type at this point. *)
@@ -5725,7 +5754,13 @@ type printed_type = {
   built_by : printed_constructor list;
 }
 
-type program = { modules : checked list; printed : printed_type list }
+type interfaces = interface Names.t
+
+type program = {
+  modules : checked list;
+  printed : printed_type list;
+  interfaces : interfaces;
+}
 
 let rec string_of_ty (ty : ty) =
   match ty with
@@ -6162,8 +6197,18 @@ let check_files ~runs ~library (files : Loader.file list) : program =
   let rec check interfaces checked = function
     | [] -> invalid_arg "Type_checker: a program has at least one file"
     | [ entry ] ->
-        let entry, _, printed = check_file ~runs ~library ~interfaces entry in
-        { modules = List.rev (entry :: checked); printed = printed () }
+        let entry, interface, printed =
+          check_file ~runs ~library ~interfaces entry
+        in
+        {
+          modules = List.rev (entry :: checked);
+          printed = printed ();
+          interfaces =
+            (match interface with
+            | Some interface ->
+                Names.add interface.module_name interface interfaces
+            | None -> interfaces);
+        }
     | file :: rest ->
         let file, interface, _ = check_file ~library ~interfaces file in
         check
@@ -6177,6 +6222,106 @@ let check_files ~runs ~library (files : Loader.file list) : program =
 
 let check_program ?(runs = false) ~library files =
   Diagnostics.catch (fun () -> check_files ~runs ~library files)
+
+(* An example is checked as the one declaration of a file that imports the
+   module it documents and nothing else. The file has the default imports,
+   which nobody wrote, and so it has this one. The declaration has a name that
+   no program can write, and a message that names the declaration it is about
+   says "this example" in its place. *)
+let check_examples ~library (program : program) ~module_name
+    (examples : Ast.expr list) =
+  let name = "this example" in
+  let in_words text =
+    let quoted = "`" ^ name ^ "`" in
+    let length = String.length quoted in
+    let buffer = Buffer.create (String.length text) in
+    let rec from index =
+      if index > String.length text - length then
+        Buffer.add_string buffer
+          (String.sub text index (String.length text - index))
+      else if String.sub text index length = quoted then begin
+        Buffer.add_string buffer name;
+        from (index + length)
+      end
+      else begin
+        Buffer.add_char buffer text.[index];
+        from (index + 1)
+      end
+    in
+    from 0;
+    Buffer.contents buffer
+  in
+  let check (example : Ast.expr) =
+    let nowhere = { example.location with span = { start = 0; stop = 0 } } in
+    let by_default =
+      Loader.default_imports ~library example.location.filename
+    in
+    let imports =
+      if
+        List.exists
+          (fun (import : Ast.import) -> import.module_name.node = module_name)
+          by_default
+      then by_default
+      else
+        by_default
+        @ [
+            {
+              Ast.module_name = Ast.mk nowhere module_name;
+              alias = None;
+              exposing = [];
+              by_default = true;
+              location = nowhere;
+            };
+          ]
+    in
+    let env, _ =
+      check_declarations ~example_of:module_name
+        ~standard:(Name_set.of_list (List.map fst library))
+        ~interfaces:program.interfaces
+        {
+          Ast.header = None;
+          imports;
+          types = [];
+          foreign = [];
+          declarations =
+            [
+              Ast.mk example.location
+                (Ast.Value
+                   {
+                     doc = None;
+                     name = Ast.mk example.location name;
+                     annotation = None;
+                     body = example;
+                   });
+            ];
+          eof = example.location;
+        }
+    in
+    match Names.find_opt name env.names with
+    | Some { binding = Value ty; _ } -> (
+        match resolve ty with
+        | Named ("Bool", []) -> ()
+        | _ ->
+            Diagnostics.fail example.location
+              ~hint:
+                "write what the expression gives after `==`, as in \
+                 `List.length([1, 2]) == 2`; a block of code that is not a \
+                 list of examples names what it holds, as in ```` ```midnite \
+                 ````"
+              (Printf.sprintf
+                 "an example in a doc comment is `True`, but this is %s"
+                 ((describing [ ty ]) ty)))
+    | Some _ | None ->
+        invalid_arg "Type_checker: an example that was not given a type"
+  in
+  Result.map_error
+    (fun (diagnostic : Diagnostics.t) ->
+      {
+        diagnostic with
+        message = in_words diagnostic.message;
+        hint = Option.map in_words diagnostic.hint;
+      })
+    (Diagnostics.catch (fun () -> List.iter check examples))
 
 (* A name applied to what it takes, the way a call is written. *)
 let applied name arguments =

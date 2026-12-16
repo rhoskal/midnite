@@ -1151,13 +1151,13 @@ are the choices in the rest that someone will want to reopen.
 
 The compiler keeps a [doc comment](language.md#doc-comments) with what it
 documents, and `midnite docs` writes
-[the reference](language.md#generated-documentation) of a module from them.
-[The examples in one](language.md#examples-in-a-doc-comment) are designed
-and not built yet. A doc has two readers, that
-command and an editor that shows the doc of a name, and Elixir is the model
-for what one is: it belongs to a module or a declaration, it is text with
-markup, and tools read it. These are the choices in the rest that someone
-will want to reopen.
+[the reference](language.md#generated-documentation) of a module from them,
+once it has checked
+[the examples in them](language.md#examples-in-a-doc-comment). A doc has two
+readers, that command and an editor that shows the doc of a name, and Elixir
+is the model for what one is: it belongs to a module or a declaration, it is
+text with markup, and tools read it. These are the choices in the rest that
+someone will want to reopen.
 
 - **A doc comment is a comment with a second `#`.** Elixir writes a doc as
   an attribute that holds a string, `@doc """…"""`, which would take an
@@ -1267,6 +1267,19 @@ will want to reopen.
   `List.first` would have `Option` load `List`, which imports `Option`. So
   the examples are checked where the docs are read, by `midnite docs`, and
   will be run by `midnite test`.
+- **An example of what a module keeps to itself is an error.** It cannot be
+  written from outside, and the two other answers are worse. Left alone, it
+  is a line that looks checked and is not, in the one place of a doc comment
+  that promises to be true. Checked from inside the module, it is a second
+  way to write an example, which the doc of a private function would then
+  have to change the day the header lists the function. An error can still
+  become either.
+- **A line that starts with a blank goes on with the example above it.**
+  Whitespace chooses nothing in a program, and an example is no exception
+  once it is read: this says only where one ends, in a text that is lines
+  already. One example to a block would need no rule and three fences for
+  three calls, and a mark at the end of each example is syntax that only a
+  comment has.
 - **No name between backticks is checked.** Backticks hold any code, a
   parameter as often as a function, so a name there that nothing declares
   cannot be an error. Rust checks a name that is written as a link,
@@ -1739,10 +1752,10 @@ as chosen parses without conflicts. These are the walls nearby:
   stricter choice, and adding it breaks no doc comment: another module of
   the program in an example, which sees only its own module and what every
   file has; a piece of a program that is checked, where ```` ```midnite ````
-  is only shown; an example in the doc comment of a script; and a link to a
-  name that the compiler checks, where a name between backticks is code and
-  nothing more. Not on this list, because nothing is designed: an example of
-  something that fails.
+  is only shown; an example of what a module keeps to itself, or in the doc
+  comment of a script; and a link to a name that the compiler checks, where
+  a name between backticks is code and nothing more. Not on this list,
+  because nothing is designed: an example of something that fails.
 - **What `midnite test` runs.** The command is a stub. Its first job is
   known: the examples in the doc comments of a program, each of which has to
   be `True`. Open: which modules it covers, the one that the command names

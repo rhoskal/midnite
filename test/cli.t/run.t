@@ -2469,6 +2469,11 @@ The reference of the standard library comes out of the compiler.
   
   Two values, side by side.
   
+  ```
+  Pair(1, "one") /= Pair(2, "two")
+  List.partition([1, 2, 3], fn (n) -> n > 1) == Pair([2, 3], [1])
+  ```
+  
   ## `first`
   
   ```midnite
@@ -2477,6 +2482,10 @@ The reference of the standard library comes out of the compiler.
   
   The first of the two.
   
+  ```
+  Pair.first(Pair(1, "one")) == 1
+  ```
+  
   ## `second`
   
   ```midnite
@@ -2484,6 +2493,10 @@ The reference of the standard library comes out of the compiler.
   ```
   
   The second of the two.
+  
+  ```
+  Pair.second(Pair(1, "one")) == "one"
+  ```
   $ midnite docs --library -o reference/library
   Documented the standard library in reference/library
   $ grep -c '<section' reference/library/List.html
@@ -2516,6 +2529,53 @@ A mistake in a doc comment stops it, as it stops every command.
   
   midnite: could not compile documented/tagged.nite
   [123]
+
+An example in a doc comment is a line of a code block that says nothing about
+what it holds. `midnite docs` checks each one as a file that imports the
+module would, so a call that the function no longer takes gets into no
+reference. No other command reads an example.
+
+  $ midnite check documented/Rounding.nite
+  fun nearest(degrees : Float, ~step : Int) : Int
+  $ midnite docs documented/Rounding.nite -o reference/rounding
+  documented/Rounding.nite:8:27: error: the argument `step` of `Rounding.nearest` is passed by name
+  
+   8 | ## Rounding.nearest(23.0, 5) == 25
+     |                           ^
+  
+  hint: write `~step = …`
+  
+  midnite: could not compile documented/Rounding.nite
+  [123]
+  $ test -e reference/rounding
+  [1]
+
+An example is `True`, so one that is not a `Bool` says nothing.
+
+  $ midnite docs documented/Halves.nite -o reference/halves
+  documented/Halves.nite:7:4: error: an example in a doc comment is `True`, but this is an Int
+  
+   7 | ## Halves.half(7)
+     |    ^^^^^^^^^^^^^^
+  
+  hint: write what the expression gives after `==`, as in `List.length([1, 2]) == 2`; a block of code that is not a list of examples names what it holds, as in ```` ```midnite ````
+  
+  midnite: could not compile documented/Halves.nite
+  [123]
+
+The examples of the standard library hold. The tests write a program from
+them whose `main` lists where each one is that is not `True`.
+
+  $ ../library_examples.exe > examples.nite
+  $ grep -A 2 'midnite/Pair.nite' examples.nite | head -n 6
+      Pair("midnite/Pair.nite:11",
+        Pair(1, "one") /= Pair(2, "two")
+      ),
+      Pair("midnite/Pair.nite:12",
+        List.partition([1, 2, 3], fn (n) -> n > 1) == Pair([2, 3], [1])
+      ),
+  $ midnite run examples.nite
+  []
 
 Every page is written beside the index, so no module can have its name.
 

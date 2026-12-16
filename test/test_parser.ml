@@ -477,6 +477,92 @@ let test_doc_text () =
   check string "a doc comment of one line is its own summary" "One."
     (Doc_comment.summary (only_doc "## One.\none = 1"))
 
+(* The examples of the doc comment of the only declaration of [source], each
+   as its lines. *)
+let examples_of source =
+  match Example.of_doc (only_doc source) with
+  | Ok examples ->
+      List.map
+        (fun (example : Example.t) ->
+          List.map (fun (line : string Ast.located) -> line.node) example.lines)
+        examples
+  | Error diagnostic -> fail diagnostic.message
+
+let has_examples expected source () =
+  check (list (list string)) source expected (examples_of source)
+
+(* The mistake in the examples of the doc comment of the only declaration of
+   [source], which is in how they are laid out or in how one of them is
+   written. *)
+let example_error source =
+  let ( let* ) = Result.bind in
+  match
+    let* examples = Example.of_doc (only_doc source) in
+    List.fold_left
+      (fun parsed example ->
+        let* () = parsed in
+        Result.map ignore (Example.parse example))
+      (Ok ()) examples
+  with
+  | Ok () -> fail ("expected a mistake in an example of: " ^ source)
+  | Error diagnostic -> diagnostic
+
+let example_fails_with expected source () =
+  let diagnostic = example_error source in
+  check string source expected
+    (Printf.sprintf "%d:%d: %s" diagnostic.location.position.line
+       diagnostic.location.position.column diagnostic.message)
+
+let example_hints expected source () =
+  check (option string) source (Some expected) (example_error source).hint
+
+(* An example is read where it stands: every location in it is one of the file
+   that its doc comment is in. *)
+let test_example_locations () =
+  let source =
+    "one = 1\n\n\
+     ## Twö.\n\
+     ##\n\
+     ##   ```\n\
+     ##   two ==\n\
+     ##     1 + one\n\
+     ##   ```\n\
+     two = 2"
+  in
+  let doc =
+    match Parser.parse_program ~filename:"test.nite" source with
+    | Ok { declarations = [ _; two ]; _ } -> Option.get (Ast.decl_doc two)
+    | Ok _ -> fail "expected two declarations"
+    | Error diagnostic -> fail diagnostic.message
+  in
+  let example =
+    match Example.of_doc doc with
+    | Ok [ example ] -> example
+    | Ok _ -> fail "expected one example"
+    | Error diagnostic -> fail diagnostic.message
+  in
+  let written (location : Common.Location.t) =
+    String.sub source location.span.start
+      (location.span.stop - location.span.start)
+  in
+  let place (location : Common.Location.t) =
+    (location.position.line, location.position.column)
+  in
+  check string "the example, from its first character to its last"
+    "two ==\n##     1 + one" (written example.location);
+  check string "on one line" "two == 1 + one" (Example.text example);
+  match Example.parse example with
+  | Ok ({ node = Binary (Eq, left, right); _ } as whole) ->
+      check string "the file" "test.nite" whole.location.filename;
+      check (pair int int) "where it starts" (6, 6) (place whole.location);
+      check string "the left side" "two" (written left.location);
+      check (pair int int) "the right side, on the next line" (7, 8)
+        (place right.location);
+      check string "and what is written there" "1 + one"
+        (written right.location)
+  | Ok _ -> fail "expected a comparison"
+  | Error diagnostic -> fail diagnostic.message
+
 let test_foreign_locations () =
   match
     Parser.parse_program ~filename:"test.nite"
@@ -5176,6 +5262,135 @@ let () =
                 ## @Ada wrote it\n\
                 ##  @since is indented\n\
                 one = 1");
+        ] );
+      ( "examples in a doc comment",
+        [
+          test_case "one to a line" `Quick
+            (has_examples
+               [ [ "one == 1" ]; [ "one + one == 2" ] ]
+               "## One.\n\
+                ##\n\
+                ## ```\n\
+                ## one == 1\n\
+                ## one + one == 2\n\
+                ## ```\n\
+                one = 1");
+          test_case "a doc comment without any" `Quick
+            (has_examples [] "## One, as in `one == 1`.\none = 1");
+          test_case "a line that starts with a blank goes on" `Quick
+            (has_examples
+               [ [ "List.map(["; "  one,"; "\t]) == []" ]; [ "one == 1" ] ]
+               "## One.\n\
+                ## ```\n\
+                ## List.map([\n\
+                ##   one,\n\
+                ## \t]) == []\n\
+                ## one == 1\n\
+                ## ```\n\
+                one = 1");
+          test_case "an empty line means nothing" `Quick
+            (has_examples
+               [ [ "one =="; "  1" ]; [ "one == 1" ] ]
+               "## One.\n\
+                ## ```\n\
+                ##\n\
+                ## one ==\n\
+                ##\n\
+                ##   1\n\
+                ##\n\
+                ## one == 1\n\
+                ## ```\n\
+                one = 1");
+          test_case "a block that says what it holds has none" `Quick
+            (has_examples [ [ "one == 1" ] ]
+               "## One.\n\
+                ## ```midnite\n\
+                ## fun two() = 2\n\
+                ## ```\n\
+                ## ```text\n\
+                ## 1\n\
+                ## ```\n\
+                ## ```\n\
+                ## one == 1\n\
+                ## ```\n\
+                one = 1");
+          test_case "every block of the doc comment" `Quick
+            (has_examples
+               [ [ "one == 1" ]; [ "one < 2" ] ]
+               "## One.\n\
+                ## ```\n\
+                ## one == 1\n\
+                ## ```\n\
+                ## And then:\n\
+                ## ~~~\n\
+                ## one < 2\n\
+                ## ~~~\n\
+                one = 1");
+          test_case "a block that is indented, as in a list" `Quick
+            (has_examples
+               [ [ "one == 1" ]; [ "one <"; "  2" ] ]
+               "## - One:\n\
+                ##   ```\n\
+                ##   one == 1\n\
+                ##   one <\n\
+                ##     2\n\
+                ##   ```\n\
+                one = 1");
+          test_case "less indented than its block" `Quick
+            (has_examples [ [ "one == 1" ] ]
+               "## - One:\n##   ```\n## one == 1\n##   ```\none = 1");
+          test_case "where an example is" `Quick test_example_locations;
+          test_case "a line that goes on with nothing" `Quick
+            (example_fails_with
+               "4:4: this line goes on with an example, and no example is \
+                above it"
+               "## One.\n##\n## ```\n##   one == 1\n## ```\none = 1");
+          test_case "a line that goes on with nothing gets a hint" `Quick
+            (example_hints
+               "an example starts at the start of its line, and a line that \
+                starts with a blank goes on with the example above it; remove \
+                the blanks in front of this one"
+               "## One.\n##\n## ```\n##   one == 1\n## ```\none = 1");
+          test_case "no example goes on from another block" `Quick
+            (example_fails_with
+               "6:4: this line goes on with an example, and no example is \
+                above it"
+               "## One.\n\
+                ## ```\n\
+                ## one == 1\n\
+                ## ```\n\
+                ## ```\n\
+                ##   and one < 2\n\
+                ## ```\n\
+                one = 1");
+          test_case "a mistake in an example is where it is written" `Quick
+            (example_fails_with
+               "4:10: `!=` is not an operator in Midnite; write `/=` instead"
+               "## Two.\n##\n##   ```\n##   two != one\n##   ```\ntwo = 2");
+          test_case "an example that ends too soon" `Quick
+            (example_fails_with
+               "4:13: expected `)` to close this `(`, but found the end of the \
+                example"
+               "## One.\n##\n## ```\n## one == (1\n## ```\none = 1");
+          test_case "an example that goes on at the start of a line" `Quick
+            (example_fails_with
+               "4:16: expected an expression, but found the end of the example"
+               "## One.\n\
+                ##\n\
+                ## ```\n\
+                ## List.length(\n\
+                ## [one]) == 1\n\
+                ## ```\n\
+                one = 1");
+          test_case "two examples on a line" `Quick
+            (example_fails_with
+               "4:13: expected the end of the expression, but found the name \
+                `one`"
+               "## One.\n##\n## ```\n## one == 1 one == 1\n## ```\none = 1");
+          test_case "a declaration is no example" `Quick
+            (example_fails_with
+               "4:8: expected the end of the expression, but found `=`"
+               "## One.\n##\n## ```\n## two = 2\n## ```\none = 1");
         ] );
       ( "doc comment errors",
         [

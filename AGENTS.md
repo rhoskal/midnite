@@ -89,8 +89,9 @@ raise it instead of working around the rule.
   Anywhere else it is an error: a `#` comment is for the reader of the code.
   Its text is Markdown with the summary first, and an example in it is a
   line of Midnite that is `True`, written the way a file that uses the
-  module writes it. `midnite docs` writes the reference of a module from
-  them. The examples are designed and not built yet.
+  module writes it, so only what a module exposes has one. `midnite docs`
+  checks the examples and writes the reference of a module from the doc
+  comments. Nothing runs the examples of a program yet.
 - **When unsure, pick the stricter rule.** Loosening a rule later breaks no
   program; tightening one does.
 - **JavaScript is a stepping stone to a native backend.** Do not shape the
@@ -162,6 +163,14 @@ raise it instead of working around the rule.
   files. The Markdown is the text of the doc comments as it was written.
   The HTML is what `cmarkit` makes of it, whose output can change between
   versions, so a test looks for the parts of a page and not for a whole one.
+- An example is read after the program has passed, and only by
+  `midnite docs`. `Example` finds the examples of a doc comment and parses
+  each one where it is written, so a location in it is a place in the file.
+  The type checker keeps the interfaces of a program that it checked, and
+  checks an example against them as the one declaration of a file that
+  imports the module, so a message is the one that such a file gets. Where
+  it would speak of an import or name a declaration, it speaks of the
+  example. `Docs.Reference` says which examples a page has.
 - The lexer never fails; invalid input becomes an error token that the parser
   reports. Expressions are parsed with a Pratt parser.
 - A doc comment is not a token. The lexer keeps its lines beside the token
@@ -206,7 +215,9 @@ raise it instead of working around the rule.
   library's functions, `List.head` for `List.first`, and each row has a
   test. A new function goes into that module's table in `docs/language.md`.
   A module of the library has a doc comment and so has everything that it
-  exposes, with code between backticks; a test checks that each is there.
+  exposes, with code between backticks and with an example; a test checks
+  that each is there. `test/library_examples.ml` writes a program from the
+  examples of the library, and the CLI test runs it: each one is `True`.
 - A diagnostic carries the name of its file, and a command renders it with
   the source of that file.
 - Every module except the `bin/main.ml` entry point has an `.mli` with doc

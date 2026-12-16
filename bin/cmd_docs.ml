@@ -25,6 +25,14 @@ let run file library output format : (unit, string) result =
             Printf.printf "Documented %s in %s\n" what output;
             Ok ())
   in
+  (* The pages of a program, once every example on them has passed the type
+     checker: a reference shows no call that the function no longer takes. *)
+  let documented program pages =
+    Result.map
+      (fun () -> pages)
+      (Docs.Reference.check_examples ~library:Standard_library.modules program
+         pages)
+  in
   match (file, library) with
   | Some _, true ->
       Error
@@ -36,7 +44,10 @@ let run file library output format : (unit, string) result =
          standard library"
   | None, true -> (
       let library = Standard_library.modules in
-      match Docs.Reference.of_library ~library with
+      match
+        Result.bind (Docs.Reference.library_program ~library) (fun program ->
+            documented program (Docs.Reference.of_library program))
+      with
       | Ok pages ->
           write ~title:"The standard library" ~what:"the standard library" pages
       | Error diagnostic ->
@@ -63,7 +74,8 @@ let run file library output format : (unit, string) result =
       in
       match
         Cli.compile ~refuses
-          ~emit:(fun program -> Ok (Docs.Reference.of_program program))
+          ~emit:(fun program ->
+            documented program (Docs.Reference.of_program program))
           file
       with
       | Error message -> Error message

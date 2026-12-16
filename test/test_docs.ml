@@ -46,10 +46,12 @@ let pages files = Reference.of_program (checked_program files)
    for the library and that it has no module for. *)
 let with_unit source = Standard_library.modules @ [ ("Unit", source) ]
 
-let library_pages library =
-  match Reference.of_library ~library with
-  | Ok pages -> pages
+let library_program library =
+  match Reference.library_program ~library with
+  | Ok program -> program
   | Error diagnostic -> fail ("error: " ^ diagnostic.message)
+
+let library_pages library = Reference.of_library (library_program library)
 
 (* A module that exposes one of each kind of thing, and keeps some to itself. *)
 let shape =
@@ -199,7 +201,7 @@ let test_library_pages () =
 
 let test_library_error () =
   match
-    Reference.of_library
+    Reference.library_program
       ~library:(with_unit "module Unit exposing (one)\none = 1 + True")
   with
   | Ok _ -> fail "a library with a mistake was documented"
@@ -258,7 +260,7 @@ let test_targets () =
   leads_to "a module that is not there" None ~on:(on "Shape") "Circle.area";
   leads_to "nothing" None ~on:(on "Shape") ""
 
-let page name : Reference.page = { name; doc = None; exposes = [] }
+let page name : Reference.page = { name; doc = None; exposes = []; keeps = [] }
 
 let test_clashes () =
   let clash names = Reference.clash ~extension:".html" (List.map page names) in
@@ -511,6 +513,212 @@ let test_html_index () =
     "<p>A <a href=\"Float.html\"><code>Float</code></a> as a value of another \
      type"
 
+(* What checking the examples of the program [files] gives: nothing, or the
+   first mistake as "file:line:column: message". *)
+let checked_examples ?(library = Standard_library.modules) files =
+  let program = checked_program ~library files in
+  Reference.check_examples ~library program (Reference.of_program program)
+
+let examples_pass files () =
+  match checked_examples files with
+  | Ok () -> ()
+  | Error diagnostic -> fail diagnostic.message
+
+let example_error files =
+  match checked_examples files with
+  | Ok () -> fail "expected a mistake in an example"
+  | Error diagnostic -> diagnostic
+
+let examples_fail_with expected files () =
+  let diagnostic = example_error files in
+  check string "diagnostic" expected
+    (Printf.sprintf "%s:%d:%d: %s" diagnostic.location.filename
+       diagnostic.location.position.line diagnostic.location.position.column
+       diagnostic.message)
+
+let examples_hint expected files () =
+  check (option string) "hint" (Some expected) (example_error files).hint
+
+(* A module with one value, whose doc comment has [example] as its example. *)
+let with_example example =
+  [
+    ( "T.nite",
+      Printf.sprintf
+        "module T exposing (one, Size(..))\n\
+         type Size = Small | Big(Int)\n\
+         ## One.\n\
+         ##\n\
+         ## ```\n\
+         ## %s\n\
+         ## ```\n\
+         one = 1\n\
+         hidden = 0"
+        example );
+  ]
+
+(* An example that names a module that its own module imports. *)
+let another_module =
+  [
+    ("Shape.nite", "module Shape exposing (side)\nside = 2");
+    ( "Drawing.nite",
+      "module Drawing exposing (width)\n\
+       import Shape\n\
+       ## The width.\n\
+       ## ```\n\
+       ## Shape.side == Drawing.width\n\
+       ## ```\n\
+       width = Shape.side" );
+  ]
+
+(* An example in the doc comment of a value that its module does not expose,
+   below one that is wrong and is not reached. *)
+let kept_to_itself =
+  [
+    ( "T.nite",
+      "module T exposing (one)\n\
+       ## One.\n\
+       ## ```\n\
+       ## T.one == \"one\"\n\
+       ## ```\n\
+       one = 1\n\
+       ## Nothing.\n\
+       ## ```\n\
+       ## T.one > T.hidden\n\
+       ##   and T.hidden == 0\n\
+       ## T.hidden == 0\n\
+       ## ```\n\
+       hidden = 0" );
+  ]
+
+(* An example that writes the last part of the name of its module. *)
+let by_the_end_of_its_name =
+  [
+    ( "Geometry/Shape.nite",
+      "## Shapes.\n\
+       ##\n\
+       ## ```\n\
+       ## Shape.side == 2\n\
+       ## ```\n\
+       module Geometry.Shape exposing (side)\n\
+       side = 2" );
+  ]
+
+let test_examples_in_order () =
+  let texts files =
+    List.concat_map
+      (fun page ->
+        match Reference.examples page with
+        | Ok examples -> List.map Example.text examples
+        | Error diagnostic -> fail diagnostic.message)
+      (pages files)
+  in
+  check (list string)
+    "those of the module first, then of each name in the order of the header, \
+     and none of what the module keeps to itself"
+    [ "T.two == 2"; "T.one == 1"; "T.one < T.two"; "T.two > T.one" ]
+    (texts
+       [
+         ( "T.nite",
+           "## Numbers.\n\
+            ##\n\
+            ## ```\n\
+            ## T.two == 2\n\
+            ## ```\n\
+            module T exposing (one, two)\n\
+            ## Two.\n\
+            ##\n\
+            ## ```\n\
+            ## T.two > T.one\n\
+            ## ```\n\
+            two = 2\n\
+            ## Hidden.\n\
+            ##\n\
+            ## ```\n\
+            ## T.hidden == 0\n\
+            ## ```\n\
+            hidden = 0\n\
+            ## One.\n\
+            ##\n\
+            ## ```\n\
+            ## T.one == 1\n\
+            ## T.one\n\
+            ##   < T.two\n\
+            ## ```\n\
+            one = 1" );
+       ])
+
+(* The names that the pages of [library] show without an example, each with
+   its module in front. *)
+let without_example library =
+  List.concat_map
+    (fun (page : Reference.page) ->
+      List.filter_map
+        (fun (documented : Type_checker.documented) ->
+          match Option.map Example.of_doc documented.doc with
+          | Some (Ok (_ :: _)) -> None
+          | Some (Ok []) | None -> Some (page.name ^ "." ^ documented.name)
+          | Some (Error diagnostic) -> fail diagnostic.message)
+        page.exposes)
+    (library_pages library)
+
+let test_library_examples () =
+  let library = Standard_library.modules in
+  let program = library_program library in
+  (match
+     Reference.check_examples ~library program (Reference.of_library program)
+   with
+  | Ok () -> ()
+  | Error diagnostic ->
+      fail
+        (Printf.sprintf "%s:%d: %s" diagnostic.location.filename
+           diagnostic.location.position.line diagnostic.message));
+  (* Every name that the library exposes has at least one. *)
+  check (list string) "what the library exposes without an example" []
+    (without_example library);
+  check (list string) "a library that leaves some out"
+    [ "Unit.twice"; "Unit.same?"; "Unit.one" ]
+    (without_example
+       (with_unit
+          "## Nothing much.\n\
+           module Unit exposing (Unit, twice, same?, one)\n\
+           ## Twice a number, as in `Unit.twice(2) == 4`.\n\
+           foreign fun twice(n : Int) : Int\n\
+           ## Whether two are the same.\n\
+           ##\n\
+           ## ```midnite\n\
+           ## Unit.same?(Unit.one, Unit.one)\n\
+           ## ```\n\
+           fun same?(a : Unit, b : Unit) : Bool = True\n\
+           one = Unit\n\
+           ## The one value.\n\
+           ##\n\
+           ## ```\n\
+           ## Unit.one == Unit.one\n\
+           ## ```\n\
+           type Unit = Unit"));
+  (* A mistake in an example of the library is in a file of the library. *)
+  let library =
+    with_unit
+      "module Unit exposing (twice)\n\
+       ## Twice a number.\n\
+       ##\n\
+       ## ```\n\
+       ## Unit.twice(2) == \"4\"\n\
+       ## ```\n\
+       foreign fun twice(n : Int) : Int"
+  in
+  let program = library_program library in
+  match
+    Reference.check_examples ~library program (Reference.of_library program)
+  with
+  | Ok () -> fail "an example of the wrong type was taken"
+  | Error diagnostic ->
+      check string "the file" "midnite/Unit.nite" diagnostic.location.filename;
+      check string "the message"
+        "`==` compares two values of the same type, but the left side is an \
+         Int and the right side is a String"
+        diagnostic.message
+
 let () =
   run "Docs tests"
     [
@@ -523,6 +731,230 @@ let () =
           test_case "a mistake in the library" `Quick test_library_error;
           test_case "what a name between backticks leads to" `Quick test_targets;
           test_case "files that would be one" `Quick test_clashes;
+        ] );
+      ( "examples",
+        [
+          test_case "in the order of the page" `Quick test_examples_in_order;
+          test_case "the ones of the standard library" `Quick
+            test_library_examples;
+          test_case "written the way a file that uses the module writes it"
+            `Quick
+            (examples_pass
+               [
+                 ( "Geometry/Shape.nite",
+                   "## Shapes.\n\
+                    ##\n\
+                    ## ```\n\
+                    ## Geometry.Shape.area(Geometry.Shape.unit) == 1\n\
+                    ## ```\n\
+                    module Geometry.Shape exposing (Shape(..), area, unit)\n\
+                    ## A shape.\n\
+                    ##\n\
+                    ## ```\n\
+                    ## Geometry.Shape.Square(2) /= Geometry.Shape.unit\n\
+                    ## List.map([Geometry.Shape.Square(2)], Geometry.Shape.area)\n\
+                    ##   == [4]\n\
+                    ## ```\n\
+                    type Shape = Square(Int)\n\
+                    ## The area.\n\
+                    ##\n\
+                    ## ```\n\
+                    ## Geometry.Shape.area(Geometry.Shape.Square(3)) == 9\n\
+                    ## Some(Geometry.Shape.area(Geometry.Shape.unit)) == \
+                    List.first([1])\n\
+                    ## not List.empty?([Geometry.Shape.unit])\n\
+                    ## ```\n\
+                    fun area(shape) =\n\
+                   \  match shape with\n\
+                   \  | Square(side) -> side * side\n\
+                   \  end\n\
+                    ## The smallest.\n\
+                    unit = Square(1)" );
+               ]);
+          test_case "an Int" `Quick
+            (examples_fail_with
+               "T.nite:6:4: an example in a doc comment is `True`, but this is \
+                an Int"
+               (with_example "T.one + 1"));
+          test_case "an Int gets a hint" `Quick
+            (examples_hint
+               "write what the expression gives after `==`, as in \
+                `List.length([1, 2]) == 2`; a block of code that is not a list \
+                of examples names what it holds, as in ```` ```midnite ````"
+               (with_example "T.one + 1"));
+          test_case "a String" `Quick
+            (examples_fail_with
+               "T.nite:6:4: an example in a doc comment is `True`, but this is \
+                a String"
+               (with_example "Int.to_string(T.one)"));
+          test_case "a list" `Quick
+            (examples_fail_with
+               "T.nite:6:4: an example in a doc comment is `True`, but this is \
+                a List(Bool)"
+               (with_example "[T.one == 1]"));
+          test_case "a value of a type of the module" `Quick
+            (examples_fail_with
+               "T.nite:6:4: an example in a doc comment is `True`, but this is \
+                a T.Size"
+               (with_example "T.Big(T.one)"));
+          test_case "a function" `Quick
+            (examples_fail_with
+               "T.nite:6:4: an example in a doc comment is `True`, but this is \
+                a function of type `(Int) -> Bool`"
+               (with_example "fn (n) -> n == T.one"));
+          test_case "a mistake inside one" `Quick
+            (examples_fail_with
+               "T.nite:6:13: `==` compares two values of the same type, but \
+                the left side is an Int and the right side is a String"
+               (with_example "T.one == \"one\""));
+          test_case "a name without its module" `Quick
+            (examples_fail_with
+               "T.nite:6:4: there is no value named `one` in scope"
+               (with_example "one == 1"));
+          test_case "a constructor without its module" `Quick
+            (examples_fail_with
+               "T.nite:6:4: there is no constructor named `Small`"
+               (with_example "Small /= T.Big(1)"));
+          test_case "a name without its module gets a hint" `Quick
+            (examples_hint "`T` exposes `one`: write `T.one`"
+               (with_example "one == 1"));
+          test_case "a constructor without its module gets a hint" `Quick
+            (examples_hint
+               "`T` exposes the constructor `Small`: write `T.Small`"
+               (with_example "Small /= T.Big(1)"));
+          test_case "a type without its module" `Quick
+            (examples_fail_with "T.nite:6:35: there is no type named `Size`"
+               (with_example "List.map([T.Small], fn (size : Size) -> 1) == [1]"));
+          test_case "a type without its module gets a hint" `Quick
+            (examples_hint "`T` exposes the type `Size`: write `T.Size`"
+               (with_example "List.map([T.Small], fn (size : Size) -> 1) == [1]"));
+          test_case "a function of the library without its module" `Quick
+            (examples_hint
+               "`List`, `Option` and `Result` each expose a `map`: write \
+                `List.map`, `Option.map` or `Result.map`"
+               (with_example "map([T.one], Int.to_string) == [\"1\"]"));
+          test_case "a module by the end of its name" `Quick
+            (examples_fail_with
+               "Geometry/Shape.nite:4:4: the module `Shape` is not imported"
+               by_the_end_of_its_name);
+          test_case "a module by the end of its name gets a hint" `Quick
+            (examples_hint
+               "an example writes the whole name of a module: write \
+                `Geometry.Shape.side`"
+               by_the_end_of_its_name);
+          test_case "what the module keeps to itself" `Quick
+            (examples_fail_with "T.nite:6:6: `T` does not expose `hidden`"
+               (with_example "T.hidden == 0"));
+          test_case "a type that nothing settles" `Quick
+            (examples_fail_with
+               "T.nite:6:4: `==` needs to know the type of what it compares, \
+                but nothing in this example says what `a` is in `Option(a)`"
+               (with_example "List.first([]) == None"));
+          test_case "a call that the function does not take" `Quick
+            (examples_fail_with
+               "T.nite:6:4: this call leaves out `~count` of `List.take`"
+               (with_example "List.take([T.one]) == [1]"));
+          test_case "another module of the program" `Quick
+            (examples_fail_with
+               "Drawing.nite:5:4: the module `Shape` is not imported"
+               another_module);
+          test_case "another module of the program gets a hint" `Quick
+            (examples_hint
+               "an example sees the standard library and the module that it \
+                documents, `Drawing`, and no other module yet"
+               another_module);
+          test_case "the first mistake of a page, and of the first page" `Quick
+            (examples_fail_with
+               "A.nite:9:4: an example in a doc comment is `True`, but this is \
+                an Int"
+               [
+                 ( "A.nite",
+                   "module A exposing (two, one)\n\
+                    ## One.\n\
+                    ## ```\n\
+                    ## A.one == \"one\"\n\
+                    ## ```\n\
+                    one = 1\n\
+                    ## Two.\n\
+                    ## ```\n\
+                    ## A.two\n\
+                    ## ```\n\
+                    two = 2" );
+                 ( "B.nite",
+                   "## B.\n\
+                    ## ```\n\
+                    ## B.three\n\
+                    ## ```\n\
+                    module B exposing (three)\n\
+                    import A\n\
+                    three = A.one + A.two" );
+               ]);
+          test_case "what is not an example is not checked" `Quick
+            (examples_pass
+               [
+                 ( "T.nite",
+                   "module T exposing (one)\n\
+                    ## One, as in `one == \"one\"`.\n\
+                    ##\n\
+                    ## ```midnite\n\
+                    ## fun two() = one + \"one\"\n\
+                    ## ```\n\
+                    ##\n\
+                    ## ```text\n\
+                    ## one\n\
+                    ## ```\n\
+                    one = 1\n\
+                    ## Private, and what it shows is not an example.\n\
+                    ##\n\
+                    ## ```midnite\n\
+                    ## hidden == \"zero\"\n\
+                    ## ```\n\
+                    hidden = 0" );
+               ]);
+          test_case "an example of what the module keeps to itself" `Quick
+            (examples_fail_with
+               "T.nite:9:4: this example is in the doc comment of `hidden`, \
+                which `T` does not expose"
+               kept_to_itself);
+          test_case "an example of what the module keeps to itself gets a hint"
+            `Quick
+            (examples_hint
+               "an example is written the way a file that uses the module \
+                writes it, and no such file can name `hidden`; list it in the \
+                header, or name what the block holds if it is not a list of \
+                examples, as in ```` ```midnite ````"
+               kept_to_itself);
+          test_case "an example of a type that the module keeps to itself"
+            `Quick
+            (examples_fail_with
+               "T.nite:5:4: this example is in the doc comment of `Size`, \
+                which `T` does not expose"
+               [
+                 ( "T.nite",
+                   "module T exposing (one)\n\
+                    ## A size.\n\
+                    ##\n\
+                    ## ```\n\
+                    ## T.one == 1\n\
+                    ## ```\n\
+                    type Size = Small | Big\n\
+                    ## One.\n\
+                    ##\n\
+                    ## ```\n\
+                    ## T.one == \"one\"\n\
+                    ## ```\n\
+                    one = 1" );
+               ]);
+          test_case "an example that is laid out wrongly" `Quick
+            (examples_fail_with
+               "T.nite:6:4: this line goes on with an example, and no example \
+                is above it"
+               (with_example "  T.one == 1"));
+          test_case "an example that does not parse" `Quick
+            (examples_fail_with
+               "T.nite:6:12: expected an expression, but found the end of the \
+                example"
+               (with_example "T.one == "));
         ] );
       ( "markdown",
         [
