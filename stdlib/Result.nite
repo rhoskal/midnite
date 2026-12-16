@@ -2,7 +2,13 @@
 ##
 ## An `Ok` holds the value, and an `Err` holds why there is none. Every file
 ## has `Result`, `Ok` and `Err` without an import.
-module Result exposing (Result(..), with_default, map, and_then, map_error)
+module Result exposing
+  ( Result(..)
+  , with_default
+  , map
+  , and_then
+  , map_error
+  )
 
 ## What an operation that can fail gives back: `Ok` with its value, or `Err`
 ## with why there is none.

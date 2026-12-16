@@ -1,0 +1,8 @@
+## Twice a number.
+##
+## ```
+## twice(2) == 4
+## ```
+fun twice(n) = n * 2
+
+main = twice(2)

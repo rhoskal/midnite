@@ -46,15 +46,24 @@ val check_examples :
   library:(string * string) list ->
   Type_checker.program ->
   page list ->
-  (unit, Diagnostics.t) result
+  (Type_checker.examples list, Diagnostics.t) result
 (** [check_examples ~library program pages] reads every example of [pages],
     which are pages of [program], and checks its type: see
     {!Semantics.Type_checker.check_examples}. The first mistake is the error, at
-    its place in the doc comment. Nothing is run.
+    its place in the doc comment. Nothing is run. What it gives is the examples
+    of each page that has some, in the order of [pages], as [midnite test] needs
+    them to run them.
 
     An example is written from outside its module, so only what a module exposes
     has one: an example in a doc comment of what the module keeps to itself is
     an error, and for each page it is looked for first. *)
+
+val no_examples_in_a_script :
+  Type_checker.program -> (unit, Diagnostics.t) result
+(** [no_examples_in_a_script program] fails if the entry of [program] is a
+    script that has an example in one of its doc comments. A script exposes
+    nothing and has no page, so no file could write the example and nothing
+    would run it. *)
 
 type target =
   | Module of string  (** The page of a module. *)

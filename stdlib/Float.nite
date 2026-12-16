@@ -2,7 +2,13 @@
 ##
 ## The arithmetic of a `Float` is in the operators with a dot: `+.`, `-.`,
 ## `*.`, `/.` and `^.`.
-module Float exposing (round, floor, ceiling, truncate, to_string)
+module Float exposing
+  ( round
+  , floor
+  , ceiling
+  , truncate
+  , to_string
+  )
 
 ## The nearest `Int`. Halves go away from zero.
 ##

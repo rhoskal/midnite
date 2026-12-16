@@ -18,13 +18,5 @@
   (glob_files %{project_root}/docs/library/*.md)
   %{project_root}/docs/library/dune))
 
-; The program that the CLI test runs the examples of the standard library
-; with.
-
-(executable
- (name library_examples)
- (modules library_examples)
- (libraries frontend docs standard_library))
-
 (cram
- (deps %{bin:midnite} library_examples.exe))
+ (deps %{bin:midnite}))

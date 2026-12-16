@@ -1089,6 +1089,43 @@ type compiled = {
   modules : (string * string) list;
 }
 
+(* The ES module of each of [files] that is part of the output, in their
+   order, which is the order they were checked in: the first problem reported
+   is then in the first file that has one. [others] and [down] are what
+   {!program} takes, the second for each file.
+
+   A module of the standard library is part of the output only if a file that
+   is part of it imports it. A file comes after the modules it imports, so
+   going from the last backwards meets every importer before what it
+   imports. *)
+let sources ~(others : Type_checker.checked list) ~down
+    (files : Type_checker.checked list) =
+  let sources =
+    List.map
+      (fun (file : Type_checker.checked) ->
+        let statements, imported = program ~others ~down:(down file) file in
+        (file, Js.to_string statements, imported))
+      files
+  in
+  let needed = Hashtbl.create 16 in
+  List.fold_left
+    (fun kept ((file : Type_checker.checked), source, imported) ->
+      let wanted =
+        (not file.standard)
+        ||
+        match file.name with
+        | Some module_name -> Hashtbl.mem needed module_name
+        | None -> false
+      in
+      if wanted then begin
+        List.iter
+          (fun module_name -> Hashtbl.replace needed module_name ())
+          imported;
+        (file, source) :: kept
+      end
+      else kept)
+    [] (List.rev sources)
+
 let generate_program ?(entry_in_place = false) (checked : Type_checker.program)
     =
   Diagnostics.catch (fun () ->
@@ -1107,42 +1144,9 @@ let generate_program ?(entry_in_place = false) (checked : Type_checker.program)
             directories module_name
         | Some _ | None -> 0
       in
-      (* In the order the files were checked in, so that the first problem
-         reported is in the first file that has one. *)
-      let sources =
-        List.map
-          (fun (file : Type_checker.checked) ->
-            let statements, imported =
-              program ~others:checked.modules ~down:(down file) file
-            in
-            (file, Js.to_string statements, imported))
-          checked.modules
-      in
-      (* A module of the standard library is part of the output only if a file
-         that is part of it imports it. A file comes after the modules it
-         imports, so going from the entry backwards meets every importer
-         before what it imports. *)
-      let needed = Hashtbl.create 16 in
-      let kept =
-        List.fold_left
-          (fun kept ((file : Type_checker.checked), source, imported) ->
-            let wanted =
-              (not file.standard)
-              ||
-              match file.name with
-              | Some module_name -> Hashtbl.mem needed module_name
-              | None -> false
-            in
-            if wanted then begin
-              List.iter
-                (fun module_name -> Hashtbl.replace needed module_name ())
-                imported;
-              (file, source) :: kept
-            end
-            else kept)
-          [] (List.rev sources)
-      in
-      match List.rev kept with
+      match
+        List.rev (sources ~others:checked.modules ~down checked.modules)
+      with
       | [] -> invalid_arg "Codegen: a program has at least one file"
       | (_, entry) :: others ->
           {
@@ -1170,6 +1174,9 @@ let stack_megabytes = 256
    threw it or Node.js could not load the program at all, and running out of
    memory ends a thread with one as well, where it would abort the main
    thread with a dump. *)
+(* What is said of a stack that is full. *)
+let too_deep = "the recursion went too deep for the JavaScript stack"
+
 let launcher =
   Printf.sprintf
     {|// Runs a program that the Midnite compiler made: node <this file> <program>
@@ -1183,7 +1190,7 @@ const program = new Worker(process.argv[2], {
 program.on("error", (error) => {
   let message = error.message;
   if (error instanceof RangeError && /call stack/.test(message)) {
-    message = "the recursion went too deep for the JavaScript stack";
+    message = "%s";
   } else if (error.code === "ERR_WORKER_OUT_OF_MEMORY") {
     message = "the program ran out of memory";
   }
@@ -1191,7 +1198,7 @@ program.on("error", (error) => {
   process.exitCode = 1;
 });
 |}
-    stack_megabytes
+    stack_megabytes too_deep
 
 (* Writes a value the way it is written in Midnite. JavaScript cannot tell an
    [Int] from a [Float] or say what a constructor carries, so the type comes
@@ -1282,6 +1289,77 @@ let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
       | Some index -> Js.Number (string_of_int index)
       | None -> invalid_arg "Codegen: a type variable that is not a parameter")
 
+(* The declared types that a value of one of [types] can hold, as [$show]
+   reads them, by the names that [printed] writes them with. *)
+let shown_types (printed : Type_checker.printed_type list)
+    (types : Type_checker.ty list) : Js.expr =
+  let reached = Hashtbl.create 16 in
+  let rec reach (ty : Type_checker.ty) =
+    match ty with
+    | Int | Float | String | Char | Variable _ -> ()
+    | Function (parameters, result) ->
+        List.iter reach parameters;
+        reach result
+    | Named (identifier, arguments) ->
+        List.iter reach arguments;
+        if not (Hashtbl.mem reached identifier) then begin
+          Hashtbl.replace reached identifier ();
+          List.iter
+            (fun (printed : Type_checker.printed_type) ->
+              if printed.written = identifier then
+                List.iter
+                  (fun (constructor : Type_checker.printed_constructor) ->
+                    List.iter reach constructor.arguments)
+                  printed.built_by)
+            printed
+        end
+  in
+  List.iter reach types;
+  Js.Object
+    (List.filter_map
+       (fun (printed : Type_checker.printed_type) ->
+         if not (Hashtbl.mem reached printed.written) then None
+         else
+           Some
+             ( printed.written,
+               Js.Object
+                 (List.map
+                    (fun ({ carried; written; fields; arguments } :
+                           Type_checker.printed_constructor) ->
+                      ( carried,
+                        Js.Array
+                          ([
+                             Js.String written;
+                             Js.Array
+                               (List.map
+                                  (described ~parameters:printed.type_parameters)
+                                  arguments);
+                           ]
+                          @
+                          match fields with
+                          | [] -> []
+                          | _ ->
+                              [
+                                Js.Array
+                                  (List.map
+                                     (fun field -> Js.String field)
+                                     fields);
+                              ]) ))
+                    printed.built_by) ))
+       printed)
+
+(* The source of the helpers [needs] and of the ones that they require. *)
+let helpers_for (needs : Runtime.helper list) : Js.stmt list =
+  let rec with_required needed helper =
+    if List.mem helper needed then needed
+    else
+      List.fold_left with_required (helper :: needed) (Runtime.requires helper)
+  in
+  let needed = List.fold_left with_required [] needs in
+  Runtime.all
+  |> List.filter (fun helper -> List.mem helper needed)
+  |> List.map (fun helper -> Js.Raw (Runtime.source helper))
+
 (* What the runner calls the ES module of the entry. *)
 let entry_namespace = "$entry"
 
@@ -1307,89 +1385,163 @@ let runner ~entry (checked : Type_checker.program) =
         (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ], [])
     | String -> (main, [], [])
     | (Named _ | Char) as ty ->
-        (* The declared types that a value of [ty] can hold, by the names the
-           entry writes them with. *)
-        let reached = Hashtbl.create 16 in
-        let rec reach (ty : Type_checker.ty) =
-          match ty with
-          | Int | Float | String | Char | Variable _ -> ()
-          | Function (parameters, result) ->
-              List.iter reach parameters;
-              reach result
-          | Named (identifier, arguments) ->
-              List.iter reach arguments;
-              if not (Hashtbl.mem reached identifier) then begin
-                Hashtbl.replace reached identifier ();
-                List.iter
-                  (fun (printed : Type_checker.printed_type) ->
-                    if printed.written = identifier then
-                      List.iter
-                        (fun (constructor : Type_checker.printed_constructor) ->
-                          List.iter reach constructor.arguments)
-                        printed.built_by)
-                  checked.printed
-              end
-        in
-        reach ty;
-        let types =
-          Js.Object
-            (List.filter_map
-               (fun (printed : Type_checker.printed_type) ->
-                 if not (Hashtbl.mem reached printed.written) then None
-                 else
-                   Some
-                     ( printed.written,
-                       Js.Object
-                         (List.map
-                            (fun ({ carried; written; fields; arguments } :
-                                   Type_checker.printed_constructor) ->
-                              ( carried,
-                                Js.Array
-                                  ([
-                                     Js.String written;
-                                     Js.Array
-                                       (List.map
-                                          (described
-                                             ~parameters:printed.type_parameters)
-                                          arguments);
-                                   ]
-                                  @
-                                  match fields with
-                                  | [] -> []
-                                  | _ ->
-                                      [
-                                        Js.Array
-                                          (List.map
-                                             (fun field -> Js.String field)
-                                             fields);
-                                      ]) ))
-                            printed.built_by) ))
-               checked.printed)
-        in
         ( Js.Call
-            (Js.Ident "$show", [ main; described ~parameters:[] ty; types ]),
+            ( Js.Ident "$show",
+              [
+                main;
+                described ~parameters:[] ty;
+                shown_types checked.printed [ ty ];
+              ] ),
           [ Runtime.Float_to_string ],
           [ Js.Raw show ] )
     | Function _ -> invalid_arg "Codegen: main cannot be a function"
     | Variable _ -> invalid_arg "Codegen: the type of main is not known"
   in
-  let rec with_required needed helper =
-    if List.mem helper needed then needed
-    else
-      List.fold_left with_required (helper :: needed) (Runtime.requires helper)
-  in
-  let needed = List.fold_left with_required [] needs in
   Js.to_string
     ([
        Js.Comment
          "Prints the `main` of a program that the Midnite compiler made.";
        Js.Import [ (entry_namespace, "./" ^ entry) ];
      ]
-    @ (Runtime.all
-      |> List.filter (fun helper -> List.mem helper needed)
-      |> List.map (fun helper -> Js.Raw (Runtime.source helper)))
-    @ helpers
+    @ helpers_for needs @ helpers
     @ [
         Js.Evaluate
           (Js.Call (Js.Member (Js.Ident "console", "log"), [ printed ]));
       ])
+
+type examples = { runner : string; modules : (string * string) list }
+
+(* Where the ES module of the examples of [module_name] goes. A module of a
+   program is written under a name with no dot in it, [Shape.mjs], so this is
+   the file of none. *)
+let examples_file module_name = module_name ^ ".examples.mjs"
+
+(* Calls every example and says which is not [True], one to a line: its
+   number, from 0, then what happened and what there is to show of it, with a
+   tab between each two. [$show] writes no tab and no line break, and neither
+   does a message once its blanks are single spaces.
+
+   Each example is called on its own, so that one which stops the program
+   stops nothing but itself. *)
+let run_examples =
+  Printf.sprintf
+    {|for (const [index, [example, left, right, type, types]] of $examples.entries()) {
+  let said;
+  try {
+    if (example()) {
+      continue;
+    }
+    said = left
+      ? ["false", $show(left(), type, types), $show(right(), type, types)]
+      : ["false"];
+  } catch (error) {
+    said = [
+      "stopped",
+      error instanceof RangeError && /call stack/.test(error.message)
+        ? "%s"
+        : String(error instanceof Error ? error.message : error).replace(/\s+/g, " "),
+    ];
+  }
+  console.log([index, ...said].join("\t"));
+}
+|}
+    too_deep
+
+let examples_runner (examples : Type_checker.examples list) =
+  let numbered =
+    List.mapi
+      (fun index (examples : Type_checker.examples) ->
+        ( Printf.sprintf "$examples%d" (index + 1),
+          Printf.sprintf "$types%d" (index + 1),
+          examples ))
+      examples
+  in
+  let compared (examples : Type_checker.examples) =
+    List.filter_map
+      (fun (example : Type_checker.example) ->
+        Option.map
+          (fun (sides : Type_checker.sides) -> sides.compared)
+          example.sides)
+      examples.each
+  in
+  Js.to_string
+    ([
+       Js.Comment
+         "Runs the examples of a program that the Midnite compiler made.";
+       Js.Import
+         (List.map
+            (fun (namespace, _, (examples : Type_checker.examples)) ->
+              (namespace, "./" ^ examples_file examples.of_module))
+            numbered);
+     ]
+    @ helpers_for [ Runtime.Float_to_string ]
+    @ [ Js.Raw show ]
+    (* The types that the sides of the examples of a module are made of, by
+       the names that those examples write them with. *)
+    @ List.filter_map
+        (fun (_, types, (examples : Type_checker.examples)) ->
+          match compared examples with
+          | [] -> None
+          | compared ->
+              Some (Js.Const (types, shown_types examples.printed compared)))
+        numbered
+    @ [
+        Js.Const
+          ( "$examples",
+            Js.Array
+              (List.concat_map
+                 (fun (namespace, types, (examples : Type_checker.examples)) ->
+                   let from name = Js.Member (Js.Ident namespace, name) in
+                   List.map
+                     (fun (example : Type_checker.example) ->
+                       Js.Array
+                         (from example.runs
+                         ::
+                         (match example.sides with
+                         | None -> []
+                         | Some { left; right; compared } ->
+                             [
+                               from left;
+                               from right;
+                               described ~parameters:[] compared;
+                               Js.Ident types;
+                             ])))
+                     examples.each)
+                 numbered) );
+        Js.Raw run_examples;
+      ])
+
+let generate_examples (checked : Type_checker.program)
+    (examples : Type_checker.examples list) =
+  Diagnostics.catch (fun () ->
+      (* A script is no part of this: no example sees it. *)
+      let modules =
+        List.filter
+          (fun (file : Type_checker.checked) -> file.name <> None)
+          checked.modules
+      in
+      let down (file : Type_checker.checked) =
+        match file.name with
+        | Some module_name when not file.standard -> directories module_name
+        | Some _ | None -> 0
+      in
+      let files =
+        List.map
+          (fun (examples : Type_checker.examples) -> examples.file)
+          examples
+      in
+      {
+        runner = examples_runner examples;
+        modules =
+          List.map
+            (fun ((file : Type_checker.checked), source) ->
+              match
+                List.find_opt
+                  (fun (examples : Type_checker.examples) ->
+                    examples.file == file)
+                  examples
+              with
+              | Some examples -> (examples_file examples.of_module, source)
+              | None -> (module_file file, source))
+            (sources ~others:modules ~down (modules @ files));
+      })

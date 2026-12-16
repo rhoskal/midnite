@@ -100,7 +100,7 @@ let check_examples ~library program pages =
   let ( let* ) = Result.bind in
   List.fold_left
     (fun checked page ->
-      let* () = checked in
+      let* checked = checked in
       let* () = no_examples_of_what_it_keeps page in
       let* examples = examples page in
       let* expressions =
@@ -111,9 +111,41 @@ let check_examples ~library program pages =
             Ok (expression :: parsed))
           (Ok []) examples
       in
-      Type_checker.check_examples ~library program ~module_name:page.name
-        (List.rev expressions))
-    (Ok ()) pages
+      let* of_page =
+        Type_checker.check_examples ~library program ~module_name:page.name
+          (List.rev expressions)
+      in
+      Ok (if of_page.each = [] then checked else of_page :: checked))
+    (Ok []) pages
+  |> Result.map List.rev
+
+let no_examples_in_a_script (program : Type_checker.program) =
+  let ( let* ) = Result.bind in
+  match List.rev program.modules with
+  | { name = None; docs; _ } :: _ ->
+      List.fold_left
+        (fun checked (name, doc) ->
+          let* () = checked in
+          let* examples = Example.of_doc doc in
+          match examples with
+          | [] -> Ok ()
+          | (example : Example.t) :: _ ->
+              Diagnostics.catch (fun () ->
+                  Diagnostics.fail example.location
+                    ~hint:
+                      (Printf.sprintf
+                         "an example is written the way a file that uses the \
+                          module writes it, and no file can import a script; \
+                          give the file a header that lists `%s`, or name what \
+                          the block holds if it is not a list of examples, as \
+                          in ```` ```midnite ````"
+                         name)
+                    (Printf.sprintf
+                       "this example is in the doc comment of `%s`, and a \
+                        script exposes nothing"
+                       name)))
+        (Ok ()) docs
+  | _ -> Ok ()
 
 type target = Module of string | Name of string * string
 

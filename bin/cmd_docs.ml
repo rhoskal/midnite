@@ -29,7 +29,7 @@ let run file library output format : (unit, string) result =
      checker: a reference shows no call that the function no longer takes. *)
   let documented program pages =
     Result.map
-      (fun () -> pages)
+      (fun (_ : Semantics.Type_checker.examples list) -> pages)
       (Docs.Reference.check_examples ~library:Standard_library.modules program
          pages)
   in
@@ -52,12 +52,7 @@ let run file library output format : (unit, string) result =
           write ~title:"The standard library" ~what:"the standard library" pages
       | Error diagnostic ->
           (* A mistake in the library is one in the compiler. *)
-          Option.iter
-            (fun source ->
-              prerr_string (Common.Diagnostics.render ~source diagnostic);
-              prerr_newline ())
-            (Frontend.Loader.standard_source ~library
-               diagnostic.location.filename);
+          Cli.report diagnostic;
           Error "could not compile the standard library")
   | Some file, false -> (
       (* A file without a header exposes nothing, so there is nothing to

@@ -2,7 +2,11 @@
 ##
 ## The arithmetic of an `Int` is in the operators: `+`, `-`, `*`, `div`,
 ## `mod` and `^`.
-module Int exposing (to_float, to_string, to_char)
+module Int exposing
+  ( to_float
+  , to_string
+  , to_char
+  )
 
 import Option exposing (Option(..))
 

@@ -689,6 +689,160 @@ let test_library_functions_are_loops () =
         true (functions > 0))
     [ "List"; "String" ]
 
+(* A program whose modules have examples: a module in a directory, one that
+   imports it, one with no example, and the script that is its entry. *)
+let with_examples =
+  [
+    ( "Geometry/Shape.nite",
+      "module Geometry.Shape exposing (Shape(..), side, sides)\n\
+       ## A shape.\n\
+       type Shape = Square(Int) | Dot\n\
+       ## The side.\n\
+       ##\n\
+       ## ```\n\
+       ## Geometry.Shape.side(Geometry.Shape.Square(2)) == 2\n\
+       ## Geometry.Shape.side(Geometry.Shape.Dot) < 1\n\
+       ## ```\n\
+       fun side(shape : Shape) : Int =\n\
+      \  match shape with\n\
+      \  | Square(length) -> length\n\
+      \  | Dot -> 0\n\
+      \  end\n\
+       ## The sides.\n\
+       ##\n\
+       ## ```\n\
+       ## Geometry.Shape.sides == [Some(Geometry.Shape.Dot)]\n\
+       ## ```\n\
+       sides = [Some(Dot)]" );
+    ("Bare.nite", "module Bare exposing (zero)\nzero = 0");
+    ( "Plain.nite",
+      "## Plain.\n\
+       ##\n\
+       ## ```\n\
+       ## List.length([Plain.one]) == 1\n\
+       ## ```\n\
+       module Plain exposing (one)\n\
+       import Geometry.Shape\n\
+       import Bare\n\
+       one = 1" );
+    ("main.nite", "import Plain\nmain = Plain.one");
+  ]
+
+(* The ES modules that run the examples of the program [files]. *)
+let examples files =
+  let library = Standard_library.modules in
+  let program = checked_program files in
+  match
+    Result.bind
+      (Docs.Reference.check_examples ~library program
+         (Docs.Reference.of_program program))
+      (Codegen.generate_examples program)
+  with
+  | Error diagnostic -> fail diagnostic.message
+  | Ok compiled -> compiled
+
+let test_examples_are_modules () =
+  let compiled = examples with_examples in
+  check (list string)
+    "the modules of the program, what they need of the library, and the \
+     examples of each module that has some; the script is not among them"
+    [
+      "midnite/Option.mjs";
+      "midnite/Pair.mjs";
+      "midnite/List.mjs";
+      "Geometry/Shape.mjs";
+      "Bare.mjs";
+      "Plain.mjs";
+      "Geometry.Shape.examples.mjs";
+      "Plain.examples.mjs";
+    ]
+    (List.map fst compiled.modules);
+  let of_shape = List.assoc "Geometry.Shape.examples.mjs" compiled.modules in
+  check bool "the examples of a module import it, and what they use" true
+    (String.starts_with
+       ~prefix:
+         (header
+        ^ {|import * as $Option from "./midnite/Option.mjs";
+import * as $Geometry$Shape from "./Geometry/Shape.mjs";
+|}
+         )
+       of_shape);
+  check bool "an example is a function, and so is each side of an `==`" true
+    (String.ends_with
+       ~suffix:
+         {|
+function example$1() {
+  return $Geometry$Shape.side($Geometry$Shape.Square(2)) === 2;
+}
+
+function left$1() {
+  return $Geometry$Shape.side($Geometry$Shape.Square(2));
+}
+
+function right$1() {
+  return 2;
+}
+
+function example$2() {
+  return $Geometry$Shape.side($Geometry$Shape.Dot) < 1;
+}
+
+function example$3() {
+  return $equal($Geometry$Shape.sides, $list([$Option.Some($Geometry$Shape.Dot)]));
+}
+
+function left$3() {
+  return $Geometry$Shape.sides;
+}
+
+function right$3() {
+  return $list([$Option.Some($Geometry$Shape.Dot)]);
+}
+
+export { example$1, left$1, right$1, example$2, example$3, left$3, right$3 };
+|}
+       of_shape)
+
+let test_examples_runner () =
+  let runner = (examples with_examples).runner in
+  check bool "imports the examples of each module" true
+    (String.starts_with
+       ~prefix:
+         {|// Runs the examples of a program that the Midnite compiler made.
+
+import * as $examples1 from "./Geometry.Shape.examples.mjs";
+import * as $examples2 from "./Plain.examples.mjs";
+|}
+       runner);
+  check bool
+    "has each example in order, with its sides, their type and the types that \
+     a value of it can hold as the examples of its module write them"
+    true
+    (contains
+       {|const $types1 = { "Geometry.Shape.Shape": { Square: ["Geometry.Shape.Square", ["Int"]], Dot: ["Geometry.Shape.Dot", []] }, Option: { Some: ["Some", [0]], None: ["None", []] } };
+
+const $types2 = {};
+
+const $examples = [[$examples1.example$1, $examples1.left$1, $examples1.right$1, "Int", $types1], [$examples1.example$2], [$examples1.example$3, $examples1.left$3, $examples1.right$3, ["List", ["Option", ["Geometry.Shape.Shape"]]], $types1], [$examples2.example$1, $examples2.left$1, $examples2.right$1, "Int", $types2]];
+|}
+       runner);
+  check bool "calls each on its own, and says which is not True" true
+    (contains
+       {|  try {
+    if (example()) {
+      continue;
+    }
+    said = left
+      ? ["false", $show(left(), type, types), $show(right(), type, types)]
+      : ["false"];
+  } catch (error) {|}
+       runner);
+  check bool "a full stack is said the way the launcher says it" true
+    (contains
+       {|error instanceof RangeError && /call stack/.test(error.message)
+        ? "the recursion went too deep for the JavaScript stack"|}
+       runner)
+
 let () =
   run "Code generator tests"
     [
@@ -4688,6 +4842,13 @@ export { main };
                 ]);
           test_case "the functions of the library are loops" `Quick
             test_library_functions_are_loops;
+        ] );
+      ( "examples",
+        [
+          test_case "are a module for each module that has some" `Quick
+            test_examples_are_modules;
+          test_case "are run by a module of their own" `Quick
+            test_examples_runner;
         ] );
       ( "runner",
         [

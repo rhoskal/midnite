@@ -2,11 +2,26 @@
 ##
 ## The text comes first, and every other value is given by name. Everything
 ## here counts characters, and never what a backend stores a `String` in.
-module String exposing (
-  length, at, take, drop, pad_start, pad_end, to_list,
-  split, replace, trim, trim_start, trim_end, to_int, to_float,
-  contains?, starts_with?, ends_with?, repeat
-)
+module String exposing
+  ( length
+  , at
+  , take
+  , drop
+  , pad_start
+  , pad_end
+  , to_list
+  , split
+  , replace
+  , trim
+  , trim_start
+  , trim_end
+  , to_int
+  , to_float
+  , contains?
+  , starts_with?
+  , ends_with?
+  , repeat
+  )
 
 import Char
 import List
@@ -134,7 +149,10 @@ foreign fun trim_end(text : String) : String
 ## String.to_int("") == None
 ## ```
 fun to_int(text : String) : Option(Int) =
-  if int?(text) then Some(as_int(text)) else None
+  if int?(text) then
+    Some(as_int(text))
+  else
+    None
 
 ## Whether the text writes an `Int`, and one that an `Int` holds.
 foreign fun int?(text : String) : Bool
@@ -152,7 +170,10 @@ foreign fun as_int(text : String) : Int
 ## String.to_float("two") == None
 ## ```
 fun to_float(text : String) : Option(Float) =
-  if float?(text) then Some(as_float(text)) else None
+  if float?(text) then
+    Some(as_float(text))
+  else
+    None
 
 ## Whether the text writes a number, and one that is not beyond the largest
 ## `Float`.

@@ -138,6 +138,17 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   `fun double(x) = x * 2` needs no annotation because `*` can only mean
   `Int`s. A `/` from two `Int`s to a `Float` would break that rule, so there
   is no plain `/` at all.
+- **An `Int` is 64 bits, and arithmetic that does not fit stops the
+  program.** The other answers are an `Int` that wraps round and one that
+  grows without bound. Stopping is the one that can still become either: a
+  program that ran means the same the day overflow wraps or an `Int` grows.
+  The other two cannot be taken back, since a program comes to rely on the
+  wrapping, as a hash does, or on a number of any size. It is also what
+  `div` by zero does. The size is the native target's: 64 bits are one
+  instruction there, which is the goal of math that is "80% of the way" to
+  fast, and a size that depends on the backend is one program with two
+  meanings. Gleam has that, with an `Int` of any size on Erlang and a
+  JavaScript number elsewhere.
 - **Prefix `-` negates an `Int` and nothing else;** a `Float` that is not a
   literal takes `-.`. Letting `-` negate either was an open question while
   every function was annotated, because allowing it later broke no program.
@@ -1247,8 +1258,9 @@ someone will want to reopen.
   that have none. Rust runs a block of code and has it check itself with
   `assert_eq!`. Elm's convention is the third, `expr == value`, and it is
   already a Midnite expression of type `Bool`: no prompt, no new syntax,
-  and the type checker checks all of it. `midnite repl` and `midnite test`
-  are stubs, and this form waits for neither. The very first notes had a
+  and the type checker checks all of it. `midnite repl` is a stub, and this
+  form does not wait for it: `midnite test` runs an example by working out
+  the expression. The very first notes had a
   prompt and the type of the answer after it; the type is in the signature
   that a reference shows above the doc.
 - **An example is written from outside its module.** Inside `List.nite` the
@@ -1266,7 +1278,27 @@ someone will want to reopen.
   program depend on its comments: an example in `Option` that calls
   `List.first` would have `Option` load `List`, which imports `Option`. So
   the examples are checked where the docs are read, by `midnite docs`, and
-  will be run by `midnite test`.
+  run by `midnite test`.
+- **`midnite test` runs the examples of everything that its file reaches.**
+  Running only those of the module that is named would take a command for
+  each module, and no command would say that a program is right. As it is,
+  the entry of a program is the one file to name, and the modules are the
+  ones that `midnite docs` writes pages for.
+- **A script is taken, and an example in one is an error.** A program most
+  often starts at a script, so refusing one, as `midnite docs` does, would
+  refuse the file that reaches everything. Its own doc comments are where
+  the rule for what a module keeps to itself applies: no file can import a
+  script, so an example there would be a line that looks run and is not.
+- **An example that is `False` shows the two sides of its `==`,** which is
+  what its reader wants to know. Rust needs `assert_eq!` for that, a second
+  form beside `assert!`. Here the form is the `==` that an example most
+  often is already. The sides are worked out a second time, and only then:
+  what runs is the expression as it is compiled, so `True` means what it
+  means in a program, and nothing but the time can differ on the second
+  go.
+- **An example is a function that is called on its own.** As a value of its
+  module, one that stops the program would stop the loading of all of them,
+  and the report would be of the run and not of the example.
 - **An example of what a module keeps to itself is an error.** It cannot be
   written from outside, and the two other answers are worse. Left alone, it
   is a line that looks checked and is not, in the one place of a doc comment
@@ -1564,14 +1596,19 @@ as chosen parses without conflicts. These are the walls nearby:
   answer. All of it still works if parameters are allowed to shadow, and
   leaving out the import of everything rests on overloading as much as on
   this rule.
-- **Numbers.** The goal is math that is not slow the way JavaScript's is,
-  about "80% of the way" to fast, and not designed around JavaScript.
-  Proposed: `Int` is a 64-bit signed integer and `Float` a 64-bit IEEE double,
-  defined by the native target. Undecided: whether overflow wraps or stops the
-  program. `^` makes this pressing, since on JavaScript `10 ^ 21` is already
-  inexact. `String.to_int` depends on the answer in a way that a program
-  can see: it is `None` for a number that does not fit an `Int`, which on
-  JavaScript is one beyond 2^53 - 1.
+- **A 64-bit `Int` on JavaScript.** An `Int` is designed as 64 bits whose
+  arithmetic stops the program when the answer does not fit, and the
+  JavaScript backend has a number that is exact up to 2^53 - 1 and loses
+  precision beyond it without saying so. Open: how that backend holds the
+  rule. A `BigInt` is exact, is slow, and does not mix with a number, so
+  every `Int` would be one. Two halves of 32 bits are exact as well and
+  cost a call for each operation. Stopping at 2^53 instead keeps the speed
+  and makes the `Int` of that backend smaller but never wrong, at the price
+  of a program that runs natively and stops there. `^` makes this pressing,
+  since `10 ^ 21` is already inexact, and `String.to_int` depends on the
+  answer in a way that a program can see: it is `None` for a number that
+  does not fit an `Int`. Still proposed and not settled: that a `Float` is
+  a 64-bit IEEE double on every backend, which is what it is today.
 - **`~` at the call.** A named argument is written `~width = 3`, with the
   mark that its parameter has in the declaration, as in OCaml. The `=` alone
   would say as much: between the parentheses of a call, `width = 3` can be
@@ -1756,10 +1793,12 @@ as chosen parses without conflicts. These are the walls nearby:
   comment of a script; and a link to a name that the compiler checks, where
   a name between backticks is code and nothing more. Not on this list,
   because nothing is designed: an example of something that fails.
-- **What `midnite test` runs.** The command is a stub. Its first job is
-  known: the examples in the doc comments of a program, each of which has to
-  be `True`. Open: which modules it covers, the one that the command names
-  or everything that it reaches; how an example that is `False` is
-  reported, since the two sides of its `==` are what a reader wants to see;
-  and what a test is beside an example, which waits for effects as much as
-  `main` does.
+- **Tests beside examples.** `midnite test` runs the examples of the doc
+  comments, and an example sees only what a module exposes. Wanted: a test
+  that is written in the file of the code, as Rust has them, and so can
+  check what the module keeps to itself. Open: its syntax, where a `test`
+  with a name in front of an expression is the first idea; whether it is a
+  `Bool` as an example is, which is the stricter start; whether it may
+  import a module that its file does not, which is where imports could
+  form a cycle; that a build leaves it out; and what a test of something
+  with effects is, which waits for effects as much as `main` does.

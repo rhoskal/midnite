@@ -2208,14 +2208,14 @@ fun take(list : List(a), ~count : Int) : List(a) =
   can name what it keeps to itself, so an example in the doc comment of such
   a declaration is an error, and not a line that nothing checks. A piece of
   code there says what it holds, as ```` ```midnite ```` does. A script
-  exposes nothing, and `midnite docs` does not take one.
+  exposes nothing, so an example in a doc comment of one is an error too.
+  `midnite docs` does not take a script, and `midnite test` reports it.
 - **`midnite check`, `midnite build` and `midnite run` do not read
   examples.** An example can mention a module that its own module does not
   import, and the files that a program is made of do not depend on its
   comments.
-- **Nothing runs the examples of a program yet.** `midnite test` will. The
-  tests of the compiler run those of the
-  [standard library](#the-standard-library).
+- **[`midnite test`](#running-the-examples) runs the examples of a
+  program,** and says which of them is not `True`.
 
 A mistake in an example is the mistake that the same line would be in a file
 that imports the module, and the message is the same, with these
@@ -2226,6 +2226,7 @@ differences:
 | `Shape.area(Shape.unit)`, which is a `Float` | ``an example in a doc comment is `True`, but this is a Float``: write what the expression gives after `==`, or name what the block holds if it is not a list of examples |
 | A first line of a block that starts with a blank | `this line goes on with an example, and no example is above it`: an example starts at the start of its line |
 | An example above `fun scale`, which `Temperature` does not expose | ``this example is in the doc comment of `scale`, which `Temperature` does not expose``: list it in the header, or name what the block holds |
+| An example above `fun twice` in a script | ``this example is in the doc comment of `twice`, and a script exposes nothing``: give the file a header that lists `twice`, or name what the block holds |
 | `Shape.area(` | What a file says of an expression that is cut short, with `the end of the example` in place of the end of the file |
 | `area(Shape.unit) == 1.0` | That there is no function named `area` in scope, and that `Shape` exposes `area`: write `Shape.area`. Nothing is said of an import, since an example has none to change |
 | `Circle.area(Circle.unit) == 1.0` in a doc comment of `Geometry.Circle` | That an example writes the whole name of a module: write `Geometry.Circle.area` |
@@ -2298,6 +2299,69 @@ What the command says when it writes nothing:
 | `midnite docs -o reference` | `name the file of the module to document, or write --library for the standard library` |
 | `midnite docs Shape.nite --library -o reference` | `--library writes the reference of the standard library, and takes no file` |
 | `midnite docs Index.nite -o reference` | ``Index.html and index.html would be one file where a file system ignores case, and the second is the list of the modules; give the module `Index` another name`` |
+
+## Running the examples
+
+`midnite test` runs the [examples](#examples-in-a-doc-comment) in the doc
+comments of a program, with Node.js:
+
+```
+midnite test report.nite
+midnite test --library
+```
+
+- **`midnite test FILE` runs the examples of the module in `FILE`** and of
+  every module of the program that it reaches through its imports. Those
+  are the modules that `midnite docs FILE` writes a page for, and the
+  modules of the standard library are not among them.
+- **`FILE` can be a script.** It exposes nothing, so it has no examples of
+  its own, and those of the modules that it imports are run. The entry of a
+  program is the file to name to run every example of the program.
+- **`midnite test --library` runs the examples of the standard library**
+  that the compiler has.
+- **The program has to compile, and every example has to pass the type
+  checker,** as for `midnite docs`. A mistake in either is reported the
+  same way, and nothing is run.
+- **Every example is run, each on its own.** One that is not `True` stops
+  none of the others, and neither does one that
+  [stops the program](#failures-at-run-time).
+- **An example that is not `True` is reported where it is written.** One
+  that is an `==` shows its two sides, each written the way the example
+  would write the value:
+
+  ```
+  Sums.nite:18:4: error: this example is `False`
+
+   18 | ## Sums.total([]) == Sums.Sum(total = 0, count = 1)
+      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+  left:  Sums.Sum(total = 0, count = 0)
+  right: Sums.Sum(total = 0, count = 1)
+  ```
+
+  Any other example that is `False` says no more than that: a `/=`, a `<`,
+  a call of a function whose name ends in `?`.
+- **The two sides are worked out once more to be shown.** Nothing in a
+  program can tell, since working out a value does nothing else.
+- **An example that stops the program says why,** as in ``this example
+  stops the program: division by zero``.
+- **A value at the top of a module is worked out before the first example
+  runs,** with every other one of the program. One that stops the program
+  there stops the run, and no example is reported.
+- **The command fails if an example is not `True`,** and says how many
+  were not.
+
+What the command says at its end, or in place of running anything:
+
+| Run | What it says |
+|---|---|
+| `midnite test Weather.nite`, where each of the two examples is `True` | ``The 2 examples of Weather.nite are `True` `` |
+| The same with one example | ``The example of Weather.nite is `True` `` |
+| `midnite test Index.nite`, on a program without an example | `Index.nite has no examples to run` |
+| `midnite test Sums.nite`, where five of nine are not `True` | ``5 of the 9 examples of Sums.nite are not `True` ``, after what it says of each, and the command fails |
+| A program with a top-level value that divides by zero | `runtime error: division by zero`, and then `the examples exited with code 1` |
+| `midnite test` | `name the file of the program whose examples to run, or write --library for the standard library` |
+| `midnite test Shape.nite --library` | `--library runs the examples of the standard library, and takes no file` |
 
 ## The standard library
 
@@ -2966,8 +3030,9 @@ JavaScript gives:
   backend is free to do better, and no program can rely on that.
 - **The order of two `String`s is the order of their bytes in UTF-8,** so a
   native backend compares bytes. It is not the order of UTF-16 units.
-- **How large an `Int` can be is the backend's for now,** and
-  `String.to_int` follows it: a number that does not fit is `None`.
+- **An `Int` is to be [64 bits](#numbers) on every backend.** Until the
+  JavaScript backend holds that, how large one can be is that backend's,
+  and `String.to_int` follows it: a number that does not fit is `None`.
 - **`String.to_float` gives the nearest `Float`,** which is the answer of
   the reader of numbers that every platform has. It reads an exponent with a
   `+` or without, so that whatever a backend's `Float.to_string` writes is
@@ -3278,6 +3343,16 @@ Limits that come from the JavaScript backend, not from the language:
   a very small one, the way JavaScript does: `1e+21`, `1e-7`. Neither is a
   [literal](#types-and-literals), which writes them `1.0e21` and `1.0e-7`.
 
+`midnite test` writes the modules of the program into a temporary directory
+as well, without the entry if that is a script, which no example can see.
+Beside them goes a module for the [examples](#running-the-examples) of each
+module that has some, as in `Geometry.Shape.examples.mjs`. It imports that
+module as any file would, and holds a function for each example and one for
+each side of an example that is an `==`, under names with a `$` in them. A
+small module calls them one by one and writes which did not give `true`,
+and the script that `midnite run` uses starts it on the thread with the
+larger stack. `midnite build` emits none of this either.
+
 `midnite run` writes the modules of the program into a temporary directory of
 its own, beside a small module that imports the entry and prints its `main`,
 and removes the directory afterwards. For a list or a value of a declared
@@ -3304,6 +3379,9 @@ too long for it, which are [limits of the backend](#javascript-output) and
 not of the language, and so does running out of memory:
 `runtime error: the program ran out of memory`.
 
+Arithmetic on `Int`s whose answer does not fit an `Int` is
+[meant to stop the program](#numbers) as well, and does not yet.
+
 `Float` arithmetic never stops the program: `1.0 /. 0.0` is `Infinity` and
 `0.0 /. 0.0` is `NaN`. Neither does a `match`, whose branches
 [cover every case](#every-case-is-covered).
@@ -3326,6 +3404,63 @@ type Unit = Unit
 ```
 
 Until then a program that needs one declares it.
+
+### Numbers
+
+- **An `Int` is a 64-bit signed integer** on every backend: from -2^63 to
+  2^63 - 1.
+- **Arithmetic whose answer does not fit stops the program,** as `div` by
+  zero does today. The answer does not wrap round to the other end, and an
+  `Int` does not grow to hold it.
+- **The JavaScript backend does not do this yet.** Its `Int` is exact up to
+  2^53 - 1, and arithmetic beyond that
+  [loses precision without saying so](#javascript-output). How that backend
+  is to hold the rule is [not decided](decisions.md).
+
+### How code is laid out
+
+`midnite fmt` does nothing yet. These rules of the layout that it will give
+a program are known. The standard library is written by them, and a test
+holds it to them:
+
+- **A pipeline has its value on one line and each `|>` on a line of its own
+  below it,** however short it is:
+
+  ```
+  fun map(list : List(a), f : (a) -> b) : List(b) =
+    list
+    |> map_onto(f, [])
+    |> reverse()
+  ```
+
+- **An `if` ends its line with `then`, and `else` has a line to itself.**
+  What each of them gives is on the lines below, further in:
+
+  ```
+  fun at(list : List(a), ~index : Int) : Option(a) =
+    if index < 0 then
+      None
+    else
+      list
+      |> drop(~count = index)
+      |> first()
+  ```
+
+  An `else if` stays together, and ends its line with its own `then`.
+- **A header lists one name to a line, with the comma in front,** as Elm
+  does:
+
+  ```
+  module Pair exposing
+    ( Pair(..)
+    , first
+    , second
+    )
+  ```
+
+[Whitespace is not significant](#source-text), so the compiler reads any
+other layout the same way, and most of the code in this reference is older
+than these rules. An example in a doc comment is a line, and stays one.
 
 ### Strings that span lines
 
@@ -3386,7 +3521,8 @@ type Shape =
 Type aliases, patterns in place of a parameter, conditions and alternatives
 on a branch of a `match`, an operator that makes one function of two, putting
 a value into a string literal, packages, foreign functions that a program
-declares, how numbers are represented, and operations on the bits of an
+declares, how the JavaScript backend holds an `Int` of
+[64 bits](#numbers), and operations on the bits of an
 `Int`, with the literals in binary and in octal that belong with them. In
 the library: sorting a list, turning an `Option` into a `Result` or back,
 and what takes Unicode's
@@ -3399,7 +3535,8 @@ yet: its first rule would ask for the `?` at the end of a
 [doc comment](#doc-comments): tags such as `@since`, a link to a name that
 the compiler checks, an example that sees more than its own module, an
 example of what a module keeps to itself, and a piece of a program that is
-checked as the examples are. `midnite test` does
-nothing yet: its first job would be to run the
-[examples](#examples-in-a-doc-comment) of a program. The open questions for
+checked as the examples are. [`midnite test`](#running-the-examples) runs
+examples and nothing else: a test that is written in the file of the code,
+and sees what the module keeps to itself, is not designed. The open
+questions for
 some of these are in [decisions.md](decisions.md).

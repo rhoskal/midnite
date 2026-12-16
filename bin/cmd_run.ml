@@ -1,8 +1,5 @@
 open Cmdliner
 
-(* The exit code a shell reports when it cannot find the command. *)
-let command_not_found = 127
-
 (* The files that the run writes beside the modules of the program. A module
    is named after a Midnite module, which has no dash in its name, so none of
    these can be taken for one, whatever the file system makes of case. *)
@@ -24,45 +21,16 @@ let run file : (unit, string) result =
       | Some message -> Error message
       | None -> (
           match
-            let directory = Filename.temp_dir "midnite-" "" in
-            let files =
-              (entry_file, compiled.entry)
+            Cli.run_node
+              ((entry_file, compiled.entry)
               :: (runner_file, runner)
               :: (launcher_file, Backend.Codegen.launcher)
-              :: compiled.modules
-            in
-            let path name = Filename.concat directory name in
-            (* A module with a dotted name is in directories, and the modules
-               of the standard library are one directory down. *)
-            let directories =
-              List.map path (Cli.module_directories (List.map fst files))
-            in
-            Fun.protect
-              ~finally:(fun () ->
-                List.iter
-                  (fun (name, _) ->
-                    if Sys.file_exists (path name) then Sys.remove (path name))
-                  files;
-                List.iter
-                  (fun made -> if Sys.file_exists made then Sys.rmdir made)
-                  directories;
-                Sys.rmdir directory)
-              (fun () ->
-                List.iter
-                  (fun (name, source) ->
-                    Cli.write_module ~directory name source)
-                  files;
-                flush stdout;
-                Sys.command
-                  (Filename.quote_command "node"
-                     [ path launcher_file; path runner_file ]))
+              :: compiled.modules)
+              [ launcher_file; runner_file ]
           with
-          | exception Sys_error message -> Error message
-          | 0 -> Ok ()
-          | status when status = command_not_found ->
-              Error
-                "could not run `node`; is Node.js installed and on your PATH?"
-          | status ->
+          | Error message -> Error message
+          | Ok (0, _) -> Ok ()
+          | Ok (status, _) ->
               Error (Printf.sprintf "the program exited with code %d" status)))
 
 let cmd =

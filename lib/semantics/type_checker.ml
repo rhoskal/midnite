@@ -5807,6 +5807,126 @@ let exported_arguments (constructor : constructor) =
   | Types.Function (arguments, _) -> List.map export arguments
   | _ -> invalid_arg "Type_checker: the type of a constructor is not a function"
 
+(* The [==] and [/=] of a file that the backend compares part by part.
+   [Bool] is a declared type as well, but the backend has its own
+   representation for it, with an equality of its own. A type that a function
+   leaves open can be a declared one each time the function is called. *)
+let compared_by_structure (env : env) =
+  List.filter_map
+    (fun (location, compared) ->
+      match Types.resolve compared with
+      | Types.Named (name, _) when name <> "Bool" -> Some location
+      | Types.Variable _ -> Some location
+      | _ -> None)
+    !(env.equalities)
+
+(* The comparisons of a file that go by the characters of a [String]. A type
+   that a function leaves open can be [String] each time the function is
+   called. *)
+let ordered_as_text (env : env) =
+  List.filter_map
+    (fun (location, compared) ->
+      match Types.resolve compared with
+      | Types.String | Types.Variable _ -> Some location
+      | _ -> None)
+    !(env.orderings)
+
+(* What a file imports, [imports], as the backend needs it. A module that the
+   file has by default and imports itself as well is one import. *)
+let imported_by (env : env) (imports : Ast.import list) : import list =
+  List.fold_left
+    (fun imports (import : Ast.import) ->
+      let module_name = import.module_name.node in
+      if
+        List.exists
+          (fun (earlier : import) -> earlier.module_name = module_name)
+          imports
+      then imports
+      else
+        let called =
+          match import.alias with
+          | Some (alias : string Ast.located) -> alias.node
+          | None -> module_name
+        in
+        let imported = Names.find called env.modules.imports in
+        imports
+        @ [
+            {
+              module_name;
+              called;
+              values = List.map fst (Names.bindings imported.bare_values);
+              constructors =
+                List.map fst (Names.bindings imported.bare_constructors);
+            };
+          ])
+    [] imports
+
+(* Every declared type of a program as a file would write it: the ones it
+   declares itself, [type_declarations], and the ones of the modules checked
+   before it, [interfaces]. [env] is what checking the file left. *)
+let printed_types ~(interfaces : interface Names.t) (env : env)
+    (type_declarations : type_declaration list) : printed_type list =
+  let by_module = by_module env.modules.imports in
+  let view = view by_module in
+  let of_this_file =
+    List.map
+      (fun (declaration : type_declaration) ->
+        {
+          written = declaration.name;
+          type_parameters = declaration.parameters;
+          built_by =
+            List.map
+              (fun ({ name; fields; arguments } : constructor_declaration) ->
+                { carried = name; written = name; fields; arguments })
+              declaration.constructors;
+        })
+      type_declarations
+  in
+  let of_the_modules =
+    List.concat_map
+      (fun (module_name, (interface : interface)) ->
+        let imported = Names.find_opt module_name by_module in
+        List.map
+          (fun (name, (declared : declared)) ->
+            {
+              written = view (module_name ^ "." ^ name);
+              type_parameters = declared.parameters;
+              built_by =
+                List.map
+                  (fun constructor ->
+                    let declared =
+                      Names.find constructor interface.constructors
+                    in
+                    {
+                      carried = constructor;
+                      written =
+                        (match imported with
+                        | Some imported
+                          when Names.mem constructor imported.bare_constructors
+                          ->
+                            constructor
+                        | Some imported -> imported.called ^ "." ^ constructor
+                        | None -> module_name ^ "." ^ constructor);
+                      fields = declared.fields;
+                      arguments =
+                        (match declared.scheme with
+                        | Types.Function (arguments, _) ->
+                            List.map
+                              (fun argument ->
+                                export (Types.rename view argument))
+                              arguments
+                        | _ ->
+                            invalid_arg
+                              "Type_checker: the type of a constructor is not \
+                               a function");
+                    })
+                  declared.constructors;
+            })
+          (Names.bindings interface.types))
+      (Names.bindings interfaces)
+  in
+  of_this_file @ of_the_modules
+
 (* Check one file of a program. [interfaces] is what the modules checked
    before it offer, by name. The result comes with what this file offers in
    turn, if it is a module, and with every declared type of the program so
@@ -5917,29 +6037,8 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
         })
       program.types
   in
-  (* [Bool] is a declared type as well, but the backend has its own
-     representation for it, with an equality of its own. A type that a
-     function leaves open can be a declared one each time the function is
-     called. *)
-  let structural_equalities =
-    List.filter_map
-      (fun (location, compared) ->
-        match Types.resolve compared with
-        | Types.Named (name, _) when name <> "Bool" -> Some location
-        | Types.Variable _ -> Some location
-        | _ -> None)
-      !(env.equalities)
-  in
-  (* A type that a function leaves open can be [String] each time the
-     function is called. *)
-  let text_orderings =
-    List.filter_map
-      (fun (location, compared) ->
-        match Types.resolve compared with
-        | Types.String | Types.Variable _ -> Some location
-        | _ -> None)
-      !(env.orderings)
-  in
+  let structural_equalities = compared_by_structure env in
+  let text_orderings = ordered_as_text env in
   let own_types =
     List.fold_left
       (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
@@ -5959,36 +6058,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
           header.exposing)
       program.header
   in
-  (* A module that the file has by default and imports itself as well is one
-     import. *)
-  let imports =
-    List.fold_left
-      (fun imports (import : Ast.import) ->
-        let module_name = import.module_name.node in
-        if
-          List.exists
-            (fun (earlier : import) -> earlier.module_name = module_name)
-            imports
-        then imports
-        else
-          let called =
-            match import.alias with
-            | Some (alias : string Ast.located) -> alias.node
-            | None -> module_name
-          in
-          let imported = Names.find called env.modules.imports in
-          imports
-          @ [
-              {
-                module_name;
-                called;
-                values = List.map fst (Names.bindings imported.bare_values);
-                constructors =
-                  List.map fst (Names.bindings imported.bare_constructors);
-              };
-            ])
-      [] program.imports
-  in
+  let imports = imported_by env program.imports in
   (* What this file offers, with every type under the name that the whole
      program knows it by. *)
   let interface =
@@ -6084,68 +6154,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
         })
       program.header
   in
-  let printed () =
-    let by_module = by_module env.modules.imports in
-    let view = view by_module in
-    let of_this_file =
-      List.map
-        (fun (declaration : type_declaration) ->
-          {
-            written = declaration.name;
-            type_parameters = declaration.parameters;
-            built_by =
-              List.map
-                (fun ({ name; fields; arguments } : constructor_declaration) ->
-                  { carried = name; written = name; fields; arguments })
-                declaration.constructors;
-          })
-        type_declarations
-    in
-    let of_the_modules =
-      List.concat_map
-        (fun (module_name, (interface : interface)) ->
-          let imported = Names.find_opt module_name by_module in
-          List.map
-            (fun (name, (declared : declared)) ->
-              {
-                written = view (module_name ^ "." ^ name);
-                type_parameters = declared.parameters;
-                built_by =
-                  List.map
-                    (fun constructor ->
-                      let declared =
-                        Names.find constructor interface.constructors
-                      in
-                      {
-                        carried = constructor;
-                        written =
-                          (match imported with
-                          | Some imported
-                            when Names.mem constructor
-                                   imported.bare_constructors ->
-                              constructor
-                          | Some imported -> imported.called ^ "." ^ constructor
-                          | None -> module_name ^ "." ^ constructor);
-                        fields = declared.fields;
-                        arguments =
-                          (match declared.scheme with
-                          | Types.Function (arguments, _) ->
-                              List.map
-                                (fun argument ->
-                                  export (Types.rename view argument))
-                                arguments
-                          | _ ->
-                              invalid_arg
-                                "Type_checker: the type of a constructor is \
-                                 not a function");
-                      })
-                    declared.constructors;
-              })
-            (Names.bindings interface.types))
-        (Names.bindings interfaces)
-    in
-    of_this_file @ of_the_modules
-  in
+  let printed () = printed_types ~interfaces env type_declarations in
   ( {
       name =
         Option.map
@@ -6223,6 +6232,16 @@ let check_files ~runs ~library (files : Loader.file list) : program =
 let check_program ?(runs = false) ~library files =
   Diagnostics.catch (fun () -> check_files ~runs ~library files)
 
+type sides = { left : string; right : string; compared : ty }
+type example = { written_at : Location.t; runs : string; sides : sides option }
+
+type examples = {
+  of_module : string;
+  file : checked;
+  each : example list;
+  printed : printed_type list;
+}
+
 (* An example is checked as the one declaration of a file that imports the
    module it documents and nothing else. The file has the default imports,
    which nobody wrote, and so it has this one. The declaration has a name that
@@ -6297,7 +6316,7 @@ let check_examples ~library (program : program) ~module_name
           eof = example.location;
         }
     in
-    match Names.find_opt name env.names with
+    (match Names.find_opt name env.names with
     | Some { binding = Value ty; _ } -> (
         match resolve ty with
         | Named ("Bool", []) -> ()
@@ -6312,7 +6331,90 @@ let check_examples ~library (program : program) ~module_name
                  "an example in a doc comment is `True`, but this is %s"
                  ((describing [ ty ]) ty)))
     | Some _ | None ->
-        invalid_arg "Type_checker: an example that was not given a type"
+        invalid_arg "Type_checker: an example that was not given a type");
+    (example, imports, env)
+  in
+  (* The function that the file of the examples has for an expression. It is
+     never checked: its body has been, as an example or as a part of one. *)
+  let thunk name (body : Ast.expr) : Ast.decl =
+    Ast.mk body.location
+      (Ast.Function
+         {
+           doc = None;
+           name = Ast.mk body.location name;
+           params = [];
+           return_type = None;
+           constraints = [];
+           body;
+         })
+  in
+  let file checked =
+    let bool = Named ("Bool", []) in
+    let each =
+      List.mapi
+        (fun index ((example : Ast.expr), _, (env : env)) ->
+          let numbered word = Printf.sprintf "%s$%d" word (index + 1) in
+          let runs = numbered "example" in
+          match example.node with
+          | Binary (Eq, left, right) ->
+              let sides =
+                {
+                  left = numbered "left";
+                  right = numbered "right";
+                  compared =
+                    export (List.assoc example.location !(env.equalities));
+                }
+              in
+              ( { written_at = example.location; runs; sides = Some sides },
+                [
+                  (thunk runs example, bool);
+                  (thunk sides.left left, sides.compared);
+                  (thunk sides.right right, sides.compared);
+                ] )
+          | _ ->
+              ( { written_at = example.location; runs; sides = None },
+                [ (thunk runs example, bool) ] ))
+        checked
+    in
+    let functions = List.concat_map snd each in
+    let envs = List.map (fun (_, _, env) -> env) checked in
+    let imports, printed =
+      (* Every example of a module has the same imports. *)
+      match checked with
+      | [] -> ([], [])
+      | (_, imports, env) :: _ ->
+          ( imported_by env imports,
+            printed_types ~interfaces:program.interfaces env [] )
+    in
+    {
+      of_module = module_name;
+      file =
+        {
+          name = None;
+          standard = false;
+          imports;
+          exposed = None;
+          listed = None;
+          module_doc = None;
+          docs = [];
+          type_declarations = [];
+          foreign = [];
+          functions = List.map fst functions;
+          values = [];
+          types =
+            List.map
+              (fun (decl, result) ->
+                ((Ast.decl_name decl).node, Function ([], result)))
+              functions;
+          constraints = [];
+          main_type = None;
+          structural_equalities = List.concat_map compared_by_structure envs;
+          text_orderings = List.concat_map ordered_as_text envs;
+          field_reads = List.concat_map (fun (env : env) -> !(env.reads)) envs;
+        };
+      each = List.map fst each;
+      printed;
+    }
   in
   Result.map_error
     (fun (diagnostic : Diagnostics.t) ->
@@ -6321,7 +6423,7 @@ let check_examples ~library (program : program) ~module_name
         message = in_words diagnostic.message;
         hint = Option.map in_words diagnostic.hint;
       })
-    (Diagnostics.catch (fun () -> List.iter check examples))
+    (Diagnostics.catch (fun () -> file (List.map check examples)))
 
 (* A name applied to what it takes, the way a call is written. *)
 let applied name arguments =
