@@ -8,20 +8,19 @@ let source_file =
   let doc = "The Midnite source file ($(b,.nite))." in
   Arg.(required & pos 0 (some non_dir_file) None & info [] ~docv:"FILE" ~doc)
 
-let write path source =
-  Out_channel.with_open_bin path (fun channel ->
-      Out_channel.output_string channel source)
-
 let rec make_directory path =
   if not (Sys.file_exists path) then begin
     make_directory (Filename.dirname path);
     Sys.mkdir path 0o777
   end
 
-let write_module ~directory name source =
-  let path = Filename.concat directory name in
+let write path source =
   make_directory (Filename.dirname path);
-  write path source
+  Out_channel.with_open_bin path (fun channel ->
+      Out_channel.output_string channel source)
+
+let write_module ~directory name source =
+  write (Filename.concat directory name) source
 
 let rec directories_of name =
   match Filename.dirname name with

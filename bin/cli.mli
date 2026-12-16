@@ -8,15 +8,16 @@ val source_file : string Cmdliner.Term.t
 (** A required positional argument naming an existing Midnite source file. *)
 
 val write : string -> string -> unit
-(** [write path text] makes [text] the contents of the file at [path]. It raises
-    [Sys_error] if the file cannot be written. *)
+(** [write path text] makes [text] the contents of the file at [path]. The
+    directories on the way are made if they are not there. It raises [Sys_error]
+    if something cannot be written. *)
 
 val write_module : directory:string -> string -> string -> unit
 (** [write_module ~directory name text] writes a module of a compiled program to
     where [name] says it goes under [directory]: ["Shape.mjs"],
     ["Geometry/Shape.mjs"] for a module with a dotted name, or
     ["midnite/Option.mjs"] for a module of the standard library. The directories
-    on the way are made if they are not there. It raises [Sys_error] if
+    on the way are made as {!write} makes them. It raises [Sys_error] if
     something cannot be written. *)
 
 val module_directories : string list -> string list

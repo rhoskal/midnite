@@ -2936,7 +2936,8 @@ the file: `report.mjs`, `Shape.mjs`, `Geometry/Shape.mjs`. With `-o`, the
 entry is written to the path given, and every other module from the directory
 of that path, under its own name and in a directory for each dot before it.
 So the entry cannot be written there under the name of one of those modules
-or directories, in whatever capitals.
+or directories, in whatever capitals. A directory of that path that is not
+there is made.
 
 The modules of the standard library go into `midnite`, in the directory that
 the other modules are written from, as in `midnite/Option.mjs`. The name is

@@ -93,7 +93,8 @@ let cmd =
        directory of $(i,PATH): under its own name, in a directory for each \
        name before a dot, so that $(b,Geometry.Shape) goes to \
        $(b,Geometry/Shape.mjs). The modules of the standard library that the \
-       program uses go into $(b,midnite/) there."
+       program uses go into $(b,midnite/) there. A directory of $(i,PATH) that \
+       is not there is made."
     in
     Arg.(
       value & opt (some string) None & info [ "o"; "output" ] ~docv:"PATH" ~doc)
