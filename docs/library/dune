@@ -1,0 +1,58 @@
+; The reference of the standard library, as `midnite docs --library --format
+; markdown` writes it from the doc comments in `stdlib/`. `dune runtest`
+; fails when a page here is not what they say, and `dune promote` takes the
+; pages that they give. A new module of the library gets a rule below, and a
+; test checks that each has one.
+
+(rule
+ (targets
+  (dir generated))
+ (action
+  (with-stdout-to
+   %{null}
+   (run %{bin:midnite} docs --library --format markdown -o generated))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff index.md generated/index.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Char.md generated/Char.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Float.md generated/Float.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Int.md generated/Int.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff List.md generated/List.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Option.md generated/Option.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Pair.md generated/Pair.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Result.md generated/Result.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff String.md generated/String.md)))

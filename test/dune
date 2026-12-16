@@ -13,7 +13,10 @@
   test_type_checker
   test_codegen
   test_docs)
- (libraries common frontend semantics backend docs standard_library alcotest))
+ (libraries common frontend semantics backend docs standard_library alcotest)
+ (deps
+  (glob_files %{project_root}/docs/library/*.md)
+  %{project_root}/docs/library/dune))
 
 ; The program that the CLI test runs the examples of the standard library
 ; with.

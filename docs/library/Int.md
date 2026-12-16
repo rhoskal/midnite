@@ -1,0 +1,52 @@
+# Int
+
+An `Int` as a value of another type: a `Float`, a `String` or a `Char`.
+
+The arithmetic of an `Int` is in the operators: `+`, `-`, `*`, `div`,
+`mod` and `^`.
+
+- `to_float`: The same number as a `Float`.
+- `to_string`: The digits of the number, with a `-` in front of a negative one.
+- `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
+
+## `to_float`
+
+```midnite
+fun to_float(n : Int) : Float
+```
+
+The same number as a `Float`.
+
+```
+Int.to_float(3) == 3.0
+Int.to_float(7) /. 2.0 == 3.5
+```
+
+## `to_string`
+
+```midnite
+fun to_string(n : Int) : String
+```
+
+The digits of the number, with a `-` in front of a negative one.
+
+```
+Int.to_string(42) == "42"
+Int.to_string(-7) == "-7"
+```
+
+## `to_char`
+
+```midnite
+fun to_char(n : Int) : Option(Char)
+```
+
+The character with that number, or `None` when no character has it: a
+negative number, one from 55296 through 57343, which UTF-16 sets aside, and
+one beyond 1114111, the last.
+
+```
+Int.to_char(97) == Some('a')
+Int.to_char(-1) == None
+Int.to_char(55296) == None
+```

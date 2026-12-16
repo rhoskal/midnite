@@ -76,6 +76,7 @@ fun last(list : List(a)) : Option(a) =
 ## ```
 ## List.at(["a", "b"], ~index = 1) == Some("b")
 ## List.at(["a", "b"], ~index = 2) == None
+## List.at(["a", "b"], ~index = -1) == None
 ## ```
 fun at(list : List(a), ~index : Int) : Option(a) =
   if index < 0 then None else list |> drop(~count = index) |> first()
@@ -184,6 +185,7 @@ fun partition_onto(
 ## ```
 ## List.fold([1, 2, 3], fn (sum, n) -> sum + n, ~initial = 0) == 6
 ## List.fold(["a", "b"], fn (all, s) -> all <> s, ~initial = ">") == ">ab"
+## List.fold([], fn (sum, n) -> sum + n, ~initial = 0) == 0
 ## ```
 fun fold(list : List(a), f : (b, a) -> b, ~initial : b) : b =
   match list with
@@ -211,6 +213,7 @@ fun reverse_onto(list : List(a), reversed : List(a)) : List(a) =
 ## List.take([1, 2, 3], ~count = 2) == [1, 2]
 ## List.take([1, 2, 3], ~count = 5) == [1, 2, 3]
 ## List.take([1, 2, 3], ~count = 0) == []
+## List.take([1, 2, 3], ~count = -1) == []
 ## ```
 fun take(list : List(a), ~count : Int) : List(a) =
   list |> take_onto(count, []) |> reverse()
@@ -230,6 +233,7 @@ fun take_onto(list : List(a), count : Int, taken : List(a)) : List(a) =
 ## ```
 ## List.drop([1, 2, 3], ~count = 2) == [3]
 ## List.drop([1, 2, 3], ~count = 5) == []
+## List.drop([1, 2, 3], ~count = 0) == [1, 2, 3]
 ## ```
 fun drop(list : List(a), ~count : Int) : List(a) =
   if count <= 0 then
@@ -322,6 +326,7 @@ fun join(list : List(String), ~separator : String) : String =
 ##
 ## ```
 ## List.to_string(['h', 'i']) == "hi"
+## List.to_string([]) == ""
 ## ```
 fun to_string(chars : List(Char)) : String =
   fold(chars, fn (text, char) -> text <> Char.to_string(char), ~initial = "")
