@@ -1,18 +1,32 @@
 open Common
 
+type doc_line = { text : string; location : Location.t; after_code : bool }
+
 type t = {
   source : string;
   filename : string;
   mutable position : int; (* current byte index *)
   mutable line : int; (* 1-based *)
   mutable column : int; (* 1-based *)
+  mutable token_line : int; (* the line of the last token, 0 before the first *)
+  mutable docs : doc_line list;
+      (* the lines of doc comments that were skipped since they were last
+         taken, the last one first *)
 }
 
 (* Where a token started, captured before its characters are consumed. *)
 type mark = { offset : int; start_column : int }
 
 let create source filename =
-  { source; filename; position = 0; line = 1; column = 1 }
+  {
+    source;
+    filename;
+    position = 0;
+    line = 1;
+    column = 1;
+    token_line = 0;
+    docs = [];
+  }
 
 let copy lexer = { lexer with position = lexer.position }
 let is_digit c = '0' <= c && c <= '9'
@@ -50,6 +64,39 @@ let advance_while lexer predicate =
   in
   loop ()
 
+(* One line of a doc comment, from its [##] to the end of the line. The text
+   is what follows the [##] and one space, without the blanks at its end, and
+   the location ends where the text does. The line is kept for whoever asks
+   for it with [take_docs]. *)
+let doc_line lexer =
+  let start = lexer.position and column = lexer.column in
+  advance_while lexer (fun c -> c <> '\n');
+  let is_blank c = c = ' ' || c = '\t' || c = '\r' in
+  let rec text_stop index =
+    if index > start + 2 && is_blank lexer.source.[index - 1] then
+      text_stop (index - 1)
+    else index
+  in
+  let stop = text_stop lexer.position in
+  let text =
+    if stop <= start + 3 then ""
+    else String.sub lexer.source (start + 3) (stop - start - 3)
+  in
+  let location =
+    {
+      Location.filename = lexer.filename;
+      span = { start; stop = (if text = "" then start + 2 else stop) };
+      position = { line = lexer.line; column };
+    }
+  in
+  lexer.docs <-
+    { text; location; after_code = lexer.token_line = lexer.line } :: lexer.docs
+
+(* Blanks and comments. A [#] starts a comment that runs to the end of its
+   line. Exactly two start a line of a doc comment, which is kept, and a
+   space or the end of the line follows them. Where something else does, as
+   in [##text], the cursor stays on the [#], and [next_token] makes an error
+   of the line. *)
 let rec skip_trivia lexer =
   match peek lexer 0 with
   | Some (' ' | '\t' | '\r') ->
@@ -60,10 +107,21 @@ let rec skip_trivia lexer =
       lexer.line <- lexer.line + 1;
       lexer.column <- 1;
       skip_trivia lexer
-  | Some '#' ->
-      advance_while lexer (fun c -> c <> '\n');
-      skip_trivia lexer
+  | Some '#' -> (
+      match (peek lexer 1, peek lexer 2) with
+      | Some '#', (None | Some (' ' | '\n' | '\r')) ->
+          doc_line lexer;
+          skip_trivia lexer
+      | Some '#', Some c when c <> '#' -> ()
+      | _ ->
+          advance_while lexer (fun c -> c <> '\n');
+          skip_trivia lexer)
   | _ -> ()
+
+let take_docs lexer =
+  let docs = List.rev lexer.docs in
+  lexer.docs <- [];
+  docs
 
 let mark lexer = { offset = lexer.position; start_column = lexer.column }
 
@@ -78,6 +136,7 @@ let between lexer start stop kind_of =
       position = { line = lexer.line; column = start.start_column };
     }
   in
+  lexer.token_line <- lexer.line;
   { Token.kind = kind_of lexeme; lexeme; location }
 
 (* Build the token that runs from [start] to the cursor. *)
@@ -909,6 +968,14 @@ let next_token lexer =
   skip_trivia lexer;
   match (peek lexer 0, peek lexer 1) with
   | None, _ -> finish lexer (mark lexer) (fun _ -> Token.EOF)
+  | Some '#', _ ->
+      (* [##text]: the one [#] that [skip_trivia] stops at. *)
+      let start = mark lexer in
+      advance_while lexer (fun c -> c <> '\n' && c <> '\r');
+      finish lexer start (fun _ ->
+          Token.Error
+            "a space follows the `##` of a doc comment; write `## …`, or `#` \
+             alone for a comment that is not one")
   | Some '0', Some ('x' | 'X') -> based_number lexer hexadecimal
   | Some '0', Some ('b' | 'B') -> based_number lexer binary
   | Some '0', Some ('o' | 'O') -> based_number lexer octal

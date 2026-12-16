@@ -8,15 +8,142 @@ type t = {
       (* whether something that is open reads a [|] that follows an
          expression: a [match], whose next branch it starts, or a list, which
          says what to write for one *)
+  mutable pending : Lexer.doc_line list;
+      (* the lines of doc comments in front of [current], which no
+         declaration has taken yet *)
 }
 
 let create lexer =
-  {
-    lexer;
-    current = Lexer.next_token lexer;
-    previous_line = 0;
-    bar_is_read = false;
-  }
+  let current = Lexer.next_token lexer in
+  let pending = Lexer.take_docs lexer in
+  { lexer; current; previous_line = 0; bar_is_read = false; pending }
+
+(* Make the next token of the lexer the current one, with the lines of doc
+   comments that stand in front of it. A doc comment belongs to the
+   declaration below it, and the code that reads a declaration takes it with
+   [take_doc] before it reads the first token. So lines that are still there
+   when the token after them is passed stand where nothing takes a doc
+   comment, such as inside an expression. *)
+let read parser =
+  (match parser.pending with
+  | (line : Lexer.doc_line) :: _ ->
+      Diagnostics.fail line.location
+        ~hint:
+          "a doc comment documents a module, a type, a function or a top-level \
+           value, and stands directly above it; a comment anywhere else starts \
+           with one `#`"
+        "this doc comment is not above a declaration"
+  | [] -> ());
+  parser.current <- Lexer.next_token parser.lexer;
+  let lines = Lexer.take_docs parser.lexer in
+  (match
+     List.find_opt (fun (line : Lexer.doc_line) -> line.after_code) lines
+   with
+  | Some line ->
+      Diagnostics.fail line.location
+        ~hint:
+          "move it to the line above the declaration it documents, or write \
+           one `#` for a comment after code"
+        "a doc comment stands on lines of its own"
+  | None -> ());
+  parser.pending <- lines
+
+(* Fail with [message] if a doc comment stands in front of the next token,
+   which is the start of something that has none. *)
+let no_doc parser ~hint message =
+  match parser.pending with
+  | (line : Lexer.doc_line) :: _ -> Diagnostics.fail line.location ~hint message
+  | [] -> ()
+
+(* The doc comment of the declaration that starts at the next token, if one
+   stands above it. Its lines follow one another, and the declaration starts
+   on the line after the last. *)
+let take_doc parser : Ast.doc option =
+  match parser.pending with
+  | [] -> None
+  | first :: _ as pending ->
+      parser.pending <- [];
+      let line_of (line : Lexer.doc_line) = line.location.position.line in
+      let rec directly_above = function
+        | [] -> true
+        | [ last ] -> line_of last + 1 = parser.current.location.position.line
+        | line :: (next :: _ as rest) ->
+            line_of line + 1 = line_of next && directly_above rest
+      in
+      if not (directly_above pending) then
+        Diagnostics.fail first.location
+          ~hint:
+            "no empty line and no `#` comment comes between a doc comment and \
+             what it documents; remove the line after this one, or start its \
+             lines with one `#`"
+          "this doc comment is not directly above a declaration";
+      (* The text of a line starts after its [##] and one space. *)
+      let located (line : Lexer.doc_line) : string Ast.located =
+        if line.text = "" then Ast.mk line.location ""
+        else
+          Ast.mk
+            {
+              line.location with
+              span =
+                { line.location.span with start = line.location.span.start + 3 };
+              position =
+                {
+                  line.location.position with
+                  column = line.location.position.column + 3;
+                };
+            }
+            line.text
+      in
+      let lines = List.map located pending in
+      let last = List.nth pending (List.length pending - 1) in
+      let doc : Ast.doc =
+        { lines; location = Location.merge first.location last.location }
+      in
+      if List.for_all (fun (line : Lexer.doc_line) -> line.text = "") pending
+      then
+        Diagnostics.fail first.location
+          ~hint:
+            "the first line of a doc comment is a sentence that sums up what \
+             it documents"
+          "this doc comment has no text";
+      if first.text = "" then
+        Diagnostics.fail first.location
+          ~hint:
+            "the first paragraph of a doc comment is its summary; remove the \
+             empty line"
+          "a doc comment starts with text, and the first line of this one is \
+           empty";
+      if last.text = "" then
+        Diagnostics.fail last.location ~hint:"remove the empty line"
+          "a doc comment ends with text, and the last line of this one is empty";
+      List.iter
+        (fun (part : Doc_comment.part) ->
+          match part with
+          | Prose lines ->
+              List.iter
+                (fun line ->
+                  match Doc_comment.tag line with
+                  | Some (tag, location) ->
+                      Diagnostics.fail location
+                        ~hint:
+                          "a line that starts with `@` and a name is kept for \
+                           them; say it in a sentence, or put another word \
+                           first"
+                        (Printf.sprintf
+                           "`%s` starts a line of this doc comment, and a doc \
+                            comment has no tags yet"
+                           tag)
+                  | None -> ())
+                lines
+          | Code { fence; closed = false; _ } ->
+              Diagnostics.fail fence.location
+                ~hint:
+                  "a code block in a doc comment ends with a line of three \
+                   backticks"
+                "the code block that starts on this line is not closed"
+          | Code _ -> ())
+        (Doc_comment.parts doc);
+      Some doc
 
 (* Parse with [read] where a [|] that follows an expression [is_read] by what
    is open around it, or is not: between parentheses nothing reads one,
@@ -49,7 +176,7 @@ let peek parser =
 let advance parser =
   let tok = peek parser in
   parser.previous_line <- tok.location.position.line;
-  parser.current <- Lexer.next_token parser.lexer;
+  read parser;
   tok
 
 let found = Token.describe
@@ -142,7 +269,7 @@ let juxtaposed ~up_to_binding parser =
   let rec loop taken =
     let tok = parser.current in
     let take () =
-      parser.current <- Lexer.next_token parser.lexer;
+      read parser;
       loop (tok.lexeme :: taken)
     in
     match tok.kind with
@@ -225,7 +352,7 @@ let tilde_touches (tilde : Token.token) (name_tok : Token.token) name =
 let qualified_name parser (first : Token.token) : Ast.qualified * bool =
   let rec rest (path : Token.token list) (last : Token.token) =
     let dot = parser.current in
-    parser.current <- Lexer.next_token parser.lexer;
+    read parser;
     let written =
       String.concat "."
         (List.rev_map (fun (tok : Token.token) -> tok.lexeme) (last :: path))
@@ -333,7 +460,7 @@ let comma_separated parser item =
    The next token is the [<]. This is only called on the way to an error, so
    the tokens are consumed, and they are read directly. *)
 let rec angle_arguments parser =
-  let next () = parser.current <- Lexer.next_token parser.lexer in
+  let next () = read parser in
   next ();
   let rec loop taken =
     match parser.current.kind with
@@ -654,6 +781,15 @@ let not_composed parser (left : Ast.expr) (first : Token.token)
               (if symbol = ">>" then "f() |> g()" else "g() |> f()")))
     (Printf.sprintf "`%s` is not an operator in Midnite" symbol)
 
+(* Fail if a doc comment stands in front of the next token, which starts a
+   binding of a [let] block. *)
+let no_local_doc parser =
+  no_doc parser
+    ~hint:
+      "a doc comment is for what a file declares at its top level; start this \
+       one with one `#`"
+    "a declaration of a `let` block has no doc comment"
+
 let rec parse_expr parser min_power : Ast.expr =
   let left = parse_prefix parser in
   parse_infix parser left min_power ~after_comparison:false
@@ -743,7 +879,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
                   "`..` copies the fields of a value into a new one, after the \
                    constructor of that value: `Point(..point, x = 1.0)`"
                 "`..` stands in the parentheses of a constructor";
-            parser.current <- Lexer.next_token parser.lexer;
+            read parser;
             let from = parse_expr parser 0 in
             let changes_none () =
               Diagnostics.fail
@@ -804,7 +940,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       (* [value.field]. The tokens are read directly: [peek] reports a [.]
          anywhere else. A capitalised name in front of a dot never gets here:
          it is a module. *)
-      parser.current <- Lexer.next_token parser.lexer;
+      read parser;
       let next = parser.current in
       match next.kind with
       | _ when next.location.position.line > tok.location.position.line ->
@@ -1540,7 +1676,7 @@ and parse_pattern_operand parser : Ast.pattern =
     match parser.current.kind with
     | DotDot ->
         let dots = parser.current in
-        parser.current <- Lexer.next_token parser.lexer;
+        read parser;
         let high = parser.current in
         let whole, bounds =
           match high.kind with
@@ -1773,8 +1909,12 @@ and parse_let parser : Ast.expr =
         ignore (advance parser);
         List.rev parsed
     | LowerIdent _ | Fun ->
-        declarations (Ast.Declared (parse_declaration parser) :: parsed)
-    | UpperIdent _ -> declarations (parse_taken_apart parser :: parsed)
+        no_local_doc parser;
+        declarations
+          (Ast.Declared (parse_declaration ~doc:None parser) :: parsed)
+    | UpperIdent _ ->
+        no_local_doc parser;
+        declarations (parse_taken_apart parser :: parsed)
     | LParen ->
         (* [(low, high) = bounds(numbers)], as a language with tuples takes
            one apart. After another binding this is never reached: the
@@ -1892,13 +2032,15 @@ and parse_taken_apart parser : Ast.local =
   Ast.TakenApart { pattern; body }
 
 (* A declaration, at the top level of a file or inside a [let] block. The
-   caller has checked that the next token is a lowercase name or [fun]. *)
-and parse_declaration parser : Ast.decl =
+   caller has checked that the next token is a lowercase name or [fun], and
+   has taken the doc comment above it, which only a declaration at the top
+   level has. *)
+and parse_declaration ~doc parser : Ast.decl =
   match (peek parser).kind with
-  | Fun -> parse_function parser
-  | _ -> parse_value parser
+  | Fun -> parse_function ~doc parser
+  | _ -> parse_value ~doc parser
 
-and parse_value parser : Ast.decl =
+and parse_value ~doc parser : Ast.decl =
   let follows_on_same_line =
     (peek parser).location.position.line = parser.previous_line
   in
@@ -2044,9 +2186,9 @@ and parse_value parser : Ast.decl =
   | _ -> ());
   let location = Location.merge name_tok.location body.location in
   Ast.mk location
-    (Ast.Value { name = Ast.mk name_tok.location name; annotation; body })
+    (Ast.Value { doc; name = Ast.mk name_tok.location name; annotation; body })
 
-and parse_function parser : Ast.decl =
+and parse_function ~doc parser : Ast.decl =
   let fun_tok = advance parser in
   let name_tok =
     let tok = peek parser in
@@ -2137,6 +2279,7 @@ and parse_function parser : Ast.decl =
   Ast.mk location
     (Ast.Function
        {
+         doc;
          name = Ast.mk name_tok.location name;
          params;
          return_type;
@@ -2243,8 +2386,22 @@ let parse_type_parameter parser : string Ast.located =
            lowercase letter, as in `type Option(a) = …`"
         (Printf.sprintf "expected a type parameter, but found %s" (found tok))
 
-(* A constructor in a type declaration, and where it ends. *)
-let parse_constructor parser : Ast.constructor_decl * Location.t =
+(* Fail if a doc comment stands in front of the next token, which starts
+   [what], a constructor or a field of the type [type_name]. Each will have a
+   doc comment of its own; until then nothing would read one. *)
+let no_doc_yet parser ~type_name what =
+  no_doc parser
+    ~hint:
+      (Printf.sprintf
+         "say it in the doc comment of `type %s`, or start this one with one \
+          `#`"
+         type_name)
+    (Printf.sprintf "a %s has no doc comment of its own yet" what)
+
+(* A constructor in the declaration of the type [type_name], and where it
+   ends. *)
+let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
+  no_doc_yet parser ~type_name "constructor";
   let tok = peek parser in
   match tok.kind with
   | UpperIdent name -> (
@@ -2271,6 +2428,7 @@ let parse_constructor parser : Ast.constructor_decl * Location.t =
           (* A type, or a name for the data and then its type:
              [radius : Float]. Each comes with where it starts. *)
           let field parser : Ast.field_decl * Location.t =
+            no_doc_yet parser ~type_name "field";
             let tok = peek parser in
             match (tok.kind, (peek_second parser).kind) with
             | LowerIdent field, Colon ->
@@ -2348,7 +2506,7 @@ let parse_constructor parser : Ast.constructor_decl * Location.t =
       | _ when side_by_side ->
           let at = parser.current.location in
           let as_in_ocaml = parser.current.kind = Token.LowerIdent "of" in
-          if as_in_ocaml then parser.current <- Lexer.next_token parser.lexer;
+          if as_in_ocaml then read parser;
           let rec fields taken =
             match juxtaposed ~up_to_binding:true parser with
             | [] -> taken
@@ -2356,7 +2514,7 @@ let parse_constructor parser : Ast.constructor_decl * Location.t =
                 let taken = taken @ more in
                 match parser.current.kind with
                 | Times ->
-                    parser.current <- Lexer.next_token parser.lexer;
+                    read parser;
                     fields taken
                 | _ -> taken)
           in
@@ -2387,8 +2545,9 @@ let parse_constructor parser : Ast.constructor_decl * Location.t =
            Square(Float)`"
         (Printf.sprintf "expected a constructor, but found %s" (found tok))
 
-(* A type declaration. The next token is [type]. *)
-let parse_type_declaration parser : Ast.type_decl =
+(* A type declaration, with the doc comment above it. The next token is
+   [type]. *)
+let parse_type_declaration ~doc parser : Ast.type_decl =
   let type_tok = advance parser in
   let name_tok =
     let tok = peek parser in
@@ -2440,10 +2599,10 @@ let parse_type_declaration parser : Ast.type_decl =
         let rec names taken =
           match parser.current.kind with
           | LowerIdent name | UpperIdent name ->
-              parser.current <- Lexer.next_token parser.lexer;
+              read parser;
               names (name :: taken)
           | Less | Comma ->
-              parser.current <- Lexer.next_token parser.lexer;
+              read parser;
               names taken
           | _ -> List.rev taken
         in
@@ -2473,10 +2632,12 @@ let parse_type_declaration parser : Ast.type_decl =
            "`|` goes between constructors: `type %s = First | Second`" name)
       "the first constructor of a type follows `=`, without a `|`";
   let rec constructors parsed =
-    let constructor, last = parse_constructor parser in
+    let constructor, last = parse_constructor parser ~type_name:name in
     let tok = peek parser in
     match tok.kind with
     | Bar ->
+        (* The doc comment of a constructor stands above its [|]. *)
+        no_doc_yet parser ~type_name:name "constructor";
         ignore (advance parser);
         constructors (constructor :: parsed)
     | Comma ->
@@ -2487,7 +2648,8 @@ let parse_type_declaration parser : Ast.type_decl =
   in
   let constructors, last = constructors [] in
   {
-    Ast.name = Ast.mk name_tok.location name;
+    Ast.doc;
+    name = Ast.mk name_tok.location name;
     params;
     constructors;
     location = Location.merge type_tok.location last;
@@ -2505,7 +2667,7 @@ let parse_module_name parser ~after : string Ast.located =
         match parser.current.kind with
         | Dot -> (
             let dot = parser.current in
-            parser.current <- Lexer.next_token parser.lexer;
+            read parser;
             let written = String.concat "." (List.rev names) in
             let next = parser.current in
             let glued =
@@ -2659,7 +2821,7 @@ let parse_exposing parser ~in_header ~module_name :
             ignore (advance parser);
             match parser.current.kind with
             | DotDot ->
-                parser.current <- Lexer.next_token parser.lexer;
+                read parser;
                 let close =
                   expect parser Token.RParen
                     (Printf.sprintf "`)` after `%s(..`" name)
@@ -2704,8 +2866,9 @@ let parse_exposing parser ~in_header ~module_name :
   let close = expect parser Token.RParen "`,` or `)` in this list of names" in
   (items, close.location)
 
-(* The header of a file. The next token is [module]. *)
-let parse_header parser : Ast.header =
+(* The header of a file, with the doc comment above it, which is the doc of
+   the module. The next token is [module]. *)
+let parse_header ~doc parser : Ast.header =
   let module_tok = advance parser in
   let module_name = parse_module_name parser ~after:"module" in
   let name = module_name.node in
@@ -2742,7 +2905,8 @@ let parse_header parser : Ast.header =
     parse_exposing parser ~in_header:true ~module_name:name
   in
   {
-    Ast.module_name;
+    Ast.doc;
+    module_name;
     exposing;
     location = Location.merge module_tok.location last;
   }
@@ -2836,8 +3000,9 @@ let parse_import parser : Ast.import =
 
 (* [foreign fun name(params) : Type], with a [where] clause where one is
    written. There is no definition for a type to come from, so the signature
-   leaves nothing out, and there is no body. *)
-let parse_foreign parser : Ast.foreign_decl =
+   leaves nothing out, and there is no body. [doc] is the doc comment above
+   it. *)
+let parse_foreign ~doc parser : Ast.foreign_decl =
   let foreign_tok = advance parser in
   ignore (advance parser);
   let name_tok =
@@ -2909,7 +3074,8 @@ let parse_foreign parser : Ast.foreign_decl =
     | [] -> return_type.location
   in
   {
-    Ast.keyword = foreign_tok.location;
+    Ast.doc;
+    keyword = foreign_tok.location;
     name = Ast.mk name_tok.location name;
     params;
     return_type;
@@ -2920,12 +3086,21 @@ let parse_foreign parser : Ast.foreign_decl =
 let program parser : Ast.program =
   let header =
     match (peek parser).kind with
-    | Module -> Some (parse_header parser)
+    | Module ->
+        let doc = take_doc parser in
+        Some (parse_header ~doc parser)
     | _ -> None
   in
   let rec imports parsed =
     match (peek parser).kind with
-    | Import -> imports (parse_import parser :: parsed)
+    | Import ->
+        no_doc parser
+          ~hint:
+            "the doc comment of a module stands directly above its header, \
+             `module … exposing (…)`; a comment about an import starts with \
+             one `#`"
+          "an `import` has no doc comment";
+        imports (parse_import parser :: parsed)
     | _ -> List.rev parsed
   in
   let imports = imports [] in
@@ -2933,6 +3108,11 @@ let program parser : Ast.program =
     let tok = peek parser in
     match tok.kind with
     | EOF ->
+        no_doc parser
+          ~hint:
+            "a doc comment stands directly above the declaration it documents; \
+             a comment that is not a doc starts with one `#`"
+          "this doc comment documents nothing: the file ends after it";
         {
           Ast.header;
           imports;
@@ -2941,13 +3121,17 @@ let program parser : Ast.program =
           declarations = List.rev declarations;
           eof = tok.location;
         }
-    | Type -> loop (parse_type_declaration parser :: types) foreign declarations
+    | Type ->
+        let doc = take_doc parser in
+        loop (parse_type_declaration ~doc parser :: types) foreign declarations
     | LowerIdent "foreign" when (peek_second parser).kind = Token.Fun ->
         (* [foreign] is a name everywhere but here, in front of a [fun] at the
            top level of a file. *)
-        loop types (parse_foreign parser :: foreign) declarations
+        let doc = take_doc parser in
+        loop types (parse_foreign ~doc parser :: foreign) declarations
     | LowerIdent _ | Fun ->
-        loop types foreign (parse_declaration parser :: declarations)
+        let doc = take_doc parser in
+        loop types foreign (parse_declaration ~doc parser :: declarations)
     | Let ->
         Diagnostics.fail tok.location
           ~hint:"write `name = …` or `name : Type = …`"

@@ -107,6 +107,18 @@
     A prefix [-] written in front of a [Float] literal negates a [Float], so
     [-1.5] means the same as [-.1.5].
 
+    A doc comment is lines that start with [##], and it is not a token: the
+    lexer hands its lines over beside the token that follows them. The header of
+    a module, a [type], a [fun], a [foreign fun] and a top-level value each take
+    the doc comment that stands directly above them, which is then on their
+    node. The parser checks its text as far as {!Doc_comment} reads it: the
+    first line and the last have text, no line outside a code block starts with
+    a tag, and every code block is closed. A doc comment that nothing took is an
+    error where the token after it is read. So is one above an [import], above a
+    declaration of a [let] block, above a constructor or a part of its data, at
+    the end of the file, after code on its own line, and with an empty line or a
+    [#] comment between it and what it would document.
+
     The parser pulls tokens from the lexer on demand, with a single token of
     lookahead, and stops at the first error. It reads further ahead, on a copy
     of the lexer, to tell [foreign fun] from a value named [foreign], and

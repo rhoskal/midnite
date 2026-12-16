@@ -1149,13 +1149,14 @@ are the choices in the rest that someone will want to reopen.
 
 ## Why doc comments are this way
 
-[Doc comments](language.md#doc-comments) are designed and not built yet,
-with [the examples in them](language.md#examples-in-a-doc-comment) and
+The compiler keeps a [doc comment](language.md#doc-comments) with what it
+documents. [The examples in one](language.md#examples-in-a-doc-comment) and
 [the reference](language.md#generated-documentation) that `midnite docs`
-writes from them. A doc has two readers, that command and an editor that
-shows the doc of a name, and Elixir is the model for what one is: it belongs
-to a module or a declaration, it is text with markup, and tools read it.
-These are the choices in the rest that someone will want to reopen.
+writes from them are designed and not built yet. A doc has two readers, that
+command and an editor that shows the doc of a name, and Elixir is the model
+for what one is: it belongs to a module or a declaration, it is text with
+markup, and tools read it. These are the choices in the rest that someone
+will want to reopen.
 
 - **A doc comment is a comment with a second `#`.** Elixir writes a doc as
   an attribute that holds a string, `@doc """…"""`, which would take an

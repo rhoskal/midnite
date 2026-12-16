@@ -1,6 +1,7 @@
 open Common
 
 type 'a located = { location : Location.t; node : 'a }
+type doc = { lines : string located list; location : Location.t }
 type unary_op = Negate | NegateFloat | Not
 
 type binary_op =
@@ -97,11 +98,13 @@ and local =
 
 and decl_node =
   | Value of {
+      doc : doc option;
       name : string located;
       annotation : type_expr option;
       body : expr;
     }
   | Function of {
+      doc : doc option;
       name : string located;
       params : param list;
       return_type : type_expr option;
@@ -126,6 +129,7 @@ type field_decl = { name : string located option; field_type : type_expr }
 type constructor_decl = { name : string located; fields : field_decl list }
 
 type type_decl = {
+  doc : doc option;
   name : string located;
   params : string located list;
   constructors : constructor_decl list;
@@ -141,6 +145,7 @@ type exposed =
     }
 
 type header = {
+  doc : doc option;
   module_name : string located;
   exposing : exposed list;
   location : Location.t;
@@ -155,6 +160,7 @@ type import = {
 }
 
 type foreign_decl = {
+  doc : doc option;
   keyword : Location.t;
   name : string located;
   params : param list;
@@ -205,6 +211,9 @@ let binary_op_symbol op =
 
 let decl_name (decl : decl) =
   match decl.node with Value { name; _ } | Function { name; _ } -> name
+
+let decl_doc (decl : decl) =
+  match decl.node with Value { doc; _ } | Function { doc; _ } -> doc
 
 let decl_body (decl : decl) =
   match decl.node with Value { body; _ } | Function { body; _ } -> body

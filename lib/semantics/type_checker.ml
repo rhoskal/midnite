@@ -4159,7 +4159,7 @@ and check_functions env (declarations : Ast.decl list) : env =
     List.filter_map
       (fun (decl : Ast.decl) ->
         match decl.node with
-        | Function { name; params; return_type; constraints; body } ->
+        | Function { name; params; return_type; constraints; body; _ } ->
             let type_variables, stated_params, stated_result =
               signature env ~level name params return_type constraints
             in
@@ -4296,7 +4296,7 @@ and check_local env (local : Ast.local) : env =
 
 and check_declared env (decl : Ast.decl) : env =
   match decl.node with
-  | Value { name; annotation; body } ->
+  | Value { name; annotation; body; _ } ->
       ensure_new env name;
       let ty =
         check_value
@@ -4567,7 +4567,7 @@ let unsettled_value (name : string Ast.located) (body : Ast.expr) ty variables =
    that needs itself was rejected before this. *)
 let check_group env (group : Ast.decl list) : env =
   match group with
-  | [ { node = Value { name; annotation; body }; _ } ] ->
+  | [ { node = Value { name; annotation; body; _ }; _ } ] ->
       let ty =
         check_value
           { env with level = env.level + 1; inside = [ name.node ] }
@@ -5697,6 +5697,8 @@ type checked = {
   standard : bool;
   imports : import list;
   exposed : string list option;
+  module_doc : Ast.doc option;
+  docs : (string * Ast.doc) list;
   type_declarations : type_declaration list;
   foreign : (string * int) list;
   functions : Ast.decl list;
@@ -6105,6 +6107,28 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       standard;
       imports;
       exposed;
+      module_doc =
+        Option.bind program.header (fun (header : Ast.header) -> header.doc);
+      docs =
+        (* Each with where its declaration starts, to put them in source
+           order. *)
+        List.map
+          (fun (decl : Ast.type_decl) ->
+            (decl.location.span.start, decl.name.node, decl.doc))
+          program.types
+        @ List.map
+            (fun (foreign : Ast.foreign_decl) ->
+              (foreign.location.span.start, foreign.name.node, foreign.doc))
+            program.foreign
+        @ List.map
+            (fun (decl : Ast.decl) ->
+              ( decl.location.span.start,
+                (Ast.decl_name decl).node,
+                Ast.decl_doc decl ))
+            program.declarations
+        |> List.sort (fun (first, _, _) (second, _, _) -> compare first second)
+        |> List.filter_map (fun (_, name, doc) ->
+            Option.map (fun doc -> (name, doc)) doc);
       type_declarations;
       foreign =
         List.map

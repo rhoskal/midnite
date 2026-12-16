@@ -220,6 +220,16 @@ type checked = {
           runs: values, functions, and the constructors of the types it lists
           with [(..)]. [None] for a file without a header, of which nothing is
           hidden. *)
+  module_doc : Ast.doc option;
+      (** The doc comment of the module, which stands above its header. A file
+          without a header has none. *)
+  docs : (string * Ast.doc) list;
+      (** The doc comment of every top-level declaration that has one, by the
+          name it declares and in source order: types, foreign functions,
+          functions and values, exposed or not. A type and a value never share a
+          name, since only one of the two is capitalised. No type depends on a
+          doc comment; it is here so that whoever has the program has the doc of
+          every name in it, a name of the standard library included. *)
   type_declarations : type_declaration list;
       (** The types the file declares, in source order. The built-in [Bool] and
           [List] are not among them. *)

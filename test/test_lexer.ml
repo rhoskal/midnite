@@ -1349,6 +1349,107 @@ let test_comments () =
       check int "column" 3 two.location.position.column
   | _ -> fail "expected two tokens"
 
+(* Each token of [source] and its end, with the text of the lines of doc
+   comments that stand in front of it. *)
+let docs source =
+  let lexer = Lexer.create source "test.nite" in
+  let rec loop collected =
+    let tok = Lexer.next_token lexer in
+    let lines =
+      List.map
+        (fun (line : Lexer.doc_line) -> line.text)
+        (Lexer.take_docs lexer)
+    in
+    let collected = (tok.lexeme, lines) :: collected in
+    match tok.kind with Token.EOF -> List.rev collected | _ -> loop collected
+  in
+  loop []
+
+let with_docs = list (pair string (list string))
+
+(* A line that starts with [##] is a line of a doc comment. It makes no token,
+   and the lexer keeps it for whoever takes it. *)
+let test_doc_comments () =
+  let source = "## The area.\n##\n##   of a shape  \nfun area" in
+  check (list string) "a doc comment makes no token" [ "Fun"; "LowerIdent" ]
+    (kinds source);
+  check with_docs "its lines are in front of the next token"
+    [ ("fun", [ "The area."; ""; "  of a shape" ]); ("area", []); ("", []) ]
+    (docs source);
+  check with_docs "a `#` comment is dropped as before"
+    [ ("one", []); ("", []) ]
+    (docs "# The area.\none # of a shape");
+  check with_docs "at the end of the input"
+    [ ("one", []); ("", [ "The end." ]) ]
+    (docs "one\n## The end.");
+  check with_docs "a line that ends with a carriage return"
+    [ ("one", [ "A number."; ""; "It is one." ]); ("", []) ]
+    (docs "## A number.\r\n##\r\n## It is one.\r\none");
+  check with_docs "text that is not ASCII"
+    [ ("one", [ "Ein Stück." ]); ("", []) ]
+    (docs "## Ein Stück.\none");
+  check (list string) "a `##` in a string is text" [ "String" ]
+    (kinds {|"## not a doc"|})
+
+(* Exactly two [#] start one. More of them start a plain comment, and so does
+   one [#] in front of a doc comment. *)
+let test_doc_comments_have_two_hashes () =
+  check with_docs "three" [ ("one", []); ("", []) ] (docs "### The area.\none");
+  check with_docs "a row" [ ("one", []); ("", []) ] (docs "########\none");
+  check with_docs "a doc comment that is commented out"
+    [ ("one", []); ("", []) ]
+    (docs "# ## The area.\none")
+
+(* A space or the end of the line follows the [##]. *)
+let test_doc_comment_needs_a_space () =
+  let message =
+    "a space follows the `##` of a doc comment; write `## …`, or `#` alone for \
+     a comment that is not one"
+  in
+  check string "text right after it" message (error_message "##The area.");
+  check string "a tab" message (error_message "##\tThe area.");
+  check (list string) "the whole line is the error" [ "##The area." ]
+    (lexemes "##The area.");
+  check (list string) "and the next line is read as before"
+    [ "Error"; "LowerIdent" ] (kinds "##The area.\none")
+
+(* Where a line of a doc comment is, and whether code stands in front of it. *)
+let test_doc_comment_locations () =
+  let lexer = Lexer.create "x = 1 ## one\n  ## two\n##\ny" "test.nite" in
+  let rec lines taken =
+    let tok = Lexer.next_token lexer in
+    let taken = taken @ Lexer.take_docs lexer in
+    match tok.kind with Token.EOF -> taken | _ -> lines taken
+  in
+  match lines [] with
+  | [ one; two; empty ] ->
+      check bool "after code" true one.after_code;
+      check int "its column" 7 one.location.position.column;
+      check bool "on a line of its own" false two.after_code;
+      check int "its line" 2 two.location.position.line;
+      check int "its column, after the indentation" 3
+        two.location.position.column;
+      check (pair int int) "from the first `#` to the end of the text" (15, 21)
+        (two.location.span.start, two.location.span.stop);
+      check string "a line with no text" "" empty.text;
+      check (pair int int) "is its `##`" (22, 24)
+        (empty.location.span.start, empty.location.span.stop)
+  | _ -> fail "expected three lines of doc comments"
+
+(* Reading ahead on a copy leaves the lines of the original where they are. *)
+let test_doc_comments_and_copies () =
+  let lexer = Lexer.create "one\n## Two.\ntwo" "test.nite" in
+  ignore (Lexer.next_token lexer);
+  ignore (Lexer.take_docs lexer);
+  let ahead = Lexer.copy lexer in
+  check string "the copy reads on" "two" (Lexer.next_token ahead).lexeme;
+  check int "and has the line" 1 (List.length (Lexer.take_docs ahead));
+  check int "the original has not read it yet" 0
+    (List.length (Lexer.take_docs lexer));
+  check string "the original reads on" "two" (Lexer.next_token lexer).lexeme;
+  check int "and has the line too" 1 (List.length (Lexer.take_docs lexer));
+  check int "once" 0 (List.length (Lexer.take_docs lexer))
+
 (* A tilde marks a parameter that a call gives by name, and the argument that
    gives it. *)
 let test_tilde () =
@@ -1571,6 +1672,14 @@ let () =
       ( "comments and locations",
         [
           test_case "comments" `Quick test_comments;
+          test_case "doc comments" `Quick test_doc_comments;
+          test_case "a doc comment has two hashes" `Quick
+            test_doc_comments_have_two_hashes;
+          test_case "a doc comment has a space after them" `Quick
+            test_doc_comment_needs_a_space;
+          test_case "where a doc comment is" `Quick test_doc_comment_locations;
+          test_case "doc comments and copies" `Quick
+            test_doc_comments_and_copies;
           test_case "non-ASCII character" `Quick test_non_ascii_character;
           test_case "byte spans" `Quick test_spans;
         ] );

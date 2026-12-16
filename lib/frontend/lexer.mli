@@ -42,9 +42,18 @@
     token. A [?] anywhere else is an error token: after a keyword or a
     capitalised name, in the middle of a name, or on its own.
 
+    A [#] starts a comment, which the lexer skips as it skips a blank. A line
+    that starts with exactly two is a line of a doc comment: it makes no token
+    either, but the lexer keeps it, and {!take_docs} hands over the ones that
+    stood in front of the last token. A space or the end of the line follows the
+    [##]; anything else there, as in [##text], makes an error token of the line.
+    Three [#] or more start a comment like one [#].
+
     The lexer maintains position information (byte offset, line, column) to
     support accurate error reporting. The source is read as UTF-8, and a column
     counts characters, not bytes. *)
+
+open Common
 
 type t
 (** The lexer state.
@@ -62,11 +71,25 @@ val copy : t -> t
     Advancing one does not move the other, so a parser can read ahead on the
     copy without consuming anything. *)
 
+type doc_line = {
+  text : string;
+      (** What follows the [##] and the space after it, without the blanks at
+          its end. It is empty for a line that is [##] alone. *)
+  location : Location.t;
+      (** From the first [#] to the end of the text. The text starts three bytes
+          and three columns after it. *)
+  after_code : bool;
+      (** Whether a token stands in front of it on its line, as in
+          [x = 1 ## one]. *)
+}
+(** One line of a doc comment. *)
+
 val next_token : t -> Token.token
 (** [next_token lexer] returns the next token and advances the lexer.
 
     This function:
-    - skips leading whitespace and [#] line comments
+    - skips leading whitespace and [#] line comments, and keeps the lines of doc
+      comments among them for {!take_docs}
     - consumes the next token from the input
     - returns [Token.EOF] when the end of input is reached
 
@@ -74,3 +97,10 @@ val next_token : t -> Token.token
 
     This function is suitable for streaming use, where tokens are consumed
     incrementally by a parser. *)
+
+val take_docs : t -> doc_line list
+(** [take_docs lexer] is every line of a doc comment that [lexer] has skipped
+    since the last call, in source order. After a call of {!next_token} those
+    are the lines between the token before and the token that it returned. A
+    copy of a lexer keeps lines of its own, so reading ahead on one takes
+    nothing from the other. *)
