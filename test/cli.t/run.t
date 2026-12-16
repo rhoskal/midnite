@@ -445,6 +445,27 @@ The output path can be chosen.
   $ grep -c is_even out.js
   3
 
+A directory on the way to it is made if it is not there, also for a program
+of one file, which has no other module to write there. Nothing is made for a
+program that does not compile.
+
+  $ cat > one.nite << EOF
+  > main = 1
+  > EOF
+  $ midnite build one.nite -o fresh/one.mjs
+  Compiled one.nite to fresh/one.mjs
+  $ midnite build one.nite -o a/b/one.mjs
+  Compiled one.nite to a/b/one.mjs
+  $ find fresh a -type f | LC_ALL=C sort
+  a/b/one.mjs
+  fresh/one.mjs
+  $ node --input-type=module -e 'import { main } from "./a/b/one.mjs"; console.log(main);'
+  1
+  $ midnite build type_error.nite -o absent/out.mjs 2> /dev/null
+  [123]
+  $ test -d absent
+  [1]
+
 A type error is reported with the offending source, and nothing is run.
 
   $ midnite run type_error.nite
