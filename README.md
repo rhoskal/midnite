@@ -25,6 +25,9 @@ main : Int =
 - `just run build factorial.nite` writes `factorial.mjs`, an ES module.
 - `just run check factorial.nite` type checks the file and prints the type of
   every declaration.
+- `just run docs Shape.nite -o reference` writes the reference of a module
+  from its doc comments, and `just run docs --library -o reference` that of
+  the standard library.
 
 See [docs/language.md](docs/language.md) for what the language supports so far
 and [docs/decisions.md](docs/decisions.md) for the reasoning behind it.

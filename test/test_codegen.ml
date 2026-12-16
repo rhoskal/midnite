@@ -239,7 +239,8 @@ let test_foreign_functions_have_code () =
       (fun (file : Type_checker.checked) ->
         if file.standard then
           List.map
-            (fun (name, _) -> Option.get file.name ^ "." ^ name)
+            (fun (foreign : Ast.foreign_decl) ->
+              Option.get file.name ^ "." ^ foreign.name.node)
             file.foreign
         else [])
       program.modules

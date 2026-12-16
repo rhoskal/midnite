@@ -1,0 +1,20 @@
+## What the weather is like.
+module Weather exposing (Weather, at, mild?)
+
+import Temperature exposing (Temperature(..))
+
+## The weather at one moment.
+type Weather = Weather(Temperature)
+
+## The weather at a temperature.
+##
+## The temperature is given in either scale, and `Temperature.to_celsius`
+## brings it to one. See `mild?` for what it is like then.
+fun at(temperature) = Weather(Temperature.to_celsius(temperature))
+
+## Whether it is neither cold nor hot: from 10 to 25 degrees Celsius.
+fun mild?(weather) =
+  match weather with
+  | Weather(Celsius(degrees)) -> 10.0 <= degrees and degrees <= 25.0
+  | Weather(Fahrenheit(_)) -> False
+  end

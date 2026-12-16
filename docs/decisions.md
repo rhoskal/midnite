@@ -1150,9 +1150,10 @@ are the choices in the rest that someone will want to reopen.
 ## Why doc comments are this way
 
 The compiler keeps a [doc comment](language.md#doc-comments) with what it
-documents. [The examples in one](language.md#examples-in-a-doc-comment) and
-[the reference](language.md#generated-documentation) that `midnite docs`
-writes from them are designed and not built yet. A doc has two readers, that
+documents, and `midnite docs` writes
+[the reference](language.md#generated-documentation) of a module from them.
+[The examples in one](language.md#examples-in-a-doc-comment) are designed
+and not built yet. A doc has two readers, that
 command and an editor that shows the doc of a name, and Elixir is the model
 for what one is: it belongs to a module or a declaration, it is text with
 markup, and tools read it. These are the choices in the rest that someone
@@ -1277,6 +1278,19 @@ will want to reopen.
   `cmarkit`, the compiler's first dependency beside its command line. A
   renderer written here would be the dialect again. Markdown needs none of
   that, since a doc is Markdown already, and it is what a forge shows.
+- **Every page is beside the index, whatever dots its module has.**
+  `midnite build` makes a directory of each name before a dot, because that
+  is where an import looks. Nothing looks for a page, and a link between two
+  pages is the same from wherever it is written. The price is a name: a
+  module called `Index` would be `Index.html`, which is the index wherever a
+  file system ignores case. It is an error, since the other way out is an
+  index under a name that no web server serves for a directory.
+- **Only HTML has links.** A page in Markdown is the text of the doc
+  comments as it was written. A link there would be to a heading, and what
+  a heading is called in a link is each forge's own rule.
+- **HTML in a doc comment does not reach an HTML page.** CommonMark lets it
+  through, and a reference is read by people who did not write the code:
+  the day there are packages, it is someone else's script on their page.
 - **The library's reference is committed, and generated.** The tables of
   functions in the language reference were written by hand, and a doc
   comment beside each would be the same sentence a second time. So the

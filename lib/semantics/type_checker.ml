@@ -5697,10 +5697,11 @@ type checked = {
   standard : bool;
   imports : import list;
   exposed : string list option;
+  listed : Ast.exposed list option;
   module_doc : Ast.doc option;
   docs : (string * Ast.doc) list;
   type_declarations : type_declaration list;
-  foreign : (string * int) list;
+  foreign : Ast.foreign_decl list;
   functions : Ast.decl list;
   values : Ast.decl list;
   types : (string * ty) list;
@@ -5828,23 +5829,34 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
         (Printf.sprintf "`%s` does not expose its `main`"
            header.module_name.node)
   | _ -> ());
+  (* The names that the file declares, in source order: the foreign functions
+     are kept apart from the functions and the values until here. *)
+  let declared =
+    List.map
+      (fun (foreign : Ast.foreign_decl) ->
+        (foreign.location.span.start, foreign.name.node))
+      program.foreign
+    @ List.map
+        (fun (decl : Ast.decl) ->
+          (decl.location.span.start, (Ast.decl_name decl).node))
+        program.declarations
+    |> List.sort (fun (first, _) (second, _) -> compare first second)
+    |> List.map snd
+  in
   let types =
     List.filter_map
-      (fun decl ->
-        let name = (Ast.decl_name decl).node in
-        Option.map (fun (ty, _) -> (name, export ty)) (type_of name))
-      program.declarations
+      (fun name -> Option.map (fun (ty, _) -> (name, export ty)) (type_of name))
+      declared
   in
   let constraints =
     List.filter_map
-      (fun decl ->
-        let name = (Ast.decl_name decl).node in
+      (fun name ->
         match
           Option.map (fun (ty, _) -> export_constraints ty) (type_of name)
         with
         | None | Some [] -> None
         | Some constraints -> Some (name, constraints))
-      program.declarations
+      declared
   in
   let type_declarations =
     List.map
@@ -6107,6 +6119,8 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       standard;
       imports;
       exposed;
+      listed =
+        Option.map (fun (header : Ast.header) -> header.exposing) program.header;
       module_doc =
         Option.bind program.header (fun (header : Ast.header) -> header.doc);
       docs =
@@ -6130,11 +6144,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
         |> List.filter_map (fun (_, name, doc) ->
             Option.map (fun doc -> (name, doc)) doc);
       type_declarations;
-      foreign =
-        List.map
-          (fun (foreign : Ast.foreign_decl) ->
-            (foreign.name.node, List.length foreign.params))
-          program.foreign;
+      foreign = program.foreign;
       functions;
       values;
       types;
@@ -6174,46 +6184,66 @@ let applied name arguments =
   | [] -> name
   | _ -> Printf.sprintf "%s(%s)" name (String.concat ", " arguments)
 
-let signatures (checked : checked) =
+(* A type declaration on one line, whole or without what follows its name. *)
+let written_type ~constructors (declaration : type_declaration) =
+  let name = applied declaration.name declaration.parameters in
+  if not constructors then Printf.sprintf "type %s" name
+  else
+    Printf.sprintf "type %s = %s" name
+      (String.concat " | "
+         (List.map
+            (fun ({ name; fields; arguments } : constructor_declaration) ->
+              let types = List.map string_of_ty arguments in
+              applied name
+                (match fields with
+                | [] -> types
+                | _ ->
+                    List.map2
+                      (fun field ty -> Printf.sprintf "%s : %s" field ty)
+                      fields types))
+            declaration.constructors))
+
+type written = {
+  name : string;
+  starts : int; (* where its declaration starts in the file *)
+  foreign : bool;
+  line : string;
+}
+
+(* Every function, foreign function and value of a file with all of its
+   annotations and without its definition, in source order. A foreign
+   function is written as the [fun] that it is to whoever calls it. *)
+let written_values (checked : checked) =
   (* Found by name, so that a line costs the same in a long program as in a
-     short one. *)
+     short one. Each is where it starts, the parameters of a function, and
+     whether it is a foreign one. *)
   let declarations = Hashtbl.create 16 in
   List.iter
     (fun (decl : Ast.decl) ->
-      Hashtbl.replace declarations (Ast.decl_name decl).node decl)
+      Hashtbl.replace declarations (Ast.decl_name decl).node
+        ( decl.location.span.start,
+          (match decl.node with
+          | Function { params; _ } -> Some params
+          | Value _ -> None),
+          false ))
     (checked.functions @ checked.values);
+  List.iter
+    (fun (foreign : Ast.foreign_decl) ->
+      Hashtbl.replace declarations foreign.name.node
+        (foreign.location.span.start, Some foreign.params, true))
+    checked.foreign;
   let constraints = Hashtbl.of_seq (List.to_seq checked.constraints) in
-  (* Each line with where its declaration starts, to put them in source
-     order: types are kept apart from functions and values until here. *)
-  let of_types =
-    List.map
-      (fun (declaration : type_declaration) ->
-        ( declaration.declared_at.span.start,
-          Printf.sprintf "type %s = %s"
-            (applied declaration.name declaration.parameters)
-            (String.concat " | "
-               (List.map
-                  (fun ({ name; fields; arguments } : constructor_declaration)
-                     ->
-                    let types = List.map string_of_ty arguments in
-                    applied name
-                      (match fields with
-                      | [] -> types
-                      | _ ->
-                          List.map2
-                            (fun field ty -> Printf.sprintf "%s : %s" field ty)
-                            fields types))
-                  declaration.constructors)) ))
-      checked.type_declarations
-  in
-  let of_declarations =
-    List.filter_map
-      (fun (name, ty) ->
-        Option.map
-          (fun (decl : Ast.decl) ->
-            ( decl.location.span.start,
-              match (decl.node, ty) with
-              | Function { params; _ }, Function (param_types, result)
+  List.filter_map
+    (fun (name, ty) ->
+      Option.map
+        (fun (starts, params, foreign) ->
+          {
+            name;
+            starts;
+            foreign;
+            line =
+              (match (params, ty) with
+              | Some params, Function (param_types, result)
                 when List.compare_lengths params param_types = 0 ->
                   Printf.sprintf "fun %s(%s) : %s%s" name
                     (String.concat ", "
@@ -6234,11 +6264,56 @@ let signatures (checked : checked) =
                                  Printf.sprintf "%s : %s" variable
                                    (constraint_name need))
                                needs))
-              | _ -> Printf.sprintf "%s : %s" name (string_of_ty ty) ))
-          (Hashtbl.find_opt declarations name))
-      checked.types
+              | _ -> Printf.sprintf "%s : %s" name (string_of_ty ty));
+          })
+        (Hashtbl.find_opt declarations name))
+    checked.types
+
+let signatures (checked : checked) =
+  (* Each line with where its declaration starts, to put them in source
+     order: types are kept apart from functions and values until here. *)
+  let of_types =
+    List.map
+      (fun (declaration : type_declaration) ->
+        ( declaration.declared_at.span.start,
+          written_type ~constructors:true declaration ))
+      checked.type_declarations
+  in
+  let of_declarations =
+    List.filter_map
+      (fun written ->
+        if written.foreign then None else Some (written.starts, written.line))
+      (written_values checked)
   in
   List.map snd
     (List.sort
        (fun (first, _) (second, _) -> compare first second)
        (of_types @ of_declarations))
+
+type documented = { name : string; declaration : string; doc : Ast.doc option }
+
+let reference (checked : checked) =
+  Option.map
+    (fun listed ->
+      let values = Hashtbl.create 16 in
+      List.iter
+        (fun (written : written) ->
+          Hashtbl.replace values written.name written.line)
+        (written_values checked);
+      List.filter_map
+        (fun (item : Ast.exposed) ->
+          let name = (Ast.exposed_name item).node in
+          Option.map
+            (fun declaration ->
+              { name; declaration; doc = List.assoc_opt name checked.docs })
+            (match item with
+            | ExposedValue _ -> Hashtbl.find_opt values name
+            | ExposedType { constructors; _ } ->
+                Option.map
+                  (written_type ~constructors)
+                  (List.find_opt
+                     (fun (declaration : type_declaration) ->
+                       declaration.name = name)
+                     checked.type_declarations)))
+        listed)
+    checked.listed

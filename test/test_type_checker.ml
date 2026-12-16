@@ -404,6 +404,17 @@ let files_have_signatures ?library ?runs expected files () =
   check (list string) "signatures" expected
     (Type_checker.signatures (entry (checked_files ?library ?runs files)))
 
+(* What the entry exposes, as a reference of it shows it: the declaration of
+   each name, in the order of the header. *)
+let files_have_reference ?library expected files () =
+  check
+    (option (list string))
+    "reference" expected
+    (Option.map
+       (List.map (fun (documented : Type_checker.documented) ->
+            documented.declaration))
+       (Type_checker.reference (entry (checked_files ?library files))))
+
 (* The doc comments of the files of a program that have any, the entry last:
    the name of each file, the summary of its module, and each name that has a
    doc comment with the summary of it. The modules of the real standard
@@ -506,6 +517,51 @@ let foreign =
      foreign fun same(a : t, b : t) : Bool where t : Eq\n\
      foreign fun largest(a : t, b : t) : t where t : Comparable\n\
      fun four_times(n) = twice(twice(n))"
+
+(* A foreign function has its type among those of its file, and [signatures]
+   leaves it out as before: a reference shows it, as a [fun]. *)
+let test_foreign_functions_are_typed () =
+  let program =
+    checked_files ~library:foreign
+      [ ("main.nite", "import Unit\nmain = Unit.four_times(1)") ]
+  in
+  let unit =
+    List.find
+      (fun (checked : Type_checker.checked) -> checked.name = Some "Unit")
+      program.modules
+  in
+  check
+    (list (pair string string))
+    "the types of a file of the library, in source order"
+    [
+      ("twice", "(Int) -> Int");
+      ("same", "(t, t) -> Bool");
+      ("largest", "(t, t) -> t");
+      ("four_times", "(Int) -> Int");
+    ]
+    (List.map
+       (fun (name, ty) -> (name, Type_checker.string_of_ty ty))
+       unit.types);
+  check (list string) "the functions that ask something of a type"
+    [ "same"; "largest" ]
+    (List.map fst unit.constraints);
+  check (list string) "the signatures"
+    [ "fun four_times(n : Int) : Int" ]
+    (Type_checker.signatures unit);
+  check
+    (option (list string))
+    "the reference"
+    (Some
+       [
+         "fun twice(n : Int) : Int";
+         "fun same(a : t, b : t) : Bool where t : Eq";
+         "fun largest(a : t, b : t) : t where t : Comparable";
+         "fun four_times(n : Int) : Int";
+       ])
+    (Option.map
+       (List.map (fun (documented : Type_checker.documented) ->
+            documented.declaration))
+       (Type_checker.reference unit))
 
 (* A module with one type, which it exposes with its constructor. *)
 let boxed =
@@ -10982,6 +11038,58 @@ main = f('a')|});
                     ## Two.\n\
                     main = inc(1)" );
                ]);
+          test_case "a reference has what the header lists, in its order" `Quick
+            (files_have_reference
+               (Some
+                  [
+                    "fun area(shape : Shape) : Int";
+                    "type Shape = Square(side : Int) | Dot";
+                    "main : Int";
+                    "type Id";
+                    "type Box(a)";
+                    "unit : Shape";
+                    "fun same?(one : a, other : a) : Bool where a : Eq";
+                  ])
+               [
+                 ( "Shape.nite",
+                   "module Shape exposing (area, Shape(..), main, Id, Box, \
+                    unit, same?)\n\
+                    type Id = Id(Int)\n\
+                    type Box(a) = Box(a)\n\
+                    unit = Square(side = 1)\n\
+                    fun same?(one, other) = one == other\n\
+                    type Shape = Square(side : Int) | Dot\n\
+                    fun hidden(n) = n * 2\n\
+                    main = hidden(area(unit))\n\
+                    fun area(shape) =\n\
+                   \  match shape with\n\
+                   \  | Square(side) -> side * side\n\
+                   \  | Dot -> 0\n\
+                   \  end" );
+               ]);
+          test_case "a reference writes a type as the file writes it" `Quick
+            (files_have_reference
+               (Some
+                  [
+                    "fun first(shapes : List(Shape.Shape)) : \
+                     Option(Shape.Shape)";
+                  ])
+               [
+                 ( "Shape.nite",
+                   "module Shape exposing (Shape(..))\ntype Shape = Dot" );
+                 ( "Drawing.nite",
+                   "module Drawing exposing (first)\n\
+                    import Shape\n\
+                    fun first(shapes) =\n\
+                   \  match shapes with\n\
+                   \  | [] -> None\n\
+                   \  | Shape.Dot :: _ -> Some(Shape.Dot)\n\
+                   \  end" );
+               ]);
+          test_case "a file without a header has no reference" `Quick
+            (files_have_reference None [ ("main.nite", "main = 1") ]);
+          test_case "a foreign function has its type, and a reference has it"
+            `Quick test_foreign_functions_are_typed;
           test_case "a doc comment in the wrong place stops the program" `Quick
             (files_reject
                "A.nite:2:1: this doc comment is not directly above a \

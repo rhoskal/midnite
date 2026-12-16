@@ -28,6 +28,7 @@
   ocaml
   dune
   (alcotest :with-test)
+  cmarkit
   cmdliner)
 
  (tags

@@ -220,6 +220,10 @@ type checked = {
           runs: values, functions, and the constructors of the types it lists
           with [(..)]. [None] for a file without a header, of which nothing is
           hidden. *)
+  listed : Ast.exposed list option;
+      (** What the header lists, as it writes it and in its order: the types
+          among them too, each with whether its constructors come along. [None]
+          for a file without a header. *)
   module_doc : Ast.doc option;
       (** The doc comment of the module, which stands above its header. A file
           without a header has none. *)
@@ -233,21 +237,22 @@ type checked = {
   type_declarations : type_declaration list;
       (** The types the file declares, in source order. The built-in [Bool] and
           [List] are not among them. *)
-  foreign : (string * int) list;
-      (** The foreign functions the file declares, in source order, each with
-          how many arguments it takes. A backend supplies every one of them. *)
+  foreign : Ast.foreign_decl list;
+      (** The foreign functions the file declares, in source order. A backend
+          supplies every one of them. *)
   functions : Ast.decl list;  (** Top-level functions, in source order. *)
   values : Ast.decl list;
       (** Top-level values, ordered so that each one comes after every value its
           definition needs, directly or through the functions it calls. *)
   types : (string * ty) list;
-      (** The type of every top-level declaration, in source order. Only the
-          type of a [fun] can have variables in it. *)
+      (** The type of every function, foreign function and value that the file
+          declares, in source order. Only the type of a function can have
+          variables in it. *)
   constraints : (string * (string * need) list) list;
-      (** The top-level functions that ask something of their type variables, in
-          source order. Each comes with those variables, by the names they have
-          in its type and in the order they first appear there, and with what is
-          asked of each. *)
+      (** The functions and foreign functions that ask something of their type
+          variables, in source order. Each comes with those variables, by the
+          names they have in its type and in the order they first appear there,
+          and with what is asked of each. *)
   main_type : ty option;
       (** The type of [main], which is never a function type and has no
           variables. A file with a header can do without a [main]; a file
@@ -332,4 +337,23 @@ val signatures : checked -> string list
     ["type Option(a) = Some(a) | None"], with the names of the data of a
     constructor that has them: ["type Point = Point(x : Float, y : Float)"]. A
     function that has constraints ends with them:
-    ["fun max(a : t, b : t) : t where t : Comparable"]. *)
+    ["fun max(a : t, b : t) : t where t : Comparable"]. A foreign function is
+    not among them. *)
+
+type documented = {
+  name : string;  (** The name as the header lists it. *)
+  declaration : string;
+      (** Its declaration on one line, as {!signatures} writes one. *)
+  doc : Ast.doc option;  (** Its doc comment, if it has one. *)
+}
+(** Something that a module exposes, as a reference of the module shows it. *)
+
+val reference : checked -> documented list option
+(** [reference checked] is what the header of a module exposes, in the order of
+    the header: what someone who uses the module can name. Every type in a
+    declaration is written the way the module's own file writes it. A type that
+    is exposed without its constructors is ["type UserId"], with nothing after
+    its name. A foreign function is the [fun] that it is to whoever calls it,
+    ["fun round(x : Float) : Int"]: where the code of a function comes from is
+    not what a module exposes. [None] for a file without a header, which exposes
+    nothing to another file. *)

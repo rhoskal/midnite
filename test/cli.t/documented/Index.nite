@@ -1,0 +1,5 @@
+## The names in a book, and where each is found.
+module Index exposing (pages)
+
+## The pages that a name is on.
+fun pages(name : String) : List(Int) = []
