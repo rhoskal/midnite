@@ -858,6 +858,11 @@ let () =
                "main = 0x10 +. 1.0");
           test_case "float arithmetic" `Quick
             (accepts "Float" "main = 1.5 +. 2.0 *. 3.0 -. 4.0 /. 2.0 ^. 2.0");
+          test_case "a Float with an exponent" `Quick
+            (accepts "Float" "main = 1.5e3 +. -2.0e-3 *. 6.02214076e23");
+          test_case "a Float with an exponent is not an Int" `Quick
+            (rejects "1:8: `+` needs an Int on each side, but this is a Float"
+               "main = 2.0e3 + 1");
           test_case "negation" `Quick (accepts "Int" "main = -(1 + 2)");
           test_case "float negation" `Quick
             (accepts "Float" "x = 1.5\nmain = -.x");

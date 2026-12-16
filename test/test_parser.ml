@@ -790,6 +790,10 @@ let () =
             (parses_as "(-. (^. 2. 2.))" "-2.0 ^. 2.0");
           test_case "binary minus is unaffected" `Quick
             (parses_as "(- a 1.5)" "a - 1.5");
+          test_case "minus on a float literal with an exponent" `Quick
+            (parses_as "(-. 1500.)" "-1.5e3");
+          test_case "a minus in the exponent is part of the literal" `Quick
+            (parses_as "(-. 0.0015 1.)" "1.5e-3 -. 1.0");
         ] );
       ( "strings",
         [
@@ -1231,6 +1235,21 @@ let () =
                "1:16: expected `,` or `)` in this argument list, but found the \
                 number `2.50`"
                "main = f(1_000 2.50)");
+          test_case "a Float with an exponent is named as it is written" `Quick
+            (fails_with
+               "1:16: expected `,` or `)` in this argument list, but found the \
+                number `2.0e3`"
+               "main = f(1.0e3 2.0e3)");
+          test_case "an exponent without a point" `Quick
+            (fails_with
+               "1:8: `1e3` is not a valid number: a Float keeps its point, \
+                with a digit on each side of it; write `1.0e3`"
+               "main = 1e3");
+          test_case "a Float that is too large, under a minus" `Quick
+            (fails_with
+               "1:9: the Float `1.0e400` is too large; the largest Float is \
+                1.7976931348623157e308"
+               "main = -1.0e400");
           test_case "a hexadecimal number that is not one" `Quick
             (fails_with
                "1:8: `0X1F` is not a valid number: a hexadecimal number starts \
@@ -3735,6 +3754,9 @@ let () =
           test_case "a negative Float" `Quick
             (fails_with "1:23: a Float cannot be a pattern"
                "main = match x with | -1.5 -> 1 end");
+          test_case "a Float with an exponent" `Quick
+            (fails_with "1:23: a Float cannot be a pattern"
+               "main = match x with | 1.5e3 -> 1 end");
           test_case "a Float inside a constructor" `Quick
             (fails_with "1:30: a Float cannot be a pattern"
                "main = match x with | Circle(1.0) -> 1 end");

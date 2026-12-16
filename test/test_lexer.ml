@@ -1030,7 +1030,18 @@ let test_number_followed_by_letters () =
     "`12abc` is not a valid number: a number cannot be followed directly by \
      letters"
     (error_message "12abc");
-  check (list string) "exponents are one bad literal" [ "Error" ] (kinds "1e5")
+  check string "a keyword glued to a Float is not an exponent"
+    "`1.0else` is not a valid number: a number cannot be followed directly by \
+     letters"
+    (error_message "1.0else");
+  check string "letters after an exponent"
+    "`1.0e3x` is not a valid number: a number cannot be followed directly by \
+     letters"
+    (error_message "1.0e3x");
+  check string "a second exponent"
+    "`1.5e3e4` is not a valid number: a number cannot be followed directly by \
+     letters"
+    (error_message "1.5e3e4")
 
 let test_underscores_in_fraction () =
   check string "trailing"
@@ -1044,6 +1055,156 @@ let test_integer_too_large () =
     "the integer `9223372036854775808` is too large; the largest Int is \
      9223372036854775807"
     (error_message "9223372036854775808")
+
+(* The [Float]s that the tokens of [source] hold, which must all be
+   [Float]s. *)
+let floats source =
+  List.map
+    (fun (tok : Token.token) ->
+      match tok.kind with
+      | Token.Float value -> value
+      | _ -> fail ("expected only Float tokens for: " ^ source))
+    (tokens source)
+
+let test_float_exponents () =
+  check
+    (list (float 0.0))
+    "an exponent" [ 1000.0; 0.001; 0.0025 ]
+    (floats "1.0e3 1.0e-3 2.5e-3");
+  check
+    (list (float 0.0))
+    "underscores before the exponent" [ 1000500.0 ] (floats "1_000.5e3");
+  check
+    (list (float 0.0))
+    "zeros in front of the exponent, and an exponent of zero" [ 1000.0; 1.0 ]
+    (floats "1.0e03 1.0e0");
+  check
+    (list (float 0.0))
+    "the largest Float and the smallest above zero"
+    [ Float.max_float; Float.min_float; 4.94065645841246544e-324 ]
+    (floats "1.7976931348623157e308 2.2250738585072014e-308 5.0e-324");
+  check
+    (list (float 0.0))
+    "zero with any exponent" [ 0.0; 0.0 ]
+    (floats "0.0e400 0.0e-400");
+  check (list string) "the lexeme is what is written" [ "1_000.5e-3" ]
+    (lexemes "1_000.5e-3");
+  check (list string) "a minus in front is a token of its own"
+    [ "Minus"; "Float" ] (kinds "-1.5e2");
+  check (list string) "a minus after the literal is an operator"
+    [ "Float"; "Minus"; "Int" ]
+    (kinds "1.0e3-1");
+  check (list string) "a dot with no digit after it is a token of its own"
+    [ "Float"; "Dot"; "LowerIdent" ]
+    (kinds "1.0e3.x");
+  check (list string) "an `e` after a dot with no digit is a name"
+    [ "Int"; "Dot"; "LowerIdent" ]
+    (kinds "1.e3")
+
+let test_float_exponent_errors () =
+  check string "no point"
+    "`1e3` is not a valid number: a Float keeps its point, with a digit on \
+     each side of it; write `1.0e3`"
+    (error_message "1e3");
+  check string "no point, with a sign and underscores before the exponent"
+    "`1_000e-3` is not a valid number: a Float keeps its point, with a digit \
+     on each side of it; write `1_000.0e-3`"
+    (error_message "1_000e-3");
+  check string "an uppercase letter"
+    "`1.0E3` is not a valid number: the `e` of an exponent is lowercase; write \
+     `1.0e3`"
+    (error_message "1.0E3");
+  check string "a plus"
+    "`1.0e+3` is not a valid number: an exponent takes a `-` or no sign; write \
+     `1.0e3`"
+    (error_message "1.0e+3");
+  check string
+    "what `Float.to_string` writes, with everything put right at once"
+    "`1E+21` is not a valid number: a Float keeps its point, with a digit on \
+     each side of it; write `1.0e21`"
+    (error_message "1E+21");
+  check string "an uppercase letter and a plus"
+    "`1.0E+3` is not a valid number: the `e` of an exponent is lowercase; \
+     write `1.0e3`"
+    (error_message "1.0E+3");
+  check string "no digits"
+    "`1.0e` is not a valid number: an exponent has at least one digit after \
+     its `e`, as in `1.0e3`"
+    (error_message "1.0e");
+  check string "a plus and no digits"
+    "`1.0e+` is not a valid number: an exponent has at least one digit after \
+     its `e`, as in `1.0e3`"
+    (error_message "1.0e+");
+  check string "a minus and no digits"
+    "`1.0e-` is not a valid number: an exponent has at least one digit after \
+     its `e`, as in `1.0e3`"
+    (error_message "1.0e-");
+  check string "no digits and no point"
+    "`5e` is not a valid number: an exponent has at least one digit after its \
+     `e`, as in `1.0e3`"
+    (error_message "5e");
+  check string "only an underscore"
+    "`1.0e_` is not a valid number: an exponent has at least one digit after \
+     its `e`, as in `1.0e3`"
+    (error_message "1.0e_");
+  check (list string) "a sign with no digit ends the literal"
+    [ "Error"; "LowerIdent" ] (kinds "1.0e-x");
+  check (list string) "and a blank ends it before the sign"
+    [ "Error"; "Minus"; "Int" ]
+    (kinds "1.0e - 3");
+  check string "an underscore between the digits"
+    "`1.0e1_0` is not a valid number: an exponent takes no underscores; write \
+     `1.0e10`"
+    (error_message "1.0e1_0");
+  check string "an underscore in front of the digits"
+    "`1.0e_3` is not a valid number: an exponent takes no underscores; write \
+     `1.0e3`"
+    (error_message "1.0e_3");
+  check string "an underscore that ends the digits before the exponent"
+    "`1.0_e3` is not a valid number: underscores can only go between digits"
+    (error_message "1.0_e3");
+  check string "a point in the exponent"
+    "`1.0e2.5` is not a valid number: an exponent is a whole number"
+    (error_message "1.0e2.5");
+  check string "a point in the exponent, and none before it"
+    "`1e2.5` is not a valid number: an exponent is a whole number"
+    (error_message "1e2.5")
+
+let test_float_out_of_range () =
+  check string "beyond the largest Float"
+    "the Float `1.0e400` is too large; the largest Float is \
+     1.7976931348623157e308"
+    (error_message "1.0e400");
+  check string "just beyond it"
+    "the Float `1.8e308` is too large; the largest Float is \
+     1.7976931348623157e308"
+    (error_message "1.8e308");
+  check string "too small to tell from zero"
+    "the Float `1.0e-400` is too small to tell from zero; the smallest Float \
+     above zero is 5.0e-324"
+    (error_message "1.0e-400");
+  check string "just too small"
+    "the Float `2.0e-324` is too small to tell from zero; the smallest Float \
+     above zero is 5.0e-324"
+    (error_message "2.0e-324");
+  let large = "1" ^ String.make 400 '0' ^ ".0" in
+  check string "too large without an exponent"
+    (Printf.sprintf
+       "the Float `%s` is too large; the largest Float is \
+        1.7976931348623157e308"
+       large)
+    (error_message large);
+  let small = "0." ^ String.make 400 '0' ^ "1" in
+  check string "too small without an exponent"
+    (Printf.sprintf
+       "the Float `%s` is too small to tell from zero; the smallest Float \
+        above zero is 5.0e-324"
+       small)
+    (error_message small);
+  check
+    (list (float 0.0))
+    "a long zero is zero" [ 0.0 ]
+    (floats ("0." ^ String.make 400 '0'))
 
 (* The [Int]s that the tokens of [source] hold, which must all be [Int]s. *)
 let ints source =
@@ -1365,6 +1526,10 @@ let () =
           test_case "underscores in the fraction" `Quick
             test_underscores_in_fraction;
           test_case "integer too large" `Quick test_integer_too_large;
+          test_case "an exponent in a Float" `Quick test_float_exponents;
+          test_case "exponents that are not ones" `Quick
+            test_float_exponent_errors;
+          test_case "a Float that no Float holds" `Quick test_float_out_of_range;
           test_case "hexadecimal literals" `Quick test_hexadecimal_literals;
           test_case "hexadecimal literals that are not ones" `Quick
             test_hexadecimal_errors;

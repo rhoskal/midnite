@@ -126,6 +126,83 @@ An Int in hexadecimal has the limit that every Int has in JavaScript.
   midnite: could not compile bases.nite
   [123]
 
+A Float can have an exponent after its digits, and it keeps its point. A
+large Float is still written the way JavaScript writes it, which a literal
+does not take and `String.to_float` reads.
+
+  $ midnite run exponents.nite
+  Report(thousand = 1000.0, thousandth = 0.0025, negative = -1000500.0, avogadro = 6.02214076e+23, written = ["1e+21", "1e-7"], read = [Some(1000.0), Some(1000.0)], same = True)
+  $ midnite check exponents.nite
+  type Report = Report(thousand : Float, thousandth : Float, negative : Float, avogadro : Float, written : List(String), read : List(Option(Float)), same : Bool)
+  main : Report
+  $ midnite build exponents.nite
+  Compiled exponents.nite to exponents.mjs
+  $ grep -e '^const main' exponents.mjs
+  const main = Report(1000.0, 0.0025, -1000500.0, 6.02214076e+23, $list([$float_to_string(1e+21), $float_to_string(1e-07)]), $list([$String.to_float("1e3"), $String.to_float("1.0E+3")]), $equal($String.to_float($float_to_string(1e+21)), $Option.Some(1e+21)));
+
+An exponent that the language does not take is an error that writes the
+number as it does.
+
+  $ cat > exponent.nite << EOF
+  > main = 1e3
+  > EOF
+  $ midnite run exponent.nite
+  exponent.nite:1:8: error: `1e3` is not a valid number: a Float keeps its point, with a digit on each side of it; write `1.0e3`
+  
+   1 | main = 1e3
+     |        ^^^
+  
+  midnite: could not compile exponent.nite
+  [123]
+  $ cat > exponent.nite << EOF
+  > large = 1E+21
+  > EOF
+  $ midnite check exponent.nite
+  exponent.nite:1:9: error: `1E+21` is not a valid number: a Float keeps its point, with a digit on each side of it; write `1.0e21`
+  
+   1 | large = 1E+21
+     |         ^^^^^
+  
+  midnite: could not compile exponent.nite
+  [123]
+  $ cat > exponent.nite << EOF
+  > small = 1.0e
+  > EOF
+  $ midnite check exponent.nite
+  exponent.nite:1:9: error: `1.0e` is not a valid number: an exponent has at least one digit after its `e`, as in `1.0e3`
+  
+   1 | small = 1.0e
+     |         ^^^^
+  
+  midnite: could not compile exponent.nite
+  [123]
+
+A literal writes a number that a Float holds: none beyond the largest, and
+none but zero that would be read as zero.
+
+  $ cat > exponent.nite << EOF
+  > main = 1.0e400
+  > EOF
+  $ midnite run exponent.nite
+  exponent.nite:1:8: error: the Float `1.0e400` is too large; the largest Float is 1.7976931348623157e308
+  
+   1 | main = 1.0e400
+     |        ^^^^^^^
+  
+  midnite: could not compile exponent.nite
+  [123]
+  $ cat > exponent.nite << EOF
+  > main = -1.0e-400
+  > EOF
+  $ midnite run exponent.nite
+  exponent.nite:1:9: error: the Float `1.0e-400` is too small to tell from zero; the smallest Float above zero is 5.0e-324
+  
+   1 | main = -1.0e-400
+     |         ^^^^^^^^
+  
+  midnite: could not compile exponent.nite
+  [123]
+
 Functions are values. They can be passed, returned and written in place with
 `fn`, and the module exports them as JavaScript functions.
 

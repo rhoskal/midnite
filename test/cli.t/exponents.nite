@@ -1,0 +1,19 @@
+type Report =
+  Report(
+    thousand : Float,
+    thousandth : Float,
+    negative : Float,
+    avogadro : Float,
+    written : List(String),
+    read : List(Option(Float)),
+    same : Bool)
+
+main =
+  Report(
+    thousand = 1.0e3,
+    thousandth = 2.5e-3,
+    negative = -1_000.5e3,
+    avogadro = 6.02214076e23,
+    written = [Float.to_string(1.0e21), Float.to_string(1.0e-7)],
+    read = [String.to_float("1e3"), String.to_float("1.0E+3")],
+    same = String.to_float(Float.to_string(1.0e21)) == Some(1.0e21))
