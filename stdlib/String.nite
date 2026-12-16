@@ -26,6 +26,7 @@ foreign fun length(text : String) : Int
 ## ```
 ## String.at("abc", ~index = 0) == Some('a')
 ## String.at("abc", ~index = 3) == None
+## String.at("abc", ~index = -1) == None
 ## ```
 fun at(text : String, ~index : Int) : Option(Char) =
   if index < 0 then
@@ -41,6 +42,7 @@ fun at(text : String, ~index : Int) : Option(Char) =
 ## ```
 ## String.take("hello", ~count = 2) == "he"
 ## String.take("hi", ~count = 5) == "hi"
+## String.take("hello", ~count = 0) == ""
 ## ```
 foreign fun take(text : String, ~count : Int) : String
 
@@ -49,6 +51,7 @@ foreign fun take(text : String, ~count : Int) : String
 ## ```
 ## String.drop("hello", ~count = 2) == "llo"
 ## String.drop("hi", ~count = 5) == ""
+## String.drop("hello", ~count = 0) == "hello"
 ## ```
 foreign fun drop(text : String, ~count : Int) : String
 
@@ -74,6 +77,7 @@ fun pad_end(text : String, ~width : Int, ~fill : Char) : String =
 ##
 ## ```
 ## String.to_list("hi") == ['h', 'i']
+## String.to_list("") == []
 ## ```
 foreign fun to_list(text : String) : List(Char)
 
@@ -83,6 +87,7 @@ foreign fun to_list(text : String) : List(Char)
 ##
 ## ```
 ## String.split("a,b,c", ~separator = ",") == ["a", "b", "c"]
+## String.split("a,b,,c", ~separator = ",") == ["a", "b", "", "c"]
 ## String.split("abc", ~separator = ",") == ["abc"]
 ## String.split("ab", ~separator = "") == ["", "a", "b", ""]
 ## ```

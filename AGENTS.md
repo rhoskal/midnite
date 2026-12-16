@@ -28,6 +28,10 @@ Use `nix develop` or direnv for the development environment.
   needs Node.js. Its programs of several files are in directories there.
 - `docs/language.md` — the language reference: what is implemented, and what
   is designed but not built yet. Read it before changing the language.
+- `docs/library/` — the reference of the standard library, as
+  `midnite docs --library --format markdown` writes it. Do not edit a page
+  there: change the doc comment in `stdlib/`, and `dune promote` after
+  `just test` takes the page that it gives.
 - `docs/decisions.md` — the reasoning behind the less obvious choices, and
   the open questions.
 
@@ -213,11 +217,14 @@ raise it instead of working around the rule.
   function of the library is left calling itself. What a module there does not expose is reported to a program as
   not there. The checker has a table of what other languages call the
   library's functions, `List.head` for `List.first`, and each row has a
-  test. A new function goes into that module's table in `docs/language.md`.
-  A module of the library has a doc comment and so has everything that it
-  exposes, with code between backticks and with an example; a test checks
+  test. A module of the library has a doc comment and so has everything that
+  it exposes, with code between backticks and with an example; a test checks
   that each is there. `test/library_examples.ml` writes a program from the
   examples of the library, and the CLI test runs it: each one is `True`.
+  The doc comment is where a new function is described: its page in
+  `docs/library` is written from it, a rule in `docs/library/dune` fails
+  the tests when the two differ, and a new module gets a rule there.
+  `docs/language.md` says what holds for the library as a whole.
 - A diagnostic carries the name of its file, and a command renders it with
   the source of that file.
 - Every module except the `bin/main.ml` entry point has an `.mli` with doc

@@ -29,8 +29,10 @@ main : Int =
   from its doc comments, and `just run docs --library -o reference` that of
   the standard library.
 
-See [docs/language.md](docs/language.md) for what the language supports so far
-and [docs/decisions.md](docs/decisions.md) for the reasoning behind it.
+See [docs/language.md](docs/language.md) for what the language supports so far,
+[docs/library](docs/library/index.md) for the reference of the standard
+library, and [docs/decisions.md](docs/decisions.md) for the reasoning behind
+it.
 
 ### Development setup
 

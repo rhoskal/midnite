@@ -1058,15 +1058,10 @@ main : List(Int)
 - **`?a` is not a `Char`.** That is how Elixir and Ruby write one, and it is
   an error that says to write `'a'`.
 
-The functions over a `Char`, and the one that makes one of an `Int`:
-
-| Function | Type | Result |
-|---|---|---|
-| `Char.to_int(char)` | `(Char) -> Int` | The number of the character: `Char.to_int('a')` is `97` |
-| `Char.to_string(char)` | `(Char) -> String` | The `String` of that one character: `Char.to_string('a')` is `"a"` |
-| `Int.to_char(n)` | `(Int) -> Option(Char)` | The character with that number: `Int.to_char(97)` is `Some('a')`. `None` when no character has it |
-| `Char.digit?(char)` | `(Char) -> Bool` | Whether it is one of the ten from `'0'` to `'9'` |
-| `Char.whitespace?(char)` | `(Char) -> Bool` | Whether it is white space: one of the 25 characters listed below |
+The functions over a `Char` are in [the reference of `Char`](library/Char.md):
+`Char.to_int`, `Char.to_string`, `Char.digit?` and `Char.whitespace?`. The
+one that makes a `Char` of an `Int`, `Int.to_char`, is in
+[the reference of `Int`](library/Int.md).
 
 ```
 # How many `(` are still open at the end, or None where a `)` closes nothing.
@@ -2308,18 +2303,13 @@ What the command says when it writes nothing:
 
 The standard library is written in Midnite and ships inside the compiler, so
 there is nothing to install and its version is the compiler's. It is eight
-modules:
-
-| Module | Exposes |
-|---|---|
-| `Int` | The functions `to_float`, `to_string` and `to_char` |
-| `Float` | The functions `round`, `floor`, `ceiling`, `truncate` and `to_string` |
-| `String` | The functions `length`, `at`, `take`, `drop`, `pad_start`, `pad_end`, `to_list`, `split`, `replace`, `trim`, `trim_start`, `trim_end`, `to_int`, `to_float`, `contains?`, `starts_with?`, `ends_with?` and `repeat` |
-| `Char` | The functions `to_int`, `to_string`, `digit?` and `whitespace?` |
-| `List` | The functions `empty?`, `length`, `first`, `last`, `at`, `contains?`, `find`, `any?`, `all?`, `map`, `filter`, `partition`, `fold`, `reverse`, `take`, `drop`, `flatten`, `zip`, `unzip`, `range`, `join` and `to_string` |
-| `Option` | The type `Option` with its constructors, `Some` and `None`, and the functions `with_default`, `map` and `and_then` |
-| `Result` | The type `Result` with its constructors, `Ok` and `Err`, and the functions `with_default`, `map`, `and_then` and `map_error` |
-| `Pair` | The type `Pair` with its constructor, `Pair`, and the functions `first` and `second` |
+modules, and [its reference](library/index.md) has a page for each:
+[`Int`](library/Int.md), [`Float`](library/Float.md),
+[`String`](library/String.md), [`Char`](library/Char.md),
+[`List`](library/List.md), [`Option`](library/Option.md),
+[`Result`](library/Result.md) and [`Pair`](library/Pair.md). A page has every
+type and every function that its module exposes: how it is declared, what
+it gives, and examples of it.
 
 ```
 fun half(n) =
@@ -2355,11 +2345,15 @@ imports anything.
   `List.nite` declares one for its own use.
 - **Each module has a [doc comment](#doc-comments), and so has everything
   that it exposes,** each of those with an
-  [example](#examples-in-a-doc-comment). They say in the source what the
-  tables below say, and `midnite docs --library` writes
-  [the reference of the library](#generated-documentation) from them. The
-  tests of the compiler check the examples as that command does, and then
-  run them: each one is `True`.
+  [example](#examples-in-a-doc-comment). The tests of the compiler check
+  the examples as `midnite docs` does, and then run them: each one is
+  `True`.
+- **[The reference of the library](library/index.md) is what
+  [`midnite docs --library --format markdown`](#generated-documentation)
+  writes from those doc comments,** and it is in `docs/library` as the
+  command wrote it. Nobody edits a page there: a test fails when one is not
+  what the doc comments say, and `dune promote` takes the page that they
+  give. This section says what holds for the library as a whole, and why.
 
 ### Names in scope without an import
 
@@ -2403,16 +2397,10 @@ imports anything.
 
 ### `Int` and `Float`
 
-| Function | Type | Result |
-|---|---|---|
-| `Int.to_float(n)` | `(Int) -> Float` | The same number as a `Float` |
-| `Int.to_string(n)` | `(Int) -> String` | The digits of `n`, with a `-` in front of a negative one: `"42"`, `"-7"` |
-| `Int.to_char(n)` | `(Int) -> Option(Char)` | The [character](#characters) with that number, or `None` when no character has it |
-| `Float.round(x)` | `(Float) -> Int` | The nearest `Int`; halves go away from zero, so `Float.round(2.5)` is `3` and `Float.round(-2.5)` is `-3` |
-| `Float.floor(x)` | `(Float) -> Int` | The nearest `Int` at or below `x`: `Float.floor(-2.5)` is `-3` |
-| `Float.ceiling(x)` | `(Float) -> Int` | The nearest `Int` at or above `x`: `Float.ceiling(-2.5)` is `-2` |
-| `Float.truncate(x)` | `(Float) -> Int` | `x` without its fraction: `Float.truncate(-2.5)` is `-2` |
-| `Float.to_string(x)` | `(Float) -> String` | The fewest digits that read back as the same `Float`, with a decimal point: `"2.0"`, `"-0.5"`, `"0.30000000000000004"` |
+The functions that make a value of another type of a number are in the
+reference of [`Int`](library/Int.md) and of [`Float`](library/Float.md):
+`Int.to_float`, `Int.to_string` and `Int.to_char`, and `Float.round`,
+`Float.floor`, `Float.ceiling`, `Float.truncate` and `Float.to_string`.
 
 ```
 fun average(a : Int, b : Int) : Float =
@@ -2458,17 +2446,9 @@ type Result(value, error) = Ok(value) | Err(error)
   answer still [stops the program](#failures-at-run-time).
   [Which of the two a function returns](#failures-and-effects) is settled.
 
-The functions over them:
-
-| Function | Type | Result |
-|---|---|---|
-| `Option.with_default(option, ~fallback)` | `(Option(a), a) -> a` | The value of a `Some`, and `fallback` for `None`: `Option.with_default(List.first([]), ~fallback = 0)` is `0` |
-| `Option.map(option, f)` | `(Option(a), (a) -> b) -> Option(b)` | A `Some` of what `f` makes of the value of a `Some`. `None` stays `None` |
-| `Option.and_then(option, f)` | `(Option(a), (a) -> Option(b)) -> Option(b)` | What `f` makes of the value of a `Some`, which is an `Option` already. `None` stays `None`, and `f` is not called |
-| `Result.with_default(result, ~fallback)` | `(Result(a, b), a) -> a` | The value of an `Ok`, and `fallback` for an `Err`, whatever its error |
-| `Result.map(result, f)` | `(Result(a, b), (a) -> c) -> Result(c, b)` | An `Ok` of what `f` makes of the value of an `Ok`. An `Err` stays as it is |
-| `Result.and_then(result, f)` | `(Result(a, b), (a) -> Result(c, b)) -> Result(c, b)` | What `f` makes of the value of an `Ok`, which is a `Result` already. An `Err` stays as it is, and `f` is not called |
-| `Result.map_error(result, f)` | `(Result(a, b), (b) -> c) -> Result(a, c)` | An `Err` of what `f` makes of the error of an `Err`. An `Ok` stays as it is |
+The functions over them are in the reference of
+[`Option`](library/Option.md) and of [`Result`](library/Result.md): each has
+`with_default`, `map` and `and_then`, and `Result` has `map_error` too.
 
 ```
 fun half(n) =
@@ -2588,12 +2568,8 @@ main = merge([1, 4, 9], [2, 3, 10])
 - **The two parts have no names, so no dot reads them.** `pair.first` is an
   error that says to write `Pair.first(pair)`.
 
-The functions over it:
-
-| Function | Type | Result |
-|---|---|---|
-| `Pair.first(pair)` | `(Pair(a, b)) -> a` | The first of the two: `Pair.first(Pair(1, "one"))` is `1` |
-| `Pair.second(pair)` | `(Pair(a, b)) -> b` | The second of the two: `Pair.second(Pair(1, "one"))` is `"one"` |
+The functions over it are `Pair.first` and `Pair.second`, in
+[the reference of `Pair`](library/Pair.md).
 
 - **A `match` or a [binding in a `let`](#patterns-in-a-let) reads both at
   once,** and is what a program mostly writes. The two functions are for passing along, as in
@@ -2607,50 +2583,9 @@ The functions over it:
 
 ### `List` and `String`
 
-The functions over [lists](#lists) and [strings](#strings):
-
-| Function | Type | Result |
-|---|---|---|
-| `List.empty?(list)` | `(List(a)) -> Bool` | Whether the list has no elements |
-| `List.length(list)` | `(List(a)) -> Int` | The number of elements |
-| `List.first(list)` | `(List(a)) -> Option(a)` | The first element, or `None` for the empty list |
-| `List.last(list)` | `(List(a)) -> Option(a)` | The last element, or `None` for the empty list |
-| `List.at(list, ~index)` | `(List(a), Int) -> Option(a)` | The element at a position, counted from 0: `List.at(["a", "b"], ~index = 1)` is `Some("b")`. `None` when the list has no such position, as for a negative one |
-| `List.contains?(list, ~element)` | `(List(a), a) -> Bool where a : Eq` | Whether an element of the list is equal to `element`: `List.contains?([1, 2], ~element = 2)` is `True` |
-| `List.find(list, f)` | `(List(a), (a) -> Bool) -> Option(a)` | The first element that `f` is `True` for, or `None` when there is none |
-| `List.any?(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for an element; `False` for the empty list |
-| `List.all?(list, f)` | `(List(a), (a) -> Bool) -> Bool` | Whether `f` is `True` for every element; `True` for the empty list |
-| `List.map(list, f)` | `(List(a), (a) -> b) -> List(b)` | What `f` makes of each element, in the same order |
-| `List.filter(list, f)` | `(List(a), (a) -> Bool) -> List(a)` | The elements that `f` is `True` for, in the same order |
-| `List.partition(list, f)` | `(List(a), (a) -> Bool) -> Pair(List(a), List(a))` | The elements that `f` is `True` for and the others, as a [pair](#pair) of lists, each in the same order: `List.partition([1, 2, 3, 4], even?)` is `Pair([2, 4], [1, 3])` |
-| `List.fold(list, f, ~initial)` | `(List(a), (b, a) -> b, b) -> b` | One value made of the whole list. `f` takes the value so far and an element, and gives the next value: it starts with `initial` and the first element, and goes on to the last. The empty list gives `initial` |
-| `List.reverse(list)` | `(List(a)) -> List(a)` | The same elements, from the last to the first |
-| `List.take(list, ~count)` | `(List(a), Int) -> List(a)` | The first `count` elements, or the whole list when it has no more. `[]` when `count` is 0 or less |
-| `List.drop(list, ~count)` | `(List(a), Int) -> List(a)` | The list without its first `count` elements, or `[]` when it has no more. The whole list when `count` is 0 or less |
-| `List.flatten(lists)` | `(List(List(a))) -> List(a)` | The elements of every list, as one list |
-| `List.zip(left, right)` | `(List(a), List(b)) -> List(Pair(a, b))` | The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list: `List.zip([1, 2, 3], ["a", "b"])` is `[Pair(1, "a"), Pair(2, "b")]` |
-| `List.unzip(pairs)` | `(List(Pair(a, b))) -> Pair(List(a), List(b))` | The first parts of the pairs and their second parts, as a pair of lists, each in the same order: `List.unzip([Pair(1, "a"), Pair(2, "b")])` is `Pair([1, 2], ["a", "b"])` |
-| `List.range(from, ~through)` | `(Int, Int) -> List(Int)` | The whole numbers from `from` through `through`, both included: `List.range(1, ~through = 3)` is `[1, 2, 3]`. `[]` when `from` is above `through` |
-| `List.join(list, ~separator)` | `(List(String), String) -> String` | The `String`s of the list as one, with `separator` between each two: `List.join(["a", "b"], ~separator = ", ")` is `"a, b"` |
-| `List.to_string(chars)` | `(List(Char)) -> String` | The `String` of those characters, in order: `List.to_string(['h', 'i'])` is `"hi"`. `""` for `[]` |
-| `String.length(text)` | `(String) -> Int` | The number of characters: `String.length("héllo")` is `5`, and `String.length("")` is `0` |
-| `String.at(text, ~index)` | `(String, Int) -> Option(Char)` | The character at a position, counted from 0: `String.at("abc", ~index = 1)` is `Some('b')`. `None` when the `String` has no such position, as for a negative one |
-| `String.take(text, ~count)` | `(String, Int) -> String` | The first `count` characters, or the whole `String` when it has no more. `""` when `count` is 0 or less |
-| `String.drop(text, ~count)` | `(String, Int) -> String` | The `String` without its first `count` characters, or `""` when it has no more. The whole `String` when `count` is 0 or less |
-| `String.pad_start(text, ~width, ~fill)` | `(String, Int, Char) -> String` | `text` with as many `fill` in front of it as bring it to `width` characters: `String.pad_start("7", ~width = 3, ~fill = '0')` is `"007"`. `text` as it is when it has `width` characters or more |
-| `String.pad_end(text, ~width, ~fill)` | `(String, Int, Char) -> String` | The same with the `fill` after it: `String.pad_end("ab", ~width = 4, ~fill = '.')` is `"ab.."` |
-| `String.to_list(text)` | `(String) -> List(Char)` | The characters, in order: `String.to_list("hé")` is `['h', 'é']`. `[]` for `""` |
-| `String.split(text, ~separator)` | `(String, String) -> List(String)` | The parts of `text` between the places where `separator` is found: `String.split("a,b,,c", ~separator = ",")` is `["a", "b", "", "c"]` |
-| `String.replace(text, ~each, ~by)` | `(String, String, String) -> String` | `text` with `by` in the place of every `each`: `String.replace("a-b-c", ~each = "-", ~by = "+")` is `"a+b+c"` |
-| `String.trim(text)` | `(String) -> String` | `text` without the white space at its start and at its end: `String.trim("  hello, world \n")` is `"hello, world"` |
-| `String.trim_start(text)` | `(String) -> String` | `text` without the white space at its start |
-| `String.trim_end(text)` | `(String) -> String` | `text` without the white space at its end |
-| `String.to_int(text)` | `(String) -> Option(Int)` | The `Int` that `text` writes: `String.to_int("42")` is `Some(42)`. `None` when `text` is not an `Int` |
-| `String.to_float(text)` | `(String) -> Option(Float)` | The `Float` nearest to the number that `text` writes: `String.to_float("2.5")` is `Some(2.5)`. `None` when `text` is not a number |
-| `String.contains?(text, ~part)` | `(String, String) -> Bool` | Whether `part` is somewhere in `text`: `String.contains?("midnite", ~part = "nit")` is `True`. `""` is in every `String` |
-| `String.starts_with?(text, ~prefix)` | `(String, String) -> Bool` | Whether `text` begins with `prefix`: `String.starts_with?("midnite", ~prefix = "mid")` is `True` |
-| `String.ends_with?(text, ~suffix)` | `(String, String) -> Bool` | Whether `text` ends with `suffix`: `String.ends_with?("midnite", ~suffix = "nite")` is `True` |
-| `String.repeat(text, ~times)` | `(String, Int) -> String` | `text`, `times` times over: `String.repeat("ab", ~times = 3)` is `"ababab"`. `""` when `times` is 0 or less |
+The functions over [lists](#lists) and [strings](#strings) are in the
+reference of [`List`](library/List.md) and of [`String`](library/String.md),
+each with its type and with examples.
 
 ```
 fun even?(n) = n mod 2 == 0
@@ -2686,7 +2621,7 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
 - **`String.contains?` and the two beside it compare characters the way `==`
   does.** Nothing is normalised.
 - **Every value after the list or the `String` is given by name,** as the
-  `~` in the table says, which is the
+  `~` in each declaration of the reference says, which is the
   [rule of the library](#the-standard-library). `List.range(1, 5)` and
   `List.take(list, 3)` are errors that say which name to write.
 - **What `List.fold` starts with comes after its function,** because an
@@ -2724,7 +2659,7 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
 
 The functions of `String` that count its characters, reach one, take a part
 of it and bring it to a width, and the two that turn it into a list of its
-characters and back, are in the [table above](#list-and-string):
+characters and back, are in [the reference of `String`](library/String.md):
 
 ```
 fun stars(password) = String.repeat("*", ~times = String.length(password))
@@ -2801,8 +2736,8 @@ main =
 
 ### Splitting, replacing and trimming
 
-`String.split`, `String.replace` and the three that trim are in the
-[table above](#list-and-string) too:
+`String.split`, `String.replace` and the three that trim are in
+[the reference of `String`](library/String.md) too:
 
 ```
 fun fields(line) =
@@ -2887,8 +2822,9 @@ What another language calls one of them is an error that names it:
 ### Reading a number
 
 A `String` that writes a number is read with `String.to_int` or
-`String.to_float`, which are in the [table above](#list-and-string) as
-well, and each answers with an `Option`:
+`String.to_float`, which are in
+[the reference of `String`](library/String.md) as well, and each answers
+with an `Option`:
 
 ```
 fun third_number(line) =
@@ -3444,18 +3380,6 @@ type Shape =
 - **Until this is built, a doc comment in either place is an error** that
   says to put the text into the doc comment of the type, so that none is
   written there and lost.
-
-### The reference of the standard library
-
-[`midnite docs --library`](#generated-documentation) writes the reference of
-the library from its doc comments, and the tables of functions in
-[the section about the library](#the-standard-library) say the same by
-hand.
-
-- **The reference of the standard library will be in `docs/library`,** as
-  Markdown that `midnite docs --library` wrote, and the tables give way to
-  it.
-- **A test will fail when the two differ.**
 
 ### Not designed yet
 

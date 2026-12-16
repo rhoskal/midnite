@@ -399,6 +399,32 @@ let has_not label text part =
   if from 0 then
     fail (Printf.sprintf "%s: did not expect\n%s\nin\n%s" label part text)
 
+(* The reference of the library is in [docs/library], as Markdown. A rule
+   there compares a page with what the doc comments give, and this sees to it
+   that every page of the library is there and has such a rule, and that
+   nothing else is. *)
+let test_library_reference_is_there () =
+  let directory = Filename.concat ".." (Filename.concat "docs" "library") in
+  let written =
+    Markdown.files ~title:"The standard library"
+      (library_pages Standard_library.modules)
+    |> List.map fst |> List.sort String.compare
+  in
+  check (list string) "the pages in docs/library" written
+    (Sys.readdir directory |> Array.to_list
+    |> List.filter (fun name -> Filename.check_suffix name ".md")
+    |> List.sort String.compare);
+  let rules =
+    In_channel.with_open_text
+      (Filename.concat directory "dune")
+      In_channel.input_all
+  in
+  List.iter
+    (fun name ->
+      has "docs/library/dune" rules
+        (Printf.sprintf "(diff %s generated/%s)" name name))
+    written
+
 let test_html_page () =
   let pages = pages [ shape; drawing; script ] in
   let html =
@@ -962,6 +988,8 @@ let () =
           test_case "the index" `Quick test_markdown_index;
           test_case "the text is as it was written" `Quick
             test_markdown_keeps_the_text;
+          test_case "the reference of the library has every page" `Quick
+            test_library_reference_is_there;
         ] );
       ( "html",
         [

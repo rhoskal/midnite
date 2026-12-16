@@ -1,0 +1,268 @@
+# String
+
+Text: how long it is, the parts of it, and what it reads as.
+
+The text comes first, and every other value is given by name. Everything
+here counts characters, and never what a backend stores a `String` in.
+
+- `length`: The number of characters.
+- `at`: The character at a position, counted from 0, or `None` when the text has no such position.
+- `take`: The first `count` characters, or the whole text when it has no more.
+- `drop`: The text without its first `count` characters.
+- `pad_start`: The text with as many `fill` in front of it as bring it to `width` characters. A text that is that long already comes back as it is.
+- `pad_end`: The same with the `fill` after the text.
+- `to_list`: The characters, in order.
+- `split`: The parts of the text between the places where `separator` is found, from the left. There is one part more than the times it is found, so the list is never empty, and `""` is found before every character and at the end.
+- `replace`: The text with `by` in the place of every `each`.
+- `trim`: The text without the white space at its start and at its end. White space is what `Char.whitespace?` says it is.
+- `trim_start`: The text without the white space at its start.
+- `trim_end`: The text without the white space at its end.
+- `to_int`: The `Int` that the text writes, or `None` when it writes none: a `-` or none and then one digit or more, and nothing else.
+- `to_float`: The `Float` nearest to the number that the text writes, or `None` when it writes none: what an `Int` is written as, then a point with digits after it or none, then an exponent or none.
+- `contains?`: Whether `part` is somewhere in the text. `""` is in every `String`.
+- `starts_with?`: Whether the text begins with `prefix`.
+- `ends_with?`: Whether the text ends with `suffix`.
+- `repeat`: The text `times` times over, and `""` when `times` is 0 or less.
+
+## `length`
+
+```midnite
+fun length(text : String) : Int
+```
+
+The number of characters.
+
+```
+String.length("héllo") == 5
+String.length("") == 0
+```
+
+## `at`
+
+```midnite
+fun at(text : String, ~index : Int) : Option(Char)
+```
+
+The character at a position, counted from 0, or `None` when the text has no
+such position.
+
+```
+String.at("abc", ~index = 0) == Some('a')
+String.at("abc", ~index = 3) == None
+String.at("abc", ~index = -1) == None
+```
+
+## `take`
+
+```midnite
+fun take(text : String, ~count : Int) : String
+```
+
+The first `count` characters, or the whole text when it has no more.
+
+```
+String.take("hello", ~count = 2) == "he"
+String.take("hi", ~count = 5) == "hi"
+String.take("hello", ~count = 0) == ""
+```
+
+## `drop`
+
+```midnite
+fun drop(text : String, ~count : Int) : String
+```
+
+The text without its first `count` characters.
+
+```
+String.drop("hello", ~count = 2) == "llo"
+String.drop("hi", ~count = 5) == ""
+String.drop("hello", ~count = 0) == "hello"
+```
+
+## `pad_start`
+
+```midnite
+fun pad_start(text : String, ~width : Int, ~fill : Char) : String
+```
+
+The text with as many `fill` in front of it as bring it to `width`
+characters. A text that is that long already comes back as it is.
+
+```
+String.pad_start("7", ~width = 3, ~fill = '0') == "007"
+String.pad_start("1234", ~width = 3, ~fill = '0') == "1234"
+```
+
+## `pad_end`
+
+```midnite
+fun pad_end(text : String, ~width : Int, ~fill : Char) : String
+```
+
+The same with the `fill` after the text.
+
+```
+String.pad_end("7", ~width = 3, ~fill = '.') == "7.."
+```
+
+## `to_list`
+
+```midnite
+fun to_list(text : String) : List(Char)
+```
+
+The characters, in order.
+
+```
+String.to_list("hi") == ['h', 'i']
+String.to_list("") == []
+```
+
+## `split`
+
+```midnite
+fun split(text : String, ~separator : String) : List(String)
+```
+
+The parts of the text between the places where `separator` is found, from
+the left. There is one part more than the times it is found, so the list is
+never empty, and `""` is found before every character and at the end.
+
+```
+String.split("a,b,c", ~separator = ",") == ["a", "b", "c"]
+String.split("a,b,,c", ~separator = ",") == ["a", "b", "", "c"]
+String.split("abc", ~separator = ",") == ["abc"]
+String.split("ab", ~separator = "") == ["", "a", "b", ""]
+```
+
+## `replace`
+
+```midnite
+fun replace(text : String, ~each : String, ~by : String) : String
+```
+
+The text with `by` in the place of every `each`.
+
+```
+String.replace("a-b-c", ~each = "-", ~by = "+") == "a+b+c"
+```
+
+## `trim`
+
+```midnite
+fun trim(text : String) : String
+```
+
+The text without the white space at its start and at its end. White space
+is what `Char.whitespace?` says it is.
+
+```
+String.trim("  hi \n") == "hi"
+```
+
+## `trim_start`
+
+```midnite
+fun trim_start(text : String) : String
+```
+
+The text without the white space at its start.
+
+```
+String.trim_start("  hi ") == "hi "
+```
+
+## `trim_end`
+
+```midnite
+fun trim_end(text : String) : String
+```
+
+The text without the white space at its end.
+
+```
+String.trim_end("  hi ") == "  hi"
+```
+
+## `to_int`
+
+```midnite
+fun to_int(text : String) : Option(Int)
+```
+
+The `Int` that the text writes, or `None` when it writes none: a `-` or
+none and then one digit or more, and nothing else.
+
+```
+String.to_int("42") == Some(42)
+String.to_int("-7") == Some(-7)
+String.to_int("4.2") == None
+String.to_int("") == None
+```
+
+## `to_float`
+
+```midnite
+fun to_float(text : String) : Option(Float)
+```
+
+The `Float` nearest to the number that the text writes, or `None` when
+it writes none: what an `Int` is written as, then a point with digits
+after it or none, then an exponent or none.
+
+```
+String.to_float("2.5") == Some(2.5)
+String.to_float("1e3") == Some(1000.0)
+String.to_float("two") == None
+```
+
+## `contains?`
+
+```midnite
+fun contains?(text : String, ~part : String) : Bool
+```
+
+Whether `part` is somewhere in the text. `""` is in every `String`.
+
+```
+String.contains?("hello", ~part = "ell")
+not String.contains?("hello", ~part = "L")
+```
+
+## `starts_with?`
+
+```midnite
+fun starts_with?(text : String, ~prefix : String) : Bool
+```
+
+Whether the text begins with `prefix`.
+
+```
+String.starts_with?("https://midnite", ~prefix = "https")
+```
+
+## `ends_with?`
+
+```midnite
+fun ends_with?(text : String, ~suffix : String) : Bool
+```
+
+Whether the text ends with `suffix`.
+
+```
+String.ends_with?("photo.png", ~suffix = ".png")
+```
+
+## `repeat`
+
+```midnite
+fun repeat(text : String, ~times : Int) : String
+```
+
+The text `times` times over, and `""` when `times` is 0 or less.
+
+```
+String.repeat("ab", ~times = 3) == "ababab"
+String.repeat("ab", ~times = 0) == ""
+```
