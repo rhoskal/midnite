@@ -254,12 +254,12 @@ and show_params (params : Ast.param list) =
 
 and show_decl (decl : Ast.decl) =
   match decl.node with
-  | Ast.Value { name; annotation = None; body } ->
+  | Ast.Value { name; annotation = None; body; _ } ->
       Printf.sprintf "(%s = %s)" name.node (show body)
-  | Ast.Value { name; annotation = Some annotation; body } ->
+  | Ast.Value { name; annotation = Some annotation; body; _ } ->
       Printf.sprintf "(%s : %s = %s)" name.node (show_type annotation)
         (show body)
-  | Ast.Function { name; params; return_type; constraints; body } ->
+  | Ast.Function { name; params; return_type; constraints; body; _ } ->
       Printf.sprintf "(fun %s (%s)%s%s = %s)" name.node (show_params params)
         (match return_type with
         | None -> ""
@@ -374,6 +374,108 @@ let has_no_hint source () =
   match Parser.parse_program ~filename:"test.nite" source with
   | Ok _ -> fail ("expected a parse error for: " ^ source)
   | Error diagnostic -> check (option string) source None diagnostic.hint
+
+(* What [source] documents, in the order that [program] shows a file in: each
+   thing that has a doc comment, with the lines of that comment. *)
+let documented source =
+  let lines (doc : Ast.doc) =
+    List.map (fun (line : string Ast.located) -> line.node) doc.lines
+  in
+  let entry name doc = Option.map (fun doc -> (name, lines doc)) doc in
+  match Parser.parse_program ~filename:"test.nite" source with
+  | Ok program ->
+      List.filter_map Fun.id
+        (List.map
+           (fun (header : Ast.header) ->
+             entry ("module " ^ header.module_name.node) header.doc)
+           (Option.to_list program.header)
+        @ List.map
+            (fun (decl : Ast.type_decl) ->
+              entry ("type " ^ decl.name.node) decl.doc)
+            program.types
+        @ List.map
+            (fun (foreign : Ast.foreign_decl) ->
+              entry ("foreign fun " ^ foreign.name.node) foreign.doc)
+            program.foreign
+        @ List.map
+            (fun (decl : Ast.decl) ->
+              entry
+                ((match decl.node with
+                   | Ast.Function _ -> "fun "
+                   | Ast.Value _ -> "")
+                ^ (Ast.decl_name decl).node)
+                (Ast.decl_doc decl))
+            program.declarations)
+  | Error diagnostic -> fail diagnostic.message
+
+let documents expected source () =
+  check (list (pair string (list string))) source expected (documented source)
+
+(* The doc comment of the only declaration of [source]. *)
+let only_doc source =
+  match Parser.parse_program ~filename:"test.nite" source with
+  | Ok { declarations = [ decl ]; _ } -> (
+      match Ast.decl_doc decl with
+      | Some doc -> doc
+      | None -> fail ("expected a doc comment in: " ^ source))
+  | Ok _ -> fail ("expected one declaration in: " ^ source)
+  | Error diagnostic -> fail diagnostic.message
+
+let test_doc_locations () =
+  let doc = only_doc "  ## One.\n  ##\n  ##   Really.\n  one = 1" in
+  let place (location : Common.Location.t) =
+    ( (location.position.line, location.position.column),
+      (location.span.start, location.span.stop) )
+  in
+  let places = pair (pair int int) (pair int int) in
+  check places "the doc comment, from its first `#` to its end"
+    ((1, 3), (2, 29))
+    (place doc.location);
+  match doc.lines with
+  | [ first; empty; last ] ->
+      check places "the text of a line" ((1, 6), (5, 9)) (place first.location);
+      check places "a line with no text is its `##`"
+        ((2, 3), (12, 14))
+        (place empty.location);
+      check string "the blanks after the first one belong to the text"
+        "  Really." last.node;
+      check places "and its place starts with them"
+        ((3, 6), (20, 29))
+        (place last.location)
+  | _ -> fail "expected three lines"
+
+(* The parts of the doc comment of the only declaration of [source]: "prose"
+   or "code", what a code block says it holds, whether it is closed, and the
+   lines. *)
+let doc_parts source =
+  let text lines =
+    String.concat "|"
+      (List.map (fun (line : string Ast.located) -> line.node) lines)
+  in
+  List.map
+    (fun (part : Doc_comment.part) ->
+      match part with
+      | Prose lines -> Printf.sprintf "prose: %s" (text lines)
+      | Code { info; lines; closed; _ } ->
+          Printf.sprintf "code%s%s: %s"
+            (if info = "" then "" else " " ^ info)
+            (if closed then "" else ", open")
+            (text lines))
+    (Doc_comment.parts (only_doc source))
+
+let has_parts expected source () =
+  check (list string) source expected (doc_parts source)
+
+let test_doc_text () =
+  let doc =
+    only_doc "## The area\n## of a shape.\n##\n## More about it.\none = 1"
+  in
+  check string "the text is the lines" "The area\nof a shape.\n\nMore about it."
+    (Doc_comment.text doc);
+  check string "the summary is the first paragraph, on one line"
+    "The area of a shape." (Doc_comment.summary doc);
+  check string "a doc comment of one line is its own summary" "One."
+    (Doc_comment.summary (only_doc "## One.\none = 1"))
 
 let test_foreign_locations () =
   match
@@ -4953,6 +5055,373 @@ let () =
                 (private = 6) (opaque = 7) (export = 8) (foreign = 9)"
                "open = 1 use = 2 include = 3 from = 4 pub = 5 private = 6 \
                 opaque = 7 export = 8 foreign = 9");
+        ] );
+      ( "doc comments",
+        [
+          test_case "everything that carries one" `Quick
+            (documents
+               [
+                 ("module Shape", [ "Shapes." ]);
+                 ("type Shape", [ "A shape."; ""; "It is round." ]);
+                 ("foreign fun pi", [ "Nearly 3." ]);
+                 ("fun area", [ "The area." ]);
+                 ("unit", [ "The smallest one." ]);
+               ]
+               "## Shapes.\n\
+                module Shape exposing (Shape, area, unit)\n\n\
+                ## A shape.\n\
+                ##\n\
+                ## It is round.\n\
+                type Shape = Circle(Float)\n\n\
+                ## Nearly 3.\n\
+                foreign fun pi() : Float\n\n\
+                ## The area.\n\
+                fun area(shape) = pi()\n\n\
+                ## The smallest one.\n\
+                unit = Circle(1.0)");
+          test_case "a declaration without one" `Quick
+            (documents
+               [ ("fun inc", [ "One more." ]) ]
+               "# Not a doc.\none = 1\n\n## One more.\nfun inc(n) = n + one");
+          test_case "it changes nothing else" `Quick
+            (program_parses_as
+               "(module M [one]) (import Float [round]) (type T = A) (one = 1)"
+               "## The module.\n\
+                module M exposing (one)\n\
+                import Float exposing (round)\n\
+                ## The type.\n\
+                type T = A\n\
+                ## The value.\n\
+                one = 1");
+          test_case "in a file without a header" `Quick
+            (documents
+               [ ("main", [ "What this prints." ]) ]
+               "## What this prints.\nmain = 1");
+          test_case "main and a private name" `Quick
+            (documents
+               [ ("fun helper", [ "Private." ]); ("main", [ "Run." ]) ]
+               "module M exposing (main)\n\
+                ## Private.\n\
+                fun helper() = 1\n\
+                ## Run.\n\
+                main = helper()");
+          test_case "after any indentation" `Quick
+            (documents [ ("one", [ "One." ]) ] "    ## One.\n  one = 1");
+          test_case "the one after a type belongs to what follows" `Quick
+            (documents
+               [ ("one", [ "One." ]) ]
+               "type T = A | B\n## One.\none = 1");
+          test_case "the one after a value belongs to what follows" `Quick
+            (documents
+               [ ("fun two", [ "Two." ]) ]
+               "one = 1 + 2\n## Two.\nfun two() = 2");
+          test_case "a `#` comment above it" `Quick
+            (documents
+               [ ("one", [ "One." ]) ]
+               "# For whoever reads the code.\n## One.\none = 1");
+          test_case "lines that end with a carriage return" `Quick
+            (documents
+               [ ("one", [ "One."; ""; "More." ]) ]
+               "## One.\r\n##\r\n## More.\r\none = 1");
+          test_case "three hashes are a comment" `Quick
+            (documents [] "### One.\n\none = 1");
+          test_case "where it is" `Quick test_doc_locations;
+          test_case "its text and its summary" `Quick test_doc_text;
+        ] );
+      ( "what a doc comment holds",
+        [
+          test_case "prose alone" `Quick
+            (has_parts [ "prose: One.||More." ] "## One.\n##\n## More.\none = 1");
+          test_case "a code block" `Quick
+            (has_parts
+               [ "prose: One.|"; "code: one == 1|two == 2"; "prose: |More." ]
+               "## One.\n\
+                ##\n\
+                ## ```\n\
+                ## one == 1\n\
+                ## two == 2\n\
+                ## ```\n\
+                ##\n\
+                ## More.\n\
+                one = 1");
+          test_case "a block that says what it holds" `Quick
+            (has_parts
+               [ "prose: One."; "code midnite: fun f() = 1" ]
+               "## One.\n## ```midnite\n## fun f() = 1\n## ```\none = 1");
+          test_case "a longer fence, closed by one as long" `Quick
+            (has_parts
+               [ "prose: One."; "code: ```|inside|```" ]
+               "## One.\n## ````\n## ```\n## inside\n## ```\n## ````\none = 1");
+          test_case "a fence of tildes" `Quick
+            (has_parts
+               [ "prose: One."; "code text: ```" ]
+               "## One.\n## ~~~text\n## ```\n## ~~~\none = 1");
+          test_case "an indented fence" `Quick
+            (has_parts
+               [ "prose: - One:"; "code:     inside" ]
+               "## - One:\n##   ```\n##     inside\n##   ```\none = 1");
+          test_case "code between backticks on one line is prose" `Quick
+            (has_parts
+               [ "prose: One: ```x``` and|```y```" ]
+               "## One: ```x``` and\n## ```y```\none = 1");
+          test_case "a tag in a code block is code" `Quick
+            (has_parts
+               [ "prose: One."; "code elixir: @doc \"x\"" ]
+               "## One.\n## ```elixir\n## @doc \"x\"\n## ```\none = 1");
+          test_case "an `@` that starts no tag" `Quick
+            (has_parts
+               [ "prose: One.|@ the start|@Ada wrote it| @since is indented" ]
+               "## One.\n\
+                ## @ the start\n\
+                ## @Ada wrote it\n\
+                ##  @since is indented\n\
+                one = 1");
+        ] );
+      ( "doc comment errors",
+        [
+          test_case "no space after the hashes" `Quick
+            (fails_with
+               "1:1: a space follows the `##` of a doc comment; write `## …`, \
+                or `#` alone for a comment that is not one"
+               "##One.\none = 1");
+          test_case "the lexer's message has no hint" `Quick
+            (has_no_hint "##One.\none = 1");
+          test_case "after code on a line" `Quick
+            (fails_with "1:9: a doc comment stands on lines of its own"
+               "one = 1 ## one\ntwo = 2");
+          test_case "after code on a line gets a hint" `Quick
+            (hints
+               "move it to the line above the declaration it documents, or \
+                write one `#` for a comment after code"
+               "one = 1 ## one\ntwo = 2");
+          test_case "after code on the last line" `Quick
+            (fails_with "1:9: a doc comment stands on lines of its own"
+               "one = 1 ## one");
+          test_case "at the end of a file" `Quick
+            (fails_with
+               "3:1: this doc comment documents nothing: the file ends after it"
+               "one = 1\n\n## The end.\n");
+          test_case "at the end of a file gets a hint" `Quick
+            (hints
+               "a doc comment stands directly above the declaration it \
+                documents; a comment that is not a doc starts with one `#`"
+               "one = 1\n\n## The end.\n");
+          test_case "in a file with nothing else" `Quick
+            (fails_with
+               "1:1: this doc comment documents nothing: the file ends after it"
+               "## All there is.");
+          test_case "an empty line below it" `Quick
+            (fails_with
+               "1:1: this doc comment is not directly above a declaration"
+               "## One.\n\none = 1");
+          test_case "an empty line below it gets a hint" `Quick
+            (hints
+               "no empty line and no `#` comment comes between a doc comment \
+                and what it documents; remove the line after this one, or \
+                start its lines with one `#`"
+               "## One.\n\none = 1");
+          test_case "a `#` comment below it" `Quick
+            (fails_with
+               "1:1: this doc comment is not directly above a declaration"
+               "## One.\n# A note.\none = 1");
+          test_case "a declaration that was commented out" `Quick
+            (fails_with
+               "1:1: this doc comment is not directly above a declaration"
+               "## Zero.\n# zero = 0\n\n## One.\none = 1");
+          test_case "two above one declaration" `Quick
+            (fails_with
+               "1:1: this doc comment is not directly above a declaration"
+               "## One.\n\n## Really.\none = 1");
+          test_case "an empty line in the middle of one" `Quick
+            (fails_with
+               "2:1: this doc comment is not directly above a declaration"
+               "one = 1\n## Two.\n\n## More.\ntwo = 2");
+          test_case "an empty line above a header" `Quick
+            (fails_with
+               "1:1: this doc comment is not directly above a declaration"
+               "## The module.\n\nmodule M exposing (one)\none = 1");
+          test_case "above an import" `Quick
+            (fails_with "1:1: an `import` has no doc comment"
+               "## For rounding.\nimport Float exposing (round)\none = 1");
+          test_case "above an import gets a hint" `Quick
+            (hints
+               "the doc comment of a module stands directly above its header, \
+                `module … exposing (…)`; a comment about an import starts with \
+                one `#`"
+               "## For rounding.\nimport Float exposing (round)\none = 1");
+          test_case "between a header and an import" `Quick
+            (fails_with "2:1: an `import` has no doc comment"
+               "module M exposing (one)\n\
+                ## The module.\n\
+                import Float exposing (round)\n\
+                one = 1");
+          test_case "above a value of a let" `Quick
+            (fails_with "3:5: a declaration of a `let` block has no doc comment"
+               "main =\n  let\n    ## One.\n    one = 1\n  in\n  one");
+          test_case "above a value of a let gets a hint" `Quick
+            (hints
+               "a doc comment is for what a file declares at its top level; \
+                start this one with one `#`"
+               "main =\n  let\n    ## One.\n    one = 1\n  in\n  one");
+          test_case "above a fun of a let" `Quick
+            (fails_with "4:5: a declaration of a `let` block has no doc comment"
+               "main =\n\
+               \  let\n\
+               \    one = 1\n\
+               \    ## One more.\n\
+               \    fun inc(n) = n + one\n\
+               \  in\n\
+               \  inc(1)");
+          test_case "above a pattern of a let" `Quick
+            (fails_with "3:5: a declaration of a `let` block has no doc comment"
+               "main =\n\
+               \  let\n\
+               \    ## The two.\n\
+               \    Pair(a, b) = Pair(1, 2)\n\
+               \  in\n\
+               \  a + b");
+          test_case "above the `in` of a let" `Quick
+            (fails_with "4:3: this doc comment is not above a declaration"
+               "main =\n  let\n    one = 1\n  ## Now the body.\n  in\n  one");
+          test_case "inside an expression" `Quick
+            (fails_with "3:3: this doc comment is not above a declaration"
+               "main =\n  1 +\n  ## two\n  2");
+          test_case "inside an expression gets a hint" `Quick
+            (hints
+               "a doc comment documents a module, a type, a function or a \
+                top-level value, and stands directly above it; a comment \
+                anywhere else starts with one `#`"
+               "main =\n  1 +\n  ## two\n  2");
+          test_case "after the `=` of a declaration" `Quick
+            (fails_with "2:3: this doc comment is not above a declaration"
+               "main =\n  ## The answer.\n  42");
+          test_case "above an argument" `Quick
+            (fails_with "3:3: this doc comment is not above a declaration"
+               "main = f(\n  1,\n  ## two\n  2)");
+          test_case "above a parameter" `Quick
+            (fails_with "2:3: this doc comment is not above a declaration"
+               "fun f(\n  ## The number.\n  n) = n");
+          test_case "above a branch" `Quick
+            (fails_with "3:3: this doc comment is not above a declaration"
+               "fun f(n) =\n\
+               \  match n with\n\
+               \  ## Nothing.\n\
+               \  | 0 -> 0\n\
+               \  | _ -> 1\n\
+               \  end");
+          test_case "above the first constructor" `Quick
+            (fails_with "2:3: a constructor has no doc comment of its own yet"
+               "type Shape =\n  ## A circle.\n  Circle(Float)");
+          test_case "above a constructor gets a hint" `Quick
+            (hints
+               "say it in the doc comment of `type Shape`, or start this one \
+                with one `#`"
+               "type Shape =\n  ## A circle.\n  Circle(Float)");
+          test_case "above the `|` of a constructor" `Quick
+            (fails_with "3:3: a constructor has no doc comment of its own yet"
+               "type Shape =\n\
+               \  Circle(Float)\n\
+               \  ## A square.\n\
+               \  | Square(Float)");
+          test_case "between a `|` and its constructor" `Quick
+            (fails_with "4:5: a constructor has no doc comment of its own yet"
+               "type Shape =\n\
+               \  Circle(Float)\n\
+               \  |\n\
+               \    ## A square.\n\
+               \    Square(Float)");
+          test_case "above a field" `Quick
+            (fails_with "2:3: a field has no doc comment of its own yet"
+               "type Point = Point(\n  ## Across.\n  x : Float,\n  y : Float)");
+          test_case "above a field gets a hint" `Quick
+            (hints
+               "say it in the doc comment of `type Point`, or start this one \
+                with one `#`"
+               "type Point = Point(\n  ## Across.\n  x : Float,\n  y : Float)");
+          test_case "above data without a name" `Quick
+            (fails_with "3:3: a field has no doc comment of its own yet"
+               "type Pair = Pair(\n  Int,\n  ## The other.\n  Int)");
+          test_case "no text" `Quick
+            (fails_with "1:1: this doc comment has no text" "##\none = 1");
+          test_case "no text gets a hint" `Quick
+            (hints
+               "the first line of a doc comment is a sentence that sums up \
+                what it documents"
+               "##\none = 1");
+          test_case "no text on several lines" `Quick
+            (fails_with "1:1: this doc comment has no text" "##\n##  \none = 1");
+          test_case "an empty first line" `Quick
+            (fails_with
+               "1:1: a doc comment starts with text, and the first line of \
+                this one is empty"
+               "##\n## One.\none = 1");
+          test_case "an empty first line gets a hint" `Quick
+            (hints
+               "the first paragraph of a doc comment is its summary; remove \
+                the empty line"
+               "##\n## One.\none = 1");
+          test_case "an empty last line" `Quick
+            (fails_with
+               "2:1: a doc comment ends with text, and the last line of this \
+                one is empty"
+               "## One.\n##\none = 1");
+          test_case "an empty last line gets a hint" `Quick
+            (hints "remove the empty line" "## One.\n##\none = 1");
+          test_case "a tag" `Quick
+            (fails_with
+               "3:4: `@since` starts a line of this doc comment, and a doc \
+                comment has no tags yet"
+               "## One.\n##\n## @since 0.1.0\none = 1");
+          test_case "a tag gets a hint" `Quick
+            (hints
+               "a line that starts with `@` and a name is kept for them; say \
+                it in a sentence, or put another word first"
+               "## One.\n##\n## @since 0.1.0\none = 1");
+          test_case "a tag on the first line" `Quick
+            (fails_with
+               "1:4: `@deprecated` starts a line of this doc comment, and a \
+                doc comment has no tags yet"
+               "## @deprecated use two\none = 1");
+          test_case "a tag after a code block" `Quick
+            (fails_with
+               "5:4: `@see_also2` starts a line of this doc comment, and a doc \
+                comment has no tags yet"
+               "## One.\n\
+                ## ```\n\
+                ## one == 1\n\
+                ## ```\n\
+                ## @see_also2 two\n\
+                one = 1");
+          test_case "a code block that is not closed" `Quick
+            (fails_with
+               "3:4: the code block that starts on this line is not closed"
+               "## One.\n##\n## ```\n## one == 1\none = 1");
+          test_case "a code block that is not closed gets a hint" `Quick
+            (hints
+               "a code block in a doc comment ends with a line of three \
+                backticks"
+               "## One.\n##\n## ```\n## one == 1\none = 1");
+          test_case "a fence that is too short to close" `Quick
+            (fails_with
+               "2:4: the code block that starts on this line is not closed"
+               "## One.\n## ````\n## one == 1\n## ```\none = 1");
+          test_case "a fence of another kind does not close" `Quick
+            (fails_with
+               "2:4: the code block that starts on this line is not closed"
+               "## One.\n## ```\n## one == 1\n## ~~~\none = 1");
+          test_case "the place comes before the text" `Quick
+            (fails_with
+               "1:1: this doc comment is not directly above a declaration"
+               "##\n\none = 1");
+          test_case "in an expression on its own" `Quick (fun () ->
+              match
+                Parser.parse_expression ~filename:"test.nite" "1 +\n## two\n2"
+              with
+              | Ok _ -> fail "a doc comment in an expression was accepted"
+              | Error diagnostic ->
+                  check string "message"
+                    "this doc comment is not above a declaration"
+                    diagnostic.message);
         ] );
       ( "locations",
         [

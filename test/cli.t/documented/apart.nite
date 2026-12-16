@@ -1,0 +1,5 @@
+## Twice a number.
+
+fun twice(n) = n * 2
+
+main = twice(2)

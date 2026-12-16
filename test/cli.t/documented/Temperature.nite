@@ -1,0 +1,30 @@
+## Temperatures, and what they are in another scale.
+##
+## A `Temperature` is a number of degrees with the scale it is in.
+module Temperature exposing (Temperature(..), freezing, to_celsius)
+
+## A number of degrees, in one of two scales.
+type Temperature =
+  Celsius(Float)
+  | Fahrenheit(Float)
+
+## Where water freezes.
+freezing = Celsius(0.0)
+
+## The same temperature in degrees Celsius.
+##
+## ```
+## Temperature.to_celsius(Temperature.Fahrenheit(212.0)) == Temperature.Celsius(100.0)
+## Temperature.to_celsius(Temperature.freezing) == Temperature.freezing
+## ```
+fun to_celsius(temperature) =
+  match temperature with
+  | Celsius(_) -> temperature
+  # Nine degrees Fahrenheit are five degrees Celsius.
+  | Fahrenheit(degrees) -> Celsius(scale(degrees -. 32.0))
+  end
+
+### A banner is a plain comment, however many hashes it has. ###
+
+## Private, and documented all the same.
+fun scale(degrees) = degrees *. 5.0 /. 9.0

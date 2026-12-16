@@ -11,6 +11,19 @@ type 'a located = { location : Location.t; node : 'a }
 
     This is used to annotate AST nodes with their origin in the source code. *)
 
+type doc = {
+  lines : string located list;
+      (** The text of each line, without its [##] and the space after it, and
+          without the blanks at its end. Each has the location of that text, and
+          a line that is [##] alone the location of its [##]. There is at least
+          one, and the first and the last have text. *)
+  location : Location.t;  (** From the first [#] to the end of the last line. *)
+}
+(** A doc comment: the lines above a declaration that each start with [##]. It
+    says what the declaration is for, to someone who uses it, so it is kept with
+    the declaration where a [#] comment is dropped. Its text is Markdown, and
+    {!Doc_comment} tells its parts. *)
+
 type unary_op =
   | Negate  (** [-x] on an [Int] *)
   | NegateFloat
@@ -187,11 +200,17 @@ and local =
     [let] block. *)
 and decl_node =
   | Value of {
+      doc : doc option;
+          (** Its doc comment. Only a value at the top level of a file has one.
+          *)
       name : string located;
       annotation : type_expr option;
       body : expr;
     }  (** [name = body] or [name : Type = body] *)
   | Function of {
+      doc : doc option;
+          (** Its doc comment. Only a function at the top level of a file has
+              one. *)
       name : string located;
       params : param list;
       return_type : type_expr option;
@@ -239,6 +258,7 @@ type constructor_decl = { name : string located; fields : field_decl list }
 *)
 
 type type_decl = {
+  doc : doc option;  (** Its doc comment. *)
   name : string located;
   params : string located list;
       (** The type variables the type takes, as in [Option(a)]. *)
@@ -261,6 +281,8 @@ type exposed =
     }  (** A capitalised name: a type. *)
 
 type header = {
+  doc : doc option;
+      (** The doc comment above it, which is the doc of the module. *)
   module_name : string located;
       (** The name of the module, with its dots if it has any. *)
   exposing : exposed list;  (** What the module exposes; never empty. *)
@@ -287,6 +309,7 @@ type import = {
     [import Shape exposing (Shape(..), area)]. *)
 
 type foreign_decl = {
+  doc : doc option;  (** Its doc comment. *)
   keyword : Location.t;  (** The word [foreign]. *)
   name : string located;
   params : param list;  (** Every one of them has its annotation. *)
@@ -323,6 +346,9 @@ val binary_op_symbol : binary_op -> string
 
 val decl_name : decl -> string located
 (** [decl_name decl] is the name a declaration introduces. *)
+
+val decl_doc : decl -> doc option
+(** [decl_doc decl] is the doc comment of a declaration, if it has one. *)
 
 val decl_body : decl -> expr
 (** [decl_body decl] is the definition of a value or of a function. *)

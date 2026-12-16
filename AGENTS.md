@@ -88,7 +88,8 @@ raise it instead of working around the rule.
   Anywhere else it is an error: a `#` comment is for the reader of the code.
   Its text is Markdown with the summary first, and an example in it is a
   line of Midnite that is `True`, written the way a file that uses the
-  module writes it. This is designed and not built yet.
+  module writes it. The examples and the reference that `midnite docs`
+  writes are designed and not built yet.
 - **When unsure, pick the stricter rule.** Loosening a rule later breaks no
   program; tightening one does.
 - **JavaScript is a stepping stone to a native backend.** Do not shape the
@@ -155,6 +156,14 @@ raise it instead of working around the rule.
   field that is read, by where its name is written.
 - The lexer never fails; invalid input becomes an error token that the parser
   reports. Expressions are parsed with a Pratt parser.
+- A doc comment is not a token. The lexer keeps its lines beside the token
+  that follows them, and the parser holds them until that token is read: a
+  declaration that carries a doc comment takes them first, and lines that
+  nothing took are an error there, so no other code of the parser knows of
+  them. The parser checks where a doc comment stands and what
+  `Doc_comment` says about its text, and puts it on the node of the header
+  or the declaration. The type checker reads none of it and hands on the
+  doc comments of each file, by name.
 - A diagnostic points at the exact source location, says what is wrong in
   terms of the user's program and, where it can, carries a hint saying what
   to write instead. Spellings from other languages (`!=`, `&&`, `/`) get their

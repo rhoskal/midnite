@@ -1,0 +1,6 @@
+import Temperature exposing (Temperature(..))
+
+# A comment with one hash is for whoever reads the code, and may stand above
+# a doc comment.
+## Water that boils, in degrees Celsius.
+main = Temperature.to_celsius(Fahrenheit(212.0))

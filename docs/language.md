@@ -4,10 +4,12 @@ This describes what the compiler implements today: named and anonymous
 functions over `Int`, `Float`, `Bool`, `String`, `Char`, lists and the types
 a program declares, with pattern matching, inferred types, generic functions
 and constraints on what they are generic in, in one file or in several
-[modules](#modules), with a small [standard library](#the-standard-library),
-compiled to JavaScript. Features that are designed but not built yet, such as
-a string that spans lines and [doc comments](#doc-comments), are
-[at the end](#designed-not-implemented-yet).
+[modules](#modules), with a small [standard library](#the-standard-library)
+and [doc comments](#doc-comments) on what a file declares, compiled to
+JavaScript. Features that are designed but not built yet, such as a string
+that spans lines and
+[the reference that is written from doc comments](#generated-documentation),
+are [at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
 
@@ -53,6 +55,9 @@ main : Int
 - Whitespace, including newlines and indentation, is not significant. A
   [string](#strings) is one token, and it ends on the line it starts on.
 - `#` starts a comment that runs to the end of the line.
+- `##` and a space start a line of a [doc comment](#doc-comments), which
+  belongs to the declaration on the line below it. It is the one comment that
+  cannot stand anywhere.
 - Names of values, functions and parameters start with a lowercase letter or
   `_` and continue with letters, digits and `_`. The convention is
   `snake_case`.
@@ -2053,6 +2058,109 @@ or keeping what was compiled, so the whole program is compiled on each run;
 one output file for a whole program, and one shared module for the `$`
 helpers; and foreign functions that a program declares.
 
+## Doc comments
+
+A comment that starts with `##` is a doc comment. It says what a module, a
+type, a function or a value is for, to someone who uses it, and the compiler
+keeps it with what it documents. A `#` comment is for someone who reads the
+code, and is dropped.
+
+````
+## Shapes in the plane, and how large they are.
+module Shape exposing (Shape(..), area)
+
+## A shape: a `Circle` with its radius, or a `Rectangle` with its width and
+## its height.
+type Shape = Circle(Float) | Rectangle(Float, Float)
+
+## The area of a shape.
+##
+## The area of a circle is worked out with 3.14159 for pi.
+##
+## ```
+## Shape.area(Shape.Rectangle(2.0, 3.0)) == 6.0
+## ```
+fun area(shape) =
+  match shape with
+  | Circle(radius) -> 3.14159 *. radius *. radius
+  | Rectangle(width, height) -> width *. height
+  end
+````
+
+Nothing shows a doc comment yet.
+[The reference of a module](#generated-documentation), which `midnite docs`
+will write from the doc comments in its source, is designed and not built,
+and so is an editor that shows the doc of a name. What is built is where a
+doc comment stands and what its text is, so that one written today is one
+that both will read.
+
+- **Each line of a doc comment starts with `##`,** after any indentation,
+  and then comes a space or the end of the line. The text of the line is
+  what follows that space, without the blanks at its end.
+- **Exactly two.** Three `#` or more start a plain comment, so a row of them
+  is still a comment, and so is a doc comment with a `#` put in front of
+  each of its lines.
+- **A doc comment is the lines that follow one another,** each on a line of
+  its own.
+- **It stands directly above what it documents:** the declaration starts on
+  the line after its last line. No empty line and no `#` comment comes
+  between the two, and so two doc comments never stand above one
+  declaration. A `#` comment can stand above a doc comment.
+- **The doc of a module stands directly above its header,** the `module`
+  line, and has no marker of its own. It is the first thing in its file but
+  for `#` comments.
+- **A `type`, a `fun`, a [`foreign fun`](#foreign-functions) and a top-level
+  value each carry one,** `main` included, whether the header exposes the
+  declaration or not. The doc of what a module keeps to itself is there for
+  whoever works on the file.
+- **A file without a header has no doc of its own.** A doc comment at the
+  top of a script documents its first declaration, if it stands directly
+  above it. What a script is for is said in a `#` comment.
+- **Nothing else carries one:** not an `import`, not a declaration of a
+  `let` block, and nothing inside an expression. A
+  [constructor and a name of its data](#a-doc-comment-on-a-constructor) will,
+  and do not yet.
+- **The text is Markdown,** as CommonMark defines it.
+- **The first paragraph is the summary:** the lines up to the first empty
+  one. The first line of a doc comment has text, and so has the last.
+- **A code block stands between two lines of three backticks,** or of more,
+  or of as many `~`, and what follows the first of them on its line says
+  what the block holds. One that is still open where the doc comment ends
+  is an error. A block that says nothing about what it holds is for
+  [examples](#examples-in-a-doc-comment), which nothing reads yet.
+- **There are no tags.** Outside a code block, a line that starts with `@`
+  and a lowercase letter, such as `@since 0.1.0`, is an error. It is kept
+  free for them.
+- **Nothing else in the text is checked.** A name between backticks is code
+  like any other, and a name there that nothing declares is not an error.
+- **A doc comment is no part of what a program means.** It changes no type
+  and nothing in the output of a build.
+- **This is the one place where an empty line counts.** A comment has always
+  ended where its line does, and a doc comment is lines in the same way.
+  Layout still never chooses between two meanings: with the empty line the
+  file is an error, and without it the doc belongs to the declaration below.
+
+A doc comment that documents nothing is an error, and so is one whose text
+is not what the rules above say:
+
+| Written | What the error says |
+|---|---|
+| `##text` | That a space follows the `##` of a doc comment: write `## …`, or `#` alone for a comment that is not one |
+| `one = 1 ## one` | That a doc comment stands on lines of its own: move it to the line above the declaration, or write one `#` for a comment after code |
+| An empty line or a `#` comment below it | That it is not directly above a declaration: remove the line after it, or start its lines with one `#` |
+| One at the end of a file | That it documents nothing, since the file ends after it |
+| One above an `import` | That an `import` has no doc comment, and that the one of a module stands directly above its header |
+| One above a declaration of a `let` block | That a doc comment is for what a file declares at its top level |
+| One above a constructor, or above a name or a type of its data | That it has no doc comment of its own yet: say it in the doc comment of the type |
+| One anywhere else, as inside an expression | That it is not above a declaration, and what a doc comment documents |
+| `##` and nothing more | That it has no text: the first line is a sentence that sums up what it documents |
+| An empty `##` as its first line or its last | That a doc comment starts with text, or ends with it: remove the empty line |
+| `## @since 0.1.0` | That a doc comment has no tags yet: say it in a sentence, or put another word first |
+| A code block that is not closed | That a code block in a doc comment ends with a line of three backticks, at the line it starts on |
+
+Where a doc comment stands is checked before its text, and a file stops at
+its first error, as everywhere.
+
 ## The standard library
 
 The standard library is written in Midnite and ships inside the compiler, so
@@ -2907,7 +3015,10 @@ there any around the dot between it and the name that follows. Every `upper`
 of such a run but the last belongs to the `module-name`. A `foreign` stands
 only in a file of the
 [standard library](#foreign-functions), every `param` of one has its type,
-and `foreign` is a `lower` everywhere else.
+and `foreign` is a `lower` everywhere else. A
+[doc comment](#doc-comments) is a comment and not in the grammar: it stands
+on the lines directly above a `header`, a `type-decl`, a `foreign`, or a
+`declaration` of a `file`.
 
 ## JavaScript output
 
@@ -3113,10 +3224,11 @@ not of the language, and so does running out of memory:
 
 ## Designed, not implemented yet
 
-The compiler rejects everything in this section today, except a
-[doc comment](#doc-comments), which it reads as a comment. The design is
-settled enough to write down, so that new work heads the same way. The points
-still open are in [decisions.md](decisions.md).
+The compiler rejects everything in this section today, except the
+[examples](#examples-in-a-doc-comment) in a doc comment, which it keeps as
+text and does not read. The design is settled enough to write down, so that
+new work heads the same way. The points still open are in
+[decisions.md](decisions.md).
 
 ### Standard types
 
@@ -3160,96 +3272,36 @@ What happens to the indentation of the lines is not decided.
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
 
-### Doc comments
+### A doc comment on a constructor
 
-A comment that starts with `##` will be a doc comment. It says what a module,
-a type, a function or a value is for, to someone who uses it, and the
-compiler keeps it with what it documents: `midnite docs` writes
-[the reference of a module](#generated-documentation) from the doc comments
-in its source, and an editor will show the doc of a name. A `#` comment is
-for someone who reads the code, and is dropped as before.
+A [doc comment](#doc-comments) documents a module, a type, a function or a
+top-level value today. A constructor and a name of its data will each carry
+one as well:
 
-````
-## Shapes in the plane, and how large they are.
-module Shape exposing (Shape(..), area)
+```
+type Shape =
+  ## A circle around a point.
+  Circle(
+    ## Where its middle is.
+    centre : Point,
+    radius : Float)
+  ## A rectangle between two corners.
+  | Box(from : Point, to : Point)
+```
 
-## A shape: a `Circle` with its radius, or a `Rectangle` with its width and
-## its height.
-type Shape = Circle(Float) | Rectangle(Float, Float)
-
-## The area of a shape.
-##
-## The area of a circle is worked out with 3.14159 for pi.
-##
-## ```
-## Shape.area(Shape.Rectangle(2.0, 3.0)) == 6.0
-## ```
-fun area(shape) =
-  match shape with
-  | Circle(radius) -> 3.14159 *. radius *. radius
-  | Rectangle(width, height) -> width *. height
-  end
-````
-
-This is the one part of this section that the compiler does not reject
-today: a `##` starts a comment like any other, so a doc comment is read and
-dropped, wherever it stands.
-
-- **Each line of a doc comment starts with `##`,** after any indentation,
-  and then comes a space or the end of the line. The text of the line is
-  what follows that space, without the blanks at its end. `##text` is an
-  error that says to write the space.
-- **Exactly two.** Three `#` or more start a plain comment, so a row of them
-  is still a comment, and so is a doc comment with a `#` put in front of
-  each of its lines.
-- **A doc comment is the lines that follow one another,** each on a line of
-  its own. A `##` after code on the same line is an error.
-- **It stands directly above what it documents:** the declaration starts on
-  the line after its last line. An empty line or a `#` comment between the
-  two is an error, and so two doc comments never stand above one
-  declaration.
-- **The doc of a module stands directly above its header,** the `module`
-  line, and has no marker of its own. It is the first thing in its file.
-- **A `type`, a `fun`, a [`foreign fun`](#foreign-functions) and a top-level
-  value each carry one,** `main` included, whether the header exposes the
-  declaration or not. What a module keeps to itself is not in its
-  reference, and its doc is there for whoever works on the file.
-- **A file without a header has no doc of its own.** A doc comment at the
-  top of a script documents its first declaration, if it stands directly
-  above it. What a script is for is said in a `#` comment.
-- **A doc comment anywhere else is an error** that says to start it with one
-  `#`: above an `import`, above a declaration of a `let` block, inside an
-  expression, and at the end of a file.
-- **A constructor and a name of its data will each carry one,** directly
-  above the line that the constructor starts on, which is the line of its
-  `|` for every constructor but the first, and directly above the name.
-  That is not built with the rest. Until it is, such a doc comment is an
-  error that says to put the text into the doc comment of the type.
-- **The text is Markdown,** as CommonMark defines it, and it is what an
-  editor is given to show.
-- **The first paragraph is the summary:** the lines up to the first empty
-  one. A list of what a module exposes shows it beside each name. The first
-  line of a doc comment has text, and so has the last.
-- **A code block stands between two lines of three backticks,** and one that
-  is still open where the doc comment ends is an error. A block with nothing
-  after its first three backticks holds
-  [examples](#examples-in-a-doc-comment).
-- **There are no tags.** Outside a code block, a line that starts with `@`
-  and a lowercase letter, such as `@since 0.1.0`, is an error. It is kept
-  free for them.
-- **Nothing else in the text is checked.** A name between backticks is code
-  like any other, and a name there that nothing declares is not an error.
-- **A doc comment is no part of what a program means.** It changes no type
-  and nothing in the output of a build.
-- **This is the one place where an empty line counts.** A comment has always
-  ended where its line does, and a doc comment is lines in the same way.
-  Layout still never chooses between two meanings: with the empty line the
-  file is an error, and without it the doc belongs to the declaration below.
+- **The doc of a constructor stands directly above the line that the
+  constructor starts on,** which is the line of its `|` for every
+  constructor but the first.
+- **The doc of a name of its data stands directly above the name.**
+- **Until this is built, a doc comment in either place is an error** that
+  says to put the text into the doc comment of the type, so that none is
+  written there and lost.
 
 ### Examples in a doc comment
 
-An example is a line of Midnite in a doc comment that says something true
-about what the comment documents:
+An example is a line of Midnite in a [doc comment](#doc-comments) that says
+something true about what the comment documents. Today such a line is text
+like the rest of the comment, and nothing reads it:
 
 ````
 ## The first `count` elements, or the whole list when it has no more.
@@ -3292,8 +3344,8 @@ fun take(list : List(a), ~count : Int) : List(a) =
 
 ### Generated documentation
 
-`midnite docs` will write the reference of a module from its doc comments
-and from what the type checker knows:
+`midnite docs` will write the reference of a module from its
+[doc comments](#doc-comments) and from what the type checker knows:
 
 ```
 midnite docs Shape.nite -o reference

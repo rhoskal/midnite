@@ -308,6 +308,25 @@ let files_have_signatures ?library ?runs expected files () =
   check (list string) "signatures" expected
     (Type_checker.signatures (entry (checked_files ?library ?runs files)))
 
+(* The doc comments of the files of a program that have any, the entry last:
+   the name of each file, the summary of its module, and each name that has a
+   doc comment with the summary of it. *)
+let files_have_docs ?library expected files () =
+  check
+    (list (triple string (option string) (list (pair string string))))
+    "doc comments" expected
+    (List.filter_map
+       (fun (checked : Type_checker.checked) ->
+         if checked.module_doc = None && checked.docs = [] then None
+         else
+           Some
+             ( Option.value checked.name ~default:"(no header)",
+               Option.map Doc_comment.summary checked.module_doc,
+               List.map
+                 (fun (name, doc) -> (name, Doc_comment.summary doc))
+                 checked.docs ))
+       (checked_files ?library files).modules)
+
 (* A module to import: two types with their constructors and one without, a
    type that it keeps to itself, and values of each. *)
 let shape =
@@ -10761,6 +10780,110 @@ main = f('a')|});
                [
                  ("A.nite", "module A exposing (f)\nf = 1");
                  ("main.nite", "import A\nmain = A.f + True");
+               ]);
+        ] );
+      ( "doc comments",
+        [
+          test_case "of a module and of what it declares, in source order"
+            `Quick
+            (files_have_docs
+               [
+                 ( "Shape",
+                   Some "Shapes and their sizes.",
+                   [
+                     ("unit", "The smallest shape.");
+                     ("Shape", "A shape.");
+                     ("area", "The area of a shape.");
+                     ("double", "Private, and documented all the same.");
+                   ] );
+               ]
+               [
+                 ( "Shape.nite",
+                   "## Shapes and their sizes.\n\
+                    module Shape exposing (Shape(..), area, unit)\n\n\
+                    ## The smallest shape.\n\
+                    unit = Square(1)\n\n\
+                    ## A shape.\n\
+                    type Shape = Square(Int)\n\n\
+                    ## The area\n\
+                    ## of a shape.\n\
+                    ##\n\
+                    ## It is a whole number.\n\
+                    fun area(shape) =\n\
+                   \  match shape with\n\
+                   \  | Square(side) -> double(side) div 2 * side\n\
+                   \  end\n\n\
+                    ## Private, and documented all the same.\n\
+                    fun double(n) = n * 2\n\n\
+                    fun undocumented(n) = n" );
+               ]);
+          test_case "of a file without a header" `Quick
+            (files_have_docs
+               [ ("(no header)", None, [ ("main", "What this prints.") ]) ]
+               [ ("main.nite", "## What this prints.\nmain = 1") ]);
+          test_case "of a module that the entry imports" `Quick
+            (files_have_docs
+               [
+                 ("Geometry.Shape", Some "Shapes.", [ ("side", "One side.") ]);
+                 ("(no header)", None, [ ("main", "Twice a side.") ]);
+               ]
+               [
+                 ( "Geometry/Shape.nite",
+                   "## Shapes.\n\
+                    module Geometry.Shape exposing (side)\n\
+                    ## One side.\n\
+                    side = 2" );
+                 ( "main.nite",
+                   "import Geometry.Shape as Shape\n\
+                    ## Twice a side.\n\
+                    main = Shape.side * 2" );
+               ]);
+          test_case "of a module of the library, a foreign fun included" `Quick
+            (files_have_docs
+               ~library:
+                 (with_unit
+                    "## One thing.\n\
+                     module Unit exposing (twice, four_times)\n\
+                     ## Twice a number.\n\
+                     foreign fun twice(n : Int) : Int\n\
+                     ## Four times a number.\n\
+                     fun four_times(n) = twice(twice(n))")
+               [
+                 ( "Unit",
+                   Some "One thing.",
+                   [
+                     ("twice", "Twice a number.");
+                     ("four_times", "Four times a number.");
+                   ] );
+               ]
+               [ ("main.nite", "import Unit\nmain = Unit.four_times(1)") ]);
+          test_case "a program without any" `Quick
+            (files_have_docs []
+               [
+                 ("A.nite", "# Not a doc.\nmodule A exposing (one)\none = 1");
+                 ("main.nite", "import A\n# Nor this.\nmain = A.one");
+               ]);
+          test_case "a doc comment changes no type" `Quick
+            (files_have_signatures
+               [ "fun inc(n : Int) : Int"; "main : Int" ]
+               [
+                 ( "main.nite",
+                   "## One more.\n\
+                    ##\n\
+                    ## ```\n\
+                    ## inc(1) == \"two\"\n\
+                    ## ```\n\
+                    fun inc(n) = n + 1\n\
+                    ## Two.\n\
+                    main = inc(1)" );
+               ]);
+          test_case "a doc comment in the wrong place stops the program" `Quick
+            (files_reject
+               "A.nite:2:1: this doc comment is not directly above a \
+                declaration"
+               [
+                 ("A.nite", "module A exposing (one)\n## One.\n\none = 1");
+                 ("main.nite", "import A\nmain = A.one");
                ]);
         ] );
       ( "long programs",
