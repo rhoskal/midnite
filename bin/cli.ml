@@ -113,3 +113,64 @@ let compile ?runs ?(refuses = fun _ -> None) ~emit path =
                 prerr_string (Common.Diagnostics.render ~source diagnostic);
                 prerr_newline ();
                 Error (Printf.sprintf "could not compile %s" path)))
+
+let source path =
+  match Loader.standard_source ~library:Standard_library.modules path with
+  | Some source -> Some source
+  | None -> (
+      match In_channel.with_open_bin path In_channel.input_all with
+      | exception Sys_error _ -> None
+      | source -> Some source)
+
+let report (diagnostic : Common.Diagnostics.t) =
+  (match source diagnostic.location.filename with
+  | Some source -> prerr_string (Common.Diagnostics.render ~source diagnostic)
+  | None ->
+      Printf.eprintf "%s: error: %s\n"
+        (Common.Location.to_string diagnostic.location)
+        diagnostic.message);
+  prerr_newline ()
+
+(* The exit code a shell reports when it cannot find the command. *)
+let command_not_found = 127
+
+(* The file that takes what Node.js writes. A module is named after a Midnite
+   module, which has no dash in its name, so this is the file of none. *)
+let output_file = "midnite-output.txt"
+
+let run_node ?(capture = false) files arguments =
+  match
+    let directory = Filename.temp_dir "midnite-" "" in
+    let files = if capture then (output_file, "") :: files else files in
+    let path name = Filename.concat directory name in
+    (* A module with a dotted name is in directories, and the modules of the
+       standard library are one directory down. *)
+    let directories = List.map path (module_directories (List.map fst files)) in
+    Fun.protect
+      ~finally:(fun () ->
+        List.iter
+          (fun (name, _) ->
+            if Sys.file_exists (path name) then Sys.remove (path name))
+          files;
+        List.iter
+          (fun made -> if Sys.file_exists made then Sys.rmdir made)
+          directories;
+        Sys.rmdir directory)
+      (fun () ->
+        List.iter (fun (name, text) -> write_module ~directory name text) files;
+        flush stdout;
+        let status =
+          Sys.command
+            (Filename.quote_command "node"
+               ?stdout:(if capture then Some (path output_file) else None)
+               (List.map path arguments))
+        in
+        ( status,
+          if capture then
+            In_channel.with_open_bin (path output_file) In_channel.input_all
+          else "" ))
+  with
+  | exception Sys_error message -> Error message
+  | status, _ when status = command_not_found ->
+      Error "could not run `node`; is Node.js installed and on your PATH?"
+  | ran -> Ok ran

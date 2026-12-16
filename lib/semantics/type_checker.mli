@@ -336,15 +336,50 @@ val check_program :
     entry with a header then has to define a [main] and list it. An entry
     without a header has to define one either way. *)
 
+type sides = {
+  left : string;  (** The function of the file that gives the left side. *)
+  right : string;  (** The one that gives the right side. *)
+  compared : ty;  (** The type of the two sides, as the example writes it. *)
+}
+(** The two sides of an example that is an [==]. *)
+
+type example = {
+  written_at : Location.t;  (** Where it is written, in its doc comment. *)
+  runs : string;
+      (** The function of the file that gives what the example says: [True], if
+          the example holds. *)
+  sides : sides option;
+      (** Its two sides, if it is an [==], which is what there is to show of one
+          that is [False]. *)
+}
+(** An example of a doc comment that passed type checking. *)
+
+type examples = {
+  of_module : string;  (** The module whose doc comments they are in. *)
+  file : checked;
+      (** The examples as a file of the program, for the backend to compile like
+          any other: a script that nobody wrote, with the imports of an example
+          and with functions that take nothing, the ones that each {!example}
+          names. Such a name has a [$] in it, which no name of a program has. A
+          module with no examples gives a file with nothing in it. *)
+  each : example list;  (** The examples, in the order they were given. *)
+  printed : printed_type list;
+      (** Every declared type of the program, under the name that an example of
+          this module has for it. *)
+}
+(** The examples of the doc comments of a module, once they passed type
+    checking. *)
+
 val check_examples :
   library:(string * string) list ->
   program ->
   module_name:string ->
   Ast.expr list ->
-  (unit, Diagnostics.t) result
+  (examples, Diagnostics.t) result
 (** [check_examples ~library program ~module_name examples] type checks the
     examples of the doc comments of a module of [program], each an expression,
-    in order. [library] is the one that the program was checked with.
+    in order, and gives them back as a file that can be compiled. [library] is
+    the one that the program was checked with.
 
     An example is checked the way a file that uses the module would have it:
     with what every file has without an import, and with the module itself as a

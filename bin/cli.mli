@@ -48,3 +48,25 @@ val compile :
     If the program has a problem, the diagnostic is printed to standard error,
     with the line it is about from the file it is about, and the result is a
     short [Error] saying that compilation failed. *)
+
+val source : string -> string option
+(** [source path] is the text of the file that a diagnostic names as [path]: a
+    file of the standard library, which is inside the compiler, or a file that
+    can be read. *)
+
+val report : Common.Diagnostics.t -> unit
+(** [report diagnostic] prints a diagnostic to standard error, with the line it
+    is about from the file it is about, and an empty line after it. *)
+
+val run_node :
+  ?capture:bool ->
+  (string * string) list ->
+  string list ->
+  (int * string, string) result
+(** [run_node files arguments] writes [files] into a directory of their own,
+    each where its name says, as {!write_module} does, runs [node] with
+    [arguments], which are names of files among them, and removes the directory
+    again, whatever happened. It is the exit code of [node], and with
+    [~capture:true] what it wrote to standard output, which is otherwise the
+    empty text and goes where the output of the command goes. An [Error] is a
+    file that could not be written, or [node] itself not being there. *)

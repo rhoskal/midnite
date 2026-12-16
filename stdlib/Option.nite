@@ -3,7 +3,12 @@
 ## A function that has one way to have no answer gives back an `Option`, as
 ## `List.first` does for a list that is empty. Every file has `Option`,
 ## `Some` and `None` without an import.
-module Option exposing (Option(..), with_default, map, and_then)
+module Option exposing
+  ( Option(..)
+  , with_default
+  , map
+  , and_then
+  )
 
 ## A value that may not be there: `Some` with the value, or `None`.
 ##

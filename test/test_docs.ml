@@ -547,12 +547,12 @@ let checked_examples ?(library = Standard_library.modules) files =
 
 let examples_pass files () =
   match checked_examples files with
-  | Ok () -> ()
+  | Ok _ -> ()
   | Error diagnostic -> fail diagnostic.message
 
 let example_error files =
   match checked_examples files with
-  | Ok () -> fail "expected a mistake in an example"
+  | Ok _ -> fail "expected a mistake in an example"
   | Error diagnostic -> diagnostic
 
 let examples_fail_with expected files () =
@@ -673,6 +673,241 @@ let test_examples_in_order () =
             one = 1" );
        ])
 
+(* What checking the examples gives back for [midnite test] to run: the
+   examples of each module that has some, each with the function that the
+   file of the examples has for it and, if it is an [==], with the functions
+   for its two sides and their type. *)
+let test_examples_come_back () =
+  let files =
+    [
+      ("Bare.nite", "module Bare exposing (zero)\nzero = 0");
+      ( "T.nite",
+        "module T exposing (one, sizes, Size(..))\n\
+         import Bare\n\
+         ## A size.\n\
+         type Size = Small | Big(Int)\n\
+         ## One.\n\
+         ##\n\
+         ## ```\n\
+         ## T.one == 1\n\
+         ## T.one < 2\n\
+         ## ```\n\
+         one = 1\n\
+         ## Sizes.\n\
+         ##\n\
+         ## ```\n\
+         ## T.sizes == [Some(T.Big(1))]\n\
+         ## T.sizes /= []\n\
+         ## ```\n\
+         sizes = [Some(Big(1))]" );
+    ]
+  in
+  match checked_examples files with
+  | Error diagnostic -> fail diagnostic.message
+  | Ok examples ->
+      check
+        (list (pair string (list (pair string (option string)))))
+        "a module with no example is not among them"
+        [
+          ( "T",
+            [
+              ("T.nite:8:4 example$1", Some "left$1 right$1 Int");
+              ("T.nite:9:4 example$2", None);
+              ( "T.nite:15:4 example$3",
+                Some "left$3 right$3 List(Option(T.Size))" );
+              ("T.nite:16:4 example$4", None);
+            ] );
+        ]
+        (List.map
+           (fun (examples : Type_checker.examples) ->
+             ( examples.of_module,
+               List.map
+                 (fun (example : Type_checker.example) ->
+                   ( Printf.sprintf "%s:%d:%d %s" example.written_at.filename
+                       example.written_at.position.line
+                       example.written_at.position.column example.runs,
+                     Option.map
+                       (fun (sides : Type_checker.sides) ->
+                         Printf.sprintf "%s %s %s" sides.left sides.right
+                           (Type_checker.string_of_ty sides.compared))
+                       example.sides ))
+                 examples.each ))
+           examples);
+      check (list string)
+        "the file of the examples has a function for each, which takes nothing"
+        [
+          "fun example$1() : Bool";
+          "fun left$1() : Int";
+          "fun right$1() : Int";
+          "fun example$2() : Bool";
+          "fun example$3() : Bool";
+          "fun left$3() : List(Option(T.Size))";
+          "fun right$3() : List(Option(T.Size))";
+          "fun example$4() : Bool";
+        ]
+        (List.concat_map
+           (fun (examples : Type_checker.examples) ->
+             Type_checker.signatures examples.file)
+           examples);
+      check
+        (list (list string))
+        "and the imports of an example: what every file has, and its module"
+        [ List.map fst Loader.defaults @ [ "T" ] ]
+        (List.map
+           (fun (examples : Type_checker.examples) ->
+             List.map
+               (fun (import : Type_checker.import) -> import.module_name)
+               examples.file.imports)
+           examples)
+
+(* A script exposes nothing, so an example in one of its doc comments is one
+   that nothing could run. *)
+let test_examples_in_a_script () =
+  let said files =
+    match Reference.no_examples_in_a_script (checked_program files) with
+    | Ok () -> None
+    | Error diagnostic ->
+        Some
+          ( Printf.sprintf "%s:%d:%d: %s" diagnostic.location.filename
+              diagnostic.location.position.line
+              diagnostic.location.position.column diagnostic.message,
+            diagnostic.hint )
+  in
+  let one =
+    ( "T.nite",
+      "module T exposing (one)\n\
+       ## One.\n\
+       ##\n\
+       ## ```\n\
+       ## T.one == 1\n\
+       ## ```\n\
+       one = 1" )
+  in
+  check
+    (option (pair string (option string)))
+    "an example in a script"
+    (Some
+       ( "main.nite:5:4: this example is in the doc comment of `main`, and a \
+          script exposes nothing",
+         Some
+           "an example is written the way a file that uses the module writes \
+            it, and no file can import a script; give the file a header that \
+            lists `main`, or name what the block holds if it is not a list of \
+            examples, as in ```` ```midnite ````" ))
+    (said
+       [
+         one;
+         ( "main.nite",
+           "import T\n\
+            ## Twice one.\n\
+            ##\n\
+            ## ```\n\
+            ## main == 2\n\
+            ## ```\n\
+            main = T.one * 2" );
+       ]);
+  check
+    (option (pair string (option string)))
+    "a script without one, whose modules have some" None
+    (said [ one; ("main.nite", "import T\n## Twice one.\nmain = T.one * 2") ]);
+  check
+    (option (pair string (option string)))
+    "an entry that is a module" None (said [ one ])
+
+(* How the code of the standard library is laid out, until a formatter says
+   it: a pipeline has its value on one line and each [|>] on the next, an
+   [if] ends its line with [then] and has [else] on a line of its own, and a
+   header lists one name to a line with the comma in front. A doc comment is
+   not code, and an example in one is a line. *)
+let test_library_layout () =
+  (* A line of code without what a string or a character holds, and without
+     a comment at its end. *)
+  let code line =
+    let buffer = Buffer.create (String.length line) in
+    let rec outside index =
+      if index < String.length line then
+        match line.[index] with
+        | '#' -> ()
+        | ('"' | '\'') as quote ->
+            Buffer.add_char buffer quote;
+            inside quote (index + 1)
+        | character ->
+            Buffer.add_char buffer character;
+            outside (index + 1)
+    and inside quote index =
+      if index < String.length line then
+        match line.[index] with
+        | '\\' -> inside quote (index + 2)
+        | character when character = quote ->
+            Buffer.add_char buffer quote;
+            outside (index + 1)
+        | _ -> inside quote (index + 1)
+    in
+    outside 0;
+    String.trim (Buffer.contents buffer)
+  in
+  let words line =
+    String.split_on_char ' ' line |> List.filter (fun word -> word <> "")
+  in
+  let count needle line =
+    let rec from index found =
+      if index + String.length needle > String.length line then found
+      else if String.sub line index (String.length needle) = needle then
+        from (index + String.length needle) (found + 1)
+      else from (index + 1) found
+    in
+    from 0 0
+  in
+  List.iter
+    (fun (name, source) ->
+      let lines = String.split_on_char '\n' source in
+      List.iteri
+        (fun index line ->
+          let at = Printf.sprintf "%s.nite:%d: %s" name (index + 1) line in
+          let line = code line in
+          if count "|>" line > 0 then
+            check bool
+              ("a `|>` starts its line, and is the only one: " ^ at)
+              true
+              (String.starts_with ~prefix:"|> " line && count "|>" line = 1);
+          if List.mem "then" (words line) then
+            check bool
+              ("`then` ends its line: " ^ at)
+              true
+              (String.ends_with ~suffix:" then" line);
+          if List.mem "else" (words line) then
+            check bool
+              ("`else` has a line of its own: " ^ at)
+              true
+              (line = "else" || String.starts_with ~prefix:"else if " line))
+        lines;
+      let rec header = function
+        | [] -> fail (name ^ " has no header")
+        | line :: rest when String.starts_with ~prefix:"module " line ->
+            check string
+              ("the header of " ^ name ^ " ends its first line with `exposing`")
+              (Printf.sprintf "module %s exposing" name)
+              line;
+            let rec listed first = function
+              | "  )" :: _ -> ()
+              | line :: rest ->
+                  check bool
+                    (Printf.sprintf "a name to a line in the header of %s: %s"
+                       name line)
+                    true
+                    (String.starts_with
+                       ~prefix:(if first then "  ( " else "  , ")
+                       line
+                    && count "," line = if first then 0 else 1);
+                  listed false rest
+              | [] -> fail ("the header of " ^ name ^ " is not closed")
+            in
+            listed true rest
+        | _ :: rest -> header rest
+      in
+      header lines)
+    Standard_library.modules
+
 (* The names that the pages of [library] show without an example, each with
    its module in front. *)
 let without_example library =
@@ -693,7 +928,7 @@ let test_library_examples () =
   (match
      Reference.check_examples ~library program (Reference.of_library program)
    with
-  | Ok () -> ()
+  | Ok _ -> ()
   | Error diagnostic ->
       fail
         (Printf.sprintf "%s:%d: %s" diagnostic.location.filename
@@ -737,7 +972,7 @@ let test_library_examples () =
   match
     Reference.check_examples ~library program (Reference.of_library program)
   with
-  | Ok () -> fail "an example of the wrong type was taken"
+  | Ok _ -> fail "an example of the wrong type was taken"
   | Error diagnostic ->
       check string "the file" "midnite/Unit.nite" diagnostic.location.filename;
       check string "the message"
@@ -754,6 +989,8 @@ let () =
           test_case "a script has none" `Quick test_script_has_no_page;
           test_case "a module with dots in its name" `Quick test_dotted_names;
           test_case "the standard library" `Quick test_library_pages;
+          test_case "how the code of the standard library is laid out" `Quick
+            test_library_layout;
           test_case "a mistake in the library" `Quick test_library_error;
           test_case "what a name between backticks leads to" `Quick test_targets;
           test_case "files that would be one" `Quick test_clashes;
@@ -761,6 +998,9 @@ let () =
       ( "examples",
         [
           test_case "in the order of the page" `Quick test_examples_in_order;
+          test_case "come back as a file that can be compiled" `Quick
+            test_examples_come_back;
+          test_case "a script has none" `Quick test_examples_in_a_script;
           test_case "the ones of the standard library" `Quick
             test_library_examples;
           test_case "written the way a file that uses the module writes it"

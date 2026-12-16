@@ -28,6 +28,8 @@ main : Int =
 - `just run docs Shape.nite -o reference` writes the reference of a module
   from its doc comments, and `just run docs --library -o reference` that of
   the standard library.
+- `just run test Shape.nite` runs the examples in the doc comments of a
+  module and of every module it imports.
 
 See [docs/language.md](docs/language.md) for what the language supports so far,
 [docs/library](docs/library/index.md) for the reference of the standard

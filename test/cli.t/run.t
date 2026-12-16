@@ -2533,7 +2533,7 @@ A mistake in a doc comment stops it, as it stops every command.
 An example in a doc comment is a line of a code block that says nothing about
 what it holds. `midnite docs` checks each one as a file that imports the
 module would, so a call that the function no longer takes gets into no
-reference. No other command reads an example.
+reference. `midnite test` runs them, and no other command reads one.
 
   $ midnite check documented/Rounding.nite
   fun nearest(degrees : Float, ~step : Int) : Int
@@ -2563,19 +2563,97 @@ An example is `True`, so one that is not a `Bool` says nothing.
   midnite: could not compile documented/Halves.nite
   [123]
 
-The examples of the standard library hold. The tests write a program from
-them whose `main` lists where each one is that is not `True`.
+`midnite test` runs the examples of a program: those of the module in the
+file that it is given, and of every module that the file reaches. A script
+has none of its own.
 
-  $ ../library_examples.exe > examples.nite
-  $ grep -A 2 'midnite/Pair.nite' examples.nite | head -n 6
-      Pair("midnite/Pair.nite:11",
-        Pair(1, "one") /= Pair(2, "two")
-      ),
-      Pair("midnite/Pair.nite:12",
-        List.partition([1, 2, 3], fn (n) -> n > 1) == Pair([2, 3], [1])
-      ),
-  $ midnite run examples.nite
-  []
+  $ midnite test documented/Weather.nite
+  The 2 examples of documented/Weather.nite are `True`
+  $ midnite test documented/report.nite
+  The 2 examples of documented/report.nite are `True`
+  $ midnite test documented/Index.nite
+  documented/Index.nite has no examples to run
+
+An example that is not `True` is reported where it is written, and the
+others are run all the same. One that is an `==` shows what its two sides
+are, and one that stops the program says why.
+
+  $ midnite test documented/Sums.nite
+  documented/Sums.nite:18:4: error: this example is `False`
+  
+   18 | ## Sums.total([]) == Sums.Sum(total = 0, count = 1)
+      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  
+  left:  Sums.Sum(total = 0, count = 0)
+  right: Sums.Sum(total = 0, count = 1)
+  
+  documented/Sums.nite:30:4: error: this example stops the program: division by zero
+  
+   30 | ## Sums.mean(Sums.total([])) == 0
+      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  
+  documented/Sums.nite:39:4: error: this example is `False`
+  
+   39 | ## Sums.positive?(Sums.total([-1]))
+      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  
+  documented/Sums.nite:47:4: error: this example is `False`
+  
+   47 | ## Sums.label(Sums.total([1, 2])) < "4"
+      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  
+  documented/Sums.nite:48:4: error: this example is `False`
+  
+   48 | ## Sums.label(Sums.total([1, 2]))
+      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  
+  left:  "sum: 3"
+  right: "the sum\tis 3"
+  
+  midnite: 5 of the 9 examples of documented/Sums.nite are not `True`
+  [123]
+
+The examples have to pass the type checker first, as they do for
+`midnite docs`, and then none is run.
+
+  $ midnite test documented/Halves.nite
+  documented/Halves.nite:7:4: error: an example in a doc comment is `True`, but this is an Int
+  
+   7 | ## Halves.half(7)
+     |    ^^^^^^^^^^^^^^
+  
+  hint: write what the expression gives after `==`, as in `List.length([1, 2]) == 2`; a block of code that is not a list of examples names what it holds, as in ```` ```midnite ````
+  
+  midnite: could not compile documented/Halves.nite
+  [123]
+
+No file can import a script, so an example in a doc comment of one is a line
+that nothing could run.
+
+  $ midnite test documented/noted.nite
+  documented/noted.nite:4:4: error: this example is in the doc comment of `twice`, and a script exposes nothing
+  
+   4 | ## twice(2) == 4
+     |    ^^^^^^^^^^^^^
+  
+  hint: an example is written the way a file that uses the module writes it, and no file can import a script; give the file a header that lists `twice`, or name what the block holds if it is not a list of examples, as in ```` ```midnite ````
+  
+  midnite: could not compile documented/noted.nite
+  [123]
+
+The command wants a file or the library.
+
+  $ midnite test
+  midnite: name the file of the program whose examples to run, or write --library for the standard library
+  [123]
+  $ midnite test documented/Weather.nite --library
+  midnite: --library runs the examples of the standard library, and takes no file
+  [123]
+
+The examples of the standard library hold.
+
+  $ midnite test --library
+  The 129 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

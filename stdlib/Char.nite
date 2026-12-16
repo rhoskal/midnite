@@ -2,7 +2,12 @@
 ##
 ## A `Char` is one character, and the number that Unicode gives it is what
 ## two of them are compared by.
-module Char exposing (to_int, to_string, digit?, whitespace?)
+module Char exposing
+  ( to_int
+  , to_string
+  , digit?
+  , whitespace?
+  )
 
 ## The number that Unicode gives the character.
 ##

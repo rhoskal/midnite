@@ -16,8 +16,8 @@ Use `nix develop` or direnv for the development environment.
 
 ## Layout
 
-- `bin/` — command-line interface. `build`, `run`, `check` and `docs` work;
-  `fmt` and `repl` are stubs until the syntax settles.
+- `bin/` — command-line interface. `build`, `run`, `check`, `docs` and
+  `test` work; `fmt` and `repl` are stubs until the syntax settles.
 - `lib/` — compiler implementation: `frontend` (lexer, parser, and the loader
   that follows imports), `semantics` (type inference and checking), `backend`
   (JavaScript), `docs` (the reference that `midnite docs` writes), and shared
@@ -49,6 +49,10 @@ raise it instead of working around the rule.
   such parameters come last.
 - **No overloading.** A plain arithmetic operator works on `Int`s and its
   dotted twin on `Float`s; the two types never mix implicitly.
+- **An `Int` is a 64-bit signed integer, and arithmetic whose answer does
+  not fit stops the program.** It neither wraps round nor grows. The
+  JavaScript backend does not hold this yet, which is a limit of that
+  backend.
 - **Few operators.** A function is the default, and a new operator has to
   earn its place. The aim is a language that does not fill up with symbols,
   as Haskell's libraries do, not one that never gets another. A pipe, `|>`,
@@ -95,7 +99,7 @@ raise it instead of working around the rule.
   line of Midnite that is `True`, written the way a file that uses the
   module writes it, so only what a module exposes has one. `midnite docs`
   checks the examples and writes the reference of a module from the doc
-  comments. Nothing runs the examples of a program yet.
+  comments, and `midnite test` runs them.
 - **When unsure, pick the stricter rule.** Loosening a rule later breaks no
   program; tightening one does.
 - **JavaScript is a stepping stone to a native backend.** Do not shape the
@@ -168,13 +172,23 @@ raise it instead of working around the rule.
   The HTML is what `cmarkit` makes of it, whose output can change between
   versions, so a test looks for the parts of a page and not for a whole one.
 - An example is read after the program has passed, and only by
-  `midnite docs`. `Example` finds the examples of a doc comment and parses
-  each one where it is written, so a location in it is a place in the file.
+  `midnite docs` and `midnite test`. `Example` finds the examples of a doc
+  comment and parses each one where it is written, so a location in it is a
+  place in the file.
   The type checker keeps the interfaces of a program that it checked, and
   checks an example against them as the one declaration of a file that
   imports the module, so a message is the one that such a file gets. Where
   it would speak of an import or name a declaration, it speaks of the
   example. `Docs.Reference` says which examples a page has.
+- To be run, the examples of a module are a file. The type checker gives
+  them back as one, a script that nobody wrote: it has the imports of an
+  example and a function for each, `example$1`, and for one that is an `==`
+  a function for each side with the type of the two. The backend compiles
+  that file like any other, beside the module, and writes a runner that
+  calls each example on its own and prints a line for each that is not
+  `True`. `midnite test` reads those lines and reports each as a
+  diagnostic, where the example is written. Nothing in a compiled program
+  knows of examples.
 - The lexer never fails; invalid input becomes an error token that the parser
   reports. Expressions are parsed with a Pratt parser.
 - A doc comment is not a token. The lexer keeps its lines beside the token
@@ -219,8 +233,13 @@ raise it instead of working around the rule.
   library's functions, `List.head` for `List.first`, and each row has a
   test. A module of the library has a doc comment and so has everything that
   it exposes, with code between backticks and with an example; a test checks
-  that each is there. `test/library_examples.ml` writes a program from the
-  examples of the library, and the CLI test runs it: each one is `True`.
+  that each is there. The CLI test runs the examples of the library with
+  `midnite test --library`: each one is `True`. The code of the library is
+  laid out by the rules that `docs/language.md` gives for `midnite fmt`,
+  which are a pipeline with each `|>` on a line of its own, an `if` that
+  ends its line with `then` and has `else` on a line to itself, and a
+  header with one name to a line and the comma in front; a test checks
+  that.
   The doc comment is where a new function is described: its page in
   `docs/library` is written from it, a rule in `docs/library/dune` fails
   the tests when the two differ, and a new module gets a rule there.
