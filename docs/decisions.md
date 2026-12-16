@@ -1147,6 +1147,148 @@ are the choices in the rest that someone will want to reopen.
   `False` there, as they are outside a generic function. On a native backend
   it is a comparison of bytes, passed to a generic function like any other.
 
+## Why doc comments are this way
+
+[Doc comments](language.md#doc-comments) are designed and not built yet,
+with [the examples in them](language.md#examples-in-a-doc-comment) and
+[the reference](language.md#generated-documentation) that `midnite docs`
+writes from them. A doc has two readers, that command and an editor that
+shows the doc of a name, and Elixir is the model for what one is: it belongs
+to a module or a declaration, it is text with markup, and tools read it.
+These are the choices in the rest that someone will want to reopen.
+
+- **A doc comment is a comment with a second `#`.** Elixir writes a doc as
+  an attribute that holds a string, `@doc """…"""`, which would take an
+  attribute syntax and a string that spans lines, and the language has
+  neither. Gleam and Rust write `///` beside their `//`, a comment with one
+  mark more, and `##` is that. It is exactly two, as Rust's is exactly
+  three, where `////` is only a comment: a row of `#` stays a comment, and a
+  doc comment is commented out by a `#` in front of each line.
+- **The doc of a module stands above its header, with no marker of its
+  own.** Rust has `//!` and Gleam has `////` for it, and nothing in a file
+  of theirs declares the module, so there is nothing for its doc to stand
+  above. Here the header is that line, and one rule covers a module and a
+  `fun`. A second marker would let a script have a doc, and would keep a
+  long doc from pushing the header down the file. It would also be a
+  second thing to learn that differs from the first by a character. Elm
+  puts the doc after the `module` line and before the imports, with the
+  marker of every other doc. Then only an empty line tells the doc of a
+  module from the doc of its first declaration, in a file without imports,
+  and whitespace would decide what a comment means.
+- **A script has no doc of its own.** There is no header for it to stand
+  above, and nothing imports a script, so no reference would show it.
+  Allowing one later breaks no program.
+- **A doc comment stands directly above its declaration, and an empty line
+  between them is an error.** Rust reads a doc comment as an attribute of
+  the next item, so empty lines and comments can come between. Gleam did
+  nearly that, and its changelog tells what it cost: a definition that was
+  commented out left its doc to be joined with the doc of the next one,
+  until 1.4 cut it off at the `//` comment and 1.14 added a warning for it.
+  With "directly above", what a doc belongs to is seen at a glance and that
+  mistake is an error at the doc that was left behind. OCaml goes by empty
+  lines as well: a `(** … *)` with one after it belongs to nothing. It is
+  the stricter rule, and it is the first that lets an empty line decide
+  whether a file compiles. It does not let
+  one decide what a file means, which is what "whitespace is not
+  significant" is there to prevent. A comment was always a matter of lines.
+- **A doc comment in the wrong place is an error.** Rust warns about one on
+  a statement, OCaml warns about one that it cannot attach, and Elixir warns
+  and drops a doc on a private function. There are no warnings here, and
+  the other choice is to drop the text without a word, as the lexer did
+  before: someone would write the doc of a constructor and never learn that
+  nothing reads it.
+- **A declaration carries a doc whether its module exposes it or not.**
+  Only what is exposed is in a reference, so the stricter rule is that only
+  that takes a `##`. The marker would then be a second place that says what
+  is public, and taking a name out of a header would make an error of a
+  comment far below it. The editor is the reader of such a doc, for whoever
+  works on the file. Rust, Gleam and OCaml allow it.
+- **A declaration of a `let` block carries none.** Nothing outside its
+  expression can name it, so it has no user to write for. Allowing it later
+  breaks no program.
+- **The constructors of a type and the names of their data wait.** Gleam,
+  Rust and OCaml document each, and a record wants it for its fields. It
+  has a place in the design, directly above the constructor or the name,
+  and that place is an error until it is built, so that a doc written there
+  is not lost. Until then a type says in its own doc what its constructors
+  are, which is how the library's first three types read best anyway.
+- **The lexer hands the parser the doc comments beside the tokens, not
+  among them.** As a token, a doc comment would be one more thing that can
+  follow any expression: every place that reads ahead would have to step
+  over it, and every "expected …, but found …" would have to know it. Kept
+  beside the token that follows it, the declarations ask for it and nothing
+  else sees it, and a doc comment that nothing asked for is reported when
+  that token is read. The lexer still fails nowhere, and still drops a `#`
+  comment.
+- **The text is Markdown, and all of it.** The protocol that editors speak
+  with a language server takes the text of a hover as Markdown, so a doc
+  goes to an editor as it was written. OCaml has a markup of its own, with
+  `[code]` and `{b bold}`, and every reader of it needs that tool. A part
+  of Markdown that the compiler defines would be a dialect: text that one
+  reader shows as a list and another as a paragraph.
+- **The first paragraph is the summary.** Rust takes everything before the
+  first empty line, and Elixir's tools take the first line. OCaml's older
+  tool takes the first sentence, up to a dot with a blank after it, and so
+  `e.g.` ends one. A doc that starts with an empty line would
+  have no summary, so the first line has text. That the last has it too is
+  only so that a doc has one spelling.
+- **There are no tags yet, and their line is kept free.** `@since` has
+  nothing to say while the version of the library is the compiler's and
+  nothing is published, and a tag that no tool reads is text that rots.
+  They are wanted later (see the open questions). A line that starts with
+  `@` and a name is an error until then, by the reasoning that makes `${`
+  an error in a string: if it were plain text today, the day it becomes a
+  tag would change what every doc that has such a line says.
+- **An example is an expression that is `True`.** Elixir writes an example
+  as it would look in its shell, `iex>` and then what is printed, which
+  needs a prompt, a printed form for every value and a rule for the values
+  that have none. Rust runs a block of code and has it check itself with
+  `assert_eq!`. Elm's convention is the third, `expr == value`, and it is
+  already a Midnite expression of type `Bool`: no prompt, no new syntax,
+  and the type checker checks all of it. `midnite repl` and `midnite test`
+  are stubs, and this form waits for neither. The very first notes had a
+  prompt and the type of the answer after it; the type is in the signature
+  that a reference shows above the doc.
+- **An example is written from outside its module.** Inside `List.nite` the
+  function is `take`, and nobody who reads the reference can write that:
+  for them it is `List.take`. So an example is a line of a file that uses
+  the module, and it documents the call that its reader will write.
+- **A block with nothing after its backticks holds examples.** Rust reads
+  such a block as Rust and runs it, so the plain way to write code in a doc
+  is the one that is checked. A piece of a program, such as a declaration,
+  is no expression and cannot be an example: it is marked as
+  ```` ```midnite ```` and shown as it is. Checking those as well needs a
+  rule for what such a piece is, and can come later.
+- **The commands that compile do not read examples.** Checking them on
+  every build is the stricter rule, and it would make the files of a
+  program depend on its comments: an example in `Option` that calls
+  `List.first` would have `Option` load `List`, which imports `Option`. So
+  the examples are checked where the docs are read, by `midnite docs`, and
+  will be run by `midnite test`.
+- **No name between backticks is checked.** Backticks hold any code, a
+  parameter as often as a function, so a name there that nothing declares
+  cannot be an error. Rust checks a name that is written as a link,
+  `[Name]`, and warns when it leads nowhere. That would be a form of its
+  own here too (see the open questions). The reference makes a link of a
+  code span that is exactly a name it documents, which can only add.
+- **The reference is HTML, and Markdown beside it.** HTML is what a reader
+  of a library wants, and it takes a library to turn Markdown into it:
+  `cmarkit`, the compiler's first dependency beside its command line. A
+  renderer written here would be the dialect again. Markdown needs none of
+  that, since a doc is Markdown already, and it is what a forge shows.
+- **The library's reference is committed, and generated.** The tables of
+  functions in the language reference were written by hand, and a doc
+  comment beside each would be the same sentence a second time. So the
+  tables are what `midnite docs --library` writes, a test keeps them equal
+  to the doc comments, and nobody edits them. The reference still says by
+  hand what holds for the library as a whole.
+- **A page shows a declaration as its own file writes it,** which is what
+  `midnite check` prints: `fun area(shape : Shape) : Float` on the page of
+  `Shape`. An example on that page says `Shape.area`. Those are the two
+  views that a module has, from its own file and from a file that uses it,
+  and a page has one of each: the declaration is the author's, and the call
+  is the reader's.
+
 ## Grammar constraints
 
 Found with throwaway LALR(1) grammars covering declarations, calls, `if`,
@@ -1566,3 +1708,30 @@ as chosen parses without conflicts. These are the walls nearby:
   cannot look at `App.main` and has to test the functions that `main` is
   built from. Whether that is enough depends on what `main` becomes with
   effects. Allowing the import later breaks no program.
+- **Tags in a doc comment.** Wanted, and not designed. The first would say
+  since which version something is there and that it should no longer be
+  used, and neither has a reader yet: the version of the library is the
+  compiler's, and a warning for a name that is on its way out is one that
+  the compiler does not have. Open: whether a tag is a line of the text, as
+  `@since 0.1.0` is in OCaml, or stands beside the text, as Elixir's
+  `@doc since: "1.3.0"` does, which keeps it out of the Markdown; which tags
+  there are, since one that nothing checks is text under another name; and
+  whether a name that is marked as no longer to be used is an error for the
+  commands that compile, which is the question of what `midnite lint` asks
+  for. A line that starts with `@` and a name is an error in a doc comment
+  until then, so the first form stays free.
+- **What an example can still be given.** Each of these was left out as the
+  stricter choice, and adding it breaks no doc comment: another module of
+  the program in an example, which sees only its own module and what every
+  file has; a piece of a program that is checked, where ```` ```midnite ````
+  is only shown; an example in the doc comment of a script; and a link to a
+  name that the compiler checks, where a name between backticks is code and
+  nothing more. Not on this list, because nothing is designed: an example of
+  something that fails.
+- **What `midnite test` runs.** The command is a stub. Its first job is
+  known: the examples in the doc comments of a program, each of which has to
+  be `True`. Open: which modules it covers, the one that the command names
+  or everything that it reaches; how an example that is `False` is
+  reported, since the two sides of its `==` are what a reader wants to see;
+  and what a test is beside an example, which waits for effects as much as
+  `main` does.
