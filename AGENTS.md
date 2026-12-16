@@ -82,6 +82,13 @@ raise it instead of working around the rule.
   and its error is a declared type, never a `String`. Nothing returns a
   `Result` yet, and an arithmetic operation with no answer still stops the
   program.
+- **A doc comment belongs to what it documents.** `##` starts each of its
+  lines, and it stands directly above the header of a module, a type, a
+  function or a top-level value, with no empty line between the two.
+  Anywhere else it is an error: a `#` comment is for the reader of the code.
+  Its text is Markdown with the summary first, and an example in it is a
+  line of Midnite that is `True`, written the way a file that uses the
+  module writes it. This is designed and not built yet.
 - **When unsure, pick the stricter rule.** Loosening a rule later breaks no
   program; tightening one does.
 - **JavaScript is a stepping stone to a native backend.** Do not shape the

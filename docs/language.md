@@ -6,7 +6,7 @@ a program declares, with pattern matching, inferred types, generic functions
 and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library),
 compiled to JavaScript. Features that are designed but not built yet, such as
-a string that spans lines, are
+a string that spans lines and [doc comments](#doc-comments), are
 [at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -3113,9 +3113,10 @@ not of the language, and so does running out of memory:
 
 ## Designed, not implemented yet
 
-The compiler rejects everything in this section today. The design is settled
-enough to write down, so that new work heads the same way. The points still
-open are in [decisions.md](decisions.md).
+The compiler rejects everything in this section today, except a
+[doc comment](#doc-comments), which it reads as a comment. The design is
+settled enough to write down, so that new work heads the same way. The points
+still open are in [decisions.md](decisions.md).
 
 ### Standard types
 
@@ -3159,6 +3160,180 @@ What happens to the indentation of the lines is not decided.
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
 
+### Doc comments
+
+A comment that starts with `##` will be a doc comment. It says what a module,
+a type, a function or a value is for, to someone who uses it, and the
+compiler keeps it with what it documents: `midnite docs` writes
+[the reference of a module](#generated-documentation) from the doc comments
+in its source, and an editor will show the doc of a name. A `#` comment is
+for someone who reads the code, and is dropped as before.
+
+````
+## Shapes in the plane, and how large they are.
+module Shape exposing (Shape(..), area)
+
+## A shape: a `Circle` with its radius, or a `Rectangle` with its width and
+## its height.
+type Shape = Circle(Float) | Rectangle(Float, Float)
+
+## The area of a shape.
+##
+## The area of a circle is worked out with 3.14159 for pi.
+##
+## ```
+## Shape.area(Shape.Rectangle(2.0, 3.0)) == 6.0
+## ```
+fun area(shape) =
+  match shape with
+  | Circle(radius) -> 3.14159 *. radius *. radius
+  | Rectangle(width, height) -> width *. height
+  end
+````
+
+This is the one part of this section that the compiler does not reject
+today: a `##` starts a comment like any other, so a doc comment is read and
+dropped, wherever it stands.
+
+- **Each line of a doc comment starts with `##`,** after any indentation,
+  and then comes a space or the end of the line. The text of the line is
+  what follows that space, without the blanks at its end. `##text` is an
+  error that says to write the space.
+- **Exactly two.** Three `#` or more start a plain comment, so a row of them
+  is still a comment, and so is a doc comment with a `#` put in front of
+  each of its lines.
+- **A doc comment is the lines that follow one another,** each on a line of
+  its own. A `##` after code on the same line is an error.
+- **It stands directly above what it documents:** the declaration starts on
+  the line after its last line. An empty line or a `#` comment between the
+  two is an error, and so two doc comments never stand above one
+  declaration.
+- **The doc of a module stands directly above its header,** the `module`
+  line, and has no marker of its own. It is the first thing in its file.
+- **A `type`, a `fun`, a [`foreign fun`](#foreign-functions) and a top-level
+  value each carry one,** `main` included, whether the header exposes the
+  declaration or not. What a module keeps to itself is not in its
+  reference, and its doc is there for whoever works on the file.
+- **A file without a header has no doc of its own.** A doc comment at the
+  top of a script documents its first declaration, if it stands directly
+  above it. What a script is for is said in a `#` comment.
+- **A doc comment anywhere else is an error** that says to start it with one
+  `#`: above an `import`, above a declaration of a `let` block, inside an
+  expression, and at the end of a file.
+- **A constructor and a name of its data will each carry one,** directly
+  above the line that the constructor starts on, which is the line of its
+  `|` for every constructor but the first, and directly above the name.
+  That is not built with the rest. Until it is, such a doc comment is an
+  error that says to put the text into the doc comment of the type.
+- **The text is Markdown,** as CommonMark defines it, and it is what an
+  editor is given to show.
+- **The first paragraph is the summary:** the lines up to the first empty
+  one. A list of what a module exposes shows it beside each name. The first
+  line of a doc comment has text, and so has the last.
+- **A code block stands between two lines of three backticks,** and one that
+  is still open where the doc comment ends is an error. A block with nothing
+  after its first three backticks holds
+  [examples](#examples-in-a-doc-comment).
+- **There are no tags.** Outside a code block, a line that starts with `@`
+  and a lowercase letter, such as `@since 0.1.0`, is an error. It is kept
+  free for them.
+- **Nothing else in the text is checked.** A name between backticks is code
+  like any other, and a name there that nothing declares is not an error.
+- **A doc comment is no part of what a program means.** It changes no type
+  and nothing in the output of a build.
+- **This is the one place where an empty line counts.** A comment has always
+  ended where its line does, and a doc comment is lines in the same way.
+  Layout still never chooses between two meanings: with the empty line the
+  file is an error, and without it the doc belongs to the declaration below.
+
+### Examples in a doc comment
+
+An example is a line of Midnite in a doc comment that says something true
+about what the comment documents:
+
+````
+## The first `count` elements, or the whole list when it has no more.
+##
+## ```
+## List.take([1, 2, 3], ~count = 2) == [1, 2]
+## List.take([1, 2, 3], ~count = 5) == [1, 2, 3]
+## List.take([1, 2, 3], ~count = 0) == []
+## ```
+fun take(list : List(a), ~count : Int) : List(a) =
+````
+
+- **An example is an expression of type `Bool`, and it is `True`.** Most are
+  a call, `==` and what the call gives. One that asks a question needs no
+  `==`: `List.empty?([])`.
+- **The examples of a doc comment are in a code block with nothing after its
+  first three backticks,** one to a line. A line that starts with a blank
+  continues the example above it, and an empty line means nothing.
+- **A block that says what it holds is shown and not checked:**
+  ```` ```midnite ```` for a piece of a program, such as a declaration, and
+  ```` ```text ```` or the name of another language for anything else.
+- **An example is written the way a file that uses the module writes it.**
+  It sees what [every file has](#names-in-scope-without-an-import), and the
+  module that it documents as a plain `import` of it gives it, under its
+  whole name. So a function has its module in front, `Shape.area`, and so
+  has a constructor that no default brings, `Shape.Circle`. It sees no other
+  module of the program yet.
+- **`midnite docs` checks the type of every example,** and a mistake in one
+  is reported like any other, at its place in the doc comment. An example
+  that calls a function in a way the function no longer takes does not get
+  into a reference.
+- **`midnite check`, `midnite build` and `midnite run` do not read
+  examples.** An example can mention a module that its own module does not
+  import, and the files that a program is made of do not depend on its
+  comments.
+- **Nothing runs the examples of a program yet.** `midnite test` will. The
+  tests of the compiler run those of the standard library.
+- **The examples of a script are not checked,** since nothing is outside a
+  script to write them from.
+
+### Generated documentation
+
+`midnite docs` will write the reference of a module from its doc comments
+and from what the type checker knows:
+
+```
+midnite docs Shape.nite -o reference
+midnite docs --library -o reference
+```
+
+- **`midnite docs FILE -o DIR` writes a page for the module in `FILE`** and
+  one for every module of the program that it reaches through its imports,
+  as `midnite build` writes a JavaScript module for each, and an index that
+  lists them with their summaries. The modules of the standard library are
+  not among them.
+- **`midnite docs --library -o DIR` writes the reference of the standard
+  library,** which is inside the compiler, so it is the reference of that
+  compiler's library.
+- **`-o DIR` says where the pages go,** each under the name of its module,
+  as in `Geometry.Shape.html`, beside an `index.html`. The command has no
+  place of its own to write to, so the option is always there, and a
+  directory that is not there is made.
+- **A script has nothing to document:** it exposes nothing, and
+  `midnite docs` on one is an error.
+- **A page shows what the module exposes and nothing else:** its doc, and
+  then each name of its header, in the order of the header, as
+  `midnite check` prints its declaration and with its doc below. A type that
+  is exposed without its constructors is shown without them. A name with no
+  doc comment is shown with its declaration alone.
+- **The types on a page are written the way the module's own file writes
+  them,** as `midnite check` does for that file.
+- **A page is HTML, or Markdown with `--format markdown`.** A doc comment is
+  Markdown already, so the second is the text as it was written, under the
+  declarations.
+- **A name between backticks is a link** when it is exactly the name of
+  something that the reference documents, such as `List.map` or, on the
+  page of its own module, `map`. Any other code between backticks is shown
+  as code.
+- **The reference of the standard library is in `docs/library`,** as
+  Markdown that `midnite docs --library` wrote, and the tables of functions
+  in [the section about the library](#the-standard-library) give way to it.
+  A test fails when the two differ, and one checks that every name the
+  library exposes has a doc comment with an example.
+
 ### Not designed yet
 
 Type aliases, patterns in place of a parameter, conditions and alternatives
@@ -3173,5 +3348,10 @@ a letter, and finding what a reader sees as one character. There are no
 tuples: a [pair](#pair) holds two values, and more belong
 in a type that [names each one](#named-data). `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a
-[function that returns a `Bool`](#predicates). The open questions for some of
-these are in [decisions.md](decisions.md).
+[function that returns a `Bool`](#predicates). In a
+[doc comment](#doc-comments): tags such as `@since`, a link to a name that
+the compiler checks, an example that sees more than its own module, and a
+piece of a program that is checked as the examples are. `midnite test` does
+nothing yet: its first job would be to run the
+[examples](#examples-in-a-doc-comment) of a program. The open questions for
+some of these are in [decisions.md](decisions.md).
