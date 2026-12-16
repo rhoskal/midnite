@@ -846,6 +846,16 @@ let () =
           test_case "mod" `Quick (accepts "Int" "main = 7 mod 2");
           test_case "int division" `Quick (accepts "Int" "main = 7 div 2");
           test_case "int power" `Quick (accepts "Int" "main = 2 ^ 10");
+          test_case "an Int in hexadecimal" `Quick
+            (accepts "Int" "main = 0x1F + -0x10 * 2");
+          test_case "an Int in hexadecimal is not a Float" `Quick
+            (rejects "1:8: `+.` needs a Float on each side, but this is an Int"
+               "main = 0x10 +. 1.0");
+          test_case "a Float is written in decimal" `Quick
+            (hints
+               "`+.` works on Floats; use `+` for Ints, or write this number \
+                as `16.0`"
+               "main = 0x10 +. 1.0");
           test_case "float arithmetic" `Quick
             (accepts "Float" "main = 1.5 +. 2.0 *. 3.0 -. 4.0 /. 2.0 ^. 2.0");
           test_case "negation" `Quick (accepts "Int" "main = -(1 + 2)");
@@ -5560,6 +5570,17 @@ let () =
                "1:12: this `match` does not cover every case: nothing matches \
                 `0`"
                "fun f(n) = match n with | 1 -> 1 | -1 -> 2 end\nmain = 1");
+          test_case "an Int in hexadecimal is the number that it writes" `Quick
+            (rejects "1:39: this branch can never be chosen"
+               "fun f(n) = match n with | 0x41 -> 1 | 65 -> 2 | _ -> 3 end\n\
+                main = 1");
+          test_case "a message writes an Int in decimal, however it is written"
+            `Quick
+            (hints
+               "`65` on line 1 comes first and already matches everything this \
+                pattern does"
+               "fun f(n) = match n with | 0x41 -> 1 | 65 -> 2 | _ -> 3 end\n\
+                main = 1");
           test_case "Ints are never all listed" `Quick
             (hints
                "no list of numbers covers every Int; match the rest with a \

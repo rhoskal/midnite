@@ -5,7 +5,9 @@
 
 (** The kind / shape of a token produced by the lexer. *)
 type token_kind =
-  | Int of int64  (** An integer literal such as [42] or [1_000]. *)
+  | Int of int64
+      (** An integer literal such as [42], [1_000] or, in hexadecimal, [0x1F].
+          The payload is the number, however it is written. *)
   | Float of float  (** A float literal such as [3.14]. *)
   | String of string
       (** A string literal such as ["hello"]. The payload is the text it stands
@@ -117,9 +119,10 @@ val kind_name : token_kind -> string
 (** [kind_name kind] is the name of the constructor, without its payload, for
     example ["Plus"] or ["LowerIdent"]. Intended for debugging and testing. *)
 
-val describe : token_kind -> string
-(** [describe kind] describes a token the way a diagnostic should refer to it,
-    for example ["`+`"] or ["the name `total`"]. *)
+val describe : token -> string
+(** [describe token] describes a token the way a diagnostic should refer to it,
+    for example ["`+`"] or ["the name `total`"]. A number is described as it is
+    written, ["the number `0x1F`"], and not by its value. *)
 
 val to_string : token -> string
 (** [to_string token] returns a human-readable representation of the token.

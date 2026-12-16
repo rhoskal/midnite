@@ -194,10 +194,9 @@ let name_and_spelling kind =
 
 let kind_name kind = fst (name_and_spelling kind)
 
-let describe kind =
-  match (kind, name_and_spelling kind) with
-  | Int n, _ -> Printf.sprintf "the number `%Ld`" n
-  | Float f, _ -> Printf.sprintf "the number `%g`" f
+let describe (tok : token) =
+  match (tok.kind, name_and_spelling tok.kind) with
+  | (Int _ | Float _), _ -> Printf.sprintf "the number `%s`" tok.lexeme
   | String text, _ -> Printf.sprintf "the string `%s`" (string_literal text)
   | Char character, _ ->
       Printf.sprintf "the character `%s`" (char_literal character)

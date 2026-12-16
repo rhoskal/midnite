@@ -42,6 +42,90 @@ away from zero.
   -2.6: round -3, floor -3, ceiling -2, truncate -2
   3.5
 
+An Int can be written in hexadecimal, as the number of a character is
+everywhere else, and it is a pattern like any other Int. Nothing writes a
+number that way, and a text in hexadecimal is not read as a number.
+
+  $ midnite run hexadecimal.nite
+  Report(sum = 541, negative = -16, face = Some('😀'), capital = True, described = ["a line break", "a space", "nothing", "beyond the first plane", "something else"], written = "255", read = None)
+  $ midnite check hexadecimal.nite
+  type Report = Report(sum : Int, negative : Int, face : Option(Char), capital : Bool, described : List(String), written : String, read : Option(Int))
+  fun capital?(char : Char) : Bool
+  fun describe(code : Int) : String
+  main : Report
+  $ midnite build hexadecimal.nite
+  Compiled hexadecimal.nite to hexadecimal.mjs
+  $ grep -e '0x' -e '===' hexadecimal.mjs
+    if (code === 10) {
+    } else if (code === 32) {
+    } else if (code === -1) {
+  const main = Report(31 + 255 + 255, -16, $Int.to_char(128512), capital$q(81), $List.map($list([10, 32, -1, 128512, 65]), describe), String(255), $String.to_int("0x1F"));
+
+Hexadecimal is the only base beside ten, and its `x` is lowercase. What other
+languages write for a number in another base is an error that says what to
+write.
+
+  $ cat > bases.nite << EOF
+  > main = 0X1F
+  > EOF
+  $ midnite run bases.nite
+  bases.nite:1:8: error: `0X1F` is not a valid number: a hexadecimal number starts with `0x`, in lowercase; write `0x1F`
+  
+   1 | main = 0X1F
+     |        ^^^^
+  
+  midnite: could not compile bases.nite
+  [123]
+  $ cat > bases.nite << EOF
+  > mask = 0b1111_0000
+  > EOF
+  $ midnite check bases.nite
+  bases.nite:1:8: error: `0b1111_0000` is not a valid number: Midnite has no binary literals yet; write `240`, or `0xF0` in hexadecimal
+  
+   1 | mask = 0b1111_0000
+     |        ^^^^^^^^^^^
+  
+  midnite: could not compile bases.nite
+  [123]
+  $ cat > bases.nite << EOF
+  > mode = 0o755
+  > EOF
+  $ midnite check bases.nite
+  bases.nite:1:8: error: `0o755` is not a valid number: Midnite has no octal literals yet; write `493`, or `0x1ED` in hexadecimal
+  
+   1 | mode = 0o755
+     |        ^^^^^
+  
+  midnite: could not compile bases.nite
+  [123]
+  $ cat > bases.nite << EOF
+  > half = 0x1.8
+  > EOF
+  $ midnite check bases.nite
+  bases.nite:1:8: error: `0x1.8` is not a valid number: a hexadecimal number is an Int and has no point; a Float is written in decimal
+  
+   1 | half = 0x1.8
+     |        ^^^^^
+  
+  midnite: could not compile bases.nite
+  [123]
+
+An Int in hexadecimal has the limit that every Int has in JavaScript.
+
+  $ cat > bases.nite << EOF
+  > main = [0x1F_FFFF_FFFF_FFFF, 0x20_0000_0000_0000]
+  > EOF
+  $ midnite run bases.nite
+  bases.nite:1:30: error: the integer 9007199254740992 is too large for the JavaScript backend
+  
+   1 | main = [0x1F_FFFF_FFFF_FFFF, 0x20_0000_0000_0000]
+     |                              ^^^^^^^^^^^^^^^^^^^
+  
+  hint: an Int is a JavaScript number for now, which is exact only up to 9007199254740991
+  
+  midnite: could not compile bases.nite
+  [123]
+
 Functions are values. They can be passed, returned and written in place with
 `fn`, and the module exports them as JavaScript functions.
 

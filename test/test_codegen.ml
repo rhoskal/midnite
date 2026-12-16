@@ -157,6 +157,27 @@ let test_integer_too_large_for_javascript () =
         diagnostic.message;
       check int "column" 8 diagnostic.location.position.column
 
+(* A number in hexadecimal has the same limit, and the message says it in
+   decimal, as every other message about an [Int] does. *)
+let test_hexadecimal_too_large_for_javascript () =
+  check string "largest exact integer" "9007199254740991"
+    (expression "0x1F_FFFF_FFFF_FFFF");
+  let rejected what source column =
+    match
+      Codegen.generate_program (checked_program [ ("test.nite", source) ])
+    with
+    | Ok _ -> fail ("an inexact integer was accepted: " ^ what)
+    | Error diagnostic ->
+        check string what
+          "the integer 9007199254740992 is too large for the JavaScript backend"
+          diagnostic.message;
+        check int "column" column diagnostic.location.position.column
+  in
+  rejected "a literal" "main = 0x20_0000_0000_0000" 8;
+  rejected "a pattern"
+    "fun f(n) = match n with | 0x20000000000000 -> 1 | _ -> 2 end\nmain = f(1)"
+    27
+
 let test_integer_pattern_too_large_for_javascript () =
   match
     Codegen.generate_program
@@ -1132,12 +1153,16 @@ export { widen, main };
                "Float.floor(2.5) + Float.ceiling(2.5) + Float.truncate(2.5)");
           test_case "underscores are dropped from numbers" `Quick
             (compiles_to "1000000" "1_000_000");
+          test_case "a number in hexadecimal is written in decimal" `Quick
+            (compiles_to "31 + 65535 + -16" "0x1F + 0xFF_FF + -0x10");
           test_case "floats keep their value" `Quick
             (compiles_to "3.14159 + 0.1 + 100.0" "3.14159 +. 0.1 +. 100.0");
           test_case "integer too large for JavaScript" `Quick
             test_integer_too_large_for_javascript;
           test_case "integer pattern too large for JavaScript" `Quick
             test_integer_pattern_too_large_for_javascript;
+          test_case "hexadecimal integer too large for JavaScript" `Quick
+            test_hexadecimal_too_large_for_javascript;
         ] );
       ( "strings",
         [

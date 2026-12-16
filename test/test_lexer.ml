@@ -1045,6 +1045,137 @@ let test_integer_too_large () =
      9223372036854775807"
     (error_message "9223372036854775808")
 
+(* The [Int]s that the tokens of [source] hold, which must all be [Int]s. *)
+let ints source =
+  List.map
+    (fun (tok : Token.token) ->
+      match tok.kind with
+      | Token.Int n -> n
+      | _ -> fail ("expected only Int tokens for: " ^ source))
+    (tokens source)
+
+let test_hexadecimal_literals () =
+  check (list int64) "digits in either case"
+    [ 31L; 255L; 255L; 43981L ]
+    (ints "0x1F 0xff 0xFF 0xaBcD");
+  check (list int64) "zeros in front" [ 0L; 255L ] (ints "0x0 0x00ff");
+  check (list int64) "underscores between digits" [ 65535L; 1193046L ]
+    (ints "0xFF_FF 0x12_34_56");
+  check (list int64) "an `e` is a digit, not an exponent" [ 483L; 14L ]
+    (ints "0x1e3 0xe");
+  check (list int64) "the largest Int" [ Int64.max_int ]
+    (ints "0x7FFFFFFFFFFFFFFF");
+  check (list int64) "zeros in front do not make it too large" [ 1L ]
+    (ints "0x00000000000000001");
+  check (list string) "the lexeme is what is written" [ "0xFF_FF" ]
+    (lexemes "0xFF_FF");
+  check (list string) "a minus is a token of its own" [ "Minus"; "Int" ]
+    (kinds "-0x10");
+  check (list string) "next to operators"
+    [ "Int"; "Plus"; "Int"; "RParen" ]
+    (kinds "0x1F+0x20)");
+  check (list string) "a dot with no digit after it is a token of its own"
+    [ "Int"; "Dot"; "LowerIdent" ]
+    (kinds "0x1F.x");
+  check (list string) "two dots" [ "Int"; "DotDot"; "Int" ] (kinds "0x41..0x5A");
+  check (list int64) "a zero in front of a decimal number means nothing"
+    [ 10L; 7L ] (ints "010 007")
+
+let test_hexadecimal_errors () =
+  check string "an uppercase prefix"
+    "`0X1F` is not a valid number: a hexadecimal number starts with `0x`, in \
+     lowercase; write `0x1F`"
+    (error_message "0X1F");
+  check string "an uppercase prefix in front of what is no number either"
+    "`0XG1` is not a valid number: a hexadecimal number starts with `0x`, in \
+     lowercase"
+    (error_message "0XG1");
+  check string "no digits"
+    "`0x` is not a valid number: a hexadecimal number has at least one digit \
+     after its `0x`, as in `0x1F`"
+    (error_message "0x");
+  check (list string) "no digits, and the token ends where the name would"
+    [ "Error"; "RParen" ] (kinds "0x)");
+  check string "a letter that is no digit"
+    "`0xG1` is not a valid number: `G` is not a hexadecimal digit; those are \
+     `0` to `9` and `a` to `f`, in either case"
+    (error_message "0xG1");
+  check string "a letter after the digits"
+    "`0x1Fg` is not a valid number: `g` is not a hexadecimal digit; those are \
+     `0` to `9` and `a` to `f`, in either case"
+    (error_message "0x1Fg");
+  check string "an underscore after the prefix"
+    "`0x_FF` is not a valid number: underscores can only go between digits"
+    (error_message "0x_FF");
+  check string "an underscore at the end"
+    "`0xFF_` is not a valid number: underscores can only go between digits"
+    (error_message "0xFF_");
+  check string "two underscores"
+    "`0xF__F` is not a valid number: underscores can only go between digits"
+    (error_message "0xF__F");
+  check string "a point, as C writes a Float in hexadecimal"
+    "`0x1.8` is not a valid number: a hexadecimal number is an Int and has no \
+     point; a Float is written in decimal"
+    (error_message "0x1.8");
+  check string "a point, and more after its digit"
+    "`0x1.8p3` is not a valid number: a hexadecimal number is an Int and has \
+     no point; a Float is written in decimal"
+    (error_message "0x1.8p3");
+  check (list string) "a point with no digit after it is a token of its own"
+    [ "Int"; "Dot"; "UpperIdent" ]
+    (kinds "0x1.F");
+  check string "one more than the largest Int"
+    "the integer `0x8000000000000000` is too large; the largest Int is \
+     0x7FFFFFFFFFFFFFFF"
+    (error_message "0x8000000000000000");
+  check string "more digits than an Int has"
+    "the integer `0xFFFF_FFFF_FFFF_FFFF_F` is too large; the largest Int is \
+     0x7FFFFFFFFFFFFFFF"
+    (error_message "0xFFFF_FFFF_FFFF_FFFF_F")
+
+let test_binary_and_octal () =
+  check string "binary"
+    "`0b101` is not a valid number: Midnite has no binary literals yet; write \
+     `5`, or `0x5` in hexadecimal"
+    (error_message "0b101");
+  check string "binary with an uppercase prefix"
+    "`0B101` is not a valid number: Midnite has no binary literals yet; write \
+     `5`, or `0x5` in hexadecimal"
+    (error_message "0B101");
+  check string "binary with underscores"
+    "`0b1111_0000` is not a valid number: Midnite has no binary literals yet; \
+     write `240`, or `0xF0` in hexadecimal"
+    (error_message "0b1111_0000");
+  check string "binary with a digit that is not one"
+    "`0b102` is not a valid number: Midnite has no binary literals yet; write \
+     the number in decimal, or in hexadecimal as in `0x1F`"
+    (error_message "0b102");
+  check string "binary with no digits"
+    "`0b` is not a valid number: Midnite has no binary literals yet; write the \
+     number in decimal, or in hexadecimal as in `0x1F`"
+    (error_message "0b");
+  check string "binary that no Int holds"
+    ("`0b1" ^ String.make 64 '0'
+   ^ "` is not a valid number: Midnite has no binary literals yet; write the \
+      number in decimal, or in hexadecimal as in `0x1F`")
+    (error_message ("0b1" ^ String.make 64 '0'));
+  check string "octal"
+    "`0o17` is not a valid number: Midnite has no octal literals yet; write \
+     `15`, or `0xF` in hexadecimal"
+    (error_message "0o17");
+  check string "octal with an uppercase prefix"
+    "`0O17` is not a valid number: Midnite has no octal literals yet; write \
+     `15`, or `0xF` in hexadecimal"
+    (error_message "0O17");
+  check string "octal with a digit that is not one"
+    "`0o18` is not a valid number: Midnite has no octal literals yet; write \
+     the number in decimal, or in hexadecimal as in `0x1F`"
+    (error_message "0o18");
+  check string "octal with no digits"
+    "`0o` is not a valid number: Midnite has no octal literals yet; write the \
+     number in decimal, or in hexadecimal as in `0x1F`"
+    (error_message "0o")
+
 let test_comments () =
   let toks =
     tokens "1 # the rest is ignored: + - (\n# a whole line\n  2 # end"
@@ -1234,6 +1365,11 @@ let () =
           test_case "underscores in the fraction" `Quick
             test_underscores_in_fraction;
           test_case "integer too large" `Quick test_integer_too_large;
+          test_case "hexadecimal literals" `Quick test_hexadecimal_literals;
+          test_case "hexadecimal literals that are not ones" `Quick
+            test_hexadecimal_errors;
+          test_case "binary and octal, as other languages write them" `Quick
+            test_binary_and_octal;
         ] );
       ( "strings",
         [
