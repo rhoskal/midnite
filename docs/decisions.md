@@ -163,6 +163,28 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   is the stricter rule, and `0X1F` sets the prefix apart from its digits
   less well. The digits are in either case because `\u{…}` takes them so.
   `-0x10` is the rule for `-1.5` again and not a kind of literal.
+- **A `Float` literal has an exponent, and keeps its point with it.**
+  `Float.to_string` wrote `1e+21` and `String.to_float` read it before a
+  program could write such a number at all. `1e3` is an error and `1.0e3`
+  the literal, because the point is what tells a `Float` from an `Int`
+  everywhere else, and a reader should not have to find an `e` to know
+  which of the two a number is. The rest is the stricter choice each time,
+  so that a number has one spelling: a lowercase `e`, a `-` or no sign, as
+  no number takes a `+` anywhere else, and no underscore in an exponent,
+  which is never long enough to need one. Each can be loosened later. So a
+  literal does not take what `Float.to_string` writes, and the error for
+  `1e+21` says to write `1.0e21`. What a text may look like is another
+  question, with another answer: `String.to_float` still reads `"1e3"` and
+  `"1E+3"`.
+- **A `Float` literal that no `Float` holds is an error,** with an exponent
+  or without. `1.0e400` would be infinity and `1.0e-400` would be zero, and
+  nobody who writes either means that. The line is drawn there because it
+  can be: a literal that is only rounded, as `0.1` is, is the nearest
+  `Float`, and every `Float` literal is rounded. A text is treated
+  otherwise, since a program that reads one cannot stop to ask: a number
+  that is too large is `None` there, and one too small reads as `0.0`. The
+  rule is the lexer's and not a backend's, on the proposal that a `Float`
+  is the same 64 bits on every backend (see the open questions).
 - **Membership is a function, not an `in` operator.** `in` already ends a
   `let` block, so `let found = x in xs` would be ambiguous, and one operator
   over every collection would be overloading.
@@ -1079,10 +1101,11 @@ are the choices in the rest that someone will want to reopen.
   `String.trim` or `String.replace`. An `Int` literal takes underscores and
   `0x`, and this takes neither: a literal is written by a programmer and a
   text by anyone.
-  The exponent of a `Float` is read although a literal has none, because
-  `Float.to_string` writes one for a large number, and a language should
-  read what it writes. It is read with a `+` or without, because JavaScript
-  writes `1e+21` and another backend may not. `"NaN"` and `"Infinity"` are
+  The exponent of a `Float` is read because `Float.to_string` writes one for
+  a large number, and a language should read what it writes. It is read
+  with a `+` or without, and with no point before it, because JavaScript
+  writes `1e+21` and another backend may not, though a literal takes
+  neither. `"NaN"` and `"Infinity"` are
   refused: nobody types them as a number, and a `Float` that is not a number
   spoils every sum it enters.
 - **A `String` where a number is needed is not told about

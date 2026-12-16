@@ -1157,6 +1157,14 @@ export { widen, main };
             (compiles_to "31 + 65535 + -16" "0x1F + 0xFF_FF + -0x10");
           test_case "floats keep their value" `Quick
             (compiles_to "3.14159 + 0.1 + 100.0" "3.14159 +. 0.1 +. 100.0");
+          test_case "a Float with an exponent is the number it writes" `Quick
+            (compiles_to "1500.0 + 0.0025 + -1000.0" "1.5e3 +. 2.5e-3 +. -1.0e3");
+          test_case "a large or a small Float keeps an exponent" `Quick
+            (compiles_to "1e+21 + 6.02214076e+23 + 1e-07 + 1.5e-10"
+               "1.0e21 +. 6.02214076e23 +. 1.0e-7 +. 1.5e-10");
+          test_case "the largest Float and the smallest above zero" `Quick
+            (compiles_to "1.7976931348623157e+308 + 5e-324"
+               "1.7976931348623157e308 +. 5.0e-324");
           test_case "integer too large for JavaScript" `Quick
             test_integer_too_large_for_javascript;
           test_case "integer pattern too large for JavaScript" `Quick

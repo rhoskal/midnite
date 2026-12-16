@@ -73,7 +73,7 @@ main : Int
 | Type | Literals | Notes |
 |---|---|---|
 | `Int` | `42`, `1_000_000`, `-7`, `0x1F` | Underscores may sit between digits. `0x` starts a number in hexadecimal. |
-| `Float` | `3.14`, `1_000.5`, `-1.5` | Needs digits on both sides of the point. No exponent form yet. |
+| `Float` | `3.14`, `1_000.5`, `-1.5`, `1.0e3` | Needs digits on both sides of the point. An exponent can follow them. |
 | `Bool` | `True`, `False` | Declared as `type Bool = True \| False` before every program. |
 | `String` | `"hello"`, `""`, `"a\nb"` | Text. See [strings](#strings). |
 | `Char` | `'a'`, `'\n'`, `'\u{e9}'` | One character. See [characters](#characters). |
@@ -105,6 +105,27 @@ An `Int` is written in decimal, or in hexadecimal after `0x`: `0x1F` is `31`.
   number in binary and in octal, are errors that give the number in decimal
   and in hexadecimal: `5` or `0x5`, and `15` or `0xF`. A zero in front of a
   number in decimal means nothing: `010` is ten.
+
+A `Float` can have an exponent after its digits: `1.0e3` is `1000.0`, and
+`2.5e-3` is `0.0025`.
+
+- **The point stays.** It is what tells a `Float` from an `Int` everywhere
+  else, so `1e3` is an error that says to write `1.0e3`.
+- **An exponent is an `e`, a `-` or nothing, and one digit or more.** There
+  is no `E` and no `+`, as no number has a `+` in front of it anywhere else,
+  and no underscore after the `e`: `1.0E3`, `1.0e+3` and `1.0e1_0` are
+  errors that write the number as the language does. The digits before the
+  `e` keep their underscores, as in `1_000.5e3`, and zeros in front of the
+  exponent mean nothing: `1.0e03` is `1.0e3`.
+- **A literal writes a number that a `Float` holds.** One beyond the largest
+  `Float`, such as `1.0e400`, is an error, and so is one that is not zero
+  and too small to tell from it, such as `1.0e-400`. That goes for a
+  literal without an exponent too. The largest `Float` is
+  `1.7976931348623157e308`, and the smallest above zero is `5.0e-324`.
+- **A text is read more freely than a literal is written.**
+  [`String.to_float`](#reading-a-number) reads `"1e3"` and `"1E+3"`, and
+  [`Float.to_string`](#int-and-float) writes a large `Float` as the backend
+  does, `"1e+21"` on JavaScript, where the literal is `1.0e21`.
 
 A program declares further types with [`type`](#type-declarations). `Bool` is
 one of those in every way but where it is written: `True` and `False` are its
@@ -2652,15 +2673,16 @@ main = [third_number("a, b, 30"), third_number("a, b, c"), third_number("a, b")]
   that does not fit an `Int`, and how large an `Int` can be is
   [the backend's](#javascript-output) for now. For `String.to_float` it is
   one beyond the largest `Float`, and one too small to tell from zero reads
-  as `0.0`.
+  as `0.0`, where a [literal](#types-and-literals) that small is an error.
 - **`"NaN"` and `"Infinity"` are `None`,** although `Float.to_string` writes
   them. A text that is read is being checked, and neither is a number that
   whoever wrote the text meant.
 - **What the language writes, it reads back.**
   `String.to_int(Int.to_string(n))` is `Some(n)` for every `Int`, and
   `String.to_float(Float.to_string(x))` is `Some(x)` for every `Float` that
-  is a number and not infinite. That is why an exponent is read, with a `+`
-  or without, though a literal has none yet.
+  is a number and not infinite. That is why an exponent is read with a `+`
+  or without, and with no point before it, though a
+  [literal](#types-and-literals) takes no `+` and keeps its point.
 - **A `-` in front negates,** so `"-0"` reads as `Some(0)` and as the
   `Float` that `-0.0` is.
 - **Each returns an `Option`.** There is one way to have no answer, and the
@@ -2841,7 +2863,8 @@ part        = [ lower "=" ] pattern ;
 
 int         = digit { [ "_" ] digit }
             | "0x" hex { [ "_" ] hex } ;
-float       = digit { [ "_" ] digit } "." digit { [ "_" ] digit } ;
+float       = digit { [ "_" ] digit } "." digit { [ "_" ] digit }
+              [ "e" [ "-" ] digit { digit } ] ;
 string      = '"' { character | escape } '"' ;
 char        = "'" ( character | escape ) "'" ;
 escape      = "\n" | "\t" | "\r" | '\"' | "\'" | "\\"
@@ -2856,7 +2879,8 @@ and `::` groups from the right in a `pattern` as it does in an `expr`, where
 `pattern` of a `local` starts with an `upper`, names at least one part and
 [matches every value](#patterns-in-a-let). A `digit` is one of `0` to `9`,
 and a `hex` is a `digit` or a letter from `a` to `f`, in either case. No
-letter, digit or `_` follows an `int` or a `float` directly. A
+letter, digit or `_` follows an `int` or a `float` directly, and a `float`
+is a number that a `Float` holds. A
 `character` is any character but `\`, a line break and the other control
 characters, and but the quote that would end the literal: a `"` in a
 `string` and a `'` in a `char`. In a `string`, `$` or `#` cannot be followed
@@ -2911,6 +2935,7 @@ and `foreign` is a `lower` everywhere else.
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
 | `Int`, `Float` | JavaScript number |
 | An `Int` in hexadecimal, `0x1F` | The number in decimal, `31` |
+| A `Float` with an exponent, `1.5e3`, `1.0e21` | The number as JavaScript takes it, in the fewest digits: `1500.0`, `1e+21` |
 | `True`, `False` | `true`, `false` |
 | `String` | JavaScript string, with a literal written in double quotes |
 | `Char` | JavaScript number, the number of the character: `'a'` is `97`. `midnite run` tells a `Char` from an `Int` by the types of `main`, as it tells an `Int` from a `Float` |
@@ -3053,7 +3078,8 @@ Limits that come from the JavaScript backend, not from the language:
   would make a longer one stops the program with
   `runtime error: Invalid string length`.
 - `Float.to_string` and `midnite run` write a `Float` at or beyond `1e21`, and
-  a very small one, the way JavaScript does: `1e+21`, `1e-7`.
+  a very small one, the way JavaScript does: `1e+21`, `1e-7`. Neither is a
+  [literal](#types-and-literals), which writes them `1.0e21` and `1.0e-7`.
 
 `midnite run` writes the modules of the program into a temporary directory of
 its own, beside a small module that imports the entry and prints its `main`,

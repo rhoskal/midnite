@@ -157,9 +157,10 @@ let integer (location : Location.t) n : Js.expr =
     Js.Unary (Js.Negate, Js.Number (Int64.to_string (Int64.neg n)))
   else Js.Number (Int64.to_string n)
 
+(* A [Float] literal. The lexer takes none that is not a number a [Float]
+   holds, so [value] is never infinite. *)
 let float_literal value =
-  if value = Float.infinity then "Infinity"
-  else if Float.is_integer value && Float.abs value < 1e15 then
+  if Float.is_integer value && Float.abs value < 1e15 then
     Printf.sprintf "%.1f" value
   else
     (* The shortest text that reads back as the same float. *)

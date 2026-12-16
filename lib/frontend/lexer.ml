@@ -105,6 +105,19 @@ let well_formed_digits digits =
 
 let without_underscores text = String.concat "" (String.split_on_char '_' text)
 
+(* What stands where the exponent of a [Float] would: the [e], in either
+   case, the sign if there is one, the digits with any underscores between
+   them, and whether a point with a digit follows those, as in [1.0e2.5]. *)
+type exponent = {
+  letter : char;
+  sign : char option;
+  power : string;
+  has_point : bool;
+}
+
+let largest_float = "1.7976931348623157e308"
+let smallest_float = "5.0e-324"
+
 let number lexer =
   let start = mark lexer in
   let is_digit_or_underscore c = is_digit c || c = '_' in
@@ -119,11 +132,47 @@ let number lexer =
         true
     | _ -> false
   in
-  (* Letters glued to a number, as in [12abc] or [1e5], make one malformed
-     literal rather than a number followed by a name. *)
+  let mantissa =
+    String.sub lexer.source start.offset (lexer.position - start.offset)
+  in
+  (* An [e] starts an exponent unless a letter follows it, as in [1.0else].
+     A sign after it belongs to the exponent whether or not a digit follows:
+     [1.0e] alone is no number, so the sign was not meant as an operator. *)
+  let exponent =
+    match (peek lexer 0, peek lexer 1) with
+    | Some ('e' | 'E'), Some c when is_letter c -> None
+    | Some (('e' | 'E') as letter), next ->
+        advance lexer 1;
+        let sign =
+          match next with
+          | Some (('+' | '-') as sign) ->
+              advance lexer 1;
+              Some sign
+          | _ -> None
+        in
+        let power_from = lexer.position in
+        advance_while lexer is_digit_or_underscore;
+        let power =
+          String.sub lexer.source power_from (lexer.position - power_from)
+        in
+        let has_point =
+          match (peek lexer 0, peek lexer 1) with
+          | Some '.', Some c when power <> "" && is_digit c ->
+              advance lexer 1;
+              advance_while lexer is_digit_or_underscore;
+              true
+          | _ -> false
+        in
+        Some { letter; sign; power; has_point }
+    | _ -> None
+  in
+  (* Letters glued to a number, as in [12abc] or [1.0e3x], make one malformed
+     literal rather than a number followed by a name. A sign with no digit
+     after it ends the literal, whatever comes next. *)
   let has_suffix =
-    match peek lexer 0 with
-    | Some c when is_letter c ->
+    match (exponent, peek lexer 0) with
+    | Some { sign = Some _; power = ""; _ }, _ -> false
+    | _, Some c when is_letter c ->
         advance_while lexer is_ident_char;
         true
     | _ -> false
@@ -133,22 +182,76 @@ let number lexer =
         Token.Error
           (Printf.sprintf "`%s` is not a valid number: %s" lexeme reason)
       in
+      (* The [Float] that [digits] write, which have no underscores left. A
+         literal writes a number that a [Float] holds: none that is beyond
+         the largest one, and none but zero that would be read as zero. *)
+      let float_of digits =
+        let value = float_of_string digits in
+        if value = Float.infinity then
+          Token.Error
+            (Printf.sprintf
+               "the Float `%s` is too large; the largest Float is %s" lexeme
+               largest_float)
+        else if
+          value = 0.0 && String.exists (fun c -> '1' <= c && c <= '9') mantissa
+        then
+          Token.Error
+            (Printf.sprintf
+               "the Float `%s` is too small to tell from zero; the smallest \
+                Float above zero is %s"
+               lexeme smallest_float)
+        else Token.Float value
+      in
+      let well_formed =
+        List.for_all well_formed_digits (String.split_on_char '.' mantissa)
+      in
       if has_suffix then
         invalid "a number cannot be followed directly by letters"
-      else if
-        not (List.for_all well_formed_digits (String.split_on_char '.' lexeme))
-      then invalid "underscores can only go between digits"
       else
-        let digits = without_underscores lexeme in
-        if is_float then Token.Float (float_of_string digits)
-        else
-          match Int64.of_string_opt digits with
-          | Some n -> Token.Int n
-          | None ->
-              Token.Error
-                (Printf.sprintf
-                   "the integer `%s` is too large; the largest Int is %Ld"
-                   lexeme Int64.max_int))
+        match exponent with
+        | None -> (
+            if not well_formed then
+              invalid "underscores can only go between digits"
+            else
+              let digits = without_underscores mantissa in
+              if is_float then float_of digits
+              else
+                match Int64.of_string_opt digits with
+                | Some n -> Token.Int n
+                | None ->
+                    Token.Error
+                      (Printf.sprintf
+                         "the integer `%s` is too large; the largest Int is %Ld"
+                         lexeme Int64.max_int))
+        | Some { letter; sign; power; has_point } ->
+            let digits = without_underscores power in
+            (* The number with everything put right that can be: its point,
+               a lowercase [e], no [+], and no underscore after the [e]. *)
+            let rewritten =
+              Printf.sprintf "%s%se%s%s" mantissa
+                (if is_float then "" else ".0")
+                (if sign = Some '-' then "-" else "")
+                digits
+            in
+            let write reason =
+              invalid (Printf.sprintf "%s; write `%s`" reason rewritten)
+            in
+            if digits = "" then
+              invalid
+                "an exponent has at least one digit after its `e`, as in \
+                 `1.0e3`"
+            else if has_point then invalid "an exponent is a whole number"
+            else if not well_formed then
+              invalid "underscores can only go between digits"
+            else if not is_float then
+              write "a Float keeps its point, with a digit on each side of it"
+            else if letter <> 'e' then
+              write "the `e` of an exponent is lowercase"
+            else if sign = Some '+' then
+              write "an exponent takes a `-` or no sign"
+            else if String.contains power '_' then
+              write "an exponent takes no underscores"
+            else float_of (without_underscores rewritten))
 
 (* A base that a number can say after a [0]: what it is called, the letter
    that says it, here as in OCaml, and which characters are its digits. *)
