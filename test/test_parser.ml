@@ -3683,6 +3683,15 @@ let () =
           test_case "no constructor after a bar" `Quick
             (fails_with "2:1: expected a constructor, but found `fun`"
                "type Shape = Circle |\nfun f() = 1");
+          test_case "no constructors before a foreign function" `Quick
+            (fails_with
+               "2:1: expected a constructor, but found the name `foreign`"
+               "type Shape =\nforeign fun now() : Int");
+          test_case "no constructor after a bar, before a foreign function"
+            `Quick
+            (fails_with
+               "2:1: expected a constructor, but found the name `foreign`"
+               "type Shape = Circle |\nforeign fun now() : Int");
           test_case "no constructors gets an example" `Quick
             (hints
                "a type lists its constructors, as in `type Shape = \
@@ -3784,6 +3793,18 @@ let () =
           test_case "data beside a constructor stops at the next declaration"
             `Quick
             (hints "write `Circle(Float)`" "type Shape = Circle Float\nmain = 1");
+          test_case "data beside a constructor stops at a foreign function"
+            `Quick
+            (hints "write `Circle(Float)`"
+               "type Shape = Circle Float\nforeign fun now() : Int");
+          test_case "data named `foreign` beside a constructor" `Quick
+            (fails_with "1:21: the data of a constructor goes in parentheses"
+               "type Shape = Circle foreign\nmain = 1");
+          test_case
+            "data named `foreign` beside a constructor gets the parentheses"
+            `Quick
+            (hints "write `Circle(foreign)`"
+               "type Shape = Circle foreign\nmain = 1");
           test_case "data after `of`" `Quick
             (fails_with "1:19: the data of a constructor goes in parentheses"
                "type Shape = Rect of float * float");
@@ -4940,6 +4961,27 @@ let () =
                "fun to_int(text) = if int?(text) then Some(as_int(text)) else \
                 None\n\
                 foreign fun as_int(text : String) : Int");
+          test_case "one after a type that ends in a constructor without data"
+            `Quick
+            (program_parses_as
+               "(type Colour = Red | Green) (foreign now () : Int)"
+               "type Colour = Red | Green\nforeign fun now() : Int");
+          test_case "one after a type whose one constructor has no data" `Quick
+            (program_parses_as "(type Unit = Unit) (foreign unit () : Unit)"
+               "type Unit = Unit\nforeign fun unit() : Unit");
+          test_case "one after a type whose last constructor has data" `Quick
+            (program_parses_as
+               "(type Option(a) = None | Some(a)) (foreign now () : Int)"
+               "type Option(a) = None | Some(a)\nforeign fun now() : Int");
+          test_case "one with a doc comment after a type" `Quick
+            (program_parses_as "(type Unit = Unit) (foreign unit () : Unit)"
+               "type Unit = Unit\n## The one value.\nforeign fun unit() : Unit");
+          test_case "a value named foreign after a type" `Quick
+            (program_parses_as "(type Unit = Unit) (foreign = Unit)"
+               "type Unit = Unit\nforeign = Unit");
+          test_case "arguments beside a constructor stop at a foreign function"
+            `Quick
+            (hints "write `Some(1)`" "main = Some 1\nforeign fun now() : Int");
           test_case "foreign is a name anywhere else" `Quick
             (program_parses_as
                "(foreign = 1) (fun f (foreign) = foreign) (main = (call f \
