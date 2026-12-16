@@ -191,13 +191,13 @@ let test_library_pages () =
              (with_unit
                 "## One thing.\n\
                  module Unit exposing (Unit(..), twice, same?)\n\
+                 type Unit = Unit\n\
                  ## Twice a number.\n\
                  foreign fun twice(n : Int) : Int\n\
                  ## Whether two are the same.\n\
                  foreign fun same?(a : t, b : t) : Bool where t : Eq\n\
                  ## Private.\n\
-                 foreign fun hidden(n : Int) : Int\n\
-                 type Unit = Unit"))))
+                 foreign fun hidden(n : Int) : Int"))))
 
 let test_library_error () =
   match

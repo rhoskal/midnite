@@ -258,6 +258,18 @@ let takes_apart parser =
   in
   after_name ()
 
+(* Whether the lowercase name [name], which is the current token, starts the
+   next declaration: [name =] and [name :] do, and so does [foreign fun], which
+   only a file of the standard library can declare and any file can write. A
+   name that does not is taken for something written beside what stands before
+   it, the way another language writes it. The tokens are read directly:
+   [peek] would report invalid input before this. *)
+let starts_a_declaration parser name =
+  match (peek_second parser).kind with
+  | Equals | Colon -> true
+  | Fun -> name = "foreign"
+  | _ -> false
+
 (* The names and numbers written one after another from here on, the way
    arguments are in languages that apply by putting things side by side:
    [Circle 1.0], [Option a]. With [up_to_binding], a name that starts the next
@@ -275,11 +287,9 @@ let juxtaposed ~up_to_binding parser =
     match tok.kind with
     | UpperIdent _ when up_to_binding && takes_apart parser -> List.rev taken
     | Int _ | Float _ | String _ | Char _ | UpperIdent _ -> take ()
-    | LowerIdent _ when not up_to_binding -> take ()
-    | LowerIdent _ -> (
-        match (peek_second parser).kind with
-        | Equals | Colon -> List.rev taken
-        | _ -> take ())
+    | LowerIdent name when up_to_binding && starts_a_declaration parser name ->
+        List.rev taken
+    | LowerIdent _ -> take ()
     | _ -> List.rev taken
   in
   loop []
@@ -647,13 +657,7 @@ let not_side_by_side parser name =
     match parser.current.kind with
     | UpperIdent _ -> not (takes_apart parser)
     | Int _ | Float _ | String _ | Char _ -> true
-    | LowerIdent name -> (
-        match (peek_second parser).kind with
-        | Equals | Colon -> false
-        (* [foreign fun], which starts the next declaration of a file of the
-           standard library. *)
-        | Fun when name = "foreign" -> false
-        | _ -> true)
+    | LowerIdent name -> not (starts_a_declaration parser name)
     | _ -> false
   in
   if side_by_side then begin
@@ -2416,10 +2420,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
       let side_by_side =
         match parser.current.kind with
         | UpperIdent _ -> true
-        | LowerIdent _ -> (
-            match (peek_second parser).kind with
-            | Equals | Colon -> false
-            | _ -> true)
+        | LowerIdent next -> not (starts_a_declaration parser next)
         | _ -> false
       in
       match parser.current.kind with
@@ -2531,10 +2532,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
               (Printf.sprintf "write `%s(%s)`" name (String.concat ", " fields))
             "the data of a constructor goes in parentheses"
       | _ -> (constructor [], tok.location))
-  | LowerIdent _
-    when match (peek_second parser).kind with
-         | Equals | Colon -> false
-         | _ -> true ->
+  | LowerIdent next when not (starts_a_declaration parser next) ->
       Diagnostics.fail tok.location
         "constructor names start with an uppercase letter"
   | _ ->
