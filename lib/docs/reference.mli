@@ -14,6 +14,10 @@ type page = {
   doc : Ast.doc option;  (** The doc comment above its header. *)
   exposes : Type_checker.documented list;
       (** What its header exposes, in the order of the header. *)
+  keeps : (string * Ast.doc) list;
+      (** The doc comment of each declaration that the module keeps to itself
+          and that has one, by name and in source order. None of it is written:
+          it is here for {!check_examples}. *)
 }
 (** The page of a module. *)
 
@@ -22,12 +26,35 @@ val of_program : Type_checker.program -> page list
     header, by name. The modules of the standard library are not among them: a
     program documents what it declares. *)
 
-val of_library :
-  library:(string * string) list -> (page list, Diagnostics.t) result
-(** [of_library ~library] is a page for each module of the standard library
-    [library], by name. [library] is the name of each module and its text, as
-    {!Frontend.Loader.load} takes it. An error is a mistake in the library
-    itself. *)
+val of_library : Type_checker.program -> page list
+(** [of_library program] is a page for each module of the standard library that
+    [program] reaches, by name. *)
+
+val library_program :
+  library:(string * string) list -> (Type_checker.program, Diagnostics.t) result
+(** [library_program ~library] is a program that reaches every module of the
+    standard library [library], and does nothing else. [library] is the name of
+    each module and its text, as {!Frontend.Loader.load} takes it. An error is a
+    mistake in the library itself. *)
+
+val examples : page -> (Example.t list, Diagnostics.t) result
+(** [examples page] is the examples of a page, in the order they are on it:
+    those of the doc comment of the module, and then those of each name that it
+    exposes. An error is one that {!Frontend.Example.of_doc} gives. *)
+
+val check_examples :
+  library:(string * string) list ->
+  Type_checker.program ->
+  page list ->
+  (unit, Diagnostics.t) result
+(** [check_examples ~library program pages] reads every example of [pages],
+    which are pages of [program], and checks its type: see
+    {!Semantics.Type_checker.check_examples}. The first mistake is the error, at
+    its place in the doc comment. Nothing is run.
+
+    An example is written from outside its module, so only what a module exposes
+    has one: an example in a doc comment of what the module keeps to itself is
+    an error, and for each page it is looked for first. *)
 
 type target =
   | Module of string  (** The page of a module. *)

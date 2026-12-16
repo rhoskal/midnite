@@ -1,3 +1,4 @@
+open Common
 open Frontend
 open Semantics
 
@@ -5,6 +6,7 @@ type page = {
   name : string;
   doc : Ast.doc option;
   exposes : Type_checker.documented list;
+  keeps : (string * Ast.doc) list;
 }
 
 let pages ~standard (program : Type_checker.program) =
@@ -12,14 +14,28 @@ let pages ~standard (program : Type_checker.program) =
     (fun (checked : Type_checker.checked) ->
       match (checked.name, Type_checker.reference checked) with
       | Some name, Some exposes when checked.standard = standard ->
-          Some { name; doc = checked.module_doc; exposes }
+          let exposed name =
+            List.exists
+              (fun (documented : Type_checker.documented) ->
+                documented.name = name)
+              exposes
+          in
+          Some
+            {
+              name;
+              doc = checked.module_doc;
+              exposes;
+              keeps =
+                List.filter (fun (name, _) -> not (exposed name)) checked.docs;
+            }
       | _ -> None)
     program.modules
   |> List.sort (fun one other -> String.compare one.name other.name)
 
 let of_program = pages ~standard:false
+let of_library = pages ~standard:true
 
-let of_library ~library =
+let library_program ~library =
   (* A program that reaches every module of the library: each file has some
      of them without an import, and this one imports the others. *)
   let imports =
@@ -38,7 +54,66 @@ let of_library ~library =
     ~path:("library" ^ Loader.extension)
     ~source:(String.concat "" imports ^ "main = 0")
   |> Fun.flip Result.bind (Type_checker.check_program ~library)
-  |> Result.map (pages ~standard:true)
+
+let examples (page : page) =
+  let ( let* ) = Result.bind in
+  let of_doc (doc : Ast.doc option) =
+    match doc with Some doc -> Example.of_doc doc | None -> Ok []
+  in
+  List.fold_left
+    (fun examples doc ->
+      let* examples = examples in
+      let* more = of_doc doc in
+      Ok (examples @ more))
+    (of_doc page.doc)
+    (List.map
+       (fun (documented : Type_checker.documented) -> documented.doc)
+       page.exposes)
+
+(* Fail if a doc comment of what the module of [page] keeps to itself has an
+   example: no file outside the module could write one. *)
+let no_examples_of_what_it_keeps (page : page) =
+  let ( let* ) = Result.bind in
+  List.fold_left
+    (fun checked (name, doc) ->
+      let* () = checked in
+      let* examples = Example.of_doc doc in
+      match examples with
+      | [] -> Ok ()
+      | (example : Example.t) :: _ ->
+          Diagnostics.catch (fun () ->
+              Diagnostics.fail example.location
+                ~hint:
+                  (Printf.sprintf
+                     "an example is written the way a file that uses the \
+                      module writes it, and no such file can name `%s`; list \
+                      it in the header, or name what the block holds if it is \
+                      not a list of examples, as in ```` ```midnite ````"
+                     name)
+                (Printf.sprintf
+                   "this example is in the doc comment of `%s`, which `%s` \
+                    does not expose"
+                   name page.name)))
+    (Ok ()) page.keeps
+
+let check_examples ~library program pages =
+  let ( let* ) = Result.bind in
+  List.fold_left
+    (fun checked page ->
+      let* () = checked in
+      let* () = no_examples_of_what_it_keeps page in
+      let* examples = examples page in
+      let* expressions =
+        List.fold_left
+          (fun parsed example ->
+            let* parsed = parsed in
+            let* expression = Example.parse example in
+            Ok (expression :: parsed))
+          (Ok []) examples
+      in
+      Type_checker.check_examples ~library program ~module_name:page.name
+        (List.rev expressions))
+    (Ok ()) pages
 
 type target = Module of string | Name of string * string
 

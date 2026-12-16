@@ -78,6 +78,41 @@ let listed = function
    capitalised name. *)
 let is_module_name stem = stem <> "" && String.capitalize_ascii stem = stem
 
+(* The default imports of a file of the program: the ones of {!defaults}
+   that the library has, with every type they list and its constructors.
+   Nothing in the source says them, so their locations point at the start of
+   the file. *)
+let default_imports ~library path : Ast.import list =
+  let nowhere : Location.t =
+    {
+      filename = path;
+      span = { start = 0; stop = 0 };
+      position = { line = 1; column = 1 };
+    }
+  in
+  List.filter_map
+    (fun (module_name, types) ->
+      if List.mem_assoc module_name library then
+        Some
+          {
+            Ast.module_name = Ast.mk nowhere module_name;
+            alias = None;
+            exposing =
+              List.map
+                (fun name ->
+                  Ast.ExposedType
+                    {
+                      name = Ast.mk nowhere name;
+                      constructors = true;
+                      location = nowhere;
+                    })
+                types;
+            by_default = true;
+            location = nowhere;
+          }
+      else None)
+    defaults
+
 let load ~library ~files ~path ~source =
   Diagnostics.catch @@ fun () ->
   let parse path source =
@@ -166,41 +201,6 @@ let load ~library ~files ~path ~source =
             else (above entry_directory directories, name.node)
         | [] -> (entry_directory, entry_stem))
     | Some _ | None -> (entry_directory, entry_stem)
-  in
-  (* The default imports of a file of the program: the ones of {!defaults}
-     that the library has, with every type they list and its constructors.
-     Nothing in the source says them, so their locations point at the start of
-     the file. *)
-  let default_imports path : Ast.import list =
-    let nowhere : Location.t =
-      {
-        filename = path;
-        span = { start = 0; stop = 0 };
-        position = { line = 1; column = 1 };
-      }
-    in
-    List.filter_map
-      (fun (module_name, types) ->
-        if List.mem_assoc module_name library then
-          Some
-            {
-              Ast.module_name = Ast.mk nowhere module_name;
-              alias = None;
-              exposing =
-                List.map
-                  (fun name ->
-                    Ast.ExposedType
-                      {
-                        name = Ast.mk nowhere name;
-                        constructors = true;
-                        location = nowhere;
-                      })
-                  types;
-              by_default = true;
-              location = nowhere;
-            }
-        else None)
-      defaults
   in
   (* The files of the library that are loaded, by the name of their module. *)
   let standard_programs : (string, Ast.program) Hashtbl.t = Hashtbl.create 8 in
@@ -303,7 +303,7 @@ let load ~library ~files ~path ~source =
     let entered = here :: entered in
     (* A file of the program imports some standard modules without saying so,
        before the ones it names. A file of the library names all of its own. *)
-    let by_default = if standard then [] else default_imports path in
+    let by_default = if standard then [] else default_imports ~library path in
     List.iter
       (fun (import : Ast.import) -> standard_module ~entered import)
       by_default;

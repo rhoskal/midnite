@@ -1,0 +1,9 @@
+## Halves of whole numbers.
+module Halves exposing (half)
+
+## Half of a number, without what is left over.
+##
+## ```
+## Halves.half(7)
+## ```
+fun half(n) = n div 2

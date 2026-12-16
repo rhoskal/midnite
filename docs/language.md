@@ -8,7 +8,7 @@ and constraints on what they are generic in, in one file or in several
 and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. Features that are designed but not built yet, such as a string
 that spans lines and
-[examples in a doc comment that are checked](#examples-in-a-doc-comment),
+[a doc comment on a constructor](#a-doc-comment-on-a-constructor),
 are [at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -2123,13 +2123,14 @@ is not built, and will be given the same text.
 - **A code block stands between two lines of three backticks,** or of more,
   or of as many `~`, and what follows the first of them on its line says
   what the block holds. One that is still open where the doc comment ends
-  is an error. A block that says nothing about what it holds is for
-  [examples](#examples-in-a-doc-comment), which nothing reads yet.
+  is an error. A block that says nothing about what it holds is a list of
+  [examples](#examples-in-a-doc-comment).
 - **There are no tags.** Outside a code block, a line that starts with `@`
   and a lowercase letter, such as `@since 0.1.0`, is an error. It is kept
   free for them.
 - **Nothing else in the text is checked.** A name between backticks is code
   like any other, and a name there that nothing declares is not an error.
+  Only an example is read as Midnite.
 - **A doc comment is no part of what a program means.** It changes no type
   and nothing in the output of a build.
 - **This is the one place where an empty line counts.** A comment has always
@@ -2158,6 +2159,84 @@ is not what the rules above say:
 Where a doc comment stands is checked before its text, and a file stops at
 its first error, as everywhere.
 
+### Examples in a doc comment
+
+An example is a line of Midnite in a doc comment that says something true
+about what the comment documents:
+
+````
+## The first `count` elements, or the whole list when it has no more.
+##
+## ```
+## List.take([1, 2, 3], ~count = 2) == [1, 2]
+## List.take([1, 2, 3], ~count = 5) == [1, 2, 3]
+## List.take([1, 2, 3], ~count = 0) == []
+## ```
+fun take(list : List(a), ~count : Int) : List(a) =
+````
+
+- **An example is an expression of type `Bool`, and it is `True`.** Most are
+  a call, `==` and what the call gives. One that asks a question needs no
+  `==`: `List.empty?([])`.
+- **The examples of a doc comment are in a code block with nothing after its
+  first three backticks,** one to a line. An empty line means nothing.
+- **A line that starts with a blank goes on with the example above it,** so
+  a long one takes as many lines as it needs:
+
+  ````
+  ## ```
+  ## List.map([Ok(1), Err("lost")], fn (it) -> Result.map(it, Int.to_string))
+  ##   == [Ok("1"), Err("lost")]
+  ## ```
+  ````
+
+  An example starts at the start of its line, then, and a line with blanks
+  in front and no example above it in its block is an error.
+- **A block that is indented is read without that indentation,** as Markdown
+  reads it: what counts is where a line starts under the backticks that
+  open its block. So a block can stand in a list.
+- **A block that says what it holds is shown and not checked:**
+  ```` ```midnite ```` for a piece of a program, such as a declaration, and
+  ```` ```text ```` or the name of another language for anything else.
+- **An example is written the way a file that uses the module writes it.**
+  It sees what [every file has](#names-in-scope-without-an-import), and the
+  module that it documents as a plain `import` of it gives it, under its
+  whole name. So a function has its module in front, `Shape.area`, and so
+  has a constructor that no default brings, `Shape.Circle`. It sees no other
+  module of the program yet, not even one that its own module imports.
+- **[`midnite docs`](#generated-documentation) checks the type of every
+  example on the pages that it writes,** and a mistake in one is reported
+  like any other, at its place in the doc comment. An example that calls a
+  function in a way the function no longer takes does not get into a
+  reference.
+- **Only what a module exposes has examples.** No file outside the module
+  can name what it keeps to itself, so an example in the doc comment of such
+  a declaration is an error, and not a line that nothing checks. A piece of
+  code there says what it holds, as ```` ```midnite ```` does. A script
+  exposes nothing, and `midnite docs` does not take one.
+- **`midnite check`, `midnite build` and `midnite run` do not read
+  examples.** An example can mention a module that its own module does not
+  import, and the files that a program is made of do not depend on its
+  comments.
+- **Nothing runs the examples of a program yet.** `midnite test` will. The
+  tests of the compiler run those of the
+  [standard library](#the-standard-library).
+
+A mistake in an example is the mistake that the same line would be in a file
+that imports the module, and the message is the same, with these
+differences:
+
+| Written | What the error says |
+|---|---|
+| `Shape.area(Shape.unit)`, which is a `Float` | ``an example in a doc comment is `True`, but this is a Float``: write what the expression gives after `==`, or name what the block holds if it is not a list of examples |
+| A first line of a block that starts with a blank | `this line goes on with an example, and no example is above it`: an example starts at the start of its line |
+| An example above `fun scale`, which `Temperature` does not expose | ``this example is in the doc comment of `scale`, which `Temperature` does not expose``: list it in the header, or name what the block holds |
+| `Shape.area(` | What a file says of an expression that is cut short, with `the end of the example` in place of the end of the file |
+| `area(Shape.unit) == 1.0` | That there is no function named `area` in scope, and that `Shape` exposes `area`: write `Shape.area`. Nothing is said of an import, since an example has none to change |
+| `Circle.area(Circle.unit) == 1.0` in a doc comment of `Geometry.Circle` | That an example writes the whole name of a module: write `Geometry.Circle.area` |
+| `Drawing.width == 2` in a doc comment of `Shape` | That the module `Drawing` is not imported: an example sees the standard library and the module that it documents, `Shape`, and no other module yet |
+| `List.first([]) == None` | What a file says of a comparison whose type is not known, with `nothing in this example says` in place of the name of a declaration |
+
 ## Generated documentation
 
 `midnite docs` writes the reference of a module from its
@@ -2185,6 +2264,10 @@ midnite docs --library -o reference
   `midnite docs` on one is an error.
 - **The program has to compile.** An error in it is reported as
   `midnite check` reports it, and nothing is written.
+- **Its [examples](#examples-in-a-doc-comment) have to be right too.** The
+  command checks the type of every example on the pages before it writes
+  the first of them, and a mistake in one is reported the same way. It runs
+  none of them.
 - **A page shows what the module exposes and nothing else:** its doc, a list
   of the names with the summary of each, and then each name of its header,
   in the order of the header, as `midnite check` prints its declaration and
@@ -2271,9 +2354,12 @@ imports anything.
   `List.map_onto` is an error that says `List` has no such value, although
   `List.nite` declares one for its own use.
 - **Each module has a [doc comment](#doc-comments), and so has everything
-  that it exposes.** They say in the source what the tables below say, and
-  `midnite docs --library` writes
-  [the reference of the library](#generated-documentation) from them.
+  that it exposes,** each of those with an
+  [example](#examples-in-a-doc-comment). They say in the source what the
+  tables below say, and `midnite docs --library` writes
+  [the reference of the library](#generated-documentation) from them. The
+  tests of the compiler check the examples as that command does, and then
+  run them: each one is `True`.
 
 ### Names in scope without an import
 
@@ -3288,11 +3374,9 @@ not of the language, and so does running out of memory:
 
 ## Designed, not implemented yet
 
-The compiler rejects everything in this section today, except the
-[examples](#examples-in-a-doc-comment) in a doc comment, which it keeps as
-text and does not read. The design is settled enough to write down, so that
-new work heads the same way. The points still open are in
-[decisions.md](decisions.md).
+The compiler rejects everything in this section today. The design is settled
+enough to write down, so that new work heads the same way. The points still
+open are in [decisions.md](decisions.md).
 
 ### Standard types
 
@@ -3361,51 +3445,6 @@ type Shape =
   says to put the text into the doc comment of the type, so that none is
   written there and lost.
 
-### Examples in a doc comment
-
-An example is a line of Midnite in a [doc comment](#doc-comments) that says
-something true about what the comment documents. Today such a line is text
-like the rest of the comment, and nothing reads it:
-
-````
-## The first `count` elements, or the whole list when it has no more.
-##
-## ```
-## List.take([1, 2, 3], ~count = 2) == [1, 2]
-## List.take([1, 2, 3], ~count = 5) == [1, 2, 3]
-## List.take([1, 2, 3], ~count = 0) == []
-## ```
-fun take(list : List(a), ~count : Int) : List(a) =
-````
-
-- **An example is an expression of type `Bool`, and it is `True`.** Most are
-  a call, `==` and what the call gives. One that asks a question needs no
-  `==`: `List.empty?([])`.
-- **The examples of a doc comment are in a code block with nothing after its
-  first three backticks,** one to a line. A line that starts with a blank
-  continues the example above it, and an empty line means nothing.
-- **A block that says what it holds is shown and not checked:**
-  ```` ```midnite ```` for a piece of a program, such as a declaration, and
-  ```` ```text ```` or the name of another language for anything else.
-- **An example is written the way a file that uses the module writes it.**
-  It sees what [every file has](#names-in-scope-without-an-import), and the
-  module that it documents as a plain `import` of it gives it, under its
-  whole name. So a function has its module in front, `Shape.area`, and so
-  has a constructor that no default brings, `Shape.Circle`. It sees no other
-  module of the program yet.
-- **`midnite docs` checks the type of every example,** and a mistake in one
-  is reported like any other, at its place in the doc comment. An example
-  that calls a function in a way the function no longer takes does not get
-  into a reference.
-- **`midnite check`, `midnite build` and `midnite run` do not read
-  examples.** An example can mention a module that its own module does not
-  import, and the files that a program is made of do not depend on its
-  comments.
-- **Nothing runs the examples of a program yet.** `midnite test` will. The
-  tests of the compiler run those of the standard library.
-- **The examples of a script are not checked,** since nothing is outside a
-  script to write them from.
-
 ### The reference of the standard library
 
 [`midnite docs --library`](#generated-documentation) writes the reference of
@@ -3416,9 +3455,7 @@ hand.
 - **The reference of the standard library will be in `docs/library`,** as
   Markdown that `midnite docs --library` wrote, and the tables give way to
   it.
-- **A test will fail when the two differ,** and one will check that every
-  name the library exposes has a doc comment with an
-  [example](#examples-in-a-doc-comment).
+- **A test will fail when the two differ.**
 
 ### Not designed yet
 
@@ -3436,8 +3473,9 @@ in a type that [names each one](#named-data). `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a
 [function that returns a `Bool`](#predicates). In a
 [doc comment](#doc-comments): tags such as `@since`, a link to a name that
-the compiler checks, an example that sees more than its own module, and a
-piece of a program that is checked as the examples are. `midnite test` does
+the compiler checks, an example that sees more than its own module, an
+example of what a module keeps to itself, and a piece of a program that is
+checked as the examples are. `midnite test` does
 nothing yet: its first job would be to run the
 [examples](#examples-in-a-doc-comment) of a program. The open questions for
 some of these are in [decisions.md](decisions.md).

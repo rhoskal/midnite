@@ -303,6 +303,9 @@ type printed_type = {
 }
 (** A declared type of a program, as [midnite run] needs it to print a value. *)
 
+type interfaces
+(** What each module of a program offers the files that import it. *)
+
 type program = {
   modules : checked list;
       (** The files of the program, each after the modules it imports. The entry
@@ -310,6 +313,10 @@ type program = {
   printed : printed_type list;
       (** Every declared type of every file, under the name that the entry has
           for it. No two have the same name. *)
+  interfaces : interfaces;
+      (** What every module of the program offers, the entry included if it has
+          a header. It is kept so that more can be checked against the program
+          once it has passed: see {!check_examples}. *)
 }
 (** A program that passed type checking. *)
 
@@ -328,6 +335,29 @@ val check_program :
     [runs] says that the program is going to be run, and defaults to [false]. An
     entry with a header then has to define a [main] and list it. An entry
     without a header has to define one either way. *)
+
+val check_examples :
+  library:(string * string) list ->
+  program ->
+  module_name:string ->
+  Ast.expr list ->
+  (unit, Diagnostics.t) result
+(** [check_examples ~library program ~module_name examples] type checks the
+    examples of the doc comments of a module of [program], each an expression,
+    in order. [library] is the one that the program was checked with.
+
+    An example is checked the way a file that uses the module would have it:
+    with what every file has without an import, and with the module itself as a
+    plain [import] of it gives it, under its whole name. It sees no other module
+    of the program, and nothing that the module keeps to itself. Each has to be
+    a [Bool]. The first one that is not, or that has a mistake of its own, is
+    the error, at its place in the doc comment.
+
+    A mistake in an example gets the message that it gets in such a file, but
+    for two things that an example does not have. It has no import that its
+    author could change, so a hint says how to write a name and nothing about an
+    import. And it is no declaration, so a message that would name the
+    declaration it is in says "this example". *)
 
 val signatures : checked -> string list
 (** [signatures checked] is every top-level declaration as it would be written

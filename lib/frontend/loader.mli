@@ -88,6 +88,12 @@ val defaults : (string * string list) list
     module, and the types it lists, which come with their constructors. One that
     the library does not have is left out. *)
 
+val default_imports :
+  library:(string * string) list -> string -> Ast.import list
+(** [default_imports ~library path] is the imports of {!defaults} as a file at
+    [path] has them, which {!load} puts in front of the ones it writes: those of
+    the modules that [library] has, each marked as one that nobody wrote. *)
+
 val standard_directory : string
 (** The directory that stands for the standard library, in the paths of its
     files and where its modules are written. It is in lowercase, so it is never

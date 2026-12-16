@@ -5,17 +5,38 @@
 module Char exposing (to_int, to_string, digit?, whitespace?)
 
 ## The number that Unicode gives the character.
+##
+## ```
+## Char.to_int('a') == 97
+## Char.to_int('\u{1F600}') == 128512
+## ```
 foreign fun to_int(char : Char) : Int
 
 ## The `String` of that one character.
+##
+## ```
+## Char.to_string('a') == "a"
+## ```
 foreign fun to_string(char : Char) : String
 
 ## Whether the character is one of the ten digits from `'0'` to `'9'`.
+##
+## ```
+## Char.digit?('7')
+## not Char.digit?('x')
+## ```
 fun digit?(char : Char) : Bool =
   '0' <= char and char <= '9'
 
 ## Whether the character is white space: one of the 25 that Unicode calls
 ## `White_Space`. They are written out here, so the answer never changes.
+##
+## ```
+## Char.whitespace?(' ')
+## Char.whitespace?('\n')
+## Char.whitespace?('\u{A0}')
+## not Char.whitespace?('a')
+## ```
 fun whitespace?(char : Char) : Bool =
   if char <= '\u{FF}' then
     ('\t' <= char and char <= '\r')

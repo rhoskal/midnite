@@ -1,0 +1,10 @@
+## Numbers of degrees, to the step that a dial shows.
+module Rounding exposing (nearest)
+
+## The multiple of `step` that is nearest to a number of degrees.
+##
+## ```
+## Rounding.nearest(21.4, ~step = 5) == 20
+## Rounding.nearest(23.0, 5) == 25
+## ```
+fun nearest(degrees, ~step) = Float.round(degrees /. Int.to_float(step)) * step
