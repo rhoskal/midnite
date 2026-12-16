@@ -177,6 +177,102 @@ let test_library_names_every_other_value () =
     Standard_library.modules;
   check bool "the functions of the library were looked at" true (!checked > 30)
 
+(* What [library] exposes and has no doc comment for, each as [Module.name],
+   and each module that has none above its header as its name alone. *)
+let undocumented library =
+  List.concat_map
+    (fun (module_name, source) ->
+      match Parser.parse_program ~filename:(module_name ^ ".nite") source with
+      | Error diagnostic -> fail diagnostic.message
+      | Ok program ->
+          let header =
+            match program.header with
+            | Some header -> header
+            | None -> fail (module_name ^ " has no header")
+          in
+          let documented =
+            List.filter_map
+              (fun (decl : Ast.type_decl) ->
+                Option.map (fun _ -> decl.name.node) decl.doc)
+              program.types
+            @ List.filter_map
+                (fun (foreign : Ast.foreign_decl) ->
+                  Option.map (fun _ -> foreign.name.node) foreign.doc)
+                program.foreign
+            @ List.filter_map
+                (fun (decl : Ast.decl) ->
+                  Option.map
+                    (fun _ -> (Ast.decl_name decl).node)
+                    (Ast.decl_doc decl))
+                program.declarations
+          in
+          (if header.doc = None then [ module_name ] else [])
+          @ List.filter_map
+              (fun (item : Ast.exposed) ->
+                let name =
+                  match item with
+                  | ExposedValue name -> name.node
+                  | ExposedType { name; _ } -> name.node
+                in
+                if List.mem name documented then None
+                else Some (module_name ^ "." ^ name))
+              header.exposing)
+    library
+
+(* Every module of the library has a doc comment, and so has every type and
+   every function that one exposes: the reference of the library is written
+   from them. *)
+let test_library_is_documented () =
+  check (list string) "what the library exposes without a doc comment" []
+    (undocumented Standard_library.modules);
+  check (list string) "a library that leaves some out"
+    [ "Unit"; "Unit.Unit"; "Unit.twice"; "Unit.one" ]
+    (undocumented
+       [
+         ( "Unit",
+           "module Unit exposing (Unit, twice, same, one)\n\
+            foreign fun twice(n : Int) : Int\n\
+            ## Whether two are the same.\n\
+            fun same(a : Unit, b : Unit) : Bool = True\n\
+            one = Unit\n\
+            ## Private, so nobody asks for this one.\n\
+            fun hidden() = 1\n\
+            # Not a doc comment.\n\
+            type Unit = Unit" );
+       ]);
+  (* The checker hands on what the parser kept, for every module. *)
+  let imports =
+    List.filter_map
+      (fun (name, _) ->
+        if List.mem_assoc name Loader.defaults then None
+        else Some (Printf.sprintf "import %s\n" name))
+      Standard_library.modules
+  in
+  let program =
+    match
+      check_files [ ("main.nite", String.concat "" imports ^ "main = 1") ]
+    with
+    | Ok program -> program
+    | Error diagnostic -> fail diagnostic.message
+  in
+  List.iter
+    (fun (name, _) ->
+      match
+        List.find_opt
+          (fun (checked : Type_checker.checked) -> checked.name = Some name)
+          program.modules
+      with
+      | None -> fail (name ^ " is not part of the program")
+      | Some checked ->
+          check bool
+            (name ^ " has the doc comment of its module")
+            true
+            (checked.module_doc <> None);
+          check bool
+            (name ^ " has the doc comments of its declarations")
+            true (checked.docs <> []))
+    Standard_library.modules
+
 (* A call of a function of the library that gives a value after the first
    without its name is told the name, and the call with the name is taken. *)
 let test_library_calls_say_the_name () =
@@ -310,14 +406,21 @@ let files_have_signatures ?library ?runs expected files () =
 
 (* The doc comments of the files of a program that have any, the entry last:
    the name of each file, the summary of its module, and each name that has a
-   doc comment with the summary of it. *)
+   doc comment with the summary of it. The modules of the real standard
+   library are left out, which have theirs whatever the program is. *)
 let files_have_docs ?library expected files () =
   check
     (list (triple string (option string) (list (pair string string))))
     "doc comments" expected
     (List.filter_map
        (fun (checked : Type_checker.checked) ->
-         if checked.module_doc = None && checked.docs = [] then None
+         let of_the_library =
+           match checked.name with
+           | Some name -> List.mem_assoc name Standard_library.modules
+           | None -> false
+         in
+         if of_the_library || (checked.module_doc = None && checked.docs = [])
+         then None
          else
            Some
              ( Option.value checked.name ~default:"(no header)",
@@ -1126,6 +1229,8 @@ let () =
             test_library_names_every_other_value;
           test_case "a call without a name is told the name" `Quick
             test_library_calls_say_the_name;
+          test_case "everything it exposes has a doc comment" `Quick
+            test_library_is_documented;
           test_case "every function of String has its type" `Quick
             (library_functions "String"
                [

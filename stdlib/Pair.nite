@@ -1,15 +1,20 @@
+## Two values together.
+##
+## A `Pair` is for a function that has two things to give back, as
+## `List.partition` has. More than two belong in a type that names each of
+## them. Every file has `Pair` without an import.
 module Pair exposing (Pair(..), first, second)
 
-# Two values, side by side.
+## Two values, side by side.
 type Pair(a, b) = Pair(a, b)
 
-# The first of the two.
+## The first of the two.
 fun first(pair : Pair(a, b)) : a =
   match pair with
   | Pair(value, _) -> value
   end
 
-# The second of the two.
+## The second of the two.
 fun second(pair : Pair(a, b)) : b =
   match pair with
   | Pair(_, value) -> value

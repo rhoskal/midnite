@@ -1,3 +1,7 @@
+## Text: how long it is, the parts of it, and what it reads as.
+##
+## The text comes first, and every other value is given by name. Everything
+## here counts characters, and never what a backend stores a `String` in.
 module String exposing (
   length, at, take, drop, pad_start, pad_end, to_list,
   split, replace, trim, trim_start, trim_end, to_int, to_float,
@@ -8,14 +12,11 @@ import Char
 import List
 import Option exposing (Option(..))
 
-# The text comes first, and every other value is given by name. Everything
-# here counts characters, and never what a backend stores a String in.
-
-# The number of characters.
+## The number of characters.
 foreign fun length(text : String) : Int
 
-# The character at a position, counted from 0, or None when the text has no
-# such position.
+## The character at a position, counted from 0, or `None` when the text has no
+## such position.
 fun at(text : String, ~index : Int) : Option(Char) =
   if index < 0 then
     None
@@ -25,79 +26,79 @@ fun at(text : String, ~index : Int) : Option(Char) =
     | _ -> None
     end
 
-# The first `count` characters, or the whole text when it has no more.
+## The first `count` characters, or the whole text when it has no more.
 foreign fun take(text : String, ~count : Int) : String
 
-# The text without its first `count` characters.
+## The text without its first `count` characters.
 foreign fun drop(text : String, ~count : Int) : String
 
-# The text with as many `fill` in front of it as bring it to `width`
-# characters. A text that is that long already comes back as it is.
+## The text with as many `fill` in front of it as bring it to `width`
+## characters. A text that is that long already comes back as it is.
 fun pad_start(text : String, ~width : Int, ~fill : Char) : String =
   repeat(Char.to_string(fill), ~times = width - length(text)) <> text
 
-# The same with the `fill` after the text.
+## The same with the `fill` after the text.
 fun pad_end(text : String, ~width : Int, ~fill : Char) : String =
   text <> repeat(Char.to_string(fill), ~times = width - length(text))
 
-# The characters, in order.
+## The characters, in order.
 foreign fun to_list(text : String) : List(Char)
 
-# The parts of the text between the places where `separator` is found, from
-# the left. There is one part more than the times it is found, so the list is
-# never empty, and "" is found before every character and at the end.
+## The parts of the text between the places where `separator` is found, from
+## the left. There is one part more than the times it is found, so the list is
+## never empty, and `""` is found before every character and at the end.
 foreign fun split(text : String, ~separator : String) : List(String)
 
-# The text with `by` in the place of every `each`.
+## The text with `by` in the place of every `each`.
 fun replace(text : String, ~each : String, ~by : String) : String =
   List.join(split(text, ~separator = each), ~separator = by)
 
-# The text without the white space at its start and at its end. White space
-# is what `Char.whitespace?` says it is.
+## The text without the white space at its start and at its end. White space
+## is what `Char.whitespace?` says it is.
 fun trim(text : String) : String =
   trim_end(trim_start(text))
 
-# The text without the white space at its start.
+## The text without the white space at its start.
 foreign fun trim_start(text : String) : String
 
-# The text without the white space at its end.
+## The text without the white space at its end.
 foreign fun trim_end(text : String) : String
 
-# The Int that the text writes, or None when it writes none: a `-` or none
-# and then one digit or more, and nothing else.
+## The `Int` that the text writes, or `None` when it writes none: a `-` or
+## none and then one digit or more, and nothing else.
 fun to_int(text : String) : Option(Int) =
   if int?(text) then Some(as_int(text)) else None
 
-# Whether the text writes an Int, and one that an Int holds.
+## Whether the text writes an `Int`, and one that an `Int` holds.
 foreign fun int?(text : String) : Bool
 
-# The Int that a text writes, for a text that `int?` is True for.
+## The `Int` that a text writes, for a text that `int?` is `True` for.
 foreign fun as_int(text : String) : Int
 
-# The Float nearest to the number that the text writes, or None when it
-# writes none: what an Int is written as, then a point with digits after it
-# or none, then an exponent or none.
+## The `Float` nearest to the number that the text writes, or `None` when
+## it writes none: what an `Int` is written as, then a point with digits
+## after it or none, then an exponent or none.
 fun to_float(text : String) : Option(Float) =
   if float?(text) then Some(as_float(text)) else None
 
-# Whether the text writes a number, and one that is not beyond the largest
-# Float.
+## Whether the text writes a number, and one that is not beyond the largest
+## `Float`.
 foreign fun float?(text : String) : Bool
 
-# The Float nearest to the number that a text writes, for a text that
-# `float?` is True for.
+## The `Float` nearest to the number that a text writes, for a text that
+## `float?` is `True` for.
 foreign fun as_float(text : String) : Float
 
-# Whether `part` is somewhere in the text. "" is in every String.
+## Whether `part` is somewhere in the text. `""` is in every `String`.
 foreign fun contains?(text : String, ~part : String) : Bool
 
-# Whether the text begins with `prefix`.
+## Whether the text begins with `prefix`.
 foreign fun starts_with?(text : String, ~prefix : String) : Bool
 
-# Whether the text ends with `suffix`.
+## Whether the text ends with `suffix`.
 foreign fun ends_with?(text : String, ~suffix : String) : Bool
 
-# The text `times` times over, and "" when `times` is 0 or less.
+## The text `times` times over, and `""` when `times` is 0 or less.
 fun repeat(text : String, ~times : Int) : String =
   repeat_onto(text, times, "")
 

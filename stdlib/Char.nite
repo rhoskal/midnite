@@ -1,17 +1,21 @@
+## The number and the `String` of a `Char`, and what kind of character it is.
+##
+## A `Char` is one character, and the number that Unicode gives it is what
+## two of them are compared by.
 module Char exposing (to_int, to_string, digit?, whitespace?)
 
-# The number that Unicode gives the character.
+## The number that Unicode gives the character.
 foreign fun to_int(char : Char) : Int
 
-# The String of that one character.
+## The `String` of that one character.
 foreign fun to_string(char : Char) : String
 
-# Whether the character is one of the ten digits from '0' to '9'.
+## Whether the character is one of the ten digits from `'0'` to `'9'`.
 fun digit?(char : Char) : Bool =
   '0' <= char and char <= '9'
 
-# Whether the character is white space: one of the 25 that Unicode calls
-# White_Space, which are written out here so that the answer never changes.
+## Whether the character is white space: one of the 25 that Unicode calls
+## `White_Space`. They are written out here, so the answer never changes.
 fun whitespace?(char : Char) : Bool =
   if char <= '\u{FF}' then
     ('\t' <= char and char <= '\r')
