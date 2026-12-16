@@ -924,10 +924,10 @@ let program ~(others : Type_checker.checked list) ~down
       Option.iter
         (fun module_name ->
           List.iter
-            (fun (identifier, arity) ->
+            (fun (foreign : Ast.foreign_decl) ->
               Hashtbl.replace context.foreign
-                (module_name ^ "." ^ identifier)
-                arity)
+                (module_name ^ "." ^ foreign.name.node)
+                (List.length foreign.params))
             other.foreign)
         other.name)
     others;

@@ -33,6 +33,7 @@ val one_file : (string * 'a) list -> string option
 
 val compile :
   ?runs:bool ->
+  ?refuses:(Frontend.Loader.file -> string option) ->
   emit:(Semantics.Type_checker.program -> ('a, Common.Diagnostics.t) result) ->
   string ->
   ('a, string) result
@@ -40,7 +41,9 @@ val compile :
     reaches through its imports, in its directory and in the standard library,
     parses and type checks them, and hands the program to [emit] to produce the
     output. [runs] says that the program is going to be run, which asks more of
-    its entry; see {!Semantics.Type_checker.check_program}.
+    its entry; see {!Semantics.Type_checker.check_program}. [refuses] is asked
+    about the file at [path] once it is read: a message from it is the [Error],
+    and the program is not checked.
 
     If the program has a problem, the diagnostic is printed to standard error,
     with the line it is about from the file it is about, and the result is a

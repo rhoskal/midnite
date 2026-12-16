@@ -16,11 +16,12 @@ Use `nix develop` or direnv for the development environment.
 
 ## Layout
 
-- `bin/` — command-line interface. `build`, `run` and `check` work; `fmt` and
-  `repl` are stubs until the syntax settles.
+- `bin/` — command-line interface. `build`, `run`, `check` and `docs` work;
+  `fmt` and `repl` are stubs until the syntax settles.
 - `lib/` — compiler implementation: `frontend` (lexer, parser, and the loader
   that follows imports), `semantics` (type inference and checking), `backend`
-  (JavaScript), and shared locations and diagnostics.
+  (JavaScript), `docs` (the reference that `midnite docs` writes), and shared
+  locations and diagnostics.
 - `stdlib/` — the standard library, as Midnite source. A Dune rule embeds
   every `.nite` file there in the binary.
 - `test/` — Alcotest tests, plus a cram test for the CLI in `test/cli.t` that
@@ -88,8 +89,8 @@ raise it instead of working around the rule.
   Anywhere else it is an error: a `#` comment is for the reader of the code.
   Its text is Markdown with the summary first, and an example in it is a
   line of Midnite that is `True`, written the way a file that uses the
-  module writes it. The examples and the reference that `midnite docs`
-  writes are designed and not built yet.
+  module writes it. `midnite docs` writes the reference of a module from
+  them. The examples are designed and not built yet.
 - **When unsure, pick the stricter rule.** Loosening a rule later breaks no
   program; tightening one does.
 - **JavaScript is a stepping stone to a native backend.** Do not shape the
@@ -154,6 +155,13 @@ raise it instead of working around the rule.
   `fun` is not generic in the type of a field that is still waiting for a
   declaration around it. The checker tells the backend the place of each
   field that is read, by where its name is written.
+- A reference is a list of pages, one for each module, and a page is what
+  the checker says the header exposes: `Type_checker.reference`, beside
+  `signatures`, which writes each declaration the same way. `Docs.Markdown`
+  and `Docs.Html` each write the pages and an index, and know nothing of
+  files. The Markdown is the text of the doc comments as it was written.
+  The HTML is what `cmarkit` makes of it, whose output can change between
+  versions, so a test looks for the parts of a page and not for a whole one.
 - The lexer never fails; invalid input becomes an error token that the parser
   reports. Expressions are parsed with a Pratt parser.
 - A doc comment is not a token. The lexer keeps its lines beside the token

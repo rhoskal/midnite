@@ -60,7 +60,7 @@ let one_file modules =
   in
   first_two (List.map fst modules)
 
-let compile ?runs ~emit path =
+let compile ?runs ?(refuses = fun _ -> None) ~emit path =
   if not (Filename.check_suffix path extension) then
     Error (Printf.sprintf "%s is not a %s file" path extension)
   else
@@ -82,27 +82,34 @@ let compile ?runs ~emit path =
     match read path with
     | Error message -> Error message
     | Ok source -> (
-        let ( let* ) = Result.bind in
         let library = Standard_library.modules in
-        let output =
-          let* files =
-            Loader.load ~library ~files:{ read; list } ~path ~source
-          in
-          let* program = Type_checker.check_program ?runs ~library files in
-          emit program
+        let loaded = Loader.load ~library ~files:{ read; list } ~path ~source in
+        (* The entry is the last of the files. What a command refuses about
+           it, it refuses before the program is checked. *)
+        let refused =
+          match loaded with
+          | Ok files -> refuses (List.nth files (List.length files - 1))
+          | Error _ -> None
         in
-        match output with
-        | Ok output -> Ok output
-        | Error diagnostic ->
-            let about = diagnostic.location.filename in
-            let source =
-              match Hashtbl.find_opt sources about with
-              | Some source -> source
-              | None ->
-                  Option.value
-                    (Loader.standard_source ~library about)
-                    ~default:source
-            in
-            prerr_string (Common.Diagnostics.render ~source diagnostic);
-            prerr_newline ();
-            Error (Printf.sprintf "could not compile %s" path))
+        match refused with
+        | Some message -> Error message
+        | None -> (
+            match
+              Result.bind
+                (Result.bind loaded (Type_checker.check_program ?runs ~library))
+                emit
+            with
+            | Ok output -> Ok output
+            | Error diagnostic ->
+                let about = diagnostic.location.filename in
+                let source =
+                  match Hashtbl.find_opt sources about with
+                  | Some source -> source
+                  | None ->
+                      Option.value
+                        (Loader.standard_source ~library about)
+                        ~default:source
+                in
+                prerr_string (Common.Diagnostics.render ~source diagnostic);
+                prerr_newline ();
+                Error (Printf.sprintf "could not compile %s" path)))

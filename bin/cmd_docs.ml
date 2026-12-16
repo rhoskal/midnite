@@ -1,11 +1,122 @@
 open Cmdliner
 
-let run () : (unit, string) result =
-  print_endline "docs command - not implemented yet";
-  Ok ()
+type format = Html | Markdown
+
+let run file library output format : (unit, string) result =
+  let files ~title pages =
+    match format with
+    | Html -> Docs.Html.files ~title pages
+    | Markdown -> Docs.Markdown.files ~title pages
+  in
+  let extension = match format with Html -> ".html" | Markdown -> ".md" in
+  (* Write the reference [pages] into the directory, and say that [what] is
+     documented there. *)
+  let write ~title ~what pages =
+    match Docs.Reference.clash ~extension pages with
+    | Some message -> Error message
+    | None -> (
+        match
+          List.iter
+            (fun (name, text) -> Cli.write (Filename.concat output name) text)
+            (files ~title pages)
+        with
+        | exception Sys_error message -> Error message
+        | () ->
+            Printf.printf "Documented %s in %s\n" what output;
+            Ok ())
+  in
+  match (file, library) with
+  | Some _, true ->
+      Error
+        "--library writes the reference of the standard library, and takes no \
+         file"
+  | None, false ->
+      Error
+        "name the file of the module to document, or write --library for the \
+         standard library"
+  | None, true -> (
+      let library = Standard_library.modules in
+      match Docs.Reference.of_library ~library with
+      | Ok pages ->
+          write ~title:"The standard library" ~what:"the standard library" pages
+      | Error diagnostic ->
+          (* A mistake in the library is one in the compiler. *)
+          Option.iter
+            (fun source ->
+              prerr_string (Common.Diagnostics.render ~source diagnostic);
+              prerr_newline ())
+            (Frontend.Loader.standard_source ~library
+               diagnostic.location.filename);
+          Error "could not compile the standard library")
+  | Some file, false -> (
+      (* A file without a header exposes nothing, so there is nothing to
+         write about it. *)
+      let refuses (entry : Frontend.Loader.file) =
+        match entry.name with
+        | Some _ -> None
+        | None ->
+            Some
+              (Printf.sprintf
+                 "%s has no header, so it is a script and exposes nothing to \
+                  document"
+                 file)
+      in
+      match
+        Cli.compile ~refuses
+          ~emit:(fun program -> Ok (Docs.Reference.of_program program))
+          file
+      with
+      | Error message -> Error message
+      | Ok pages -> write ~title:"Modules" ~what:file pages)
 
 let cmd =
-  let doc = "Generate documentation" in
-  let info = Cmd.info "docs" ~doc in
+  let doc = "Write the reference of a module from its doc comments" in
+  let man =
+    [
+      `S Manpage.s_description;
+      `P
+        "Writes a page for the module in $(i,FILE) and one for every module of \
+         the program that it reaches through its imports, and an index that \
+         lists them. A page shows what the module exposes: each declaration \
+         with its types, and the doc comment above it.";
+      `P
+        "With $(b,--library) and no $(i,FILE), writes the reference of the \
+         standard library that this compiler has.";
+    ]
+  in
+  let info = Cmd.info "docs" ~doc ~man in
 
-  Cmd.make info Term.(const run $ const ())
+  let file =
+    let doc =
+      "The Midnite source file ($(b,.nite)) of a module. A file without a \
+       header exposes nothing, and is not documented."
+    in
+    Arg.(value & pos 0 (some non_dir_file) None & info [] ~docv:"FILE" ~doc)
+  in
+  let library =
+    let doc = "Document the standard library instead of a file." in
+    Arg.(value & flag & info [ "library" ] ~doc)
+  in
+  let output =
+    let doc =
+      "The directory to write into, which is made if it is not there. Every \
+       page goes directly into it under the name of its module, as in \
+       $(b,Geometry.Shape.html), beside $(b,index.html)."
+    in
+    Arg.(
+      required
+      & opt (some string) None
+      & info [ "o"; "output" ] ~docv:"DIR" ~doc)
+  in
+  let format =
+    let doc =
+      "What to write: $(b,html), or $(b,markdown) for the text of the doc \
+       comments as it was written, under the declarations."
+    in
+    Arg.(
+      value
+      & opt (enum [ ("html", Html); ("markdown", Markdown) ]) Html
+      & info [ "format" ] ~docv:"FORMAT" ~doc)
+  in
+
+  Cmd.make info Term.(const run $ file $ library $ output $ format)

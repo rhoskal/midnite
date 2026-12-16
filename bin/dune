@@ -1,7 +1,7 @@
 (executable
  (name main)
  (public_name midnite)
- (libraries common frontend semantics backend standard_library cmdliner)
+ (libraries common frontend semantics backend docs standard_library cmdliner)
  (modules
   main
   cli

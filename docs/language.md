@@ -8,7 +8,7 @@ and constraints on what they are generic in, in one file or in several
 and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. Features that are designed but not built yet, such as a string
 that spans lines and
-[the reference that is written from doc comments](#generated-documentation),
+[examples in a doc comment that are checked](#examples-in-a-doc-comment),
 are [at the end](#designed-not-implemented-yet).
 For why things are the way they are, and for what is still undecided, see
 [decisions.md](decisions.md).
@@ -2087,12 +2087,9 @@ fun area(shape) =
   end
 ````
 
-Nothing shows a doc comment yet.
-[The reference of a module](#generated-documentation), which `midnite docs`
-will write from the doc comments in its source, is designed and not built,
-and so is an editor that shows the doc of a name. What is built is where a
-doc comment stands and what its text is, so that one written today is one
-that both will read.
+`midnite docs` writes [the reference of a module](#generated-documentation)
+from the doc comments in its source. An editor that shows the doc of a name
+is not built, and will be given the same text.
 
 - **Each line of a doc comment starts with `##`,** after any indentation,
   and then comes a space or the end of the line. The text of the line is
@@ -2161,6 +2158,69 @@ is not what the rules above say:
 Where a doc comment stands is checked before its text, and a file stops at
 its first error, as everywhere.
 
+## Generated documentation
+
+`midnite docs` writes the reference of a module from its
+[doc comments](#doc-comments) and from what the type checker knows:
+
+```
+midnite docs Shape.nite -o reference
+midnite docs --library -o reference
+```
+
+- **`midnite docs FILE -o DIR` writes a page for the module in `FILE`** and
+  one for every module of the program that it reaches through its imports,
+  as `midnite build` writes a JavaScript module for each, and an index that
+  lists them with their summaries. The modules of the standard library are
+  not among them.
+- **`midnite docs --library -o DIR` writes the reference of the standard
+  library,** which is inside the compiler, so it is the reference of that
+  compiler's library.
+- **`-o DIR` says where the pages go,** each under the name of its module,
+  as in `Geometry.Shape.html`, beside an `index.html`. The command has no
+  place of its own to write to, so the option is always there, and a
+  directory that is not there is made. A dot in the name of a module is no
+  directory here: every page is beside the index.
+- **A script has nothing to document:** it exposes nothing, and
+  `midnite docs` on one is an error.
+- **The program has to compile.** An error in it is reported as
+  `midnite check` reports it, and nothing is written.
+- **A page shows what the module exposes and nothing else:** its doc, a list
+  of the names with the summary of each, and then each name of its header,
+  in the order of the header, as `midnite check` prints its declaration and
+  with its doc below. A name with no doc comment is shown with its
+  declaration alone.
+- **A type that is exposed without its constructors is shown without
+  them:** `type UserId`, and nothing after the name.
+- **A [foreign function](#foreign-functions) is shown as a `fun`,** which is
+  what it is to whoever calls it: `fun round(x : Float) : Int`.
+- **The types on a page are written the way the module's own file writes
+  them,** as `midnite check` does for that file.
+- **A page is HTML, or Markdown with `--format markdown`,** in files that
+  end in `.md`. A doc comment is Markdown already, so the second is the text
+  as it was written, under the declarations.
+- **In HTML, a name between backticks is a link** when it is exactly the
+  name of something that the reference documents: a name with its module in
+  front, `List.map`, the whole name of a module, `Geometry.Shape`, or, on
+  the page of its own module, `map`. Any other code between backticks is
+  shown as code, and so is a name of the standard library in the reference
+  of a program, which has no page for it.
+- **HTML that is written in a doc comment is left out of an HTML page.** A
+  reference can be of code that its reader did not write.
+- **No module of a reference is named `Index`,** or anything else that
+  differs from `index` only in case: its page would be the index where a
+  file system ignores case. That is an error that says to give the module
+  another name, and so are two modules whose names differ only in case.
+
+What the command says when it writes nothing:
+
+| Run | What the error says |
+|---|---|
+| `midnite docs notes.nite -o reference`, on a file without a header | `notes.nite has no header, so it is a script and exposes nothing to document` |
+| `midnite docs -o reference` | `name the file of the module to document, or write --library for the standard library` |
+| `midnite docs Shape.nite --library -o reference` | `--library writes the reference of the standard library, and takes no file` |
+| `midnite docs Index.nite -o reference` | ``Index.html and index.html would be one file where a file system ignores case, and the second is the list of the modules; give the module `Index` another name`` |
+
 ## The standard library
 
 The standard library is written in Midnite and ships inside the compiler, so
@@ -2212,8 +2272,8 @@ imports anything.
   `List.nite` declares one for its own use.
 - **Each module has a [doc comment](#doc-comments), and so has everything
   that it exposes.** They say in the source what the tables below say, and
-  [the reference of the library](#generated-documentation) will be written
-  from them.
+  `midnite docs --library` writes
+  [the reference of the library](#generated-documentation) from them.
 
 ### Names in scope without an import
 
@@ -3346,49 +3406,19 @@ fun take(list : List(a), ~count : Int) : List(a) =
 - **The examples of a script are not checked,** since nothing is outside a
   script to write them from.
 
-### Generated documentation
+### The reference of the standard library
 
-`midnite docs` will write the reference of a module from its
-[doc comments](#doc-comments) and from what the type checker knows:
+[`midnite docs --library`](#generated-documentation) writes the reference of
+the library from its doc comments, and the tables of functions in
+[the section about the library](#the-standard-library) say the same by
+hand.
 
-```
-midnite docs Shape.nite -o reference
-midnite docs --library -o reference
-```
-
-- **`midnite docs FILE -o DIR` writes a page for the module in `FILE`** and
-  one for every module of the program that it reaches through its imports,
-  as `midnite build` writes a JavaScript module for each, and an index that
-  lists them with their summaries. The modules of the standard library are
-  not among them.
-- **`midnite docs --library -o DIR` writes the reference of the standard
-  library,** which is inside the compiler, so it is the reference of that
-  compiler's library.
-- **`-o DIR` says where the pages go,** each under the name of its module,
-  as in `Geometry.Shape.html`, beside an `index.html`. The command has no
-  place of its own to write to, so the option is always there, and a
-  directory that is not there is made.
-- **A script has nothing to document:** it exposes nothing, and
-  `midnite docs` on one is an error.
-- **A page shows what the module exposes and nothing else:** its doc, and
-  then each name of its header, in the order of the header, as
-  `midnite check` prints its declaration and with its doc below. A type that
-  is exposed without its constructors is shown without them. A name with no
-  doc comment is shown with its declaration alone.
-- **The types on a page are written the way the module's own file writes
-  them,** as `midnite check` does for that file.
-- **A page is HTML, or Markdown with `--format markdown`.** A doc comment is
-  Markdown already, so the second is the text as it was written, under the
-  declarations.
-- **A name between backticks is a link** when it is exactly the name of
-  something that the reference documents, such as `List.map` or, on the
-  page of its own module, `map`. Any other code between backticks is shown
-  as code.
-- **The reference of the standard library is in `docs/library`,** as
-  Markdown that `midnite docs --library` wrote, and the tables of functions
-  in [the section about the library](#the-standard-library) give way to it.
-  A test fails when the two differ, and one checks that every name the
-  library exposes has a doc comment with an example.
+- **The reference of the standard library will be in `docs/library`,** as
+  Markdown that `midnite docs --library` wrote, and the tables give way to
+  it.
+- **A test will fail when the two differ,** and one will check that every
+  name the library exposes has a doc comment with an
+  [example](#examples-in-a-doc-comment).
 
 ### Not designed yet
 

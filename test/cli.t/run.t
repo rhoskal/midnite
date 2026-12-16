@@ -2327,6 +2327,202 @@ which it does not have yet.
   midnite: could not compile documented/tagged.nite
   [123]
 
+`midnite docs` writes the reference of a module from its doc comments: a page
+for the module, one for each module of the program that it reaches, and an
+index.
+
+  $ midnite docs documented/Weather.nite -o reference
+  Documented documented/Weather.nite in reference
+  $ ls reference | LC_ALL=C sort
+  Temperature.html
+  Weather.html
+  index.html
+
+A page shows what the header exposes, in its order: each declaration as
+`midnite check` prints it, and the doc comment under it. As Markdown, the
+text is as it was written.
+
+  $ midnite docs documented/Weather.nite -o reference/markdown --format markdown
+  Documented documented/Weather.nite in reference/markdown
+  $ cat reference/markdown/index.md
+  # Modules
+  
+  - [Temperature](Temperature.md): Temperatures, and what they are in another scale.
+  - [Weather](Weather.md): What the weather is like.
+  $ cat reference/markdown/Weather.md
+  # Weather
+  
+  What the weather is like.
+  
+  - `Weather`: The weather at one moment.
+  - `at`: The weather at a temperature.
+  - `mild?`: Whether it is neither cold nor hot: from 10 to 25 degrees Celsius.
+  
+  ## `Weather`
+  
+  ```midnite
+  type Weather
+  ```
+  
+  The weather at one moment.
+  
+  ## `at`
+  
+  ```midnite
+  fun at(temperature : Temperature) : Weather
+  ```
+  
+  The weather at a temperature.
+  
+  The temperature is given in either scale, and `Temperature.to_celsius`
+  brings it to one. See `mild?` for what it is like then.
+  
+  ## `mild?`
+  
+  ```midnite
+  fun mild?(weather : Weather) : Bool
+  ```
+  
+  Whether it is neither cold nor hot: from 10 to 25 degrees Celsius.
+
+In HTML, a name between backticks that the reference documents leads to it:
+on its own page, on the page of another module, or from the index.
+
+  $ grep -o -e '<title>[^<]*</title>' -e '<a href="[^"]*">' reference/Weather.html | LC_ALL=C sort -u
+  <a href="#Weather">
+  <a href="#at">
+  <a href="#mild?">
+  <a href="Temperature.html#to_celsius">
+  <a href="index.html">
+  <title>Weather</title>
+  $ grep -o '<a href="[^"]*">' reference/index.html
+  <a href="Temperature.html">
+  <a href="Weather.html">
+
+A module without doc comments has its declarations, and a type that keeps
+its constructors to itself is shown without them.
+
+  $ midnite docs geometry/Drawing.nite -o reference/geometry --format markdown
+  Documented geometry/Drawing.nite in reference/geometry
+  $ ls reference/geometry | LC_ALL=C sort
+  Drawing.md
+  Shape.md
+  UserId.md
+  index.md
+  $ cat reference/geometry/UserId.md
+  # UserId
+  
+  - `UserId`
+  - `from_int`
+  - `to_int`
+  
+  ## `UserId`
+  
+  ```midnite
+  type UserId
+  ```
+  
+  ## `from_int`
+  
+  ```midnite
+  fun from_int(number : Int) : UserId
+  ```
+  
+  ## `to_int`
+  
+  ```midnite
+  fun to_int(id : UserId) : Int
+  ```
+
+The reference of the standard library comes out of the compiler.
+
+  $ midnite docs --library -o reference/library --format markdown
+  Documented the standard library in reference/library
+  $ ls reference/library | LC_ALL=C sort
+  Char.md
+  Float.md
+  Int.md
+  List.md
+  Option.md
+  Pair.md
+  Result.md
+  String.md
+  index.md
+  $ cat reference/library/Pair.md
+  # Pair
+  
+  Two values together.
+  
+  A `Pair` is for a function that has two things to give back, as
+  `List.partition` has. More than two belong in a type that names each of
+  them. Every file has `Pair` without an import.
+  
+  - `Pair`: Two values, side by side.
+  - `first`: The first of the two.
+  - `second`: The second of the two.
+  
+  ## `Pair`
+  
+  ```midnite
+  type Pair(a, b) = Pair(a, b)
+  ```
+  
+  Two values, side by side.
+  
+  ## `first`
+  
+  ```midnite
+  fun first(pair : Pair(a, b)) : a
+  ```
+  
+  The first of the two.
+  
+  ## `second`
+  
+  ```midnite
+  fun second(pair : Pair(a, b)) : b
+  ```
+  
+  The second of the two.
+  $ midnite docs --library -o reference/library
+  Documented the standard library in reference/library
+  $ grep -c '<section' reference/library/List.html
+  22
+
+A script exposes nothing, so it has no reference. The command wants a file or
+the library, and a place to write to.
+
+  $ midnite docs math.nite -o reference
+  midnite: math.nite has no header, so it is a script and exposes nothing to document
+  [123]
+  $ midnite docs -o reference
+  midnite: name the file of the module to document, or write --library for the standard library
+  [123]
+  $ midnite docs documented/Weather.nite --library -o reference
+  midnite: --library writes the reference of the standard library, and takes no file
+  [123]
+  $ midnite docs documented/Weather.nite 2>&1 | grep -v Usage | grep -v OPTION
+  midnite: required option --output is missing
+
+A mistake in a doc comment stops it, as it stops every command.
+
+  $ midnite docs documented/tagged.nite -o reference
+  documented/tagged.nite:3:4: error: `@since` starts a line of this doc comment, and a doc comment has no tags yet
+  
+   3 | ## @since 0.1.0
+     |    ^^^^^^
+  
+  hint: a line that starts with `@` and a name is kept for them; say it in a sentence, or put another word first
+  
+  midnite: could not compile documented/tagged.nite
+  [123]
+
+Every page is written beside the index, so no module can have its name.
+
+  $ midnite docs documented/Index.nite -o reference/book
+  midnite: Index.html and index.html would be one file where a file system ignores case, and the second is the list of the modules; give the module `Index` another name
+  [123]
+
 Only Midnite source files are accepted.
 
   $ midnite run math.mjs
