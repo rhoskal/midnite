@@ -1,24 +1,29 @@
+## What an operation that can fail gives back.
+##
+## An `Ok` holds the value, and an `Err` holds why there is none. Every file
+## has `Result`, `Ok` and `Err` without an import.
 module Result exposing (Result(..), with_default, map, and_then, map_error)
 
-# What an operation that can fail gives back: its value, or why there is none.
+## What an operation that can fail gives back: `Ok` with its value, or `Err`
+## with why there is none.
 type Result(value, error) = Ok(value) | Err(error)
 
-# The value of an Ok, or `fallback` for an Err.
+## The value of an `Ok`, or `fallback` for an `Err`.
 fun with_default(result : Result(a, error), ~fallback : a) : a =
   match result with
   | Ok(value) -> value
   | Err(_) -> fallback
   end
 
-# What `f` makes of the value of an Ok. An Err stays as it is.
+## What `f` makes of the value of an `Ok`. An `Err` stays as it is.
 fun map(result : Result(a, error), f : (a) -> b) : Result(b, error) =
   match result with
   | Ok(value) -> Ok(f(value))
   | Err(error) -> Err(error)
   end
 
-# What `f` makes of the value of an Ok, which is a Result already: a next
-# step that can fail too. An Err stays as it is.
+## What `f` makes of the value of an `Ok`, which is a `Result` already: a
+## next step that can fail too. An `Err` stays as it is.
 fun and_then(
   result : Result(a, error), f : (a) -> Result(b, error)
 ) : Result(b, error) =
@@ -27,7 +32,7 @@ fun and_then(
   | Err(error) -> Err(error)
   end
 
-# What `f` makes of the error of an Err. An Ok stays as it is.
+## What `f` makes of the error of an `Err`. An `Ok` stays as it is.
 fun map_error(result : Result(value, a), f : (a) -> b) : Result(value, b) =
   match result with
   | Ok(value) -> Ok(value)

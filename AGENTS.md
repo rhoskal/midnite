@@ -197,6 +197,8 @@ raise it instead of working around the rule.
   not there. The checker has a table of what other languages call the
   library's functions, `List.head` for `List.first`, and each row has a
   test. A new function goes into that module's table in `docs/language.md`.
+  A module of the library has a doc comment and so has everything that it
+  exposes, with code between backticks; a test checks that each is there.
 - A diagnostic carries the name of its file, and a command renders it with
   the source of that file.
 - Every module except the `bin/main.ml` entry point has an `.mli` with doc

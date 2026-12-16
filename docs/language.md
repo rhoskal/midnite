@@ -2210,6 +2210,10 @@ imports anything.
 - **What a module of the library does not expose is not there.**
   `List.map_onto` is an error that says `List` has no such value, although
   `List.nite` declares one for its own use.
+- **Each module has a [doc comment](#doc-comments), and so has everything
+  that it exposes.** They say in the source what the tables below say, and
+  [the reference of the library](#generated-documentation) will be written
+  from them.
 
 ### Names in scope without an import
 
