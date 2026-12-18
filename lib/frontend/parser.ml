@@ -2710,26 +2710,38 @@ let parse_type_declaration ~doc parser : Ast.type_decl =
       Diagnostics.fail location ~hint:(a_record name)
         "a type is not declared between braces"
   | _ -> ());
-  let tok = peek parser in
-  if tok.kind = Token.Bar then
-    Diagnostics.fail tok.location
-      ~hint:
-        (Printf.sprintf
-           "`|` goes between constructors: `type %s = First | Second`" name)
-      "the first constructor of a type follows `=`, without a `|`";
+  (* A [|], which stands between two constructors and can stand in front of
+     the first one as well. *)
+  let bar () =
+    (* The doc comment of a constructor stands above its [|]. *)
+    no_doc_yet parser ~type_name:name "constructor";
+    advance parser
+  in
+  (* The [|] in front of the first constructor is for a type with more than
+     one, and whether a type has more shows after the first. *)
+  let leading =
+    match (peek parser).kind with Bar -> Some (bar ()) | _ -> None
+  in
   let rec constructors parsed =
     let constructor, last = parse_constructor parser ~type_name:name in
     let tok = peek parser in
-    match tok.kind with
-    | Bar ->
-        (* The doc comment of a constructor stands above its [|]. *)
-        no_doc_yet parser ~type_name:name "constructor";
-        ignore (advance parser);
+    match (tok.kind, leading, parsed) with
+    | Bar, _, _ ->
+        ignore (bar ());
         constructors (constructor :: parsed)
-    | Comma ->
+    | Comma, _, _ ->
         Diagnostics.fail tok.location
           ~hint:(Printf.sprintf "write `type %s = First | Second`" name)
           "the constructors of a type are separated by `|`, not `,`"
+    | _, Some (leading : Token.token), [] ->
+        Diagnostics.fail leading.location
+          ~hint:
+            (Printf.sprintf
+               "write `type %s = %s%s`; a `|` in front of the first \
+                constructor is for a type with more than one"
+               name constructor.name.node
+               (match constructor.fields with [] -> "" | _ -> "(…)"))
+          "the constructor of a type with one has no `|` in front of it"
     | _ -> (List.rev (constructor :: parsed), last)
   in
   let constructors, last = constructors [] in

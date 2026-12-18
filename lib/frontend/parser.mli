@@ -59,7 +59,9 @@
     type is a type variable.
 
     A type declaration can only stand at the top level of a file. Its
-    constructors are separated by [|], and the first one follows the [=].
+    constructors are separated by [|]. A type with more than one can have a [|]
+    in front of the first as well, which changes nothing in what is parsed, and
+    one in front of the only constructor of a type is an error.
 
     A pattern is a constructor with a pattern for each argument, a name, [_], an
     [Int] literal, which may have a [-] in front, a [String] literal, a [Char]

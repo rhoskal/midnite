@@ -6432,7 +6432,9 @@ let applied name arguments =
   | [] -> name
   | _ -> Printf.sprintf "%s(%s)" name (String.concat ", " arguments)
 
-(* A type declaration on one line, whole or without what follows its name. *)
+(* A type declaration, whole or without what follows its name. One with a
+   single constructor is a line. One with more has a line for each below its
+   own, with the [|] that starts it, which is how a file is laid out. *)
 let written_type ~constructors (declaration : type_declaration) =
   let name =
     match declaration.parameters with
@@ -6440,21 +6442,23 @@ let written_type ~constructors (declaration : type_declaration) =
     | parameters ->
         Printf.sprintf "%s<%s>" declaration.name (String.concat ", " parameters)
   in
-  if not constructors then Printf.sprintf "type %s" name
-  else
-    Printf.sprintf "type %s = %s" name
-      (String.concat " | "
-         (List.map
-            (fun ({ name; fields; arguments } : constructor_declaration) ->
-              let types = List.map string_of_ty arguments in
-              applied name
-                (match fields with
-                | [] -> types
-                | _ ->
-                    List.map2
-                      (fun field ty -> Printf.sprintf "%s : %s" field ty)
-                      fields types))
-            declaration.constructors))
+  let written ({ name; fields; arguments } : constructor_declaration) =
+    let types = List.map string_of_ty arguments in
+    applied name
+      (match fields with
+      | [] -> types
+      | _ ->
+          List.map2
+            (fun field ty -> Printf.sprintf "%s : %s" field ty)
+            fields types)
+  in
+  match declaration.constructors with
+  | _ when not constructors -> Printf.sprintf "type %s" name
+  | [ only ] -> Printf.sprintf "type %s = %s" name (written only)
+  | several ->
+      String.concat "\n"
+        (Printf.sprintf "type %s =" name
+        :: List.map (fun each -> "  | " ^ written each) several)
 
 type written = {
   name : string;

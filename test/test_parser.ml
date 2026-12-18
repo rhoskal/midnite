@@ -2029,6 +2029,18 @@ let () =
           test_case "constructors on lines of their own" `Quick
             (program_parses_as "(type Shape = Circle(Float) | Square(Float))"
                "type Shape\n  = Circle(Float)\n  | Square(Float)");
+          test_case "a bar in front of the first constructor too" `Quick
+            (program_parses_as "(type Shape = Circle(Float) | Square(Float))"
+               "type Shape =\n  | Circle(Float)\n  | Square(Float)");
+          test_case "a bar in front of the first constructor, on one line"
+            `Quick
+            (program_parses_as "(type Colour = Red | Green | Blue)"
+               "type Colour = | Red | Green | Blue");
+          test_case
+            "a bar in front of the first constructor of a type with parameters"
+            `Quick
+            (program_parses_as "(type Option<a> = Some(a) | None)"
+               "type Option<a>= | Some(a) | None");
           test_case "types come first, in the order they are written" `Quick
             (program_parses_as
                "(type A = A) (type B = B) (one = 1) (fun two () = 2)"
@@ -3774,20 +3786,40 @@ let () =
                "1:12: expected `=` before the constructors of `Shape`, but \
                 found the name `Circle`"
                "type Shape Circle");
-          test_case "a bar before the first constructor" `Quick
+          test_case "a bar before the only constructor" `Quick
             (fails_with
-               "1:14: the first constructor of a type follows `=`, without a \
-                `|`"
-               "type Shape = | Circle | Square");
-          test_case "a bar before the first constructor, on its own line" `Quick
+               "1:14: the constructor of a type with one has no `|` in front \
+                of it"
+               "type Point = | Point(x : Float, y : Float)");
+          test_case "a bar before the only constructor, on its own line" `Quick
             (fails_with
-               "2:3: the first constructor of a type follows `=`, without a `|`"
-               "type Shape =\n  | Circle\n  | Square");
-          test_case "a bar before the first constructor is told where it goes"
+               "2:3: the constructor of a type with one has no `|` in front of \
+                it"
+               "type Unit =\n  | Unit\nmain = Unit");
+          test_case "a bar before the only constructor is told to go" `Quick
+            (hints
+               "write `type Point = Point(…)`; a `|` in front of the first \
+                constructor is for a type with more than one"
+               "type Point = | Point(x : Float, y : Float)");
+          test_case "a bar before the only constructor, which has no data"
             `Quick
             (hints
-               "`|` goes between constructors: `type Shape = First | Second`"
-               "type Shape = | Circle | Square");
+               "write `type Unit = Unit`; a `|` in front of the first \
+                constructor is for a type with more than one"
+               "type Unit = | Unit");
+          test_case "two bars before the first constructor" `Quick
+            (fails_with "1:16: expected a constructor, but found `|`"
+               "type Shape = | | Circle | Square");
+          test_case "no constructor after the first bar" `Quick
+            (fails_with "2:1: expected a constructor, but found the name `main`"
+               "type Shape = |\nmain = 1");
+          test_case "commas between constructors, after a bar" `Quick
+            (fails_with
+               "1:22: the constructors of a type are separated by `|`, not `,`"
+               "type Shape = | Circle, Square");
+          test_case "a lowercase constructor after the first bar" `Quick
+            (fails_with "1:16: constructor names start with an uppercase letter"
+               "type Shape = | circle | Square");
           test_case "commas between constructors" `Quick
             (fails_with
                "1:20: the constructors of a type are separated by `|`, not `,`"
@@ -5708,6 +5740,12 @@ let () =
                "say it in the doc comment of `type Shape`, or start this one \
                 with one `#`"
                "type Shape =\n  ## A circle.\n  Circle(Float)");
+          test_case "above the `|` of the first constructor" `Quick
+            (fails_with "2:3: a constructor has no doc comment of its own yet"
+               "type Shape =\n\
+               \  ## A circle.\n\
+               \  | Circle(Float)\n\
+               \  | Square(Float)");
           test_case "above the `|` of a constructor" `Quick
             (fails_with "3:3: a constructor has no doc comment of its own yet"
                "type Shape =\n\

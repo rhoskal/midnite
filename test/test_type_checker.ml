@@ -3024,7 +3024,7 @@ let () =
           test_case "types are printed as they are declared" `Quick
             (signatures
                [
-                 "type Slot<a> = Full(a) | Empty";
+                 "type Slot<a> =\n  | Full(a)\n  | Empty";
                  "type Handler = Handler((Int) -> Int, Bool)";
                  "main : Slot<Int>";
                ]
@@ -3037,7 +3037,7 @@ let () =
             (signatures
                [
                  "main : Colour";
-                 "type Colour = Red | Green";
+                 "type Colour =\n  | Red\n  | Green";
                  "fun pick() : Colour";
                  "type Unit = Unit";
                ]
@@ -3717,7 +3717,10 @@ let () =
             (signatures
                [
                  "type Point = Point(x : Float, y : Float)";
-                 "type Shape = Circle(radius : Float) | Square(Float) | Dot";
+                 "type Shape =\n\
+                 \  | Circle(radius : Float)\n\
+                 \  | Square(Float)\n\
+                 \  | Dot";
                  "type Box<a> = Box(value : a, show : (a) -> String)";
                  "main : Int";
                ]
@@ -7268,8 +7271,8 @@ let () =
           test_case "its declarations" `Quick
             (signatures
                [
-                 "type Shape = Circle(Float) | Rectangle(Float, Float)";
-                 "type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)";
+                 "type Shape =\n  | Circle(Float)\n  | Rectangle(Float, Float)";
+                 "type Tree<a> =\n  | Leaf\n  | Node(Tree<a>, a, Tree<a>)";
                  "fun area(shape : Shape) : Float";
                  "fun insert(tree : Tree<Int>, value : Int) : Tree<Int>";
                  "fun smallest(tree : Tree<a>) : Option<a>";
@@ -9334,8 +9337,8 @@ main = f('a')|});
           test_case "a module's own names need no import" `Quick
             (files_have_signatures
                [
-                 "type Shape = Circle(Float) | Rectangle(Float, Float)";
-                 "type Size = Small | Big";
+                 "type Shape =\n  | Circle(Float)\n  | Rectangle(Float, Float)";
+                 "type Size =\n  | Small\n  | Big";
                  "type Hidden = Hidden(Int)";
                  "unit : Shape";
                  "big : Size";
@@ -10035,7 +10038,10 @@ main = f('a')|});
                ]);
           test_case "a type without its constructors can carry one" `Quick
             (files_have_signatures
-               [ "type Size = Small | Big"; "type Shape = Sized(Size) | Dot" ]
+               [
+                 "type Size =\n  | Small\n  | Big";
+                 "type Shape =\n  | Sized(Size)\n  | Dot";
+               ]
                [
                  ( "A.nite",
                    "module A exposing (Shape)\n\
@@ -10044,7 +10050,7 @@ main = f('a')|});
                ]);
           test_case "the type alone is enough" `Quick
             (files_have_signatures
-               [ "type Size = Small | Big"; "fun f(x : Bool) : Size" ]
+               [ "type Size =\n  | Small\n  | Big"; "fun f(x : Bool) : Size" ]
                [
                  ( "A.nite",
                    "module A exposing (f, Size)\n\
@@ -10061,7 +10067,9 @@ main = f('a')|});
           test_case "a private function can use a private type" `Quick
             (files_have_signatures
                [
-                 "type Size = Small | Big"; "fun f(x : Bool) : Size"; "y : Int";
+                 "type Size =\n  | Small\n  | Big";
+                 "fun f(x : Bool) : Size";
+                 "y : Int";
                ]
                [
                  ( "A.nite",
@@ -11079,7 +11087,7 @@ main = f('a')|});
                (Some
                   [
                     "fun area(shape : Shape) : Int";
-                    "type Shape = Square(side : Int) | Dot";
+                    "type Shape =\n  | Square(side : Int)\n  | Dot";
                     "main : Int";
                     "type Id";
                     "type Box<a>";

@@ -398,17 +398,20 @@ val signatures : checked -> string list
 (** [signatures checked] is every top-level declaration as it would be written
     with all of its annotations, without its definition and in source order:
     ["fun twice(f : (a) -> a, x : a) : a"] for a function, ["main : Int"] for a
-    value, and a type declaration whole, on one line:
-    ["type Option<a> = Some(a) | None"], with the names of the data of a
+    value, and a type declaration whole, with the names of the data of a
     constructor that has them: ["type Point = Point(x : Float, y : Float)"]. A
-    function that has constraints ends with them:
+    type with more than one constructor is the one declaration that takes
+    several lines, one for each constructor below its own, as a file is laid
+    out: ["type Option<a> =\n  | Some(a)\n  | None"]. A function that has
+    constraints ends with them:
     ["fun max(a : t, b : t) : t where t : Comparable"]. A foreign function is
     not among them. *)
 
 type documented = {
   name : string;  (** The name as the header lists it. *)
   declaration : string;
-      (** Its declaration on one line, as {!signatures} writes one. *)
+      (** Its declaration as {!signatures} writes one: a line, or several for a
+          type with more than one constructor. *)
   doc : Ast.doc option;  (** Its doc comment, if it has one. *)
 }
 (** Something that a module exposes, as a reference of the module shows it. *)

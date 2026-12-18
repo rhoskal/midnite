@@ -200,6 +200,13 @@ raise it instead of working around the rule.
   and the parser takes that token apart where it waits for a `>`. Whatever
   prints a type writes it this way too, so that what `midnite check` prints
   still parses.
+- A `|` can stand in front of the first constructor of a type with more
+  than one. It changes nothing in what the parser gives, so nothing after
+  the parser knows of it. One in front of the only constructor of a type is
+  an error, which the parser reports after that constructor, where it knows
+  that no other follows. Whatever prints a type with more than one
+  constructor writes a line for each behind a `|`, the way a file is laid
+  out.
 - A doc comment is not a token. The lexer keeps its lines beside the token
   that follows them, and the parser holds them until that token is read: a
   declaration that carries a doc comment takes them first, and lines that
@@ -250,9 +257,9 @@ raise it instead of working around the rule.
   `midnite test --library`: each one is `True`. The code of the library is
   laid out by the rules that `docs/language.md` gives for `midnite fmt`,
   which are a pipeline with each `|>` on a line of its own, an `if` that
-  ends its line with `then` and has `else` on a line to itself, and a
-  header with one name to a line and the comma in front; a test checks
-  that.
+  ends its line with `then` and has `else` on a line to itself, a header
+  with one name to a line and the comma in front, and a type with more than
+  one constructor that has each on a line of its own; a test checks that.
   The doc comment is where a new function is described: its page in
   `docs/library` is written from it, a rule in `docs/library/dune` fails
   the tests when the two differ, and a new module gets a rule there.

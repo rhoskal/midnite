@@ -260,11 +260,17 @@ and take them apart with `match`.
   $ midnite run shapes.nite
   11
 
-Checking a program lists its types as well, each on one line.
+Checking a program lists its types as well. A type with more than one
+constructor has a line for each, the way a file is laid out, whether the
+file has a `|` in front of the first one, as this one has, or not.
 
   $ midnite check shapes.nite
-  type Shape = Circle(Float) | Rectangle(Float, Float)
-  type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
+  type Shape =
+    | Circle(Float)
+    | Rectangle(Float, Float)
+  type Tree<a> =
+    | Leaf
+    | Node(Tree<a>, a, Tree<a>)
   fun area(shape : Shape) : Float
   fun insert(tree : Tree<Int>, value : Int) : Tree<Int>
   fun smallest(tree : Tree<a>) : Option<a>
@@ -302,7 +308,9 @@ name of a field stands for both. It is printed with the names.
   Report(shapes = [Circle(centre = Point(x = 0.0, y = 0.0), radius = 1.5), Box(from = Point(x = 0.0, y = 0.0), to = Point(x = 4.0, y = 0.0))], widths = [3.0, 4.0])
   $ midnite check records.nite
   type Point = Point(x : Float, y : Float)
-  type Shape = Circle(centre : Point, radius : Float) | Box(from : Point, to : Point)
+  type Shape =
+    | Circle(centre : Point, radius : Float)
+    | Box(from : Point, to : Point)
   fun moved(point : Point, dx : Float) : Point
   fun width(shape : Shape) : Float
   origin : Point
@@ -440,7 +448,9 @@ that type is a constraint, written in a `where` clause or inferred, and
   $ midnite run constraints.nite
   14
   $ midnite check constraints.nite
-  type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
+  type Tree<a> =
+    | Leaf
+    | Node(Tree<a>, a, Tree<a>)
   fun max(a : t, b : t) : t where t : Comparable
   fun insert(tree : Tree<a>, value : a) : Tree<a> where a : Comparable
   fun contains(tree : Tree<a>, value : a) : Bool where a : Eq
@@ -2325,7 +2335,9 @@ value. The program is what it would be without one, and so is its JavaScript.
   $ midnite run documented/report.nite
   Celsius(100.0)
   $ midnite check documented/Temperature.nite
-  type Temperature = Celsius(Float) | Fahrenheit(Float)
+  type Temperature =
+    | Celsius(Float)
+    | Fahrenheit(Float)
   freezing : Temperature
   fun to_celsius(temperature : Temperature) : Temperature
   fun scale(degrees : Float) : Float

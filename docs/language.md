@@ -157,7 +157,9 @@ fun name(param, ~named : Type) = expression
 name = expression
 name : Type = expression
 
-type Name = Constructor(Type) | Other
+type Name =
+  | Constructor(Type)
+  | Other
 ```
 
 The last form declares a type, and has [a section of its own](#type-declarations).
@@ -616,9 +618,13 @@ A `type` declaration names a type and lists its constructors, which are the
 only ways to make a value of it. A constructor carries data or carries none.
 
 ```
-type Shape = Circle(Float) | Rectangle(Float, Float)
+type Shape =
+  | Circle(Float)
+  | Rectangle(Float, Float)
 
-type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
+type Tree<a> =
+  | Leaf
+  | Node(Tree<a>, a, Tree<a>)
 
 fun area(shape) =
   match shape with
@@ -660,11 +666,15 @@ main =
 `match`; the library has it as `Option.with_default`. `midnite run` prints
 `11`, and
 `midnite check` lists the types of the file among its other declarations,
-each on one line:
+each laid out the way a file lays it out:
 
 ```
-type Shape = Circle(Float) | Rectangle(Float, Float)
-type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
+type Shape =
+  | Circle(Float)
+  | Rectangle(Float, Float)
+type Tree<a> =
+  | Leaf
+  | Node(Tree<a>, a, Tree<a>)
 fun area(shape : Shape) : Float
 fun insert(tree : Tree<Int>, value : Int) : Tree<Int>
 fun smallest(tree : Tree<a>) : Option<a>
@@ -680,15 +690,27 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
 - **Where.** A type is declared at the top level of a file, not in a `let`
   block. Like other declarations, types can be used above the line that
   declares them, and they can refer to each other and to themselves.
-- **Constructors** are separated by `|`, with none in front of the first. A
-  long declaration puts each on a line of its own:
+- **Constructors are separated by `|`, and a type with more than one can
+  have a `|` in front of the first one as well.** With it, each constructor
+  has a line of its own below the `=`, where the constructors line up like
+  the branches of the [`match`](#pattern-matching) that takes them apart,
+  and one can be added, taken away or moved without touching another line:
 
   ```
-  type Shape
-    = Circle(Float)
+  type Shape =
+    | Circle(Float)
     | Rectangle(Float, Float)
   ```
 
+  That is how a type [is laid out](#how-code-is-laid-out).
+  `type Shape = Circle(Float) | Rectangle(Float, Float)` is the same
+  declaration, and so is any other way to break its lines: the `|` in front
+  of the first constructor changes nothing, and
+  [whitespace is not significant](#source-text).
+- **The constructor of a type with one has no `|`.** It follows the `=`, as
+  in `type Meters = Meters(Float)`, and a `|` in front of it is an error. A
+  `|` says that there is a choice, and such a type has none: it is a
+  [record](#named-data) or a wrapper around another type.
 - **Data.** What a constructor carries is a list of types in parentheses,
   told apart by position, or a list of types that each have a
   [name](#named-data). A constructor that carries nothing has no parentheses:
@@ -758,7 +780,9 @@ what other languages call a record.
 ```
 type Point = Point(x : Float, y : Float)
 
-type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
+type Shape =
+  | Circle(radius : Float)
+  | Rectangle(width : Float, height : Float)
 
 origin = Point(x = 0.0, y = 0.0)
 
@@ -777,7 +801,9 @@ main = area(Rectangle(width = 2.0, height = 3.5))
 
 ```
 type Point = Point(x : Float, y : Float)
-type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
+type Shape =
+  | Circle(radius : Float)
+  | Rectangle(width : Float, height : Float)
 origin : Point
 fun at(x : Float, y : Float) : Point
 fun area(shape : Shape) : Float
@@ -1806,7 +1832,9 @@ other files import it by name.
 # Shape.nite
 module Shape exposing (Shape(..), area)
 
-type Shape = Circle(Float) | Rectangle(Float, Float)
+type Shape =
+  | Circle(Float)
+  | Rectangle(Float, Float)
 
 fun area(shape) =
   match shape with
@@ -2092,7 +2120,9 @@ module Shape exposing (Shape(..), area)
 
 ## A shape: a `Circle` with its radius, or a `Rectangle` with its width and
 ## its height.
-type Shape = Circle(Float) | Rectangle(Float, Float)
+type Shape =
+  | Circle(Float)
+  | Rectangle(Float, Float)
 
 ## The area of a shape.
 ##
@@ -2529,9 +2559,13 @@ that is not a number is `"NaN"`, and the infinite ones are `"Infinity"` and
 ### `Option` and `Result`
 
 ```
-type Option<a> = Some(a) | None
+type Option<a> =
+  | Some(a)
+  | None
 
-type Result<value, error> = Ok(value) | Err(error)
+type Result<value, error> =
+  | Ok(value)
+  | Err(error)
 ```
 
 - **They are ordinary declarations,** in the library's `Option.nite` and
@@ -3501,6 +3535,20 @@ holds it to them:
     )
   ```
 
+- **A type with more than one constructor ends its line with `=` and has
+  each constructor on a line of its own below it,** behind a `|`, however
+  short they are:
+
+  ```
+  type Option<a> =
+    | Some(a)
+    | None
+  ```
+
+  The first constructor has a `|` like the others. The compiler does not
+  ask for that one, and `midnite fmt` will write it where it is left out. A
+  type with one constructor has it behind the `=`, on the same line.
+
 [Whitespace is not significant](#source-text), so the compiler reads any
 other layout the same way, and most of the code in this reference is older
 than these rules. An example in a doc comment is a line, and stays one.
@@ -3543,17 +3591,17 @@ one as well:
 ```
 type Shape =
   ## A circle around a point.
-  Circle(
-    ## Where its middle is.
-    centre : Point,
-    radius : Float)
+  | Circle(
+      ## Where its middle is.
+      centre : Point,
+      radius : Float)
   ## A rectangle between two corners.
   | Box(from : Point, to : Point)
 ```
 
 - **The doc of a constructor stands directly above the line that the
   constructor starts on,** which is the line of its `|` for every
-  constructor but the first.
+  constructor that has one.
 - **The doc of a name of its data stands directly above the name.**
 - **Until this is built, a doc comment in either place is an error** that
   says to put the text into the doc comment of the type, so that none is

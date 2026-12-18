@@ -316,9 +316,23 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   that nesting. The price is a line for each `match` and a reserved
   word that would have made a good parameter name.
 - **Every branch starts with `|`, the first one too.** The branches then line
-  up and can be reordered a line at a time. A type declaration takes no
-  leading `|`: its constructors usually fit on one line, and the stricter
-  form can be loosened.
+  up and can be reordered a line at a time.
+- **A type can have a `|` in front of its first constructor, and its layout
+  has one.** The reasons to write it are the ones for branches, and a
+  second: the `=` ends the first line, as in every other declaration, and a
+  first constructor without a `|` then has nothing to line up with. Elm
+  lines it up by starting a line with the `=`, which no other declaration
+  here does. The compiler does not ask for the `|`, as it does in front of a
+  first branch. A type on one line without it, `type Bool = True | False`,
+  is what most languages write, and an error there would only do in the
+  compiler what `midnite fmt` is for: the one layout is the formatter's to
+  give, as it gives a pipeline a line for each step. Nor could the `|` be
+  asked for only where the constructors are on lines of their own, since
+  whitespace is not significant. A type with one constructor takes no `|`:
+  it has no choice to mark, a `|` in front of a record reads as the start of
+  a list that never comes, and this is the stricter rule, which can be
+  loosened. The layout takes a line for each constructor however short they
+  are, so that a type has one layout and not one for each length.
 - **No shadowing,** as in Elm. This is also the strict choice: allowing it
   later breaks no program, banning it later would. To be revisited if it
   chafes in practice.
@@ -1463,10 +1477,9 @@ as chosen parses without conflicts. These are the walls nearby:
   if `end` proves too heavy. Going back changes every `match` ever written,
   so it is not a loosening.
 - **Room that `end` leaves.** Each of these parses without conflicts, alone
-  and all together: a leading `|` in a type declaration, a first branch
-  without `|`, several patterns in a branch (`| A | B -> …`), an `if`
-  condition on a branch, and a constructor pattern on the left of `=` in a
-  `let`. The `where` clause was on this list, and the rest still parses with
+  and all together: a first branch without `|`, several patterns in a branch
+  (`| A | B -> …`), an `if` condition on a branch, and a constructor pattern
+  on the left of `=` in a `let`. The `where` clause was on this list, and the rest still parses with
   it and with lists, strings and parenthesised patterns in place. So does a
   pattern for the start of a `String`, `"http:" <> rest`.
 - **A binding that starts with `[`** inside a `let` block, such as

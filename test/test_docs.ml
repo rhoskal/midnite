@@ -121,7 +121,7 @@ let test_pages () =
       ( "Shape",
         Some "Shapes, and how large they are.",
         [
-          ( "type Shape = Circle(radius : Float) | Square(Float)",
+          ( "type Shape =\n  | Circle(radius : Float)\n  | Square(Float)",
             Some "A shape: a `Circle` or a `Square`." );
           ("type Id", None);
           ("type Box<a>", Some "Something in a box.");
@@ -297,7 +297,9 @@ let test_markdown_page () =
      - `same?`: Whether two are the same.\n\n\
      ## `Shape`\n\n\
      ```midnite\n\
-     type Shape = Circle(radius : Float) | Square(Float)\n\
+     type Shape =\n\
+    \  | Circle(radius : Float)\n\
+    \  | Square(Float)\n\
      ```\n\n\
      A shape: a `Circle` or a `Square`.\n\n\
      ## `Id`\n\n\
@@ -455,6 +457,10 @@ let test_html_page () =
     "<section id=\"same?\">\n<h2><a href=\"#same?\"><code>same?</code></a></h2>";
   has "a declaration without a doc comment" html
     "<pre class=\"declaration\"><code>type Id</code></pre>\n</section>";
+  has "a type with more than one constructor, each on its line" html
+    "<pre class=\"declaration\"><code>type Shape =\n\
+    \  | Circle(radius : Float)\n\
+    \  | Square(Float)</code></pre>";
   has "a name of the module between backticks is a link" html
     "See <a href=\"#largest\"><code>largest</code></a> and <a \
      href=\"#unit\"><code>Shape.unit</code></a>.";
@@ -816,9 +822,11 @@ let test_examples_in_a_script () =
 
 (* How the code of the standard library is laid out, until a formatter says
    it: a pipeline has its value on one line and each [|>] on the next, an
-   [if] ends its line with [then] and has [else] on a line of its own, and a
-   header lists one name to a line with the comma in front. A doc comment is
-   not code, and an example in one is a line. *)
+   [if] ends its line with [then] and has [else] on a line of its own, a
+   header lists one name to a line with the comma in front, and a type with
+   more than one constructor has a line for each below its own, with a [|] in
+   front of each. A doc comment is not code, and an example in one is a
+   line. *)
 let test_library_layout () =
   (* A line of code without what a string or a character holds, and without
      a comment at its end. *)
@@ -905,7 +913,42 @@ let test_library_layout () =
             listed true rest
         | _ :: rest -> header rest
       in
-      header lines)
+      header lines;
+      (* The constructors of a type are the lines below it that start with a
+         [|]. A type that has none there is a type with one constructor. *)
+      let rec types = function
+        | [] -> ()
+        | line :: rest when String.starts_with ~prefix:"type " line ->
+            let rec below found = function
+              | line :: rest when String.starts_with ~prefix:"  | " line ->
+                  below (line :: found) rest
+              | rest -> (found, rest)
+            in
+            let constructors, rest = below [] rest in
+            let at = Printf.sprintf "%s.nite: %s" name line in
+            if constructors = [] then
+              check int
+                ("a type with one constructor has no `|`: " ^ at)
+                0
+                (count "|" (code line))
+            else
+              check bool
+                ("a type with more than one constructor ends its line with \
+                  `=`: " ^ at)
+                true
+                (String.ends_with ~suffix:" =" line && count "|" line = 0);
+            List.iter
+              (fun constructor ->
+                check int
+                  (Printf.sprintf "a constructor to a line in %s.nite: %s" name
+                     constructor)
+                  1
+                  (count "|" (code constructor)))
+              constructors;
+            types rest
+        | _ :: rest -> types rest
+      in
+      types lines)
     Standard_library.modules
 
 (* The names that the pages of [library] show without an example, each with
