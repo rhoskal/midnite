@@ -41,3 +41,11 @@ val tag : string Ast.located -> (string * Location.t) option
 (** [tag line] is the tag that a line of prose starts with, such as ["@since"],
     and where it is: an [@] and a name that starts with a lowercase letter. A
     doc comment has no tags, and such a line is kept free for them. *)
+
+val bare_type : string Ast.located list -> string Ast.located option
+(** [bare_type lines] is the first type with its arguments that the [lines] of
+    prose hold outside a code span, as it is written, such as ["List<a>"], and
+    where it is. Markdown takes the [<a>] of one for HTML, so the type has to be
+    code. A code span stands between two runs of as many backticks, which can be
+    on different lines; a type is a capitalised name, with its module where it
+    has one, and directly after it a [<] and what a type starts with. *)

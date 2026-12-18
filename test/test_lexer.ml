@@ -469,7 +469,7 @@ let test_question_marks_that_end_no_name () =
     [ "x?1"; ":"; "2" ] (lexemes "x?1:2");
   check string "a capitalised name, as Swift writes a value that may be missing"
     "`Int?` is not a valid name: a `?` can only end a name that starts with a \
-     lowercase letter; a value that may be missing has the type `Option(Int)`"
+     lowercase letter; a value that may be missing has the type `Option<Int>`"
     (error_message "Int?");
   check string "on its own"
     "`?` is not an operator in Midnite; it can only end the name of a \

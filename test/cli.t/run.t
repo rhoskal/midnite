@@ -49,7 +49,7 @@ number that way, and a text in hexadecimal is not read as a number.
   $ midnite run hexadecimal.nite
   Report(sum = 541, negative = -16, face = Some('😀'), capital = True, described = ["a line break", "a space", "nothing", "beyond the first plane", "something else"], written = "255", read = None)
   $ midnite check hexadecimal.nite
-  type Report = Report(sum : Int, negative : Int, face : Option(Char), capital : Bool, described : List(String), written : String, read : Option(Int))
+  type Report = Report(sum : Int, negative : Int, face : Option<Char>, capital : Bool, described : List<String>, written : String, read : Option<Int>)
   fun capital?(char : Char) : Bool
   fun describe(code : Int) : String
   main : Report
@@ -133,7 +133,7 @@ does not take and `String.to_float` reads.
   $ midnite run exponents.nite
   Report(thousand = 1000.0, thousandth = 0.0025, negative = -1000500.0, avogadro = 6.02214076e+23, written = ["1e+21", "1e-7"], read = [Some(1000.0), Some(1000.0)], same = True)
   $ midnite check exponents.nite
-  type Report = Report(thousand : Float, thousandth : Float, negative : Float, avogadro : Float, written : List(String), read : List(Option(Float)), same : Bool)
+  type Report = Report(thousand : Float, thousandth : Float, negative : Float, avogadro : Float, written : List<String>, read : List<Option<Float>>, same : Bool)
   main : Report
   $ midnite build exponents.nite
   Compiled exponents.nite to exponents.mjs
@@ -264,11 +264,11 @@ Checking a program lists its types as well, each on one line.
 
   $ midnite check shapes.nite
   type Shape = Circle(Float) | Rectangle(Float, Float)
-  type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+  type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
   fun area(shape : Shape) : Float
-  fun insert(tree : Tree(Int), value : Int) : Tree(Int)
-  fun smallest(tree : Tree(a)) : Option(a)
-  fun with_default(option : Option(a), fallback : a) : a
+  fun insert(tree : Tree<Int>, value : Int) : Tree<Int>
+  fun smallest(tree : Tree<a>) : Option<a>
+  fun with_default(option : Option<a>, fallback : a) : a
   main : Int
 
 A constructor is exported like any other declaration. One that carries data
@@ -306,9 +306,9 @@ name of a field stands for both. It is printed with the names.
   fun moved(point : Point, dx : Float) : Point
   fun width(shape : Shape) : Float
   origin : Point
-  shapes : List(Shape)
+  shapes : List<Shape>
   main : Report
-  type Report = Report(shapes : List(Shape), widths : List(Float))
+  type Report = Report(shapes : List<Shape>, widths : List<Float>)
 
 Without the names it is an error.
 
@@ -351,7 +351,7 @@ says what a `user` is.
   ada : User
   acme : Company
   main : Report
-  type Report = Report(place : Point, boss : String, labels : List(String), count : Int)
+  type Report = Report(place : Point, boss : String, labels : List<String>, count : Int)
 
 A field that two types have does not say which of them a value is, and how
 the function is called does not count.
@@ -391,7 +391,7 @@ and a variable with that name is passed with the `~` alone.
   $ midnite check padding.nite
   fun pad(text : String, ~width : Int, ~fill : String) : String
   fun column(text : String, ~width : Int) : String
-  main : List(String)
+  main : List<String>
 
 A call that leaves the names out is an error.
 
@@ -440,11 +440,57 @@ that type is a constraint, written in a `where` clause or inferred, and
   $ midnite run constraints.nite
   14
   $ midnite check constraints.nite
-  type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+  type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
   fun max(a : t, b : t) : t where t : Comparable
-  fun insert(tree : Tree(a), value : a) : Tree(a) where a : Comparable
-  fun contains(tree : Tree(a), value : a) : Bool where a : Eq
+  fun insert(tree : Tree<a>, value : a) : Tree<a> where a : Comparable
+  fun contains(tree : Tree<a>, value : a) : Bool where a : Eq
   main : Int
+
+What a type is applied to stands between angle brackets, where it is declared
+and where it is used, and `check` prints it that way. The `>` that closes
+them can touch the `=` after it. Parentheses there, as other languages write
+them, are an error that says what to write.
+
+  $ cat > angles.nite << EOF
+  > type Box<a>= Box(a)
+  > fun unbox(box : Box<List<a>>) : List<a>=
+  >   match box with | Box(inside) -> inside end
+  > main : List<Int>= unbox(Box([1, 2]))
+  > EOF
+  $ midnite run angles.nite
+  [1, 2]
+  $ midnite check angles.nite
+  type Box<a> = Box(a)
+  fun unbox(box : Box<List<a>>) : List<a>
+  main : List<Int>
+  $ cat > round.nite << EOF
+  > fun first(pairs : List(Pair(a, b))) : Option(a) = None
+  > main = 1
+  > EOF
+  $ midnite check round.nite
+  round.nite:1:23: error: the arguments of a type go in angle brackets
+  
+   1 | fun first(pairs : List(Pair(a, b))) : Option(a) = None
+     |                       ^
+  
+  hint: write `List<Pair<a, b>>`
+  
+  midnite: could not compile round.nite
+  [123]
+  $ cat > names.nite << EOF
+  > type Names = List<String>
+  > main = 1
+  > EOF
+  $ midnite check names.nite
+  names.nite:1:18: error: angle brackets apply a type, and what stands here is a constructor
+  
+   1 | type Names = List<String>
+     |                  ^
+  
+  hint: if `List` is a constructor, its data goes in parentheses: `List(String)`; if `List<String>` is meant as a type, there are no type aliases, and a constructor gives it a name of its own: `Names(List<String>)`
+  
+  midnite: could not compile names.nite
+  [123]
 
 In JavaScript nothing is passed for a constraint. At an open type `<` goes
 through a helper that says which of two values comes first, since they can be
@@ -500,10 +546,10 @@ for a list of anything.
   $ midnite run greetings.nite
   hello, Ada; hello, stranger; hello, Grace!
   $ midnite check greetings.nite
-  fun length(list : List(a)) : Int
-  fun map(list : List(a), f : (a) -> b) : List(b)
-  fun contains?(list : List(a), wanted : a) : Bool where a : Eq
-  fun join(words : List(String), separator : String) : String
+  fun length(list : List<a>) : Int
+  fun map(list : List<a>, f : (a) -> b) : List<b>
+  fun contains?(list : List<a>, wanted : a) : Bool where a : Eq
+  fun join(words : List<String>, separator : String) : String
   fun greeting(name : String) : String
   main : String
 
@@ -521,11 +567,11 @@ list.
   $ midnite run lists.nite
   Summary([1, 2, 3, 4], [[1.0, 2.5], []], ["7 and 2.0", "-1 and 0.30000000000000004"], True)
   $ midnite check lists.nite
-  type Summary = Summary(List(Int), List(List(Float)), List(String), Bool)
-  fun push(list : List(a), element : a) : List(a)
-  fun append(a : List(a), b : List(a)) : List(a)
+  type Summary = Summary(List<Int>, List<List<Float>>, List<String>, Bool)
+  fun push(list : List<a>, element : a) : List<a>
+  fun append(a : List<a>, b : List<a>) : List<a>
   fun same(a : a, b : a) : Bool where a : Eq
-  fun first(list : List(a), otherwise : a) : a
+  fun first(list : List<a>, otherwise : a) : a
   fun describe(n : Int, x : Float) : String
   main : Summary
 
@@ -642,7 +688,7 @@ So is a comparison of a type that nothing in the program settles, with what
 to write.
 
   $ midnite run compare.nite
-  compare.nite:1:11: error: `==` needs to know the type of what it compares, but nothing in `main` says what `a` is in `Option(a)`
+  compare.nite:1:11: error: `==` needs to know the type of what it compares, but nothing in `main` says what `a` is in `Option<a>`
   
    1 | main = if None == None then 1 else 0
      |           ^^^^
@@ -684,12 +730,12 @@ An empty list on its own does not say what it is a list of, and a value has
 one type.
 
   $ midnite run empty.nite
-  empty.nite:1:1: error: `empty` is a List(a), but nothing says what `a` is
+  empty.nite:1:1: error: `empty` is a List<a>, but nothing says what `a` is
   
    1 | empty = []
      | ^^^^^
   
-  hint: a value has one type: annotate it, as in `empty : List(Int) = …`, or write `[]` where it is needed
+  hint: a value has one type: annotate it, as in `empty : List<Int> = …`, or write `[]` where it is needed
   
   midnite: could not compile empty.nite
   [123]
@@ -864,11 +910,11 @@ lists is printed by its own name, and any other with its module in front.
   $ midnite run geometry/report.nite
   Report(UserId.UserId(7), [Circle(1.0), Rectangle(2.0, 3.0)], ["a circle", "a rectangle"], 9.0, True)
   $ midnite check geometry/report.nite
-  type Report = Report(UserId.UserId, List(Shape), List(String), Float, Bool)
+  type Report = Report(UserId.UserId, List<Shape>, List<String>, Float, Bool)
   owner : UserId.UserId
-  shapes : List(Shape)
+  shapes : List<Shape>
   drawing : Drawing.Drawing
-  fun names(remaining : List(Shape)) : List(String)
+  fun names(remaining : List<Shape>) : List<String>
   main : Report
 
 A module is found beside the file that the command names, wherever the
@@ -916,11 +962,11 @@ A module can be checked, built and run on its own. `midnite check` lists what
 it keeps private too, and `midnite run` prints the `main` that it exposes.
 
   $ midnite check geometry/Drawing.nite
-  type Drawing = Drawing(UserId, List(Shape.Shape))
-  fun by(owner : UserId, shapes : List(Shape.Shape)) : Drawing
-  fun of_shapes(drawing : Drawing) : List(Shape.Shape)
+  type Drawing = Drawing(UserId, List<Shape.Shape>)
+  fun by(owner : UserId, shapes : List<Shape.Shape>) : Drawing
+  fun of_shapes(drawing : Drawing) : List<Shape.Shape>
   fun total_area(drawing : Drawing) : Float
-  fun sum(shapes : List(Shape.Shape), total : Float) : Float
+  fun sum(shapes : List<Shape.Shape>, total : Float) : Float
   main : Drawing
   $ midnite run geometry/Drawing.nite
   Drawing(UserId.UserId(1), [Shape.Circle(1.0)])
@@ -1039,10 +1085,10 @@ with its module in front.
   $ midnite run library/halves.nite
   Summary(Ok(4), Err("7 is odd"), Some(3.0), None)
   $ midnite check library/halves.nite
-  type Summary = Summary(Result(Int, String), Result(Int, String), Option(Float), Option(Float))
-  fun half(n : Int) : Result(Int, String)
-  fun first(list : List(a)) : Option(a)
-  fun or_zero(result : Result(Int, a)) : Int
+  type Summary = Summary(Result<Int, String>, Result<Int, String>, Option<Float>, Option<Float>)
+  fun half(n : Int) : Result<Int, String>
+  fun first(list : List<a>) : Option<a>
+  fun or_zero(result : Result<Int, a>) : Int
   main : Summary
 
 An import of one of those modules adds names that are then written on their
@@ -1132,12 +1178,12 @@ file has as well. A function that may have no answer gives an `Option`.
   $ midnite run library/lists.nite
   Report([[1, 4, 9, 16, 25, 36, 49, 64, 81, 100], [2, 4, 6, 8, 10], [10, 9, 8, 7, 6, 5, 4, 3, 2, 1], [1, 2, 3], [8, 9, 10], [], [], [1, 2, 3], [], [-1, 0, 1]], [Some(1), Some(10), Some(2), Some(1), Some(10), None, None, Some(5), None, None], [False, True, True, False, True, False, False, True], [10, 0, 55], ["1, 2, 3, 4, 5, 6, 7, 8, 9, 10", "only", "", ">abc"])
   $ midnite check library/lists.nite
-  type Report = Report(List(List(Int)), List(Option(Int)), List(Bool), List(Int), List(String))
-  numbers : List(Int)
+  type Report = Report(List<List<Int>>, List<Option<Int>>, List<Bool>, List<Int>, List<String>)
+  numbers : List<Int>
   fun even?(n : Int) : Bool
-  fun squares(list : List(Int)) : List(Int)
-  fun second(list : List(a)) : Option(a)
-  fun has_both?(list : List(a), one : a, other : a) : Bool where a : Eq
+  fun squares(list : List<Int>) : List<Int>
+  fun second(list : List<a>) : Option<a>
+  fun has_both?(list : List<a>, one : a, other : a) : Bool where a : Eq
   main : Report
   $ midnite run library/strings.nite
   yes no yes yes yes no yes no yes no yes yes
@@ -1150,7 +1196,7 @@ prints one the way it is written, also when it is all there is to print, and
   $ midnite run library/chars.nite
   Report(codes = [44, 39, 128512], chars = ['a', 'é', '\n', '\t', '\'', '\\', '"', '\u{7}', '😀'], made = [Some('a'), Some('é'), None, None, None], text = "a!😀", same = True)
   $ midnite check library/chars.nite
-  type Report = Report(codes : List(Int), chars : List(Char), made : List(Option(Char)), text : String, same : Bool)
+  type Report = Report(codes : List<Int>, chars : List<Char>, made : List<Option<Char>>, text : String, same : Bool)
   comma : Char
   quote : Char
   smile : Char
@@ -1203,8 +1249,8 @@ numbers. `Char.digit?` and `Char.whitespace?` say what a `Char` is.
   $ midnite check library/letters.nite
   fun kind(char : Char) : String
   fun largest(a : a, b : a) : a where a : Comparable
-  kinds : List(String)
-  main : Pair(List(String), Char)
+  kinds : List<String>
+  main : Pair<List<String>, Char>
 
 In JavaScript a `Char` pattern tests the number, and `<=` is JavaScript's own.
 
@@ -1267,7 +1313,7 @@ the two pads. `String.to_list` gives the characters as a list, and
   fun middle(text : String) : String
   fun row(name : String, score : Int) : String
   smile : String
-  main : Pair(List(String), Pair(List(Int), List(Option(Char))))
+  main : Pair<List<String>, Pair<List<Int>, List<Option<Char>>>>
 
 A character is one however many units JavaScript stores it in, so what counts
 them is a helper that walks the `String`.
@@ -1300,12 +1346,12 @@ A `String` is not a list, and neither has methods.
   > main = List.length("abc")
   > EOF
   $ midnite run size.nite
-  size.nite:1:20: error: argument 1 of `List.length` must be a List(a), but this is a String
+  size.nite:1:20: error: argument 1 of `List.length` must be a List<a>, but this is a String
   
    1 | main = List.length("abc")
      |                    ^^^^^
   
-  hint: `List.length` takes a List(a); for a String, use `String.length(…)`
+  hint: `List.length` takes a List<a>; for a String, use `String.length(…)`
   
   midnite: could not compile size.nite
   [123]
@@ -1346,11 +1392,11 @@ white space off the ends.
   Pair("Ada......12\nGrace.....7\nnot an entry: nobody\nnot an entry: Lin: 3: 4", Pair([["a", "b", "", "c"], [""], ["", "a"], ["", "a", "😀", "b", ""]], ["a+b+c", "-a-b-c-", "5 $&", "a  |", "  a|", "a b"]))
   $ midnite check library/scores.nite
   type Entry = Entry(name : String, score : String)
-  fun parse(line : String) : Option(Entry)
+  fun parse(line : String) : Option<Entry>
   fun row(entry : Entry) : String
   fun show(line : String) : String
   table : String
-  main : Pair(String, Pair(List(List(String)), List(String)))
+  main : Pair<String, Pair<List<List<String>>, List<String>>>
 
 White space is the 25 characters that `Char.whitespace?` says, for the
 functions that trim as well: the program asks about every character there is.
@@ -1426,9 +1472,9 @@ skipped, and nothing but the digits `0` to `9` is a digit.
   $ midnite run library/numbers.nite
   Pair([Some(30), None, None], Pair([Some(42), Some(-7), Some(7), None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None], [Some(42.0), Some(-7.0), Some(7.0), Some(2.5), Some(1000.0), Some(1000.0), None, None, None, None, None, None, None, None, None, None, None, None, None]))
   $ midnite check library/numbers.nite
-  fun third_number(line : String) : Option(Int)
-  texts : List(String)
-  main : Pair(List(Option(Int)), Pair(List(Option(Int)), List(Option(Float))))
+  fun third_number(line : String) : Option<Int>
+  texts : List<String>
+  main : Pair<List<Option<Int>>, Pair<List<Option<Int>>, List<Option<Float>>>>
 
 What the language writes, it reads back, and a number that is too large is
 `None`.
@@ -1446,7 +1492,7 @@ and write it out again.
   not an entry: Lin: x
   $ midnite check library/entries.nite
   type Entry = Entry(name : String, score : Int)
-  fun parse(line : String) : Option(Entry)
+  fun parse(line : String) : Option<Entry>
   fun row(entry : Entry) : String
   fun show(line : String) : String
   main : String
@@ -1536,10 +1582,10 @@ more tightly than `::`.
   $ midnite check library/commands.nite
   fun amount(text : String) : Int
   fun step(total : Int, command : String) : Int
-  fun flags(arguments : List(String)) : List(String)
-  fun id(field : Option(String)) : String
+  fun flags(arguments : List<String>) : List<String>
+  fun id(field : Option<String>) : String
   fun after_smile(text : String) : String
-  main : Pair(Int, Pair(List(String), List(String)))
+  main : Pair<Int, Pair<List<String>, List<String>>>
 
 In JavaScript the test is `startsWith`, and the rest is cut after the UTF-16
 units of the literal, which the compiler counts.
@@ -1661,9 +1707,9 @@ function for numbers.
   fun first_of(a : a, b : a) : a where a : Comparable
   fun small?(c : Char) : Bool
   fun snake_case?(name : String) : Bool
-  fun order(a : a, b : a) : List(Bool) where a : Comparable
+  fun order(a : a, b : a) : List<Bool> where a : Comparable
   nan : Float
-  main : Pair(Pair(List(String), List(Bool)), Pair(List(List(Bool)), List(List(Bool))))
+  main : Pair<Pair<List<String>, List<Bool>>, Pair<List<List<Bool>>, List<List<Bool>>>>
 
 JavaScript orders two strings by their UTF-16 units, which puts a character
 above `\u{FFFF}` before some that are below it, so `<` on two `String`s is a
@@ -1706,7 +1752,7 @@ A list of `String`s has no order, and neither has anything else.
   > main = ["a", "b"] < ["a", "c"]
   > EOF
   $ midnite run lists_order.nite
-  lists_order.nite:1:8: error: `<` compares two Ints, two Floats, two Chars or two Strings, but this is a List(String)
+  lists_order.nite:1:8: error: `<` compares two Ints, two Floats, two Chars or two Strings, but this is a List<String>
   
    1 | main = ["a", "b"] < ["a", "c"]
      |        ^^^^^^^^^^
@@ -1742,8 +1788,8 @@ name keeps its name.
   $ midnite check library/pipes.nite
   fun even?(n : Int) : Bool
   fun adder(n : Int) : (Int) -> Int
-  fun evens(numbers : List(Int)) : String
-  fun count(list : List(a), so_far : Int) : Int
+  fun evens(numbers : List<Int>) : String
+  fun count(list : List<a>, so_far : Int) : Int
   main : String
 
 The JavaScript is that of the calls, one inside the next, and a function that
@@ -1837,7 +1883,7 @@ two functions made into one.
   > main = numbers.take(2)
   > EOF
   $ midnite run method.nite
-  method.nite:3:16: error: a dot reads a field of a type with one constructor, and `numbers` is a List(Int)
+  method.nite:3:16: error: a dot reads a field of a type with one constructor, and `numbers` is a List<Int>
   
    3 | main = numbers.take(2)
      |                ^^^^
@@ -1900,10 +1946,10 @@ error as well.
   $ midnite run library/options.nite
   Report([7, 0, 16, 4, -1], [Some("7"), None], [Ok("4"), Err("7 is odd"), Ok("4"), Err("no: 7 is odd")])
   $ midnite check library/options.nite
-  type Report = Report(List(Int), List(Option(String)), List(Result(String, String)))
-  fun half(n : Int) : Result(Int, String)
-  fun or_zero(option : Option(Int)) : Int
-  fun explained(result : Result(a, String)) : Result(a, String)
+  type Report = Report(List<Int>, List<Option<String>>, List<Result<String, String>>)
+  fun half(n : Int) : Result<Int, String>
+  fun or_zero(option : Option<Int>) : Int
+  fun explained(result : Result<a, String>) : Result<a, String>
   main : Report
 
 `and_then` is for a next step that can fail in its turn: each module has
@@ -1912,10 +1958,10 @@ one, and a chain of them stops at the first step that has no answer.
   $ midnite run library/chains.nite
   Pair([Ok(5), Err("3 is odd"), Err("7 is odd")], ["bob", "nobody", "nobody"])
   $ midnite check library/chains.nite
-  fun half(n : Int) : Result(Int, String)
-  fun eighth(n : Int) : Result(Int, String)
-  fun chosen(places : List(Int), names : List(String)) : String
-  main : Pair(List(Result(Int, String)), List(String))
+  fun half(n : Int) : Result<Int, String>
+  fun eighth(n : Int) : Result<Int, String>
+  fun chosen(places : List<Int>, names : List<String>) : String
+  main : Pair<List<Result<Int, String>>, List<String>>
 
 What another language calls it is told the name here.
 
@@ -1939,9 +1985,9 @@ return and for a `match` on two values at once. Every file has it.
   $ midnite run library/pairs.nite
   Pair([1, 2, 3, 4, 9, 10], Pair(1, 8))
   $ midnite check library/pairs.nite
-  fun merge(left : List(a), right : List(a)) : List(a) where a : Comparable
-  fun bounds(first : a, rest : List(a)) : Pair(a, a) where a : Comparable
-  main : Pair(List(Int), Pair(Int, Int))
+  fun merge(left : List<a>, right : List<a>) : List<a> where a : Comparable
+  fun bounds(first : a, rest : List<a>) : Pair<a, a> where a : Comparable
+  main : Pair<List<Int>, Pair<Int, Int>>
 
 Two values in parentheses are not a pair.
 
@@ -1966,10 +2012,10 @@ shorter list.
   $ midnite run library/zipped.nite
   Report(halves = Pair([2, 4, 6], [1, 3, 5, 7]), none = Pair([], []), zipped = [Pair("a", 0), Pair("b", 1), Pair("c", 2)], shorter = [Pair(1, "a"), Pair(2, "b"), Pair(3, "c")], empty = [], unzipped = Pair(["a", "b", "c"], [0, 1, 2]))
   $ midnite check library/zipped.nite
-  type Report = Report(halves : Pair(List(Int), List(Int)), none : Pair(List(Int), List(Int)), zipped : List(Pair(String, Int)), shorter : List(Pair(Int, String)), empty : List(Pair(Int, Int)), unzipped : Pair(List(String), List(Int)))
-  names : List(String)
+  type Report = Report(halves : Pair<List<Int>, List<Int>>, none : Pair<List<Int>, List<Int>>, zipped : List<Pair<String, Int>>, shorter : List<Pair<Int, String>>, empty : List<Pair<Int, Int>>, unzipped : Pair<List<String>, List<Int>>)
+  names : List<String>
   fun even?(n : Int) : Bool
-  fun numbered(list : List(a)) : List(Pair(a, Int))
+  fun numbered(list : List<a>) : List<Pair<a, Int>>
   main : Report
 
 A binding in a `let` block takes a value apart with the pattern on its left,
@@ -1981,9 +2027,9 @@ one constructor.
   $ midnite check library/apart.nite
   type Point = Point(x : Float, y : Float)
   fun even?(n : Int) : Bool
-  fun describe(numbers : List(Int)) : String
+  fun describe(numbers : List<Int>) : String
   fun norm(point : Point) : Float
-  main : Pair(String, Float)
+  main : Pair<String, Float>
 
 A pattern that leaves a value out is for a `match`, so nothing fails while
 the program runs.
@@ -2145,9 +2191,9 @@ file then writes that one in front of the module's names.
   $ midnite run nested/solids.nite
   Report(Some(Circle(1.0)), [3.0, 4.0, 3.0], Geometry.Solid.Cube.Cube(2.0))
   $ midnite check nested/solids.nite
-  type Report = Report(Option(Shape), List(Float), Geometry.Solid.Cube.Cube)
+  type Report = Report(Option<Shape>, List<Float>, Geometry.Solid.Cube.Cube)
   box : Geometry.Solid.Cube.Cube
-  shapes : List(Shape)
+  shapes : List<Shape>
   main : Report
 
 Building writes each module where its name puts it, and a module in a
@@ -2464,7 +2510,7 @@ The reference of the standard library comes out of the compiler.
   ## `Pair`
   
   ```midnite
-  type Pair(a, b) = Pair(a, b)
+  type Pair<a, b> = Pair(a, b)
   ```
   
   Two values, side by side.
@@ -2477,7 +2523,7 @@ The reference of the standard library comes out of the compiler.
   ## `first`
   
   ```midnite
-  fun first(pair : Pair(a, b)) : a
+  fun first(pair : Pair<a, b>) : a
   ```
   
   The first of the two.
@@ -2489,7 +2535,7 @@ The reference of the standard library comes out of the compiler.
   ## `second`
   
   ```midnite
-  fun second(pair : Pair(a, b)) : b
+  fun second(pair : Pair<a, b>) : b
   ```
   
   The second of the two.

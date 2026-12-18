@@ -1,7 +1,7 @@
 import Geometry.Shape as Shape exposing (Shape(..))
 import Geometry.Solid.Cube
 
-type Report = Report(Option(Shape), List(Float), Geometry.Solid.Cube.Cube)
+type Report = Report(Option<Shape>, List<Float>, Geometry.Solid.Cube.Cube)
 
 box = Geometry.Solid.Cube.Cube(2.0)
 

@@ -2,7 +2,7 @@ type Shape = Circle(Float) | Rectangle(Float, Float)
 
 type Answers = Answers(Bool, Bool, Bool, Bool, Bool)
 
-fun same(a : Option(Shape), b : Option(Shape)) : Bool = a == b
+fun same(a : Option<Shape>, b : Option<Shape>) : Bool = a == b
 
 not_a_number = 0.0 /. 0.0
 

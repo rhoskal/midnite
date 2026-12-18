@@ -173,11 +173,11 @@ let rec show_type (annotation : Ast.type_expr) =
   match annotation.node with
   | Ast.TypeName (name, []) | Ast.TypeVariable name -> name
   | Ast.TypeName (name, arguments) ->
-      Printf.sprintf "%s(%s)" name
+      Printf.sprintf "%s<%s>" name
         (String.concat ", " (List.map show_type arguments))
   | Ast.TypeQualified (name, []) -> Ast.qualified_source name
   | Ast.TypeQualified (name, arguments) ->
-      Printf.sprintf "%s(%s)"
+      Printf.sprintf "%s<%s>"
         (Ast.qualified_source name)
         (String.concat ", " (List.map show_type arguments))
   | Ast.TypeFunction (params, result) ->
@@ -284,7 +284,7 @@ let show_type_decl (decl : Ast.type_decl) =
     (match decl.params with
     | [] -> ""
     | params ->
-        Printf.sprintf "(%s)"
+        Printf.sprintf "<%s>"
           (String.concat ", "
              (List.map (fun (param : string Ast.located) -> param.node) params)))
     (String.concat " | "
@@ -686,9 +686,30 @@ let test_qualified_locations () =
       check (pair int int) "its name" (26, 32) (span circle.name.location)
   | _ -> fail "expected a call of a qualified name"
 
+(* A [>] that the lexer read as part of a [>=] closes the type, and the [=]
+   is a token of its own after it. *)
+let test_angle_bracket_locations () =
+  (match Parser.parse_program ~filename:"test.nite" "x : List<Int>= []" with
+  | Ok
+      {
+        declarations =
+          [ { node = Ast.Value { annotation = Some list; body; _ }; _ } ];
+        _;
+      } ->
+      check (pair int int) "a type closed by the `>` of a `>=`" (4, 13)
+        (span list.location);
+      check (pair int int) "what follows the `=`" (15, 17) (span body.location)
+  | Ok _ -> fail "expected one value with an annotation"
+  | Error diagnostic -> fail diagnostic.message);
+  match Parser.parse_program ~filename:"test.nite" "x : List<Int>=\n  )" with
+  | Ok _ -> fail "expected a parse error"
+  | Error diagnostic ->
+      check (pair int int) "an error after the `=`" (2, 3)
+        (diagnostic.location.position.line, diagnostic.location.position.column)
+
 let test_qualified_type_and_pattern_locations () =
   let source =
-    "fun f(s : Shape.Shape, o : Option.Option(Int)) =\n\
+    "fun f(s : Shape.Shape, o : Option.Option<Int>) =\n\
     \  match s with | Shape.Circle(r) -> r | Shape.Dot -> 0 end"
   in
   match Parser.parse_program ~filename:"test.nite" source with
@@ -871,7 +892,7 @@ let test_list_and_string_locations () =
 let test_type_declaration_location () =
   match
     Parser.parse_program ~filename:"test.nite"
-      "type Option(a)\n  = Some(a)\n  | None\nmain = 1"
+      "type Option<a>\n  = Some(a)\n  | None\nmain = 1"
   with
   | Ok { types = [ decl ]; _ } -> (
       (* From the keyword to the end of the last constructor. *)
@@ -1583,8 +1604,8 @@ let () =
           test_case "several parenthesized types are not a tuple" `Quick
             (hints
                "finish the function type, as in `(Int, Float) -> Bool`; two \
-                values together are a pair, whose type is written `Pair(Int, \
-                Float)`"
+                values together are a pair, whose type is written `Pair<Int, \
+                Float>`"
                "x : (Int, Float) = 1");
           test_case "two values in parentheses are not a pair" `Quick
             (fails_with "1:10: expected `)` to close this `(`, but found `,`"
@@ -1938,21 +1959,44 @@ let () =
       ( "type application",
         [
           test_case "a type applied to a type" `Quick
-            (program_parses_as "(x : Option(Int) = None)"
-               "x : Option(Int) = None");
+            (program_parses_as "(x : Option<Int> = None)"
+               "x : Option<Int> = None");
           test_case "a type applied to several types" `Quick
-            (program_parses_as "(fun f (p : Pair(Int, b)) : b = p)"
-               "fun f(p : Pair(Int, b)) : b = p");
+            (program_parses_as "(fun f (p : Pair<Int, b>) : b = p)"
+               "fun f(p : Pair<Int, b>) : b = p");
           test_case "applied types nest" `Quick
             (program_parses_as
-               "(fun f (t : Tree(Option(a))) : Option(Tree(a)) = t)"
-               "fun f(t : Tree(Option(a))) : Option(Tree(a)) = t");
+               "(fun f (t : Tree<Option<a>>) : Option<Tree<a>> = t)"
+               "fun f(t : Tree<Option<a>>) : Option<Tree<a>> = t");
           test_case "an applied type in a function type" `Quick
-            (program_parses_as "(fun f (g : ((Option(a)) -> Option(b))) = g)"
-               "fun f(g : (Option(a)) -> Option(b)) = g");
+            (program_parses_as "(fun f (g : ((Option<a>) -> Option<b>)) = g)"
+               "fun f(g : (Option<a>) -> Option<b>) = g");
           test_case "a function type as a type argument" `Quick
-            (program_parses_as "(x : Option(((Int) -> Int)) = None)"
-               "x : Option((Int) -> Int) = None");
+            (program_parses_as "(x : Option<((Int) -> Int)> = None)"
+               "x : Option<(Int) -> Int> = None");
+          test_case "a type of another module applied to a type" `Quick
+            (program_parses_as "(x : Tree.Tree<Shape.Shape> = y)"
+               "x : Tree.Tree<Shape.Shape> = y");
+          test_case "spaces inside the angle brackets" `Quick
+            (program_parses_as "(x : Pair<Int, Float> = y)"
+               "x : Pair < Int , Float > = y");
+          test_case "a `>` right in front of the `=`" `Quick
+            (program_parses_as "(x : List<Int> = [])" "x : List<Int>= []");
+          test_case "two `>` right in front of the `=`" `Quick
+            (program_parses_as "(x : List<List<Int>> = [])"
+               "x : List<List<Int>>= []");
+          test_case "a `>` right in front of the `=` of a `fun`" `Quick
+            (program_parses_as "(fun f (xs : List<a>) : List<a> = xs)"
+               "fun f(xs : List<a>) : List<a>= xs");
+          test_case "a `>` right in front of an arrow" `Quick
+            (program_parses_as "(fun f (g : ((Option<a>) -> a)) = g)"
+               "fun f(g : (Option<a>)->a) = g");
+          test_case "a `>=` after a type that takes nothing is a comparison"
+            `Quick
+            (program_parses_as "(x : Bool = (>= 2 1))" "x : Bool = 2>= 1");
+          test_case "a `<` after a constructor is a comparison" `Quick
+            (program_parses_as "(x : Bool = (< Low High))" "x : Bool = Low<High");
+          test_case "locations" `Quick test_angle_bracket_locations;
         ] );
       ( "type declarations",
         [
@@ -1967,15 +2011,18 @@ let () =
             (program_parses_as "(type Meters = Meters(Float))"
                "type Meters = Meters(Float)");
           test_case "a parameter" `Quick
-            (program_parses_as "(type Option(a) = Some(a) | None)"
-               "type Option(a) = Some(a) | None");
+            (program_parses_as "(type Option<a> = Some(a) | None)"
+               "type Option<a> = Some(a) | None");
           test_case "several parameters" `Quick
-            (program_parses_as "(type Either(a, b) = Left(a) | Right(b))"
-               "type Either(a, b) = Left(a) | Right(b)");
+            (program_parses_as "(type Either<a, b> = Left(a) | Right(b))"
+               "type Either<a, b> = Left(a) | Right(b)");
+          test_case "a `>` right in front of the `=`" `Quick
+            (program_parses_as "(type Option<a> = Some(a) | None)"
+               "type Option<a>= Some(a) | None");
           test_case "a type that refers to itself" `Quick
             (program_parses_as
-               "(type Tree(a) = Leaf | Node(Tree(a), a, Tree(a)))"
-               "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))");
+               "(type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>))"
+               "type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)");
           test_case "a constructor that carries a function" `Quick
             (program_parses_as "(type Handler = Handler(((Int) -> Int), Bool))"
                "type Handler = Handler((Int) -> Int, Bool)");
@@ -2003,8 +2050,8 @@ let () =
                "type Shape = Circle(radius : Float) | Square(Float) | Dot");
           test_case "a named field of any type" `Quick
             (program_parses_as
-               "(type Box(a) = Box(value : Option(a), show : ((a) -> String)))"
-               "type Box(a) = Box(value : Option(a), show : (a) -> String)");
+               "(type Box<a> = Box(value : Option<a>, show : ((a) -> String)))"
+               "type Box<a> = Box(value : Option<a>, show : (a) -> String)");
           test_case
             "a type with named data ends where the next declaration starts"
             `Quick
@@ -2632,7 +2679,7 @@ let () =
                 can end in `?`"
                "fun f(x : a?) = x");
           test_case "a type variable is told about Option" `Quick
-            (hints "the type of a value that may be missing is `Option(a)`"
+            (hints "the type of a value that may be missing is `Option<a>`"
                "fun f(x : a?) = x");
           test_case "a type variable in a constraint" `Quick
             (fails_with
@@ -2643,12 +2690,12 @@ let () =
             (fails_with
                "1:10: `a?` is a type variable, and only the name of a function \
                 can end in `?`"
-               "type Box(a?) = Box(a)");
+               "type Box<a?> = Box(a)");
           test_case "a type" `Quick
             (fails_with
                "1:5: `Int?` is not a valid name: a `?` can only end a name \
                 that starts with a lowercase letter; a value that may be \
-                missing has the type `Option(Int)`"
+                missing has the type `Option<Int>`"
                "x : Int? = 1");
           test_case "an underscore" `Quick
             (fails_with "1:5: `_` cannot name a function" "fun _?() = True");
@@ -3391,13 +3438,13 @@ let () =
           test_case "an annotation" `Quick
             (fails_with
                "1:23: a binding that takes a value apart has no annotation"
-               "main = let Pair(a, b) : Pair(Int, Int) = pair in a");
+               "main = let Pair(a, b) : Pair<Int, Int> = pair in a");
           test_case "an annotation gets a hint" `Quick
             (hints
                "the names get their types from the value that is taken apart; \
                 leave the annotation out, or annotate that value where it is \
                 declared"
-               "main = let Pair(a, b) : Pair(Int, Int) = pair in a");
+               "main = let Pair(a, b) : Pair<Int, Int> = pair in a");
           test_case "no `=`" `Quick
             (fails_with
                "1:23: expected `=` after the pattern `Pair(a, b)`, but found \
@@ -3500,6 +3547,13 @@ let () =
             (hints
                "a type is declared with `type`, as in `type Option = …`; the \
                 names of values and functions start with a lowercase letter"
+               "Option<a> = Some(a) | None");
+          test_case
+            "a type without its keyword, with its parameter in parentheses"
+            `Quick
+            (hints
+               "a type is declared with `type`, as in `type Option = …`; the \
+                names of values and functions start with a lowercase letter"
                "Option(a) = Some(a) | None");
           test_case
             "a capitalised value at the top level is still pointed to type"
@@ -3518,34 +3572,42 @@ let () =
       ( "type errors",
         [
           test_case "arguments beside a type" `Quick
-            (fails_with "1:12: the arguments of a type go in parentheses"
+            (fails_with "1:12: the arguments of a type go in angle brackets"
                "x : Option Int = None");
-          test_case "arguments beside a type get the parentheses" `Quick
-            (hints "write `Option(Int)`" "x : Option Int = None");
+          test_case "arguments beside a type get the angle brackets" `Quick
+            (hints "write `Option<Int>`" "x : Option Int = None");
           test_case "a type variable beside a type" `Quick
-            (hints "write `Tree(a)`" "fun size(tree : Tree a) = 1");
+            (hints "write `Tree<a>`" "fun size(tree : Tree a) = 1");
           test_case "several arguments beside a type" `Quick
-            (hints "write `Either(Int, b)`" "fun f(e : Either Int b) = 1");
+            (hints "write `Either<Int, b>`" "fun f(e : Either Int b) = 1");
           test_case "a type applied to nothing" `Quick
-            (fails_with "1:5: `Option()` has nothing between its parentheses"
-               "x : Option() = None");
+            (fails_with "1:5: `Option<>` has nothing between its angle brackets"
+               "x : Option<> = None");
+          test_case "a type applied to nothing, with a space" `Quick
+            (fails_with "1:5: `Option<>` has nothing between its angle brackets"
+               "x : Option< > = None");
           test_case "a type applied to nothing is told what goes there" `Quick
             (hints
-               "the types that `Option` is applied to go between the \
-                parentheses, as in `Option(Int)`"
-               "x : Option() = None");
+               "the types that `Option` is applied to go between the angle \
+                brackets, as in `Option<Int>`"
+               "x : Option<> = None");
           test_case "unclosed type arguments" `Quick
             (fails_with
-               "1:16: expected `,` or `)` in this list of type arguments, but \
+               "1:16: expected `,` or `>` in this list of type arguments, but \
                 found `=`"
-               "x : Option(Int = None");
+               "x : Option<Int = None");
+          test_case "type arguments closed by a parenthesis" `Quick
+            (fails_with
+               "1:20: expected `,` or `>` in this list of type arguments, but \
+                found `)`"
+               "fun f(xs : List<Int) = 1");
           test_case "an applied type before an arrow" `Quick
             (fails_with
                "1:11: the parameters of a function type go in parentheses"
-               "fun f(g : Option(a) -> a) = g");
+               "fun f(g : Option<a> -> a) = g");
           test_case "an applied type before an arrow gets the parentheses"
             `Quick
-            (hints "write `(Option(a)) -> …`" "fun f(g : Option(a) -> a) = g");
+            (hints "write `(Option<a>) -> …`" "fun f(g : Option<a> -> a) = g");
           test_case "a type variable with a quote, as in OCaml" `Quick
             (fails_with
                "1:11: `'a` is not a type variable in Midnite; write `a`, \
@@ -3555,30 +3617,55 @@ let () =
             (fails_with
                "1:13: `'a` is not a type variable in Midnite; write `a`, \
                 without the quote"
-               "type Option('a) = Some('a) | None");
+               "type Option<'a> = Some('a) | None");
           test_case "the type of a list in brackets, as in Haskell" `Quick
             (fails_with "1:12: expected a type such as `Int`, but found `[`"
                "fun f(xs : [Int]) = 1");
           test_case "the type of a list in brackets is told its name" `Quick
-            (hints "the type of a list is written `List(Int)`"
+            (hints "the type of a list is written `List<Int>`"
                "fun f(xs : [Int]) = 1");
           test_case "a type variable in brackets" `Quick
-            (hints "the type of a list is written `List(a)`"
+            (hints "the type of a list is written `List<a>`"
                "fun f(xs : [a]) = 1");
           test_case "brackets around a longer type" `Quick
             (hints
-               "the type of a list is written with its name, as in `List(Int)`"
+               "the type of a list is written with its name, as in `List<Int>`"
                "fun f(xs : [(Int) -> Int]) = 1");
-          test_case "arguments in angle brackets, as in Rust" `Quick
-            (fails_with "1:16: the arguments of a type go in parentheses"
-               "fun f(xs : List<Int>) = 1");
-          test_case "arguments in angle brackets get the parentheses" `Quick
-            (hints "write `List(Int)`" "fun f(xs : List<Int>) = 1");
-          test_case "nested angle brackets" `Quick
-            (hints "write `Map(String, List(a))`"
-               "fun f(xs : Map<String, List<a>>) = 1");
-          test_case "angle brackets around a longer type" `Quick
-            (hints "write `List(…)`" "fun f(xs : List<(Int) -> Int>) = 1");
+          test_case "arguments in parentheses, as in Gleam" `Quick
+            (fails_with "1:16: the arguments of a type go in angle brackets"
+               "fun f(xs : List(Int)) = 1");
+          test_case "arguments in parentheses get the angle brackets" `Quick
+            (hints "write `List<Int>`" "fun f(xs : List(Int)) = 1");
+          test_case "nested parentheses" `Quick
+            (hints "write `Map<String, List<a>>`"
+               "fun f(xs : Map(String, List(a))) = 1");
+          test_case "parentheses around a function type" `Quick
+            (hints "write `List<(Int) -> Option<Int>>`"
+               "fun f(xs : List((Int) -> Option(Int))) = 1");
+          test_case "parentheses around a type of another module" `Quick
+            (hints "write `List<Shape.Shape>`"
+               "fun f(xs : List(Shape.Shape)) = 1");
+          test_case "parentheses around angle brackets" `Quick
+            (hints "write `List<Option<Int>>`"
+               "fun f(xs : List(Option<Int>)) = 1");
+          test_case "parentheses inside angle brackets" `Quick
+            (fails_with "1:23: the arguments of a type go in angle brackets"
+               "fun f(xs : List<Option(Int)>) = 1");
+          test_case "parentheses inside angle brackets get their own hint"
+            `Quick
+            (hints "write `Option<Int>`" "fun f(xs : List<Option(Int)>) = 1");
+          test_case "empty parentheses" `Quick
+            (fails_with "1:11: the arguments of a type go in angle brackets"
+               "x : Option() = None");
+          test_case "empty parentheses get a hint without the types" `Quick
+            (hints "write `Option<…>`" "x : Option() = None");
+          test_case "unclosed parentheses" `Quick
+            (fails_with "1:11: the arguments of a type go in angle brackets"
+               "x : Option(Int = None");
+          test_case "unclosed parentheses get a hint without the types" `Quick
+            (hints "write `Option<…>`" "x : Option(Int = None");
+          test_case "parentheses around something that is no type" `Quick
+            (hints "write `Option<…>`" "x : Option(1) = None");
         ] );
       ( "type declaration errors",
         [
@@ -3597,28 +3684,42 @@ let () =
                 in `type Meters = Meters(Float)`"
                "type alias Meters = Float");
           test_case "a parameter beside the name" `Quick
-            (fails_with "1:13: the parameters of a type go in parentheses"
+            (fails_with "1:13: the parameters of a type go in angle brackets"
                "type Option a = Some(a) | None");
-          test_case "a parameter beside the name gets the parentheses" `Quick
-            (hints "write `type Option(a) = …`" "type Option a = Some(a) | None");
+          test_case "a parameter beside the name gets the angle brackets" `Quick
+            (hints "write `type Option<a> = …`" "type Option a = Some(a) | None");
           test_case "several parameters beside the name" `Quick
-            (hints "write `type Either(a, b) = …`"
+            (hints "write `type Either<a, b> = …`"
                "type Either a b = Left(a) | Right(b)");
-          test_case "a parameter in angle brackets" `Quick
-            (fails_with "1:12: the parameters of a type go in parentheses"
-               "type Option<a> = Some(a) | None");
-          test_case "parameters in angle brackets get the parentheses" `Quick
-            (hints "write `type Either(a, b) = …`"
-               "type Either<a, b> = Left(a) | Right(b)");
+          test_case "a parameter in parentheses, as in Gleam" `Quick
+            (fails_with "1:12: the parameters of a type go in angle brackets"
+               "type Option(a) = Some(a) | None");
+          test_case "parameters in parentheses get the angle brackets" `Quick
+            (hints "write `type Either<a, b> = …`"
+               "type Either(a, b) = Left(a) | Right(b)");
+          test_case "parameters in parentheses on the next line" `Quick
+            (hints "write `type Either<a, b> = …`"
+               "type Either\n  (a, b) = Left(a) | Right(b)");
           test_case "a name on the next line is not a parameter" `Quick
             (fails_with
                "2:1: expected `=` before the constructors of `Shape`, but \
                 found the name `main`"
                "type Shape\nmain = 1");
           test_case "empty parameters" `Quick
+            (fails_with "1:12: `Option` has nothing between its angle brackets"
+               "type Option<> = None");
+          test_case "empty parameters, with a space" `Quick
+            (fails_with "1:12: `Option` has nothing between its angle brackets"
+               "type Option< > = None");
+          test_case "empty parameters can be dropped" `Quick
+            (hints
+               "a type without parameters is written without angle brackets: \
+                `type Option = …`"
+               "type Option<> = None");
+          test_case "empty parentheses" `Quick
             (fails_with "1:12: `Option` has nothing between its parentheses"
                "type Option() = None");
-          test_case "empty parameters can be dropped" `Quick
+          test_case "empty parentheses can be dropped" `Quick
             (hints
                "a type without parameters is written without parentheses: \
                 `type Option = …`"
@@ -3626,21 +3727,48 @@ let () =
           test_case "a capitalised parameter" `Quick
             (fails_with
                "1:13: expected a type parameter, but found the name `A`"
-               "type Option(A) = None");
+               "type Option<A> = None");
           test_case "a parameter that starts with an underscore" `Quick
             (fails_with
                "1:13: expected a type parameter, but found the name `_a`"
-               "type Option(_a) = None");
+               "type Option<_a> = None");
           test_case "a parameter that is not a variable gets a hint" `Quick
             (hints
                "the parameters of a type are type variables, which start with \
-                a lowercase letter, as in `type Option(a) = …`"
-               "type Option(Int) = None");
+                a lowercase letter, as in `type Option<a> = …`"
+               "type Option<Int> = None");
           test_case "unclosed parameters" `Quick
             (fails_with
-               "1:15: expected `,` or `)` in this list of type parameters, but \
+               "1:15: expected `,` or `>` in this list of type parameters, but \
                 found `=`"
-               "type Option(a = Some(a)");
+               "type Option<a = Some(a)");
+          test_case "the data of a constructor in angle brackets" `Quick
+            (fails_with
+               "1:18: angle brackets apply a type, and what stands here is a \
+                constructor"
+               "type Names = List<String>");
+          test_case "the data of a constructor in angle brackets gets a hint"
+            `Quick
+            (hints
+               "if `List` is a constructor, its data goes in parentheses: \
+                `List(String)`; if `List<String>` is meant as a type, there \
+                are no type aliases, and a constructor gives it a name of its \
+                own: `Names(List<String>)`"
+               "type Names = List<String>");
+          test_case "the data of a later constructor in angle brackets" `Quick
+            (hints
+               "if `Rectangle` is a constructor, its data goes in parentheses: \
+                `Rectangle(Float, Float)`; if `Rectangle<Float, Float>` is \
+                meant as a type, there are no type aliases, and a constructor \
+                gives it a name of its own: `Shape(Rectangle<Float, Float>)`"
+               "type Shape = Circle(Float) | Rectangle<Float, Float>");
+          test_case "empty angle brackets after a constructor" `Quick
+            (hints
+               "if `Circle` is a constructor, its data goes in parentheses: \
+                `Circle(…)`; if `Circle<…>` is meant as a type, there are no \
+                type aliases, and a constructor gives it a name of its own: \
+                `Shape(Circle<…>)`"
+               "type Shape = Circle<>");
           test_case "no `=`" `Quick
             (fails_with
                "1:12: expected `=` before the constructors of `Shape`, but \
@@ -3789,7 +3917,7 @@ let () =
             (hints "write `Rectangle(Float, Float)`"
                "type Shape = Rectangle Float Float | Square");
           test_case "a type variable beside a constructor" `Quick
-            (hints "write `Some(a)`" "type Option(a) = Some a | None");
+            (hints "write `Some(a)`" "type Option<a> = Some a | None");
           test_case "data beside a constructor stops at the next declaration"
             `Quick
             (hints "write `Circle(Float)`" "type Shape = Circle Float\nmain = 1");
@@ -4203,6 +4331,10 @@ let () =
           test_case "the constraint applied to the type variable" `Quick
             (hints "a constraint names the type variable first: write `a : Eq`"
                "fun f(x : a) : Bool where Eq(a) = True");
+          test_case "the constraint applied to the type variable, as a type is"
+            `Quick
+            (hints "a constraint names the type variable first: write `a : Eq`"
+               "fun f(x : a) : Bool where Eq<a> = True");
           test_case "a constraint on its own" `Quick
             (hints "a constraint names the type variable first, as in `a : Eq`"
                "fun f(x : a) : Bool where Eq = True");
@@ -4286,8 +4418,8 @@ let () =
                "fun f(x : a) : Bool where a : Eq x == x");
           test_case "a constraint with an argument" `Quick
             (fails_with
-               "1:33: expected `=` before the body of `f`, but found `(`"
-               "fun f(x : a) : Bool where a : Eq(Int) = True");
+               "1:33: expected `=` before the body of `f`, but found `<`"
+               "fun f(x : a) : Bool where a : Eq<Int> = True");
           test_case "on an annotated value" `Quick
             (fails_with "1:9: the value `x` cannot have a `where` clause"
                "x : Int where a : Eq = 1");
@@ -4430,13 +4562,13 @@ let () =
                "fun f(s : Shape.Shape) : Shape.Shape = s");
           test_case "a type with arguments" `Quick
             (program_parses_as
-               "(type T = T(Tree.Tree(a, Int))) (x : \
-                Option.Option(Shape.Shape) = y)"
-               "x : Option.Option(Shape.Shape) = y\n\
-                type T = T(Tree.Tree(a, Int))");
+               "(type T = T(Tree.Tree<a, Int>)) (x : \
+                Option.Option<Shape.Shape> = y)"
+               "x : Option.Option<Shape.Shape> = y\n\
+                type T = T(Tree.Tree<a, Int>)");
           test_case "a type of a dotted module" `Quick
-            (program_parses_as "(x : List(Geometry.Shape.Shape) = y)"
-               "x : List(Geometry.Shape.Shape) = y");
+            (program_parses_as "(x : List<Geometry.Shape.Shape> = y)"
+               "x : List<Geometry.Shape.Shape> = y");
           test_case "a type in a function type" `Quick
             (program_parses_as "(x : ((Shape.Shape) -> Shape.Size) = y)"
                "x : (Shape.Shape) -> Shape.Size = y");
@@ -4858,14 +4990,16 @@ let () =
                 wanted here"
                "x : Shape.area = 1");
           test_case "a type with its argument beside it" `Quick
-            (fails_with "1:18: the arguments of a type go in parentheses"
+            (fails_with "1:18: the arguments of a type go in angle brackets"
                "x : Shape.Option a = 1");
           test_case "a type with its argument beside it gets a hint" `Quick
-            (hints "write `Shape.Option(a)`" "x : Shape.Option a = 1");
-          test_case "a type with empty parentheses" `Quick
+            (hints "write `Shape.Option<a>`" "x : Shape.Option a = 1");
+          test_case "a type with empty angle brackets" `Quick
             (fails_with
-               "1:5: `Shape.Shape()` has nothing between its parentheses"
-               "x : Shape.Shape() = 1");
+               "1:5: `Shape.Shape<>` has nothing between its angle brackets"
+               "x : Shape.Shape<> = 1");
+          test_case "a type with its argument in parentheses" `Quick
+            (hints "write `Shape.Option<a>`" "x : Shape.Option(a) = 1");
           test_case "a space in a type" `Quick
             (fails_with
                "1:11: a name from a module is written without spaces around \
@@ -4917,12 +5051,12 @@ let () =
             (program_parses_as "(foreign pi () : Float)"
                "foreign fun pi() : Float");
           test_case "a type variable" `Quick
-            (program_parses_as "(foreign length (list : List(a)) : Int)"
-               "foreign fun length(list : List(a)) : Int");
+            (program_parses_as "(foreign length (list : List<a>) : Int)"
+               "foreign fun length(list : List<a>) : Int");
           test_case "a function type" `Quick
             (program_parses_as
-               "(foreign map (list : List(a), f : ((a) -> b)) : List(b))"
-               "foreign fun map(list : List(a), f : (a) -> b) : List(b)");
+               "(foreign map (list : List<a>, f : ((a) -> b)) : List<b>)"
+               "foreign fun map(list : List<a>, f : (a) -> b) : List<b>");
           test_case "a where clause" `Quick
             (program_parses_as
                "(foreign same (a : t, b : t) : Bool where t : Eq)"
@@ -4971,8 +5105,8 @@ let () =
                "type Unit = Unit\nforeign fun unit() : Unit");
           test_case "one after a type whose last constructor has data" `Quick
             (program_parses_as
-               "(type Option(a) = None | Some(a)) (foreign now () : Int)"
-               "type Option(a) = None | Some(a)\nforeign fun now() : Int");
+               "(type Option<a> = None | Some(a)) (foreign now () : Int)"
+               "type Option<a> = None | Some(a)\nforeign fun now() : Int");
           test_case "one with a doc comment after a type" `Quick
             (program_parses_as "(type Unit = Unit) (foreign unit () : Unit)"
                "type Unit = Unit\n## The one value.\nforeign fun unit() : Unit");
@@ -5666,6 +5800,62 @@ let () =
             (fails_with
                "2:4: the code block that starts on this line is not closed"
                "## One.\n## ```\n## one == 1\n## ~~~\none = 1");
+          test_case "a type that is not between backticks" `Quick
+            (fails_with
+               "1:12: the type `List<a>` in this doc comment is not between \
+                backticks"
+               "## Gives a List<a>.\none = 1");
+          test_case "a type that is not between backticks gets a hint" `Quick
+            (hints
+               "Markdown takes a `<` and what follows it for HTML, which a \
+                page of the reference leaves out; put backticks around the \
+                type"
+               "## Gives a List<a>.\none = 1");
+          test_case "a type with several arguments" `Quick
+            (fails_with
+               "2:6: the type `Map<String, List<(a) -> b>>` in this doc \
+                comment is not between backticks"
+               "## One.\n## A Map<String, List<(a) -> b>> of them.\none = 1");
+          test_case "a type of another module" `Quick
+            (fails_with
+               "1:4: the type `Shape.Shape<a>` in this doc comment is not \
+                between backticks"
+               "## Shape.Shape<a>, as it is.\none = 1");
+          test_case "a type after text that is not ASCII" `Quick
+            (fails_with
+               "1:7: the type `Option<Int>` in this doc comment is not between \
+                backticks"
+               "## é… Option<Int>\none = 1");
+          test_case "a type after a code span" `Quick
+            (fails_with
+               "1:19: the type `List<b>` in this doc comment is not between \
+                backticks"
+               "## A `List<a>`, a List<b>.\none = 1");
+          test_case "a type that is not closed" `Quick
+            (fails_with
+               "1:4: the type `List<a` in this doc comment is not between \
+                backticks"
+               "## List<a is open.\none = 1");
+          test_case "a type between backticks" `Quick
+            (documents
+               [ ("one", [ "A `List<a>` and an ``Option<Int>``." ]) ]
+               "## A `List<a>` and an ``Option<Int>``.\none = 1");
+          test_case "a type between backticks on two lines" `Quick
+            (documents
+               [ ("one", [ "A `Pair<a,"; "b>` of them." ]) ]
+               "## A `Pair<a,\n## b>` of them.\none = 1");
+          test_case "a type in a code block" `Quick
+            (documents
+               [ ("one", [ "One."; ""; "```text"; "List<a>"; "```" ]) ]
+               "## One.\n##\n## ```text\n## List<a>\n## ```\none = 1");
+          test_case "a comparison in the text" `Quick
+            (documents
+               [ ("one", [ "Whether A < B, or `a<b`, or a<b, or A <b>." ]) ]
+               "## Whether A < B, or `a<b`, or a<b, or A <b>.\none = 1");
+          test_case "a capitalised name in front of a number" `Quick
+            (documents
+               [ ("one", [ "Holds when N<10 and N<=M." ]) ]
+               "## Holds when N<10 and N<=M.\none = 1");
           test_case "the place comes before the text" `Quick
             (fails_with
                "1:1: this doc comment is not directly above a declaration"

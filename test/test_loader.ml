@@ -232,7 +232,7 @@ let test_library_is_not_read () =
 
 let test_partial_library () =
   let library =
-    [ ("Option", "module Option exposing (Option(..))\ntype Option(a) = None") ]
+    [ ("Option", "module Option exposing (Option(..))\ntype Option<a> = None") ]
   in
   check (list string) "imports" [ "*Option (Option(..))" ]
     (imports_of "main.nite"
@@ -807,7 +807,7 @@ let () =
                  [
                    ( "Option",
                      "module Option exposing (Option(..))\n\
-                      type Option(a) = Some(a) | None" );
+                      type Option<a> = Some(a) | None" );
                  ]
                "leave this line out" "main.nite"
                [ ("main.nite", "import Option\nmain = 1") ]);

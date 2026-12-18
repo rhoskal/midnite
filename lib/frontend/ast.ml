@@ -278,12 +278,18 @@ let applied name arguments =
   | [] -> name
   | _ -> Printf.sprintf "%s(%s)" name (String.concat ", " arguments)
 
+(* A type applied to its arguments, between angle brackets. *)
+let applied_type name arguments =
+  match arguments with
+  | [] -> name
+  | _ -> Printf.sprintf "%s<%s>" name (String.concat ", " arguments)
+
 let rec type_expr_source (ty : type_expr) =
   match ty.node with
   | TypeName (name, arguments) ->
-      applied name (List.map type_expr_source arguments)
+      applied_type name (List.map type_expr_source arguments)
   | TypeQualified (name, arguments) ->
-      applied (qualified_source name) (List.map type_expr_source arguments)
+      applied_type (qualified_source name) (List.map type_expr_source arguments)
   | TypeVariable name -> name
   | TypeFunction (params, result) ->
       Printf.sprintf "(%s) -> %s"

@@ -2,7 +2,7 @@ import Drawing
 import Shape exposing (Shape(..), area)
 import UserId
 
-type Report = Report(UserId.UserId, List(Shape), List(String), Float, Bool)
+type Report = Report(UserId.UserId, List<Shape>, List<String>, Float, Bool)
 
 owner = UserId.from_int(7)
 

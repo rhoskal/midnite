@@ -51,8 +51,11 @@
     be.
 
     In a type, parentheses hold the parameters of a function type and are always
-    followed by [->], which groups to the right, or they hold the arguments of
-    the named type in front of them, as in [Option(Int)]. A lowercase name in a
+    followed by [->], which groups to the right. Angle brackets hold the
+    arguments of the named type in front of them, as in [Option<Int>], and its
+    parameters where it is declared. Nothing that follows a type is a [<], so
+    one after a type always opens such a list, and the [>] that closes it can be
+    the first character of a [>=]: [x : List<Int>= []]. A lowercase name in a
     type is a type variable.
 
     A type declaration can only stand at the top level of a file. Its

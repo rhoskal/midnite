@@ -13,7 +13,7 @@ them. Every file has `Pair` without an import.
 ## `Pair`
 
 ```midnite
-type Pair(a, b) = Pair(a, b)
+type Pair<a, b> = Pair(a, b)
 ```
 
 Two values, side by side.
@@ -26,7 +26,7 @@ List.partition([1, 2, 3], fn (n) -> n > 1) == Pair([2, 3], [1])
 ## `first`
 
 ```midnite
-fun first(pair : Pair(a, b)) : a
+fun first(pair : Pair<a, b>) : a
 ```
 
 The first of the two.
@@ -38,7 +38,7 @@ Pair.first(Pair(1, "one")) == 1
 ## `second`
 
 ```midnite
-fun second(pair : Pair(a, b)) : b
+fun second(pair : Pair<a, b>) : b
 ```
 
 The second of the two.

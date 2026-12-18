@@ -1,8 +1,8 @@
 type Report =
   Report(
-    codes : List(Int),
-    chars : List(Char),
-    made : List(Option(Char)),
+    codes : List<Int>,
+    chars : List<Char>,
+    made : List<Option<Char>>,
     text : String,
     same : Bool
   )

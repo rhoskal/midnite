@@ -3,7 +3,7 @@ module Drawing exposing (Drawing, by, of_shapes, total_area, main)
 import Shape
 import UserId exposing (UserId)
 
-type Drawing = Drawing(UserId, List(Shape.Shape))
+type Drawing = Drawing(UserId, List<Shape.Shape>)
 
 fun by(owner : UserId, shapes) = Drawing(owner, shapes)
 

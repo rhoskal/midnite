@@ -752,7 +752,7 @@ let test_printed_types () =
     [ "Slot = Full as Full(a) | Empty as Empty" ]
     (printed
        [
-         ("main.nite", "type Slot(a) = Full(a) | Empty\nmain = Empty == Full(1)");
+         ("main.nite", "type Slot<a> = Full(a) | Empty\nmain = Empty == Full(1)");
        ]);
   check (list string) "under the module's name"
     [
@@ -854,8 +854,8 @@ let example =
    two of them has its own source on line 3. [Option] is not among them: it
    is the one of the standard library, which every file has. *)
 let shape_type = "type Shape = Circle(Float) | Rectangle(Float, Float)\n"
-let tree_type = "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n"
-let pair_type = "type Both(a, b) = Both(a, b)\n"
+let tree_type = "type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)\n"
+let pair_type = "type Both<a, b> = Both(a, b)\n"
 let handler_type = "type Handler = Handler((Int) -> Int)\n"
 
 (* Types whose constructors name their data. *)
@@ -868,7 +868,7 @@ let named_shape_type =
 (* Two records that share the names of two fields, and one that is generic. *)
 let user_type = "type User = User(name : String, active : Bool, count : Int)\n"
 let company_type = "type Company = Company(name : String, count : Int)\n"
-let box_type = "type Box(a) = Box(value : a, label : String)\n"
+let box_type = "type Box<a> = Box(value : a, label : String)\n"
 
 (* A function that takes two of its arguments by name, and a module that
    exposes it beside one that takes none that way. *)
@@ -898,7 +898,7 @@ let generic_contains =
 (* The program that custom types were built for. *)
 let shapes =
   "type Shape = Circle(Float) | Rectangle(Float, Float)\n\
-   type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n\
+   type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)\n\
    fun area(shape) =\n\
   \  match shape with\n\
   \  | Circle(radius) -> 3.0 *. radius *. radius\n\
@@ -995,7 +995,7 @@ let list_length =
 
 let test_type_declarations () =
   let checked =
-    checked ("type Slot(a) = Full(a) | Empty\n" ^ shape_type ^ "main = 1")
+    checked ("type Slot<a> = Full(a) | Empty\n" ^ shape_type ^ "main = 1")
   in
   let constructors (declaration : Type_checker.type_declaration) =
     List.map
@@ -1291,29 +1291,29 @@ let () =
           test_case "every function of List has its type" `Quick
             (library_functions "List"
                [
-                 ("empty?", "(List(a)) -> Bool");
-                 ("length", "(List(a)) -> Int");
-                 ("first", "(List(a)) -> Option(a)");
-                 ("last", "(List(a)) -> Option(a)");
-                 ("at", "(List(a), Int) -> Option(a)");
-                 ("contains?", "(List(a), a) -> Bool where a : Eq");
-                 ("find", "(List(a), (a) -> Bool) -> Option(a)");
-                 ("any?", "(List(a), (a) -> Bool) -> Bool");
-                 ("all?", "(List(a), (a) -> Bool) -> Bool");
-                 ("map", "(List(a), (a) -> b) -> List(b)");
-                 ("filter", "(List(a), (a) -> Bool) -> List(a)");
+                 ("empty?", "(List<a>) -> Bool");
+                 ("length", "(List<a>) -> Int");
+                 ("first", "(List<a>) -> Option<a>");
+                 ("last", "(List<a>) -> Option<a>");
+                 ("at", "(List<a>, Int) -> Option<a>");
+                 ("contains?", "(List<a>, a) -> Bool where a : Eq");
+                 ("find", "(List<a>, (a) -> Bool) -> Option<a>");
+                 ("any?", "(List<a>, (a) -> Bool) -> Bool");
+                 ("all?", "(List<a>, (a) -> Bool) -> Bool");
+                 ("map", "(List<a>, (a) -> b) -> List<b>");
+                 ("filter", "(List<a>, (a) -> Bool) -> List<a>");
                  ( "partition",
-                   "(List(a), (a) -> Bool) -> Pair(List(a), List(a))" );
-                 ("fold", "(List(a), (b, a) -> b, b) -> b");
-                 ("reverse", "(List(a)) -> List(a)");
-                 ("take", "(List(a), Int) -> List(a)");
-                 ("drop", "(List(a), Int) -> List(a)");
-                 ("flatten", "(List(List(a))) -> List(a)");
-                 ("zip", "(List(a), List(b)) -> List(Pair(a, b))");
-                 ("unzip", "(List(Pair(a, b))) -> Pair(List(a), List(b))");
-                 ("range", "(Int, Int) -> List(Int)");
-                 ("join", "(List(String), String) -> String");
-                 ("to_string", "(List(Char)) -> String");
+                   "(List<a>, (a) -> Bool) -> Pair<List<a>, List<a>>" );
+                 ("fold", "(List<a>, (b, a) -> b, b) -> b");
+                 ("reverse", "(List<a>) -> List<a>");
+                 ("take", "(List<a>, Int) -> List<a>");
+                 ("drop", "(List<a>, Int) -> List<a>");
+                 ("flatten", "(List<List<a>>) -> List<a>");
+                 ("zip", "(List<a>, List<b>) -> List<Pair<a, b>>");
+                 ("unzip", "(List<Pair<a, b>>) -> Pair<List<a>, List<b>>");
+                 ("range", "(Int, Int) -> List<Int>");
+                 ("join", "(List<String>, String) -> String");
+                 ("to_string", "(List<Char>) -> String");
                ]);
           test_case "every value after the first has a name" `Quick
             test_library_names_every_other_value;
@@ -1327,26 +1327,26 @@ let () =
             (library_functions "String"
                [
                  ("length", "(String) -> Int");
-                 ("at", "(String, Int) -> Option(Char)");
+                 ("at", "(String, Int) -> Option<Char>");
                  ("take", "(String, Int) -> String");
                  ("drop", "(String, Int) -> String");
                  ("pad_start", "(String, Int, Char) -> String");
                  ("pad_end", "(String, Int, Char) -> String");
-                 ("to_list", "(String) -> List(Char)");
-                 ("split", "(String, String) -> List(String)");
+                 ("to_list", "(String) -> List<Char>");
+                 ("split", "(String, String) -> List<String>");
                  ("replace", "(String, String, String) -> String");
                  ("trim", "(String) -> String");
                  ("trim_start", "(String) -> String");
                  ("trim_end", "(String) -> String");
-                 ("to_int", "(String) -> Option(Int)");
-                 ("to_float", "(String) -> Option(Float)");
+                 ("to_int", "(String) -> Option<Int>");
+                 ("to_float", "(String) -> Option<Float>");
                  ("contains?", "(String, String) -> Bool");
                  ("starts_with?", "(String, String) -> Bool");
                  ("ends_with?", "(String, String) -> Bool");
                  ("repeat", "(String, Int) -> String");
                ]);
           test_case "the end of a range is given by name" `Quick
-            (accepts "List(Int)" "main = List.range(1, ~through = 5)");
+            (accepts "List<Int>" "main = List.range(1, ~through = 5)");
           test_case "the end of a range without its name" `Quick
             (rejects
                "1:22: the argument `through` of `List.range` is passed by name"
@@ -1366,10 +1366,10 @@ let () =
             (hints "the argument that it takes by name is `~through`"
                "main = List.range(1, ~to = 5)");
           test_case "a range that an import lists takes the name too" `Quick
-            (accepts "List(Int)"
+            (accepts "List<Int>"
                "import List exposing (range)\nmain = range(1, ~through = 5)");
           test_case "what a search looks for is given by name" `Quick
-            (accepts "List(Bool)"
+            (accepts "List<Bool>"
                "main = [\n\
                \  String.contains?(\"hello\", ~part = \"ell\"),\n\
                \  String.starts_with?(\"hello\", ~prefix = \"he\"),\n\
@@ -1394,14 +1394,14 @@ let () =
                 by name"
                "main = String.ends_with?(\"hello\", \"lo\")");
           test_case "a function over each element" `Quick
-            (accepts "List(String)"
+            (accepts "List<String>"
                "main = List.map(List.range(1, ~through = 3), Int.to_string)");
           test_case "the elements a function is True for, and the others" `Quick
-            (accepts "Pair(List(Int), List(Int))"
+            (accepts "Pair<List<Int>, List<Int>>"
                "main = List.partition([1, 2, 3], fn (n) -> n > 1)");
           test_case "the two lists of a partition are taken apart" `Quick
             (has_signature "count"
-               "fun count(list : List(a), f : (a) -> Bool) : Int"
+               "fun count(list : List<a>, f : (a) -> Bool) : Int"
                "fun count(list, f) = let Pair(kept, _) = List.partition(list, \
                 f) in List.length(kept)\n\
                 main = 1");
@@ -1412,18 +1412,18 @@ let () =
                 Int`"
                "main = List.partition([1, 2, 3], fn (n) -> n + 1)");
           test_case "two lists as one list of pairs" `Quick
-            (accepts "List(Pair(Int, String))"
+            (accepts "List<Pair<Int, String>>"
                "main = List.zip([1, 2], [\"one\", \"two\"])");
           test_case "a list of pairs as two lists" `Quick
-            (accepts "Pair(List(Int), List(String))"
+            (accepts "Pair<List<Int>, List<String>>"
                "main = List.unzip([Pair(1, \"one\"), Pair(2, \"two\")])");
           test_case "a list that is not of pairs" `Quick
             (rejects
-               "1:19: argument 1 of `List.unzip` must be a List(Pair(a, b)), \
-                but this is a List(Int)"
+               "1:19: argument 1 of `List.unzip` must be a List<Pair<a, b>>, \
+                but this is a List<Int>"
                "main = List.unzip([1, 2])");
           test_case "the function decides the type of the new elements" `Quick
-            (accepts "List(Float)"
+            (accepts "List<Float>"
                "main = List.map([1, 2], fn (n) -> Int.to_float(n) /. 2.0)");
           test_case "a fold to another type" `Quick
             (accepts "String"
@@ -1440,17 +1440,17 @@ let () =
                "main = match List.first([1, 2]) with | Some(n) -> n | None -> \
                 0 end");
           test_case "a position is an Option too" `Quick
-            (accepts "Option(String)"
+            (accepts "Option<String>"
                "main = List.at([\"a\", \"b\"], ~index = 1)");
           test_case "a list of lists becomes one list" `Quick
-            (accepts "List(Int)" "main = List.flatten([[1], [], [2, 3]])");
+            (accepts "List<Int>" "main = List.flatten([[1], [], [2, 3]])");
           test_case "joining takes Strings" `Quick
             (rejects
-               "1:18: argument 1 of `List.join` must be a List(String), but \
-                this is a List(Int)"
+               "1:18: argument 1 of `List.join` must be a List<String>, but \
+                this is a List<Int>"
                "main = List.join([1, 2], ~separator = \", \")");
           test_case "the list comes first" `Quick
-            (rejects "1:17: this is a function, but a List(a) is expected here"
+            (rejects "1:17: this is a function, but a List<a> is expected here"
                "main = List.map(fn (n) -> n + 1, [1])");
           test_case "a function for elements of another type" `Quick
             (rejects
@@ -1459,8 +1459,8 @@ let () =
                "main = List.map([1], Float.round)");
           test_case "membership needs elements that can be compared" `Quick
             (rejects
-               "1:23: argument 1 of `List.contains?` must be a List(a), but \
-                this is a List((b) -> b)"
+               "1:23: argument 1 of `List.contains?` must be a List<a>, but \
+                this is a List<(b) -> b>"
                "main = List.contains?([fn (n) -> n], ~element = fn (n) -> n)");
           test_case "membership among functions gets a hint" `Quick
             (hints
@@ -1473,25 +1473,25 @@ let () =
           test_case "a String function on a list" `Quick
             (rejects
                "1:25: argument 1 of `String.contains?` must be a String, but \
-                this is a List(String)"
+                this is a List<String>"
                "main = String.contains?([\"a\"], ~part = \"a\")");
           test_case "passed as a value" `Quick
-            (accepts "List(Bool)" "main = List.map([[1], []], List.empty?)");
+            (accepts "List<Bool>" "main = List.map([[1], []], List.empty?)");
           test_case "a foreign function of String passed as a value" `Quick
             (accepts "Bool"
                "fun both(f : (String, String) -> Bool) : Bool = f(\"ab\", \"a\")\n\
                 main = both(String.contains?) and both(String.starts_with?)");
           test_case "List is a type and a module" `Quick
-            (accepts "List(Int)" "main : List(Int) = List.reverse([1, 2])");
+            (accepts "List<Int>" "main : List<Int> = List.reverse([1, 2])");
           test_case "String is a type and a module" `Quick
             (accepts "String"
                "main : String = String.repeat(\"ab\", ~times = 2)");
           test_case "the module of List has no type" `Quick
             (rejects "1:10: the module `List` has no type named `List`"
-               "x : List.List(Int) = [1]\nmain = 1");
+               "x : List.List<Int> = [1]\nmain = 1");
           test_case "the module of List has no type gets a hint" `Quick
             (hints "`List` exposes no types"
-               "x : List.List(Int) = [1]\nmain = 1");
+               "x : List.List<Int> = [1]\nmain = 1");
           test_case "without its module, a name is not in scope" `Quick
             (rejects "1:8: there is no function named `map` in scope"
                "main = map([1], fn (n) -> n)");
@@ -1696,27 +1696,27 @@ let () =
           test_case "every function of Pair has its type" `Quick
             (library_functions "Pair" ~constructors:[ "Pair" ]
                [
-                 ("first", "(Pair(a, b)) -> a"); ("second", "(Pair(a, b)) -> b");
+                 ("first", "(Pair<a, b>) -> a"); ("second", "(Pair<a, b>) -> b");
                ]);
           test_case "two values of two types" `Quick
-            (accepts "Pair(Int, String)" "main = Pair(1, \"one\")");
+            (accepts "Pair<Int, String>" "main = Pair(1, \"one\")");
           test_case "a pair in a pair" `Quick
-            (accepts "Pair(Pair(Int, Float), List(Bool))"
+            (accepts "Pair<Pair<Int, Float>, List<Bool>>"
                "main = Pair(Pair(1, 2.5), [True])");
           test_case "the first of the two" `Quick
             (accepts "Int" "main = Pair.first(Pair(1, \"one\"))");
           test_case "the second of the two" `Quick
             (accepts "String" "main = Pair.second(Pair(1, \"one\"))");
           test_case "a function that returns two things" `Quick
-            (has_signature "halves" "fun halves(n : Int) : Pair(Int, Int)"
+            (has_signature "halves" "fun halves(n : Int) : Pair<Int, Int>"
                "fun halves(n) = Pair(n div 2, n - n div 2)\nmain = 1");
           test_case "a pair is matched like any value" `Quick
-            (has_signature "swap" "fun swap(pair : Pair(a, b)) : Pair(b, a)"
+            (has_signature "swap" "fun swap(pair : Pair<a, b>) : Pair<b, a>"
                "fun swap(pair) = match pair with | Pair(a, b) -> Pair(b, a) end\n\
                 main = 1");
           test_case "two values are matched together" `Quick
             (has_signature "merge"
-               "fun merge(left : List(a), right : List(a)) : List(a) where a : \
+               "fun merge(left : List<a>, right : List<a>) : List<a> where a : \
                 Comparable"
                "fun merge(left, right) =\n\
                \  match Pair(left, right) with\n\
@@ -1741,12 +1741,12 @@ let () =
             (accepts "Bool" "main = Pair(1, \"one\") == Pair(1, \"one\")");
           test_case "a pair of functions is not" `Quick
             (rejects
-               "2:8: `==` cannot compare functions, but this is a Pair((Int) \
-                -> Int, Int), which holds one"
+               "2:8: `==` cannot compare functions, but this is a Pair<(Int) \
+                -> Int, Int>, which holds one"
                "fun f(n) = n + 1\nmain = Pair(f, 1) == Pair(f, 1)");
           test_case "in a module of a program too" `Quick
             (files_have_signatures
-               [ "main : Pair(Int, Int)" ]
+               [ "main : Pair<Int, Int>" ]
                [
                  ( "A.nite",
                    "module A exposing (twice)\nfun twice(n) = Pair(n, n)" );
@@ -1757,12 +1757,12 @@ let () =
                "import Pair exposing (first)\nmain = first(Pair(1, \"one\"))");
           test_case "a type named Pair" `Quick
             (rejects "1:6: the type `Pair` is already defined"
-               "type Pair(a, b) = Pair(a, b)\nmain = 1");
+               "type Pair<a, b> = Pair(a, b)\nmain = 1");
           test_case "a type named Pair gets a hint" `Quick
             (hints
                "`Pair` is a type of the standard library, and every file has \
                 it without an import; give this one another name"
-               "type Pair(a, b) = Pair(a, b)\nmain = 1");
+               "type Pair<a, b> = Pair(a, b)\nmain = 1");
           test_case "a constructor named Pair" `Quick
             (rejects "1:12: the constructor `Pair` is already defined"
                "type Two = Pair(Int, Int)\nmain = 1");
@@ -1810,27 +1810,27 @@ let () =
                "main = Tuple(1, 2)");
           test_case "the type Tuple is told Pair" `Quick
             (hints
-               "the type of two values together is `Pair`, as in `Pair(Int, \
-                String)`"
-               "x : Tuple(Int, Int) = Pair(1, 2)\nmain = 1");
+               "the type of two values together is `Pair`, as in `Pair<Int, \
+                String>`"
+               "x : Tuple<Int, Int> = Pair(1, 2)\nmain = 1");
         ] );
       ( "the functions of Option and Result",
         [
           test_case "every function of Option has its type" `Quick
             (library_functions "Option" ~constructors:[ "Some"; "None" ]
                [
-                 ("with_default", "(Option(a), a) -> a");
-                 ("map", "(Option(a), (a) -> b) -> Option(b)");
-                 ("and_then", "(Option(a), (a) -> Option(b)) -> Option(b)");
+                 ("with_default", "(Option<a>, a) -> a");
+                 ("map", "(Option<a>, (a) -> b) -> Option<b>");
+                 ("and_then", "(Option<a>, (a) -> Option<b>) -> Option<b>");
                ]);
           test_case "every function of Result has its type" `Quick
             (library_functions "Result" ~constructors:[ "Ok"; "Err" ]
                [
-                 ("with_default", "(Result(a, b), a) -> a");
-                 ("map", "(Result(a, b), (a) -> c) -> Result(c, b)");
+                 ("with_default", "(Result<a, b>, a) -> a");
+                 ("map", "(Result<a, b>, (a) -> c) -> Result<c, b>");
                  ( "and_then",
-                   "(Result(a, b), (a) -> Result(c, b)) -> Result(c, b)" );
-                 ("map_error", "(Result(a, b), (b) -> c) -> Result(a, c)");
+                   "(Result<a, b>, (a) -> Result<c, b>) -> Result<c, b>" );
+                 ("map_error", "(Result<a, b>, (b) -> c) -> Result<a, c>");
                ]);
           test_case "a default for an element that may not be there" `Quick
             (accepts "Int"
@@ -1844,10 +1844,10 @@ let () =
           test_case "the Option comes first" `Quick
             (rejects
                "1:28: argument 1 of `Option.with_default` must be an \
-                Option(a), but this is an Int"
+                Option<a>, but this is an Int"
                "main = Option.with_default(0, ~fallback = Some(1))");
           test_case "a function over the value decides the new type" `Quick
-            (accepts "Option(String)"
+            (accepts "Option<String>"
                "main = Option.map(List.first([1, 2]), Int.to_string)");
           test_case "a function over the value of another type" `Quick
             (rejects
@@ -1857,11 +1857,11 @@ let () =
           test_case "a default for a Result needs no type for the error" `Quick
             (accepts "Int" "main = Result.with_default(Ok(1), ~fallback = 0)");
           test_case "a function over the value keeps the error" `Quick
-            (accepts "Result(String, Bool)"
+            (accepts "Result<String, Bool>"
                "fun check(n) = if n > 0 then Ok(n) else Err(False)\n\
                 main = Result.map(check(1), Int.to_string)");
           test_case "a function over the error keeps the value" `Quick
-            (accepts "Result(Int, String)"
+            (accepts "Result<Int, String>"
                "fun check(n) = if n > 0 then Ok(n) else Err(n)\n\
                 main = Result.map_error(check(1), Int.to_string)");
           test_case "a function over the error takes the error" `Quick
@@ -1872,7 +1872,7 @@ let () =
                "fun check(n) = if n > 0 then Ok(n) else Err(False)\n\
                 main = Result.map_error(check(1), Int.to_string)");
           test_case "passed as a value" `Quick
-            (accepts "List(Int)"
+            (accepts "List<Int>"
                "fun or_zero(option) = Option.with_default(option, ~fallback = 0)\n\
                 main = List.map([Some(1), None], or_zero)");
           test_case "listed in an import" `Quick
@@ -1892,11 +1892,11 @@ let () =
                 main = with_default(Some(1), 0) + Option.with_default(None, \
                 ~fallback = 2)");
           test_case "a next step that may have no answer" `Quick
-            (accepts "Option(String)"
+            (accepts "Option<String>"
                "fun named(n) = if n > 0 then Some(Int.to_string(n)) else None\n\
                 main = Option.and_then(List.first([1, 2]), named)");
           test_case "a next step makes no Option of an Option" `Quick
-            (accepts "Option(Int)"
+            (accepts "Option<Int>"
                "main = Option.and_then(Some(Some(1)), fn (inner) -> inner)");
           test_case "the steps of an Option through a pipe" `Quick
             (accepts "String"
@@ -1909,15 +1909,15 @@ let () =
           test_case "a step that always has an answer is for map" `Quick
             (rejects
                "1:33: argument 2 of `Option.and_then` must be a function of \
-                type `(Int) -> Option(a)`, but this is a function of type \
+                type `(Int) -> Option<a>`, but this is a function of type \
                 `(Int) -> Int`"
                "main = Option.and_then(Some(1), fn (n) -> n + 1)");
           test_case "a next step that can fail" `Quick
-            (accepts "Result(Int, String)"
+            (accepts "Result<Int, String>"
                "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
                 main = Result.and_then(half(8), half)");
           test_case "the steps of a Result through a pipe" `Quick
-            (accepts "Result(String, String)"
+            (accepts "Result<String, String>"
                "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
                 main =\n\
                \  half(8)\n\
@@ -1927,13 +1927,13 @@ let () =
           test_case "every step of a Result has one type of error" `Quick
             (rejects
                "2:35: argument 2 of `Result.and_then` must be a function of \
-                type `(Int) -> Result(a, String)`, but this is a function of \
-                type `(Int) -> Result(Int, Int)`"
+                type `(Int) -> Result<a, String>`, but this is a function of \
+                type `(Int) -> Result<Int, Int>`"
                "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
                 main = half(4) |> Result.and_then(fn (n) -> if n > 1 then \
                 Ok(n) else Err(0))");
           test_case "the error of a step made into the one of the others" `Quick
-            (accepts "Result(Int, String)"
+            (accepts "Result<Int, String>"
                "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
                 fun small(n) = if n < 10 then Ok(n) else Err(n)\n\
                 main =\n\
@@ -1943,15 +1943,15 @@ let () =
           test_case "an Option in the chain of a Result" `Quick
             (rejects
                "2:8: the value before a `|>` is the first argument of \
-                `Result.and_then`, which must be a Result(a, b), but this is \
-                an Option(Int)"
+                `Result.and_then`, which must be a Result<a, b>, but this is \
+                an Option<Int>"
                "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
                 main = Some(4) |> Result.and_then(half)");
           test_case "a Result in the chain of an Option" `Quick
             (rejects
                "2:8: the value before a `|>` is the first argument of \
-                `Option.and_then`, which must be an Option(a), but this is a \
-                Result(Int, String)"
+                `Option.and_then`, which must be an Option<a>, but this is a \
+                Result<Int, String>"
                "fun half(n) = if n mod 2 == 0 then Ok(n div 2) else Err(\"odd\")\n\
                 main = half(4) |> Option.and_then(fn (n) -> Some(n))");
           test_case "the next step has no name" `Quick
@@ -1960,7 +1960,7 @@ let () =
                 its argument is not given by name"
                "main = Some(1) |> Option.and_then(~f = fn (n) -> Some(n))");
           test_case "the same name listed from one of the modules" `Quick
-            (accepts "Option(Int)"
+            (accepts "Option<Int>"
                "import Option exposing (and_then)\n\
                 main = and_then(Some(1), fn (n) -> Some(n + 1))");
           test_case "a function that turns one into the other is not there"
@@ -2069,8 +2069,8 @@ let () =
           test_case "a return type that holds a Bool" `Quick
             (rejects
                "1:15: `any?` ends in `?`, so it returns a Bool, but it is \
-                declared to return an Option(Bool)"
-               "fun any?(x) : Option(Bool) = Some(x)\nmain = 1");
+                declared to return an Option<Bool>"
+               "fun any?(x) : Option<Bool> = Some(x)\nmain = 1");
           test_case "the name states the result, as a return type would" `Quick
             (has_signature "same?" "fun same?(x : Bool) : Bool"
                "fun same?(x) = x\nmain = same?(True)");
@@ -2087,7 +2087,7 @@ let () =
                "fun same?(a : t, b : t) where t : Eq = a == b\n\
                 main = same?(1, 1) and same?(\"a\", \"b\")");
           test_case "passed as a value" `Quick
-            (accepts "List(Int)"
+            (accepts "List<Int>"
                "fun even?(n) = n mod 2 == 0\n\
                 main = List.filter([1, 2, 3], even?)");
           test_case "in a let block" `Quick
@@ -2117,7 +2117,7 @@ let () =
             (accepts "Bool"
                "import List exposing (empty?)\nmain = not empty?([1])");
           test_case "exposed by a module and used in another" `Quick
-            (files_have_signatures [ "main : List(Bool)" ]
+            (files_have_signatures [ "main : List<Bool>" ]
                [
                  ( "Parity.nite",
                    "module Parity exposing (even?, odd?)\n\
@@ -3024,11 +3024,11 @@ let () =
           test_case "types are printed as they are declared" `Quick
             (signatures
                [
-                 "type Slot(a) = Full(a) | Empty";
+                 "type Slot<a> = Full(a) | Empty";
                  "type Handler = Handler((Int) -> Int, Bool)";
-                 "main : Slot(Int)";
+                 "main : Slot<Int>";
                ]
-               "type Slot(a)\n\
+               "type Slot<a>\n\
                \  = Full(a)\n\
                \  | Empty\n\
                 type Handler = Handler((Int) -> Int, Bool)\n\
@@ -3048,9 +3048,9 @@ let () =
           test_case "a declared type in a signature" `Quick
             (signatures
                [
-                 "type Both(a, b) = Both(a, b)";
-                 "fun swap(p : Both(a, b)) : Both(b, a)";
-                 "main : Both(Float, Int)";
+                 "type Both<a, b> = Both(a, b)";
+                 "fun swap(p : Both<a, b>) : Both<b, a>";
+                 "main : Both<Float, Int>";
                ]
                (pair_type
               ^ "fun swap(p) = match p with | Both(x, y) -> Both(y, x) end\n\
@@ -3270,7 +3270,7 @@ let () =
           test_case "a type can be used before it is declared" `Quick
             (accepts "Later" "main : Later = Now\ntype Later = Now");
           test_case "a type that refers to itself" `Quick
-            (accepts "Tree(Int)" (tree_type ^ "main = Node(Leaf, 1, Leaf)"));
+            (accepts "Tree<Int>" (tree_type ^ "main = Node(Leaf, 1, Leaf)"));
           test_case "types that refer to each other" `Quick
             (accepts "Expr"
                "type Expr = Number(Int) | Block(Statement)\n\
@@ -3280,8 +3280,8 @@ let () =
             (accepts "Handler"
                (handler_type ^ "main = Handler(fn (x) -> x + 1)"));
           test_case "a parameter used only inside a function type" `Quick
-            (accepts "Parser(Int)"
-               "type Parser(a) = Parser((Int) -> a)\nmain = Parser(fn (x) -> x)");
+            (accepts "Parser<Int>"
+               "type Parser<a> = Parser((Int) -> a)\nmain = Parser(fn (x) -> x)");
           test_case "what the rest of the compiler sees" `Quick
             test_type_declarations;
           test_case "a built-in type cannot be declared" `Quick
@@ -3304,32 +3304,32 @@ let () =
                "type A = A1\ntype A = A2\nmain = 1");
           test_case "a parameter that spells a type" `Quick
             (rejects "1:11: the parameter `int` spells a type in lowercase"
-               "type Slot(int) = Full(int) | Empty\nmain = 1");
+               "type Slot<int> = Full(int) | Empty\nmain = 1");
           test_case "a parameter that spells a type gets another name" `Quick
             (hints
                "a parameter of a type is a type variable, and `int` is too \
                 easily taken for `Int`; give it another name, such as `a`"
-               "type Slot(int) = Full(int) | Empty\nmain = 1");
+               "type Slot<int> = Full(int) | Empty\nmain = 1");
           test_case "a parameter that spells a declared type" `Quick
             (rejects "1:11: the parameter `shape` spells a type in lowercase"
-               ("type Slot(shape) = Full(shape) | Empty\n" ^ shape_type
+               ("type Slot<shape> = Full(shape) | Empty\n" ^ shape_type
               ^ "main = 1"));
           test_case "a parameter listed twice" `Quick
             (rejects "1:14: `Both` already has a parameter named `a`"
-               "type Both(a, a) = Both(a, a)\nmain = 1");
+               "type Both<a, a> = Both(a, a)\nmain = 1");
           test_case "a type variable that is not a parameter" `Quick
             (rejects "1:18: there is no type variable named `a` in scope"
                "type Slot = Full(a) | Empty\nmain = 1");
           test_case "a type variable that is not a parameter gets one" `Quick
             (hints
                "the type variables of a `type` are its parameters; to add this \
-                one, write `type Slot(a) = …`"
+                one, write `type Slot<a> = …`"
                "type Slot = Full(a) | Empty\nmain = 1");
           test_case "a second type variable is added to the first" `Quick
             (hints
                "the type variables of a `type` are its parameters; to add this \
-                one, write `type Both(a, b) = …`"
-               "type Both(a) = Both(a, b)\nmain = 1");
+                one, write `type Both<a, b> = …`"
+               "type Both<a> = Both(a, b)\nmain = 1");
           test_case "a type variable inside a function type" `Quick
             (rejects "1:25: there is no type variable named `a` in scope"
                "type Wrapper = Wrapper((a) -> Int)\nmain = 1");
@@ -3337,12 +3337,12 @@ let () =
             (rejects
                "1:14: `a` is a parameter of `Phantom`, but no constructor uses \
                 it"
-               "type Phantom(a) = Phantom(Int)\nmain = 1");
+               "type Phantom<a> = Phantom(Int)\nmain = 1");
           test_case "a parameter that no constructor uses can go" `Quick
             (hints
                "every parameter of a type has to appear in the data of one of \
                 its constructors; remove this one or use it"
-               "type Phantom(a) = Phantom(Int)\nmain = 1");
+               "type Phantom<a> = Phantom(Int)\nmain = 1");
           test_case "a constructor listed twice" `Quick
             (rejects "1:14: the constructor `X` is already defined"
                "type A = X | X\nmain = 1");
@@ -3383,59 +3383,59 @@ let () =
               ^ "type Thing = Shape(Shape)\nmain = Shape(Circle(1.0))"));
           test_case "a list on the right of `=`" `Quick
             (rejects
-               "1:14: `List(String)` is how the type is written, so a \
-                constructor cannot be written the same way"
+               "1:14: `List` is a type, so a constructor cannot be written \
+                `List(String)`"
                "type Names = List(String)\nmain = 1");
           test_case "a list on the right of `=` is not an alias" `Quick
             (hints
-               "there are no type aliases; to give `List(String)` a type of \
-                its own, wrap it in a constructor: `type Names = \
-                Names(List(String))`"
+               "it is too easily taken for the type `List<String>`, and there \
+                are no type aliases; to give `List<String>` a type of its own, \
+                wrap it in a constructor: `type Names = Names(List<String>)`"
                "type Names = List(String)\nmain = 1");
           test_case "a declared type with its arguments on the right of `=`"
             `Quick
             (rejects
-               "2:14: `Slot(Int)` is how the type is written, so a constructor \
-                cannot be written the same way"
-               "type Slot(a) = Full(a) | Empty\n\
+               "2:14: `Slot` is a type, so a constructor cannot be written \
+                `Slot(Int)`"
+               "type Slot<a> = Full(a) | Empty\n\
                 type Maybe = Slot(Int)\n\
                 main = 1");
           test_case "a type that is declared further down" `Quick
             (rejects
-               "1:14: `Slot(Int)` is how the type is written, so a constructor \
-                cannot be written the same way"
+               "1:14: `Slot` is a type, so a constructor cannot be written \
+                `Slot(Int)`"
                "type Maybe = Slot(Int)\n\
-                type Slot(a) = Full(a) | Empty\n\
+                type Slot<a> = Full(a) | Empty\n\
                 main = 1");
           test_case "a type of the standard library with its arguments" `Quick
             (rejects
-               "1:14: `Option(Int)` is how the type is written, so a \
-                constructor cannot be written the same way"
+               "1:14: `Option` is a type, so a constructor cannot be written \
+                `Option(Int)`"
                "type Maybe = Option(Int)\nmain = 1");
           test_case "a type with its arguments among other constructors" `Quick
             (rejects
-               "1:27: `List(a)` is how the type is written, so a constructor \
-                cannot be written the same way"
-               "type Chain(a) = Nothing | List(a)\nmain = 1");
+               "1:27: `List` is a type, so a constructor cannot be written \
+                `List(a)`"
+               "type Chain<a> = Nothing | List(a)\nmain = 1");
           test_case "the wrapper keeps the parameters of the type" `Quick
             (hints
-               "there are no type aliases; to give `List(a)` a type of its \
-                own, wrap it in a constructor: `type Chain(a) = \
-                Chain(List(a))`"
-               "type Chain(a) = Nothing | List(a)\nmain = 1");
+               "it is too easily taken for the type `List<a>`, and there are \
+                no type aliases; to give `List<a>` a type of its own, wrap it \
+                in a constructor: `type Chain<a> = Chain(List<a>)`"
+               "type Chain<a> = Nothing | List(a)\nmain = 1");
           test_case "a type with several arguments on the right of `=`" `Quick
             (rejects
-               "2:14: `Both(Int, Float)` is how the type is written, so a \
-                constructor cannot be written the same way"
-               "type Both(a, b) = Two(a, b)\n\
+               "2:14: `Both` is a type, so a constructor cannot be written \
+                `Both(Int, Float)`"
+               "type Both<a, b> = Two(a, b)\n\
                 type Point = Both(Int, Float)\n\
                 main = 1");
           test_case "a constructor that carries more than the type takes" `Quick
             (accepts "Pile" "type Pile = List(Int, Int)\nmain = List(1, 2)");
           test_case "a constructor with the name and the data of its own type"
             `Quick
-            (accepts "Both(Int, Int)"
-               "type Both(a, b) = Both(a, b)\nmain = Both(1, 2)");
+            (accepts "Both<Int, Int>"
+               "type Both<a, b> = Both(a, b)\nmain = Both(1, 2)");
           test_case "an unknown type in the data of a constructor" `Quick
             (rejects "1:24: there is no type named `Missing`"
                "type Wrapper = Wrapper(Missing)\nmain = 1");
@@ -3454,31 +3454,31 @@ let () =
                (shape_type ^ "fun f(x : Circle) = 1\nmain = 1"));
           test_case "a lowercase type in the data of a constructor" `Quick
             (rejects "1:27: expected a type, but found the name `int`"
-               "type Wrapper(a) = Wrapper(int)\nmain = 1");
+               "type Wrapper<a> = Wrapper(int)\nmain = 1");
         ] );
       ( "type arguments",
         [
           test_case "in an annotation" `Quick
-            (accepts "Option(Int)" "main : Option(Int) = None");
+            (accepts "Option<Int>" "main : Option<Int> = None");
           test_case "with a type variable, in a signature" `Quick
-            (has_type "size" "(Tree(a)) -> Int"
-               (tree_type ^ "fun size(tree : Tree(a)) : Int = 0\nmain = 1"));
+            (has_type "size" "(Tree<a>) -> Int"
+               (tree_type ^ "fun size(tree : Tree<a>) : Int = 0\nmain = 1"));
           test_case "nested" `Quick
-            (accepts "Option(Option(Float))"
-               "main : Option(Option(Float)) = Some(None)");
+            (accepts "Option<Option<Float>>"
+               "main : Option<Option<Float>> = Some(None)");
           test_case "none where some are needed" `Quick
             (rejects
                "1:11: `Option` takes 1 type argument, but none is given here"
                "fun f(x : Option) = 1\nmain = 1");
           test_case "none where some are needed gets an example" `Quick
             (hints
-               "say what it holds, as in `Option(Int)`; in the signature of a \
-                `fun` a type variable will do, as in `Option(a)`"
+               "say what it holds, as in `Option<Int>`; in the signature of a \
+                `fun` a type variable will do, as in `Option<a>`"
                "fun f(x : Option) = 1\nmain = 1");
           test_case "none where some are needed, in a type declaration" `Quick
             (hints
-               "say what it holds, as in `Option(Int)`; a parameter of the \
-                type will do as well, as in `Option(a)`"
+               "say what it holds, as in `Option<Int>`; a parameter of the \
+                type will do as well, as in `Option<a>`"
                "type Wrapper = Wrapper(Option)\nmain = 1");
           test_case "none where two are needed" `Quick
             (rejects
@@ -3486,60 +3486,60 @@ let () =
                (pair_type ^ "x : Both = Both(1, 2)\nmain = 1"));
           test_case "none where two are needed gets an example" `Quick
             (hints
-               "say what it holds, as in `Both(Int, Int)`; in the signature of \
-                a `fun` a type variable will do, as in `Both(a, b)`"
+               "say what it holds, as in `Both<Int, Int>`; in the signature of \
+                a `fun` a type variable will do, as in `Both<a, b>`"
                (pair_type ^ "x : Both = Both(1, 2)\nmain = 1"));
           test_case "too many" `Quick
             (rejects "1:11: `Option` takes 1 type argument, but this gives it 2"
-               "fun f(x : Option(Int, Float)) = 1\nmain = 1");
+               "fun f(x : Option<Int, Float>) = 1\nmain = 1");
           test_case "too few" `Quick
             (rejects "2:24: `Both` takes 2 type arguments, but this gives it 1"
-               (pair_type ^ "type Wrapper = Wrapper(Both(Int))\nmain = 1"));
+               (pair_type ^ "type Wrapper = Wrapper(Both<Int>)\nmain = 1"));
           test_case "for a type that takes none" `Quick
             (rejects "1:11: `Int` takes no type arguments, but this gives it 1"
-               "fun f(x : Int(Float)) = 1\nmain = 1");
+               "fun f(x : Int<Float>) = 1\nmain = 1");
           test_case "for a declared type that takes none" `Quick
             (rejects "2:5: `Shape` takes no type arguments, but this gives it 2"
-               (shape_type ^ "x : Shape(Int, Int) = Circle(1.0)\nmain = 1"));
+               (shape_type ^ "x : Shape<Int, Int> = Circle(1.0)\nmain = 1"));
           test_case "for a type that takes none can go" `Quick
             (hints "write `Int` on its own"
-               "fun f(x : Int(Float)) = 1\nmain = 1");
+               "fun f(x : Int<Float>) = 1\nmain = 1");
           test_case "an unknown type with arguments" `Quick
             (rejects "1:5: there is no type named `Maybe`"
-               "x : Maybe(Int) = 1\nmain = 1");
+               "x : Maybe<Int> = 1\nmain = 1");
           test_case "a wrong type argument" `Quick
             (rejects
-               "1:19: `x` is annotated as an Option(Int), but its definition \
-                is an Option(Float)"
-               "x : Option(Int) = Some(1.5)\nmain = 1");
+               "1:19: `x` is annotated as an Option<Int>, but its definition \
+                is an Option<Float>"
+               "x : Option<Int> = Some(1.5)\nmain = 1");
         ] );
       ( "constructors",
         [
           test_case "with data" `Quick
             (accepts "Shape" (shape_type ^ "main = Rectangle(2.0, 3.5)"));
           test_case "of a type with a parameter" `Quick
-            (accepts "Option(Int)" "main = Some(1)");
+            (accepts "Option<Int>" "main = Some(1)");
           test_case "of a type with two parameters" `Quick
-            (accepts "Both(Int, Float)" (pair_type ^ "main = Both(1, 2.5)"));
+            (accepts "Both<Int, Float>" (pair_type ^ "main = Both(1, 2.5)"));
           test_case "nested" `Quick
-            (accepts "Option(Option(Shape))"
+            (accepts "Option<Option<Shape>>"
                (shape_type ^ "main = Some(Some(Circle(1.0)))"));
           test_case "without data, with its type stated" `Quick
-            (accepts "Option(Int)" "main : Option(Int) = None");
+            (accepts "Option<Int>" "main : Option<Int> = None");
           test_case "without data, settled by another constructor" `Quick
-            (accepts "Tree(Int)" (tree_type ^ "main = Node(Leaf, 1, Leaf)"));
+            (accepts "Tree<Int>" (tree_type ^ "main = Node(Leaf, 1, Leaf)"));
           test_case "make a function generic" `Quick
-            (has_type "wrap" "(a) -> Option(a)"
+            (has_type "wrap" "(a) -> Option<a>"
                "fun wrap(x) = Some(x)\nmain = 1");
           test_case "are used at more than one type" `Quick
-            (accepts "Both(Option(Int), Option(Float))"
+            (accepts "Both<Option<Int>, Option<Float>>"
                (pair_type ^ "main = Both(Some(1), Some(1.5))"));
           test_case "without data are used at more than one type" `Quick
-            (accepts "Both(Option(Int), Option(Float))"
+            (accepts "Both<Option<Int>, Option<Float>>"
                (pair_type
-              ^ "main : Both(Option(Int), Option(Float)) = Both(None, None)"));
+              ^ "main : Both<Option<Int>, Option<Float>> = Both(None, None)"));
           test_case "are functions" `Quick
-            (accepts "Option(Int)" (apply ^ "main = apply(Some, 1)"));
+            (accepts "Option<Int>" (apply ^ "main = apply(Some, 1)"));
           test_case "are functions of every argument" `Quick
             (has_type "make" "(Float, Float) -> Shape"
                (shape_type
@@ -3547,21 +3547,21 @@ let () =
           test_case "a value that is a constructor without data is not generic"
             `Quick
             (rejects
-               "1:1: `empty` is an Option(a), but nothing says what `a` is"
+               "1:1: `empty` is an Option<a>, but nothing says what `a` is"
                "empty = None\nmain = 1");
           test_case "a value that is a constructor without data is annotated"
             `Quick
             (hints
-               "a value has one type: annotate it, as in `empty : Option(Int) \
+               "a value has one type: annotate it, as in `empty : Option<Int> \
                 = …`"
                "empty = None\nmain = 1");
           test_case "several types that nothing settles" `Quick
             (rejects
-               "2:1: `both` is a Both(Option(a), Option(b)), but nothing says \
+               "2:1: `both` is a Both<Option<a>, Option<b>>, but nothing says \
                 what `a` and `b` are"
                (pair_type ^ "both = Both(None, None)\nmain = 1"));
           test_case "main that nothing settles" `Quick
-            (rejects "1:1: `main` is an Option(a), but nothing says what `a` is"
+            (rejects "1:1: `main` is an Option<a>, but nothing says what `a` is"
                "main = None");
           test_case "main cannot be a constructor that takes data" `Quick
             (rejects "1:1: `main` must be a value, not a function" "main = Some");
@@ -3575,8 +3575,8 @@ let () =
                (shape_type ^ "main = Circle(1)"));
           test_case "arguments that disagree" `Quick
             (rejects
-               "2:22: argument 3 of `Node` must be a Tree(Int), but this is a \
-                Tree(Float)"
+               "2:22: argument 3 of `Node` must be a Tree<Int>, but this is a \
+                Tree<Float>"
                (tree_type ^ "main = Node(Leaf, 1, Node(Leaf, 2.0, Leaf))"));
           test_case "too many arguments" `Quick
             (rejects "2:8: `Circle` takes 1 argument, but this call passes 2"
@@ -3623,12 +3623,12 @@ let () =
           test_case "a declared type where another is expected" `Quick
             (rejects
                "3:10: argument 1 of `f` must be a Shape, but this is an \
-                Option(Int)"
+                Option<Int>"
                (shape_type ^ "fun f(x : Shape) : Int = 1\nmain = f(Some(1))"));
           test_case "a declared type where a Bool is expected" `Quick
             (rejects
                "1:11: the condition of an `if` must be a Bool, but this is an \
-                Option(a)"
+                Option<a>"
                "main = if None then 1 else 2");
           test_case "an unknown constructor" `Quick
             (rejects "1:8: there is no constructor named `Triangle`"
@@ -3680,19 +3680,19 @@ let () =
             (has_type "along" "(Float) -> Point"
                (point_type ^ "fun along(x) = Point(x, y = 0.0)\nmain = 1"));
           test_case "a field of a type with a parameter" `Quick
-            (accepts "Box(Int)"
-               ("type Box(a) = Box(value : a, count : Int)\n"
+            (accepts "Box<Int>"
+               ("type Box<a> = Box(value : a, count : Int)\n"
               ^ "main = Box(value = 1, count = 2)"));
           test_case "a field settles the type of a parameter" `Quick
-            (has_type "wrap" "(a) -> Box(a)"
-               ("type Box(a) = Box(value : a)\n"
+            (has_type "wrap" "(a) -> Box<a>"
+               ("type Box<a> = Box(value : a)\n"
               ^ "fun wrap(it) = Box(value = it)\nmain = 1"));
           test_case "named data in one constructor and not in the other" `Quick
-            (accepts "List(Shape)"
+            (accepts "List<Shape>"
                ("type Shape = Circle(radius : Float) | Square(Float)\n"
               ^ "main = [Circle(radius = 1.0), Square(2.0)]"));
           test_case "two constructors can use the same name" `Quick
-            (accepts "List(Shape)"
+            (accepts "List<Shape>"
                ("type Shape = Circle(size : Float) | Square(size : Float)\n"
               ^ "main = [Circle(size = 1.0), Square(size = 2.0)]"));
           test_case "two types can use the same name" `Quick
@@ -3718,12 +3718,12 @@ let () =
                [
                  "type Point = Point(x : Float, y : Float)";
                  "type Shape = Circle(radius : Float) | Square(Float) | Dot";
-                 "type Box(a) = Box(value : a, show : (a) -> String)";
+                 "type Box<a> = Box(value : a, show : (a) -> String)";
                  "main : Int";
                ]
                (point_type
               ^ "type Shape = Circle(radius : Float) | Square(Float) | Dot\n"
-              ^ "type Box(a) = Box(value : a, show : (a) -> String)\n"
+              ^ "type Box<a> = Box(value : a, show : (a) -> String)\n"
               ^ "main = 1"));
           test_case "a pattern by name" `Quick
             (has_type "area" "(Shape) -> Float"
@@ -4080,8 +4080,8 @@ let () =
                  fun left(line : Line) = line.start.x\n\
                  main = 1"));
           test_case "a field of the type that a parameter stands for" `Quick
-            (has_signature "value_of" "fun value_of(box : Box(a)) : a"
-               (box_type ^ "fun value_of(box : Box(a)) = box.value\nmain = 1"));
+            (has_signature "value_of" "fun value_of(box : Box<a>) : a"
+               (box_type ^ "fun value_of(box : Box<a>) = box.value\nmain = 1"));
           test_case "a field of a generic type has the type of its value" `Quick
             (accepts "Int"
                (box_type ^ "main = Box(value = 1, label = \"\").value"));
@@ -4102,9 +4102,9 @@ let () =
               ^ "y = 1.0\nfun f(x : Point) = x.x +. x.y +. y\nmain = 1"));
           test_case "in an anonymous function whose parameter is known" `Quick
             (has_signature "names"
-               "fun names(users : List(User)) : List(String)"
+               "fun names(users : List<User>) : List<String>"
                (user_type ^ company_type
-              ^ "fun names(users : List(User)) = List.map(users, fn (u) -> \
+              ^ "fun names(users : List<User>) = List.map(users, fn (u) -> \
                  u.name)\n\
                  main = 1"));
           test_case "of a local value" `Quick
@@ -4137,7 +4137,7 @@ let () =
             (has_signature "total" "fun total(point : Point) : Float"
                (point_type ^ "fun total(point) = point.x +. point.y\nmain = 1"));
           test_case "a generic type" `Quick
-            (has_signature "value_of" "fun value_of(box : Box(a)) : a"
+            (has_signature "value_of" "fun value_of(box : Box<a>) : a"
                (box_type ^ "fun value_of(box) = box.value\nmain = 1"));
           test_case "a field of a field" `Quick
             (has_signature "left" "fun left(line : Line) : Float"
@@ -4147,24 +4147,24 @@ let () =
                  main = 1"));
           test_case "the parameter of an anonymous function" `Quick
             (has_signature "xs_of"
-               "fun xs_of(points : List(Point)) : List(Float)"
+               "fun xs_of(points : List<Point>) : List<Float>"
                (point_type
               ^ "fun xs_of(points) = List.map(points, fn (point) -> point.x)\n\
                  main = 1"));
           test_case "in a value" `Quick
-            (accepts "List(Float)"
+            (accepts "List<Float>"
                (point_type ^ "main = List.map([], fn (point) -> point.x)"));
           test_case "a comparison of two fields" `Quick
             (has_signature "same" "fun same(a : Point, b : Point) : Bool"
                (point_type ^ "fun same(a, b) = a.x == b.x\nmain = 1"));
           test_case "a comparison of a field of any type is a constraint" `Quick
             (has_signature "holds?"
-               "fun holds?(box : Box(a), value : a) : Bool where a : Eq"
+               "fun holds?(box : Box<a>, value : a) : Bool where a : Eq"
                (box_type
               ^ "fun holds?(box, value) = box.value == value\nmain = 1"));
           test_case "an order of a field of any type is a constraint" `Quick
             (has_signature "bigger?"
-               "fun bigger?(a : Box(a), b : Box(a)) : Bool where a : Comparable"
+               "fun bigger?(a : Box<a>, b : Box<a>) : Bool where a : Comparable"
                (box_type ^ "fun bigger?(a, b) = a.value > b.value\nmain = 1"));
           test_case "what the field is used as has to agree" `Quick
             (rejects
@@ -4278,7 +4278,7 @@ let () =
           test_case "a generic type gets its parameters in the annotation"
             `Quick
             (hints
-               "how `f` is called does not count; write `it : Box(a)`, for \
+               "how `f` is called does not count; write `it : Box<a>`, for \
                 example"
                (box_type
               ^ "type Crate = Crate(value : Int)\n\
@@ -4354,7 +4354,7 @@ let () =
             (hints
                "`Option` has more than one constructor; take the value apart \
                 with `match`"
-               (point_type ^ "fun f(point : Option(Point)) = point.x\nmain = 1"));
+               (point_type ^ "fun f(point : Option<Point>) = point.x\nmain = 1"));
           test_case "a type that does not name its data" `Quick
             (rejects
                "2:25: `Meters` does not name its data, so it has no field \
@@ -4372,14 +4372,14 @@ let () =
           test_case "a list, as a language with methods finds its length" `Quick
             (rejects
                "1:28: a dot reads a field of a type with one constructor, and \
-                `xs` is a List(Int)"
-               "fun f(xs : List(Int)) = xs.length\nmain = 1");
+                `xs` is a List<Int>"
+               "fun f(xs : List<Int>) = xs.length\nmain = 1");
           test_case "a list is told how a function is called" `Quick
             (hints
                "a function is called with its module in front and the value \
                 between its parentheses: write `List.length(xs)`, or pipe the \
                 value into the call, `xs |> List.length()`"
-               "fun f(xs : List(Int)) = xs.length\nmain = 1");
+               "fun f(xs : List<Int>) = xs.length\nmain = 1");
           test_case "a number is told how a function is called" `Quick
             (hints
                "a function is called with its module in front and the value \
@@ -4395,27 +4395,27 @@ let () =
           test_case "a method that takes a function" `Quick
             (rejects
                "1:28: a dot reads a field of a type with one constructor, and \
-                `xs` is a List(Int)"
-               "fun f(xs : List(Int)) = xs.map(fn (x) -> x + 1)\nmain = 1");
+                `xs` is a List<Int>"
+               "fun f(xs : List<Int>) = xs.map(fn (x) -> x + 1)\nmain = 1");
           test_case "a method is told the arguments that the function takes"
             `Quick
             (hints
                "a function is called with its module in front and the value \
                 between its parentheses: write `List.map(xs, …)`, or pipe the \
                 value into the call, `xs |> List.map(…)`"
-               "fun f(xs : List(Int)) = xs.map(fn (x) -> x + 1)\nmain = 1");
+               "fun f(xs : List<Int>) = xs.map(fn (x) -> x + 1)\nmain = 1");
           test_case "a method is told the arguments that have a name" `Quick
             (hints
                "a function is called with its module in front and the value \
                 between its parentheses: write `List.take(xs, ~count = …)`, or \
                 pipe the value into the call, `xs |> List.take(~count = …)`"
-               "fun f(xs : List(Int)) = xs.take(2)\nmain = 1");
+               "fun f(xs : List<Int>) = xs.take(2)\nmain = 1");
           test_case "a chain of methods is told the first" `Quick
             (hints
                "a function is called with its module in front and the value \
                 between its parentheses: write `List.filter(xs, …)`, or pipe \
                 the value into the call, `xs |> List.filter(…)`"
-               "fun f(xs : List(Int)) =\n\
+               "fun f(xs : List<Int>) =\n\
                \  xs.filter(fn (x) -> x > 1).map(fn (x) -> x + 1)\n\
                 main = 1");
           test_case "a method on a value that is not a name" `Quick
@@ -4466,7 +4466,7 @@ let () =
         [
           test_case "a field of its own parameter" `Quick
             (has_signature "xs_of"
-               "fun xs_of(points : List(Point)) : List(Float)"
+               "fun xs_of(points : List<Point>) : List<Float>"
                (point_type
               ^ "fun xs_of(points) =\n\
                 \  let\n\
@@ -4511,8 +4511,8 @@ let () =
           test_case "the local function is still generic in what is its own"
             `Quick
             (has_signature "both"
-               "fun both(box : Box(a)) : Both(Both(String, Int), Both(String, \
-                String))"
+               "fun both(box : Box<a>) : Both<Both<String, Int>, Both<String, \
+                String>>"
                (box_type ^ pair_type
               ^ "fun both(box) =\n\
                 \  let\n\
@@ -4532,7 +4532,7 @@ let () =
                  main = 1"));
           test_case "the type of a field that waits is one type" `Quick
             (has_signature "both"
-               "fun both(box : Box(a)) : Both(Both(a, Int), Both(a, String))"
+               "fun both(box : Box<a>) : Both<Both<a, Int>, Both<a, String>>"
                (box_type ^ pair_type
               ^ "fun both(box) =\n\
                 \  let\n\
@@ -4542,7 +4542,7 @@ let () =
                  main = 1"));
           test_case "a function that it returns" `Quick
             (has_signature "same_as"
-               "fun same_as(box : Box(a)) : (a) -> Bool where a : Eq"
+               "fun same_as(box : Box<a>) : (a) -> Bool where a : Eq"
                (box_type
               ^ "fun same_as(box) =\n\
                 \  let\n\
@@ -4578,11 +4578,11 @@ let () =
               ^ "fun renamed(it) = Company(..it, name = \"Acme\")\nmain = 1"));
           test_case "a generic type" `Quick
             (has_signature "relabel"
-               "fun relabel(box : Box(a), label : String) : Box(a)"
+               "fun relabel(box : Box<a>, label : String) : Box<a>"
                (box_type
               ^ "fun relabel(box, label) = Box(..box, label)\nmain = 1"));
           test_case "a field of the type that the value is generic in" `Quick
-            (has_signature "put" "fun put(box : Box(a), value : a) : Box(a)"
+            (has_signature "put" "fun put(box : Box<a>, value : a) : Box<a>"
                (box_type ^ "fun put(box, value) = Box(..box, value)\nmain = 1"));
           test_case "an update inside an update" `Quick
             (has_signature "flat" "fun flat(line : Line) : Line"
@@ -4680,19 +4680,19 @@ let () =
                "2:47: the field `value` of `Box` must be a String, but this is \
                 an Int"
                (box_type
-              ^ "fun f(box : Box(String)) = Box(..box, value = 1)\nmain = 1"));
+              ^ "fun f(box : Box<String>) = Box(..box, value = 1)\nmain = 1"));
           test_case "an update keeps the type of its value" `Quick
             (hints
                "an update keeps the type of the value it copies, and this one \
-                is a Box(String); to give `value` a value of another type, \
+                is a Box<String>; to give `value` a value of another type, \
                 build the new value with every field: `Box(value = …, label = \
                 …)`"
                (box_type
-              ^ "fun f(box : Box(String)) = Box(..box, value = 1)\nmain = 1"));
+              ^ "fun f(box : Box<String>) = Box(..box, value = 1)\nmain = 1"));
           test_case "a field that would hold its old value" `Quick
             (rejects
                "2:33: the field `value` of `Box` must be a value of type `a`, \
-                but this is an Option(a)"
+                but this is an Option<a>"
                (box_type
               ^ "fun f(box) = Box(..box, value = Some(box.value))\nmain = 1"));
           test_case "a field of one type for every value gets the usual hint"
@@ -5129,9 +5129,9 @@ let () =
               ^ "fun column(text, width) = text |> pad(~width, ~fill = \".\")\n\
                  main = 1"));
           test_case "a constructor that carries data" `Quick
-            (accepts "Option(Int)" "main = 1 |> Some()");
+            (accepts "Option<Int>" "main = 1 |> Some()");
           test_case "a constructor that carries more" `Quick
-            (accepts "Pair(Int, String)" "main = 1 |> Pair(\"one\")");
+            (accepts "Pair<Int, String>" "main = 1 |> Pair(\"one\")");
           test_case "the function that a call returns" `Quick
             (accepts "Int"
                "fun adder(n) = fn (x) -> x + n\nmain = 10 |> adder(3)()");
@@ -5145,17 +5145,17 @@ let () =
           test_case "a function whose name ends in a question mark" `Quick
             (accepts "Bool" "main = [1] |> List.empty?()");
           test_case "a generic function picks its type at each pipe" `Quick
-            (accepts "Pair(Int, String)"
+            (accepts "Pair<Int, String>"
                "fun identity(x) = x\n\
                 main = Pair(1 |> identity(), \"a\" |> identity())");
           test_case "what a pipeline gives is compared" `Quick
             (accepts "Bool" "main = [1] ++ [2] |> List.length() == 2");
           test_case "the value says what the parameter of an fn is" `Quick
             (has_signature "names"
-               "fun names(users : List(User)) : List(String)"
+               "fun names(users : List<User>) : List<String>"
                "type User = User(name : String, age : Int)\n\
                 type Pet = Pet(name : String)\n\
-                fun names(users : List(User)) = users |> List.map(fn (user) -> \
+                fun names(users : List<User>) = users |> List.map(fn (user) -> \
                 user.name)\n\
                 main = 1");
           test_case "a pipe says what the value is, as a call does" `Quick
@@ -5167,7 +5167,7 @@ let () =
                 main = 1");
           test_case "a function that calls itself through a pipe" `Quick
             (has_signature "count"
-               "fun count(list : List(a), so_far : Int) : Int"
+               "fun count(list : List<a>, so_far : Int) : Int"
                "fun count(list, so_far) =\n\
                \  match list with\n\
                \  | [] -> so_far\n\
@@ -5302,7 +5302,7 @@ let () =
           test_case "a value of the wrong type" `Quick
             (rejects
                "1:8: the value before a `|>` is the first argument of \
-                `List.take`, which must be a List(a), but this is an Int"
+                `List.take`, which must be a List<a>, but this is an Int"
                "main = 5 |> List.take(~count = 1)");
           test_case "a value of the wrong type for a function without a name"
             `Quick
@@ -5314,7 +5314,7 @@ let () =
             `Quick
             (rejects
                "1:8: the value before a `|>` is the first argument of \
-                `List.reverse`, which must be a List(a), but this is an Int"
+                `List.reverse`, which must be a List<a>, but this is an Int"
                "main = [1, 2] |> List.length() |> List.reverse()");
           test_case "the other kind of number gets the function for it" `Quick
             (hints
@@ -5402,15 +5402,15 @@ let () =
           test_case "on any expression" `Quick
             (accepts "Int" "main = match 1 + 2 with | x -> x + 1 end");
           test_case "a pattern says what is matched" `Quick
-            (has_type "f" "(Option(Int)) -> Int"
+            (has_type "f" "(Option<Int>) -> Int"
                "fun f(o) = match o with | Some(x) -> x | None -> 0 end\n\
                 main = 1");
           test_case "the use of a name says what a constructor holds" `Quick
-            (has_type "f" "(Option(Float)) -> Float"
+            (has_type "f" "(Option<Float>) -> Float"
                "fun f(o) = match o with | Some(x) -> x +. 1.0 | None -> 0.0 end\n\
                 main = 1");
           test_case "a function that matches is generic" `Quick
-            (has_type "with_default" "(Option(a), a) -> a"
+            (has_type "with_default" "(Option<a>, a) -> a"
                "fun with_default(option, fallback) =\n\
                \  match option with | Some(x) -> x | None -> fallback end\n\
                 main = 1");
@@ -5422,11 +5422,11 @@ let () =
                 main = with_default(Some(1), 0) + \
                 Float.round(with_default(Some(1.5), 0.0))");
           test_case "what a wildcard matches stays open" `Quick
-            (has_type "f" "(Option(a)) -> Int"
+            (has_type "f" "(Option<a>) -> Int"
                "fun f(o) = match o with | Some(_) -> 1 | None -> 0 end\n\
                 main = f(Some(1.5)) + f(Some(True))");
           test_case "a recursive function over a recursive type" `Quick
-            (has_type "size" "(Tree(a)) -> Int"
+            (has_type "size" "(Tree<a>) -> Int"
                (tree_type
               ^ "fun size(tree) =\n\
                 \  match tree with\n\
@@ -5435,9 +5435,9 @@ let () =
                 \  end\n\
                  main = size(Node(Leaf, 1.5, Leaf))"));
           test_case "a match in a branch" `Quick
-            (has_type "largest" "(Tree(Int)) -> Option(Int)"
+            (has_type "largest" "(Tree<Int>) -> Option<Int>"
                (tree_type
-              ^ "fun largest(tree : Tree(Int)) : Option(Int) =\n\
+              ^ "fun largest(tree : Tree<Int>) : Option<Int> =\n\
                 \  match tree with\n\
                 \  | Leaf -> None\n\
                 \  | Node(_, value, right) ->\n\
@@ -5448,7 +5448,7 @@ let () =
                 \  end\n\
                  main = 1"));
           test_case "a function that a constructor holds can be called" `Quick
-            (has_type "f" "(Option((Int) -> Int)) -> Int"
+            (has_type "f" "(Option<(Int) -> Int>) -> Int"
                "fun f(o) = match o with | None -> 1 | Some(g) -> g(1) end\n\
                 main = 1");
           test_case "a function can be matched by a name" `Quick
@@ -5472,7 +5472,7 @@ let () =
             `Quick
             (rejects
                "1:50: this would need a type that contains itself: `a` would \
-                have to be `Option(a)`"
+                have to be `Option<a>`"
                "fun f(o) = match o with | Some(x) -> x | None -> o end\n\
                 main = 1");
           test_case "a type that contains itself without a function" `Quick
@@ -5499,12 +5499,12 @@ let () =
                "fun f(b) = match b with | True -> 1 | False -> 0 end\n\
                 main = f(1 < 2)");
           test_case "nested constructors" `Quick
-            (has_type "f" "(Option(Option(Int))) -> Int"
+            (has_type "f" "(Option<Option<Int>>) -> Int"
                "fun f(o) = match o with | Some(Some(x)) -> x | Some(None) -> 0 \
                 | None -> 1 end\n\
                 main = 1");
           test_case "an Int inside a constructor" `Quick
-            (has_type "f" "(Option(Int)) -> Bool"
+            (has_type "f" "(Option<Int>) -> Bool"
                "fun f(o) = match o with | Some(0) -> True | _ -> False end\n\
                 main = 1");
           test_case "a name is in scope in its branch" `Quick
@@ -5606,14 +5606,14 @@ let () =
             (rejects
                "1:54: this pattern is an Int, but the value matched here is a \
                 Float"
-               "fun f(o : Option(Float)) : Int = match o with | Some(0) -> 1 | \
+               "fun f(o : Option<Float>) : Int = match o with | Some(0) -> 1 | \
                 _ -> 2 end\n\
                 main = 1");
           test_case "an Int for a value of any type" `Quick
             (hints
                "`a` is a type variable of `f`, so it can stand for any type, \
                 and nothing can be assumed about it"
-               "fun f(o : Option(a)) : Int = match o with | Some(0) -> 1 | _ \
+               "fun f(o : Option<a>) : Int = match o with | Some(0) -> 1 | _ \
                 -> 2 end\n\
                 main = 1");
           test_case "no arguments for a constructor with data" `Quick
@@ -5647,7 +5647,7 @@ let () =
             (rejects
                "1:47: `None` is a constructor without data, so it takes no \
                 arguments"
-               "fun f(o : Option(Int)) : Int = match o with | None(x) -> 1 | _ \
+               "fun f(o : Option<Int>) : Int = match o with | None(x) -> 1 | _ \
                 -> 2 end\n\
                 main = 1");
         ] );
@@ -5710,7 +5710,7 @@ let () =
                 0 end\n\
                 main = 1");
           test_case "each branch has its own names" `Quick
-            (has_type "f" "(Option(Int), Option(Int)) -> Int"
+            (has_type "f" "(Option<Int>, Option<Int>) -> Int"
                "fun f(o, p) = match o with | Some(x) -> x | None -> match p \
                 with | Some(x) -> x | None -> 0 end end\n\
                 main = 1");
@@ -5757,7 +5757,7 @@ let () =
             (rejects
                "1:41: this `match` does not cover every case: nothing matches \
                 `Some(None)`"
-               "fun f(o : Option(Option(Bool))) : Int = match o with | \
+               "fun f(o : Option<Option<Bool>>) : Int = match o with | \
                 Some(Some(True)) -> 1 | None -> 2 end\n\
                 main = 1");
           test_case "a deeper case that is missing" `Quick
@@ -5817,7 +5817,7 @@ let () =
             (has_type "f" "(Int) -> Int"
                "fun f(n) = match n with | 0 -> 1 | other -> other end\nmain = 1");
           test_case "every combination covered" `Quick
-            (has_type "f" "(Both(Bool, Bool)) -> Int"
+            (has_type "f" "(Both<Bool, Bool>) -> Int"
                (pair_type
               ^ "fun f(p) = match p with | Both(True, _) -> 1 | Both(_, False) \
                  -> 2 | Both(False, True) -> 3 end\n\
@@ -5894,13 +5894,13 @@ let () =
       ( "patterns in a let",
         [
           test_case "a pair is taken apart" `Quick
-            (has_signature "sum" "fun sum(pair : Pair(Int, Int)) : Int"
+            (has_signature "sum" "fun sum(pair : Pair<Int, Int>) : Int"
                "fun sum(pair) = let Pair(a, b) = pair in a + b\nmain = 1");
           test_case "each name has the type of its part" `Quick
             (accepts "String"
                "main = let Pair(n, text) = Pair(1, \"one\") in text");
           test_case "the pattern says what the value is" `Quick
-            (has_signature "pick" "fun pick(pair : Pair(Bool, Int)) : Int"
+            (has_signature "pick" "fun pick(pair : Pair<Bool, Int>) : Int"
                "fun pick(pair) = let Pair(a, b) = pair in if a then b else b + 1\n\
                 main = 1");
           test_case "a type with one constructor that the program declares"
@@ -5916,21 +5916,21 @@ let () =
                 *. up\n\
                 main = 1");
           test_case "a pattern inside a pattern" `Quick
-            (has_signature "f" "fun f(nested : Pair(Pair(Int, a), Int)) : Int"
+            (has_signature "f" "fun f(nested : Pair<Pair<Int, a>, Int>) : Int"
                "fun f(nested) = let Pair(Pair(a, _), c) = nested in a + c\n\
                 main = 1");
           test_case "a type with a parameter keeps it" `Quick
             (signatures
                [
-                 "type Box(a) = Box(value : a)";
-                 "fun open(box : Box(a)) : a";
-                 "main : Pair(Int, String)";
+                 "type Box<a> = Box(value : a)";
+                 "fun open(box : Box<a>) : a";
+                 "main : Pair<Int, String>";
                ]
-               "type Box(a) = Box(value : a)\n\
+               "type Box<a> = Box(value : a)\n\
                 fun open(box) = let Box(value) = box in value\n\
                 main = Pair(open(Box(value = 1)), open(Box(value = \"a\")))");
           test_case "a binding below uses the names" `Quick
-            (accepts "List(Int)"
+            (accepts "List<Int>"
                "main =\n\
                \  let\n\
                \    Pair(a, b) = Pair(1, 2)\n\
@@ -5939,20 +5939,20 @@ let () =
                \  in\n\
                \  [a, b, c, d, total]");
           test_case "a local function uses the names" `Quick
-            (has_signature "f" "fun f(pair : Pair(Int, Int)) : Int"
+            (has_signature "f" "fun f(pair : Pair<Int, Int>) : Int"
                "fun f(pair) = let Pair(a, b) = pair fun add(n) = n + a in add(b)\n\
                 main = 1");
           test_case "an fn uses the names" `Quick
-            (has_signature "f" "fun f(pair : Pair(Int, Int)) : () -> Int"
+            (has_signature "f" "fun f(pair : Pair<Int, Int>) : () -> Int"
                "fun f(pair) = let Pair(a, b) = pair in fn () -> a + b\nmain = 1");
           test_case "a field of a name from the pattern is read" `Quick
-            (has_signature "f" "fun f(pair : Pair(Point, Float)) : Float"
+            (has_signature "f" "fun f(pair : Pair<Point, Float>) : Float"
                "type Point = Point(x : Float, y : Float)\n\
                 fun f(pair) = let Pair(point, n) = pair in point.x +. n\n\
                 main = 1");
           test_case "the value can be a read of a field" `Quick
             (has_signature "f" "fun f(line : Line) : Int"
-               "type Line = Line(ends : Pair(Int, Int))\n\
+               "type Line = Line(ends : Pair<Int, Int>)\n\
                 fun f(line) = let Pair(low, high) = line.ends in high - low\n\
                 main = 1");
           test_case "what the parts are compared with goes into the type" `Quick
@@ -5962,7 +5962,7 @@ let () =
             (accepts "Int" "main = let Pair.Pair(a, b) = Pair(1, 2) in a + b");
           test_case "in a function that calls itself" `Quick
             (has_signature "go"
-               "fun go(pairs : List(Pair(Int, Int)), total : Int) : Int"
+               "fun go(pairs : List<Pair<Int, Int>>, total : Int) : Int"
                "fun go(pairs, total) =\n\
                \  match pairs with\n\
                \  | [] -> total\n\
@@ -5972,12 +5972,12 @@ let () =
                 main = 1");
           test_case "a part that does not fit how it is used" `Quick
             (rejects "1:64: `+` needs an Int on each side, but this is a String"
-               "fun f(pair : Pair(Int, String)) = let Pair(a, b) = pair in a + b\n\
+               "fun f(pair : Pair<Int, String>) = let Pair(a, b) = pair in a + b\n\
                 main = 1");
           test_case "a use that does not fit the parts" `Quick
             (rejects
-               "2:10: argument 1 of `f` must be a Pair(Int, Int), but this is \
-                a Pair(Int, Float)"
+               "2:10: argument 1 of `f` must be a Pair<Int, Int>, but this is \
+                a Pair<Int, Float>"
                "fun f(pair) = let Pair(a, b) = pair in a + b\n\
                 main = f(Pair(1, 2.5))");
           test_case "a name of a pattern has one type" `Quick
@@ -6140,7 +6140,7 @@ let () =
                 fun f(point, x) = let Point(x, y) = point in x +. y\n\
                 main = 1");
           test_case "the same name in two blocks is two values" `Quick
-            (has_signature "f" "fun f(pair : Pair(Int, Int)) : Int"
+            (has_signature "f" "fun f(pair : Pair<Int, Int>) : Int"
                "fun f(pair) = (let Pair(a, _) = pair in a) + (let Pair(_, a) = \
                 pair in a)\n\
                 main = 1");
@@ -6183,7 +6183,7 @@ let () =
                 else 2");
           test_case "it has no type arguments" `Quick
             (rejects "1:5: `Bool` takes no type arguments, but this gives it 1"
-               "x : Bool(Int) = True\nmain = 1");
+               "x : Bool<Int> = True\nmain = 1");
           test_case "it is not printed among the declarations" `Quick
             (signatures [ "main : Bool" ] "main = True");
         ] );
@@ -6196,12 +6196,12 @@ let () =
             `Quick
             (accepts "Bool" "main = None == Some(1)");
           test_case "an annotation says what is compared" `Quick
-            (has_type "is_empty" "(Tree(Int)) -> Bool"
+            (has_type "is_empty" "(Tree<Int>) -> Bool"
                (tree_type
-              ^ "fun is_empty(tree : Tree(Int)) : Bool = tree == Leaf\n\
+              ^ "fun is_empty(tree : Tree<Int>) : Bool = tree == Leaf\n\
                  main = is_empty(Leaf)"));
           test_case "a constructor says what is compared" `Quick
-            (has_type "f" "(Option(Int)) -> Bool"
+            (has_type "f" "(Option<Int>) -> Bool"
                "fun f(o) = o == Some(1)\nmain = f(None)");
           test_case "a nested declared type" `Quick
             (accepts "Bool"
@@ -6209,26 +6209,26 @@ let () =
           test_case "a type that nothing settles" `Quick
             (rejects
                "2:30: `==` needs to know the type of what it compares, but \
-                nothing in `f` says what `a` is in `Tree(a)`"
+                nothing in `f` says what `a` is in `Tree<a>`"
                (tree_type
               ^ "fun f() = let tree = Leaf in tree == Leaf\nmain = 1"));
           test_case "a type that nothing settles is told to say or to match"
             `Quick
             (hints
-               "how `f` is called does not count; write `tree : Tree(Int)`, \
+               "how `f` is called does not count; write `tree : Tree<Int>`, \
                 for example, or use `match` instead of comparing"
                (tree_type
               ^ "fun f() = let tree = Leaf in tree == Leaf\nmain = 1"));
           test_case "a type that nothing settles, with the name on the right"
             `Quick
             (hints
-               "write `tree : Tree(Int)`, for example, or use `match` instead \
+               "write `tree : Tree<Int>`, for example, or use `match` instead \
                 of comparing"
                (tree_type ^ "main = let tree = Leaf in Leaf == tree"));
           test_case "two constructors without data" `Quick
             (rejects
                "1:8: `==` needs to know the type of what it compares, but \
-                nothing in `main` says what `a` is in `Option(a)`"
+                nothing in `main` says what `a` is in `Option<a>`"
                "main = None == None");
           test_case "two constructors without data are told to match" `Quick
             (hints
@@ -6239,24 +6239,24 @@ let () =
             (rejects
                "2:8: `/=` needs to know the type of what it compares, but \
                 nothing in `main` says what `a` and `b` are in \
-                `Both(Option(a), Option(b))`"
+                `Both<Option<a>, Option<b>>`"
                (pair_type ^ "main = Both(None, None) /= Both(None, None)"));
           test_case "a type variable inside a declared type" `Quick
             (rejects
-               "1:49: `==` cannot compare functions, but this is an Option(t), \
+               "1:49: `==` cannot compare functions, but this is an Option<t>, \
                 and `t` can stand for one"
-               "fun same(a : Option(t), b : Option(t)) : Bool = a == b\n\
+               "fun same(a : Option<t>, b : Option<t>) : Bool = a == b\n\
                 main = 1");
           test_case "a type variable inside a declared type gets a hint" `Quick
             (hints
                "`t` is a type variable of `same`, so it can stand for any \
                 type, even a function; to leave functions out, add `where t : \
                 Eq` to the signature of `same`"
-               "fun same(a : Option(t), b : Option(t)) : Bool = a == b\n\
+               "fun same(a : Option<t>, b : Option<t>) : Bool = a == b\n\
                 main = 1");
           test_case "a type variable inside a constructor" `Quick
             (rejects
-               "1:33: `==` cannot compare functions, but this is an Option(t), \
+               "1:33: `==` cannot compare functions, but this is an Option<t>, \
                 and `t` can stand for one"
                "fun same(a : t, b : t) : Bool = Some(a) == Some(b)\nmain = 1");
           test_case "a type that carries a function" `Quick
@@ -6307,34 +6307,34 @@ let () =
           test_case "a type applied to a function type" `Quick
             (rejects
                "1:42: `==` cannot compare functions, but this is an \
-                Option((Int) -> Int), which holds one"
-               "fun f(a : Option((Int) -> Int)) : Bool = a == None\nmain = 1");
+                Option<(Int) -> Int>, which holds one"
+               "fun f(a : Option<(Int) -> Int>) : Bool = a == None\nmain = 1");
           test_case "a type applied to a function type gets a hint" `Quick
             (hints
                "two functions cannot be tested for being the same, so neither \
                 can two values that hold one"
-               "fun f(a : Option((Int) -> Int)) : Bool = a == None\nmain = 1");
+               "fun f(a : Option<(Int) -> Int>) : Bool = a == None\nmain = 1");
           test_case "a type applied to a type that carries a function" `Quick
             (rejects
                "2:37: `==` cannot compare functions, but this is an \
-                Option(Handler), which holds one"
+                Option<Handler>, which holds one"
                (handler_type
-              ^ "fun f(a : Option(Handler)) : Bool = a == None\nmain = 1"));
+              ^ "fun f(a : Option<Handler>) : Bool = a == None\nmain = 1"));
           test_case "a function found on the right" `Quick
             (rejects
                "2:23: `==` cannot compare functions, but this is an \
-                Option(Handler), which holds one"
+                Option<Handler>, which holds one"
                (handler_type
               ^ "fun f(a) = Some(a) == Some(Handler(fn (x) -> x))\nmain = 1"));
           test_case "a parameter that is a function can still be held" `Quick
             (accepts "Bool"
-               ("type Parser(a) = Parser((Int) -> a) | Fixed(a)\n"
+               ("type Parser<a> = Parser((Int) -> a) | Fixed(a)\n"
               ^ "main = 1 == 1"));
           test_case "a type whose parameter is used in a function" `Quick
             (rejects
-               "2:8: `==` cannot compare functions, but this is a Parser(Int), \
+               "2:8: `==` cannot compare functions, but this is a Parser<Int>, \
                 which holds one"
-               ("type Parser(a) = Parser((Int) -> a) | Fixed(a)\n"
+               ("type Parser<a> = Parser((Int) -> a) | Fixed(a)\n"
               ^ "main = Fixed(1) == Fixed(1)"));
           test_case "two types" `Quick
             (rejects
@@ -6344,7 +6344,7 @@ let () =
           test_case "one type applied to two types" `Quick
             (rejects
                "1:19: `==` compares two values of the same type, but the left \
-                side is an Option(Int) and the right side is an Option(Float)"
+                side is an Option<Int> and the right side is an Option<Float>"
                "main = Some(1) == Some(1.5)");
           test_case "an order" `Quick
             (rejects
@@ -6360,7 +6360,7 @@ let () =
           test_case "an order of a type with a parameter" `Quick
             (rejects
                "1:8: `>=` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is an Option(Int)"
+                Strings, but this is an Option<Int>"
                "main = Some(1) >= None");
           test_case "an order of Bools gets no hint" `Quick
             (has_no_hint "main = True < False");
@@ -6399,15 +6399,15 @@ let () =
           test_case "the constraint is on the type inside a declared type"
             `Quick
             (has_signature "contains"
-               "fun contains(tree : Tree(a), value : a) : Bool where a : Eq"
+               "fun contains(tree : Tree<a>, value : a) : Bool where a : Eq"
                (tree_type ^ generic_contains
               ^ "main = contains(Node(Leaf, 1, Leaf), 1)"));
           test_case "a comparison with a constructor without data" `Quick
             (has_signature "is_empty"
-               "fun is_empty(tree : Tree(a)) : Bool where a : Eq"
+               "fun is_empty(tree : Tree<a>) : Bool where a : Eq"
                (tree_type
               ^ "fun is_empty(tree) = tree == Leaf\n\
-                 empty : Tree(Int) = Leaf\n\
+                 empty : Tree<Int> = Leaf\n\
                  main = is_empty(empty)"));
           test_case "each type variable has its own constraint" `Quick
             (has_signature "f"
@@ -6449,13 +6449,13 @@ let () =
                (generic_same ^ "fun f(x) = let g = same in g(x, x)\nmain = f(1)"));
           test_case "the result can be built from what is compared" `Quick
             (has_signature "pair_max"
-               "fun pair_max(a : a, b : a) : Both(a, a) where a : Comparable"
+               "fun pair_max(a : a, b : a) : Both<a, a> where a : Comparable"
                (pair_type
               ^ "fun pair_max(a, b) = if a > b then Both(a, b) else Both(b, a)\n\
                  main = pair_max(1, 2)"));
           test_case "a function that calls itself" `Quick
             (has_signature "insert"
-               "fun insert(tree : Tree(a), value : a) : Tree(a) where a : \
+               "fun insert(tree : Tree<a>, value : a) : Tree<a> where a : \
                 Comparable"
                (tree_type
               ^ "fun insert(tree, value) =\n\
@@ -6769,8 +6769,8 @@ let () =
             `Quick
             (rejects
                "1:59: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is an Option(t)"
-               "fun f(a : t, b : Option(t)) : Bool where t : Comparable = \
+                Strings, but this is an Option<t>"
+               "fun f(a : t, b : Option<t>) : Bool where t : Comparable = \
                 Some(a) < b\n\
                 main = 1");
           test_case "a comparison that is settled later as a type variable"
@@ -6845,7 +6845,7 @@ let () =
           test_case "a constructor that was not given its arguments" `Quick
             (rejects
                "2:13: argument 1 of `same` must be a value that `==` can \
-                compare, but this is a function of type `(a) -> Option(a)`"
+                compare, but this is a function of type `(a) -> Option<a>`"
                (generic_same ^ "main = same(Some, Some)"));
           test_case "a constructor that was not given its arguments gets a hint"
             `Quick
@@ -6869,7 +6869,7 @@ let () =
           test_case "a type that holds a type that carries a function" `Quick
             (rejects
                "3:27: argument 1 of `same` must be a value that `==` can \
-                compare, but this is an Option(Handler)"
+                compare, but this is an Option<Handler>"
                (handler_type ^ generic_same
               ^ "fun f(h : Handler) = same(Some(h), None)\nmain = 1"));
           test_case
@@ -6886,8 +6886,8 @@ let () =
                  main = 1"));
           test_case "inside a declared type, an order" `Quick
             (rejects
-               "9:15: argument 1 of `insert` must be a Tree(a), but this is a \
-                Tree(Bool)"
+               "9:15: argument 1 of `insert` must be a Tree<a>, but this is a \
+                Tree<Bool>"
                (tree_type
               ^ "fun insert(tree, value) =\n\
                 \  match tree with\n\
@@ -6896,7 +6896,7 @@ let () =
                 \      if value < here then Node(insert(left, value), here, \
                  right) else tree\n\
                 \  end\n\
-                 bools : Tree(Bool) = Leaf\n\
+                 bools : Tree<Bool> = Leaf\n\
                  main = insert(bools, False)"));
           test_case "inside a declared type, an order names the type variable"
             `Quick
@@ -6911,12 +6911,12 @@ let () =
                 \      if value < here then Node(insert(left, value), here, \
                  right) else tree\n\
                 \  end\n\
-                 bools : Tree(Bool) = Leaf\n\
+                 bools : Tree<Bool> = Leaf\n\
                  main = insert(bools, False)"));
           test_case "inside a declared type, an equality" `Quick
             (rejects
-               "9:17: argument 1 of `contains` must be a Tree(a), but this is \
-                a Tree((Int) -> Int)"
+               "9:17: argument 1 of `contains` must be a Tree<a>, but this is \
+                a Tree<(Int) -> Int>"
                (tree_type ^ generic_contains
               ^ "fun inc(n) = n + 1\n\
                  main = contains(Node(Leaf, inc, Leaf), inc)"));
@@ -6935,7 +6935,7 @@ let () =
                 carries a function, and two functions cannot be tested for \
                 being the same"
                (tree_type ^ handler_type ^ generic_contains
-              ^ "fun f(tree : Tree(Handler), h : Handler) = contains(tree, h)\n\
+              ^ "fun f(tree : Tree<Handler>, h : Handler) = contains(tree, h)\n\
                  main = 1"));
           test_case "a type variable without a constraint" `Quick
             (rejects
@@ -6997,10 +6997,10 @@ let () =
             "a type variable under a type variable of the function called"
             `Quick
             (rejects
-               "8:48: argument 1 of `contains` must be a Tree(a), but this is \
-                a Tree(t)"
+               "8:48: argument 1 of `contains` must be a Tree<a>, but this is \
+                a Tree<t>"
                (tree_type ^ generic_contains
-              ^ "fun f(tree : Tree(t), x : t) : Bool = contains(tree, x)\n\
+              ^ "fun f(tree : Tree<t>, x : t) : Bool = contains(tree, x)\n\
                  main = 1"));
           test_case
             "a type variable under a type variable of the function called gets \
@@ -7011,7 +7011,7 @@ let () =
                 can stand for any type, even a function; to leave functions \
                 out, add `where t : Eq` to the signature of `f`"
                (tree_type ^ generic_contains
-              ^ "fun f(tree : Tree(t), x : t) : Bool = contains(tree, x)\n\
+              ^ "fun f(tree : Tree<t>, x : t) : Bool = contains(tree, x)\n\
                  main = 1"));
           test_case "one type variable of two is missing from the where clause"
             `Quick
@@ -7112,33 +7112,33 @@ let () =
           test_case "two constructors without data" `Quick
             (rejects
                "2:8: `same` needs to know the type of what it compares, but \
-                nothing in `main` says what `a` is in `(Option(a), Option(a)) \
+                nothing in `main` says what `a` is in `(Option<a>, Option<a>) \
                 -> Bool`"
                (generic_same ^ "main = same(None, None)"));
           test_case "two constructors without data are told to annotate" `Quick
-            (hints "an annotation has to say, as in `x : Option(Int)`"
+            (hints "an annotation has to say, as in `x : Option<Int>`"
                (generic_same ^ "main = same(None, None)"));
           test_case "in a function" `Quick
             (rejects
                "2:11: `same` needs to know the type of what it compares, but \
-                nothing in `f` says what `a` is in `(Option(a), Option(a)) -> \
+                nothing in `f` says what `a` is in `(Option<a>, Option<a>) -> \
                 Bool`"
                (generic_same ^ "fun f() = same(None, None)\nmain = f()"));
           test_case "in a function, how it is called does not count" `Quick
             (hints
                "how `f` is called does not count; an annotation has to say, as \
-                in `x : Option(Int)`"
+                in `x : Option<Int>`"
                (generic_same ^ "fun f() = same(None, None)\nmain = f()"));
           test_case
             "a constructor without data, passed to a function that compares"
             `Quick
             (rejects
                "3:8: `is_empty` needs to know the type of what it compares, \
-                but nothing in `main` says what `a` is in `(Tree(a)) -> Bool`"
+                but nothing in `main` says what `a` is in `(Tree<a>) -> Bool`"
                (tree_type
               ^ "fun is_empty(tree) = tree == Leaf\nmain = is_empty(Leaf)"));
           test_case "a constructor without data is told what to annotate" `Quick
-            (hints "an annotation has to say, as in `x : Tree(Int)`"
+            (hints "an annotation has to say, as in `x : Tree<Int>`"
                (tree_type
               ^ "fun is_empty(tree) = tree == Leaf\nmain = is_empty(Leaf)"));
           test_case "an order" `Quick
@@ -7188,7 +7188,7 @@ let () =
             (rejects
                "3:8: `same` needs to know the type of what it compares, but \
                 nothing in `main` says what `a` and `b` are in \
-                `(Both(Option(a), Option(b)), Both(Option(a), Option(b))) -> \
+                `(Both<Option<a>, Option<b>>, Both<Option<a>, Option<b>>) -> \
                 Bool`"
                (pair_type ^ generic_same
               ^ "main = same(Both(None, None), Both(None, None))"));
@@ -7197,7 +7197,7 @@ let () =
             `Quick
             (rejects
                "2:15: `==` needs to know the type of what it compares, but \
-                nothing in `f` says what `b` is in `Both(a, Option(b))`"
+                nothing in `f` says what `b` is in `Both<a, Option<b>>`"
                (pair_type
               ^ "fun f(x, y) = Both(x, None) == Both(y, None)\nmain = 1"));
           test_case "a local value that a later use settles" `Quick
@@ -7205,7 +7205,7 @@ let () =
           test_case "an annotation on a value settles it" `Quick
             (accepts "Bool"
                (generic_same
-              ^ "empty : Option(Int) = None\nmain = same(empty, None)"));
+              ^ "empty : Option<Int> = None\nmain = same(empty, None)"));
         ] );
       ( "what the backend is told about constraints",
         [
@@ -7269,11 +7269,11 @@ let () =
             (signatures
                [
                  "type Shape = Circle(Float) | Rectangle(Float, Float)";
-                 "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))";
+                 "type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)";
                  "fun area(shape : Shape) : Float";
-                 "fun insert(tree : Tree(Int), value : Int) : Tree(Int)";
-                 "fun smallest(tree : Tree(a)) : Option(a)";
-                 "fun with_default(option : Option(a), fallback : a) : a";
+                 "fun insert(tree : Tree<Int>, value : Int) : Tree<Int>";
+                 "fun smallest(tree : Tree<a>) : Option<a>";
+                 "fun with_default(option : Option<a>, fallback : a) : a";
                  "main : Int";
                ]
                shapes);
@@ -7281,7 +7281,7 @@ let () =
             (compares_structurally 1 shapes);
           test_case "without the annotation, insert works for any order" `Quick
             (has_signature "insert"
-               "fun insert(tree : Tree(a), value : a) : Tree(a) where a : \
+               "fun insert(tree : Tree<a>, value : a) : Tree<a> where a : \
                 Comparable"
                (tree_type
               ^ "fun insert(tree, value) =\n\
@@ -7316,7 +7316,7 @@ main = greet("Ada")|});
           test_case "a String meets Eq" `Quick
             (accepts "Bool" (generic_same ^ {|main = same("a", "b")|}));
           test_case "a String inside a declared type" `Quick
-            (accepts "Option(String)" {|main = Some("a")|});
+            (accepts "Option<String>" {|main = Some("a")|});
           test_case "a String in the data of a constructor" `Quick
             (accepts "Named"
                {|type Named = Named(String, Int)
@@ -7331,7 +7331,7 @@ main = twice("a")|});
           test_case "one String before another" `Quick
             (accepts "Bool" {|main = "a" < "b"|});
           test_case "each of the four operators" `Quick
-            (accepts "List(Bool)"
+            (accepts "List<Bool>"
                {|main = ["a" < "b", "a" <= "b", "a" > "b", "a" >= "b"]|});
           test_case "a String meets Comparable" `Quick
             (accepts "String" (generic_max ^ {|main = max("a", "b")|}));
@@ -7352,8 +7352,8 @@ main = twice("a")|});
             (has_signature "f" "fun f(a : String, b : String) : Bool"
                "fun f(a, b) = a < b <> \"!\"\nmain = f(\"a\", \"b\")");
           test_case "Strings in a declared type that asks for an order" `Quick
-            (accepts "Tree(String)"
-               "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n\
+            (accepts "Tree<String>"
+               "type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)\n\
                 fun insert(tree, value) =\n\
                \  match tree with\n\
                \  | Leaf -> Node(Leaf, value, Leaf)\n\
@@ -7366,7 +7366,7 @@ main = twice("a")|});
           test_case "a list of Strings has no order" `Quick
             (rejects
                "1:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a List(String)"
+                Strings, but this is a List<String>"
                {|main = ["a"] < ["b"]|});
           test_case "a list of Strings is told to take the lists apart" `Quick
             (hints
@@ -7377,12 +7377,12 @@ main = twice("a")|});
           test_case "a list of Chars has no order" `Quick
             (rejects
                "1:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a List(Char)"
+                Strings, but this is a List<Char>"
                "main = ['a'] < ['b']");
           test_case "an Option of a String has no order" `Quick
             (rejects
                "1:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is an Option(String)"
+                Strings, but this is an Option<String>"
                {|main = Some("a") < Some("b")|});
           test_case "an order of Strings is the backend's to see to" `Quick
             (orders_by_characters 1 {|main = "a" < "b"|});
@@ -7459,7 +7459,7 @@ main = twice("a")|});
             (has_no_hint {|main = if "a" then 1 else 2|});
           test_case "<> on lists" `Quick
             (rejects
-               "1:8: `<>` needs a String on each side, but this is a List(Int)"
+               "1:8: `<>` needs a String on each side, but this is a List<Int>"
                "main = [1] <> [2]");
           test_case "<> on lists is told about ++" `Quick
             (hints "`<>` joins Strings; use `++` to append lists"
@@ -7530,7 +7530,7 @@ main = twice("a")|});
           test_case "Float.to_string" `Quick
             (accepts "String" {|main = Float.to_string(1.5) <> "!"|});
           test_case "their types" `Quick
-            (accepts "List((Int) -> String)" "main = [Int.to_string]");
+            (accepts "List<(Int) -> String>" "main = [Int.to_string]");
           test_case "passed as a value" `Quick
             (accepts "String" (apply ^ "main = apply(Float.to_string, 2.5)"));
           test_case "a Float given to Int.to_string" `Quick
@@ -7574,7 +7574,7 @@ main = twice("a")|});
           test_case "String.length" `Quick
             (accepts "Int" {|main = String.length("héllo")|});
           test_case "String.at" `Quick
-            (accepts "Option(Char)" {|main = String.at("abc", ~index = 1)|});
+            (accepts "Option<Char>" {|main = String.at("abc", ~index = 1)|});
           test_case "String.take and String.drop" `Quick
             (accepts "String"
                {|main = String.take("midnite", ~count = 3) <> String.drop("midnite", ~count = 5)|});
@@ -7585,7 +7585,7 @@ main = twice("a")|});
             (accepts "String"
                {|main = String.pad_start("7", ~width = 3, ~fill = '0') <> String.pad_end("ab", ~width = 4, ~fill = '.')|});
           test_case "String.to_list" `Quick
-            (accepts "List(Char)" {|main = String.to_list("hé")|});
+            (accepts "List<Char>" {|main = String.to_list("hé")|});
           test_case "List.to_string" `Quick
             (accepts "String" "main = List.to_string(['h', 'i'])");
           test_case "the list of no characters is a String too" `Quick
@@ -7604,7 +7604,7 @@ main = twice("a")|});
                \  end\n\
                 main = heading?(\"# a\")");
           test_case "a function of them as a value" `Quick
-            (accepts "List(Int)" {|main = List.map(["a", "bc"], String.length)|});
+            (accepts "List<Int>" {|main = List.map(["a", "bc"], String.length)|});
           test_case "a fill that is a String" `Quick
             (rejects
                "1:52: the argument `fill` of `String.pad_start` must be a \
@@ -7619,13 +7619,13 @@ main = twice("a")|});
                {|main = String.pad_start("abc", ~width = 5, ~fill = "ab")|});
           test_case "a String given to a function of List with a twin" `Quick
             (rejects
-               "1:20: argument 1 of `List.length` must be a List(a), but this \
+               "1:20: argument 1 of `List.length` must be a List<a>, but this \
                 is a String"
                {|main = List.length("abc")|});
           test_case "a String given to a function of List is told its twin"
             `Quick
             (hints
-               "`List.length` takes a List(a); for a String, use \
+               "`List.length` takes a List<a>; for a String, use \
                 `String.length(…)`"
                {|main = List.length("abc")|});
           test_case "each of the four is told its twin" `Quick (fun () ->
@@ -7633,14 +7633,14 @@ main = twice("a")|});
                 (fun (name, arguments) ->
                   hints
                     (Printf.sprintf
-                       "`List.%s` takes a List(a); for a String, use \
+                       "`List.%s` takes a List<a>; for a String, use \
                         `String.%s(…)`"
                        name name)
                     (Printf.sprintf "main = List.%s(\"abc\"%s)" name arguments)
                     ();
                   hints
                     (Printf.sprintf
-                       "`String.%s` takes a String; for a List(Int), use \
+                       "`String.%s` takes a String; for a List<Int>, use \
                         `List.%s(…)`"
                        name name)
                     (Printf.sprintf "main = String.%s([1, 2]%s)" name arguments)
@@ -7653,11 +7653,11 @@ main = twice("a")|});
                 ]);
           test_case "a piped String is told the twin too" `Quick
             (hints
-               "`List.take` takes a List(a); for a String, use `String.take(…)`"
+               "`List.take` takes a List<a>; for a String, use `String.take(…)`"
                {|main = "abc" |> List.take(~count = 2)|});
           test_case "a String given to another function of List" `Quick
             (rejects
-               "1:21: argument 1 of `List.reverse` must be a List(a), but this \
+               "1:21: argument 1 of `List.reverse` must be a List<a>, but this \
                 is a String"
                {|main = List.reverse("abc")|});
           test_case
@@ -7731,13 +7731,13 @@ main = twice("a")|});
       ( "splitting, replacing and trimming",
         [
           test_case "String.split" `Quick
-            (accepts "List(String)"
+            (accepts "List<String>"
                {|main = String.split("a,b,,c", ~separator = ",")|});
           test_case "String.replace" `Quick
             (accepts "String"
                {|main = String.replace("a-b-c", ~each = "-", ~by = "+")|});
           test_case "the three that trim" `Quick
-            (accepts "List(String)"
+            (accepts "List<String>"
                {|main = [String.trim(" a "), String.trim_start(" a "), String.trim_end(" a ")]|});
           test_case "a split and a join undo each other" `Quick
             (has_signature "same?"
@@ -7748,7 +7748,7 @@ main = twice("a")|});
                 main = same?(\"a,b\", \",\")");
           test_case "the parts of a split are read by a pattern in brackets"
             `Quick
-            (has_signature "parse" "fun parse(line : String) : Option(String)"
+            (has_signature "parse" "fun parse(line : String) : Option<String>"
                "fun parse(line) =\n\
                \  match String.split(line, ~separator = \":\") with\n\
                \  | [name, _] -> Some(String.trim(name))\n\
@@ -7756,7 +7756,7 @@ main = twice("a")|});
                \  end\n\
                 main = parse(\"a: 1\")");
           test_case "a trim as a value" `Quick
-            (accepts "List(String)"
+            (accepts "List<String>"
                {|main = List.map([" a ", "b "], String.trim)|});
           test_case "a separator that is a Char" `Quick
             (rejects
@@ -7829,14 +7829,14 @@ main = twice("a")|});
       ( "reading a number",
         [
           test_case "String.to_int" `Quick
-            (accepts "Option(Int)" {|main = String.to_int("42")|});
+            (accepts "Option<Int>" {|main = String.to_int("42")|});
           test_case "String.to_float" `Quick
-            (accepts "Option(Float)" {|main = String.to_float("2.5")|});
+            (accepts "Option<Float>" {|main = String.to_float("2.5")|});
           test_case "one of them handed to Option.and_then" `Quick
-            (accepts "Option(Int)"
+            (accepts "Option<Int>"
                {|main = List.first(["1"]) |> Option.and_then(String.to_int)|});
           test_case "a text that is trimmed and then read" `Quick
-            (has_signature "read" "fun read(field : String) : Option(Int)"
+            (has_signature "read" "fun read(field : String) : Option<Int>"
                "fun read(field) = field |> String.trim() |> String.to_int()\n\
                 main = read(\" 4 \")");
           test_case "an Int given to String.to_int" `Quick
@@ -7921,9 +7921,9 @@ main = twice("a")|});
             (has_type "same" "(Char) -> Char"
                "fun same(char : Char) : Char = char\nmain = same('a')");
           test_case "a list of them" `Quick
-            (accepts "List(Char)" "main = ['h', 'i']");
+            (accepts "List<Char>" "main = ['h', 'i']");
           test_case "a Char inside a declared type" `Quick
-            (accepts "Option(Char)" "main = Some('a')");
+            (accepts "Option<Char>" "main = Some('a')");
           test_case "a Char in the data of a constructor" `Quick
             (accepts "Key" "type Key = Key(char : Char)\nmain = Key(char = 'a')");
           test_case "two Chars can be tested for being equal" `Quick
@@ -7937,9 +7937,9 @@ main = twice("a")|});
           test_case "Char.to_string" `Quick
             (accepts "String" {|main = Char.to_string('a') <> "b"|});
           test_case "Int.to_char" `Quick
-            (accepts "Option(Char)" "main = Int.to_char(97)");
+            (accepts "Option<Char>" "main = Int.to_char(97)");
           test_case "their types" `Quick
-            (accepts "List((Char) -> Int)" "main = [Char.to_int]");
+            (accepts "List<(Char) -> Int>" "main = [Char.to_int]");
           test_case "a parameter that is converted is a Char" `Quick
             (has_signature "code" "fun code(char : Char) : Int"
                "fun code(char) = Char.to_int(char)\nmain = code('a')");
@@ -7958,10 +7958,10 @@ main = twice("a")|});
           test_case "Char.whitespace?" `Quick
             (accepts "Bool" "main = Char.whitespace?(' ')");
           test_case "the types of the two" `Quick
-            (accepts "List((Char) -> Bool)"
+            (accepts "List<(Char) -> Bool>"
                "main = [Char.digit?, Char.whitespace?]");
           test_case "one of them given to a function of List" `Quick
-            (accepts "List(Char)" "main = List.filter(['a', '1'], Char.digit?)");
+            (accepts "List<Char>" "main = List.filter(['a', '1'], Char.digit?)");
           test_case "listed in an import" `Quick
             (accepts "Int" "import Char exposing (to_int)\nmain = to_int('a')");
         ] );
@@ -8150,50 +8150,50 @@ main = twice("a")|});
       ( "lists",
         [
           test_case "a list of Ints" `Quick
-            (accepts "List(Int)" "main = [1, 2, 3]");
+            (accepts "List<Int>" "main = [1, 2, 3]");
           test_case "a list of Strings" `Quick
-            (accepts "List(String)" {|main = ["a", "b"]|});
+            (accepts "List<String>" {|main = ["a", "b"]|});
           test_case "a list of lists" `Quick
-            (accepts "List(List(Float))" "main = [[1.5], [], [2.5, 3.5]]");
+            (accepts "List<List<Float>>" "main = [[1.5], [], [2.5, 3.5]]");
           test_case "a list of functions" `Quick
-            (accepts "List((Int) -> Int)"
+            (accepts "List<(Int) -> Int>"
                "main = [fn (x) -> x, fn (y) -> y + 1]");
           test_case "a list of a declared type" `Quick
-            (accepts "List(Option(Int))" "main = [None, Some(1)]");
+            (accepts "List<Option<Int>>" "main = [None, Some(1)]");
           test_case "a list inside a declared type" `Quick
-            (accepts "Option(List(Int))" "main = Some([1])");
+            (accepts "Option<List<Int>>" "main = Some([1])");
           test_case "a list in the data of a constructor" `Quick
             (accepts "Team"
-               {|type Team = Team(String, List(String))
+               {|type Team = Team(String, List<String>)
 main = Team("a", ["b", "c"])|});
           test_case "a type that holds a list of itself" `Quick
-            (accepts "Rose(Int)"
-               "type Rose(a) = Rose(a, List(Rose(a)))\n\
+            (accepts "Rose<Int>"
+               "type Rose<a> = Rose(a, List<Rose<a>>)\n\
                 main = Rose(1, [Rose(2, []), Rose(3, [])])");
           test_case "an annotation settles the empty list" `Quick
-            (accepts "List(Int)" "main : List(Int) = []");
+            (accepts "List<Int>" "main : List<Int> = []");
           test_case "the code around it settles the empty list" `Quick
-            (accepts "List(Int)" "main = [] ++ [1]");
+            (accepts "List<Int>" "main = [] ++ [1]");
           test_case ":: puts an element in front" `Quick
-            (accepts "List(Int)" "main = 1 :: 2 :: []");
+            (accepts "List<Int>" "main = 1 :: 2 :: []");
           test_case ":: in front of a list of lists" `Quick
-            (accepts "List(List(Int))" "main = [] :: [[1]]");
+            (accepts "List<List<Int>>" "main = [] :: [[1]]");
           test_case "++ appends" `Quick
-            (accepts "List(String)" {|main = ["a"] ++ [] ++ ["b"]|});
+            (accepts "List<String>" {|main = ["a"] ++ [] ++ ["b"]|});
           test_case ":: and ++ together" `Quick
-            (accepts "List(Int)" "main = 1 :: [2] ++ [3]");
+            (accepts "List<Int>" "main = 1 :: [2] ++ [3]");
           test_case "a function over any list" `Quick
-            (has_signature "length" "fun length(list : List(a)) : Int"
+            (has_signature "length" "fun length(list : List<a>) : Int"
                (list_length ^ "main = length([1]) + length([\"a\"])"));
           test_case "a function that builds a list" `Quick
-            (has_signature "single" "fun single(x : a) : List(a)"
+            (has_signature "single" "fun single(x : a) : List<a>"
                "fun single(x) = [x]\nmain = single(1)");
           test_case "a function that returns the empty list" `Quick
-            (has_signature "empty" "fun empty() : List(a)"
+            (has_signature "empty" "fun empty() : List<a>"
                "fun empty() = []\nmain = empty() ++ [1]");
           test_case "a function with a local function that carries a list"
             `Quick
-            (has_signature "reverse" "fun reverse(list : List(a)) : List(a)"
+            (has_signature "reverse" "fun reverse(list : List<a>) : List<a>"
                "fun reverse(list) =\n\
                \  let\n\
                \    fun go(rest, done) =\n\
@@ -8205,17 +8205,17 @@ main = Team("a", ["b", "c"])|});
                \  go(list, [])\n\
                 main = reverse([1, 2, 3])");
           test_case "an annotated list type with a type variable" `Quick
-            (has_type "append" "(List(a), List(a)) -> List(a)"
-               "fun append(xs : List(a), ys : List(a)) : List(a) = xs ++ ys\n\
+            (has_type "append" "(List<a>, List<a>) -> List<a>"
+               "fun append(xs : List<a>, ys : List<a>) : List<a> = xs ++ ys\n\
                 main = append([1], [2])");
           test_case "a local empty list has one type" `Quick
-            (accepts "List(Int)" "main = let empty = [] in 1 :: empty");
+            (accepts "List<Int>" "main = let empty = [] in 1 :: empty");
           test_case "an fn that puts an element in front" `Quick
-            (accepts "List(Int)"
+            (accepts "List<Int>"
                (apply ^ "main = apply(fn (list) -> 1 :: list, [])"));
           test_case "an order inside a list is asked of its elements" `Quick
             (has_signature "largest"
-               "fun largest(list : List(a), least : a) : a where a : Comparable"
+               "fun largest(list : List<a>, least : a) : a where a : Comparable"
                "fun largest(list, least) =\n\
                \  match list with\n\
                \  | [] -> least\n\
@@ -8247,12 +8247,12 @@ main = Team("a", ["b", "c"])|});
           test_case "lists of two types in a list" `Quick
             (rejects
                "1:14: the elements of a list must have the same type, but the \
-                first is a List(Int) and this one is a List(String)"
+                first is a List<Int> and this one is a List<String>"
                {|main = [[1], ["a"]]|});
           test_case "an element and a list of them" `Quick
             (rejects
                "1:12: the elements of a list must have the same type, but the \
-                first is an Int and this one is a List(Int)"
+                first is an Int and this one is a List<Int>"
                "main = [1, [2]]");
           test_case "functions of two types" `Quick
             (rejects
@@ -8289,25 +8289,25 @@ main = Team("a", ["b", "c"])|});
           test_case "an element of another type in front" `Quick
             (rejects
                "1:15: `::` puts an element in front of a list of its own type, \
-                but the element is a String and the list is a List(Int)"
+                but the element is a String and the list is a List<Int>"
                {|main = "a" :: [1]|});
           test_case "an Int in front of Floats" `Quick
             (rejects
                "1:13: `::` puts an element in front of a list of its own type, \
-                but the element is an Int and the list is a List(Float)"
+                but the element is an Int and the list is a List<Float>"
                "main = 1 :: [2.0]");
           test_case "a list in front of a list like it" `Quick
             (rejects
                "1:15: `::` puts an element in front of a list of its own type, \
-                but the element is a List(Int) and the list is a List(Int)"
+                but the element is a List<Int> and the list is a List<Int>"
                "main = [1] :: [2]");
           test_case "a list in front of a list like it is told about ++" `Quick
             (hints "to append two lists, write `++`" "main = [1] :: [2]");
           test_case "an element in front of a list of a type variable" `Quick
             (rejects
                "1:38: `::` puts an element in front of a list of its own type, \
-                but the element is an Int and the list is a List(a)"
-               "fun f(xs : List(a)) : List(a) = 1 :: xs\nmain = f([1])");
+                but the element is an Int and the list is a List<a>"
+               "fun f(xs : List<a>) : List<a> = 1 :: xs\nmain = f([1])");
           test_case "an element on the right of ++" `Quick
             (rejects "1:15: `++` needs a list on each side, but this is an Int"
                "main = [1] ++ 2");
@@ -8327,11 +8327,11 @@ main = Team("a", ["b", "c"])|});
           test_case "lists of two types around ++" `Quick
             (rejects
                "1:15: `++` appends two lists of the same type, but the left \
-                side is a List(Int) and the right side is a List(String)"
+                side is a List<Int> and the right side is a List<String>"
                {|main = [1] ++ ["a"]|});
           test_case "+ on lists, as in Python" `Quick
             (rejects
-               "1:8: `+` needs an Int on each side, but this is a List(Int)"
+               "1:8: `+` needs an Int on each side, but this is a List<Int>"
                "main = [1] + [2]");
           test_case "+ on lists is told about ++" `Quick
             (hints "`+` works on Ints; use `++` to append lists"
@@ -8339,7 +8339,7 @@ main = Team("a", ["b", "c"])|});
           test_case "an order between lists" `Quick
             (rejects
                "1:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a List(Int)"
+                Strings, but this is a List<Int>"
                "main = [1] < [2]");
           test_case "an order between lists is told there is none" `Quick
             (hints
@@ -8349,59 +8349,59 @@ main = Team("a", ["b", "c"])|});
                "main = [1] < [2]");
           test_case "a list that is called" `Quick
             (rejects
-               "1:8: this is a List(Int), not a function, so it cannot be \
+               "1:8: this is a List<Int>, not a function, so it cannot be \
                 called"
                "main = [1, 2](0)");
           test_case "a list where another is declared" `Quick
             (rejects
-               "1:39: `f` is declared to return a List(Float), but its body is \
-                a List(Int)"
-               "fun f(xs : List(Int)) : List(Float) = xs\nmain = 1");
+               "1:39: `f` is declared to return a List<Float>, but its body is \
+                a List<Int>"
+               "fun f(xs : List<Int>) : List<Float> = xs\nmain = 1");
           test_case "a local empty list cannot be two types" `Quick
             (rejects
                "1:46: `::` puts an element in front of a list of its own type, \
-                but the element is a String and the list is a List(Int)"
+                but the element is a String and the list is a List<Int>"
                {|main = let empty = [] in [1 :: empty, "a" :: empty]|});
           test_case "a local empty list is told why" `Quick
             (hints
                "`empty` is a value, so it has one type, and an earlier use \
-                made it a List(Int); only a `fun` can work for more than one \
+                made it a List<Int>; only a `fun` can work for more than one \
                 type"
                {|main = let empty = [] in [1 :: empty, "a" :: empty]|});
         ] );
       ( "the empty list on its own",
         [
           test_case "a top-level value that is the empty list" `Quick
-            (rejects "1:1: `empty` is a List(a), but nothing says what `a` is"
+            (rejects "1:1: `empty` is a List<a>, but nothing says what `a` is"
                "empty = []\nmain = 1");
           test_case "is told to annotate it or to write it where it is needed"
             `Quick
             (hints
-               "a value has one type: annotate it, as in `empty : List(Int) = \
+               "a value has one type: annotate it, as in `empty : List<Int> = \
                 …`, or write `[]` where it is needed"
                "empty = []\nmain = 1");
           test_case "a later use does not settle it" `Quick
-            (rejects "1:1: `names` is a List(a), but nothing says what `a` is"
+            (rejects "1:1: `names` is a List<a>, but nothing says what `a` is"
                "names = []\nmain = \"a\" :: names");
           test_case "main that is the empty list" `Quick
-            (rejects "1:1: `main` is a List(a), but nothing says what `a` is"
+            (rejects "1:1: `main` is a List<a>, but nothing says what `a` is"
                "main = []");
           test_case "a list of empty lists" `Quick
             (rejects
-               "1:1: `main` is a List(List(a)), but nothing says what `a` is"
+               "1:1: `main` is a List<List<a>>, but nothing says what `a` is"
                "main = [[]]");
           test_case "a list of empty lists is only told to annotate" `Quick
             (hints
                "a value has one type: annotate it, as in `main : \
-                List(List(Int)) = …`"
+                List<List<Int>> = …`"
                "main = [[]]");
           test_case "a call that returns an empty list is only told to annotate"
             `Quick
             (hints
-               "a value has one type: annotate it, as in `main : List(Int) = …`"
+               "a value has one type: annotate it, as in `main : List<Int> = …`"
                "fun empty() = []\nmain = empty()");
           test_case "an annotation settles it" `Quick
-            (has_type "empty" "List(Int)" "empty : List(Int) = []\nmain = empty");
+            (has_type "empty" "List<Int>" "empty : List<Int> = []\nmain = empty");
         ] );
       ( "list types",
         [
@@ -8411,17 +8411,17 @@ main = Team("a", ["b", "c"])|});
                "fun f(x : List) = x\nmain = 1");
           test_case "List with two arguments" `Quick
             (rejects "1:11: `List` takes 1 type argument, but this gives it 2"
-               "fun f(x : List(Int, Int)) = x\nmain = 1");
+               "fun f(x : List<Int, Int>) = x\nmain = 1");
           test_case "String with an argument" `Quick
             (rejects
                "1:11: `String` takes no type arguments, but this gives it 1"
-               "fun f(x : String(Int)) = x\nmain = 1");
+               "fun f(x : String<Int>) = x\nmain = 1");
           test_case "List cannot be declared again" `Quick
             (rejects "1:6: the type `List` is already defined"
-               "type List(a) = Nil | Cons(a, List(a))\nmain = 1");
+               "type List<a> = Nil | Cons(a, List<a>)\nmain = 1");
           test_case "List is told to be built in" `Quick
             (hints "`List` is a built-in type"
-               "type List(a) = Nil | Cons(a, List(a))\nmain = 1");
+               "type List<a> = Nil | Cons(a, List<a>)\nmain = 1");
           test_case "String cannot be declared again" `Quick
             (rejects "1:6: the type `String` is already defined"
                "type String = Text(Int)\nmain = 1");
@@ -8436,13 +8436,13 @@ main = Team("a", ["b", "c"])|});
           test_case "Maybe is told Option" `Quick
             (hints
                "the type of a value that may not be there is `Option`, as in \
-                `Option(Int)`"
-               "fun f(x : Maybe(Int)) = 1\nmain = 1");
+                `Option<Int>`"
+               "fun f(x : Maybe<Int>) = 1\nmain = 1");
           test_case "Either is told Result" `Quick
             (hints
                "the type of a value or the reason there is none is `Result`, \
-                as in `Result(Int, String)`"
-               "x : Either(Int, String) = Ok(1)\nmain = 1");
+                as in `Result<Int, String>`"
+               "x : Either<Int, String> = Ok(1)\nmain = 1");
           test_case "Just" `Quick
             (rejects "1:8: there is no constructor named `Just`"
                "main = Just(1)");
@@ -8455,13 +8455,13 @@ main = Team("a", ["b", "c"])|});
                 main = 1");
           test_case "Nothing is told None" `Quick
             (hints "a value that is not there is written `None`"
-               "main : Option(Int) = Nothing");
+               "main : Option<Int> = Nothing");
           test_case "Error is told Err" `Quick
             (hints "a failure is written `Err(…)`, as in `Err(\"not found\")`"
                "fun f(n) = if n == 0 then Error(\"zero\") else Ok(n)\nmain = 1");
           test_case "Error in a pattern of a Result is told Err" `Quick
             (hints "a failure is written `Err(…)`, as in `Err(\"not found\")`"
-               "fun f(r : Result(Int, String)) =\n\
+               "fun f(r : Result<Int, String>) =\n\
                \  match r with | Ok(n) -> n | Error(_) -> 0 end\n\
                 main = 1");
           test_case "Just against a value of another type is told its own"
@@ -8471,8 +8471,8 @@ main = Team("a", ["b", "c"])|});
                 `first :: rest`"
                "main = match [1] with | Just(x) -> x | _ -> 0 end");
           test_case "a program can declare a Just of its own" `Quick
-            (accepts "Maybe(Int)"
-               "type Maybe(a) = Just(a) | Nothing\nmain = Just(1)");
+            (accepts "Maybe<Int>"
+               "type Maybe<a> = Just(a) | Nothing\nmain = Just(1)");
           test_case "Character" `Quick
             (rejects "1:11: there is no type named `Character`"
                "fun f(x : Character) = x\nmain = 1");
@@ -8489,11 +8489,11 @@ main = Team("a", ["b", "c"])|});
             (hints "the type of a string is `String`"
                "fun f(x : Text) = x\nmain = 1");
           test_case "Array" `Quick
-            (hints "the type of a list is `List`, as in `List(Int)`"
-               "fun f(x : Array(Int)) = x\nmain = 1");
+            (hints "the type of a list is `List`, as in `List<Int>`"
+               "fun f(x : Array<Int>) = x\nmain = 1");
           test_case "Vec" `Quick
-            (hints "the type of a list is `List`, as in `List(Int)`"
-               "fun f(x : Vec(Int)) = x\nmain = 1");
+            (hints "the type of a list is `List`, as in `List<Int>`"
+               "fun f(x : Vec<Int>) = x\nmain = 1");
           test_case "Nil" `Quick
             (rejects "1:8: there is no constructor named `Nil`" "main = Nil");
           test_case "Nil is told the empty list" `Quick
@@ -8518,7 +8518,7 @@ main = Team("a", ["b", "c"])|});
             `Quick
             (rejects
                "1:25: `Some` is a constructor of `Option`, but the value \
-                matched here is a List(Int)"
+                matched here is a List<Int>"
                "main = match [1] with | Some(x) -> 0 | _ -> 1 end");
           test_case "String as a constructor" `Quick
             (rejects "1:8: there is no constructor named `String`"
@@ -8537,20 +8537,20 @@ main = Team("a", ["b", "c"])|});
       ( "list patterns",
         [
           test_case "the empty list and a first element" `Quick
-            (has_signature "first" "fun first(list : List(Int)) : Int"
+            (has_signature "first" "fun first(list : List<Int>) : Int"
                "fun first(list) = match list with | [] -> 0 | x :: _ -> x end\n\
                 main = first([1])");
           test_case "the names of a pattern have the types of the list" `Quick
-            (has_signature "rest" "fun rest(list : List(a)) : List(a)"
+            (has_signature "rest" "fun rest(list : List<a>) : List<a>"
                "fun rest(list) = match list with | [] -> [] | _ :: others -> \
                 others end\n\
                 main = rest([1])");
           test_case "a list of a fixed length" `Quick
-            (has_signature "sum" "fun sum(list : List(Int)) : Int"
+            (has_signature "sum" "fun sum(list : List<Int>) : Int"
                "fun sum(list) = match list with | [a, b] -> a + b | _ -> 0 end\n\
                 main = sum([1, 2])");
           test_case "a pattern inside a list settles the element" `Quick
-            (has_signature "f" "fun f(list : List(String)) : Int"
+            (has_signature "f" "fun f(list : List<String>) : Int"
                {|fun f(list) = match list with | ["a", _] -> 1 | _ -> 0 end
 main = f([])|});
           test_case "a list inside a constructor" `Quick
@@ -8562,7 +8562,7 @@ main = f([])|});
                "fun f(l) = match l with | Some(x) :: _ -> x | _ -> 0 end\n\
                 main = f([Some(1)])");
           test_case "a list of lists" `Quick
-            (has_signature "f" "fun f(l : List(List(Int))) : Int"
+            (has_signature "f" "fun f(l : List<List<Int>>) : Int"
                "fun f(l) = match l with | (a :: _) :: _ -> a | _ -> 0 end\n\
                 main = f([[1]])");
           test_case "a list pattern against an Int" `Quick
@@ -8600,33 +8600,33 @@ main = f([])|});
             (rejects
                "1:40: this pattern is a String, but the value matched here is \
                 an Int"
-               "fun f(n : List(Int)) = match n with | [\"a\"] -> 0 | _ -> 2 end\n\
+               "fun f(n : List<Int>) = match n with | [\"a\"] -> 0 | _ -> 2 end\n\
                 main = f([1])");
           test_case "a first element of the wrong type" `Quick
             (rejects
                "1:39: this pattern is a String, but the value matched here is \
                 an Int"
-               "fun f(n : List(Int)) = match n with | \"a\" :: _ -> 0 | _ -> 2 \
+               "fun f(n : List<Int>) = match n with | \"a\" :: _ -> 0 | _ -> 2 \
                 end\n\
                 main = f([1])");
           test_case "an element where the rest belongs" `Quick
             (rejects
                "1:44: this pattern is an Int, but the value matched here is a \
-                List(Int)"
-               "fun f(n : List(Int)) = match n with | a :: 1 -> 0 | _ -> 2 end\n\
+                List<Int>"
+               "fun f(n : List<Int>) = match n with | a :: 1 -> 0 | _ -> 2 end\n\
                 main = f([1])");
           test_case "a list where an element belongs" `Quick
             (rejects
                "1:45: this pattern is a list, but the value matched here is an \
                 Int"
-               "fun f(n : List(Int)) = match n with | 1 :: [[]] -> 0 | _ -> 2 \
+               "fun f(n : List<Int>) = match n with | 1 :: [[]] -> 0 | _ -> 2 \
                 end\n\
                 main = f([1])");
           test_case "a constructor against a list" `Quick
             (rejects
                "1:39: `True` is a constructor of `Bool`, but the value matched \
-                here is a List(Int)"
-               "fun f(n : List(Int)) = match n with | True -> 0 | _ -> 2 end\n\
+                here is a List<Int>"
+               "fun f(n : List<Int>) = match n with | True -> 0 | _ -> 2 end\n\
                 main = f([1])");
           test_case "a name twice in a list" `Quick
             (rejects "1:31: `a` is already defined"
@@ -8660,8 +8660,8 @@ main = f(None)|});
           test_case "a String against a list" `Quick
             (rejects
                "1:39: this pattern is a String, but the value matched here is \
-                a List(Int)"
-               "fun f(n : List(Int)) = match n with | \"a\" -> 0 | _ -> 2 end\n\
+                a List<Int>"
+               "fun f(n : List<Int>) = match n with | \"a\" -> 0 | _ -> 2 end\n\
                 main = f([1])");
           test_case "an Int against a String" `Quick
             (rejects
@@ -8683,17 +8683,17 @@ main = f(None)|});
                 -> False end\n\
                 main = comment?(\"# a\")");
           test_case "inside a constructor" `Quick
-            (has_signature "f" "fun f(field : Option(String)) : String"
+            (has_signature "f" "fun f(field : Option<String>) : String"
                "fun f(field) = match field with | Some(\"id:\" <> id) -> id | \
                 _ -> \"\" end\n\
                 main = f(None)");
           test_case "in a list" `Quick
-            (has_signature "f" "fun f(words : List(String)) : String"
+            (has_signature "f" "fun f(words : List<String>) : String"
                "fun f(words) = match words with | [\"set\", \"x=\" <> value] \
                 -> value | _ -> \"\" end\n\
                 main = f([])");
           test_case "as the first element of a list" `Quick
-            (has_signature "f" "fun f(arguments : List(String)) : List(String)"
+            (has_signature "f" "fun f(arguments : List<String>) : List<String>"
                "fun f(arguments) = match arguments with | \"--\" <> flag :: \
                 rest -> flag :: rest | _ -> [] end\n\
                 main = f([])");
@@ -8717,20 +8717,20 @@ main = f(None)|});
           test_case "against a list of characters" `Quick
             (rejects
                "1:40: this pattern is the start of a String, but the value \
-                matched here is a List(Char)"
-               "fun f(c : List(Char)) = match c with | \"a\" <> _ -> 0 | _ -> \
+                matched here is a List<Char>"
+               "fun f(c : List<Char>) = match c with | \"a\" <> _ -> 0 | _ -> \
                 2 end\n\
                 main = f(['a'])");
           test_case "a list of characters is told how one is taken apart" `Quick
             (hints
                "a list of characters is taken apart as a list, as in `first :: \
                 rest`; `List.to_string(…)` makes a String of one"
-               "fun f(c : List(Char)) = match c with | \"a\" <> _ -> 0 | _ -> \
+               "fun f(c : List<Char>) = match c with | \"a\" <> _ -> 0 | _ -> \
                 2 end\n\
                 main = f(['a'])");
           test_case "against a list of Strings gets no such hint" `Quick
             (has_no_hint
-               "fun f(c : List(String)) = match c with | \"a\" <> _ -> 0 | _ \
+               "fun f(c : List<String>) = match c with | \"a\" <> _ -> 0 | _ \
                 -> 2 end\n\
                 main = f([])");
           test_case "the name is new" `Quick
@@ -8739,7 +8739,7 @@ main = f(None)|});
                 \"\" end\n\
                 main = f(\"\")");
           test_case "what a function says a value starts with" `Quick
-            (accepts "List(Int)"
+            (accepts "List<Int>"
                "fun step(total, command) = match command with | \"add \" <> n \
                 -> total + String.length(n) | \"reset\" -> 0 | _ -> total end\n\
                 main = [step(1, \"add 12\"), step(1, \"reset\")]");
@@ -8755,7 +8755,7 @@ main = f('a')|});
                "fun f(o) = match o with | Some('a') -> 1 | _ -> 0 end\n\
                 main = f(None)");
           test_case "a Char in front of a list" `Quick
-            (has_signature "f" "fun f(chars : List(Char)) : Int"
+            (has_signature "f" "fun f(chars : List<Char>) : Int"
                "fun f(chars) = match chars with | 'a' :: _ -> 1 | _ -> 0 end\n\
                 main = f([])");
           test_case "a Char against an Int" `Quick
@@ -9143,17 +9143,17 @@ main = f('a')|});
             (accepts "Bool" (generic_same ^ {|main = same(["a"], [])|}));
           test_case "an equality of lists asks Eq of the elements" `Quick
             (has_signature "is_empty"
-               "fun is_empty(list : List(a)) : Bool where a : Eq"
+               "fun is_empty(list : List<a>) : Bool where a : Eq"
                "fun is_empty(list) = list == []\nmain = is_empty([1])");
           test_case "lists of two types" `Quick
             (rejects
                "1:17: `==` compares two values of the same type, but the left \
-                side is a List(String) and the right side is a List(Int)"
+                side is a List<String> and the right side is a List<Int>"
                {|main = ["a"] == [1]|});
           test_case "a list of functions" `Quick
             (rejects
-               "1:8: `==` cannot compare functions, but this is a List((a) -> \
-                a), which holds one"
+               "1:8: `==` cannot compare functions, but this is a List<(a) -> \
+                a>, which holds one"
                "main = [fn (x) -> x] == []");
           test_case "a list of functions is told why" `Quick
             (hints
@@ -9163,17 +9163,17 @@ main = f('a')|});
           test_case "a list of functions does not meet Eq" `Quick
             (rejects
                "2:13: argument 1 of `same` must be a value that `==` can \
-                compare, but this is a List((a) -> a)"
+                compare, but this is a List<(a) -> a>"
                (generic_same ^ "main = same([fn (x) -> x], [])"));
           test_case "two empty lists that nothing settles" `Quick
             (rejects
                "1:8: `==` needs to know the type of what it compares, but \
-                nothing in `main` says what `a` is in `List(a)`"
+                nothing in `main` says what `a` is in `List<a>`"
                "main = [] == []");
           test_case "a list does not meet Comparable" `Quick
             (rejects
                "2:12: argument 1 of `max` must be an Int, a Float, a Char or a \
-                String, but this is a List(Int)"
+                String, but this is a List<Int>"
                (generic_max ^ "main = max([1], [2])"));
           test_case "a Bool in a list does not meet Comparable" `Quick
             (hints
@@ -9204,10 +9204,10 @@ main = f('a')|});
           test_case "its declarations" `Quick
             (signatures
                [
-                 "fun length(list : List(a)) : Int";
-                 "fun map(list : List(a), f : (a) -> b) : List(b)";
-                 "fun contains?(list : List(a), wanted : a) : Bool where a : Eq";
-                 "fun join(words : List(String), separator : String) : String";
+                 "fun length(list : List<a>) : Int";
+                 "fun map(list : List<a>, f : (a) -> b) : List<b>";
+                 "fun contains?(list : List<a>, wanted : a) : Bool where a : Eq";
+                 "fun join(words : List<String>, separator : String) : String";
                  "fun greeting(name : String) : String";
                  "main : String";
                ]
@@ -9278,14 +9278,14 @@ main = f('a')|});
                   "import Shape exposing (area)\nmain = Shape.area(Shape.unit)"));
           test_case "constructors with their module" `Quick
             (files_have_signatures
-               [ "shapes : List(Shape.Shape)"; "main : Int" ]
+               [ "shapes : List<Shape.Shape>"; "main : Int" ]
                (with_shape
                   "import Shape\n\
                    shapes = [Shape.unit, Shape.Rectangle(2.0, 3.0)]\n\
                    main = 1"));
           test_case "constructors that the import lists" `Quick
             (files_have_signatures
-               [ "shapes : List(Shape)"; "main : Int" ]
+               [ "shapes : List<Shape>"; "main : Int" ]
                (with_shape
                   "import Shape exposing (Shape(..))\n\
                    shapes = [Circle(1.0), Shape.Rectangle(2.0, 3.0)]\n\
@@ -9307,10 +9307,10 @@ main = f('a')|});
                    main = 1"));
           test_case "a type with its module in a type declaration" `Quick
             (files_have_signatures
-               [ "type Drawing = Drawing(List(Shape.Shape))"; "main : Int" ]
+               [ "type Drawing = Drawing(List<Shape.Shape>)"; "main : Int" ]
                (with_shape
                   "import Shape\n\
-                   type Drawing = Drawing(List(Shape.Shape))\n\
+                   type Drawing = Drawing(List<Shape.Shape>)\n\
                    main = 1"));
           test_case "a pattern with its module" `Quick
             (files_have_signatures
@@ -9347,8 +9347,8 @@ main = f('a')|});
             (files_have_signatures
                [
                  "get : T";
-                 "fun wrap(t : T) : List(T)";
-                 "fun other(t : T) : List(T)";
+                 "fun wrap(t : T) : List<T>";
+                 "fun other(t : T) : List<T>";
                ]
                [
                  boxed;
@@ -9361,11 +9361,11 @@ main = f('a')|});
                ]);
           test_case "a generic function of another module" `Quick
             (files_have_signatures
-               [ "main : List(Box(Int))" ]
+               [ "main : List<Box<Int>>" ]
                [
                  ( "A.nite",
                    "module A exposing (Box(..), map, largest)\n\
-                    type Box(a) = Box(a)\n\
+                    type Box<a> = Box(a)\n\
                     fun map(box, f) = match box with | Box(x) -> Box(f(x)) end\n\
                     fun largest(a, b) = if a > b then a else b" );
                  ( "main.nite",
@@ -9402,7 +9402,7 @@ main = f('a')|});
                    fun area(x) = x\n\
                    main = area(Circle)"));
           test_case "two modules with a constructor of one name" `Quick
-            (files_have_signatures [ "main : List(Bool)" ]
+            (files_have_signatures [ "main : List<Bool>" ]
                [
                  ("A.nite", "module A exposing (T(..))\ntype T = Zero | A1");
                  ("B.nite", "module B exposing (U(..))\ntype U = Zero | B1");
@@ -9579,7 +9579,7 @@ main = f('a')|});
             (hints "`Int` exposes `to_char`, `to_float` and `to_string`"
                "main = Int.max");
           test_case "a type of a standard module by its whole name" `Quick
-            (accepts "Option(Int)" "main : Option.Option(Int) = Some(1)");
+            (accepts "Option<Int>" "main : Option.Option<Int> = Some(1)");
           test_case "a constructor of a standard module by its whole name"
             `Quick
             (accepts "Bool"
@@ -9925,9 +9925,9 @@ main = f('a')|});
                |> List.map (fun (path, source) ->
                    ((if path = "main.nite" then "B.nite" else path), source))));
           test_case "a value of a type of the standard library" `Quick
-            (files_have_signatures [ "main : Option(Int)" ]
+            (files_have_signatures [ "main : Option<Int>" ]
                [
-                 ("A.nite", "module A exposing (x)\nx : Option(Int) = None");
+                 ("A.nite", "module A exposing (x)\nx : Option<Int> = None");
                  ("main.nite", "import A\nmain = A.x");
                ]);
           test_case "a built-in type" `Quick
@@ -10004,7 +10004,7 @@ main = f('a')|});
                ]);
           test_case "a value that holds one" `Quick
             (files_hint
-               "the type of `xs` is `List(Size)`; add `Size` to the list, \
+               "the type of `xs` is `List<Size>`; add `Size` to the list, \
                 which exposes the type and keeps its constructors private"
                [
                  ( "A.nite",
@@ -10020,7 +10020,7 @@ main = f('a')|});
                  ( "A.nite",
                    "module A exposing (Shape(..))\n\
                     type Size = Small | Big\n\
-                    type Shape = Sized(List(Size)) | Dot" );
+                    type Shape = Sized(List<Size>) | Dot" );
                ]);
           test_case "a constructor that carries one gets a hint" `Quick
             (files_hint
@@ -10031,7 +10031,7 @@ main = f('a')|});
                  ( "A.nite",
                    "module A exposing (Shape(..))\n\
                     type Size = Small | Big\n\
-                    type Shape = Sized(List(Size)) | Dot" );
+                    type Shape = Sized(List<Size>) | Dot" );
                ]);
           test_case "a type without its constructors can carry one" `Quick
             (files_have_signatures
@@ -10628,18 +10628,18 @@ main = f('a')|});
         ] );
       ( "names that every file has",
         [
-          test_case "Option" `Quick (accepts "Option(Int)" "main = Some(1)");
+          test_case "Option" `Quick (accepts "Option<Int>" "main = Some(1)");
           test_case "Result" `Quick
-            (accepts "Result(Int, String)" "main : Result(Int, String) = Ok(1)");
+            (accepts "Result<Int, String>" "main : Result<Int, String> = Ok(1)");
           test_case "Result has the value first and the error second" `Quick
             (has_signature "divide"
-               "fun divide(a : Int, b : Int) : Result(Int, String)"
+               "fun divide(a : Int, b : Int) : Result<Int, String>"
                "fun divide(a, b) =\n\
                \  if b == 0 then Err(\"division by zero\") else Ok(a div b)\n\
                 main = 1");
           test_case "a Result that only one constructor settles" `Quick
             (rejects
-               "1:1: `main` is a Result(Int, a), but nothing says what `a` is"
+               "1:1: `main` is a Result<Int, a>, but nothing says what `a` is"
                "main = Ok(1)");
           test_case "a match covers both constructors of a Result" `Quick
             (rejects
@@ -10653,10 +10653,10 @@ main = f('a')|});
           test_case "a type is printed the way the file writes it" `Quick
             (rejects
                "1:11: `x` is annotated as an Int, but its definition is an \
-                Option(Int)"
+                Option<Int>"
                "x : Int = Some(1)\nmain = 1");
           test_case "in a module of a program too" `Quick
-            (files_have_signatures [ "main : Option(Int)" ]
+            (files_have_signatures [ "main : Option<Int>" ]
                [
                  ( "A.nite",
                    "module A exposing (first)\n\
@@ -10666,12 +10666,12 @@ main = f('a')|});
                ]);
           test_case "a type named Option" `Quick
             (rejects "1:6: the type `Option` is already defined"
-               "type Option(a) = Some(a) | None\nmain = 1");
+               "type Option<a> = Some(a) | None\nmain = 1");
           test_case "a type named Option gets a hint" `Quick
             (hints
                "`Option` is a type of the standard library, and every file has \
                 it without an import; give this one another name"
-               "type Option(a) = Some(a) | None\nmain = 1");
+               "type Option<a> = Some(a) | None\nmain = 1");
           test_case "a type named Result" `Quick
             (rejects "1:6: the type `Result` is already defined"
                "type Result = Won | Lost\nmain = 1");
@@ -10705,7 +10705,7 @@ main = f('a')|});
                 main = round(2.5) + Float.floor(2.5)");
           test_case "an import of one module leaves the others as they are"
             `Quick
-            (accepts "Option(Float)"
+            (accepts "Option<Float>"
                "import Int exposing (to_float)\nmain = Some(to_float(1))");
           test_case "a type that an import lists and every file has" `Quick
             (files_reject ~library:lookalikes
@@ -10720,7 +10720,7 @@ main = f('a')|});
                [ ("main.nite", "import Unit exposing (Option)\nmain = 1") ]);
           test_case "that type by the name of its module" `Quick
             (files_have_signatures ~library:lookalikes
-               [ "x : Unit.Option"; "main : Option(Unit.Option)" ]
+               [ "x : Unit.Option"; "main : Option<Unit.Option>" ]
                [
                  ( "main.nite",
                    "import Unit\nx : Unit.Option = Unit.chosen\nmain = Some(x)"
@@ -10740,7 +10740,7 @@ main = f('a')|});
                 `Choice` without the `(..)` here, and `Unit.None` for this one"
                [ ("main.nite", "import Unit exposing (Choice(..))\nmain = 1") ]);
           test_case "that constructor by the name of its module" `Quick
-            (files_have_signatures ~library:lookalikes [ "main : List(Bool)" ]
+            (files_have_signatures ~library:lookalikes [ "main : List<Bool>" ]
                [
                  ( "main.nite",
                    "import Unit exposing (Choice)\n\
@@ -10777,7 +10777,7 @@ main = f('a')|});
                     "module Unit exposing (x)\n\
                      import Option exposing (Option(..))\n\
                      x = Some(1)")
-               [ "main : Option(Int)" ]
+               [ "main : Option<Int>" ]
                [ ("main.nite", "import Unit\nmain = Unit.x") ]);
         ] );
       ( "foreign functions",
@@ -10797,7 +10797,7 @@ main = f('a')|});
                ]);
           test_case "passed as a value" `Quick
             (files_have_signatures ~library:foreign
-               [ "main : List((Int) -> Int)" ]
+               [ "main : List<(Int) -> Int>" ]
                [
                  ( "main.nite",
                    "import Unit\nmain = [Unit.twice, Unit.four_times]" );
@@ -10807,7 +10807,7 @@ main = f('a')|});
             (files_have_signatures ~library:foreign [ "main : Int" ]
                [ ("main.nite", "import Unit\nmain = Unit.four_times(2)") ]);
           test_case "generic in what its signature leaves open" `Quick
-            (files_have_signatures ~library:foreign [ "main : List(Bool)" ]
+            (files_have_signatures ~library:foreign [ "main : List<Bool>" ]
                [
                  ( "main.nite",
                    "import Unit\n\
@@ -11082,7 +11082,7 @@ main = f('a')|});
                     "type Shape = Square(side : Int) | Dot";
                     "main : Int";
                     "type Id";
-                    "type Box(a)";
+                    "type Box<a>";
                     "unit : Shape";
                     "fun same?(one : a, other : a) : Bool where a : Eq";
                   ])
@@ -11091,7 +11091,7 @@ main = f('a')|});
                    "module Shape exposing (area, Shape(..), main, Id, Box, \
                     unit, same?)\n\
                     type Id = Id(Int)\n\
-                    type Box(a) = Box(a)\n\
+                    type Box<a> = Box(a)\n\
                     unit = Square(side = 1)\n\
                     fun same?(one, other) = one == other\n\
                     type Shape = Square(side : Int) | Dot\n\
@@ -11107,8 +11107,8 @@ main = f('a')|});
             (files_have_reference
                (Some
                   [
-                    "fun first(shapes : List(Shape.Shape)) : \
-                     Option(Shape.Shape)";
+                    "fun first(shapes : List<Shape.Shape>) : \
+                     Option<Shape.Shape>";
                   ])
                [
                  ( "Shape.nite",

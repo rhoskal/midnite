@@ -14,7 +14,7 @@ A function that has one way to have no answer gives back an `Option`, as
 ## `Option`
 
 ```midnite
-type Option(a) = Some(a) | None
+type Option<a> = Some(a) | None
 ```
 
 A value that may not be there: `Some` with the value, or `None`.
@@ -27,7 +27,7 @@ List.at([1, 2], ~index = 5) == None
 ## `with_default`
 
 ```midnite
-fun with_default(option : Option(a), ~fallback : a) : a
+fun with_default(option : Option<a>, ~fallback : a) : a
 ```
 
 The value that is there, or `fallback` when there is none.
@@ -40,7 +40,7 @@ Option.with_default(None, ~fallback = 0) == 0
 ## `map`
 
 ```midnite
-fun map(option : Option(a), f : (a) -> b) : Option(b)
+fun map(option : Option<a>, f : (a) -> b) : Option<b>
 ```
 
 What `f` makes of the value that is there. `None` stays `None`.
@@ -53,7 +53,7 @@ Option.map(None, fn (n) -> n + 1) == None
 ## `and_then`
 
 ```midnite
-fun and_then(option : Option(a), f : (a) -> Option(b)) : Option(b)
+fun and_then(option : Option<a>, f : (a) -> Option<b>) : Option<b>
 ```
 
 What `f` makes of the value that is there, which is an `Option` already: a

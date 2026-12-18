@@ -17,7 +17,7 @@ type Sum = Sum(total : Int, count : Int)
 ## Sums.total([1, 2]).count == 2
 ## Sums.total([]) == Sums.Sum(total = 0, count = 1)
 ## ```
-fun total(numbers : List(Int)) : Sum =
+fun total(numbers : List<Int>) : Sum =
   Sum(
     total = List.fold(numbers, fn (sum, n) -> sum + n, ~initial = 0),
     count = List.length(numbers)

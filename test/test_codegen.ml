@@ -440,7 +440,7 @@ export { console, process, main };
 (* A [main] of a declared type is written the way it is in Midnite, which
    takes its type and the types of the program. *)
 let test_runner_shows_declared_types () =
-  let script = runner "type Slot(a) = Full(a) | Empty\nmain = Full(1.5)" in
+  let script = runner "type Slot<a> = Full(a) | Empty\nmain = Full(1.5)" in
   let suffix =
     {|function $show(value, type, types) {
   if (type === "Int") {
@@ -522,11 +522,11 @@ let shows expected source () = check string source expected (shown source)
 let test_module_has_no_show () =
   check bool "the module does not print" false
     (contains "$show"
-       (javascript "type Slot(a) = Full(a) | Empty\nmain = Full(1.5)"));
+       (javascript "type Slot<a> = Full(a) | Empty\nmain = Full(1.5)"));
   check bool "an Int needs no helper to be printed" false
     (contains "$show"
        (runner
-          "type Slot(a) = Full(a) | Empty\n\
+          "type Slot<a> = Full(a) | Empty\n\
            main = match Full(1) with | Full(n) -> n | Empty -> 0 end"))
 
 (* A [main] that is a String is the text itself, and a String inside another
@@ -545,10 +545,10 @@ let test_runner_prints_strings_and_lists () =
     (shown "main = [[1]]");
   check string "a list inside a declared type"
     {|console.log($show($entry.main, ["Slot", ["List", "Int"]], { Slot: { Full: ["Full", [0]], Empty: ["Empty", []] } }));|}
-    (shown "type Slot(a) = Full(a) | Empty\nmain = Full([1])");
+    (shown "type Slot<a> = Full(a) | Empty\nmain = Full([1])");
   check string "a declared type that carries a list and a String"
     {|console.log($show($entry.main, ["Team"], { Team: { Team: ["Team", ["String", ["List", "String"]]] } }));|}
-    (shown {|type Team = Team(String, List(String))
+    (shown {|type Team = Team(String, List<String>)
 main = Team("a", ["b"])|})
 
 (* A Float is printed by the helper that [Float.to_string] compiles to, so the
@@ -1545,7 +1545,7 @@ const main = $empty;
 
 export { main };
 |}
-               "main : List(Int) = []");
+               "main : List<Int> = []");
           test_case "a list is built from its elements" `Quick
             (generates
                {|const $empty = { $: "[]" };
@@ -1612,7 +1612,7 @@ const main = 1;
 
 export { join, main };
 |}
-               "fun join(a : List(Int), b) = a ++ b\nmain = 1");
+               "fun join(a : List<Int>, b) = a ++ b\nmain = 1");
           test_case "++ groups from the right" `Quick
             (compiles_to "$append($list([1]), $append($empty, $list([2])))"
                "[1] ++ [] ++ [2]");
@@ -1750,7 +1750,7 @@ const main = f(Empty);
 
 export { Full, Empty, f, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun f(o) = match o with | Full("x" :: rest) -> rest | Full(other) -> other | Empty -> [] end
 main = f(Empty)|});
           test_case "the start of a String is tested with startsWith" `Quick
@@ -1946,7 +1946,7 @@ const main = apply(Full, 1);
 
 export { Full, Empty, apply, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun apply(f, x) = f(x)
 main = apply(Full, 1)|});
           test_case "data with names is built and taken apart by its place"
@@ -2627,8 +2627,8 @@ const main = (() => {
 
 export { Full, Empty, Leaf, Node, smallest, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
-type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+               {|type Slot<a> = Full(a) | Empty
+type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
 fun smallest(tree) =
   match tree with
   | Leaf -> Empty
@@ -2700,8 +2700,8 @@ const main = f(Both(Full(4), false));
 
 export { Full, Empty, Both, f, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
-type Both(a, b) = Both(a, b)
+               {|type Slot<a> = Full(a) | Empty
+type Both<a, b> = Both(a, b)
 fun f(p) =
   match p with
   | Both(Full(0), True) -> 1
@@ -2731,7 +2731,7 @@ const main = f(1);
 
 export { Full, Empty, f, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun f(x : Int) : Int = match Full(x + 1) with | Full(y) -> y | Empty -> 0 end
 main = f(1)|});
           test_case "each match of a declaration has its own temporary" `Quick
@@ -2772,7 +2772,7 @@ const main = f(1) + g(2);
 
 export { Full, Empty, f, g, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun f(x : Int) : Int =
   match Full(x) with
   | Full(y) -> match Full(y + 1) with | Full(z) -> z | Empty -> 1 end
@@ -2800,7 +2800,7 @@ const main = (() => {
 
 export { Full, Empty, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 main = match Full(1) with | Full(n) -> n | Empty -> 0 end|});
           test_case "inside an expression becomes a called function" `Quick
             (generates
@@ -2825,7 +2825,7 @@ const main = f(Full(1));
 
 export { Full, Empty, f, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun f(o) = 1 + match o with | Full(y) -> y | Empty -> 0 end
 main = f(Full(1))|});
           test_case "as a condition becomes a called function" `Quick
@@ -2850,7 +2850,7 @@ const main = f(Full(1));
 
 export { Full, Empty, f, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun f(o) = if (match o with | Full(_) -> True | Empty -> False end) then 1 else 2
 main = f(Full(1))|});
           test_case "as the body of an fn" `Quick
@@ -2876,7 +2876,7 @@ const main = apply((o) => {
 
 export { Full, Empty, apply, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun apply(f, x) = f(x)
 main = apply(fn (o) -> match o with | Full(n) -> n | Empty -> 0 end, Full(1))|});
           test_case "a let or an if in a branch" `Quick
@@ -2901,7 +2901,7 @@ const main = f(Full(2));
 
 export { Full, Empty, f, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun f(o) =
   match o with
   | Full(x) ->
@@ -2933,7 +2933,7 @@ const main = f(Empty, Full(2));
 
 export { Full, Empty, f, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun f(o, p) =
   match o with
   | Full(x) -> x
@@ -2983,7 +2983,7 @@ const main = f(Full(1)) + g(2);
 
 export { Full, Empty, f, g, main };
 |}
-               {|type Slot(a) = Full(a) | Empty
+               {|type Slot<a> = Full(a) | Empty
 fun f(o) = match o with | _ -> 1 end
 fun g(o) = match o with | whole -> whole end
 main = f(Full(1)) + g(2)|});
@@ -4212,7 +4212,7 @@ function map_error(result, f) {
 
 export { Ok, Err, with_default, map, and_then, map_error };
 |}
-               [ ("main.nite", "main : Result(Int, String) = Ok(1)") ]);
+               [ ("main.nite", "main : Result<Int, String> = Ok(1)") ]);
           test_case "a constructor with its module in front" `Quick
             (generates_module "entry"
                {|import * as $Result from "./midnite/Result.mjs";
@@ -4222,7 +4222,7 @@ const main = $Result.Err("no");
 export { main };
 |}
                [
-                 ("main.nite", {|main : Result(Int, String) = Result.Err("no")|});
+                 ("main.nite", {|main : Result<Int, String> = Result.Err("no")|});
                ]);
           test_case "a constructor as a value" `Quick
             (generates_module "entry"
@@ -4301,7 +4301,7 @@ export { value, main };
                [
                  ("A.nite", "module A exposing (a)\na = Some(1)");
                  ( "main.nite",
-                   "import A\nmain : Result(Int, String) = Ok(1)\nb = A.a" );
+                   "import A\nmain : Result<Int, String> = Ok(1)\nb = A.a" );
                ]);
           test_case "a module of a program imports it from that directory"
             `Quick
@@ -4875,7 +4875,7 @@ export { main };
           test_case "a type of the standard library with two parameters" `Quick
             (shows
                {|console.log($show($entry.main, ["Result", "Int", "String"], { Result: { Ok: ["Ok", [0]], Err: ["Err", [1]] } }));|}
-               "main : Result(Int, String) = Ok(1)");
+               "main : Result<Int, String> = Ok(1)");
           test_case "a type that the value has no part of is left out" `Quick
             (shows
                {|console.log($show($entry.main, ["List", ["Colour"]], { Colour: { Red: ["Red", []], Green: ["Green", []] } }));|}
@@ -4885,13 +4885,13 @@ export { main };
           test_case "every type that the value is made of comes along" `Quick
             (shows
                {|console.log($show($entry.main, ["Slot", ["Both", "Int", "Bool"]], { Slot: { Full: ["Full", [0]], Empty: ["Empty", []] }, Both: { Both: ["Both", [0, 1]] } }));|}
-               "type Slot(a) = Full(a) | Empty\n\
-                type Both(a, b) = Both(a, b)\n\
+               "type Slot<a> = Full(a) | Empty\n\
+                type Both<a, b> = Both(a, b)\n\
                 main = Full(Both(1, True))");
           test_case "a type that refers to itself and to another" `Quick
             (shows
                {|console.log($show($entry.main, ["Tree", "Int"], { Tree: { Leaf: ["Leaf", []], Node: ["Node", [["Tree", 0], 0, ["Tree", 0]]] } }));|}
-               "type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))\n\
+               "type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)\n\
                 main = Node(Leaf, 1, Leaf)");
           test_case "a function is not written out" `Quick
             (shows
@@ -4911,7 +4911,7 @@ export { main };
           test_case "the names of a type with a parameter" `Quick
             (shows
                {|console.log($show($entry.main, ["Box", "Int"], { Box: { Box: ["Box", [0, "Int"], ["value", "count"]] } }));|}
-               "type Box(a) = Box(value : a, count : Int)\n\
+               "type Box<a> = Box(value : a, count : Int)\n\
                 main = Box(value = 1, count = 2)");
           test_case "the names of a type of another module" `Quick
             (shows_program

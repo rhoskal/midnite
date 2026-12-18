@@ -82,7 +82,7 @@ main : Int
 | `Bool` | `True`, `False` | Declared as `type Bool = True \| False` before every program. |
 | `String` | `"hello"`, `""`, `"a\nb"` | Text. See [strings](#strings). |
 | `Char` | `'a'`, `'\n'`, `'\u{e9}'` | One character. See [characters](#characters). |
-| `List(a)` | `[1, 2, 3]`, `[]` | Any number of values of one type. See [lists](#lists). |
+| `List<a>` | `[1, 2, 3]`, `[]` | Any number of values of one type. See [lists](#lists). |
 
 `Int` and `Float` never mix implicitly, and neither becomes a `String` by
 itself. The functions of [`Int` and `Float`](#int-and-float) convert between
@@ -231,7 +231,7 @@ main = List.range(1, ~through = 10) |> List.filter(even?)
   that returns a `Bool` with it. Asking for it is the work of a linter, which
   is [not built](#not-designed-yet).
 - **A `?` means nothing anywhere else.** `a ? b : c` is an error that points
-  to `if`, and `Int?` one that points to `Option(Int)`.
+  to `if`, and `Int?` one that points to `Option<Int>`.
 
 ### Named arguments
 
@@ -256,7 +256,7 @@ main = [pad("7", ~width = 2, ~fill = "0"), column("total", ~width = 3)]
 ```
 fun pad(text : String, ~width : Int, ~fill : String) : String
 fun column(text : String, ~width : Int) : String
-main : List(String)
+main : List<String>
 ```
 
 - **The parameters with a `~` come after the ones without,** so what a
@@ -607,7 +607,7 @@ main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
   nothing would ever say what is compared, and that is an error.
   `main = None == None` does not say what the `Option` holds, and neither do
   `same(None, None)` and `fun f() = same(None, None)`. An annotation on a
-  value settles it, as in `empty : Option(Int) = None`, and so does a
+  value settles it, as in `empty : Option<Int> = None`, and so does a
   `match`, which needs to know none of this.
 
 ## Type declarations
@@ -618,7 +618,7 @@ only ways to make a value of it. A constructor carries data or carries none.
 ```
 type Shape = Circle(Float) | Rectangle(Float, Float)
 
-type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
 
 fun area(shape) =
   match shape with
@@ -656,7 +656,7 @@ main =
 
 `Some` and `None` are the constructors of `Option`, a type that the
 [standard library](#option-and-result) declares the same way, as
-`type Option(a) = Some(a) | None`. `with_default` is written out to show a
+`type Option<a> = Some(a) | None`. `with_default` is written out to show a
 `match`; the library has it as `Option.with_default`. `midnite run` prints
 `11`, and
 `midnite check` lists the types of the file among its other declarations,
@@ -664,17 +664,17 @@ each on one line:
 
 ```
 type Shape = Circle(Float) | Rectangle(Float, Float)
-type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
 fun area(shape : Shape) : Float
-fun insert(tree : Tree(Int), value : Int) : Tree(Int)
-fun smallest(tree : Tree(a)) : Option(a)
-fun with_default(option : Option(a), fallback : a) : a
+fun insert(tree : Tree<Int>, value : Int) : Tree<Int>
+fun smallest(tree : Tree<a>) : Option<a>
+fun with_default(option : Option<a>, fallback : a) : a
 main : Int
 ```
 
 The one annotation, on `value`, makes this a tree of `Int`s. Without it
 `insert` works for anything that has an order, and `midnite check` prints
-`fun insert(tree : Tree(a), value : a) : Tree(a) where a : Comparable`, with
+`fun insert(tree : Tree<a>, value : a) : Tree<a> where a : Comparable`, with
 the [constraint](#constraints) that its `<` and `>` put on `a`.
 
 - **Where.** A type is declared at the top level of a file, not in a `let`
@@ -694,13 +694,24 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
   [name](#named-data). A constructor that carries nothing has no parentheses:
   `Leaf`, not `Leaf()`.
 - **Parameters.** A type can take parameters, which are
-  [type variables](#type-variables) in parentheses after its name. Every type
+  [type variables](#type-variables) in angle brackets after its name:
+  `type Option<a> = …`. Every type
   variable in the data of a constructor has to be a parameter, and every
   parameter has to appear in the data of some constructor. A parameter cannot
   spell a type in lowercase, such as `int`.
-- **Using a type.** A type with parameters is applied the way a function is
-  called: `Option(Int)`, `Tree(a)`, `Option(Option(Float))`. It takes all of
+- **Using a type.** A type with parameters is applied to types between angle
+  brackets: `Option<Int>`, `Tree<a>`, `Option<Option<Float>>`. It takes all of
   its arguments every time, so `Option` on its own is not a type.
+- **Angle brackets are for types, and parentheses for values.** What a type
+  is applied to stands between `<` and `>`, where it is declared and where it
+  is used. Parentheses hold what a function or a constructor is given: the
+  values in a call, and their types in a declaration and in a
+  [function type](#function-types). So `Tree<a>` is a type and `Node(…)`
+  builds a value, wherever the two stand. Nothing that follows a type is a
+  `<`, so one after the name of a type is never a comparison, and
+  [whitespace is not significant](#source-text) here either: in
+  `numbers : List<Int>= []` the `>` closes the list, although `>=` is one
+  operator anywhere else.
 - **Names.** A file declares a type once, and `Int`, `Float`, `Bool`,
   `String` and `List` are taken. So are `Option`, `Result` and `Pair` with
   their constructors, which
@@ -710,10 +721,14 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
   `type Meters = Meters(Float)`.
 - **There are no type aliases.** `type Meters = Float` reads like one and is an
   error: a constructor without data cannot have the name of another type.
-  `type Names = List(String)` reads like one too, and is an error for the same
-  reason: a constructor cannot be written the way another type is, with its
-  name and as many arguments as it takes. `type Meters = Meters(Float)` and
-  `type Names = Names(List(String))` give a `Float` and a list a type of
+  `type Names = List<String>` reads like one too, and is an error because
+  angle brackets apply a type and what follows the `=` is a constructor,
+  whose data goes in parentheses.
+  `type Names = List(String)` declares a constructor called `List`, and is an
+  error as well: it is too easily taken for the type, so a constructor cannot
+  have the name of another type and as many pieces of data as that type takes
+  arguments. `type Meters = Meters(Float)` and
+  `type Names = Names(List<String>)` give a `Float` and a list a type of
   their own. A constructor that cannot be read as the type keeps the name:
   `type Thing = Shape(Shape)`, where `Shape` takes no arguments.
 
@@ -728,12 +743,12 @@ dot where its type is a [record](#fields).
   function, as in `apply(Some, 1)`.
 - **A constructor that carries nothing is a value:** `None`, `Leaf`, `True`.
 - **Constructors are generic,** the way a `fun` is. `Some` is an
-  `(a) -> Option(a)`, and each use picks its own type: `Some(1)` and
-  `Some(1.5)` sit side by side. Each `None` that is written is an `Option(a)`
+  `(a) -> Option<a>`, and each use picks its own type: `Some(1)` and
+  `Some(1.5)` sit side by side. Each `None` that is written is an `Option<a>`
   for an `a` of its own, which the code around it settles.
 - **A value still has one type.** At the top level, `empty = None` is an
   error, because nothing says what `empty` is an `Option` of. Annotate it, as
-  in `empty : Option(Int) = None`, or write `None` where it is needed.
+  in `empty : Option<Int> = None`, or write `None` where it is needed.
 
 ### Named data
 
@@ -897,7 +912,7 @@ and `midnite run` prints `Ada`.
 fun describe(company : Company) = "the company "
 
 fun title(company) = describe(company) <> company.name    # (Company) -> String
-fun names(users : List(User)) = List.map(users, fn (user) -> user.name)
+fun names(users : List<User>) = List.map(users, fn (user) -> user.name)
 fun name_of(it) = it.name                                 # error: a User or a Company?
 fun name_of(it : User) = it.name                          # (User) -> String
 ```
@@ -913,8 +928,8 @@ An update builds a new value from an old one:
   type, and it says what a read of `point` beside it means. Nothing happens
   to the old value.
 - **The new value has the type of the old one.** With
-  `type Box(a) = Box(value : a, label : String)`, `Box(..box, value = 1)`
-  copies a `Box(Int)`. Turning a `Box(String)` into a `Box(Int)` takes every
+  `type Box<a> = Box(value : a, label : String)`, `Box(..box, value = 1)`
+  copies a `Box<Int>`. Turning a `Box<String>` into a `Box<Int>` takes every
   field: `Box(value = 1, label = box.label)`.
 - **An update that lists every field is an error,** since it copies nothing:
   the value is built without the `..`.
@@ -1010,7 +1025,7 @@ main = [Char.to_int(comma), Char.to_int(quote), Char.to_int(smile)]
 comma : Char
 quote : Char
 smile : Char
-main : List(Int)
+main : List<Int>
 ```
 
 - **A literal holds exactly one character.** Any character can stand between
@@ -1102,9 +1117,9 @@ main =
 and `midnite check`
 
 ```
-fun depth(chars : List(Char), opened : Int) : Option(Int)
+fun depth(chars : List<Char>, opened : Int) : Option<Int>
 fun kind(char : Char) : String
-main : Pair(List(Option(Int)), List(String))
+main : Pair<List<Option<Int>>, List<String>>
 ```
 
 - **The number of a character is the one that Unicode gives it,** which
@@ -1148,7 +1163,7 @@ main : Pair(List(Option(Int)), List(String))
 
 ## Lists
 
-A `List(a)` holds any number of values of one type, in order.
+A `List<a>` holds any number of values of one type, in order.
 
 ```
 fun length(list) =
@@ -1195,10 +1210,10 @@ does not need to: they are `List.length`, `List.map`, `List.contains?` and
 `midnite check` prints
 
 ```
-fun length(list : List(a)) : Int
-fun map(list : List(a), f : (a) -> b) : List(b)
-fun contains?(list : List(a), wanted : a) : Bool where a : Eq
-fun join(words : List(String), separator : String) : String
+fun length(list : List<a>) : Int
+fun map(list : List<a>, f : (a) -> b) : List<b>
+fun contains?(list : List<a>, wanted : a) : Bool where a : Eq
+fun join(words : List<String>, separator : String) : String
 fun greeting(name : String) : String
 main : String
 ```
@@ -1218,10 +1233,10 @@ main : String
   `1 :: 2 :: []`. Everything a declared type has follows from that: a list is
   taken apart with [`match`](#patterns), a `match` on one has to
   [cover both](#every-case-is-covered), and each `[]` that is written is a
-  `List(a)` for an `a` of its own, which the code around it settles.
+  `List<a>` for an `a` of its own, which the code around it settles.
 - **A value still has one type.** At the top level, `empty = []` is an error,
   because nothing says what `empty` is a list of. Annotate it, as in
-  `empty : List(Int) = []`, or write `[]` where it is needed.
+  `empty : List<Int> = []`, or write `[]` where it is needed.
 - **`==` and `/=` compare two lists** of one type: they are equal when they
   have the same length and equal elements in the same order. A list of
   functions cannot be compared, and a list has no order.
@@ -1440,7 +1455,7 @@ main = Pair(spread(3, [8, 1, 5]), norm(Point(x = 3.0, y = 4.0)))
   alone, as in `Total = 1`, is such a pattern, and the error says that a
   value has a lowercase name.
 - **There is no annotation on such a binding.** The names get their types
-  from the value, and `Pair(low, high) : Pair(Int, Int) = …` is an error.
+  from the value, and `Pair(low, high) : Pair<Int, Int> = …` is an error.
 - **The names follow the [no-shadowing rule](#expressions)** like every
   other, and the value on the right cannot use them.
 - **Only in a `let` block.** At the top level of a file a definition gives
@@ -1533,7 +1548,8 @@ The same goes for text and lists:
   comprehension, `x : xs`, `[first, ...rest]`, `a @ b` and `1..5`;
 - `list[0]`, and a list beside a function or a constructor, as in
   `sum [1, 2]`;
-- `[Int]` and `List<Int>` for the type `List(Int)`, a type variable with a
+- `[Int]` and `List(Int)` for the type `List<Int>`, `type Option(a)` for
+  `type Option<a>`, a type variable with a
   quote, `'a`, the types `Character`, `Rune`, `Str`, `Text`, `Array` and `Vec`,
   and the
   constructors `Nil` and `Cons`.
@@ -1552,7 +1568,7 @@ The same goes for text and lists:
 - **A function cannot be compared, and neither can a value of a type that
   holds one:** a type with a constructor that carries a function, directly or
   through another type, and a type applied to one, such as
-  `Option((Int) -> Int)` or a list of functions. The error names the
+  `Option<(Int) -> Int>` or a list of functions. The error names the
   constructor. Everything else works on such a type, `match` included.
 
 `<` `<=` `>` `>=` compare two `Int`s, two `Float`s, two `Char`s or two
@@ -1572,9 +1588,9 @@ generic in, and the comparison then gives that function a
 fun zero?(n) = n == 0                            # (Int) -> Bool: `0` is an Int
 fun max(a : Int, b) = if a > b then a else b     # (Int, Int) -> Int
 fun max(a, b) = if a > b then a else b           # (a, a) -> a where a : Comparable
-fun empty?(tree) = tree == Leaf                  # (Tree(a)) -> Bool where a : Eq
+fun empty?(tree) = tree == Leaf                  # (Tree<a>) -> Bool where a : Eq
 fun same?(x : a, y : a) = x == y                 # error: the signature has to say `where a : Eq`
-main = None == None                              # error: nothing says what `a` is in `Option(a)`
+main = None == None                              # error: nothing says what `a` is in `Option<a>`
 ```
 
 A `match` needs to know none of this:
@@ -1617,7 +1633,7 @@ main =
 fun first_of(a : a, b : a) : a where a : Comparable
 fun small?(c : Char) : Bool
 fun snake_case?(name : String) : Bool
-main : Pair(List(String), List(Bool))
+main : Pair<List<String>, List<Bool>>
 ```
 
 - **`String` meets [`Comparable`](#constraints),** beside `Int`, `Float`
@@ -1638,7 +1654,7 @@ main : Pair(List(String), List(Bool))
 - **It is the same order on every backend.** It goes by the numbers of the
   characters and never by the units that a `String` is stored in.
 - **Nothing else gets an order.** A `Bool`, a list and a declared type have
-  none, and that goes for a `List(Char)` and a `List(String)`.
+  none, and that goes for a `List<Char>` and a `List<String>`.
 
 ### The pipe operator
 
@@ -1741,7 +1757,7 @@ main =
   `users |> List.map(fn (user) -> user.name)`.
 - **An error speaks of what is written.** A value that does not fit the
   first parameter is reported at the value: "the value before a `|>` is the
-  first argument of `List.take`, which must be a List(a), but this is an
+  first argument of `List.take`, which must be a List<a>, but this is an
   Int". A call with too many arguments or too few says how many the function
   takes and where the ones it got are: "`List.length` takes 1 argument, but
   this call passes 2: the value before the `|>` and 1 between the
@@ -2036,7 +2052,7 @@ A type or a constructor is printed the way the file being reported on would
 write it:
 
 - bare, if the file declares it, if an import lists it, if it is built in or
-  if every file has it: `Shape`, `List(Int)`, `Option(Float)`;
+  if every file has it: `Shape`, `List<Int>`, `Option<Float>`;
 - with its module in front otherwise, under the name the file calls the
   module: `Shape.Shape` after `import Geometry.Shape as Shape`, and
   `Geometry.Shape.Shape` after `import Geometry.Shape`;
@@ -2133,6 +2149,11 @@ is not built, and will be given the same text.
 - **There are no tags.** Outside a code block, a line that starts with `@`
   and a lowercase letter, such as `@since 0.1.0`, is an error. It is kept
   free for them.
+- **A type with its arguments stands between backticks.** Markdown takes the
+  `<a>` of a `List<a>` for HTML, which
+  [a page of the reference leaves out](#generated-documentation). So
+  outside a code block and outside backticks, a capitalised name with a `<`
+  and the start of a type directly after it is an error.
 - **Nothing else in the text is checked.** A name between backticks is code
   like any other, and a name there that nothing declares is not an error.
   Only an example is read as Midnite.
@@ -2159,6 +2180,7 @@ is not what the rules above say:
 | `##` and nothing more | That it has no text: the first line is a sentence that sums up what it documents |
 | An empty `##` as its first line or its last | That a doc comment starts with text, or ends with it: remove the empty line |
 | `## @since 0.1.0` | That a doc comment has no tags yet: say it in a sentence, or put another word first |
+| `## Gives a List<a>.` | That the type is not between backticks, where Markdown takes a `<` and what follows it for HTML: put backticks around the type |
 | A code block that is not closed | That a code block in a doc comment ends with a line of three backticks, at the line it starts on |
 
 Where a doc comment stands is checked before its text, and a file stops at
@@ -2177,7 +2199,7 @@ about what the comment documents:
 ## List.take([1, 2, 3], ~count = 5) == [1, 2, 3]
 ## List.take([1, 2, 3], ~count = 0) == []
 ## ```
-fun take(list : List(a), ~count : Int) : List(a) =
+fun take(list : List<a>, ~count : Int) : List<a> =
 ````
 
 - **An example is an expression of type `Bool`, and it is `True`.** Most are
@@ -2507,23 +2529,23 @@ that is not a number is `"NaN"`, and the infinite ones are `"Infinity"` and
 ### `Option` and `Result`
 
 ```
-type Option(a) = Some(a) | None
+type Option<a> = Some(a) | None
 
-type Result(value, error) = Ok(value) | Err(error)
+type Result<value, error> = Ok(value) | Err(error)
 ```
 
 - **They are ordinary declarations,** in the library's `Option.nite` and
   `Result.nite`, and everything that holds for a
   [declared type](#type-declarations) holds for them: a `match` takes one
   apart and has to cover both constructors, `==` compares two, and `Some` is
-  an `(a) -> Option(a)` that can be passed along.
+  an `(a) -> Option<a>` that can be passed along.
 - **`Result` takes the type of the value first and the type of the error
-  second:** `Result(Int, String)`. An `Ok(1)` on its own does not say what
+  second:** `Result<Int, String>`. An `Ok(1)` on its own does not say what
   the error would be, so it needs a place that does, such as an annotation or
   the other branch of an `if`.
 - **Each can be written with its module,** as in `Option.Some(1)` and
-  `Result.Result(Int, String)`, and never needs to be. A message prints
-  `Option(Int)`.
+  `Result.Result<Int, String>`, and never needs to be. A message prints
+  `Option<Int>`.
 - **`List.first`, `List.last`, `List.at` and `List.find` return an
   `Option`.** Nothing returns a `Result` yet: an arithmetic operation with no
   answer still [stops the program](#failures-at-run-time).
@@ -2595,8 +2617,8 @@ main = [eighth(40), eighth(12)]
 `midnite run` prints `[Ok(5), Err("3 is odd")]`.
 
 - **`and_then` is `map` for a function that can fail itself.** `Option.map`
-  with such a function gives an `Option(Option(a))`, and `Option.and_then`
-  gives an `Option(a)`: `None` if either step had no answer.
+  with such a function gives an `Option<Option<a>>`, and `Option.and_then`
+  gives an `Option<a>`: `None` if either step had no answer.
 - **The chain stops at the first step that fails.** The steps after it are
   not called, and what comes out is that step's `None` or `Err`.
 - **Every step of a `Result` chain has one type of error.**
@@ -2604,7 +2626,7 @@ main = [eighth(40), eighth(12)]
   the one that the others have.
 - **A step that cannot fail is for `map`.** Given to `and_then` it is an
   error: "argument 2 of `Option.and_then` must be a function of type
-  `(Int) -> Option(a)`, but this is a function of type `(Int) -> Int`".
+  `(Int) -> Option<a>`, but this is a function of type `(Int) -> Int`".
 - **The name is the same in both modules,** as `map` and `with_default` are,
   and the module in front says which one is meant.
 - **The function comes after what it works on, and has no name,** by the
@@ -2618,7 +2640,7 @@ main = [eighth(40), eighth(12)]
 ### `Pair`
 
 ```
-type Pair(a, b) = Pair(a, b)
+type Pair<a, b> = Pair(a, b)
 ```
 
 A pair is two values that need no names, for a function that has two things
@@ -2639,7 +2661,7 @@ main = merge([1, 4, 9], [2, 3, 10])
 `midnite run` prints `[1, 2, 3, 4, 9, 10]`.
 
 - **It is an ordinary declaration,** in the library's `Pair.nite`, like
-  [`Option`](#option-and-result). `Pair(1, "one")` is a `Pair(Int, String)`,
+  [`Option`](#option-and-result). `Pair(1, "one")` is a `Pair<Int, String>`,
   and it is built, matched, compared and printed like any value of a
   declared type.
 - **A `match` on a pair covers every case of the two together.** Leave out
@@ -2712,7 +2734,7 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
   `List.fold(numbers, add, ~initial = 0)`.
 - **A name is no part of the type of a function,** so one of these that is
   passed along is called by position, in the order of its parameters:
-  `List.fold` is a `(List(a), (b, a) -> b, b) -> b`.
+  `List.fold` is a `(List<a>, (b, a) -> b, b) -> b`.
 - **A function with two things to return gives a [pair](#pair):**
   `List.partition` and `List.unzip` a pair of lists, which a
   [binding in a `let`](#patterns-in-a-let) takes apart, as in
@@ -2859,7 +2881,7 @@ Splitting:
 - **`List.join` undoes a split:**
   `String.split(text, ~separator) |> List.join(~separator)` is `text`,
   whatever the two are.
-- **The type is `List(String)`, and it stays that.** That the list is never
+- **The type is `List<String>`, and it stays that.** That the list is never
   empty is said here and not by the type: there is no type for a list that
   cannot be empty. A `match` that wants the first part writes a branch for
   `[]` all the same. Where the number of parts matters, a pattern in
@@ -3092,7 +3114,7 @@ import      = "import" module-name [ "as" upper ]
               [ "exposing" "(" exposed { "," exposed } ")" ] ;
 module-name = upper { "." upper } ;
 exposed     = lower | upper [ "(" ".." ")" ] ;
-type-decl   = "type" upper [ "(" lower { "," lower } ")" ]
+type-decl   = "type" upper [ "<" lower { "," lower } ">" ]
               "=" constructor { "|" constructor } ;
 constructor = upper [ "(" type { "," type } ")" ]
             | upper "(" field { "," field } ")" ;
@@ -3105,7 +3127,7 @@ param       = ( [ "~" ] lower | "_" ) [ ":" type ] ;
 value       = lower [ ":" type ] "=" expr ;
 foreign     = "foreign" "fun" lower "(" [ param { "," param } ] ")" ":" type
               [ "where" constraint { "," constraint } ] ;
-type        = [ module-name "." ] upper [ "(" type { "," type } ")" ]
+type        = [ module-name "." ] upper [ "<" type { "," type } ">" ]
             | lower
             | "(" [ type { "," type } ] ")" "->" type ;
 
@@ -3152,7 +3174,9 @@ escape      = "\n" | "\t" | "\r" | '\"' | "\'" | "\\"
 Operator precedence is given by the table above rather than by the grammar,
 and `::` groups from the right in a `pattern` as it does in an `expr`, where
 `<>` binds more tightly than `::`. The `string` in front of a `<>` in a
-`pattern` is not empty. The
+`pattern` is not empty. The `>` that closes the arguments of a `type` or the
+parameters of a `type-decl` can be written right in front of a `=`, with no
+space between the two. The
 `expr` on the right of a `|>` is a [call](#the-pipe-operator). The
 `pattern` of a `local` starts with an `upper`, names at least one part and
 [matches every value](#patterns-in-a-let). A `digit` is one of `0` to `9`,
@@ -3446,7 +3470,7 @@ holds it to them:
   below it,** however short it is:
 
   ```
-  fun map(list : List(a), f : (a) -> b) : List(b) =
+  fun map(list : List<a>, f : (a) -> b) : List<b> =
     list
     |> map_onto(f, ~mapped = [])
     |> reverse()
@@ -3456,7 +3480,7 @@ holds it to them:
   What each of them gives is on the lines below, further in:
 
   ```
-  fun at(list : List(a), ~index : Int) : Option(a) =
+  fun at(list : List<a>, ~index : Int) : Option<a> =
     if index < 0 then
       None
     else

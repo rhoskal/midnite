@@ -14,7 +14,7 @@ has `Result`, `Ok` and `Err` without an import.
 ## `Result`
 
 ```midnite
-type Result(value, error) = Ok(value) | Err(error)
+type Result<value, error> = Ok(value) | Err(error)
 ```
 
 What an operation that can fail gives back: `Ok` with its value, or `Err`
@@ -27,7 +27,7 @@ Ok(1) /= Err("lost")
 ## `with_default`
 
 ```midnite
-fun with_default(result : Result(a, error), ~fallback : a) : a
+fun with_default(result : Result<a, error>, ~fallback : a) : a
 ```
 
 The value of an `Ok`, or `fallback` for an `Err`.
@@ -40,7 +40,7 @@ Result.with_default(Err("lost"), ~fallback = 0) == 0
 ## `map`
 
 ```midnite
-fun map(result : Result(a, error), f : (a) -> b) : Result(b, error)
+fun map(result : Result<a, error>, f : (a) -> b) : Result<b, error>
 ```
 
 What `f` makes of the value of an `Ok`. An `Err` stays as it is.
@@ -53,7 +53,7 @@ List.map([Ok(1), Err("lost")], fn (it) -> Result.map(it, Int.to_string))
 ## `and_then`
 
 ```midnite
-fun and_then(result : Result(a, error), f : (a) -> Result(b, error)) : Result(b, error)
+fun and_then(result : Result<a, error>, f : (a) -> Result<b, error>) : Result<b, error>
 ```
 
 What `f` makes of the value of an `Ok`, which is a `Result` already: a
@@ -71,7 +71,7 @@ Result.and_then(Err("no"), fn (n) -> if n > 0 then Ok(n) else Err("low"))
 ## `map_error`
 
 ```midnite
-fun map_error(result : Result(value, a), f : (a) -> b) : Result(value, b)
+fun map_error(result : Result<value, a>, f : (a) -> b) : Result<value, b>
 ```
 
 What `f` makes of the error of an `Err`. An `Ok` stays as it is.

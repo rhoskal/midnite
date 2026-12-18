@@ -1,4 +1,4 @@
-type Tree(a) = Leaf | Node(Tree(a), a, Tree(a))
+type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)
 
 fun max(a : t, b : t) : t where t : Comparable =
   if a > b then a else b

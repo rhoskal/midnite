@@ -35,7 +35,7 @@ foreign fun to_string(n : Int) : String
 ## Int.to_char(-1) == None
 ## Int.to_char(55296) == None
 ## ```
-fun to_char(n : Int) : Option(Char) =
+fun to_char(n : Int) : Option<Char> =
   if n < 0 or n > 1114111 then
     None
   else if 55296 <= n and n <= 57343 then

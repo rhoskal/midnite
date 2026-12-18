@@ -42,8 +42,8 @@ type t =
   | Char  (** One character: a Unicode scalar value. *)
   | Named of string * t list
       (** A type that has a name and is applied to types: one that a [type]
-          declaration introduces, such as [Shape] or [Option(Int)], or a list,
-          [List(Int)]. [Bool] is one of these. Two of them are the same when
+          declaration introduces, such as [Shape] or [Option<Int>], or a list,
+          [List<Int>]. [Bool] is one of these. Two of them are the same when
           they have the same name and the same arguments; what the type is made
           of is {!Type_checker}'s business. *)
   | Function of t list * t

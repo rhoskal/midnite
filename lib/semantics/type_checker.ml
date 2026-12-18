@@ -65,7 +65,7 @@ type declared = {
 }
 
 (* A list is a value of a type with two constructors, as if a program could
-   write [type List(a) = [] | a :: List(a)]. Neither has a name that a program
+   write [type List<a> = [] | a :: List<a>]. Neither has a name that a program
    can spell as a constructor, so everything that goes by the constructors of
    a type, the coverage check first of all, works for lists as it is. *)
 let builtin_declarations =
@@ -1076,16 +1076,16 @@ let rec resolve_type ?(in_a_type = false) ~modules ~(types : declared Names.t)
                         "the type of one character is `Char`"
                     | "Str" | "Text" -> "the type of a string is `String`"
                     | "Array" | "Vec" | "Vector" | "Seq" | "Sequence" ->
-                        "the type of a list is `List`, as in `List(Int)`"
+                        "the type of a list is `List`, as in `List<Int>`"
                     | ("Maybe" | "Optional") when Names.mem "Option" types ->
                         "the type of a value that may not be there is \
-                         `Option`, as in `Option(Int)`"
+                         `Option`, as in `Option<Int>`"
                     | "Either" when Names.mem "Result" types ->
                         "the type of a value or the reason there is none is \
-                         `Result`, as in `Result(Int, String)`"
+                         `Result`, as in `Result<Int, String>`"
                     | ("Tuple" | "Tuple2") when Names.mem "Pair" types ->
                         "the type of two values together is `Pair`, as in \
-                         `Pair(Int, String)`"
+                         `Pair<Int, String>`"
                     | _ ->
                         "the built-in types are `Int`, `Float`, `Bool`, \
                          `String`, `Char` and `List`; any other type is \
@@ -1102,7 +1102,7 @@ let rec resolve_type ?(in_a_type = false) ~modules ~(types : declared Names.t)
         Diagnostics.fail annotation.location
           ~hint:
             (Printf.sprintf
-               "say what it holds, as in `%s(%s)`; %s, as in `%s(%s)`" name
+               "say what it holds, as in `%s<%s>`; %s, as in `%s<%s>`" name
                (String.concat ", " (List.init takes (fun _ -> "Int")))
                (if in_a_type then "a parameter of the type will do as well"
                 else "in the signature of a `fun` a type variable will do")
@@ -2017,7 +2017,7 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
           [ left; right ]
       in
       (* Part of the type can be known, as in [None == None], which compares
-         two [Option(a)]s without saying what [a] is. *)
+         two [Option<a>]s without saying what [a] is. *)
       let partly_known =
         match resolve compared with Variable _ -> false | _ -> true
       in
@@ -2453,7 +2453,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
     | _ -> false
   in
   (* Asked for only now: a read can leave a type open that was not there
-     before it was settled, as the [a] of a [Box(a)] is. *)
+     before it was settled, as the [a] of a [Box<a>] is. *)
   let left_open = left_open () in
   let is_left_open variable = List.exists (is_variable variable) left_open in
   let keeps_waiting (waiting : waiting) =
@@ -4086,7 +4086,7 @@ and infer_update env (update : Ast.expr) (callee : Ast.expr) (from : Ast.expr)
         "an update is for a type with one constructor");
   let field_types, result = instantiate_constructor env constructor in
   (* The fields whose type is not the same for every value of the type, as
-     that of the [value] of a [Box(a)]. *)
+     that of the [value] of a [Box<a>]. *)
   let open_fields =
     List.map
       (fun ty -> Types.unsolved ty <> [])
@@ -4806,7 +4806,7 @@ let declare_types ~modules ~(types : declared Names.t)
             ~hint:
               (Printf.sprintf
                  "the type variables of a `type` are its parameters; to add \
-                  this one, write `type %s(%s) = …`"
+                  this one, write `type %s<%s> = …`"
                  type_name
                  (String.concat ", "
                     (List.map fst variables @ [ written.node ])))
@@ -4871,28 +4871,29 @@ let declare_types ~modules ~(types : declared Names.t)
                  "`%s` is a type, so a constructor without data cannot have \
                   its name"
                  name.node);
-          (* [type Names = List(String)] reads as an alias as well, and
-             declares a constructor called [List] that carries a [String]. A
-             constructor named after a type that takes something else, as in
+          (* [type Names = List(String)] reads as an alias as well, to
+             whoever applies a type the way Gleam does, and declares a
+             constructor called [List] that carries a [String]. A constructor
+             named after a type that takes something else, as in
              [type Thing = Shape(Shape)], cannot be read that way. *)
           (match Names.find_opt name.node types with
           | Some { parameters = _ :: _ as parameters; _ }
             when name.node <> type_name
                  && Ast.field_names constructor = []
                  && List.compare_lengths parameters constructor.fields = 0 ->
-              let written =
-                Printf.sprintf "%s(%s)" name.node
-                  (String.concat ", "
-                     (List.map
-                        (fun (field : Ast.field_decl) ->
-                          Ast.type_expr_source field.field_type)
-                        constructor.fields))
+              let data =
+                String.concat ", "
+                  (List.map
+                     (fun (field : Ast.field_decl) ->
+                       Ast.type_expr_source field.field_type)
+                     constructor.fields)
               in
+              let the_type = Printf.sprintf "%s<%s>" name.node data in
               let declared =
                 match decl.params with
                 | [] -> type_name
                 | params ->
-                    Printf.sprintf "%s(%s)" type_name
+                    Printf.sprintf "%s<%s>" type_name
                       (String.concat ", "
                          (List.map
                             (fun (param : string Ast.located) -> param.node)
@@ -4901,13 +4902,13 @@ let declare_types ~modules ~(types : declared Names.t)
               Diagnostics.fail name.location
                 ~hint:
                   (Printf.sprintf
-                     "there are no type aliases; to give `%s` a type of its \
-                      own, wrap it in a constructor: `type %s = %s(%s)`"
-                     written declared type_name written)
+                     "it is too easily taken for the type `%s`, and there are \
+                      no type aliases; to give `%s` a type of its own, wrap it \
+                      in a constructor: `type %s = %s(%s)`"
+                     the_type the_type declared type_name the_type)
                 (Printf.sprintf
-                   "`%s` is how the type is written, so a constructor cannot \
-                    be written the same way"
-                   written)
+                   "`%s` is a type, so a constructor cannot be written `%s(%s)`"
+                   name.node name.node data)
           | _ -> ());
           ignore
             (List.fold_left
@@ -5770,7 +5771,7 @@ let rec string_of_ty (ty : ty) =
   | Char -> "Char"
   | Named (name, []) -> name
   | Named (name, arguments) ->
-      Printf.sprintf "%s(%s)" name
+      Printf.sprintf "%s<%s>" name
         (String.concat ", " (List.map string_of_ty arguments))
   | Variable name -> name
   | Function (params, result) ->
@@ -6433,7 +6434,12 @@ let applied name arguments =
 
 (* A type declaration on one line, whole or without what follows its name. *)
 let written_type ~constructors (declaration : type_declaration) =
-  let name = applied declaration.name declaration.parameters in
+  let name =
+    match declaration.parameters with
+    | [] -> declaration.name
+    | parameters ->
+        Printf.sprintf "%s<%s>" declaration.name (String.concat ", " parameters)
+  in
   if not constructors then Printf.sprintf "type %s" name
   else
     Printf.sprintf "type %s = %s" name

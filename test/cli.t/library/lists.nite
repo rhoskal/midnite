@@ -1,5 +1,5 @@
 type Report =
-  Report(List(List(Int)), List(Option(Int)), List(Bool), List(Int), List(String))
+  Report(List<List<Int>>, List<Option<Int>>, List<Bool>, List<Int>, List<String>)
 
 numbers = List.range(1, ~through = 10)
 
