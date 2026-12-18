@@ -226,7 +226,11 @@ raise it instead of working around the rule.
   data first. What one works on has no `~`, and neither has a function that
   it applies. Every other value has one, as in
   `List.take(list, ~count = 3)`, so that a call says what each value is; a
-  test checks that. One that walks a list calls itself as the last thing it
+  test checks that, for a function that a module keeps to itself as for one
+  that it exposes. A value that goes through two calls or more is a
+  pipeline, `text |> trim_start() |> trim_end()`, while one call is written
+  as a call and a constructor is no step of one; a test checks that too.
+  One that walks a list calls itself as the last thing it
   does, so that it is a loop on a list of any length; a test checks that no
   function of the library is left calling itself. What a module there does not expose is reported to a program as
   not there. The checker has a table of what other languages call the

@@ -4587,25 +4587,19 @@ function $is_float(text) {
 }
 
 function at(text, index) {
-  if (index < 0) {
-    return $Option.None;
-  } else {
-    const $m1 = $list(Array.from($take($drop(text, index), 1), (char) => char.codePointAt(0)));
-    if ($m1.$ === "::" && $m1.$1.$ === "[]") {
-      const char = $m1.$0;
-      return $Option.Some(char);
-    } else {
-      return $Option.None;
-    }
-  }
+  return index < 0 ? $Option.None : $List.first($list(Array.from($take($drop(text, index), 1), (char) => char.codePointAt(0))));
 }
 
 function pad_start(text, width, fill) {
-  return repeat(String.fromCodePoint(fill), width - $length(text)) + text;
+  return padding(text, width, fill) + text;
 }
 
 function pad_end(text, width, fill) {
-  return text + repeat(String.fromCodePoint(fill), width - $length(text));
+  return text + padding(text, width, fill);
+}
+
+function padding(text, width, fill) {
+  return repeat(String.fromCodePoint(fill), width - $length(text));
 }
 
 function replace(text, each, by) {

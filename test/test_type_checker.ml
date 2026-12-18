@@ -114,27 +114,19 @@ let library_functions ?(constructors = []) module_name expected () =
 
 (* What a function of the library works on comes first, by position, and so
    does a function that it applies. Every other value is given by name, so
-   that a call says what each of them is: [List.take(list, ~count = 3)].
-   [List.zip] works on two lists alike, and takes both by position. *)
+   that a call says what each of them is: [List.take(list, ~count = 3)]. A
+   function that a module keeps to itself is held to this like one that it
+   exposes: [partition_onto(tail, f, ~kept, ~others = head :: others)].
+   [List.zip] works on two lists alike, and takes both by position, and so
+   does the function that walks the two. *)
 let test_library_names_every_other_value () =
-  let works_on_two = [ ("List", "zip") ] in
+  let works_on_two = [ ("List", "zip"); ("List", "zip_onto") ] in
   let checked = ref 0 in
   List.iter
     (fun (module_name, source) ->
       match Parser.parse_program ~filename:(module_name ^ ".nite") source with
       | Error diagnostic -> fail diagnostic.message
       | Ok program ->
-          let exposed =
-            match program.header with
-            | Some header ->
-                List.filter_map
-                  (fun (item : Ast.exposed) ->
-                    match item with
-                    | ExposedValue name -> Some name.node
-                    | ExposedType _ -> None)
-                  header.exposing
-            | None -> fail (module_name ^ " has no header")
-          in
           (* How many values the function takes by position. *)
           let by_position (params : Ast.param list) =
             List.length
@@ -165,17 +157,59 @@ let test_library_names_every_other_value () =
           in
           List.iter
             (fun (name, params) ->
-              if List.mem name exposed then begin
-                incr checked;
-                check int
-                  (Printf.sprintf "the values that %s.%s takes by position"
-                     module_name name)
-                  (if List.mem (module_name, name) works_on_two then 2 else 1)
-                  (by_position params)
-              end)
+              incr checked;
+              check int
+                (Printf.sprintf "the values that %s.%s takes by position"
+                   module_name name)
+                (if List.mem (module_name, name) works_on_two then 2 else 1)
+                (by_position params))
             functions)
     Standard_library.modules;
-  check bool "the functions of the library were looked at" true (!checked > 30)
+  check bool "the functions of the library were looked at" true (!checked > 70)
+
+(* A value that goes through one function and then another is a pipeline in
+   the library, [text |> trim_start() |> trim_end()], so no call of a function
+   has a call of one as its first argument, nor a pipeline. One call is a
+   call. A constructor is no step of a pipeline: [Some(as_int(text))] holds
+   what the call gives. *)
+let test_library_pipes_through_two_calls () =
+  let is_function (callee : Ast.expr) =
+    match callee.node with
+    | Var _ | QualifiedVar _ -> true
+    | Int _ | Float _ | String _ | Char _ | List _ | Constructor _
+    | QualifiedConstructor _ | Unary _ | Binary _ | Call _ | Pipe _ | Access _
+    | Update _ | If _ | Let _ | Lambda _ | Match _ ->
+        false
+  in
+  let checked = ref 0 in
+  let rec look (expr : Ast.expr) =
+    (match expr.node with
+    | Call (callee, Positional first :: _) when is_function callee ->
+        incr checked;
+        check bool
+          (Common.Location.to_string expr.location
+          ^ ": the first argument of this call is a call, which a pipeline \
+             writes in the order it happens")
+          false
+          (match first.node with
+          | Call (inner, _) -> is_function inner
+          | Pipe _ -> true
+          | _ -> false)
+    | _ -> ());
+    List.iter look (Ast.children expr)
+  in
+  List.iter
+    (fun (module_name, source) ->
+      match Parser.parse_program ~filename:(module_name ^ ".nite") source with
+      | Error diagnostic -> fail diagnostic.message
+      | Ok program ->
+          List.iter
+            (fun (decl : Ast.decl) ->
+              match decl.node with
+              | Function { body; _ } | Value { body; _ } -> look body)
+            program.declarations)
+    Standard_library.modules;
+  check bool "the calls of the library were looked at" true (!checked > 30)
 
 (* What [library] exposes and has no doc comment for, each as [Module.name],
    and each module that has none above its header as its name alone. *)
@@ -1283,6 +1317,8 @@ let () =
                ]);
           test_case "every value after the first has a name" `Quick
             test_library_names_every_other_value;
+          test_case "a value that goes through two calls is piped" `Quick
+            test_library_pipes_through_two_calls;
           test_case "a call without a name is told the name" `Quick
             test_library_calls_say_the_name;
           test_case "everything it exposes has a doc comment" `Quick
