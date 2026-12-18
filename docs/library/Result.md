@@ -14,7 +14,9 @@ has `Result`, `Ok` and `Err` without an import.
 ## `Result`
 
 ```midnite
-type Result<value, error> = Ok(value) | Err(error)
+type Result<value, error> =
+  | Ok(value)
+  | Err(error)
 ```
 
 What an operation that can fail gives back: `Ok` with its value, or `Err`

@@ -5,7 +5,7 @@ module Temperature exposing (Temperature(..), freezing, to_celsius)
 
 ## A number of degrees, in one of two scales.
 type Temperature =
-  Celsius(Float)
+  | Celsius(Float)
   | Fahrenheit(Float)
 
 ## Where water freezes.

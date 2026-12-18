@@ -16,7 +16,9 @@ module Result exposing
 ## ```
 ## Ok(1) /= Err("lost")
 ## ```
-type Result<value, error> = Ok(value) | Err(error)
+type Result<value, error> =
+  | Ok(value)
+  | Err(error)
 
 ## The value of an `Ok`, or `fallback` for an `Err`.
 ##

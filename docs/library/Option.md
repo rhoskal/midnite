@@ -14,7 +14,9 @@ A function that has one way to have no answer gives back an `Option`, as
 ## `Option`
 
 ```midnite
-type Option<a> = Some(a) | None
+type Option<a> =
+  | Some(a)
+  | None
 ```
 
 A value that may not be there: `Some` with the value, or `None`.

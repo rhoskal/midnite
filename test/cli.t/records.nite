@@ -1,7 +1,7 @@
 type Point = Point(x : Float, y : Float)
 
-type Shape
-  = Circle(centre : Point, radius : Float)
+type Shape =
+  | Circle(centre : Point, radius : Float)
   | Box(from : Point, to : Point)
 
 fun moved(point, dx) =
