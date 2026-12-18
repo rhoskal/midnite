@@ -175,6 +175,13 @@ The last form declares a type, and has [a section of its own](#type-declarations
   [`fn`](#anonymous-functions) is an error.
 - A parameter that the body does not use can be written
   [`_`](#underscore): `fun first(x, _) = x`.
+- A call gives every parameter of a function an argument, and no parameter
+  has a default value: `fun pad(text, ~width = 3)` is an error. Settings that
+  most calls leave alone are a [record](#named-data) with a value that holds
+  the usual ones, and a call [changes](#fields) what it needs to:
+  `Server.start(Server.Config(..Server.defaults, port = 8080))`. An `Option`
+  is not a parameter that can be left out: its `None` is written at the call
+  like any other argument.
 - A file with no header must define a value named `main`, and
   [a module](#main-in-a-module) can. It is the program's entry
   point, and it cannot be a function. For now `midnite run` prints it. A
@@ -1478,7 +1485,7 @@ group from the left unless noted.
 | `and` | `Bool` | `Bool` | |
 | `not` (prefix) | `Bool` | `Bool` | `not a == b` means `not (a == b)` |
 | `==` `/=` | two values of one type that holds no function | `Bool` | Cannot be chained |
-| `<` `<=` `>` `>=` | two `Int`s, two `Float`s or two `Char`s | `Bool` | Cannot be chained |
+| `<` `<=` `>` `>=` | two `Int`s, two `Float`s, two `Char`s or two `String`s | `Bool` | Cannot be chained |
 | `\|>` | a value and a call that takes it first | what the call returns | [What is on its right is a call](#the-pipe-operator) |
 | `::` | an element and a list of its type | that list type | Groups from the right: `1 :: 2 :: []` |
 | `++` | two lists of one type | that list type | Groups from the right, and with `::`: `a :: b ++ c` is `a :: (b ++ c)` |
@@ -2016,6 +2023,9 @@ fun to_int(id) =
   followed, in the order they are written and depth first. A module that is
   not found, a name that differs from its file, a cycle and a syntax error
   therefore all come before any type error.
+- **There are no warnings.** What the compiler reports is an error, and what
+  is not one is not reported: an [import](#imports) that is not used, or a
+  [predicate](#predicates) whose name has no `?`.
 - **An error names its own file** and shows the line from that file. A type
   error is always about one file: no type is inferred across modules, so
   another module contributes a finished signature and nothing else.
@@ -2404,6 +2414,15 @@ imports anything.
   `List.range(1, ~through = 5)`. A call without the name is an error that
   says which name to write. `List.zip(names, ages)` works on two lists
   alike, and takes both by position.
+- **The code of the library is written the way its calls are.** A function
+  that a module keeps to itself names every value after the first as well:
+  `partition_onto(tail, f, ~kept, ~others = head :: others)`. And a value
+  that goes through two calls or more is a
+  [pipeline](#the-pipe-operator), in the order that the calls happen:
+  `text |> trim_start() |> trim_end()`, not `trim_end(trim_start(text))`.
+  One call is written as a call. A constructor is no step of a pipeline:
+  `Some(as_int(text))` holds what the call gives. A test holds the library
+  to both, and neither is a rule for a program.
 - **What a module of the library does not expose is not there.**
   `List.map_onto` is an error that says `List` has no such value, although
   `List.nite` declares one for its own use.
@@ -3429,7 +3448,7 @@ holds it to them:
   ```
   fun map(list : List(a), f : (a) -> b) : List(b) =
     list
-    |> map_onto(f, [])
+    |> map_onto(f, ~mapped = [])
     |> reverse()
   ```
 

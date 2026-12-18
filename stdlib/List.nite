@@ -56,12 +56,12 @@ fun empty?(list : List(a)) : Bool =
 ## List.length([]) == 0
 ## ```
 fun length(list : List(a)) : Int =
-  length_from(list, 0)
+  length_from(list, ~count = 0)
 
-fun length_from(list : List(a), count : Int) : Int =
+fun length_from(list : List(a), ~count : Int) : Int =
   match list with
   | [] -> count
-  | _ :: tail -> length_from(tail, count + 1)
+  | _ :: tail -> length_from(tail, ~count = count + 1)
   end
 
 ## The first element, or `None` when the list is empty.
@@ -165,13 +165,13 @@ fun all?(list : List(a), f : (a) -> Bool) : Bool =
 ## ```
 fun map(list : List(a), f : (a) -> b) : List(b) =
   list
-  |> map_onto(f, [])
+  |> map_onto(f, ~mapped = [])
   |> reverse()
 
-fun map_onto(list : List(a), f : (a) -> b, mapped : List(b)) : List(b) =
+fun map_onto(list : List(a), f : (a) -> b, ~mapped : List(b)) : List(b) =
   match list with
   | [] -> mapped
-  | head :: tail -> map_onto(tail, f, f(head) :: mapped)
+  | head :: tail -> map_onto(tail, f, ~mapped = f(head) :: mapped)
   end
 
 ## The elements that `f` is `True` for, in the same order.
@@ -181,21 +181,17 @@ fun map_onto(list : List(a), f : (a) -> b, mapped : List(b)) : List(b) =
 ## ```
 fun filter(list : List(a), f : (a) -> Bool) : List(a) =
   list
-  |> filter_onto(f, [])
+  |> filter_onto(f, ~kept = [])
   |> reverse()
 
-fun filter_onto(list : List(a), f : (a) -> Bool, kept : List(a)) : List(a) =
+fun filter_onto(list : List(a), f : (a) -> Bool, ~kept : List(a)) : List(a) =
   match list with
   | [] -> kept
   | head :: tail ->
-      filter_onto(
-        tail,
-        f,
-        if f(head) then
-          head :: kept
-        else
-          kept
-      )
+      if f(head) then
+        filter_onto(tail, f, ~kept = head :: kept)
+      else
+        filter_onto(tail, f, ~kept)
   end
 
 ## The elements that `f` is `True` for and the others, as a pair of lists,
@@ -205,18 +201,18 @@ fun filter_onto(list : List(a), f : (a) -> Bool, kept : List(a)) : List(a) =
 ## List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
 ## ```
 fun partition(list : List(a), f : (a) -> Bool) : Pair(List(a), List(a)) =
-  partition_onto(list, f, [], [])
+  partition_onto(list, f, ~kept = [], ~others = [])
 
 fun partition_onto(
-  list : List(a), f : (a) -> Bool, kept : List(a), others : List(a)
+  list : List(a), f : (a) -> Bool, ~kept : List(a), ~others : List(a)
 ) : Pair(List(a), List(a)) =
   match list with
   | [] -> Pair(reverse(kept), reverse(others))
   | head :: tail ->
       if f(head) then
-        partition_onto(tail, f, head :: kept, others)
+        partition_onto(tail, f, ~kept = head :: kept, ~others)
       else
-        partition_onto(tail, f, kept, head :: others)
+        partition_onto(tail, f, ~kept, ~others = head :: others)
   end
 
 ## One value made of the whole list. `f` takes the value so far and an
@@ -240,12 +236,12 @@ fun fold(list : List(a), f : (b, a) -> b, ~initial : b) : b =
 ## List.reverse([1, 2, 3]) == [3, 2, 1]
 ## ```
 fun reverse(list : List(a)) : List(a) =
-  reverse_onto(list, [])
+  reverse_onto(list, ~reversed = [])
 
-fun reverse_onto(list : List(a), reversed : List(a)) : List(a) =
+fun reverse_onto(list : List(a), ~reversed : List(a)) : List(a) =
   match list with
   | [] -> reversed
-  | head :: tail -> reverse_onto(tail, head :: reversed)
+  | head :: tail -> reverse_onto(tail, ~reversed = head :: reversed)
   end
 
 ## The first `count` elements, or the whole list when it has no more.
@@ -258,16 +254,17 @@ fun reverse_onto(list : List(a), reversed : List(a)) : List(a) =
 ## ```
 fun take(list : List(a), ~count : Int) : List(a) =
   list
-  |> take_onto(count, [])
+  |> take_onto(~count, ~taken = [])
   |> reverse()
 
-fun take_onto(list : List(a), count : Int, taken : List(a)) : List(a) =
+fun take_onto(list : List(a), ~count : Int, ~taken : List(a)) : List(a) =
   if count <= 0 then
     taken
   else
     match list with
     | [] -> taken
-    | head :: tail -> take_onto(tail, count - 1, head :: taken)
+    | head :: tail ->
+        take_onto(tail, ~count = count - 1, ~taken = head :: taken)
     end
 
 ## The list without its first `count` elements, or the empty list when it has
@@ -305,18 +302,18 @@ fun flatten(lists : List(List(a))) : List(a) =
 ## ```
 fun zip(left : List(a), right : List(b)) : List(Pair(a, b)) =
   left
-  |> zip_onto(right, [])
+  |> zip_onto(right, ~zipped = [])
   |> reverse()
 
 fun zip_onto(
-  left : List(a), right : List(b), zipped : List(Pair(a, b))
+  left : List(a), right : List(b), ~zipped : List(Pair(a, b))
 ) : List(Pair(a, b)) =
   match left with
   | [] -> zipped
   | l :: ls ->
       match right with
       | [] -> zipped
-      | r :: rs -> zip_onto(ls, rs, Pair(l, r) :: zipped)
+      | r :: rs -> zip_onto(ls, rs, ~zipped = Pair(l, r) :: zipped)
       end
   end
 
@@ -327,15 +324,15 @@ fun zip_onto(
 ## List.unzip([Pair(1, "a"), Pair(2, "b")]) == Pair([1, 2], ["a", "b"])
 ## ```
 fun unzip(pairs : List(Pair(a, b))) : Pair(List(a), List(b)) =
-  unzip_onto(pairs, [], [])
+  unzip_onto(pairs, ~lefts = [], ~rights = [])
 
 fun unzip_onto(
-  pairs : List(Pair(a, b)), lefts : List(a), rights : List(b)
+  pairs : List(Pair(a, b)), ~lefts : List(a), ~rights : List(b)
 ) : Pair(List(a), List(b)) =
   match pairs with
   | [] -> Pair(reverse(lefts), reverse(rights))
   | Pair(left, right) :: tail ->
-      unzip_onto(tail, left :: lefts, right :: rights)
+      unzip_onto(tail, ~lefts = left :: lefts, ~rights = right :: rights)
   end
 
 ## The whole numbers from `from` through `through`, both of them included, and
@@ -346,13 +343,13 @@ fun unzip_onto(
 ## List.range(4, ~through = 1) == []
 ## ```
 fun range(from : Int, ~through : Int) : List(Int) =
-  range_onto(from, through, [])
+  range_onto(from, ~high = through, ~numbers = [])
 
-fun range_onto(low : Int, high : Int, numbers : List(Int)) : List(Int) =
+fun range_onto(low : Int, ~high : Int, ~numbers : List(Int)) : List(Int) =
   if high < low then
     numbers
   else
-    range_onto(low, high - 1, high :: numbers)
+    range_onto(low, ~high = high - 1, ~numbers = high :: numbers)
 
 ## The `String`s of a list as one `String`, with `separator` between each
 ## two.

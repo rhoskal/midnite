@@ -14,6 +14,16 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **No currying.** It adds complexity for most engineers without a matching
   benefit. Everything about calls follows from that: parentheses, data-first
   APIs, and function types written `(Int, Int) -> Int`.
+- **Every parameter is required, and none has a default.** A default is a
+  value that a call does not show, and changing it changes every call that
+  left it out, without an error. It also has to live somewhere. In the type,
+  a function type would carry names and say which can be left out, as
+  OCaml's does, and that is where OCaml's inference asks for annotations.
+  Outside the type, the compiler fills it in at a call by name, so a name is
+  no longer only a check, and the default is lost when the function is
+  passed as a value. One name that is called with two arguments or with
+  three is also overloading, by count. Elm and Gleam have no defaults
+  either. Adding them later breaks no program.
 - **`fun` and `fn`, not `let`, for functions.** The parser does not need a
   keyword in front of a declaration; this is for the reader. Standard ML uses
   the same pair, and it leaves `let` to mean local values only, with no
@@ -23,8 +33,8 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   defining a function, and they would differ in power: a value cannot refer to
   itself, so only the `fun` form could recurse or be generic. That is `let`
   versus `let rec` again. Allowing it later breaks no program.
-- **Top-level values have no keyword,** as in Elm. A file and a `let` block
-  then hold exactly the same declarations.
+- **Top-level values have no keyword,** as in Elm. A value is then written
+  the same way in a file and in a `let` block.
 - **A value cannot use itself, even inside an `fn`.** The order of top-level
   values comes from what each definition mentions, not from what it calls: a
   function that is passed along can be called anywhere, so mentioning one
@@ -610,6 +620,31 @@ that someone will want to reopen.
   `Option.with_default(option, ~fallback = 0)`, and a `List.fold` whose
   first value follows its function, since an argument with a name comes
   last: `List.fold(numbers, add, ~initial = 0)`.
+- **A function that the library keeps to itself names its values too.**
+  Nobody calls `partition_onto` but `List`, and the reason for the names is
+  stronger there than in what a module exposes: a function that carries its
+  answer along takes two lists of one type side by side, `kept` and
+  `others`, or two `Int`s, and those change places without an error. The
+  code of the library is also what a newcomer reads to see how a function is
+  written, and with a rule for what is exposed and none for the rest it
+  would show two ways and not say which is meant. What it costs is a longer
+  call where the name says little, `length_from(tail, ~count = count + 1)`.
+  What it gives beside the check is a call that shows what a turn of the
+  loop changes, since a value that is passed on as it is needs no `=`:
+  `partition_onto(tail, f, ~kept, ~others = head :: others)`.
+- **In the library a pipe is for two calls or more.** Without a rule that a
+  test can hold, one function is a pipeline and its twin in the next module
+  is three calls inside each other. So a call whose first argument is a call
+  is a pipeline, and one call is a call, because
+  `list |> length_from(~count = 0)` says nothing that
+  `length_from(list, ~count = 0)` does not; Credo, the linter of Elixir, has
+  a check against a pipe of one step. A constructor is left out:
+  `text |> as_int() |> Some()` reads as a step where nothing happens to the
+  value. The rule reaches a call that only turns an argument into what the
+  next one takes, which is why `String.pad_start` has a `padding` beside it
+  and not `repeat(Char.to_string(fill), …) <> text`. Neither this nor the
+  names is a rule for a program: both are for a linter to offer, if one is
+  built.
 - **The end of a range is `~through`.** `to` would be the shorter word, and
   in Swift it leaves the end out, where `through` includes it. A range here
   includes both its ends, and the name says so. Its start has no name, as
@@ -656,7 +691,7 @@ that someone will want to reopen.
 - **A standard module is loaded only where it is used.** A module of the
   program is imported in JavaScript by every file that imports it, used or
   not, because the language promises that its values are computed. The
-  library is exempt: every file imports four of its modules without saying
+  library is exempt: every file imports eight of its modules without saying
   so, and no program of one file would build to one file. Nothing can tell
   the difference as long as no top-level value of the library can stop the
   program, which the library has to keep true. `midnite run` describes only
@@ -1551,7 +1586,7 @@ as chosen parses without conflicts. These are the walls nearby:
   `"hello, " <> name`, and it is type safe under one rule: what stands between
   the braces is an expression of type `String`, and the literal means the
   `<>` of its parts. A number is then converted where it is written,
-  `"n = #{int_to_string(n)}"`, as it is today. What would not be safe, or
+  `"n = #{Int.to_string(n)}"`, as it is today. What would not be safe, or
   rather not Midnite, is converting whatever stands there: that is the
   `to_string` that takes anything, which needs a constraint or a look at the
   value at run time. Open: whether it earns its place beside `<>`, since it
@@ -1659,9 +1694,7 @@ as chosen parses without conflicts. These are the walls nearby:
   fields read; a pattern in place of a
   parameter, as in `fn (Pair(name, age)) -> …`; a pattern binding at the top
   level; a pattern binding that names nothing; `(a, b)` as a way to write a
-  pair; and a pair of three. Not on this
-  list, because nothing is designed: a value that an argument has when the
-  call leaves it out.
+  pair; and a pair of three.
 - **Showing where a type was settled.** A parameter or a local value without
   an annotation gets its type from the first use that needs one, and the
   error lands on a later use that disagrees. The hint says so in words,
@@ -1756,8 +1789,9 @@ as chosen parses without conflicts. These are the walls nearby:
   assertions of a test library, where the module's name in front of every
   word is noise. To be decided when such a library exists; adding it breaks
   no program.
-- **The names of future standard modules.** Nine names are reserved, the ones
-  that are planned, and every dotted name under them. A later `Dict` or `Set`
+- **The names of future standard modules.** Ten names are reserved, those of
+  the eight modules of the library and of two that are not there yet, and
+  every dotted name under them. A later `Dict` or `Set`
   would take a name that a program may already use for a module of its own,
   and that program would stop compiling. Open: whether the library grows
   only under the names it has, whether it gets one more name of its own to

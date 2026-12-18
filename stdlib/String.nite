@@ -47,10 +47,11 @@ fun at(text : String, ~index : Int) : Option(Char) =
   if index < 0 then
     None
   else
-    match to_list(take(drop(text, ~count = index), ~count = 1)) with
-    | [char] -> Some(char)
-    | _ -> None
-    end
+    text
+    |> drop(~count = index)
+    |> take(~count = 1)
+    |> to_list()
+    |> List.first()
 
 ## The first `count` characters, or the whole text when it has no more.
 ##
@@ -78,7 +79,7 @@ foreign fun drop(text : String, ~count : Int) : String
 ## String.pad_start("1234", ~width = 3, ~fill = '0') == "1234"
 ## ```
 fun pad_start(text : String, ~width : Int, ~fill : Char) : String =
-  repeat(Char.to_string(fill), ~times = width - length(text)) <> text
+  padding(text, ~width, ~fill) <> text
 
 ## The same with the `fill` after the text.
 ##
@@ -86,7 +87,14 @@ fun pad_start(text : String, ~width : Int, ~fill : Char) : String =
 ## String.pad_end("7", ~width = 3, ~fill = '.') == "7.."
 ## ```
 fun pad_end(text : String, ~width : Int, ~fill : Char) : String =
-  text <> repeat(Char.to_string(fill), ~times = width - length(text))
+  text <> padding(text, ~width, ~fill)
+
+## The `fill`s that bring a text to `width` characters, and `""` for a text
+## that is that long already.
+fun padding(text : String, ~width : Int, ~fill : Char) : String =
+  fill
+  |> Char.to_string()
+  |> repeat(~times = width - length(text))
 
 ## The characters, in order.
 ##
@@ -114,7 +122,9 @@ foreign fun split(text : String, ~separator : String) : List(String)
 ## String.replace("a-b-c", ~each = "-", ~by = "+") == "a+b+c"
 ## ```
 fun replace(text : String, ~each : String, ~by : String) : String =
-  List.join(split(text, ~separator = each), ~separator = by)
+  text
+  |> split(~separator = each)
+  |> List.join(~separator = by)
 
 ## The text without the white space at its start and at its end. White space
 ## is what `Char.whitespace?` says it is.
@@ -123,7 +133,9 @@ fun replace(text : String, ~each : String, ~by : String) : String =
 ## String.trim("  hi \n") == "hi"
 ## ```
 fun trim(text : String) : String =
-  trim_end(trim_start(text))
+  text
+  |> trim_start()
+  |> trim_end()
 
 ## The text without the white space at its start.
 ##
@@ -212,10 +224,10 @@ foreign fun ends_with?(text : String, ~suffix : String) : Bool
 ## String.repeat("ab", ~times = 0) == ""
 ## ```
 fun repeat(text : String, ~times : Int) : String =
-  repeat_onto(text, times, "")
+  repeat_onto(text, ~times, ~repeated = "")
 
-fun repeat_onto(text : String, times : Int, repeated : String) : String =
+fun repeat_onto(text : String, ~times : Int, ~repeated : String) : String =
   if times <= 0 then
     repeated
   else
-    repeat_onto(text, times - 1, repeated <> text)
+    repeat_onto(text, ~times = times - 1, ~repeated = repeated <> text)
