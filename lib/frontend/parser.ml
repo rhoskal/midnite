@@ -134,7 +134,19 @@ let take_doc parser : Ast.doc option =
                             comment has no tags yet"
                            tag)
                   | None -> ())
-                lines
+                lines;
+              Option.iter
+                (fun (ty : string Ast.located) ->
+                  Diagnostics.fail ty.location
+                    ~hint:
+                      "Markdown takes a `<` and what follows it for HTML, \
+                       which a page of the reference leaves out; put backticks \
+                       around the type"
+                    (Printf.sprintf
+                       "the type `%s` in this doc comment is not between \
+                        backticks"
+                       ty.node))
+                (Doc_comment.bare_type lines)
           | Code { fence; closed = false; _ } ->
               Diagnostics.fail fence.location
                 ~hint:
@@ -206,7 +218,7 @@ let no_question_mark ?hint (tok : Token.token) what =
 let no_type_variable_asks (tok : Token.token) =
   no_question_mark tok "a type variable"
     ~hint:
-      (Printf.sprintf "the type of a value that may be missing is `Option(%s)`")
+      (Printf.sprintf "the type of a value that may be missing is `Option<%s>`")
 
 (* The token after the next one. It is read from a copy of the lexer, so
    nothing is consumed. *)
@@ -450,10 +462,44 @@ let call_power = 25
 let is_comparison (op : Ast.binary_op) =
   match op with Eq | NotEq | Lt | LtEq | Gt | GtEq -> true | _ -> false
 
-(* The [item]s of a parenthesized list, separated by commas. The opening
-   parenthesis has been consumed, and the closing one is left for the caller. *)
-let comma_separated parser item =
-  if (peek parser).kind = Token.RParen then []
+(* Whether a token of [kind] closes a list between [<] and [>]. A [>] that is
+   written right in front of a [=] reaches the parser as the one token [>=];
+   see [close_angle]. *)
+let closes_angle (kind : Token.token_kind) =
+  match kind with Greater | GreaterEqual -> true | _ -> false
+
+(* The [>] that closes a list between [<] and [>], consumed, or a failure that
+   says what was [expected]. Whitespace is not significant, so the [>] of
+   [numbers : List<Int>= []] closes the list although the lexer read it as
+   part of a [>=]: it is taken off that token here, and the [=] is left as the
+   next one. Two [>] in a row need nothing, since the lexer leaves them
+   apart. *)
+let close_angle parser expected : Token.token =
+  match parser.current with
+  | { kind = GreaterEqual; location; _ } ->
+      let one_character (from : int) : Location.t =
+        {
+          location with
+          span =
+            {
+              start = location.span.start + from;
+              stop = location.span.start + from + 1;
+            };
+          position =
+            { location.position with column = location.position.column + from };
+        }
+      in
+      parser.previous_line <- location.position.line;
+      parser.current <-
+        { kind = Equals; lexeme = "="; location = one_character 1 };
+      { kind = Greater; lexeme = ">"; location = one_character 0 }
+  | _ -> expect parser Token.Greater expected
+
+(* The [item]s of a list, separated by commas. The token that opens the list
+   has been consumed, and the one that closes it, which [closed_by] tells and
+   which is a parenthesis unless that is given, is left for the caller. *)
+let comma_separated ?(closed_by = fun kind -> kind = Token.RParen) parser item =
+  if closed_by (peek parser).kind then []
   else
     let rec loop items =
       let next = item parser in
@@ -465,40 +511,14 @@ let comma_separated parser item =
     in
     loop []
 
-(* The arguments of a type as other languages write them, between [<] and
-   [>], each as it is written here: [List<Option<Int>>] gives [Option(Int)].
-   The next token is the [<]. This is only called on the way to an error, so
-   the tokens are consumed, and they are read directly. *)
-let rec angle_arguments parser =
-  let next () = read parser in
-  next ();
-  let rec loop taken =
-    match parser.current.kind with
-    | UpperIdent name | LowerIdent name ->
-        next ();
-        let written =
-          match parser.current.kind with
-          | Less ->
-              Printf.sprintf "%s(%s)" name
-                (String.concat ", " (angle_arguments parser))
-          | _ -> name
-        in
-        loop (written :: taken)
-    | Comma ->
-        next ();
-        loop taken
-    | Greater ->
-        next ();
-        List.rev taken
-    | _ -> List.rev taken
-  in
-  loop []
-
 (* A type. [ends] says that it is the last thing of its declaration, as the
    result of a foreign function is, so that the name which starts the next
    declaration can follow it. Anywhere else a name after a type is an argument
-   written the way other languages apply a type. *)
-let rec parse_type ?(ends = false) parser : Ast.type_expr =
+   written the way other languages apply a type. [lenient] says that the type
+   is read on the way to an error about arguments in parentheses, so that a
+   type inside it that is written the same way is read too: the hint then
+   writes the whole type as it should be. *)
+let rec parse_type ?(ends = false) ?(lenient = false) parser : Ast.type_expr =
   let tok = peek parser in
   (* [Int -> Int], as Elm and OCaml write it. The token is read directly:
      [peek] would report invalid input after the name before this. *)
@@ -532,27 +552,64 @@ let rec parse_type ?(ends = false) parser : Ast.type_expr =
         | _ ->
             (name, tok.location, fun arguments -> Ast.TypeName (name, arguments))
       in
+      let nothing_between (close : Token.token) =
+        Diagnostics.fail
+          (Location.merge tok.location close.location)
+          ~hint:
+            (Printf.sprintf
+               "the types that `%s` is applied to go between the angle \
+                brackets, as in `%s<Int>`"
+               name name)
+          (Printf.sprintf "`%s<>` has nothing between its angle brackets" name)
+      in
+      (* The arguments as Gleam writes them, [List(Int)]. The next token is
+         the parenthesis. *)
+      let in_parentheses () =
+        ignore (advance parser);
+        let arguments = comma_separated parser (parse_type ~lenient:true) in
+        ignore
+          (expect parser Token.RParen
+             "`,` or `)` in this list of type arguments");
+        arguments
+      in
       let ty =
         (* The token is read directly here too. *)
         match parser.current.kind with
-        | LParen ->
+        | Less ->
             ignore (advance parser);
-            let arguments = comma_separated parser parse_type in
-            let close =
-              expect parser Token.RParen
-                "`,` or `)` in this list of type arguments"
+            let arguments =
+              comma_separated ~closed_by:closes_angle parser
+                (parse_type ~lenient)
             in
-            let location = Location.merge tok.location close.location in
-            if arguments = [] then
-              Diagnostics.fail location
-                ~hint:
-                  (Printf.sprintf
-                     "the types that `%s` is applied to go between the \
-                      parentheses, as in `%s(Int)`"
-                     name name)
-                (Printf.sprintf "`%s()` has nothing between its parentheses"
-                   name);
-            Ast.mk location (named arguments)
+            let close =
+              close_angle parser "`,` or `>` in this list of type arguments"
+            in
+            if arguments = [] then nothing_between close;
+            Ast.mk
+              (Location.merge tok.location close.location)
+              (named arguments)
+        | LessGreater ->
+            (* [Option<>]. The lexer reads the two brackets as the operator
+               that joins two [String]s. *)
+            nothing_between parser.current
+        | LParen when lenient ->
+            Ast.mk
+              (Location.merge tok.location last)
+              (named (in_parentheses ()))
+        | LParen ->
+            (* [List(Int)], as Gleam applies a type. Nothing that follows a
+               type is a [(]. Whatever is wrong between the parentheses is
+               not reported: this is. *)
+            let at = parser.current.location in
+            let arguments =
+              match Diagnostics.catch in_parentheses with
+              | Ok (_ :: _ as arguments) ->
+                  String.concat ", " (List.map Ast.type_expr_source arguments)
+              | Ok [] | Error _ -> "…"
+            in
+            Diagnostics.fail at
+              ~hint:(Printf.sprintf "write `%s<%s>`" name arguments)
+              "the arguments of a type go in angle brackets"
         | LowerIdent _ when ends ->
             Ast.mk (Location.merge tok.location last) (named [])
         | UpperIdent _ | LowerIdent _ ->
@@ -561,23 +618,9 @@ let rec parse_type ?(ends = false) parser : Ast.type_expr =
             let arguments = juxtaposed ~up_to_binding:false parser in
             Diagnostics.fail at
               ~hint:
-                (Printf.sprintf "write `%s(%s)`" name
+                (Printf.sprintf "write `%s<%s>`" name
                    (String.concat ", " arguments))
-              "the arguments of a type go in parentheses"
-        | Less ->
-            (* [List<Int>], as Rust, Java and TypeScript apply a type. Nothing
-               that follows a type is a [<]. *)
-            let at = parser.current.location in
-            let arguments =
-              match angle_arguments parser with
-              | [] -> [ "…" ]
-              | arguments -> arguments
-            in
-            Diagnostics.fail at
-              ~hint:
-                (Printf.sprintf "write `%s(%s)`" name
-                   (String.concat ", " arguments))
-              "the arguments of a type go in parentheses"
+              "the arguments of a type go in angle brackets"
         | _ -> Ast.mk (Location.merge tok.location last) (named [])
       in
       not_a_parameter_list ty
@@ -594,7 +637,7 @@ let rec parse_type ?(ends = false) parser : Ast.type_expr =
       not_a_parameter_list (Ast.mk tok.location (Ast.TypeVariable name))
   | LParen -> (
       ignore (advance parser);
-      let params = comma_separated parser parse_type in
+      let params = comma_separated parser (parse_type ~lenient) in
       let close =
         expect parser Token.RParen "`,` or `)` in this list of parameter types"
       in
@@ -602,7 +645,7 @@ let rec parse_type ?(ends = false) parser : Ast.type_expr =
       | Arrow ->
           ignore (advance parser);
           (* The result is a whole type, so [->] groups to the right. *)
-          let result = parse_type ~ends parser in
+          let result = parse_type ~ends ~lenient parser in
           Ast.mk
             (Location.merge tok.location result.location)
             (Ast.TypeFunction (params, result))
@@ -620,7 +663,7 @@ let rec parse_type ?(ends = false) parser : Ast.type_expr =
               | _ ->
                   "finish the function type, as in `(Int, Float) -> Bool`; two \
                    values together are a pair, whose type is written \
-                   `Pair(Int, Float)`")
+                   `Pair<Int, Float>`")
             "parentheses in a type are only for the parameters of a function, \
              so `->` has to follow them")
   | _ ->
@@ -632,12 +675,12 @@ let rec parse_type ?(ends = false) parser : Ast.type_expr =
               match (peek_second parser).kind with
               | UpperIdent element | LowerIdent element ->
                   Some
-                    (Printf.sprintf "the type of a list is written `List(%s)`"
+                    (Printf.sprintf "the type of a list is written `List<%s>`"
                        element)
               | _ ->
                   Some
                     "the type of a list is written with its name, as in \
-                     `List(Int)`")
+                     `List<Int>`")
           | _ -> None)
         (Printf.sprintf "expected a type such as `Int`, but found %s"
            (found tok))
@@ -2350,8 +2393,9 @@ and parse_constraint parser : Ast.constraint_decl =
             (Printf.sprintf "expected a constraint such as `Eq`, but found %s"
                (found named)))
   | UpperIdent name ->
-      (* [Eq a], as Haskell writes it, [Eq(a)], or [T : Eq], as Rust does. The
-         tokens after the name are read from a copy of the lexer. *)
+      (* [Eq a], as Haskell writes it, [Eq(a)] or [Eq<a>], or [T : Eq], as
+         Rust does. The tokens after the name are read from a copy of the
+         lexer. *)
       let lexer = Lexer.copy parser.lexer in
       let second = Lexer.next_token lexer in
       let third = Lexer.next_token lexer in
@@ -2367,7 +2411,7 @@ and parse_constraint parser : Ast.constraint_decl =
               Printf.sprintf
                 "a type variable starts with a lowercase letter, as in `%s`"
                 (String.uncapitalize_ascii name)
-          | LowerIdent variable, _ | LParen, LowerIdent variable ->
+          | LowerIdent variable, _ | (LParen | Less), LowerIdent variable ->
               variable_first variable
           | _ -> "a constraint names the type variable first, as in `a : Eq`")
         (Printf.sprintf "expected a type variable, but found %s" (found tok))
@@ -2387,7 +2431,7 @@ let parse_type_parameter parser : string Ast.located =
       Diagnostics.fail tok.location
         ~hint:
           "the parameters of a type are type variables, which start with a \
-           lowercase letter, as in `type Option(a) = …`"
+           lowercase letter, as in `type Option<a> = …`"
         (Printf.sprintf "expected a type parameter, but found %s" (found tok))
 
 (* Fail if a doc comment stands in front of the next token, which starts
@@ -2504,6 +2548,34 @@ let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
                    name)
           | None -> ());
           (constructor (List.map fst fields), close.location)
+      | Less | LessGreater ->
+          (* [type Names = List<String>], which reads as an alias, and
+             [type Shape = Circle<Float>]. Whatever is wrong between the
+             brackets is not reported: this is. *)
+          let at = parser.current.location in
+          let data =
+            match
+              Diagnostics.catch (fun () ->
+                  ignore (advance parser);
+                  let data =
+                    comma_separated ~closed_by:closes_angle parser parse_type
+                  in
+                  ignore (close_angle parser "`>`");
+                  data)
+            with
+            | Ok (_ :: _ as data) ->
+                String.concat ", " (List.map Ast.type_expr_source data)
+            | Ok [] | Error _ -> "…"
+          in
+          Diagnostics.fail at
+            ~hint:
+              (Printf.sprintf
+                 "if `%s` is a constructor, its data goes in parentheses: \
+                  `%s(%s)`; if `%s<%s>` is meant as a type, there are no type \
+                  aliases, and a constructor gives it a name of its own: \
+                  `%s(%s<%s>)`"
+                 name name data name data type_name name data)
+            "angle brackets apply a type, and what stands here is a constructor"
       | _ when side_by_side ->
           let at = parser.current.location in
           let as_in_ocaml = parser.current.kind = Token.LowerIdent "of" in
@@ -2567,49 +2639,65 @@ let parse_type_declaration ~doc parser : Ast.type_decl =
   in
   let name = name_tok.lexeme in
   let params =
+    let nothing_between ~brackets (open_tok : Token.token) (close : Token.token)
+        =
+      Diagnostics.fail
+        (Location.merge open_tok.location close.location)
+        ~hint:
+          (Printf.sprintf
+             "a type without parameters is written without %s: `type %s = …`"
+             brackets name)
+        (Printf.sprintf "`%s` has nothing between its %s" name brackets)
+    in
+    (* [type Option(a)], as Gleam writes it, and [type Option a], as Elm
+       does. The next token is the parenthesis or the first name. *)
+    let not_in_angle_brackets () =
+      let at = parser.current.location in
+      let rec names taken =
+        match parser.current.kind with
+        | LowerIdent name | UpperIdent name ->
+            read parser;
+            names (name :: taken)
+        | LParen | Comma ->
+            read parser;
+            names taken
+        | _ -> List.rev taken
+      in
+      let names = match names [] with [] -> [ "a" ] | names -> names in
+      Diagnostics.fail at
+        ~hint:
+          (Printf.sprintf "write `type %s<%s> = …`" name
+             (String.concat ", " names))
+        "the parameters of a type go in angle brackets"
+    in
     (* The token is read directly: [peek] would report invalid input after
        the name before the messages here. *)
     match parser.current.kind with
-    | LParen ->
+    | Less ->
         let open_tok = advance parser in
-        let params = comma_separated parser parse_type_parameter in
+        let params =
+          comma_separated ~closed_by:closes_angle parser parse_type_parameter
+        in
         let close =
-          expect parser Token.RParen
-            "`,` or `)` in this list of type parameters"
+          close_angle parser "`,` or `>` in this list of type parameters"
         in
         if params = [] then
-          Diagnostics.fail
-            (Location.merge open_tok.location close.location)
-            ~hint:
-              (Printf.sprintf
-                 "a type without parameters is written without parentheses: \
-                  `type %s = …`"
-                 name)
-            (Printf.sprintf "`%s` has nothing between its parentheses" name);
+          nothing_between ~brackets:"angle brackets" open_tok close;
         params
-    | (LowerIdent _ | Less)
+    | LessGreater ->
+        (* [type Option<> = …]. The lexer reads the two brackets as the
+           operator that joins two [String]s. *)
+        nothing_between ~brackets:"angle brackets" parser.current parser.current
+    | LParen when (peek_second parser).kind = Token.RParen ->
+        let open_tok = advance parser in
+        nothing_between ~brackets:"parentheses" open_tok parser.current
+    | LParen -> not_in_angle_brackets ()
+    | LowerIdent _
       when parser.current.location.position.line
            = name_tok.location.position.line ->
-        (* [type Option a], as Elm writes it, and [type Option<a>]. A name on
-           a later line is more likely the next declaration, after a type
-           that was left unfinished. *)
-        let at = parser.current.location in
-        let rec names taken =
-          match parser.current.kind with
-          | LowerIdent name | UpperIdent name ->
-              read parser;
-              names (name :: taken)
-          | Less | Comma ->
-              read parser;
-              names taken
-          | _ -> List.rev taken
-        in
-        let names = match names [] with [] -> [ "a" ] | names -> names in
-        Diagnostics.fail at
-          ~hint:
-            (Printf.sprintf "write `type %s(%s) = …`" name
-               (String.concat ", " names))
-          "the parameters of a type go in parentheses"
+        (* A name on a later line is more likely the next declaration, after
+           a type that was left unfinished. *)
+        not_in_angle_brackets ()
     | _ -> []
   in
   ignore

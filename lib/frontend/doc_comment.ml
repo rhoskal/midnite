@@ -98,3 +98,141 @@ let tag (line : string Ast.located) =
             };
         } )
   else None
+
+(* The runs of backticks in [lines], in order: the line each is on, by its
+   place in the list, where it starts in that line and how long it is. *)
+let backtick_runs (lines : string Ast.located list) =
+  List.concat
+    (List.mapi
+       (fun index (line : string Ast.located) ->
+         let text = line.node in
+         let length = String.length text in
+         let rec from offset =
+           if offset >= length then []
+           else if text.[offset] = '`' then
+             let rec past stop =
+               if stop < length && text.[stop] = '`' then past (stop + 1)
+               else stop
+             in
+             let stop = past offset in
+             (index, offset, stop - offset) :: from stop
+           else from (offset + 1)
+         in
+         from 0)
+       lines)
+
+(* The code spans of [lines], each as where it opens and where it closes: a
+   run of backticks opens one where a later run is as long, and the first
+   such run closes it. A run that nothing closes is text. *)
+let code_spans lines =
+  let rec pair = function
+    | [] -> []
+    | (line, offset, length) :: rest -> (
+        let rec closing = function
+          | [] -> None
+          | (line, offset, closes) :: after when closes = length ->
+              Some ((line, offset), after)
+          | _ :: after -> closing after
+        in
+        match closing rest with
+        | Some (closed, after) -> ((line, offset), closed) :: pair after
+        | None -> pair rest)
+  in
+  pair (backtick_runs lines)
+
+let bare_type (lines : string Ast.located list) =
+  let spans = code_spans lines in
+  let in_a_span place =
+    List.exists (fun (opens, closes) -> opens <= place && place <= closes) spans
+  in
+  let is_upper c = 'A' <= c && c <= 'Z' in
+  let is_letter c = is_upper c || ('a' <= c && c <= 'z') in
+  let is_name c = is_letter c || ('0' <= c && c <= '9') || c = '_' in
+  let on_line index (line : string Ast.located) =
+    let text = line.node in
+    let length = String.length text in
+    (* Where the name that starts at [start] ends: a capitalised name, with
+       the modules in front of it. *)
+    let rec name_stops stop =
+      if stop < length && is_name text.[stop] then name_stops (stop + 1)
+      else if stop + 1 < length && text.[stop] = '.' && is_upper text.[stop + 1]
+      then name_stops (stop + 1)
+      else stop
+    in
+    (* Where the type whose [<] is at [open_at] ends: after the [>] that
+       closes it, or else where its word does. The [>] of an arrow closes
+       nothing. *)
+    let type_stops open_at =
+      let rec closes depth index =
+        if index >= length then None
+        else
+          match text.[index] with
+          | '<' -> closes (depth + 1) (index + 1)
+          | '>' when index > 0 && text.[index - 1] = '-' ->
+              closes depth (index + 1)
+          | '>' ->
+              if depth = 1 then Some (index + 1)
+              else closes (depth - 1) (index + 1)
+          | _ -> closes depth (index + 1)
+      in
+      match closes 0 open_at with
+      | Some stop -> stop
+      | None ->
+          let rec word index =
+            if index < length && text.[index] <> ' ' then word (index + 1)
+            else index
+          in
+          word open_at
+    in
+    let rec from start =
+      if start >= length then None
+      else if
+        is_upper text.[start]
+        && (start = 0
+           || not (is_name text.[start - 1] || text.[start - 1] = '.'))
+      then
+        let stop = name_stops start in
+        if
+          stop + 1 < length
+          && text.[stop] = '<'
+          && (is_letter text.[stop + 1] || text.[stop + 1] = '(')
+          && not (in_a_span (index, start))
+        then (
+          let stop = type_stops stop in
+          (* A column is a character, and the text before the type can hold
+             some that are longer than a byte. *)
+          let characters = ref 0 in
+          String.iteri
+            (fun at c ->
+              if at < start && Char.code c land 0xC0 <> 0x80 then
+                incr characters)
+            text;
+          Some
+            (Ast.mk
+               {
+                 line.location with
+                 span =
+                   {
+                     start = line.location.span.start + start;
+                     stop = line.location.span.start + stop;
+                   };
+                 position =
+                   {
+                     line.location.position with
+                     column = line.location.position.column + !characters;
+                   };
+               }
+               (String.sub text start (stop - start))))
+        else from (max stop (start + 1))
+      else from (start + 1)
+    in
+    from 0
+  in
+  let rec first index = function
+    | [] -> None
+    | line :: rest -> (
+        match on_line index line with
+        | Some found -> Some found
+        | None -> first (index + 1) rest)
+  in
+  first 0 lines

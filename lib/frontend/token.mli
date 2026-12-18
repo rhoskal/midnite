@@ -64,9 +64,14 @@ type token_kind =
   | EqualEqual  (** [==] *)
   | NotEqual  (** [/=] *)
   | Less
+      (** [<], which compares two values, and after a type opens the list of
+          what it is applied to: [List<Int>] *)
   | LessEqual
-  | Greater
+  | Greater  (** [>], which compares two values, and closes such a list *)
   | GreaterEqual
+      (** [>=]. Where a [>] that closes such a list is written right in front of
+          a [=], the lexer reads the two as this token and the parser takes them
+          apart. *)
   | LParen
   | RParen
   | LBracket  (** [\[], which opens a list *)

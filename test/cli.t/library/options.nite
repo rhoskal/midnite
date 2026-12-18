@@ -1,5 +1,5 @@
 type Report =
-  Report(List(Int), List(Option(String)), List(Result(String, String)))
+  Report(List<Int>, List<Option<String>>, List<Result<String, String>>)
 
 # Half of an even number, or why an odd one has none.
 fun half(n) =

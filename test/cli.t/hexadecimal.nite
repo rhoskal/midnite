@@ -2,11 +2,11 @@ type Report =
   Report(
     sum : Int,
     negative : Int,
-    face : Option(Char),
+    face : Option<Char>,
     capital : Bool,
-    described : List(String),
+    described : List<String>,
     written : String,
-    read : Option(Int))
+    read : Option<Int>)
 
 # The number of a character, as `\u{41}` writes it.
 fun capital?(char) =

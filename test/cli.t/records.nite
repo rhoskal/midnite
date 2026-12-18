@@ -24,4 +24,4 @@ shapes =
 
 main = Report(shapes, widths = List.map(shapes, width))
 
-type Report = Report(shapes : List(Shape), widths : List(Float))
+type Report = Report(shapes : List<Shape>, widths : List<Float>)

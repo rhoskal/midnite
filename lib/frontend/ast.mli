@@ -65,10 +65,10 @@ type qualified = { qualifier : string located; name : string located }
 type type_expr_node =
   | TypeName of string * type_expr list
       (** A named type with the types it is applied to: [Int] has none,
-          [Option(a)] has one. *)
+          [Option<a>] has one. *)
   | TypeQualified of qualified * type_expr list
       (** A type of another module, by the module's name: [Shape.Shape],
-          [Option.Option(Int)]. *)
+          [Option.Option<Int>]. *)
   | TypeVariable of string
       (** A type variable such as [a]: a lowercase name that stands for any
           type. *)
@@ -261,7 +261,7 @@ type type_decl = {
   doc : doc option;  (** Its doc comment. *)
   name : string located;
   params : string located list;
-      (** The type variables the type takes, as in [Option(a)]. *)
+      (** The type variables the type takes, as in [Option<a>]. *)
   constructors : constructor_decl list;
   location : Location.t;
 }
@@ -397,7 +397,7 @@ val exposed_source : exposed -> string
 
 val type_expr_source : type_expr -> string
 (** [type_expr_source ty] is the type as it is written in source, such as
-    ["(Option(a)) -> Int"]. *)
+    ["(Option<a>) -> Int"]. *)
 
 val pattern_source : pattern -> string
 (** [pattern_source pattern] is the pattern as it is written in source, such as

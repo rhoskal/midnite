@@ -156,7 +156,7 @@ type ty =
   | Char
   | Named of string * ty list
       (** A declared type with the types it is applied to: [Bool], [Shape],
-          [Option(Int)]. A list is one of these: [List(Int)]. *)
+          [Option<Int>]. A list is one of these: [List<Int>]. *)
   | Function of ty list * ty
       (** The parameter types, then the result type: [(Int, Float) -> Bool]. *)
   | Variable of string
@@ -399,7 +399,7 @@ val signatures : checked -> string list
     with all of its annotations, without its definition and in source order:
     ["fun twice(f : (a) -> a, x : a) : a"] for a function, ["main : Int"] for a
     value, and a type declaration whole, on one line:
-    ["type Option(a) = Some(a) | None"], with the names of the data of a
+    ["type Option<a> = Some(a) | None"], with the names of the data of a
     constructor that has them: ["type Point = Point(x : Float, y : Float)"]. A
     function that has constraints ends with them:
     ["fun max(a : t, b : t) : t where t : Comparable"]. A foreign function is

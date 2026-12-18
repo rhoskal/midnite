@@ -40,7 +40,7 @@ String.length("") == 0
 ## `at`
 
 ```midnite
-fun at(text : String, ~index : Int) : Option(Char)
+fun at(text : String, ~index : Int) : Option<Char>
 ```
 
 The character at a position, counted from 0, or `None` when the text has no
@@ -109,7 +109,7 @@ String.pad_end("7", ~width = 3, ~fill = '.') == "7.."
 ## `to_list`
 
 ```midnite
-fun to_list(text : String) : List(Char)
+fun to_list(text : String) : List<Char>
 ```
 
 The characters, in order.
@@ -122,7 +122,7 @@ String.to_list("") == []
 ## `split`
 
 ```midnite
-fun split(text : String, ~separator : String) : List(String)
+fun split(text : String, ~separator : String) : List<String>
 ```
 
 The parts of the text between the places where `separator` is found, from
@@ -188,7 +188,7 @@ String.trim_end("  hi ") == "  hi"
 ## `to_int`
 
 ```midnite
-fun to_int(text : String) : Option(Int)
+fun to_int(text : String) : Option<Int>
 ```
 
 The `Int` that the text writes, or `None` when it writes none: a `-` or
@@ -204,7 +204,7 @@ String.to_int("") == None
 ## `to_float`
 
 ```midnite
-fun to_float(text : String) : Option(Float)
+fun to_float(text : String) : Option<Float>
 ```
 
 The `Float` nearest to the number that the text writes, or `None` when

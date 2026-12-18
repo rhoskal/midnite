@@ -1,4 +1,4 @@
-type Report = Report(List(Int), List(Bool))
+type Report = Report(List<Int>, List<Bool>)
 
 numbers = List.range(1, ~through = 1000000)
 

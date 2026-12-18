@@ -15,14 +15,14 @@ module Pair exposing
 ## Pair(1, "one") /= Pair(2, "two")
 ## List.partition([1, 2, 3], fn (n) -> n > 1) == Pair([2, 3], [1])
 ## ```
-type Pair(a, b) = Pair(a, b)
+type Pair<a, b> = Pair(a, b)
 
 ## The first of the two.
 ##
 ## ```
 ## Pair.first(Pair(1, "one")) == 1
 ## ```
-fun first(pair : Pair(a, b)) : a =
+fun first(pair : Pair<a, b>) : a =
   match pair with
   | Pair(value, _) -> value
   end
@@ -32,7 +32,7 @@ fun first(pair : Pair(a, b)) : a =
 ## ```
 ## Pair.second(Pair(1, "one")) == "one"
 ## ```
-fun second(pair : Pair(a, b)) : b =
+fun second(pair : Pair<a, b>) : b =
   match pair with
   | Pair(_, value) -> value
   end

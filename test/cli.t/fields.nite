@@ -24,4 +24,4 @@ main =
     , count = acme.owner.visits
     )
 
-type Report = Report(place : Point, boss : String, labels : List(String), count : Int)
+type Report = Report(place : Point, boss : String, labels : List<String>, count : Int)

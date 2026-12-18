@@ -38,7 +38,7 @@ Int.to_string(-7) == "-7"
 ## `to_char`
 
 ```midnite
-fun to_char(n : Int) : Option(Char)
+fun to_char(n : Int) : Option<Char>
 ```
 
 The character with that number, or `None` when no character has it: a

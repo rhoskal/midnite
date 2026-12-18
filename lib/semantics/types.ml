@@ -278,8 +278,8 @@ let printer types =
     | Char -> "Char"
     | Named (name, []) -> name
     | Named (name, arguments) ->
-        (* Applied the way a call is written: [Option(Int)]. *)
-        Printf.sprintf "%s(%s)" name
+        (* Applied between angle brackets: [Option<Int>]. *)
+        Printf.sprintf "%s<%s>" name
           (String.concat ", " (List.map print arguments))
     | Function (params, result) ->
         (* The result is a whole type, so a function that returns a function

@@ -32,7 +32,7 @@ by the stack, so each of them takes a list of any length.
 ## `empty?`
 
 ```midnite
-fun empty?(list : List(a)) : Bool
+fun empty?(list : List<a>) : Bool
 ```
 
 Whether the list has no elements.
@@ -45,7 +45,7 @@ not List.empty?([1])
 ## `length`
 
 ```midnite
-fun length(list : List(a)) : Int
+fun length(list : List<a>) : Int
 ```
 
 The number of elements.
@@ -58,7 +58,7 @@ List.length([]) == 0
 ## `first`
 
 ```midnite
-fun first(list : List(a)) : Option(a)
+fun first(list : List<a>) : Option<a>
 ```
 
 The first element, or `None` when the list is empty.
@@ -71,7 +71,7 @@ Option.with_default(List.first([]), ~fallback = 0) == 0
 ## `last`
 
 ```midnite
-fun last(list : List(a)) : Option(a)
+fun last(list : List<a>) : Option<a>
 ```
 
 The last element, or `None` when the list is empty.
@@ -84,7 +84,7 @@ Option.with_default(List.last([]), ~fallback = 0) == 0
 ## `at`
 
 ```midnite
-fun at(list : List(a), ~index : Int) : Option(a)
+fun at(list : List<a>, ~index : Int) : Option<a>
 ```
 
 The element at a position, counted from 0, or `None` when the list has no
@@ -99,7 +99,7 @@ List.at(["a", "b"], ~index = -1) == None
 ## `contains?`
 
 ```midnite
-fun contains?(list : List(a), ~element : a) : Bool where a : Eq
+fun contains?(list : List<a>, ~element : a) : Bool where a : Eq
 ```
 
 Whether an element of the list is equal to `element`.
@@ -112,7 +112,7 @@ not List.contains?([1, 2, 3], ~element = 4)
 ## `find`
 
 ```midnite
-fun find(list : List(a), f : (a) -> Bool) : Option(a)
+fun find(list : List<a>, f : (a) -> Bool) : Option<a>
 ```
 
 The first element that `f` is `True` for, or `None` when there is none.
@@ -125,7 +125,7 @@ List.find([1, 2, 3], fn (n) -> n > 3) == None
 ## `any?`
 
 ```midnite
-fun any?(list : List(a), f : (a) -> Bool) : Bool
+fun any?(list : List<a>, f : (a) -> Bool) : Bool
 ```
 
 Whether `f` is `True` for an element of the list.
@@ -138,7 +138,7 @@ not List.any?([], fn (n) -> n > 2)
 ## `all?`
 
 ```midnite
-fun all?(list : List(a), f : (a) -> Bool) : Bool
+fun all?(list : List<a>, f : (a) -> Bool) : Bool
 ```
 
 Whether `f` is `True` for every element of the list.
@@ -151,7 +151,7 @@ List.all?([], fn (n) -> n > 0)
 ## `map`
 
 ```midnite
-fun map(list : List(a), f : (a) -> b) : List(b)
+fun map(list : List<a>, f : (a) -> b) : List<b>
 ```
 
 What `f` makes of each element, in the same order.
@@ -164,7 +164,7 @@ List.map([1, 2], Int.to_string) == ["1", "2"]
 ## `filter`
 
 ```midnite
-fun filter(list : List(a), f : (a) -> Bool) : List(a)
+fun filter(list : List<a>, f : (a) -> Bool) : List<a>
 ```
 
 The elements that `f` is `True` for, in the same order.
@@ -176,7 +176,7 @@ List.filter([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == [2, 4]
 ## `partition`
 
 ```midnite
-fun partition(list : List(a), f : (a) -> Bool) : Pair(List(a), List(a))
+fun partition(list : List<a>, f : (a) -> Bool) : Pair<List<a>, List<a>>
 ```
 
 The elements that `f` is `True` for and the others, as a pair of lists,
@@ -189,7 +189,7 @@ List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
 ## `fold`
 
 ```midnite
-fun fold(list : List(a), f : (b, a) -> b, ~initial : b) : b
+fun fold(list : List<a>, f : (b, a) -> b, ~initial : b) : b
 ```
 
 One value made of the whole list. `f` takes the value so far and an
@@ -205,7 +205,7 @@ List.fold([], fn (sum, n) -> sum + n, ~initial = 0) == 0
 ## `reverse`
 
 ```midnite
-fun reverse(list : List(a)) : List(a)
+fun reverse(list : List<a>) : List<a>
 ```
 
 The same elements, from the last to the first.
@@ -217,7 +217,7 @@ List.reverse([1, 2, 3]) == [3, 2, 1]
 ## `take`
 
 ```midnite
-fun take(list : List(a), ~count : Int) : List(a)
+fun take(list : List<a>, ~count : Int) : List<a>
 ```
 
 The first `count` elements, or the whole list when it has no more.
@@ -232,7 +232,7 @@ List.take([1, 2, 3], ~count = -1) == []
 ## `drop`
 
 ```midnite
-fun drop(list : List(a), ~count : Int) : List(a)
+fun drop(list : List<a>, ~count : Int) : List<a>
 ```
 
 The list without its first `count` elements, or the empty list when it has
@@ -247,7 +247,7 @@ List.drop([1, 2, 3], ~count = 0) == [1, 2, 3]
 ## `flatten`
 
 ```midnite
-fun flatten(lists : List(List(a))) : List(a)
+fun flatten(lists : List<List<a>>) : List<a>
 ```
 
 The elements of every list, as one list.
@@ -259,7 +259,7 @@ List.flatten([[1, 2], [], [3]]) == [1, 2, 3]
 ## `zip`
 
 ```midnite
-fun zip(left : List(a), right : List(b)) : List(Pair(a, b))
+fun zip(left : List<a>, right : List<b>) : List<Pair<a, b>>
 ```
 
 The first elements of the two lists as a pair, then the second ones, and so
@@ -272,7 +272,7 @@ List.zip([1, 2, 3], ["a", "b"]) == [Pair(1, "a"), Pair(2, "b")]
 ## `unzip`
 
 ```midnite
-fun unzip(pairs : List(Pair(a, b))) : Pair(List(a), List(b))
+fun unzip(pairs : List<Pair<a, b>>) : Pair<List<a>, List<b>>
 ```
 
 The first parts of the pairs and their second parts, as a pair of lists,
@@ -285,7 +285,7 @@ List.unzip([Pair(1, "a"), Pair(2, "b")]) == Pair([1, 2], ["a", "b"])
 ## `range`
 
 ```midnite
-fun range(from : Int, ~through : Int) : List(Int)
+fun range(from : Int, ~through : Int) : List<Int>
 ```
 
 The whole numbers from `from` through `through`, both of them included, and
@@ -299,7 +299,7 @@ List.range(4, ~through = 1) == []
 ## `join`
 
 ```midnite
-fun join(list : List(String), ~separator : String) : String
+fun join(list : List<String>, ~separator : String) : String
 ```
 
 The `String`s of a list as one `String`, with `separator` between each
@@ -313,7 +313,7 @@ List.join([], ~separator = ", ") == ""
 ## `to_string`
 
 ```midnite
-fun to_string(chars : List(Char)) : String
+fun to_string(chars : List<Char>) : String
 ```
 
 The `String` of the characters of a list, in order.

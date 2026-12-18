@@ -63,8 +63,9 @@ raise it instead of working around the rule.
   with a name is always a `fun`: a value is never just an `fn`. Top-level
   values take no keyword. Local declarations go in one `let … in` block.
 - **Names.** `snake_case` for values and functions. Types and constructors are
-  capitalised, type variables are lowercase, and type parameters go in
-  parentheses: `List(a)`. A function that returns a `Bool` ends its name in
+  capitalised, type variables are lowercase, and what a type is applied to
+  goes in angle brackets: `List<a>`. Parentheses are for what a function or
+  a constructor is given. A function that returns a `Bool` ends its name in
   `?`: `empty?`, not `is_empty`. The compiler accepts both and checks that a
   name with a `?` is a function that returns a `Bool`.
 - **No shadowing.**
@@ -95,7 +96,8 @@ raise it instead of working around the rule.
   lines, and it stands directly above the header of a module, a type, a
   function or a top-level value, with no empty line between the two.
   Anywhere else it is an error: a `#` comment is for the reader of the code.
-  Its text is Markdown with the summary first, and an example in it is a
+  Its text is Markdown with the summary first, where a type with its
+  arguments stands between backticks, and an example in it is a
   line of Midnite that is `True`, written the way a file that uses the
   module writes it, so only what a module exposes has one. `midnite docs`
   checks the examples and writes the reference of a module from the doc
@@ -191,6 +193,13 @@ raise it instead of working around the rule.
   knows of examples.
 - The lexer never fails; invalid input becomes an error token that the parser
   reports. Expressions are parsed with a Pratt parser.
+- A `<` after the name of a type opens what the type is applied to. Nothing
+  else follows a type with one, and no type stands in an expression, so the
+  parser tells it from a comparison without looking ahead. The `>` that
+  closes the list can reach the parser as the first character of a `>=`,
+  and the parser takes that token apart where it waits for a `>`. Whatever
+  prints a type writes it this way too, so that what `midnite check` prints
+  still parses.
 - A doc comment is not a token. The lexer keeps its lines beside the token
   that follows them, and the parser holds them until that token is read: a
   declaration that carries a doc comment takes them first, and lines that

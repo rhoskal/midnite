@@ -64,7 +64,7 @@ let shape =
      type Shape = Circle(radius : Float) | Square(Float)\n\n\
      type Id = Id(Int)\n\n\
      ## Something in a box.\n\
-     type Box(a) = Box(a)\n\n\
+     type Box<a> = Box(a)\n\n\
      ## The area of a shape.\n\
      ##\n\
      ## See `largest` and `Shape.unit`.\n\
@@ -87,9 +87,9 @@ let drawing =
     "## What is drawn.\n\
      module Drawing exposing (Drawing, of_shapes, main)\n\n\
      import Shape exposing (Shape)\n\n\
-     type Drawing = Drawing(List(Shape))\n\n\
+     type Drawing = Drawing(List<Shape>)\n\n\
      ## A drawing of some shapes, as `Shape.Shape` has them.\n\
-     fun of_shapes(shapes : List(Shape), id : Shape.Id) = Drawing(shapes)\n\n\
+     fun of_shapes(shapes : List<Shape>, id : Shape.Id) = Drawing(shapes)\n\n\
      main = 1" )
 
 let script = ("main.nite", "import Drawing\nimport Shape\nmain = Shape.unit")
@@ -114,7 +114,7 @@ let test_pages () =
         Some "What is drawn.",
         [
           ("type Drawing", None);
-          ( "fun of_shapes(shapes : List(Shape), id : Shape.Id) : Drawing",
+          ( "fun of_shapes(shapes : List<Shape>, id : Shape.Id) : Drawing",
             Some "A drawing of some shapes, as `Shape.Shape` has them." );
           ("main : Int", None);
         ] );
@@ -124,7 +124,7 @@ let test_pages () =
           ( "type Shape = Circle(radius : Float) | Square(Float)",
             Some "A shape: a `Circle` or a `Square`." );
           ("type Id", None);
-          ("type Box(a)", Some "Something in a box.");
+          ("type Box<a>", Some "Something in a box.");
           ( "fun area(shape : Shape, ~scale : Float) : Float",
             Some "The area of a shape." );
           ( "fun largest(one : a, other : a) : a where a : Comparable",
@@ -306,7 +306,7 @@ let test_markdown_page () =
      ```\n\n\
      ## `Box`\n\n\
      ```midnite\n\
-     type Box(a)\n\
+     type Box<a>\n\
      ```\n\n\
      Something in a box.\n\n\
      ## `area`\n\n\
@@ -476,8 +476,8 @@ let test_html_links () =
      <p>A drawing of some shapes, as <a \
      href=\"Shape.html#Shape\"><code>Shape.Shape</code></a> has them.</p>\n\
      </dd>";
-  has "what a function type is written with is escaped" html
-    "List(Shape), id : Shape.Id) : Drawing</code>"
+  has "the angle brackets of a type are escaped" html
+    "List&lt;Shape&gt;, id : Shape.Id) : Drawing</code>"
 
 let documented source =
   let pages = pages [ ("M.nite", source) ] in
@@ -714,7 +714,7 @@ let test_examples_come_back () =
               ("T.nite:8:4 example$1", Some "left$1 right$1 Int");
               ("T.nite:9:4 example$2", None);
               ( "T.nite:15:4 example$3",
-                Some "left$3 right$3 List(Option(T.Size))" );
+                Some "left$3 right$3 List<Option<T.Size>>" );
               ("T.nite:16:4 example$4", None);
             ] );
         ]
@@ -741,8 +741,8 @@ let test_examples_come_back () =
           "fun right$1() : Int";
           "fun example$2() : Bool";
           "fun example$3() : Bool";
-          "fun left$3() : List(Option(T.Size))";
-          "fun right$3() : List(Option(T.Size))";
+          "fun left$3() : List<Option<T.Size>>";
+          "fun right$3() : List<Option<T.Size>>";
           "fun example$4() : Bool";
         ]
         (List.concat_map
@@ -1056,7 +1056,7 @@ let () =
           test_case "a list" `Quick
             (examples_fail_with
                "T.nite:6:4: an example in a doc comment is `True`, but this is \
-                a List(Bool)"
+                a List<Bool>"
                (with_example "[T.one == 1]"));
           test_case "a value of a type of the module" `Quick
             (examples_fail_with
@@ -1114,7 +1114,7 @@ let () =
           test_case "a type that nothing settles" `Quick
             (examples_fail_with
                "T.nite:6:4: `==` needs to know the type of what it compares, \
-                but nothing in this example says what `a` is in `Option(a)`"
+                but nothing in this example says what `a` is in `Option<a>`"
                (with_example "List.first([]) == None"));
           test_case "a call that the function does not take" `Quick
             (examples_fail_with

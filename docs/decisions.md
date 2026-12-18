@@ -114,10 +114,16 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   need the expected type to choose between them, and a type would then come
   from a use. Modules are the way to have two: the rule holds within a
   module, and between two of them the module's name says which.
-- **A constructor cannot be written the way another type is, and can
-  otherwise have its name.** `type Names = List(String)` is an error because
-  it reads as an alias and is not one: it declares a constructor `List`, and
-  `Names` and `List(String)` stay different types. `type Thing = Shape(Shape)`
+- **A constructor cannot be taken for another type with its arguments, and
+  can otherwise have its name.** `type Names = List(String)` is an error
+  because it reads as an alias and is not one: it declares a constructor
+  `List`, and `Names` and `List<String>` stay different types. It reads so
+  to whoever applies a type the way Gleam does, with parentheses; the alias
+  as this language would write it, `type Names = List<String>`, is an error
+  of its own, since what stands there is a constructor. With the
+  two written differently the rule is no longer needed to tell them apart.
+  It was kept as the stricter one, and dropping it breaks no program.
+  `type Thing = Shape(Shape)`
   cannot be read that way, since `Shape` takes no arguments, and naming a
   constructor after the type it wraps is common enough to keep. Forbidding
   every constructor that has the name of another type would be the simpler
@@ -139,10 +145,24 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   prints nothing that the parser would not take back. It is why `max` could
   not be generic before there was a `where` clause to write its constraint
   in, and the rule to hold the next feature of the type checker to.
-- **`List(a)`, not `List a` or `'a`.** Type application looks like a call, to
-  match the rest of the language. OCaml needs the apostrophe only because its
-  type names are lowercase too; here a capital letter already tells a type
-  from a type variable.
+- **`List<a>`, not `List(a)`, `List a` or `'a`.** Angle brackets hold what a
+  type is applied to, and parentheses hold what a function or a constructor
+  is given: values, or the types of those values. `List(a)` was the first
+  choice, as in Gleam, so that applying a type looked like a call. It gave
+  parentheses three jobs in one signature, the parameters of the `fun`, the
+  arguments of a type and the parameters of a function type, with the last
+  two side by side in `f : (a) -> Option(b)`. It also made a type and a
+  constructor one text, as in `type Pair(a, b) = Pair(a, b)`. A signature is
+  read more often than anything else in a library, and with the brackets it
+  is read at a glance. The price is three things. `<` and `>` each mean two
+  things, though never in one place: no type stands in an expression. The
+  `>` that closes a list can be the first character of a `>=` (see the
+  grammar constraints). And an applied type in the text of a doc comment is
+  HTML to Markdown, so it has to stand between backticks. `List[a]` costs
+  none of the three and was weighed: brackets are a list already, in a value
+  and in a pattern, and `list[i]` is still open. OCaml needs the apostrophe
+  only because its type names are lowercase too; here a capital letter
+  already tells a type from a type variable.
 - **Separate operators for `Int` and `Float`.** The operator alone tells the
   types, and the type checker needs no overloading. Inference depends on it:
   `fun double(x) = x * 2` needs no annotation because `*` can only mean
@@ -349,7 +369,7 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   the end fits them all and reads as the question it is. The price is the
   character: a `?` can never be an operator that follows a name directly,
   which gives up Rust's `value?` for passing a failure on and `Int?` for an
-  `Option(Int)`. Neither was wanted. The first leaves a function from the
+  `Option<Int>`. Neither was wanted. The first leaves a function from the
   middle, which an expression has no way to do, and the second is another
   spelling of a type that has one.
 - **The compiler holds the `?` to its word, and asks for it nowhere.** A name
@@ -534,7 +554,7 @@ that someone will want to reopen.
 - **A type prints the way the file being reported on would write it.** The
   same rule again. Always bare gives "expected a Shape, but this is a Shape"
   for two types from two modules, and always qualified gives
-  `Option.Option(Int)` in every message.
+  `Option.Option<Int>` in every message.
 - **`main` is listed to be run and cannot be imported.** If it were never
   listed, the command would reach a private name, and nothing in the header
   would say that the module can be run. If it were a name like any other, as
@@ -660,7 +680,7 @@ that someone will want to reopen.
   would have every call take apart an answer that is always there. Neither
   choice can be changed later without breaking programs, so the rule of
   picking the stricter one does not choose between them.
-- **`Result(value, error)`, the value first,** as in OCaml and Rust; Elm puts
+- **`Result<value, error>`, the value first,** as in OCaml and Rust; Elm puts
   the error first. It is "data first" once more: the value is what the type
   is about and what the functions over it will work on, and the error is the
   rest. It is hard to change once annotations are written against it.
@@ -673,7 +693,7 @@ that someone will want to reopen.
   language would overload.
 - **`Result.map` works on the value, and the error has `map_error`.** The
   value is what the type is about, so the plain name goes to it, by the same
-  rule that puts it first in `Result(value, error)`. `Result.with_default`
+  rule that puts it first in `Result<value, error>`. `Result.with_default`
   throws the error away without looking at it; a function that takes the
   error to make the default is one more that can be added.
 - **A primitive is declared in the library's source and implemented by each
@@ -752,11 +772,9 @@ reopen.
   fields, or from where the value is going, and the second is a type that
   comes from a use. `record Point(x : Float, y : Float)` would spare the name
   that `type Point = Point(…)` writes twice. It would also be a second way to
-  declare one thing, it would leave the named data of a type with several
-  constructors to `type` all the same, and it collides with the parameters of
-  a type, which stand in parentheses in the same place (see the grammar
-  constraints). The price is that name written twice, as in
-  `type Meters = Meters(Float)`.
+  declare one thing, and it would leave the named data of a type with several
+  constructors to `type` all the same. The price is that name written twice,
+  as in `type Meters = Meters(Float)`.
 - **The type of the value says which field a dot reads, and an annotation is
   required where nothing says the type and the name is shared.** This is the
   first place where a type decides what a name means; everywhere else the
@@ -1076,7 +1094,7 @@ are the choices in the rest that someone will want to reopen.
   stricter one does not choose among them. The strict choice was a separator
   that cannot be empty, a `Char`, as in OCaml's `split_on_char`, at the
   price of `", "` and `"\r\n"`.
-- **`String.split` returns a `List(String)`, although the list is never
+- **`String.split` returns a `List<String>`, although the list is never
   empty.** A type for a list that cannot be empty would say so, and was
   weighed. What it buys is one thing, a first element without an `Option`.
   What it costs is a second list type in a language without overloading: a
@@ -1371,6 +1389,15 @@ someone will want to reopen.
 - **HTML in a doc comment does not reach an HTML page.** CommonMark lets it
   through, and a reference is read by people who did not write the code:
   the day there are packages, it is someone else's script on their page.
+- **A type with its arguments stands between backticks in a doc comment.**
+  To CommonMark the `<a>` of a `List<a>` in a sentence is HTML, so an HTML
+  page left it out without a word, and a page in Markdown loses it wherever
+  it is shown. `Pair<a, b>` happens to survive, since no tag has a comma,
+  and a rule that follows what CommonMark takes for a tag would be one that
+  nobody could remember. So every applied type outside backticks is an
+  error: the stricter rule, and the one that says what to do. Rust's
+  `rustdoc` warns about the same slip. Showing HTML as the text it was
+  written as would have saved the HTML page and not the Markdown one.
 - **The library's reference is committed, and generated.** The tables of
   functions in the language reference were written by hand, and a doc
   comment beside each would be the same sentence a second time. So the
@@ -1417,7 +1444,17 @@ as chosen parses without conflicts. These are the walls nearby:
   conflict, apart from the binding above; a tuple type and a return
   annotation on a lambda conflict together.
 - **A standalone signature line** (`square : (Int) -> Int`) conflicts with
-  juxtaposed type application (`List a`). It parses cleanly with `List(a)`.
+  juxtaposed type application (`List a`). It parses cleanly with `List<a>`.
+- **The arguments of a type in angle brackets** parse without a conflict,
+  and so do its parameters: nothing that follows a type is a `<`, and no
+  type stands in an expression. Naming the types at a call would end that:
+  `f<Int>(x)` is two comparisons to a grammar, as C++ and Rust found. A
+  type comes from a definition and never from a use, so nothing asks for
+  it. The wall here is in the lexer. A `>` that closes a list can be written
+  right in front of a `=`, as in `x : List<Int>= []`, and the longest token
+  there is `>=`. Whitespace is not significant, so the parser takes that
+  token apart where it waits for a `>`. Two `>` in a row are two tokens
+  already, which an operator `>>` would have to respect.
 - **A `match` with no closing word** has one shift/reduce conflict: after
   `| A -> match y with | B -> 1`, a following `|` can continue either
   `match`. Two rules remove it. One is `end`, which was chosen. The other
@@ -1472,10 +1509,11 @@ as chosen parses without conflicts. These are the walls nearby:
   pattern, and a binding that starts with `{`.
 - **Walls that records found.** `point with (x = 1.0)` has 1 shift/reduce
   conflict with `match … with`. `point { x = 1.0 }` parses alone and has 1
-  with a binding that starts with `{`. `record Point(x : Float)` has 1 with
-  the parameters of a type, as in `record Box(a)(value : a)`, whether
-  `record` is reserved or not; for a type without parameters it parses, with
-  `record` left a name.
+  with a binding that starts with `{`. `record Point(x : Float)` had 1 with
+  the parameters of a type while those stood in parentheses, as in
+  `record Box(a)(value : a)`, whether `record` was reserved or not. With
+  them in angle brackets, `record Box<a>(value : a)` parses with `record`
+  reserved.
 - **Room that modules leave.** Each of these parses without conflicts: an
   import anywhere among the declarations, `exposing (..)` in a header or in
   an import, a new name for one import (`map as list_map`), constructors
@@ -1537,6 +1575,20 @@ as chosen parses without conflicts. These are the walls nearby:
   a program, and it parses without a new reserved word. A marker on the
   declaration is also the likeliest home for the opt-out, so the two are to
   be designed together, with the first collection that has keys.
+- **Type aliases.** There are none, and none is designed. What is new is
+  that one has a spelling to itself: with the arguments of a type in angle
+  brackets, `type Names = List<String>` can be nothing but an alias, since
+  the data of a constructor goes in parentheses. Today it is an error that
+  points to the wrapper, `type Names = Names(List<String>)`, which is a type
+  of its own and not a second name for one. Open, if an alias is wanted: one
+  of a type without arguments has no such spelling, because
+  `type Meters = Float` is a constructor without data to the parser, and
+  only the rule about a constructor with the name of a type stands in its
+  way, so what it meant would come from what is in scope. A message would
+  have to choose which of the two names it prints, where a type has had one
+  spelling in a file until now. And whether an alias takes parameters, as in
+  `type Pairs<a> = List<Pair<a, a>>`, and whether a header exposes it like a
+  type.
 - **Unicode's data in the library.** Nothing in the language or in the
   library consults a table of Unicode, and the functions over text were
   designed to keep it so. These wait for a decision about that: changing the

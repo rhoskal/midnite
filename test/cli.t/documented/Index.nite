@@ -2,4 +2,4 @@
 module Index exposing (pages)
 
 ## The pages that a name is on.
-fun pages(name : String) : List(Int) = []
+fun pages(name : String) : List<Int> = []

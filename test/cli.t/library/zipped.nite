@@ -1,11 +1,11 @@
 type Report =
   Report(
-    halves : Pair(List(Int), List(Int)),
-    none : Pair(List(Int), List(Int)),
-    zipped : List(Pair(String, Int)),
-    shorter : List(Pair(Int, String)),
-    empty : List(Pair(Int, Int)),
-    unzipped : Pair(List(String), List(Int))
+    halves : Pair<List<Int>, List<Int>>,
+    none : Pair<List<Int>, List<Int>>,
+    zipped : List<Pair<String, Int>>,
+    shorter : List<Pair<Int, String>>,
+    empty : List<Pair<Int, Int>>,
+    unzipped : Pair<List<String>, List<Int>>
   )
 
 names = ["a", "b", "c"]

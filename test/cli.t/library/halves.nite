@@ -1,4 +1,4 @@
-type Summary = Summary(Result(Int, String), Result(Int, String), Option(Float), Option(Float))
+type Summary = Summary(Result<Int, String>, Result<Int, String>, Option<Float>, Option<Float>)
 
 # Half of an even number, or why an odd one has none.
 fun half(n) =

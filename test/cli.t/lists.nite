@@ -1,4 +1,4 @@
-type Summary = Summary(List(Int), List(List(Float)), List(String), Bool)
+type Summary = Summary(List<Int>, List<List<Float>>, List<String>, Bool)
 
 fun push(list, element) = element :: list
 

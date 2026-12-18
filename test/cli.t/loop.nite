@@ -21,7 +21,7 @@ fun apply_all(functions, value, results) =
   | f :: rest -> apply_all(rest, value, f(value) :: results)
   end
 
-type Summary = Summary(Int, Bool, List(Int))
+type Summary = Summary(Int, Bool, List<Int>)
 
 main =
   Summary(

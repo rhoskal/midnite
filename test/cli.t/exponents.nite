@@ -4,8 +4,8 @@ type Report =
     thousandth : Float,
     negative : Float,
     avogadro : Float,
-    written : List(String),
-    read : List(Option(Float)),
+    written : List<String>,
+    read : List<Option<Float>>,
     same : Bool)
 
 main =

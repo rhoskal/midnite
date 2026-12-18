@@ -451,7 +451,7 @@ let identifier lexer =
           invalid
             (Printf.sprintf
                "a `?` can only end a name that starts with a lowercase letter; \
-                a value that may be missing has the type `Option(%s)`"
+                a value that may be missing has the type `Option<%s>`"
                stem)
       | None ->
           if is_upper then Token.UpperIdent lexeme else Token.LowerIdent lexeme)
