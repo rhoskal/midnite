@@ -44,6 +44,13 @@ default. Grant reads and writes separately. To copy a text file named
 just run run test/cli.t/files/Copy.nite --allow-read=original --allow-write=copy.txt
 ```
 
+To [check the library index](test/cli.t/index/Check.nite) from this
+repository without granting any writes:
+
+```sh
+just run run test/cli.t/index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md
+```
+
 See [docs/language.md](docs/language.md) for what the language supports so far,
 [docs/library](docs/library/index.md) for the reference of the standard
 library, and [docs/decisions.md](docs/decisions.md) for the reasoning behind

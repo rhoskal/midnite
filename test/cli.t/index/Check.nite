@@ -1,0 +1,14 @@
+module Check exposing (main)
+
+import Cli
+import File
+import Indexer as Index
+
+fun start() uses File.Read : Cli.Exit =
+  match Index.check() with
+  | Ok(True) -> Cli.Success
+  | Ok(False) -> Cli.Failure("The library index is out of date.")
+  | Err(problem) -> Cli.Failure(Index.describe(problem))
+  end
+
+main = Cli.program(start)

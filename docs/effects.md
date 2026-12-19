@@ -368,7 +368,8 @@ with the caller's handlers and returns its `Cli.Exit` as a value. This
 lets a [test](../test/cli.t/command/Verify.nite) supply a handler for a
 [program](../test/cli.t/command/Check.nite) the host cannot run on its own.
 
-Here is the planned read-only command for the indexer:
+Here is the [read-only command](../test/cli.t/index/Check.nite) for the
+[indexer](../test/cli.t/index/Indexer.nite):
 
 ```midnite
 import Cli
@@ -408,7 +409,22 @@ access to a path. `midnite run` accepts `--allow-read=PATH` and
 `--allow-write=PATH` independently, each repeatable and each empty by
 default. A program that checks an index needs to read both the sources and
 the old index. Updating it needs a separate write grant for the index,
-not for the sources.
+not for the sources. From the root of this repository:
+
+```sh
+midnite run test/cli.t/index/Check.nite \
+  --allow-read=stdlib --allow-read=docs/library/index.md
+midnite run test/cli.t/index/Update.nite \
+  --allow-read=stdlib --allow-read=docs/library/index.md \
+  --allow-write=docs/library/index.md
+```
+
+The [update](../test/cli.t/index/Update.nite) has no `uses` annotation.
+The compiler infers `File.Read, File.Write`. When the index is current,
+the command succeeds even without the last grant: it never attempts a
+write. When it is stale, the same command without that grant reports
+`Cannot write docs/library/index.md: permission denied.` The check cannot
+write, even with that grant: its action promises `uses File.Read`.
 
 The [host](../lib/host/files.ml) holds each granted directory open. A
 file grant holds the parent and a single name. The file need not exist yet:
@@ -827,7 +843,7 @@ for every instantiation.
    - **[State](language.md#handler-state) (built).** Share state across
      groups of one handler, keep nested states separate, and let functions
      in answers and state escape with snapshots.
-5. **Real applications (in progress).**
+5. **Real applications (built).**
    - **[Managed entry](language.md#command-line-programs) (built).** `Cli`,
      actions, exits and launch by checked type. Only `midnite run` checks
      that the host can supply the action's groups.
@@ -840,8 +856,8 @@ for every instantiation.
      neither.
    - **[Files and permissions](#file-permissions) (built).** The host answers
      `File.Read` and `File.Write` under separate grants, both empty by default.
-   - **Index generator (planned).** Run it against the filesystem without
-     a translator.
+   - **Index generator (built).** Run the same code under in-memory handlers
+     and against the filesystem without a translator.
 6. **Structured concurrency later.** Suspension, scheduling, cancellation,
    resource lifetimes and how child tasks inherit handlers are not settled.
    Neither concurrency nor a type class mechanism is a prerequisite here.
@@ -923,15 +939,21 @@ the writable command and supplies its own answer for the write.
 
 The [indexer](../test/cli.t/index/Indexer.nite) uses the standard
 [`File`](library/File.md). Its [handlers](../test/cli.t/index/Memory.nite) keep
-the files in memory. The test supplies the real library sources in reverse
-order and compares the entire Markdown index with the one from
-`midnite docs --library`. Starting with no index,
+the files in memory. Starting with no index,
 [two updates](../test/cli.t/index/Example.nite) give `Ok(Updated)` and
 `Ok(Unchanged)` and count one write. The same
 program checks a stale index, a malformed source, a watcher called under
 the original, draft and restored contents, and a single staged write
 first denied and then accepted. The plan that holds it needs `File.Read`;
-calling the function in the plan needs `File.Write`.
+calling the function in the plan needs `File.Write`. A denied read of the
+old index stops the plan, whereas a missing index gives a plan to write it.
+
+The [CLI tests](../test/cli.t/run.t) run both commands on a copy of the
+real library sources. They compare the entire Markdown index to the one
+from `midnite docs --library` and the [checked-in page](library/index.md).
+They also check the two permission failures separately, an update with no
+change and no write grant, and a malformed source leaving a stale page
+untouched even with write permission.
 
 In a separate check, four nested handlers each selected any nonempty
 subset of three groups, with or without state. Initializers called an

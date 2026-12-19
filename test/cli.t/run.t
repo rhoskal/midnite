@@ -3138,8 +3138,8 @@ The reference of the standard library comes out of the compiler.
 An indexer in Midnite. The plan needs only reads; a write is a function
 inside its result. Updating needs both. Handlers supply the answers from
 memory. Starting without an index, two updates write exactly once. The
-examples also try a stale index, a malformed source, a draft, and a single
-staged write under two different permissions.
+examples also try a stale index, a malformed source, a draft, a single
+staged write under two different permissions and a denied index read.
 
   $ midnite check index/Indexer.nite | tail -n 4
   fun render() uses File.Read : Result<String, Problem>
@@ -3155,28 +3155,62 @@ staged write under two different permissions.
   fun with_files(initial : List<Source>, run : () uses F.Read, F.Write, e -> a) uses e : Pair<a, List<Source>>
   fun with_draft(draft : Source, run : () uses F.Read, e -> a) uses F.Read, e : a
   $ midnite test index/Example.nite
-  The 4 examples of index/Example.nite are `True`
+  The 5 examples of index/Example.nite are `True`
 
-Give the same handlers the actual library sources in reverse order. Only
-the test reads from disk. Compare the entire index with the one from the
-doc comments above.
+Run the same indexer against real files in a scratch tree. Check promises
+only reads. Update imports no File itself, but its action needs both groups.
+Both commands need to read the previous index. A denied read is not evidence
+that it is missing, even with permission to write it.
 
-  $ midnite build index/Example.nite -o catalog/Example.mjs
-  Compiled index/Example.nite to catalog/Example.mjs
-  $ node --input-type=module -e '
-  > import { readdirSync, readFileSync } from "node:fs";
-  > import { empty, put, with_sources } from "./catalog/Memory.mjs";
-  > import { render } from "./catalog/Indexer.mjs";
-  > const directory = "../../stdlib/";
-  > let files = empty;
-  > for (const path of readdirSync(directory).sort()) {
-  >   if (path.endsWith(".nite")) files = put(files, "stdlib/" + path, readFileSync(directory + path, "utf8"));
-  > }
-  > const page = with_sources(files, render);
-  > if (page.$ !== "Ok") throw new Error(JSON.stringify(page));
-  > process.stdout.write(page.$0);
-  > ' > rendered.md
-  $ cmp reference/library/index.md rendered.md
+  $ midnite check index/Check.nite
+  fun start() uses File.Read : Cli.Exit
+  main : Cli.Program<() uses File.Read -> Cli.Exit>
+  $ midnite check index/Update.nite
+  fun start() uses File.Read, File.Write : Cli.Exit
+  main : Cli.Program<() uses File.Read, File.Write -> Cli.Exit>
+  $ mkdir -p stdlib docs/library
+  $ cp ../../stdlib/*.nite stdlib/
+  $ echo 'Not a module' > stdlib/README.md
+  $ midnite run index/Check.nite
+  Cannot read stdlib: permission denied.
+  [1]
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-write=docs/library/index.md
+  Cannot read docs/library/index.md: permission denied.
+  [1]
+  $ midnite run index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md
+  The library index is out of date.
+  [1]
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md
+  Cannot write docs/library/index.md: permission denied.
+  [1]
+  $ test ! -e docs/library/index.md
+
+Grant the one write, then take it away. The entire page must match both the
+one generated above and the checked-in reference. Updating again needs no
+write permission because the index is current.
+
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md --allow-write=docs/library/index.md
+  $ cmp reference/library/index.md docs/library/index.md
+  $ cmp ../../docs/library/index.md docs/library/index.md
+  $ midnite run index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md
+
+A stale page fails the check without changing it. An error in a source
+stops even a permitted update. Fix it and the update replaces the page.
+
+  $ echo stale > docs/library/index.md
+  $ midnite run index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md --allow-write=docs/library/index.md
+  The library index is out of date.
+  [1]
+  $ echo 'module Broken' > stdlib/Broken.nite
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md --allow-write=docs/library/index.md
+  No module summary in stdlib/Broken.nite.
+  [1]
+  $ cat docs/library/index.md
+  stale
+  $ rm stdlib/Broken.nite
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md --allow-write=docs/library/index.md
+  $ cmp reference/library/index.md docs/library/index.md
 
 The library reference as HTML, too.
 

@@ -1136,6 +1136,12 @@ line endings if present. Invalid text or a name that is not UTF-8 gives
 `File.Write`. It creates or overwrites a file without adding a newline or
 creating any directories. A failed write can have changed the file.
 
+The [index checker](../test/cli.t/index/Check.nite) needs to read the
+sources and the old index. The [updater](../test/cli.t/index/Update.nite)
+needs the same reads and may write the index. If it is already current,
+the updater succeeds with just the two read grants. See
+[how to run both](effects.md#file-permissions).
+
 These grants govern the standard `File` operations of `midnite run`. They
 are **not a sandbox for untrusted code**. They do not restrict the compiler's
 own file access, Node.js or the standard streams. A [handler](#handlers)

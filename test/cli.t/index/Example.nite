@@ -5,6 +5,7 @@ module Example exposing
   , malformed?
   , preview?
   , staged?
+  , permissions?
   )
 
 import File
@@ -106,6 +107,32 @@ fun staged?() =
       in
       denied == Err(File.Denied("docs/library/index.md")) and attempts == 1 and
       untouched == empty and result == Ok(Unit) and
-      Result.map_error(actual, Index.Access) == with_sources(sample, Index.render)
+      Result.map_error(actual, Index.Reading) == with_sources(sample, Index.render)
   | _ -> False
   end
+
+## A denied read is not a missing file. Only the latter leads to a write.
+##
+## ```
+## Example.permissions?()
+## ```
+fun permissions?() =
+  let
+    target = "docs/library/index.md"
+    denied = File.Denied(target)
+    fun without_index_read() =
+      handle Index.update() with
+      | File.list(directory) -> File.list(directory)
+      | File.read(path) ->
+          if path == target then
+            Err(denied)
+          else
+            File.read(path)
+      end
+    fun both() = [without_index_read(), Index.update()]
+    fun counted() = count_writes(both)
+    Pair(results, attempts) =
+      with_sources(sample, fn () -> Memory.deny_writes(counted))
+  in
+  results == [Err(Index.Reading(denied)), Err(Index.Writing(denied))] and
+  attempts == 1

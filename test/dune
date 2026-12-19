@@ -28,4 +28,5 @@
 (cram
  (deps
   %{bin:midnite}
+  %{project_root}/docs/library/index.md
   (glob_files %{project_root}/stdlib/*.nite)))
