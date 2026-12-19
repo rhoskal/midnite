@@ -1,0 +1,76 @@
+# The test supplies a function that records its argument and gives it back.
+fun choose(note, name) =
+  let chosen = note(name) in
+  fn (_, _) -> note("call " <> chosen)
+
+fun direct(note) = choose(note, "first")(note("input"), note("extra"))
+
+fun piped(note) =
+  note("input")
+  |> choose(note, "first")(note("extra"))
+
+fun bound(note) =
+  let input = note("input") in
+  input
+  |> choose(note, "first")(note("extra"))
+
+fun chain(note) =
+  note("input")
+  |> choose(note, "first")(note("a"))
+  |> choose(note, "second")(note("b"))
+
+fun parts(note) =
+  Pair(note(1) + note(2) * note(3), note(4) :: note(5) :: [note(6), note(7)])
+
+type Point = Point(x : Int, y : Int, z : Int)
+
+fun update(note) =
+  Point(
+    ..Point(x = note(1), y = note(2), z = note(3)),
+    x = note(4),
+    z = note(5)
+  )
+
+fun branches(note) =
+  if (note(1) == 1 or note(2) == 2) xor (note(3) == 0 and note(4) == 4) then
+    match note(5) with
+    | 0 -> note(6)
+    | _ -> note(7)
+    end
+  else
+    note(8)
+
+fun callbacks(note) =
+  let
+    fun even?(n) = note(n) mod 2 == 0
+    mapped = List.map([1, 2], note)
+    filtered = List.filter([3, 4], even?)
+    Pair(yes, no) = List.partition([5, 6], even?)
+  in
+  List.fold(
+    mapped ++ filtered ++ yes ++ no,
+    fn (sum, n) -> sum + note(n),
+    ~initial = 0
+  )
+
+fun searches(note) =
+  let
+    fun even?(n) = note(n) mod 2 == 0
+    found = List.find([1, 2, 3], even?)
+    any = List.any?([4, 5], even?)
+    all = List.all?([6, 7, 8], even?)
+  in
+  Pair(found, Pair(any, all))
+
+fun loop(note) =
+  let
+    fun count(n, ~total) =
+      if n == 0 then
+        total
+      else
+        note(n - 1)
+        |> count(~total = total + note(n))
+  in
+  count(3, ~total = 0)
+
+main = loop(fn (n) -> n)

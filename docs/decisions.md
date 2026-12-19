@@ -958,6 +958,13 @@ rest that someone will want to reopen.
   either, as in Gleam's `x |> f(a, _)`: it would be a second way to write an
   anonymous function, and `_` has no value here. A value that is not the
   first argument of the next step gets a name.
+- **A pipe keeps the [evaluation order](language.md#evaluation-order) of a
+  call.** In `read() |> first()() |> second()()`, `second()` runs before
+  `first()` and both before `read()`. The functions they give back are
+  called in pipeline order. Reading first would be natural on the page,
+  but then rewriting the pipe as `second()(first()(read()))` could change
+  the program. Even in pure code it could change which arithmetic error
+  stops it. A `let` already says what has to happen first.
 - **A piped call gives its named arguments by name.** The pipe could have
   let them go, on the grounds that a pipeline is short. A pipeline is where
   a call is read fastest, and `|> List.take(3)` is the call that the names

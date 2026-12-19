@@ -231,6 +231,54 @@ Functions are values. They can be passed, returned and written in place with
   $ node --input-type=module -e 'import { adder, twice } from "./functions.mjs"; console.log(adder(1)(2), twice((x) => x * 3, 2));'
   3 18
 
+A call works out the function first, then its arguments from left to right,
+even the ones it does not use. A pipe is the same call. In a chain, the
+last function is chosen first but called last. A `let` can put the input
+first. The callback also shows the order in data, branches and a loop.
+
+  $ midnite run evaluation.nite
+  6
+  $ midnite build evaluation.nite -o evaluation/evaluation.mjs
+  Compiled evaluation.nite to evaluation/evaluation.mjs
+  $ node --input-type=module -e '
+  > import * as test from "./evaluation/evaluation.mjs";
+  > const calls = ["direct", "piped", "bound", "chain"];
+  > for (const name of [...calls, "parts", "update", "branches", "callbacks", "searches", "loop"]) {
+  >   const seen = [];
+  >   test[name](value => { seen.push(value); return value; });
+  >   console.log(name + ":", seen.join(", "));
+  > }
+  > '
+  direct: first, input, extra, call first
+  piped: first, input, extra, call first
+  bound: input, first, extra, call first
+  chain: second, first, input, a, call first, b, call second
+  parts: 1, 2, 3, 4, 5, 6, 7
+  update: 1, 2, 3, 4, 5
+  branches: 1, 3, 5, 7
+  callbacks: 1, 2, 3, 4, 5, 6, 1, 2, 4, 6, 5
+  searches: 1, 2, 4, 6, 7
+  loop: 2, 3, 1, 2, 0, 1
+
+Even without a callback, which expression stops the program tells the order.
+
+  $ cat > stop.nite << EOF
+  > fun add(n) = fn (x) -> x + n
+  > main = (1 div 0) |> add(2 ^ -1)()
+  > EOF
+  $ midnite run stop.nite
+  runtime error: negative exponent
+  midnite: the program exited with code 1
+  [123]
+  $ cat > stop.nite << EOF
+  > fun add(n) = fn (x) -> x + n
+  > main = let input = 1 div 0 in input |> add(2 ^ -1)()
+  > EOF
+  $ midnite run stop.nite
+  runtime error: division by zero
+  midnite: the program exited with code 1
+  [123]
+
 Type annotations are optional, and a function can work for more than one
 type. In JavaScript it is an ordinary function.
 

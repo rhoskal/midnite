@@ -6,6 +6,10 @@ The list comes first, and a function that is applied to its elements
 after it. Every other value is given by name. No function here is bounded
 by the stack, so each of them takes a list of any length.
 
+A function applied to the elements is called once per element, from
+first to last. `List.find` and `List.any?` stop at the first `True`,
+and `List.all?` at the first `False`.
+
 - `empty?`: Whether the list has no elements.
 - `length`: The number of elements.
 - `first`: The first element, or `None` when the list is empty.

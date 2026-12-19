@@ -357,6 +357,29 @@ A name cannot be redefined while another definition of it is in scope: no
 shadowing of top-level names, parameters, enclosing `let` bindings or the
 names that a [pattern](#patterns) introduces.
 
+### Evaluation order
+
+`Pair(read(), read())` calls `read` twice, the call on the left first.
+`let n = read() in Pair(n, n)` calls it once. Each time an expression is
+reached, each of its parts is worked out once unless skipped. A
+[run-time failure](#failures-at-run-time) stops the program there.
+
+- **A call works out the function first, then its arguments from left to
+  right, then calls it.** Even an argument for `_` is worked out. A
+  [pipe](#the-pipe-operator) has the order of the call it stands for.
+- **Constructor arguments and list elements go from left to right.** An
+  [update](#fields) works out the old value first, then the new field
+  values in the order written.
+- **A binary operator other than `|>` works out the left side first,** even
+  when it groups from the right: `a() :: b() :: rest()` calls `a`, `b`,
+  then `rest`. `and` skips the right side when the left is `False`, and
+  `or` skips it when the left is `True`. `xor` needs both.
+- **An `if` works out its condition and a `match` its subject,** then only
+  the chosen branch.
+- **A `let` works out its bindings in order,** then the expression after
+  `in`, unless a [fallible binding](#fallible-bindings) fails first.
+  Defining a `fun` or making an `fn` does not run its body.
+
 ### Underscore
 
 `_` on its own says that something is there and is not used. It can stand
@@ -690,8 +713,9 @@ value of an imported module.
   and then to call the function.** In a `let`, that includes the right sides
   of `=` on values and of `<-`, not the bodies of local functions that are
   only being defined. Both branches of an `if` count, and every branch of
-  a `match`. The compiler does not try to prove that an operation never
-  runs. Calling `List.map([], live())` still needs `Time`.
+  a `match`. Requirements say neither how often an operation runs nor in
+  [what order](#evaluation-order). The compiler does not try to prove that
+  an operation never runs. Calling `List.map([], live())` still needs `Time`.
 
 A function can pass on the requirements of a callback without naming a
 single group. Here are three signatures:
@@ -1983,6 +2007,11 @@ main =
   the arguments that are written. A pipe is another way to write a call and
   nothing more: the types, the names of the arguments and what the program
   does are those of the call.
+- **The function is worked out before the piped value.** By the usual
+  [evaluation order](#evaluation-order), `read() |> choose()(extra())` is
+  `choose()(read(), extra())`: first `choose` runs, then `read`, then
+  `extra`, then the function that `choose` returned. To read first, write
+  `let input = read() in input |> choose()(extra())`.
 - **What stands on the right is a call, with its parentheses:**
   `numbers |> List.length()`. A function is called with parentheses here as
   everywhere, and a name without them is the function as a value, so
@@ -3082,6 +3111,10 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
 - **The data comes first,** and a function that works on it after it:
   `List.map(list, f)`. The function that `List.fold` takes follows the same
   rule, with the value so far in front of the element.
+- **`List` calls the function once per element, from first to last.**
+  `List.find` and `List.any?` stop at the first `True`, and `List.all?` at
+  the first `False`. `List.map` goes on after an `Err` or a `None`: it is
+  one of the answers in the list.
 - **A function that may have no answer returns an `Option`:** `List.first`,
   `List.last`, `List.at` and `List.find`, and `String.at`, `String.to_int`
   and `String.to_float`. No function here stops a program, short of a
