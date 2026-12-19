@@ -1,0 +1,22 @@
+module Jobs exposing
+  ( apply
+  , later
+  , repeat
+  )
+
+fun apply(x, f) = f(x)
+
+fun later(f) =
+  let
+    fun step(x) =
+      x
+      |> apply(f)
+  in
+  fn (x) -> step(x)
+
+fun repeat(n, f, ~start) =
+  if n == 0 then
+    start
+  else
+    n - 1
+    |> repeat(f, ~start = f(start))

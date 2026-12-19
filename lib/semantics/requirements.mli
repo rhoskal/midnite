@@ -39,8 +39,8 @@ type bounds = {
   allowed : group list option;
       (** Its upper bound, or [None] if it can take any groups. *)
   passes_to : (variable * group list) list;
-      (** Every other visible invocation it reaches, each with the groups that
-          need not pass to it. *)
+      (** Every other visible invocation it reaches, each with the groups
+          allowed here that need not pass to it. *)
 }
 (** All three conditions hold together. Lists of groups are in name order. *)
 

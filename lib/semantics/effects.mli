@@ -42,6 +42,16 @@ val call :
   scope -> Location.t -> Types.invocation -> inside:Types.invocation -> unit
 (** Pass the requirements of this invocation to the enclosing body. *)
 
+val handling :
+  scope ->
+  Location.t ->
+  groups:string list ->
+  inside:Types.invocation ->
+  Types.invocation
+(** A fresh invocation for the target of a [handle], in the same scope. Only its
+    immediate requirements, less [groups], pass to [inside]. The answers are
+    checked in [inside] itself. *)
+
 type scheme
 (** The ordinary type together with the bounds and paths among its arrows. *)
 

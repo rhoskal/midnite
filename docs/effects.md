@@ -6,8 +6,11 @@ checks [invocation requirements](language.md#invocation-requirements),
 including effect groups, operation signatures, `uses` and
 [`fits` bounds](language.md#bounds-on-effect-variables) across modules.
 `check` and `docs` [write these contracts](#writing-the-contract) as signatures.
-[Handlers](#handlers), host operations and [managed programs](#managed-programs)
-are designs, not running code. See the [milestones](#implementation-plan).
+[Handlers](#handlers), including [state](#state-without-a-reference), are
+built. The JavaScript backend compiles operations and passes
+[the caller's handlers](#calling-convention). Host operations and
+[managed programs](#managed-programs) are still plans.
+See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
 facts. A caller can supply the filesystem, deal with the failure, do both or
@@ -223,8 +226,9 @@ the providers, and the checker say which ones must be there.
 
 ## Handlers
 
-**Not built.** A handler interprets operations in one expression. A reusable
-handler is an ordinary function. Here the clock has a single operation:
+A [handler](language.md#handlers) interprets operations in one expression.
+A reusable handler is an ordinary function. Here the clock has a single
+operation:
 
 ```midnite
 fun fixed(run : () uses Clock.Time, e -> a) uses e : a =
@@ -275,6 +279,9 @@ and reads must then say so. Group boundaries are a library decision, as is
 whether removal belongs with writing.
 
 ### State without a reference
+
+A [state binding](language.md#handler-state) lets the answers share one
+value.
 
 ```midnite
 fun count_writes(run) =
@@ -349,7 +356,7 @@ Launching an action like this one is not built:
 ```midnite
 import Cli
 import File
-import Index
+import Indexer as Index
 
 fun start() uses File.Read : Cli.Exit =
   match Index.check() with
@@ -381,8 +388,8 @@ main = Cli.program(start)
 Keep [Midnite's ordinary inference](language.md#type-inference). Borrow the
 separation of invocation effects from results from Koka, and use directional
 constraints from work on subeffects. The compiler uses this rank-1 model
-for calls and function values. The handler rule is a proposal. The graph
-argument below is not a soundness or principal-typing proof for the language.
+for calls, function values and handlers. The graph argument
+below is not a soundness or principal-typing proof for the language.
 
 ### Immediate and latent requirements
 
@@ -398,10 +405,20 @@ the spelling, not the identity. A set does not encode stack depth.
   of the callee. Do not charge it for invoking every function inside its
   arguments or answer. A conditional covers its condition and both possible
   branches even though only one runs. Likewise for `match` and `<-`.
-- For a future handler covering groups `M`, with target requirements `T`, initial
-  requirements `I` and branch requirements `Bᵢ`, the immediate requirement
-  is `I ∪ (T ∖ M) ∪ B₁ ∪ … ∪ Bₙ`. Never subtract `M` from a returned
-  function's type, the initializer or the answers.
+- For a handler covering groups `M`, with target requirements `T` and
+  branch requirements `Bᵢ`, the immediate requirement is
+  `(T ∖ M) ∪ B₁ ∪ … ∪ Bₙ`. Give the target a fresh invocation in the same
+  scope, not a generalization boundary. Stop `M` only on its way out to the
+  enclosing invocation. Check the answers in that enclosing invocation.
+  Never subtract `M` from a returned function's type. A state initializer
+  contributes its own requirements `I` unmasked too.
+- The initializer and every next state flow into one common type, as do
+  the elements of a list. Bind the current state at that type in every
+  answer and return it as the second part of the result. For instance, in
+  `handle now() with f = x | now() -> Pair(f(), y) end`, both `x` and `y`
+  contribute to what `f()` needs. Neither has to allow what the other needs.
+  An answer that stores `fn () -> f() + roll()` instead gives a cycle in
+  the flow of requirements, not a recursive value.
 - Check actual functions against expected functions **directionally**:
   ordinary shapes agree, parameters reverse direction, results preserve it,
   and actual invocation requirements must fit the expected allowance.
@@ -620,8 +637,15 @@ its own spelling. Translate the whole contract, including the groups that
 limit a callback or stop on the way to one result but not another. Otherwise
 an unrelated group of the same name could satisfy a promise. These are
 also the places to check for private groups before exposing a name.
+
+Once the maxima have been computed, keep only groups a source can need in
+its masks: if `x ⊆ U`, then `x ∖ M = x ∖ (M ∩ U)`. For example, a pure
+callback cannot need a private clock, even if one helper allows it. If only
+the printer dropped the clock, a function could fail the visibility check
+yet pass with its printed signature copied onto it.
+
 [Exposing the operations together](language.md#what-a-module-exposes)
-leaves a future handler able to name every operation it must answer.
+lets a handler name every operation it must answer.
 
 ### Writing the contract
 
@@ -744,10 +768,18 @@ for every instantiation.
      against the original bodies and their callers.
    - **Library (built).** The callback contracts in `List`, `Option` and
      `Result` pass on what the callback needs. The bodies did not change.
-4. **Handlers.** Settle evaluation order and the calling convention. Start
-   with stateless, exhaustive handlers and explicit forwarding. Add state,
-   nesting, then tests of escaping functions at different handler depths.
-   Fully handled programs should need no external permissions.
+4. **Handlers (built).** Fully handled programs need no external permissions.
+   - **[Evaluation order](language.md#evaluation-order) (built).** The
+     [CLI tests](../test/cli.t/evaluation.nite) trace calls, including a
+     pipeline whose functions are themselves the results of calls.
+   - **[Calling convention](#calling-convention) (built).** Pass handlers
+     at each invocation, including calls through the standard library.
+   - **[Stateless handlers](language.md#handlers) (built).** Check coverage,
+     answers and requirements. Run fully handled programs, including explicit
+     forwarding, nesting and escaping functions.
+   - **[State](language.md#handler-state) (built).** Share state across
+     groups of one handler, keep nested states separate, and let functions
+     in answers and state escape with snapshots.
 5. **Real applications.** Introduce `Cli`, `Console`, `File`, host providers
    and managed `midnite run`. Settle library names and exports, supported
    groups and how the program type carries the action's requirements.
@@ -756,30 +788,82 @@ for every instantiation.
    resource lifetimes and how child tasks inherit handlers are not settled.
    Neither concurrency nor a type class mechanism is a prerequisite here.
 
-### Two decisions before executing effects
+### Calling convention
 
-- **Order.** The order of a `let` is settled. Specify the order for operands,
-  constructors, list elements, updates, callees and arguments across all
-  backends. Test `Pair(read(), read())`, `[update(), update()]` and
-  `read() |> choose()()`. The [pipe rule](language.md#the-pipe-operator)
-  says the last one means `choose()(read())`. If the callee is evaluated
-  first, `choose()` runs before `read()`. Do not silently assume both
-  textual pipeline order and callee-first equivalence. Effect sets settle
-  neither timing nor order.
-- **Runtime representation.** A reference translation passed dictionaries
-  and state `w` and returned `Pair<answer, w>`. A handler added a frame
-  `Pair<local, w>`. This works until a monomorphic local function value is
-  called on two different stack shapes: its first use fixes the hidden
-  type. Separating captured data from a generic invocation function worked
-  for a limited set of closures. Compare a uniform hidden environment,
-  evidence passing, specialization and hybrids. Do not generalize ordinary
-  values just to fix a backend translation. Keep pure calls inexpensive,
-  avoid process-global handler state and leave room for suspension.
+A function captures its data when it is made. Its caller supplies the
+handlers when it is called, in one hidden argument. The same convention
+works for a pure function, an operation passed as a value and a function
+like `List.map` that must pass the context on to its callback. There is
+no process-wide handler stack.
+
+In [JavaScript](language.md#javascript-output) the argument comes last.
+Omit it at a known pure call, and omit the parameter where the function
+never reads it. A loop keeps it from one turn to the next. A module that
+declares no effects still forwards the argument at a call that can need it,
+even if none of today's callers supplies an operation.
+
+An operation searches linked frames for its group by the group's full
+name, not its spelling in the caller. Its place in the group selects the
+branch. The first frame that answers runs the branch with **that frame's
+parent**, not with the caller's context. This skips the whole answering
+handler and any handlers installed inside it. A `handle` expression adds a
+frame for its target, not for its answers. It cannot turn a recursive call
+in the target into a jump that would discard the new frame.
+
+A stateful frame's answers share one local variable. An answer binds the
+current value to a fresh constant, evaluates the pair, replaces the shared
+value with the second part and returns the first. A closure can capture
+that constant, never the variable. No caller or operation needs to know
+which handlers have state or what the type of that state is.
+
+A reference translation passed dictionaries and state `w` and returned
+`Pair<answer, w>`. Adding a handler changed the hidden type to
+`Pair<local, w>`. A monomorphic function value called at two different
+depths then failed to type check: the first use fixed the type. Keep the
+shape of the context out of Midnite types instead. The frame layout and
+lookup are backend choices. A native backend can pass the context in a
+register, specialize a known call or omit an unused argument without
+changing which handler answers an operation.
 
 ## Regression cases and evidence
 
-The [CLI tests](../test/cli.t/run.t) cover pure sequencing and checking
-operation signatures. The [type checker tests](../test/test_type_checker.ml)
+The [CLI tests](../test/cli.t/run.t) compare
+[twelve traces](../test/cli.t/evaluation.nite) from a recording callback
+to those from a stateful handler. They include
+computed callees, pipelines, short-circuiting searches, callbacks in
+`List`, `Option` and `Result`, failed bindings and a tail call.
+The tests also supply handlers from JavaScript to [compiled Midnite
+functions](../test/cli.t/invocation/main.nite), including a returned
+function called under two clocks and a loop of 100,000 calls. They also
+compare the output for a higher-order module built on its own and with
+a caller that passes operations. [Midnite handlers](../test/cli.t/invocation/handled.nite)
+exercise the same convention, including a callback that captures one
+reading under an inner clock and takes another in an outer answer. The
+[state tests](../test/cli.t/invocation/state.nite) check initialization,
+forwarding, failure without rollback, escaping snapshots and 100,000
+updates from a loop in another module.
+
+The [indexer](../test/cli.t/index/Indexer.nite) uses a
+[test module](../test/cli.t/index/File.nite) for one directory, not a
+host implementation. Its [handlers](../test/cli.t/index/Memory.nite) keep
+the files in memory. The test supplies the real library sources in reverse
+order and compares the entire Markdown index with the one from
+`midnite docs --library`. Starting with no index,
+[two updates](../test/cli.t/index/Example.nite) give `Ok(Updated)` and
+`Ok(Unchanged)` and count one write. The same
+program checks a stale index, a malformed source, a watcher called under
+the original, draft and restored contents, and a single staged write
+first denied and then accepted. The plan that holds it needs `File.Read`;
+calling the function in the plan needs `File.Write`.
+
+In a separate check, four nested handlers each selected any nonempty
+subset of three groups, with or without state. Initializers called an
+operation, and answers delegated to both their own group and a different
+one. In all 14⁴ = 38,416 configurations, the six answers and the final
+states of the compiled program agreed with a model that composed three
+functions at each level instead of searching a stack.
+
+The [type checker tests](../test/test_type_checker.ml)
 compare 320 immediate and latent requirement profiles: five functions from
 another module on every ordered pair of subsets of three client groups.
 They also check the nine library modules a second time with the signatures
@@ -788,14 +872,15 @@ agree, including the 15 higher-order functions, private helpers included.
 The [solver tests](../test/test_requirements.ml) compare 32,768 assignments
 of visible sets across 2,048 graphs against an independent search.
 
-The tests also copy the `docs` entries back onto 17 function bodies,
-checking that `check` gives the same signatures. For both the original and
-the annotated module they check 369 client calls for the exact requirements
-now and later, plus calls that must fail. These include two different masks
-on the same call, a bounded callback, a local helper using an enclosing
-allowance, `Adapter` and an invariant return type. Names chosen for the
-signature must not capture a type or effect variable of a local helper,
-or change which `a` a local annotation means in mutually recursive functions.
+The tests also copy the `docs` entries back onto 29 function bodies,
+including handlers, checking that `check` gives the same signatures. For
+both the original and the annotated module they check 739 client calls for
+the exact requirements now and later, plus calls that must fail. These
+include two different masks on the same call, a bounded callback, a local
+helper using an enclosing allowance, state that can itself be a function,
+`Adapter` and an invariant return type. Names chosen for the signature
+must not capture a type or effect variable of a local helper, or change
+which `a` a local annotation means in mutually recursive functions.
 
 Separately, the solver tests try every assignment for 256 sets of written
 assumptions and 16 promises. For the signature
@@ -820,7 +905,7 @@ expressed the contract without a bound between variables. The tests for
 The evidence below came from separate experiments, not a single compiler.
 The execution probes translated limited source forms to pure Midnite or
 used handwritten JavaScript. The independent inference checker did not
-execute programs. Cases with handlers and host operations are still targets.
+execute programs. Cases with host operations are still targets.
 
 - **Sequencing.** Test the pure `pair_results` above with different success
   types, first and second failures, a pure `Option` block inside a `Result`
@@ -840,19 +925,6 @@ execute programs. Cases with handlers and host operations are still targets.
   the promise and the operation or callback that exceeds it. Name the
   missing operation of an incomplete group and the expected next state of
   a stateful answer.
-- **Filesystem.** Make the Markdown index from the sorted `.nite` filenames
-  and each module's `## ` summary. Compare to the generated library index,
-  not a hard-coded byte count. Test absent, stale, unchanged, malformed and
-  denied inputs. A missing target is recoverable by `match`. A draft
-  replaces one read and never writes. With an initially missing index,
-  `check`, two updates under `count_writes` and `check` again gave
-  `Ok(False)`, `[Ok(Updated), Ok(Unchanged)]`, one write and `Ok(True)`.
-  Replaying from the same immutable input gave the same answer.
-- **Escapes.** Call one `watch_in` result under original, edited and restored
-  files, with an extra counter around the middle call. Expect `False`,
-  `True`, `False`. Invoke one staged write first under a denying provider,
-  then a writable one. Only the second destination changes. A handler
-  around creation alone cannot remove the write requirement.
 - **Entry.** Import a writable program from a read-only one. Loading both
   must perform zero operations. Launch just the selected one. Test an
   unsupported group separately from a denied path. Check child-process

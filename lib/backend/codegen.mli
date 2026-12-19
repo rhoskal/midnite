@@ -1,11 +1,11 @@
 (** JavaScript code generation.
 
     Turns a type-checked program into the source of ES modules, one for each
-    file. Every top-level function becomes a JavaScript function, every
-    top-level value a [const] and every constructor one or the other. A file
-    with no header exports all of them, and a module exports what its header
-    exposes: its values, its functions, and the constructors of the types it
-    lists with [(..)].
+    file. Every top-level function and operation becomes a JavaScript function,
+    every top-level value a [const] and every constructor one or the other. A
+    file with no header exports all of them, and a module exports what its
+    header exposes: its values, its functions, and the constructors and
+    operations of the types and groups it lists with [(..)].
 
     A declaration keeps its Midnite name, with two exceptions. A name that
     JavaScript reserves gets a [$] after it inside its module, [class$], and is
@@ -33,6 +33,29 @@
     is compiled in place, and one that is used as a value becomes an arrow
     function around the same code. {!implemented} lists the ones this backend
     has code for, which has to be all of them.
+
+    A call can pass the caller's handlers after its ordinary arguments. A known
+    pure call needs no such argument, and a function that does not read it needs
+    no parameter for it. Each [fun] and [fn] gets its own handlers at
+    invocation, not the ones in place when it was made. A tail call that goes
+    round a loop keeps them. An operation calls [$perform] with those handlers,
+    the full name of its group, its place in that group and its arguments.
+    Merely referring to the operation does no lookup.
+
+    A [handle] calls an arrow function for the target with a fresh frame. The
+    frame has the enclosing handlers as its parent, and one array of answers for
+    each group, in the group's declaration order. [$perform] calls the selected
+    answer with that frame's parent. An answer can therefore forward an
+    operation by calling it again. Neither the target nor an answer can jump to
+    the next turn of an enclosing loop: the handler must stay in place until the
+    target returns.
+
+    A handler with state evaluates the initializer as an argument to an
+    enclosing arrow function. Its parameter holds the current state. Every
+    answer gets its own [const] copy so a function returned from it keeps a
+    snapshot. After evaluating the answer, update the parameter and give only
+    the first part of the pair to the operation's caller. After the target
+    returns, pair its result with the final state.
 
     A module of the standard library becomes an ES module like any other, in a
     directory of its own, and it is part of the output only when a file of the

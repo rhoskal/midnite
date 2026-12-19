@@ -1,0 +1,38 @@
+module Clocks exposing
+  ( fixed
+  , shifted
+  , split
+  , watch
+  )
+
+import Device.Clock as C exposing (now)
+
+## Read `instant` while running `job`. Each step advances by one.
+##
+## ```
+## Clocks.fixed(8, Clocks.fixed(7, Clocks.watch))
+## ```
+fun fixed(instant, job) =
+  handle job() with
+  | C.after?(value, limit) -> value > limit
+  | now() -> instant
+  | C.next() -> C.advance
+  | C.advance(value) -> value + 1
+  end
+
+## Add `offset` to readings from the enclosing clock.
+fun shifted(offset, job) =
+  handle job() with
+  | C.now() -> now() + offset
+  | C.advance(n) -> C.advance(n)
+  | C.next() -> C.next()
+  | C.after?(n, limit) -> C.after?(n, ~limit)
+  end
+
+## Read once with a fixed clock and return the job too.
+fun split(job) = Pair(fixed(7, job), job)
+
+## Whether the next clock reading differs from this one.
+fun watch() =
+  let original = now() in
+  fn () -> now() /= original

@@ -1,0 +1,60 @@
+module Memory exposing
+  ( Source(..)
+  , empty
+  , put
+  , with_sources
+  , with_files
+  , with_draft
+  , count_writes
+  , deny_writes
+  )
+
+import File as F
+
+type Source = Source(path : String, text : String)
+
+empty : List<Source> = []
+
+fun put(files, ~path, ~text) =
+  Source(path, text) :: List.filter(files, fn (file) -> file.path /= path)
+
+fun paths(files) = Ok(List.map(files, fn (file) -> file.path))
+
+fun lookup(files, path) =
+  match List.find(files, fn (file) -> file.path == path) with
+  | Some(file) -> Ok(file.text)
+  | None -> Err(F.Missing(path))
+  end
+
+fun with_sources(files, run) =
+  handle run() with
+  | F.list() -> paths(files)
+  | F.read(path) -> lookup(files, path)
+  end
+
+fun with_files(initial, run) =
+  handle run() with files = initial
+  | F.list() -> Pair(paths(files), files)
+  | F.read(path) -> Pair(lookup(files, path), files)
+  | F.write(path, text) -> Pair(Ok(Unit), put(files, ~path, ~text))
+  end
+
+fun with_draft(draft, run) =
+  handle run() with
+  | F.list() -> F.list()
+  | F.read(path) ->
+      if path == draft.path then
+        Ok(draft.text)
+      else
+        F.read(path)
+  end
+
+fun count_writes(run) =
+  handle run() with count = 0
+  | F.write(path, contents) -> Pair(F.write(path, ~contents), count + 1)
+  end
+
+fun deny_writes(run) =
+  handle run() with
+  | F.write(path, _) -> Err(F.Denied(path))
+  end

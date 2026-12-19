@@ -129,13 +129,19 @@ let project ~keep conditions =
             (Hashtbl.find_all limits v))
         stopped None
     in
+    (* Use the full masks to compute the cap. Only then can we drop groups
+       the source can never need, which might otherwise make a public
+       contract mention a private group. *)
+    let mask except =
+      match allowed with None -> except | Some cap -> Groups.inter except cap
+    in
     let passes_to =
       List.filter_map
         (fun target ->
           if source = target then None
           else
             Option.map
-              (fun except -> (target, Groups.elements except))
+              (fun except -> (target, Groups.elements (mask except)))
               (Hashtbl.find_opt stopped target))
         keep
     in

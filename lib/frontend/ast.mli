@@ -173,6 +173,16 @@ type expr_node =
           word [match] is: diagnostics about the match as a whole point there,
           because the location of the expression can be that of the parentheses
           around it. *)
+  | Handle of {
+      keyword : Location.t;
+      target : expr;
+      state : (string located * expr) option;
+          (** [with name = initial] gives each answer the current state as
+              [name]. The initial value is evaluated before [target]. *)
+      branches : handler_branch list;
+    }
+      (** [handle target with | operation(params) -> answer … end]. The branches
+          answer operations while [target] is evaluated. *)
 
 and expr = expr_node located
 (** An expression annotated with its source [location]. *)
@@ -191,6 +201,15 @@ and argument =
 
 and branch = { pattern : pattern; body : expr }
 (** One branch of a [match]: [| pattern -> body]. *)
+
+and handler_branch = {
+  operation : expr;
+      (** The declared name of the operation, a [Var] or [QualifiedVar]. *)
+  params : string located list;
+      (** Names or [_], one per argument in declaration order, without [~]. *)
+  answer : expr;
+}
+(** One branch of a [handle]. Its head names an operation; it is not a call. *)
 
 (** What a [let] block holds, one after another. *)
 and local =
@@ -407,7 +426,8 @@ val children : expr -> expr list
     the operands of an operator, the callee and the arguments of a call, the
     value whose field is read, the value that an update starts from and the ones
     it changes, the definitions and the body of a [let], the body of an [fn],
-    and the subject and the branch bodies of a [match]. *)
+    the subject and the branch bodies of a [match], and the target, optional
+    initial state and answers of a [handle]. *)
 
 val unused : string
 (** The name that marks a parameter as not used: ["_"]. *)

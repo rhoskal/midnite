@@ -21,12 +21,13 @@ type helper =
   | Is_int
   | Is_float
   | Compare
+  | Perform
 
 let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
-    Is_int; Is_float; Compare;
+    Is_int; Is_float; Compare; Perform;
   ]
 [@@ocamlformat "disable"]
 
@@ -54,6 +55,7 @@ let name helper =
   | Is_int -> "$is_int"
   | Is_float -> "$is_float"
   | Compare -> "$compare"
+  | Perform -> "$perform"
 
 let requires helper =
   match helper with
@@ -64,7 +66,7 @@ let requires helper =
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
   | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons | Length
-  | Offset | Space | Is_int | Is_float | Compare ->
+  | Offset | Space | Is_int | Is_float | Compare | Perform ->
       []
 
 let source helper =
@@ -320,5 +322,18 @@ let source helper =
     }
   }
   return a.length - b.length;
+}
+|}
+  | Perform ->
+      (* The group is handled as a whole. Its branches run outside the
+         answering frame, even when the search passed other frames first. *)
+      {|function $perform(handlers, group, operation, ...args) {
+  for (let frame = handlers; frame; frame = frame.parent) {
+    if (Object.hasOwn(frame.groups, group)) {
+      const answer = frame.groups[group][operation];
+      return answer(...args, frame.parent);
+    }
+  }
+  throw new Error("no handler for effect group `" + group + "`");
 }
 |}

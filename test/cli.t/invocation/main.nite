@@ -1,0 +1,47 @@
+import Device.Clock as C exposing (after?, advance)
+import Jobs
+
+# This Time is not Device.Clock.Time.
+effect Time =
+  fun now() : Int
+end
+
+effect Sampling =
+  fun sample(read : () uses Time -> Int) : Int
+end
+
+fun readings() = Pair(now(), C.now())
+
+fun sampled() =
+  let start = now() in
+  sample(fn () -> start + now())
+
+fun late?() =
+  C.now()
+  |> after?(~limit = now())
+
+fun schedule() =
+  let
+    start = now()
+    next = Jobs.later(C.saved)
+  in
+  fn () -> next(start)
+
+fun mapped() =
+  [1, 2, 3]
+  |> List.map(advance)
+  |> List.fold(fn (sum, n) -> advance(sum + n), ~initial = 0)
+
+fun repeated(n) = Jobs.repeat(n, C.advance, ~start = 0)
+
+fun returned(n) =
+  n
+  |> C.next()()
+
+fun wrapped() =
+  let
+    text = Jobs.apply(advance(1), Int.to_string)
+  in
+  Jobs.apply(text, Some)
+
+main = [Jobs.later(advance)]

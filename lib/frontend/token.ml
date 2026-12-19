@@ -14,6 +14,7 @@ type token_kind =
   | Else
   | Type
   | Match
+  | Handle
   | With
   | End
   | Where
@@ -78,6 +79,7 @@ let keywords =
     ("else", Else);
     ("type", Type);
     ("match", Match);
+    ("handle", Handle);
     ("with", With);
     ("end", End);
     ("where", Where);
@@ -145,6 +147,7 @@ let name_and_spelling kind =
   | Else -> ("Else", Some "else")
   | Type -> ("Type", Some "type")
   | Match -> ("Match", Some "match")
+  | Handle -> ("Handle", Some "handle")
   | With -> ("With", Some "with")
   | End -> ("End", Some "end")
   | Where -> ("Where", Some "where")

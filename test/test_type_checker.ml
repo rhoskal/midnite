@@ -181,7 +181,7 @@ let test_library_pipes_through_two_calls () =
     | Var _ | QualifiedVar _ -> true
     | Int _ | Float _ | String _ | Char _ | List _ | Constructor _
     | QualifiedConstructor _ | Unary _ | Binary _ | Call _ | Pipe _ | Access _
-    | Update _ | If _ | Let _ | Lambda _ | Match _ ->
+    | Update _ | If _ | Let _ | Lambda _ | Match _ | Handle _ ->
         false
   in
   let checked = ref 0 in
@@ -414,6 +414,10 @@ let checked_files ?library ?runs files =
 let clock = "effect Time = fun now() : Int end\n"
 let clock_and_dice = clock ^ "effect Dice = fun roll() : Int end\n"
 
+let files_effect =
+  "effect Files = fun read(n : Int) : Int fun put(n : Int, ~contents : String) \
+   : Unit fun all() : String end\n"
+
 let device_clock =
   ( "Device/Clock.nite",
     {|module Device.Clock exposing (Time(..))
@@ -548,7 +552,56 @@ let requirement_round_trip () =
   let definitions =
     [
       ("cap", "step", "let Unit = accept(step) in step()");
+      (* [accept] allows only [C.Time]. The private [Time] in [skip_private]
+         cannot cover it and must not appear in the signature. *)
+      ( "capped_split",
+        "step",
+        "let Unit = accept(step) in Pair(skip_private(step), step)" );
       ("split", "step", "Pair(skip_time(step), step)");
+      (* Actual handlers alongside the same paths through allowances. The
+         callbacks can also run in answers, outside the selected groups. *)
+      ( "fixed",
+        "step",
+        "handle step() with | C.after?(n, limit) -> n > limit | C.now() -> 0 \
+         end" );
+      ( "handled",
+        "step",
+        "let fun go() = handle step() with | C.now() -> 1 | C.after?(_, _) -> \
+         True end in Pair(go(), step)" );
+      ("nested", "step", "handle fixed(step) with | count() -> 0 end");
+      ( "forward",
+        "step",
+        "handle step() with | C.now() -> C.now() | C.after?(n, limit) -> \
+         C.after?(n, ~limit) end" );
+      ( "replace",
+        "step",
+        "handle step() with | C.now() -> count() | C.after?(_, _) -> True end"
+      );
+      ( "cross",
+        "x, y",
+        "Pair(handle x() with | C.now() -> y() | C.after?(_, _) -> True end, \
+         fn () -> handle y() with | count() -> x() end)" );
+      (* A seed is evaluated outside the new handler. A function stored as
+         state can be called in a branch, returned, or both. Widening what
+         it can need need not widen the seed itself. *)
+      ( "tally",
+        "step",
+        "handle step() with total = 0 | C.now() -> Pair(total, total + 1) | \
+         C.after?(n, limit) -> Pair(n > limit, total) end" );
+      ( "seeded",
+        "x, y",
+        "handle x() with n = y() | count() -> Pair(n, n + 1) end" );
+      ( "feedback",
+        "x, y",
+        "handle count() with f = x | count() -> Pair(f(), fn () -> f() + y()) \
+         end" );
+      ( "change",
+        "x, y",
+        "Pair(handle count() with f = x | count() -> Pair(f(), y) end, x)" );
+      ( "deferred",
+        "x, y",
+        "handle x() with f = y | count() -> Pair(0, fn () -> f() + C.now()) end"
+      );
       ("later", "step", "fn () -> split(step)");
       ("mix", "x, y", "Pair(skip_time(x) + skip_log(y), fn () -> x() + y())");
       ( "swap",
@@ -593,10 +646,12 @@ let requirement_round_trip () =
       "module Apply exposing (Log(..), Adapter(..), Runner(..), "
       ^ String.concat ", " names ^ ")\n"
       ^ {|import Device.Clock as C
+effect Time = fun now() : Int end
 effect Log = fun count() : Int end
 type Adapter<a> = Adapter(wrap : (a) -> a)
 type Runner<a> = Runner((a) uses C.Time -> Int)
 fun accept(f : () uses C.Time -> a) : Unit = Unit
+fun skip_private(f : () uses Time, e -> Int) uses e : Int = 0
 fun skip_time(f : () uses C.Time, e -> Int) uses e : Int = 0
 fun skip_log(f : () uses Log, e -> Int) uses e : Int = 0
 |}
@@ -660,10 +715,18 @@ yes = True
   List.iter
     (fun x ->
       let no_time = x land 6 in
-      if no_time = 0 then test "cap" [ job x ] (call x Int);
+      if no_time = 0 then begin
+        test "cap" [ job x ] (call x Int);
+        test "capped_split" [ job x ] (call x (pair x))
+      end;
       List.iter
         (fun fn -> test fn [ job x ] (call no_time (pair x)))
-        [ "split"; "local" ];
+        [ "split"; "local"; "handled" ];
+      test "fixed" [ job x ] (call no_time Int);
+      test "tally" [ job x ] (call no_time (Named ("Pair", [ Int; Int ])));
+      test "nested" [ job x ] (call (x land 4) Int);
+      test "forward" [ job x ] (call (x lor 1) Int);
+      test "replace" [ job x ] (call (no_time lor 2) Int);
       test "partial" [ job x ] (call no_time Int);
       test "later" [ job x ] (call 0 (call no_time (pair x)));
       test "first"
@@ -677,6 +740,13 @@ yes = True
           let jobs = [ job x; job y ] and wrapped = [ adapter y; job x ] in
           let now = no_time lor (y land 5) in
           test "mix" jobs (call now (pair (x lor y)));
+          test "cross" jobs (call (no_time lor y) (pair (x lor (y land 5))));
+          test "seeded" jobs
+            (call (x land 5 lor y) (Named ("Pair", [ Int; Int ])));
+          test "feedback" jobs (call (x lor y) (pair (x lor y)));
+          test "change" jobs
+            (call (x lor y) (Named ("Pair", [ pair (x lor y); call x Int ])));
+          test "deferred" jobs (call (x land 5) (pair (y lor 1)));
           test "swap" jobs (call now (pair (x land 5 lor (y land 6))));
           test "shared" jobs (call (x lor y land 6) (pair (x lor y)));
           test "route" (jobs @ [ "send_any" ]) (call x (pair y));
@@ -711,12 +781,20 @@ main = Pair(P.split(Wall.now), P.same?(job0, 0) and P.compare?(fn () -> True, Tr
               (String.starts_with ~prefix:"this needs `" problem.message))
       [
         "fun bad() = P.cap(roll)";
+        "fun bad() = P.capped_split(roll)";
         "fun bad() = P.route(job0, Wall.now, send_pure)";
         "fun bad() = P.preview(adapter0, Wall.now)";
         "fun bad() = P.cached(adapter1, job5)";
         "fun bad() = P.at_least(adapter0)";
         "bad : Runner<() uses Dice -> Int> = P.make()";
         "bad = P.split(roll)";
+        "bad = P.forward(job0)";
+        "bad = Pair.second(P.handled(Wall.now))()";
+        "bad = P.nested(roll)";
+        "bad = P.tally(roll)";
+        "bad = P.seeded(job0, P.count)";
+        "bad = P.feedback(job0, roll)";
+        "bad = Pair.second(P.deferred(job0, job0))()";
       ]
   in
   check_clients inferred;
@@ -3670,6 +3748,515 @@ main = 0|}
                     zero = 0" );
                ]);
         ] );
+      ( "stateless handlers",
+        [
+          test_case "the target, not the answer, determines the result" `Quick
+            (accepts "Pair<Int, Bool>"
+               (clock ^ "main = handle Pair(now(), True) with | now() -> 42 end"));
+          test_case "all members, in any order, can use different result types"
+            `Quick
+            (accepts "Int"
+               (files_effect
+              ^ {|main =
+  handle let Unit = put(1, ~contents = all()) in read(2) with
+  | put(_, _) -> Unit
+  | all() -> ""
+  | read(n) -> n
+  end|}
+               ));
+          test_case "the requirement of the callback less the group" `Quick
+            (has_signature "fixed"
+               "fun fixed(job : () uses Time, e -> a) uses e : a"
+               (clock
+              ^ "fun fixed(job) = handle job() with | now() -> 42 end\n\
+                 main = Pair(fixed(now), fixed(fn () -> True))"));
+          test_case "a fixed promise allows the group as well" `Quick
+            (has_signature "fixed" "fun fixed(job : () uses Time -> Int) : Int"
+               (clock
+              ^ "fun fixed(job) : Int = handle job() with | now() -> 42 end\n\
+                 main = fixed(now)"));
+          test_case
+            "the callback returned from the target keeps its requirements"
+            `Quick
+            (has_signature "split"
+               "fun split(job : () uses e -> a) uses rest : Pair<a, () uses e \
+                -> a> where e fits (Time, rest)"
+               (clock
+              ^ "fun split(job) = handle Pair(job(), job) with | now() -> 0 end\n\
+                 main = split(now)"));
+          test_case "a separate call outside is not masked" `Quick
+            (has_signature "sample"
+               "fun sample(job : () uses e -> a) uses e : Pair<a, a>"
+               (clock
+              ^ "fun sample(job) = Pair(handle job() with | now() -> 1 end, \
+                 job())\n\
+                 main = 0"));
+          test_case "several groups can share a handler" `Quick
+            (has_signature "both"
+               "fun both(job : () uses Dice, Time, e -> a) uses e : a"
+               (clock_and_dice
+              ^ "fun both(job) = handle job() with | now() -> 1 | roll() -> 2 \
+                 end\n\
+                 main = both(fn () -> now() + roll())"));
+          test_case "an answer runs outside every group of the handler" `Quick
+            (has_signature "read" "fun read() uses Dice : Int"
+               (clock_and_dice
+              ^ "fun read() = handle now() with | now() -> roll() | roll() -> \
+                 1 end\n\
+                 main = 0"));
+          test_case "nested handling can cover a forwarded operation" `Quick
+            (accepts "Int"
+               (clock
+              ^ "main = handle handle now() with | now() -> now() + 1 end with \
+                 | now() -> 2 end"));
+          test_case "an unused group's answer still contributes" `Quick
+            (has_signature "unused" "fun unused() uses Time : Bool"
+               (clock
+              ^ "fun unused() = handle True with | now() -> now() end\nmain = 0"
+               ));
+          test_case
+            "a fixed callback parameter of an operation can be handled in its \
+             answer"
+            `Quick
+            (accepts "Int"
+               (clock
+              ^ {|effect Reader = fun read(job : () uses Time -> Int) : Int end
+main = handle read(now) with | read(step) -> handle step() with | now() -> 2 end end|}
+               ));
+          test_case
+            "an operation keeps its result contract even with a pure answer"
+            `Quick
+            (accepts "List<() uses Time -> Int>"
+               (clock
+              ^ "effect Source = fun next() : () uses Time -> Int end\n\
+                 main = [handle next() with | next() -> fn () -> 1 end]"));
+          test_case "a callback in a delayed field read through a local helper"
+            `Quick
+            (has_signature "use"
+               "fun use(box : Box<() uses e -> a>) uses rest : Pair<a, () uses \
+                e -> a> where e fits (Time, rest)"
+               (clock
+              ^ {|type Box<a> = Box(job : a)
+fun use(box) =
+  let fun go() = handle box.job() with | now() -> 0 end in
+  Pair(go(), box.job)
+main = use(Box(job = now))|}
+               ));
+          test_case "a handler in a recursive definition" `Quick
+            (has_signature "go"
+               "fun go(n : Int, job : () uses Time, e -> a) uses e : a"
+               (clock
+              ^ "fun go(n, job) = handle if n == 0 then job() else go(n - 1, \
+                 job) with | now() -> 0 end\n\
+                 main = go(2, now)"));
+          test_case "a bound covers exactly what is not handled" `Quick
+            (accepts "Int"
+               (clock
+              ^ "fun fixed(job : () uses e -> Int) uses rest : Int where e \
+                 fits (Time, rest) = handle job() with | now() -> 1 end\n\
+                 main = fixed(now)"));
+          test_case "a private group can be handled inside a public definition"
+            `Quick
+            (files_have_reference (Some [ "fun fixed() : Int" ])
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (fixed)\n" ^ clock
+                   ^ "fun fixed() = handle now() with | now() -> 1 end" );
+               ]);
+          test_case "a qualified and a listed operation select one group" `Quick
+            (files_have_signatures [ "main : Bool" ]
+               (using_clock
+                  {|import Device.Clock as C exposing (now)
+main = handle C.after?(now(), ~limit = 0) with
+  | C.now() -> 2
+  | C.after?(n, other) -> n > other
+  end|}));
+          test_case "the same nominal group through an intermediate module"
+            `Quick
+            (files_have_signatures
+               [ "main : Pair<Int, () uses Wall.Time -> Int>" ]
+               (using_timer
+                  {|import Device.Clock as Wall
+import Timer
+main = handle Timer.stamp() with | Wall.now() -> 1 | Wall.after?(_, _) -> False end|}));
+        ] );
+      ( "stateful handlers",
+        [
+          test_case "the target result and the final state" `Quick
+            (accepts "Pair<List<Int>, Int>"
+               (clock
+              ^ "main = handle [now(), now()] with n = 0 | now() -> Pair(n, n \
+                 + 1) end"));
+          test_case "a branch need not build its pair directly" `Quick
+            (accepts "Pair<Bool, String>"
+               (clock
+              ^ {|fun step(text) = Pair(String.length(text), text <> ".")
+main = handle now() == 0 with s = "" | now() -> step(s) end|}
+               ));
+          test_case "the initial value can be defined later" `Quick
+            (accepts "Pair<Int, List<Int>>"
+               (clock
+              ^ "main = handle now() with ns = start | now() -> Pair(1, 2 :: \
+                 ns) end\n\
+                 start : List<Int> = []"));
+          test_case "the initial and next states can have an open type" `Quick
+            (has_signature "save" "fun save(x : a) : Pair<Int, List<a>>"
+               (clock
+              ^ "fun save(x) = handle now() with xs = [] | now() -> Pair(0, x \
+                 :: xs) end\n\
+                 main = save(True)"));
+          test_case "initialize and answer outside both selected groups" `Quick
+            (has_signature "outside"
+               "fun outside() uses Dice, Time : Pair<Pair<Int, Int>, Int>"
+               (clock_and_dice
+              ^ {|fun outside() =
+  handle Pair(now(), roll()) with n = roll()
+  | now() -> Pair(n, now())
+  | roll() -> Pair(n, n + 1)
+  end
+main = 0|}
+               ));
+          test_case "a later state need not be as pure as the initializer"
+            `Quick
+            (has_signature "later"
+               "fun later() : Pair<Int, () uses Time -> Int>"
+               (clock
+              ^ {|fun zero() : Int = 0
+fun later() = handle now() with next = zero | now() -> Pair(1, now) end
+main = later()|}
+               ));
+          test_case "a function in state feeds back into the answer" `Quick
+            (has_signature "cycle"
+               "fun cycle(x : () uses e -> Int) uses Dice, e : Pair<Int, () \
+                uses Dice, e -> Int>"
+               (clock_and_dice
+              ^ {|fun cycle(x) =
+  handle now() with call = x
+  | now() -> Pair(call(), fn () -> call() + roll())
+  end
+main = 0|}
+               ));
+          test_case "a local function can close over the current state" `Quick
+            (has_signature "store"
+               "fun store(job : () uses e -> Int) : Pair<Int, () uses e -> Int>"
+               (clock
+              ^ {|fun store(job) =
+  handle now() with current = job
+  | now() -> let fun next() = current() + 1 in Pair(0, next)
+  end
+main = store(now)|}
+               ));
+          test_case "a stateful handler can return a callback it called" `Quick
+            (has_signature "run"
+               "fun run(job : () uses e -> a) uses rest : Pair<Pair<a, () uses \
+                e -> a>, Int> where e fits (Time, rest)"
+               (clock
+              ^ {|fun run(job) =
+  handle Pair(job(), job) with n = 0
+  | now() -> Pair(n, n + 1)
+  end
+main = run(now)|}
+               ));
+          test_case "a public result need not mention a private group" `Quick
+            (files_have_signatures
+               [
+                 "fun read() : Pair<Int, Int>";
+                 "effect Time =\n  fun now() : Int\nend";
+               ]
+               [
+                 ( "Local.nite",
+                   "module Local exposing (read)\n"
+                   ^ "fun read() = handle now() with n = 1 | now() -> Pair(n, \
+                      n) end\n" ^ clock );
+               ]);
+        ] );
+      ( "state errors",
+        [
+          test_case "a stateful answer has two parts" `Quick
+            (rejects
+               "2:43: the branch for `now` must give a Pair<Int, Int>, but \
+                this is an Int"
+               (clock ^ "main = handle now() with n = 0 | now() -> n end"));
+          test_case "suggest the required pair" `Quick
+            (hints
+               "a stateful branch gives `Pair(answer, next_state)`; the caller \
+                gets just the answer"
+               (clock ^ "main = handle now() with n = 0 | now() -> n end"));
+          test_case "point to the first part of a wrong answer" `Quick
+            (rejects
+               "2:48: `now` must be answered with an Int, but this is a Bool"
+               (clock
+              ^ "main = handle now() with n = 0 | now() -> Pair(True, n) end"));
+          test_case "point to the next state" `Quick
+            (rejects
+               "2:51: the next state of `n` must be an Int, but this is a Bool"
+               (clock
+              ^ "main = handle now() with n = 0 | now() -> Pair(1, True) end"));
+          test_case "check the next state of a computed pair" `Quick
+            (rejects
+               "3:43: the next state of `n` must be an Int, but this is a \
+                String"
+               (clock
+              ^ {|fun step(n) = Pair(n, "next")
+main = handle now() with n = 1 | now() -> step(n) end|}
+               ));
+          test_case "branches of different groups agree on the state" `Quick
+            (rejects
+               "3:80: the next state of `v` must be a List<Bool>, but this is \
+                a List<Int>"
+               (clock_and_dice
+              ^ "main = handle now() with v = [] | now() -> Pair(1, [True]) | \
+                 roll() -> Pair(0, [1]) end"));
+          test_case "the state cannot contain itself" `Quick
+            (rejects
+               "2:48: this would need a type that contains itself: `a` would \
+                have to be `List<a>`"
+               (clock
+              ^ "main = handle 1 with n = [] | now() -> Pair(1, [n]) end"));
+          test_case "a seed declaration still has to settle its own type" `Quick
+            (rejects "3:1: `start` is a List<a>, but nothing says what `a` is"
+               (clock
+              ^ "main = handle now() with ns = start | now() -> Pair(1, 2 :: \
+                 ns) end\n\
+                 start = []"));
+          test_case "the state is not in scope in the target" `Quick
+            (rejects "2:15: there is no value named `n` in scope"
+               (clock ^ "main = handle n with n = 1 | now() -> Pair(n, n) end"));
+          test_case "the state is not in scope in its initializer" `Quick
+            (rejects "2:30: there is no value named `n` in scope"
+               (clock
+              ^ "main = handle now() with n = n | now() -> Pair(n, n) end"));
+          test_case "the initializer counts for dependencies" `Quick
+            (rejects "2:1: the value `main` is defined in terms of itself"
+               (clock
+              ^ "main = handle 1 with n = main | now() -> Pair(0, n) end"));
+          test_case "state cannot shadow an operation" `Quick
+            (rejects "2:22: `now` is already defined"
+               (clock ^ "main = handle 1 with now = 0 | now() -> Pair(0, 1) end"));
+          test_case "a branch parameter cannot shadow state" `Quick
+            (rejects "3:34: `n` is already defined"
+               (clock
+              ^ "effect Step = fun add(i : Int) : Int end\n\
+                 main = handle 1 with n = 0 | add(n) -> Pair(n, 1) end"));
+          test_case "the initializer is not covered by its handler" `Quick
+            (rejects
+               "2:30: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               (clock
+              ^ "main = handle now() with n = now() | now() -> Pair(n, n) end"));
+          test_case "the next state is not covered by its handler" `Quick
+            (rejects
+               "2:47: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               (clock
+              ^ "main = handle 1 with n = 0 | now() -> Pair(n, now()) end"));
+          test_case "the final state has to fit the signature" `Quick
+            (rejects
+               "3:79: this needs `Time`, which the signature does not allow"
+               (clock
+              ^ {|fun zero() = 0
+fun fail() : Pair<Int, () -> Int> = handle 1 with n = zero | now() -> Pair(1, now) end
+main = 0|}
+               ));
+          test_case "the next state can make a branch impure" `Quick
+            (rejects
+               "3:56: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               (clock
+              ^ {|fun zero() = 0
+main = handle now() with f = zero | now() -> Pair(f(), now) end|}
+               ));
+          test_case "a state passed as an answer has to fit the operation"
+            `Quick
+            (rejects
+               "3:31: this needs `Time`, which the signature does not allow"
+               (clock
+              ^ {|effect Action = fun read() : () -> Int end
+main = handle read() with f = now | read() -> Pair(f, f) end|}
+               ));
+          test_case "a local Pair is not the standard one" `Quick
+            (files_reject ~library:[]
+               "test.nite:3:22: a handler with state needs the `Pair` of the \
+                standard library"
+               [
+                 ( "test.nite",
+                   clock
+                   ^ {|type Pair<a, b> = Pair(a, b)
+main = handle 1 with n = 0 | now() -> Pair(n, n) end|}
+                 );
+               ]);
+        ] );
+      ( "handler errors",
+        [
+          test_case "every missing operation in declaration order" `Quick
+            (rejects
+               "2:8: this `handle` does not answer `put` and `all` of `Files`"
+               (files_effect ^ "main = handle 2 with | read(n) -> n end"));
+          test_case "the whole group even if the operation is not called" `Quick
+            (hints
+               "answer every operation of the group once; to pass one on, call \
+                it in its own branch"
+               (files_effect ^ "main = handle 2 with | read(n) -> n end"));
+          test_case "the same operation twice" `Quick
+            (rejects "2:41: `now` is answered twice in this `handle`"
+               (clock ^ "main = handle now() with | now() -> 1 | now() -> 2 end"));
+          test_case "duplicates under different names" `Quick
+            (files_reject
+               "test.nite:2:43: `now` is answered twice in this `handle`"
+               (using_clock
+                  "import Device.Clock as C exposing (now)\n\
+                   main = handle now() with | C.now() -> 1 | now() -> 2 end"));
+          test_case "where the duplicate was first answered" `Quick
+            (files_hint "the first answer is on line 2, column 28"
+               (using_clock
+                  "import Device.Clock as C exposing (now)\n\
+                   main = handle now() with | now() -> 1 | C.now() -> 2 end"));
+          test_case "a missing operation by its qualified name" `Quick
+            (files_reject
+               "test.nite:2:8: this `handle` does not answer `C.after?` of \
+                `C.Time`"
+               (using_clock
+                  "import Device.Clock as C exposing (now)\n\
+                   main = handle now() with | now() -> 1 end"));
+          test_case "a missing operation that the import lists" `Quick
+            (files_reject
+               "test.nite:2:8: this `handle` does not answer `after?` of `Time`"
+               (using_clock
+                  "import Device.Clock as C exposing (Time, after?)\n\
+                   main = handle C.now() with | C.now() -> 1 end"));
+          test_case "handling a local group does not cover its namesake" `Quick
+            (files_reject
+               "test.nite:3:15: this needs `C.Time`, but computing the \
+                top-level value `main` must be pure"
+               (using_clock
+                  ("import Device.Clock as C\n" ^ clock
+                 ^ "main = handle C.now() with | now() -> 1 end")));
+          test_case "an alias instead of a declaration" `Quick
+            (rejects "3:30: `saved` is not an operation"
+               (clock
+              ^ "saved = now\nmain = handle saved() with | saved() -> 2 end"));
+          test_case "a function with the same type is not an operation" `Quick
+            (rejects "3:29: `read` is not an operation"
+               (clock
+              ^ "fun read() uses Time : Int = now()\n\
+                 main = handle read() with | read() -> 2 end"));
+          test_case "a parameter is not an operation" `Quick
+            (rejects "2:46: `now_job` is not an operation"
+               (clock
+              ^ "fun fixed(now_job) = handle now_job() with | now_job() -> 2 end\n\
+                 main = 0"));
+          test_case "an unknown operation" `Quick
+            (rejects "2:28: there is no operation named `tick` in scope"
+               (clock ^ "main = handle now() with | tick() -> 2 end"));
+          test_case "an operation not listed in the import" `Quick
+            (files_hint
+               "`Device.Clock` exposes `now`: write `C.now`, or list it in the \
+                import, as in `import Device.Clock as C exposing (now)`"
+               (using_clock
+                  "import Device.Clock as C\n\
+                   main = handle C.now() with | now() -> 1 end"));
+          test_case "a branch still has to use the alias" `Quick
+            (files_reject
+               "test.nite:2:30: `Device.Clock` is called `C` in this file"
+               (using_clock
+                  "import Device.Clock as C\n\
+                   main = handle C.now() with | Device.Clock.now() -> 1 end"));
+          test_case "a named argument still needs a binding" `Quick
+            (rejects
+               "2:24: `put` takes 2 arguments, but this branch has 1 parameter"
+               (files_effect ^ "main = handle 2 with | put(n) -> Unit end"));
+          test_case "too many parameters" `Quick
+            (rejects
+               "2:24: `now` takes 0 arguments, but this branch has 1 parameter"
+               (clock ^ "main = handle 2 with | now(x) -> x end"));
+          test_case "a forwarding call needs the tilde" `Quick
+            (files_reject
+               "test.nite:2:64: the argument `limit` of `C.after?` is passed \
+                by name"
+               (using_clock
+                  "import Device.Clock as C\n\
+                   main = handle C.now() with | C.after?(n, limit) -> \
+                   C.after?(n, limit) | C.now() -> 1 end"));
+          test_case "a parameter cannot be bound twice" `Quick
+            (rejects "2:31: `n` is already defined"
+               (files_effect ^ "main = handle 2 with | put(n, n) -> Unit end"));
+          test_case "a parameter cannot shadow a declaration" `Quick
+            (rejects "2:29: `put` is already defined"
+               (files_effect ^ "main = handle 2 with | read(put) -> 2 end"));
+          test_case "no binding in the target" `Quick
+            (rejects "2:15: there is no value named `n` in scope"
+               (files_effect
+              ^ "main = handle n with | read(n) -> n | put(_,_) -> Unit | \
+                 all() -> \"\" end"));
+          test_case "no binding in a sibling branch" `Quick
+            (rejects "2:67: there is no value named `n` in scope"
+               (files_effect
+              ^ "main = handle 1 with | read(n) -> n | put(_,_) -> Unit | \
+                 all() -> n end"));
+          test_case "the type of an unused answer" `Quick
+            (rejects
+               "3:51: `roll` must be answered with an Int, but this is a Bool"
+               (clock_and_dice
+              ^ "main = handle now() with | now() -> 2 | roll() -> True end"));
+          test_case "an operation cannot delegate to itself at top level" `Quick
+            (rejects
+               "2:37: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               (clock ^ "main = handle now() with | now() -> now() end"));
+          test_case "an unselected group passes through" `Quick
+            (rejects
+               "3:23: this needs `Dice`, but computing the top-level value \
+                `main` must be pure"
+               (clock_and_dice
+              ^ "main = handle now() + roll() with | now() -> 2 end"));
+          test_case "a returned function called after end still needs its group"
+            `Quick
+            (rejects
+               "2:8: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               (clock ^ "main = handle now with | now() -> 0 end()"));
+          test_case "the promise on a returned function" `Quick
+            (rejects
+               "2:27: this needs `Time`, which the signature does not allow"
+               (clock
+              ^ "fun later() : () -> Int = handle now with | now() -> 0 end\n\
+                 main = 0"));
+          test_case "a function in an answer must fit the operation's promise"
+            `Quick
+            (rejects
+               "3:40: this needs `Time`, which the signature does not allow"
+               (clock
+              ^ "effect Source = fun next() : () -> Int end\n\
+                 main = [handle next() with | next() -> now | now() -> 0 end]"));
+          test_case "a mask cannot discharge a whole parameter" `Quick
+            (rejects
+               "2:48: this needs whatever `e` includes, which the signature \
+                does not allow"
+               (clock
+              ^ "fun run(job : () uses e -> Int) : Int = handle job() with | \
+                 now() -> 0 end\n\
+                 main = 0"));
+          test_case
+            "a mask does not relax the callback type of another function" `Quick
+            (rejects
+               "4:20: this needs `Time`, which the signature does not allow"
+               (clock_and_dice
+              ^ "fun pure(f : () -> Int) : Int = f()\n\
+                 main = handle pure(now) with | now() -> 0 end"));
+          test_case "a mask on a public callback exposes the private group"
+            `Quick
+            (files_reject
+               "Local.nite:1:24: `fixed` is exposed, but its type mentions the \
+                private effect group `Time`"
+               [
+                 ( "Local.nite",
+                   "module Local exposing (fixed)\n" ^ clock
+                   ^ "fun fixed(f) = handle f() with | now() -> 1 end" );
+               ]);
+          test_case "a reference in an answer counts for initialization" `Quick
+            (rejects "2:1: the value `main` is defined in terms of itself"
+               (clock ^ "main = handle now() with | now() -> main end"));
+        ] );
       ( "public effect groups",
         [
           test_case "qualified group and operations, including a named pipe"
@@ -4070,6 +4657,15 @@ end|}
                    "module Clock exposing (cap)\n" ^ clock
                    ^ "fun allow(f : () uses Time -> Int) = Unit\n\
                       fun cap(f) = let Unit = allow(f) in f()" );
+               ]);
+          test_case "a pure callback cannot need the private group" `Quick
+            (files_have_reference (Some [ "fun run(f : () -> Int) : Int" ])
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (run)\n" ^ clock
+                   ^ "fun pure(f : () -> Int) : Unit = Unit\n\
+                      fun skip(f : () uses Time, e -> Int) uses e : Int = 0\n\
+                      fun run(f) = let Unit = pure(f) in skip(f)" );
                ]);
           test_case "a group private only on a masked path" `Quick
             (files_reject

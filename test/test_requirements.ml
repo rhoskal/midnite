@@ -48,6 +48,23 @@ let caps () =
   check (list label) "an allowance does not force a call" []
     (signature run).required
 
+let capped_paths () =
+  let step, check_step, now, later = (0, 1, 2, 3) in
+  let signature =
+    solve ~keep:[ step; now; later ]
+      [
+        flow step check_step;
+        At_most (check_step, [ dice ], ());
+        flow ~except:[ clock ] step now;
+        flow ~except:[ clock; dice ] step later;
+      ]
+  in
+  check
+    (list (pair int (list label)))
+    "only groups that step can need belong in its masks"
+    [ (now, []); (later, [ dice ]) ]
+    (signature step).passes_to
+
 let alternative_paths () =
   let input, middle, result = (0, 1, 2) in
   let signature =
@@ -318,6 +335,8 @@ let () =
         [
           test_case "now and on a later call" `Quick staged;
           test_case "allowances intersect" `Quick caps;
+          test_case "a limit on another path narrows the masks" `Quick
+            capped_paths;
           test_case "alternative paths through a cycle" `Quick alternative_paths;
           test_case "a conflict inside a recursive group" `Quick conflict;
           test_case "agrees with assignments to a hidden variable" `Quick

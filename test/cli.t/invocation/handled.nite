@@ -1,0 +1,73 @@
+import Clocks exposing (fixed, shifted)
+import Device.Clock as C exposing (advance)
+import Jobs
+
+effect Time =
+  fun now() : Int
+end
+
+effect Sampling =
+  fun sample(read : () uses Time -> Int) : Int
+end
+
+fun sampled() =
+  let here = now() in
+  sample(fn () -> here + now())
+
+# The callback keeps 40. Both calls in the answer see 7, not 40 or 100.
+# The other clock passes through all three handlers.
+fun readings() =
+  handle
+    handle
+      handle Pair(sampled(), C.now()) with
+      | now() -> 40
+      end
+    with
+    | sample(read) -> read() + now()
+    | now() -> 100
+    end
+  with
+  | now() -> 7
+  end
+
+# Keep the handler of every recursive call, and its own n.
+fun layered(n) =
+  if n == 0 then
+    now()
+  else
+    handle layered(n - 1) with
+    | now() -> now() + n
+    end
+
+fun escaped() =
+  let
+    Pair(first, later) = Clocks.split(C.now)
+    changed = fixed(first, Clocks.watch)
+    fun pinned() = fixed(first, later)
+  in
+  Pair(
+    [first, fixed(10, later), fixed(1, fn () -> shifted(2, later)), pinned()],
+    [fixed(7, changed), fixed(8, changed), fixed(7, changed)]
+  )
+
+fun steps() =
+  let
+    step = C.next()
+    numbers =
+      [1, 2, 3]
+      |> List.map(step)
+      |> List.filter(fn (n) -> C.after?(n, ~limit = 2))
+  in
+  numbers
+  |> List.fold(fn (sum, n) -> advance(sum + n), ~initial = 0)
+
+main =
+  let
+    unused = handle 5 with | now() -> 1 div 0 end
+    total = handle layered(4) with | now() -> unused end
+    long = fixed(0, fn () -> Jobs.repeat(100000, C.saved, ~start = 0))
+  in
+  Pair(
+    Pair(fixed(11, readings), escaped()),
+    [total, fixed(0, fn () -> shifted(1, steps)), long]
+  )

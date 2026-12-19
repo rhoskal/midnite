@@ -155,6 +155,10 @@ type binding =
    which is worth saying when a later use does not fit. *)
 type origin =
   | Stated  (** Its declaration says what it is. *)
+  | Operation of { name : string; members : string list }
+      (** An operation declared by an [effect], not just a function of the same
+          type. Its name and the names of all operations of its group are bare
+          where the import lists them, qualified otherwise. *)
   | Parameter  (** A parameter without an annotation. *)
   | Open_value
       (** A local value whose definition left part of its type unknown. *)
@@ -835,6 +839,19 @@ let group_of_operation groups operation =
     (fun (group, operations) ->
       if List.mem operation operations then Some group else None)
     (Names.bindings groups)
+
+(* Both [now] and [C.now] can name the same operation. Give both entries
+   the same name for coverage, and keep the other names in declaration
+   order for a message about a missing answer. *)
+let operation_origins groups ~write =
+  Names.fold
+    (fun _ operations origins ->
+      let members = List.map write operations in
+      List.fold_left2
+        (fun origins op name ->
+          Names.add op (Operation { name; members }) origins)
+        origins operations members)
+    groups Names.empty
 
 let private_group (interface : interface) (name : string Ast.located) group =
   Diagnostics.fail name.location
@@ -1745,15 +1762,18 @@ let bind_scheme ?parameters (env : env) (name : string Ast.located) ty origin =
 let bind ?parameters env name ty origin =
   bind_scheme ?parameters env name (Effects.plain ty) origin
 
+let bind_parameter env (name : string Ast.located) ty origin =
+  if name.node = Ast.unused then env
+  else begin
+    ensure_new env name;
+    bind env name ty origin
+  end
+
 let bind_params env params types =
   List.fold_left2
     (fun env (param : Ast.param) ty ->
-      if param.name.node = Ast.unused then env
-      else begin
-        ensure_new env param.name;
-        bind env param.name ty
-          (if Option.is_none param.annotation then Parameter else Stated)
-      end)
+      bind_parameter env param.name ty
+        (if Option.is_none param.annotation then Parameter else Stated))
     env params types
 
 (* How an operator's operands and result are typed. *)
@@ -2006,7 +2026,7 @@ let settled_hint env (expr : Ast.expr) =
                       "`%s` has no annotation, so its type comes from how it \
                        is used, and an earlier use made it %s"
                       name (a ty)
-                | Open_value | Stated | In_progress _ ->
+                | Open_value | Stated | Operation _ | In_progress _ ->
                     Printf.sprintf
                       "`%s` is a value, so it has one type, and an earlier use \
                        made it %s; only a `fun` can work for more than one \
@@ -3738,6 +3758,145 @@ let pass_failure env arrow (family, errors) answer =
                failure required (a answer)));
   common
 
+(* A handler selects whole groups by naming their operations. Check the
+   heads before the target so we know exactly which groups to stop. Each
+   operation has a fixed signature, including any functions it takes or
+   returns; there is nothing to instantiate and the head is not a call. *)
+let handler_branches env keyword branches =
+  let answered = Hashtbl.create 8 in
+  let selected = ref [] in
+  let branch (branch : Ast.handler_branch) =
+    let head = unqualified env branch.operation in
+    let written =
+      match head.node with
+      | Var name -> name
+      | _ -> invalid_arg "Type_checker: an operation without a name"
+    in
+    let name, members, ty =
+      match Names.find_opt written env.names with
+      | Some { origin = Operation { name; members }; binding = Value scheme; _ }
+        ->
+          (name, members, Effects.typ scheme)
+      | Some _ ->
+          Diagnostics.fail head.location
+            ~hint:
+              "name the operation declared in an `effect`, not a function that \
+               calls it or a value that holds it"
+            (Printf.sprintf "`%s` is not an operation" written)
+      | None ->
+          Diagnostics.fail head.location
+            ?hint:(value_elsewhere env.modules written)
+            (Printf.sprintf "there is no operation named `%s` in scope" written)
+    in
+    let params, group, result =
+      match ty with
+      | Function (params, Uses ([ Requirements.Group group ], _), result) ->
+          (params, group, result)
+      | _ -> invalid_arg "Type_checker: an operation without its group"
+    in
+    (match Hashtbl.find_opt answered name with
+    | Some (first : Location.t) ->
+        Diagnostics.fail head.location
+          ~hint:
+            (Printf.sprintf "the first answer is on line %d, column %d"
+               first.position.line first.position.column)
+          (Printf.sprintf "`%s` is answered twice in this `handle`" written)
+    | None -> Hashtbl.add answered name head.location);
+    if not (List.mem_assoc group !selected) then
+      selected := (group, members) :: !selected;
+    let needed = List.length params and given = List.length branch.params in
+    if needed <> given then
+      Diagnostics.fail head.location
+        ~hint:
+          (if needed = 0 then Printf.sprintf "write `| %s() -> …`" written
+           else
+             "give each argument a name in declaration order, or write `_` for \
+              one the answer does not use")
+        (Printf.sprintf "`%s` takes %d %s, but this branch has %d %s" written
+           needed (plural needed "argument") given (plural given "parameter"));
+    let env =
+      List.fold_left2
+        (fun env name ty -> bind_parameter env name ty Stated)
+        env branch.params params
+    in
+    (env, written, branch.answer, result)
+  in
+  let answers = List.map branch branches in
+  let groups =
+    List.map
+      (fun (group, members) ->
+        let missing =
+          List.filter (fun name -> not (Hashtbl.mem answered name)) members
+        in
+        if missing <> [] then
+          Diagnostics.fail keyword
+            ~hint:
+              "answer every operation of the group once; to pass one on, call \
+               it in its own branch"
+            (Printf.sprintf "this `handle` does not answer %s of `%s`"
+               (listed missing) group);
+        group)
+      (List.rev !selected)
+  in
+  (groups, answers)
+
+(* User files have the standard [Pair] by default. As for [<-], a file of
+   the library can have a constructor of the same name and mean another. *)
+let require_pair env at =
+  match Names.find_opt "Pair" env.constructors with
+  | Some ({ of_type = "Pair"; arity = 2; _ } as pair)
+    when declared_in env pair "Pair" ->
+      ()
+  | _ ->
+      Diagnostics.fail at ~hint:"write `import Pair exposing (Pair(..))`"
+        "a handler with state needs the `Pair` of the standard library"
+
+(* A branch can compute its pair any way it likes. Where it builds one
+   directly, point to the part at fault, not the whole answer. *)
+let check_answer env name state (answer : Ast.expr) ~actual ~expected =
+  let check (part : Ast.expr) ~actual ~expected what =
+    unify_at env part.location ~expected ~actual ~otherwise:(fun unmet ->
+        let a = describing [ expected; actual ] in
+        Diagnostics.fail part.location
+          ?hint:
+            (first_hint
+               [
+                 conversion_hint part ~expected ~actual;
+                 mismatch_hint env part unmet ~expected ~actual;
+               ])
+          (Printf.sprintf "%s %s, but this is %s" what (a expected) (a actual)))
+  in
+  let operation = Printf.sprintf "`%s` must be answered with" name in
+  match state with
+  | None -> check answer ~actual ~expected operation
+  | Some (binding, current) -> (
+      match (Effects.expose env.effects actual, expected) with
+      | Named ("Pair", [ returned; next ]), Named ("Pair", [ result; _ ]) ->
+          let first, second =
+            match answer.node with
+            | Call
+                ( { node = Constructor _ | QualifiedConstructor _; _ },
+                  [ Positional first; Positional second ] ) ->
+                (first, second)
+            | _ -> (answer, answer)
+          in
+          check first ~actual:returned ~expected:result operation;
+          check second ~actual:next ~expected:current
+            (Printf.sprintf "the next state of `%s` must be" binding)
+      | _ ->
+          unify_at env answer.location ~actual ~expected
+            ~otherwise:(fun unmet ->
+              let a = describing [ expected; actual ] in
+              Diagnostics.fail answer.location
+                ~hint:
+                  (Option.value unmet
+                     ~default:
+                       "a stateful branch gives `Pair(answer, next_state)`; \
+                        the caller gets just the answer")
+                (Printf.sprintf
+                   "the branch for `%s` must give %s, but this is %s" name
+                   (a expected) (a actual))))
+
 (* The type of [expr]. Anything not known yet is a variable that later uses
    solve.
 
@@ -3890,6 +4049,8 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
   | Lambda (params, body) -> infer_lambda ?expected env expr params body
   | Match { keyword; subject; branches } ->
       infer_match ?expected env keyword subject branches
+  | Handle { keyword; target; state; branches } ->
+      infer_handle ?expected env keyword target state branches
 
 (* Every element is checked against the type of the first one, the way the
    branches of a [match] are. An empty list is a list of anything, for the
@@ -3956,6 +4117,49 @@ and infer_match ?expected env keyword (subject : Ast.expr)
   match result with
   | Some ty -> ty
   | None -> invalid_arg "Type_checker: a match without branches"
+
+(* The target contributes only what the handler does not answer. Its type
+   goes through unchanged: in particular, an arrow in the result still needs
+   everything it did before. The answers run in the original invocation. *)
+and infer_handle ?expected env keyword target state branches =
+  let branch_env, state, expected =
+    match state with
+    | None -> (env, None, expected)
+    | Some (name, initial) ->
+        ensure_new env name;
+        require_pair env name.location;
+        let result, seed =
+          match Option.map resolve expected with
+          | Some (Named ("Pair", [ result; seed ])) -> (Some result, Some seed)
+          | _ -> (None, None)
+        in
+        (* As in a fold, the initializer and every subsequent state flow
+           into one common type. A function in that state can come from
+           either, without making the initializer itself need more. *)
+        let first = infer ?expected:seed env initial in
+        let current = joined env initial.location first in
+        let origin =
+          if Types.unsolved current = [] then Stated else Open_value
+        in
+        (bind env name current origin, Some (name.node, current), result)
+  in
+  let with_state ty =
+    match state with
+    | None -> ty
+    | Some (_, current) -> Named ("Pair", [ ty; current ])
+  in
+  let groups, answers = handler_branches branch_env keyword branches in
+  let invocation =
+    Effects.handling env.effects keyword ~groups ~inside:env.invocation
+  in
+  let result = infer ?expected { env with invocation } target in
+  List.iter
+    (fun (env, name, answer, result) ->
+      let expected = with_state result in
+      let actual = infer ~expected env answer in
+      check_answer env name state answer ~actual ~expected)
+    answers;
+  with_state result
 
 and infer_lambda ?expected env (lambda : Ast.expr) (params : Ast.param list)
     (body : Ast.expr) : Types.t =
@@ -5916,13 +6120,20 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
   let names =
     Names.fold
       (fun called (imported : imported) names ->
+        let operations =
+          operation_origins imported.interface.exposed_groups
+            ~write:(fun name ->
+              if Names.mem name imported.bare_values then name
+              else called ^ "." ^ name)
+        in
         Names.fold
           (fun name scheme names ->
             let entry defined_at =
               {
                 binding = Value (Effects.rename view scheme);
                 defined_at;
-                origin = Stated;
+                origin =
+                  Option.value ~default:Stated (Names.find_opt name operations);
                 imported_from = Some imported.interface.module_name;
                 parameters = Names.find_opt name imported.interface.parameters;
               }
@@ -6342,12 +6553,14 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       program.effects
   in
   let with_operations =
+    let origins = operation_origins groups ~write:Fun.id in
     List.fold_left
       (fun env ((op : Ast.operation), params, invocation, result) ->
         ensure_new env op.name;
         bind env op.name
           (Function (params, invocation, result))
-          Stated ~parameters:(parameters_of op.params))
+          (Names.find op.name.node origins)
+          ~parameters:(parameters_of op.params))
       with_foreign operations
   in
   let top_level =

@@ -1,0 +1,18 @@
+module Device.Clock exposing
+  ( Time(..)
+  , saved
+  )
+
+effect Time =
+  fun now() : Int
+  fun after?(instant : Int, ~limit : Int) : Bool
+  fun advance(instant : Int) : Int
+  fun next() : (Int) uses Time -> Int
+end
+
+## Storing `advance` does not call it.
+##
+## ```
+## List.length([Device.Clock.saved, Device.Clock.advance]) == 2
+## ```
+saved = advance

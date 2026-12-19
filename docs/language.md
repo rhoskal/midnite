@@ -6,8 +6,8 @@ a program declares, with pattern matching, inferred types, generic functions
 and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library)
 and [doc comments](#doc-comments) on what a file declares, compiled to
-JavaScript. The compiler also checks [what a call needs](#invocation-requirements),
-but does not yet compile operations to JavaScript.
+JavaScript. The compiler checks [what a call needs](#invocation-requirements)
+and compiles operations as functions. [Handlers](#handlers) answer them.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -73,8 +73,8 @@ main : Int
 - A name of another [module](#qualified-names) has the module in front of it
   and a dot between the two, as in `Shape.area`.
 - Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
-  `xor` `div` `mod` `type` `match` `with` `end` `where` `module` `import`
-  `exposing` `as`. A `?` after one does not make it a name.
+  `xor` `div` `mod` `type` `match` `handle` `with` `end` `where` `module`
+  `import` `exposing` `as`. A `?` after one does not make it a name.
 
 ## Types and literals
 
@@ -326,6 +326,7 @@ Spellings from other languages are errors that say what to write:
 | Local declarations | `let a = 1 b = a + 1 in a + b` |
 | Anonymous function | `fn (x) -> x * 2` |
 | Match | `match option with \| Some(x) -> x \| None -> 0 end` |
+| [Handler](#handlers) | `handle run() with \| now() -> 42 end` |
 
 An `if` always has an `else`, and both branches must have the same type. It
 means the same as a [`match`](#pattern-matching) on a `Bool`:
@@ -356,6 +357,32 @@ A block is also where a value is [taken apart](#patterns-in-a-let) without a
 A name cannot be redefined while another definition of it is in scope: no
 shadowing of top-level names, parameters, enclosing `let` bindings or the
 names that a [pattern](#patterns) introduces.
+
+### Evaluation order
+
+`Pair(read(), read())` calls `read` twice, the call on the left first.
+`let n = read() in Pair(n, n)` calls it once. Each time an expression is
+reached, each of its parts is worked out once unless skipped. A
+[run-time failure](#failures-at-run-time) stops the program there.
+
+- **A call works out the function first, then its arguments from left to
+  right, then calls it.** Even an argument for `_` is worked out. A
+  [pipe](#the-pipe-operator) has the order of the call it stands for.
+- **Constructor arguments and list elements go from left to right.** An
+  [update](#fields) works out the old value first, then the new field
+  values in the order written.
+- **A binary operator other than `|>` works out the left side first,** even
+  when it groups from the right: `a() :: b() :: rest()` calls `a`, `b`,
+  then `rest`. `and` skips the right side when the left is `False`, and
+  `or` skips it when the left is `True`. `xor` needs both.
+- **An `if` works out its condition and a `match` its subject,** then only
+  the chosen branch.
+- **A [handler](#handlers) works out its initial state, if any, then
+  installs the handler for its target.** It works out an answer only
+  when a call reaches it, after all the arguments of that call.
+- **A `let` works out its bindings in order,** then the expression after
+  `in`, unless a [fallible binding](#fallible-bindings) fails first.
+  Defining a `fun` or making an `fn` does not run its body.
 
 ### Underscore
 
@@ -690,8 +717,9 @@ value of an imported module.
   and then to call the function.** In a `let`, that includes the right sides
   of `=` on values and of `<-`, not the bodies of local functions that are
   only being defined. Both branches of an `if` count, and every branch of
-  a `match`. The compiler does not try to prove that an operation never
-  runs. Calling `List.map([], live())` still needs `Time`.
+  a `match`. Requirements say neither how often an operation runs nor in
+  [what order](#evaluation-order). The compiler does not try to prove that
+  an operation never runs. Calling `List.map([], live())` still needs `Time`.
 
 A function can pass on the requirements of a callback without naming a
 single group. Here are three signatures:
@@ -737,9 +765,9 @@ The `C.Time` here is the same group another file calls `Clock.Time` after
 `import Clock`. A `Time` declared by another module is a different group,
 even if its only operation is also `fun now() : Int`.
 
-**What is built so far.** A program declaring operations can be checked and
-[documented](#generated-documentation) but not built or run.
-[Handlers and host operations](effects.md#handlers) are still plans.
+`midnite run` prints `[<function>]` for the `main` above. A
+[handler](#handlers) says how to answer a call. `midnite run` itself
+supplies no answers.
 
 ### Bounds on effect variables
 
@@ -756,19 +784,21 @@ fun twice(step : () uses e -> Int) uses e : Int where e fits (Time) =
 And `twice` cannot call `now` on its own: its promise must hold even when
 `e` is empty.
 
-What goes in the parentheses can include another variable. Here `ignore`
-accepts a callback that may need `Time` but passes on only the rest of its
-requirements. `split` also returns the callback itself:
+What goes in the parentheses can include another variable. Here a
+[handler](#handlers) answers `now()` during the call of `step`. `split`
+returns both the result of `step()` and `step` itself:
 
 ```
-fun ignore(step : () uses Time, e -> Int) uses e : Int = 0
-fun split(step) = Pair(ignore(step), step)
+fun split(step) =
+  handle Pair(step(), step) with
+  | now() -> 0
+  end
 ```
 
 `midnite check` infers:
 
 ```
-fun split(step : () uses e -> Int) uses rest : Pair<Int, () uses e -> Int>
+fun split(step : () uses e -> a) uses rest : Pair<a, () uses e -> a>
   where e fits (Time, rest)
 ```
 
@@ -805,6 +835,137 @@ that adapter.
   and `docs` give the bounds, whether written or inferred. Most functions
   that take a callback, including those of the standard library, need only
   `uses`.
+
+## Handlers
+
+A `handle` answers operations while one expression is being worked out.
+Without [state](#handler-state) it gives the value of that expression.
+A reusable handler is an ordinary function:
+
+```
+effect Time =
+  fun now() : Int
+end
+
+fun fixed(instant, job) =
+  handle job() with
+  | now() -> instant
+  end
+
+fun shifted(offset, job) =
+  handle job() with
+  | now() -> now() + offset
+  end
+
+main = fixed(40, fn () -> shifted(2, now))
+```
+
+`midnite check` gives:
+
+```
+fun fixed(instant : Int, job : () uses Time, e -> a) uses e : a
+fun shifted(offset : Int, job : () uses Time, e -> a) uses Time, e : a
+main : Int
+```
+
+`midnite run` prints `42`. Here is why:
+
+- **The nearest handler of a group answers.** In `main`, the call of
+  `now` in `job()` reaches `shifted`. Its branch calls `now` again. This
+  call reaches `fixed`: **the answers run outside the whole answering
+  handler**, with the handlers that surrounded it. This is how to pass a
+  call on. Even a different group answered by the same handler, or by one
+  inside it, is not in place for the answer.
+- **Answer every operation of each selected group exactly once.** Name
+  at least one operation. Each name is the one the `effect` declares,
+  with the [usual rules for imports](#imports), not another name holding
+  the operation as a value. A group can be unused. Groups with no branch
+  pass through. There is no catch-all.
+- **Bind the arguments in declaration order.** For an operation declared
+  `fun after?(instant : Int, ~limit : Int) : Bool`, write a branch such as
+  `| after?(n, bound) -> n > bound`. Each parameter is a new name in that
+  branch alone or `_`. No patterns, annotations or `~` here. A call still
+  takes the `~`, even in `| after?(n, bound) -> after?(n, ~limit = bound)`.
+- **The caller gets the result type of its operation.** It need not have
+  the type of the handled expression or of the other answers. A branch
+  supplies one answer and the caller continues with it.
+- **Only the calls made while working out the expression are handled.**
+  The requirements of that expression, less the selected groups, and the
+  requirements of every answer are what the `handle` needs. So
+  `fixed(40, now)` and `fixed(40, fn () -> 1)` are pure. `shifted(2, now)`
+  still needs `Time`, as does `shifted(2, fn () -> 1)`: even an answer that
+  is never used counts.
+
+A function can outlive a handler. It keeps the **values** in scope when
+it was made and uses the **handlers** in place when it is called:
+
+```
+fun watch() =
+  let original = now() in
+  fn () -> now() /= original
+```
+
+`fixed(7, watch)` handles the first `now()` only. The returned function
+has type `() uses Time -> Bool`. Likewise, `handle now with | now() -> 7 end`
+returns `now` itself, not a function that always gives `7`. To keep an
+interpretation, put the `handle` inside the returned function instead.
+See [bounds on effect variables](#bounds-on-effect-variables) for a
+callback used both now and later.
+
+### Handler state
+
+To let each call see what the previous one did, give the handler one
+initial value after `with`:
+
+```
+effect Counter =
+  fun take() : Int
+end
+
+fun counting(start, job) =
+  handle job() with n = start
+  | take() -> Pair(n, n + 1)
+  end
+
+main = counting(7, fn () -> [take(), take(), take()])
+```
+
+`midnite run` prints `Pair([7, 8, 9], 10)`. `midnite check` gives:
+
+```
+fun counting(start : Int, job : () uses Counter, e -> a) uses e : Pair<a, Int>
+```
+
+- **The initializer runs once, before the target, in the enclosing
+  handlers.** `with n = take()` would take from an outer counter, not
+  the one being started. Even `counting(7, fn () -> True)` has a state:
+  it gives `Pair(True, 7)`.
+- **The name stands for the current state in the answers only.** It is
+  a new lowercase name, not `_` or a pattern. All the groups of this
+  handler share that state. Another handler has its own, even if it
+  answers the same operations.
+- **The branch gives [a pair](#pair), `Pair(answer, next_state)`.** The
+  first part has the result type of the operation. The second becomes
+  the state for the next call. The whole pair is worked out before the
+  state changes. The caller gets only `answer` and goes on as usual.
+- **The `handle` gives `Pair(result, final_state)`.** `result` is what
+  the target gives. Neither `Err` nor `None` undoes a change, even when
+  a [fallible binding](#fallible-bindings) skips the rest of a `let`.
+- **The initial state and all subsequent states have one type.** As in
+  a [fold](#list-and-string), that type can hold a function. It must
+  allow what any of the functions stored there can need. Storing one
+  does not call it.
+
+The state name is a value, not a reference. An `fn` made in an answer
+can keep `n` just as it can keep an argument. It always sees the `n` of
+**that call**, not the final state. The same holds for a function passed
+on in the state. Any operations it calls still use the handlers in place
+when it is called.
+
+For a larger example, the [indexer](../test/cli.t/index/Indexer.nite)
+reads and writes files. Its [handlers](../test/cli.t/index/Memory.nite)
+store the files in a list, replace a single read with a draft, count
+attempted writes or deny them. None reaches the filesystem.
 
 ## Type declarations
 
@@ -1809,8 +1970,8 @@ group from the left unless noted.
 | call `f(…)`, field `value.field` | | | Bind tightest |
 
 `if`, `let` and `fn` extend as far to the right as they can, so
-`if c then 1 else 2 + 3` adds inside the `else` branch. A `match` ends at its
-`end`, so `match … end + 3` adds to the whole `match`.
+`if c then 1 else 2 + 3` adds inside the `else` branch. A `match` or a
+`handle` ends at its `end`, so `match … end + 3` adds to the whole `match`.
 
 `<>` binds tighter than `::` and `++`, and all three sit between arithmetic and
 the comparisons: `first <> separator :: rest` puts a joined `String` in front
@@ -1983,6 +2144,11 @@ main =
   the arguments that are written. A pipe is another way to write a call and
   nothing more: the types, the names of the arguments and what the program
   does are those of the call.
+- **The function is worked out before the piped value.** By the usual
+  [evaluation order](#evaluation-order), `read() |> choose()(extra())` is
+  `choose()(read(), extra())`: first `choose` runs, then `read`, then
+  `extra`, then the function that `choose` returned. To read first, write
+  `let input = read() in input |> choose()(extra())`.
 - **What stands on the right is a call, with its parentheses:**
   `numbers |> List.length()`. A function is called with parentheses here as
   everywhere, and a name without them is the function as a value, so
@@ -2039,11 +2205,11 @@ main =
   |> List.map(double)                 # else ([] |> List.map(double))
   ```
 
-  To pipe the whole `if`, put it in parentheses. A `match` ends at its
-  `end`, so `match … end |> f()` pipes the `match`.
-- **`|>` is one token.** In a branch of a `match`, a line that starts with
-  `|>` goes on with the body of the branch, and one that starts with `|` is
-  the next branch.
+  To pipe the whole `if`, put it in parentheses. A `match` or a `handle`
+  ends at its `end`, so `match … end |> f()` pipes the `match`.
+- **`|>` is one token.** In a branch of a `match` or `handle`, a line that
+  starts with `|>` goes on with the body of the branch, and one that starts
+  with `|` is the next branch.
 - **Types are settled in reading order,** as everywhere: the value first,
   then the arguments. The parameter of an `fn` in a later step has its type
   from the value that reaches it, as in
@@ -2312,12 +2478,13 @@ fun to_int(id) =
   able to give that up is an [open question](decisions.md).
 - **Exposed functions need no annotations.** Imports cannot form a cycle, so
   every type of a module is known before anything that imports it is checked.
-- **An exposed declaration mentions only exposed types and groups.** This
+- **An exposed signature mentions only exposed types and groups.** This
   applies to values, functions, operations and the data of exposed
   constructors. It includes requirements on callbacks and returned functions
-  and groups in a `fits` bound, even when inferred. A type can be exposed
-  without its constructors. A group
-  has to come with its operations.
+  and groups in a `fits` bound, even when inferred. A group used only inside
+  the definition can stay private. For example, passing a callback that has
+  to be pure to [`ignore`](#bounds-on-effect-variables) does not put `Time`
+  in the signature.
 
 ### `main` in a module
 
@@ -3082,6 +3249,10 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
 - **The data comes first,** and a function that works on it after it:
   `List.map(list, f)`. The function that `List.fold` takes follows the same
   rule, with the value so far in front of the element.
+- **`List` calls the function once per element, from first to last.**
+  `List.find` and `List.any?` stop at the first `True`, and `List.all?` at
+  the first `False`. `List.map` goes on after an `Err` or a `None`: it is
+  one of the answers in the list.
 - **A function that may have no answer returns an `Option`:** `List.first`,
   `List.last`, `List.at` and `List.find`, and `String.at`, `String.to_int`
   and `String.to_float`. No function here stops a program, short of a
@@ -3509,6 +3680,7 @@ expr        = "if" expr "then" expr "else" expr
             | "let" local { local } "in" expr
             | "fn" "(" [ param { "," param } ] ")" "->" expr
             | "match" expr "with" branch { branch } "end"
+            | "handle" expr "with" [ lower "=" expr ] answer { answer } "end"
             | prefix-op expr
             | expr binary-op expr
             | expr "|>" expr
@@ -3524,6 +3696,8 @@ local       = declaration | pattern ( "=" | "<-" ) expr ;
 argument    = [ lower "=" ] expr
             | "~" lower [ "=" expr ] ;
 branch      = "|" pattern "->" expr ;
+answer      = "|" [ module-name "." ] lower "(" [ binder { "," binder } ] ")" "->" expr ;
+binder      = lower | "_" ;
 pattern     = pattern "::" pattern
             | [ module-name "." ] upper [ "(" part { "," part } ")" ]
             | "[" [ pattern { "," pattern } ] "]"
@@ -3571,8 +3745,9 @@ parentheses around it. A `lower` is never `_` on its own, which the grammar
 names where it can stand. A `lower` standing for a `type`, before `:` in a
 `constraint` or as a parameter of a `type-decl` is a type variable and
 cannot start with `_`. A `lower` can end in one `?` where it is the name of a `function`
-or of a `foreign` or `operation`, where it stands in an `expr`, and where
-it is an `exposed`, and nowhere else. An `argument` or a `part` has a name
+or of a `foreign` or `operation`, where it names an operation in an `answer`,
+where it stands in an `expr`, and where it is an `exposed`, and nowhere
+else. An `argument` or a `part` has a name
 only where the [constructor names its data](#named-data), and an `argument`
 after a `..` is a name with a value or a name on its own. A `param` has a `~` only in a
 `function`, `operation` or `foreign`, after every `param` that has none, and an
@@ -3598,12 +3773,18 @@ on the lines directly above a `header`, `type-decl`, `effect`, `operation`,
 
 ## JavaScript output
 
-The backend does not yet implement [operations](#invocation-requirements).
-A file that declares a group can be checked but not compiled to JavaScript.
+Where a call can need [operations](#invocation-requirements), the caller
+passes its handlers after the ordinary arguments. For example,
+`fun apply(f, x) = f(x)` becomes
+`function apply(f, x, $handlers) { return f(x, $handlers); }`. The same
+function works with `Int.to_string` and with an operation. A function
+does not capture the handlers in place when it was made. A known pure
+call needs no extra argument, and a function that does not use one can
+ignore it.
 
 | Midnite | JavaScript |
 |---|---|
-| File | ES module. A file with no header exports every top-level declaration, and a module what its header exposes: its values, its functions, and the constructors of the types listed with `(..)` |
+| File | ES module. A file with no header exports every top-level declaration, and a module what its header exposes: its values, its functions, and the constructors and operations of the types and groups listed with `(..)` |
 | `import Shape` | `import * as $Shape from "./Shape.mjs";`. The `$` keeps the module apart from a constructor of the same name, since JavaScript has one namespace where Midnite has several |
 | `import Geometry.Shape`, with `as` or without | `import * as $Geometry$Shape from "./Geometry/Shape.mjs";`, and from a module that is itself in a directory, `"../Geometry/Shape.mjs"`. The name that `as` gives is not in the output |
 | A module of the standard library | `import * as $Option from "./midnite/Option.mjs";`, in each file that builds a value with one of its constructors or uses something else it defines in Midnite, and in no other |
@@ -3622,6 +3803,9 @@ A file that declares a group can be checked but not compiled to JavaScript.
 | `Ok(x) <- answer` in a `let` | `if (answer.$ !== "Ok") { return answer; }` then `const x = answer.$0;`. Only the outer constructor is tested. A `None` or an `Err` holds nothing of the success type, so the same object can be returned |
 | `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` or a `match` |
 | A function used as a value | The JavaScript function itself |
+| An operation, the first of `Clock.Time` | `function now($handlers) { return $perform($handlers, "Clock.Time", 0); }`. The helper looks up the group by its own module's name, regardless of any `as` |
+| A [handler](#handlers) | An arrow function for the target, called with a new frame. Each group has an array of answers in declaration order. `$perform` calls the answer with the arguments and the parent of that frame |
+| [Handler state](#handler-state) | An enclosing arrow takes the initial value and returns `$Pair.Pair($result, $state)`. Each answer takes a `const` copy of `$state` and replaces `$state` with the second part of its pair before returning the first |
 | A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
 | A foreign function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
@@ -3728,7 +3912,10 @@ Limits that come from the JavaScript backend, not from the language:
   keeps the parameters as they were in that turn. This is what the backend
   does with such a call, not something the language promises yet; a function
   that calls itself this way for ever runs for ever. Two functions that call
-  each other are not loops.
+  each other are not loops. A loop called under a `handle` keeps the same
+  handlers from one turn to the next. A recursive call that installs a new
+  `handle` around itself is not such a loop: the handler stays in place
+  until the call returns.
 - **Any other recursion is as deep as the JavaScript stack allows.** The
   `length` and the `map` in [Lists](#lists) call themselves once for each
   element and have work left to do afterwards, so the stack bounds the list
@@ -3916,12 +4103,6 @@ What happens to the indentation of the lines is not decided.
   closed to the program.
 - **Whether today's [run-time failures](#failures-at-run-time) become
   values is not decided.**
-- **[Invocation requirements](#invocation-requirements) are checked.** What
-  is not built is how to answer an operation and how to run a program that
-  needs one.
-- **A `handle` expression answers every operation of each group it handles.**
-  The answers run outside that handler. A function returned from one uses
-  the handlers in place when it is called, not when it was made.
 - **`main` stays a value.** Computing any top-level value must be pure.
   `main = Cli.program(start)` describes a program; only the host runs
   `start`, which returns a `Cli.Exit`. Ordinary values are still printed.

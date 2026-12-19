@@ -231,6 +231,58 @@ Functions are values. They can be passed, returned and written in place with
   $ node --input-type=module -e 'import { adder, twice } from "./functions.mjs"; console.log(adder(1)(2), twice((x) => x * 3, 2));'
   3 18
 
+A call works out the function first, then its arguments from left to right,
+even the ones it does not use. A pipe is the same call. In a chain, the
+last function is chosen first but called last. A `let` can put the input
+first. A stateful handler and a plain callback must see the same calls,
+including the ones before a failed binding and in a loop.
+
+  $ midnite run evaluation.nite > handled.txt
+  $ midnite build evaluation.nite -o evaluation/evaluation.mjs
+  Compiled evaluation.nite to evaluation/evaluation.mjs
+  $ node --input-type=module -e '
+  > import * as test from "./evaluation/evaluation.mjs";
+  > const calls = ["direct", "piped", "bound", "chain", "parts", "update", "branches"];
+  > for (const name of [...calls, "callbacks", "searches", "options", "results", "loop"]) {
+  >   const seen = [];
+  >   test[name](value => { seen.push(value); return value; });
+  >   console.log(name + ":", seen.join(", "));
+  > }
+  > ' > callbacks.txt
+  $ cmp callbacks.txt handled.txt
+  $ cat handled.txt
+  direct: first, input, extra, call first
+  piped: first, input, extra, call first
+  bound: input, first, extra, call first
+  chain: second, first, input, a, call first, b, call second
+  parts: 1, 2, 3, 4, 5, 6, 7
+  update: 1, 2, 3, 4, 5
+  branches: 1, 3, 5, 7
+  callbacks: 1, 2, 3, 4, 5, 6, 1, 2, 4, 6, 5
+  searches: 1, 2, 4, 6, 7
+  options: 1, 2
+  results: 1, 2, 3
+  loop: 2, 3, 1, 2, 0, 1
+
+Even without a callback, which expression stops the program tells the order.
+
+  $ cat > stop.nite << EOF
+  > fun add(n) = fn (x) -> x + n
+  > main = (1 div 0) |> add(2 ^ -1)()
+  > EOF
+  $ midnite run stop.nite
+  runtime error: negative exponent
+  midnite: the program exited with code 1
+  [123]
+  $ cat > stop.nite << EOF
+  > fun add(n) = fn (x) -> x + n
+  > main = let input = 1 div 0 in input |> add(2 ^ -1)()
+  > EOF
+  $ midnite run stop.nite
+  runtime error: division by zero
+  midnite: the program exited with code 1
+  [123]
+
 Type annotations are optional, and a function can work for more than one
 type. In JavaScript it is an ordinary function.
 
@@ -2163,18 +2215,110 @@ what they need. Storing the operation in a list needs nothing.
   fun twice(step : () uses e -> Int) uses e : Int where e fits (Time)
   main : List<() uses Time -> Int>
 
-The backend does not yet know how to call an operation.
+Loading the module and printing `main` call no operation. Supply clocks to
+its functions from the test. Only `snapshot` remembers the first reading;
+the function from `live` uses the clock of each call.
 
-  $ midnite build library/requirements.nite -o requirements.mjs 2> requirements.txt
+  $ midnite run library/requirements.nite
+  [<function>]
+  $ midnite build library/requirements.nite -o requirements/clock.mjs
+  Compiled library/requirements.nite to requirements/clock.mjs
+  $ node --input-type=module -e '
+  > import { main, snapshot, live, twice } from "./requirements/clock.mjs";
+  > const clock = n => ({ groups: { Time: [() => n] } });
+  > const first = clock(1), second = clock(3);
+  > const fixed = snapshot(first), current = live(first);
+  > console.log(fixed(2, second), current(2, first), current(2, second), current(2, first));
+  > console.log(twice(main.$0, second), twice(() => 4));
+  > try { main.$0(); } catch (error) { console.log(error.message); }
+  > '
+  false false true false
+  6 8
+  no handler for effect group `Time`
+
+`Jobs` is the same module whether it is built on its own or with a caller
+that passes it operations. `Device.Clock.Time` is not the entry's `Time`.
+An answer runs with the parent of the frame that supplied it: the middle
+clock sees 7 and 11, not the innermost 40 or itself. The callback passed
+to `sample` remembers 40 but reads 7 when the answer calls it.
+
+  $ midnite test invocation/main.nite
+  The example of invocation/main.nite is `True`
+  $ midnite build invocation/main.nite -o calls/main.mjs
+  Compiled invocation/main.nite to calls/main.mjs
+  $ midnite build invocation/Jobs.nite -o jobs.mjs
+  Compiled invocation/Jobs.nite to jobs.mjs
+  $ cmp jobs.mjs calls/Jobs.mjs
+  $ node --input-type=module -e '
+  > import * as app from "./calls/main.mjs";
+  > import * as clock from "./calls/Device/Clock.mjs";
+  > const time = (now, step) => [now, (n, limit) => n > limit, n => n + step, () => clock.advance];
+  > const outer = { groups: { Time: [() => 7], "Device.Clock.Time": time(() => 11, 1) } };
+  > const forward = parent => app.now(parent) + clock.now(parent);
+  > const sample = (read, parent) => read(parent);
+  > const middle = { parent: outer, groups: { "Device.Clock.Time": time(forward, 2), Sampling: [sample] } };
+  > const inner = { parent: middle, groups: { Time: [() => 40] } };
+  > const pair = app.readings(inner);
+  > console.log(pair.$0, pair.$1, app.late$q(outer), app.late$q(inner), app.sampled(inner));
+  > const job = app.schedule(inner);
+  > console.log(job(outer), job(inner), job(outer));
+  > console.log(app.main.$0(10, outer), app.main.$0(10, inner), app.returned(10, inner));
+  > console.log(app.mapped(inner), app.repeated(100000, outer), app.wrapped(inner).$0);
+  > '
+  40 18 true false 47
+  41 42 41
+  11 12 12
+  18 100000 3
+
+A fixed clock answers every operation. A shifted clock passes calls on,
+so it still needs a clock. The job that `split` returns keeps its original
+requirements. The reference says the same thing as `check`.
+
+  $ midnite check invocation/Clocks.nite
+  fun fixed(instant : Int, job : () uses C.Time, e -> a) uses e : a
+  fun shifted(offset : Int, job : () uses C.Time, e -> a) uses C.Time, e : a
+  fun split(job : () uses e -> a) uses rest : Pair<a, () uses e -> a> where e fits (C.Time, rest)
+  fun watch() uses C.Time : () uses C.Time -> Bool
+  $ midnite docs invocation/Clocks.nite -o clocks --format markdown
+  Documented invocation/Clocks.nite in clocks
+  $ grep 'fun split' clocks/Clocks.md
+  fun split(job : () uses e -> a) uses rest : Pair<a, () uses e -> a> where e fits (C.Time, rest)
+
+The same calls with Midnite handlers. The callback captures 40 but reads
+7 in the answer, whose other reading is also 7. The job returned by
+`split` is called under several clocks, as is the comparison returned by
+`watch`. All four recursive handlers answer, and `Jobs.repeat` still loops.
+
+  $ midnite test invocation/Clocks.nite
+  The 2 examples of invocation/Clocks.nite are `True`
+  $ midnite run invocation/handled.nite
+  Pair(Pair(Pair(54, 11), Pair([7, 10, 3, 7], [False, True, False])), [15, 9, 100000])
+
+The initializer runs once before the target even with no calls to answer.
+The nested counters both advance, but setting the inner one does not set
+the outer one. A failed binding leaves the shared state at 7. Functions
+returned by `remember` keep 1, 2 and 3 and use a new counter on each run.
+The final state can itself be a function. The last pair counts the steps
+of a long loop, once in a parameter and once in the handler.
+
+  $ midnite run invocation/state.nite
+  Results(idle = Pair(Pair(11, 10), 12), nested = Pair(Pair(Pair(3, 15), 20), 6), failed = Pair(Err(Stopped(5)), 7), snapshots = Pair(4, [Pair([11, 13, 15], 13), Pair([2, 4, 6], 4)]), saved = Pair(7, 5), loop = Pair(100000, 100000))
+
+Even a handler that calls only `now` has to answer the other operations.
+The message uses the names the import gives them, in declaration order.
+
+  $ cat > invocation/partial.nite << EOF
+  > import Device.Clock as C exposing (now, advance)
+  > main = handle now() with | now() -> 3 end
+  > EOF
+  $ midnite check invocation/partial.nite 2> partial.txt
   [123]
-  $ grep . requirements.txt
-  library/requirements.nite:1:8: error: the JavaScript backend does not implement effect operations yet
-   1 | effect Time =
-     |        ^^^^
-  hint: use `midnite check` to check the signatures without generating JavaScript
-  midnite: could not compile library/requirements.nite
-  $ test -e requirements.mjs
-  [1]
+  $ grep . partial.txt
+  invocation/partial.nite:2:8: error: this `handle` does not answer `C.after?`, `advance` and `C.next` of `C.Time`
+   2 | main = handle now() with | now() -> 3 end
+     |        ^^^^^^
+  hint: answer every operation of the group once; to pass one on, call it in its own branch
+  midnite: could not compile invocation/partial.nite
 
 The library functions are written in Midnite, so a program that calls one
 gets the module it is in, and `List` answers with an `Option` or a `Pair`,
@@ -2667,6 +2811,52 @@ The reference of the standard library comes out of the compiler.
   ```
   Pair.second(Pair(1, "one")) == "one"
   ```
+
+An indexer in Midnite. The plan needs only reads; a write is a function
+inside its result. Updating needs both. Handlers supply the answers from
+memory. Starting without an index, two updates write exactly once. The
+examples also try a stale index, a malformed source, a draft, and a single
+staged write under two different permissions.
+
+  $ midnite check index/Indexer.nite | tail -n 4
+  fun render() uses File.Read : Result<String, Problem>
+  fun plan() uses File.Read : Result<Option<() uses File.Write -> Result<Unit, File.Error>>, Problem>
+  fun check() uses File.Read : Result<Bool, Problem>
+  fun update() uses File.Read, File.Write : Result<Change, Problem>
+  $ midnite run index/Example.nite
+  Report(before = Ok(False), updates = [Ok(Index.Updated), Ok(Index.Unchanged)], writes = 1, after = Ok(True))
+  $ midnite docs index/Example.nite -o reference/indexer --format markdown
+  Documented index/Example.nite in reference/indexer
+  $ grep '^fun with_' reference/indexer/Memory.md
+  fun with_sources(files : List<Source>, run : () uses F.Read, e -> a) uses e : a
+  fun with_files(initial : List<Source>, run : () uses F.Read, F.Write, e -> a) uses e : Pair<a, List<Source>>
+  fun with_draft(draft : Source, run : () uses F.Read, e -> a) uses F.Read, e : a
+  $ midnite test index/Example.nite
+  The 5 examples of index/Example.nite are `True`
+
+Give the same handlers the actual library sources in reverse order. Only
+the test reads from disk. Compare the entire index with the one from the
+doc comments above.
+
+  $ midnite build index/Example.nite -o catalog/Example.mjs
+  Compiled index/Example.nite to catalog/Example.mjs
+  $ node --input-type=module -e '
+  > import { readdirSync, readFileSync } from "node:fs";
+  > import { empty, put, with_sources } from "./catalog/Memory.mjs";
+  > import { render } from "./catalog/Indexer.mjs";
+  > const directory = "../../stdlib/";
+  > let files = empty;
+  > for (const path of readdirSync(directory).sort()) {
+  >   if (path.endsWith(".nite")) files = put(files, path, readFileSync(directory + path, "utf8"));
+  > }
+  > const page = with_sources(files, render);
+  > if (page.$ !== "Ok") throw new Error(JSON.stringify(page));
+  > process.stdout.write(page.$0);
+  > ' > rendered.md
+  $ cmp reference/library/index.md rendered.md
+
+The library reference as HTML, too.
+
   $ midnite docs --library -o reference/library
   Documented the standard library in reference/library
   $ grep -c '<section' reference/library/List.html

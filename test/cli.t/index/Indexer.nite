@@ -1,0 +1,109 @@
+module Indexer exposing
+  ( Problem(..)
+  , Change(..)
+  , render
+  , plan
+  , check
+  , update
+  )
+
+import File
+
+type Problem =
+  | Access(File.Error)
+  | NoSummary(String)
+
+type Change =
+  | Updated
+  | Unchanged
+
+target = "index.md"
+
+fun insert(sorted, path) =
+  match sorted with
+  | [] -> [path]
+  | first :: rest ->
+      if path < first then
+        path :: sorted
+      else
+        first :: insert(rest, path)
+  end
+
+fun summary(lines, ~taken) =
+  match lines with
+  | ("## " <> text) :: rest -> summary(rest, ~taken = text :: taken)
+  | _ ->
+      taken
+      |> List.reverse()
+      |> List.join(~separator = " ")
+  end
+
+fun rows(paths, ~taken) =
+  match paths with
+  | [] -> Ok(List.reverse(taken))
+  | path :: rest ->
+      let
+        Ok(source) <- File.read(path) |> Result.map_error(Access)
+        description =
+          source
+          |> String.split(~separator = "\n")
+          |> summary(~taken = [])
+      in
+      if description == "" then
+        Err(NoSummary(path))
+      else
+        let
+          name = String.take(path, ~count = String.length(path) - 5)
+          row = "- [" <> name <> "](" <> name <> ".md): " <> description <> "\n"
+        in
+        rows(rest, ~taken = row :: taken)
+  end
+
+fun render() =
+  let
+    Ok(names) <- File.list() |> Result.map_error(Access)
+    sorted =
+      names
+      |> List.filter(fn (name) -> String.ends_with?(name, ~suffix = ".nite"))
+      |> List.fold(insert, ~initial = [])
+    Ok(lines) <- rows(sorted, ~taken = [])
+  in
+  if List.empty?(lines) then
+    Ok("# The standard library\n")
+  else
+    Ok("# The standard library\n\n" <> List.join(lines, ~separator = ""))
+
+# Reading builds a plan. Only calling the function it holds needs Write.
+fun plan() =
+  let
+    Ok(contents) <- render()
+    fun write() = File.write(target, ~contents)
+  in
+  match File.read(target) with
+  | Err(File.Missing(_)) -> Ok(Some(write))
+  | Err(problem) -> Err(Access(problem))
+  | Ok(existing) ->
+      if contents == existing then
+        Ok(None)
+      else
+        Ok(Some(write))
+  end
+
+fun check() =
+  match plan() with
+  | Ok(None) -> Ok(True)
+  | Ok(Some(_)) -> Ok(False)
+  | Err(problem) -> Err(problem)
+  end
+
+fun update() =
+  let
+    Ok(action) <- plan()
+    fun apply(write) =
+      write()
+      |> Result.map_error(Access)
+      |> Result.map(fn (_) -> Updated)
+  in
+  action
+  |> Option.map(apply)
+  |> Option.with_default(~fallback = Ok(Unchanged))

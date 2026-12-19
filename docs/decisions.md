@@ -339,6 +339,11 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   constraints), and without tuples, matching on two values means exactly
   that nesting. The price is a line for each `match` and a reserved
   word that would have made a good parameter name.
+- **`handle … with … end` answers calls, `match … with … end` takes a
+  value apart.** They have the same shape, but `match` first computes its
+  subject and then chooses one branch. A handler must be in place *before*
+  its target runs, and can answer any number of calls along the way. `try`
+  would suggest that a call stops the computation, as an exception does.
 - **Every branch starts with `|`, the first one too.** The branches then line
   up and can be reordered a line at a time.
 - **A type can have a `|` in front of its first constructor, and its layout
@@ -539,7 +544,7 @@ that someone will want to reopen.
   program, and `import Foo exposing (ys as zs)` needs no new word.
 - **`Read(..)` exposes a group and all its operations.** A type can be
   useful without its constructors: a caller can pass a value along. A
-  [handler](effects.md#handlers) for `Read` will have to answer every
+  [handler](language.md#handlers) for `Read` has to answer every
   operation. Hiding one would leave another module able to name the group
   but unable to handle it. Listing `Read`, `list` and `read` separately
   would obscure which operations go together. Adding an operation to the
@@ -958,6 +963,13 @@ rest that someone will want to reopen.
   either, as in Gleam's `x |> f(a, _)`: it would be a second way to write an
   anonymous function, and `_` has no value here. A value that is not the
   first argument of the next step gets a name.
+- **A pipe keeps the [evaluation order](language.md#evaluation-order) of a
+  call.** In `read() |> first()() |> second()()`, `second()` runs before
+  `first()` and both before `read()`. The functions they give back are
+  called in pipeline order. Reading first would be natural on the page,
+  but then rewriting the pipe as `second()(first()(read()))` could change
+  the program. Even in pure code it could change which arithmetic error
+  stops it. A `let` already says what has to happen first.
 - **A piped call gives its named arguments by name.** The pipe could have
   let them go, on the grounds that a pipeline is short. A pipeline is where
   a call is read fastest, and `|> List.take(3)` is the call that the names
@@ -1520,6 +1532,13 @@ as chosen parses without conflicts. These are the walls nearby:
   branch of another; it parses without conflicts as well, and is the way back
   if `end` proves too heavy. Going back changes every `match` ever written,
   so it is not a loosening.
+- **`handle` is reserved like `match`.** `handle(x)` could be a call or
+  the start of `handle (x) with … end`. A space cannot tell them apart,
+  and it would not help with `handle -1` or a name starting the next
+  declaration. Even finding the `with` would not suffice: in
+  `match handle(x) with … end` it could belong to the `match`. A small
+  grammar for these cases has four shift/reduce conflicts with `handle`
+  also a name, none with it reserved, with or without a state binding.
 - **Room that `end` leaves.** Each of these parses without conflicts, alone
   and all together: a first branch without `|`, several patterns in a branch
   (`| A | B -> …`), an `if` condition on a branch, and a constructor pattern
