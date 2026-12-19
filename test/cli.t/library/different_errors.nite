@@ -1,0 +1,14 @@
+type Problem = Missing
+
+type Invalid = BadNumber
+
+fun number(input : Result<String, Problem>) =
+  let
+    Ok(text) <- input
+  in
+  match String.to_int(text) with
+  | Some(n) -> Ok(n)
+  | None -> Err(BadNumber)
+  end
+
+main = number(Ok("42"))

@@ -2529,6 +2529,83 @@ export { go, main };
   end
 main = go([], 0)|});
         ] );
+      ( "fallible bindings",
+        [
+          test_case "each right side once, stopping before the next one" `Quick
+            (defines "send"
+               {|function send(read, write, finish) {
+  const $m1 = read();
+  if ($m1.$ !== "Ok") {
+    return $m1;
+  }
+  const n = $m1.$0.$0;
+  const $m2 = write(n);
+  if ($m2.$ !== "Ok") {
+    return $m2;
+  }
+  return finish(n);
+}
+|}
+               {|fun send(read, write, finish) =
+  let
+    Result.Ok(Pair(n, Unit)) <- read()
+    Ok(_) <- write(n)
+  in
+  finish(n)
+main = 1|});
+          test_case "a failure in an argument answers just that block" `Quick
+            (defines "fallback"
+               {|function fallback(value) {
+  return $Option.with_default((() => {
+    if (value.$ !== "Some") {
+      return value;
+    }
+    const n = value.$0;
+    return $Option.Some(n + 1);
+  })(), 0);
+}
+|}
+               {|fun fallback(value) =
+  Option.with_default(let Some(n) <- value in Some(n + 1), ~fallback = 0)
+main = 0|});
+          test_case "the right side counts for the order of top-level values"
+            `Quick
+            (generates
+               {|import * as $Option from "./midnite/Option.mjs";
+
+const value = $Option.Some(1);
+
+const main = (() => {
+  if (value.$ !== "Some") {
+    return value;
+  }
+  const n = value.$0;
+  return $Option.Some(n + 1);
+})();
+
+export { value, main };
+|}
+               "main = let Some(n) <- value in Some(n + 1)\nvalue = Some(1)");
+          test_case "a tail call through a pipe and a step that captures n"
+            `Quick
+            (defines "go"
+               {|function go($next_n, step) {
+  while (true) {
+    const n = $next_n;
+    const $m1 = step(() => n);
+    if ($m1.$ !== "Ok") {
+      return $m1;
+    }
+    $next_n = n - 1;
+    continue;
+  }
+}
+|}
+               {|fun go(n, step) =
+  let Ok(Unit) <- step(fn () -> n) in
+  n - 1 |> go(step)
+main = 0|});
+        ] );
       ( "match",
         [
           test_case "in a function body becomes an if chain" `Quick

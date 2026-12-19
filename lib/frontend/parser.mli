@@ -24,11 +24,13 @@
     All other binary operators are left-associative. [if], [let] and [fn] extend
     as far to the right as they can. A binding of a [let] that starts with a
     capitalised name has a pattern on its left, which takes its value apart; no
-    expression goes on with such a name, so the binding before it has ended. The
-    pattern names at least one part unless it is [Unit] on its own. A [match] is
-    a list of branches, each starting with [|], and [end] closes it: what
-    follows [end] can be an operator or the arguments of a call, as after a
-    parenthesis.
+    expression goes on with such a name, so the binding before it has ended. A
+    pattern before [=] names at least one part unless it is [Unit] on its own.
+    Before [<-] it is [Some(…)] or [Ok(…)], and can name nothing. The [<] and
+    [-] must touch and are read together only here: in an expression [n<-1]
+    still means [n < -1]. A [match] is a list of branches, each starting with
+    [|], and [end] closes it: what follows [end] can be an operator or the
+    arguments of a call, as after a parenthesis.
 
     A pipe, [value |> f(a)], is a node of its own, with the value, the callee
     and the arguments that are written. What stands on its right is a call, with

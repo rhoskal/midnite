@@ -71,9 +71,11 @@
     the literal takes, which is counted here. The type checker has made sure
     that some branch matches, so the last one is not tested. Like a [let], a
     [match] in the middle of a larger expression becomes an immediately-invoked
-    arrow function. A pattern on the left of a binding of a [let] matches every
-    value, so it tests nothing and only names the parts. [Unit = expression]
-    names no part and becomes the expression on its own as a statement.
+    arrow function. A pattern before [=] in a [let] matches every value, so it
+    tests nothing and only names the parts. [Unit = expression] names no part
+    and becomes the expression on its own as a statement. A pattern before [<-]
+    tests only the outer constructor: a failure is returned as it is, and a
+    success gives the parts their names and goes on in the same block.
 
     [==] and [/=] are [===] and [!==] on numbers, booleans and strings. On lists
     and on values of any other declared type they call a helper that compares

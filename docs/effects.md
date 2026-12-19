@@ -1,11 +1,11 @@
 # Fallible bindings and managed effects
 
-**Status.** [`Unit` and `Unit = …`](language.md#unit) are built. The rest of
-this document is a design, not syntax the compiler accepts today. The
-[language reference](language.md#designed-not-implemented-yet) separates the
-two. The [inference algorithm](#an-inference-proposal) is a proposal, not a
-commitment to one implementation. See the [milestones](#implementation-plan)
-for where to start.
+**Status.** [`Unit` and `Unit = …`](language.md#unit) and
+[fallible bindings](language.md#fallible-bindings) are built. [Managed
+effects](language.md#failures-and-effects) are a design, not syntax the
+compiler accepts today. The [inference algorithm](#an-inference-proposal) is
+a proposal, not a commitment to one implementation. See the
+[milestones](#implementation-plan) for where to start.
 
 A function can need a filesystem and it can fail. Those are two different
 facts. A caller can supply the filesystem, deal with the failure, do both or
@@ -87,9 +87,10 @@ Result<c, b>) : Result<Pair<a, c>, b>`. Notice why the failure branch builds
   arguments**. To avoid the second read on failure, put the calls on the
   right of two successive `<-` bindings instead.
 
-Here `ask` prompts, reads and trims a name. A blank name falls back to
-`Guest`. Failure to read a name skips the final write. Extracting the inner
-block into a pure function changes neither case.
+Here is how this will work with the proposed console operations. `ask`
+prompts, reads and trims a name. A blank name falls back to `Guest`. Failure
+to read a name skips the final write. Extracting the inner block into a pure
+function changes neither case.
 
 ```midnite
 fun badge() =
@@ -539,14 +540,13 @@ target.
 1. **`Unit` (built).** Ordinary library declaration and default import. Check
    `Unit = …` as a constructor pattern, without giving a name or skipping the
    expression. See [the CLI example](../test/cli.t/library/unit.nite).
-2. **Fallible bindings, with no effect machinery.** Keep a source node in
-   `Frontend.Ast.local` with the pattern, right side and delimiter location.
-   Update the parser's binding lookahead as well as the binding parser.
-   Reuse pattern checking and coverage for the success payload. Preserve
-   local scope, generic functions, initialization dependencies and tail
-   calls. Generate the equivalent branches, including in a `let` inside a
-   larger expression. No synthetic callback or diagnostic about a `match`
-   the user did not write.
+2. **Fallible bindings (built).** `Frontend.Ast.Fallible` keeps the pattern,
+   right side and location of `<-`. The pattern has to cover every success
+   and the rest of the block has to allow the same failure. The checker
+   reuses the coverage check of `match`. The JavaScript backend tests the outer
+   constructor and returns the failure unchanged, without a callback. See
+   [the CLI example](../test/cli.t/library/fallible.nite) for nested blocks
+   and a final self-call.
 3. **Invocation requirements.** Start with small group declarations and
    checker tests, no host I/O. Integrate ordinary and effect inference,
    pure initialization, recursion, aliases, interfaces, annotations and
@@ -587,7 +587,9 @@ target.
 
 ## Regression cases and evidence
 
-These are targets for production tests. The evidence came from separate
+The [CLI tests](../test/cli.t/run.t) cover the pure sequencing cases and the
+compiler tests cover the corresponding errors. The cases involving effects
+are still targets for production tests. The evidence below came from separate
 experiments, not a single compiler. The execution probes translated limited
 source forms to pure Midnite or used handwritten JavaScript. The independent
 inference checker did not execute programs.

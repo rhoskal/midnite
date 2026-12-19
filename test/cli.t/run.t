@@ -2059,8 +2059,7 @@ last call in the block can still go round a loop.
   2
   1
 
-A pattern that leaves a value out is for a `match`, so nothing fails while
-the program runs.
+With `=` the pattern must cover the whole answer, not just a success.
 
   $ midnite run library/some.nite
   library/some.nite:2:7: error: this pattern does not match every value: it leaves out `None`
@@ -2068,7 +2067,7 @@ the program runs.
    2 |   let Some(n) = List.first(numbers) in n
      |       ^^^^^^^
   
-  hint: a binding takes a value apart only where one pattern matches whatever the value is; use a `match`, which has a branch for each case
+  hint: write `Some(value) <- …` to pass on `None` from this `let`, or use a `match` to handle both cases
   
   midnite: could not compile library/some.nite
   [123]
@@ -2084,9 +2083,74 @@ The names are constants in JavaScript, and nothing is tested.
     return x * x + y * y;
   }
 
-They are written in Midnite, so a program that calls one gets the module it
-is in, and `List` answers with an `Option` or a `Pair`, so it brings their
-modules. A search in a `String` is compiled where it is called.
+`<-` binds a success. The first `None` or `Err` gives that `let` its answer.
+The successes can all be different types. The errors cannot.
+
+  $ midnite check library/fallible.nite
+  fun dimensions(width : String, height : String) : Option<Pair<Int, Int>>
+  type Problem =
+    | First
+    | Second
+  fun pair_results(first : Result<a, b>, second : Result<c, b>) : Result<Pair<a, c>, b>
+  fun divide(read : () -> Result<String, a>, divisor : Int, note : (Option<Int>) -> Unit) : Result<Int, a>
+  fun count_down(n : Int, step : (Int) -> Result<Unit, a>) : Result<Unit, a>
+  main : Pair<List<Option<Pair<Int, Int>>>, List<Result<Pair<Int, String>, Problem>>>
+  $ midnite run library/fallible.nite
+  Pair([Some(Pair(3, 4)), None, None], [Ok(Pair(1, "a")), Err(First), Err(Second)])
+
+A failed parse skips the division by zero, not the rest of the outer block.
+A failed read skips both, and gives back the very same error.
+
+  $ midnite build library/fallible.nite -o fallible/fallible.mjs
+  Compiled library/fallible.nite to fallible/fallible.mjs
+  $ node --input-type=module -e '
+  > import { divide, First } from "./fallible/fallible.mjs";
+  > import { Ok, Err } from "./fallible/midnite/Result.mjs";
+  > import { Unit } from "./fallible/midnite/Unit.mjs";
+  > const note = n => { console.log("note", n.$); return Unit; };
+  > const missing = divide(() => { console.log("read"); return Ok("?"); }, 0, note);
+  > console.log(missing.$, missing.$0);
+  > const error = Err(First);
+  > console.log(divide(() => error, 0, note) === error);
+  > '
+  read
+  note None
+  Ok 0
+  true
+
+A final call after `Ok(Unit) <- …` is still a loop, and the first failure
+stops it.
+
+  $ node --input-type=module -e '
+  > import { count_down, Second } from "./fallible/fallible.mjs";
+  > import { Ok, Err } from "./fallible/midnite/Result.mjs";
+  > import { Unit } from "./fallible/midnite/Unit.mjs";
+  > let calls = 0;
+  > const counted = count_down(100000, n => { calls++; return Ok(Unit); });
+  > console.log(counted.$, calls);
+  > const stopped = count_down(3, n => { console.log(n); return n === 2 ? Err(Second) : Ok(Unit); });
+  > console.log(stopped.$, stopped.$0.$);
+  > '
+  Ok 100000
+  3
+  2
+  Err Second
+
+Where the error type changes, the arrow is where a choice has to be made.
+
+  $ midnite check library/different_errors.nite 2> different_errors.txt
+  [123]
+  $ grep . different_errors.txt
+  library/different_errors.nite:7:14: error: this step has error type `Problem`, but the rest of this `let` has error type `Invalid`
+   7 |     Ok(text) <- input
+     |              ^^
+  hint: `<-` passes the error on unchanged; use `Result.map_error` to change it, or handle it with a `match`
+  midnite: could not compile library/different_errors.nite
+
+The library functions are written in Midnite, so a program that calls one
+gets the module it is in, and `List` answers with an `Option` or a `Pair`,
+so it brings their modules. A search in a `String` is compiled where it is
+called.
 
   $ mkdir lists strings
   $ midnite build library/lists.nite -o lists/lists.mjs

@@ -1,0 +1,50 @@
+fun dimensions(width, height) =
+  let
+    Some(w) <- String.to_int(width)
+    Some(h) <- String.to_int(height)
+  in
+  Some(Pair(w, h))
+
+type Problem =
+  | First
+  | Second
+
+fun pair_results(first, second) =
+  let
+    Ok(left) <- first
+    Ok(right) <- second
+  in
+  Ok(Pair(left, right))
+
+# A missing number answers only the inner block. An error reading the text
+# answers the outer one and skips the call to note.
+fun divide(read, divisor, note) =
+  let
+    Ok(text) <- read()
+    answer =
+      let
+        Some(n) <- String.to_int(text)
+      in
+      Some(n div divisor)
+    Unit = note(answer)
+  in
+  Ok(Option.with_default(answer, ~fallback = 0))
+
+fun count_down(n, step) =
+  if n <= 0 then
+    Ok(Unit)
+  else
+    let
+      Ok(Unit) <- step(n)
+    in
+    count_down(n - 1, step)
+
+main =
+  Pair(
+    [dimensions("3", "4"), dimensions("x", "4"), dimensions("3", "x")],
+    [
+      pair_results(Ok(1), Ok("a")),
+      pair_results(Err(First), Err(Second)),
+      pair_results(Ok(1), Err(Second))
+    ]
+  )

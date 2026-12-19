@@ -196,6 +196,10 @@ and local =
           the type checker sees to it that it matches every value. Only a [let]
           block has these: a definition at the top level gives one name.
           [Unit = expression] checks the whole answer and names no part. *)
+  | Fallible of { pattern : pattern; arrow : Location.t; body : expr }
+      (** [Some(value) <- body] or [Ok(value) <- body]. The pattern has to match
+          every success. On failure this [let] already has its answer. [arrow]
+          is where the [<-] is, for a diagnostic about that answer. *)
 
 (** A declaration. The same forms appear at the top level of a file and inside a
     [let] block. *)

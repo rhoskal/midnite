@@ -325,9 +325,9 @@ An `if` always has an `else`, and both branches must have the same type. It
 means the same as a [`match`](#pattern-matching) on a `Bool`:
 `if c then a else b` is `match c with | True -> a | False -> b end`.
 
-A `let … in` block holds one or more declarations, written exactly as they are
-at the top level, followed by the expression that uses them. A helper function
-inside a block is a `fun`:
+A `let … in` block holds one or more bindings, followed by the expression
+that uses them. Values and functions are declared just as they are at the
+top level. A helper function inside a block is a `fun`:
 
 ```
 fun sum_of_squares(a : Int, b : Int) : Int =
@@ -343,7 +343,9 @@ call itself. Annotations are optional here as everywhere:
 `let fun square(n) = n * n in square(a) + square(b)`.
 
 A block is also where a value is [taken apart](#patterns-in-a-let) without a
-`match`: `let Pair(low, high) = bounds(numbers) in high - low`.
+`match`: `let Pair(low, high) = bounds(numbers) in high - low`. A
+[fallible binding](#fallible-bindings) takes just the success:
+`let Some(n) <- String.to_int(text) in Some(n + 1)`.
 
 A name cannot be redefined while another definition of it is in scope: no
 shadowing of top-level names, parameters, enclosing `let` bindings or the
@@ -1436,9 +1438,9 @@ main =
 
 ### Patterns in a `let`
 
-A binding in a [`let` block](#expressions) can have a pattern on its left. It
-takes the value on its right apart and gives the parts their names, which the
-bindings below it and the body of the block can use:
+A pattern before `=` in a [`let` block](#expressions) takes the value on its
+right apart and gives the parts their names, which the bindings below it and
+the body of the block can use:
 
 ```
 type Point = Point(x : Float, y : Float)
@@ -1473,9 +1475,10 @@ main = Pair(spread(3, [8, 1, 5]), norm(Point(x = 3.0, y = 4.0)))
 - **The pattern has to match every value.** That makes it a constructor of a
   type that has no other, with parts that cannot fail either: names, `_`, and
   patterns of the same kind. `Some(n) = List.first(list)` is an error that
-  shows what the pattern leaves out, `None`, and points to `match`, which has
-  a branch for each case. So is a number, a `String`, a `Char` or a list
-  inside the pattern. A binding never fails while the program runs.
+  shows what the pattern leaves out, `None`. Use a `match` to handle both
+  cases, or [`<-`](#fallible-bindings) to pass on `None`. A number, a
+  `String`, a `Char` or a list inside the pattern can also leave a value out
+  and is an error.
 - **The pattern names at least one part, unless it is [`Unit`](#unit).**
   `Unit = step(n)` checks that the whole answer is `Unit`. It names nothing,
   so it can be repeated. Each right side is worked out once, in order.
@@ -1492,6 +1495,76 @@ main = Pair(spread(3, [8, 1, 5]), norm(Point(x = 3.0, y = 4.0)))
 - **Parentheses and brackets do not start a binding.** `(low, high) = …` and
   `[first, second] = …` are errors: a pair is taken apart with
   `Pair(low, high) = …`, and no list pattern matches every list.
+
+### Fallible bindings
+
+**`=` binds a value. `<-` binds a success. If there isn't a success, that
+`let` already has its answer.**
+
+```
+fun dimensions(width, height) =
+  let
+    Some(w) <- String.to_int(width)
+    Some(h) <- String.to_int(height)
+  in
+  Some(Pair(w, h))
+
+main = [dimensions("3", "4"), dimensions("?", "4"), dimensions("3", "?")]
+```
+
+`midnite run` prints `[Some(Pair(3, 4)), None, None]`. If the width is not
+a number, the block gives `None` without reading the height. If both are
+numbers, the expression after `in` gives the answer. Its type is
+`Option<Pair<Int, Int>>`, though each step gives an `Option<Int>`.
+
+| Binding | What it asks of the right side | On failure |
+|---|---|---|
+| `answer = read()` | Nothing. `answer` is the whole value, even an `Err` | Go on |
+| `Unit = step()` | The whole value is [`Unit`](#unit) | No failure to pass on |
+| `Some(x) <- parse()` | An `Option`. Bind what `Some` holds to `x` | Give this `let` `None` |
+| `Ok(x) <- read()` | A `Result`. Bind what `Ok` holds to `x` | Give this `let` `Err(error)` |
+| `Ok(Unit) <- write()` | A `Result` whose success holds `Unit` | Give this `let` `Err(error)` |
+| `Ok(_) <- write()` | A `Result`. Ignore what `Ok` holds, whatever its type | Give this `let` `Err(error)` |
+
+- **Work out each right side once, in order.** The first failure skips the
+  rest of the bindings and the expression after `in`. It answers just this
+  block, not the whole function. A call such as
+  [`pair_results(f(), g())`](effects.md#fallible-bindings) works out both
+  arguments before the call. To skip `g()` when `f()` fails, put the calls
+  on the right of two successive `<-` bindings.
+- **Give the answer explicitly.** Nothing adds a `Some` or an `Ok`:
+  `let Some(n) <- String.to_int(text) in n` is an error. Each step and the
+  expression after `in` must allow the same failure: all `Option`s, or all
+  `Result`s with the same error type. Use [`Result.map_error`](library/Result.md)
+  to change an error, or a `match` to say what a failure means.
+- **The pattern must match every success.** It starts with the `Some` or
+  `Ok` of the [standard library](#option-and-result), which can also be
+  written `Option.Some` or `Result.Ok`. `Ok(Pair(x, Unit))` can match every
+  success. `Ok(Some(x))` leaves out `Ok(None)` and is an error. A success
+  need not give a name to anything; the names it does give follow the
+  [ordinary rules](#patterns-in-a-let).
+- **Only in a `let`, and only in place of `=`.** Write `<-` without a space
+  between the two characters. It is not an operator: `n<-1` in an expression
+  still means `n < -1`.
+
+Here `divide_or_zero("?", 0)` gives `0`. The inner block gives `None`
+without dividing by zero, and the outer one goes on to apply the default:
+
+```
+fun divide_or_zero(text, divisor) =
+  let
+    answer =
+      let
+        Some(n) <- String.to_int(text)
+      in
+      Some(n div divisor)
+  in
+  Option.with_default(answer, ~fallback = 0)
+```
+
+A fallible binding is short for a [`match`](effects.md#fallible-bindings),
+not an effect. Where each step needs only the last answer, a pipeline with
+[`and_then`](#chaining-an-option-or-a-result) does the same job.
 
 ## Operators
 
@@ -2619,7 +2692,8 @@ main =
   is in `List` too,** so the module in front says which one is meant, and an
   import can list each name from one module.
 - **A second step that may fail in its turn has `and_then`,** which is
-  [described below](#chaining-an-option-or-a-result).
+  [described below](#chaining-an-option-or-a-result). To keep the successes
+  of several steps, use [fallible bindings](#fallible-bindings).
 - **A `match` is still what does everything else,** such as two different
   answers for `Some` and `None`, or an `Option` made into a `Result`.
 - **What another language calls one of them is an error that names it:**
@@ -2706,8 +2780,9 @@ main : Unit
 ```
 
 - **`Unit` is not a wildcard.** `Unit = Ok(Unit)` is an error: the whole
-  answer is a `Result`, which a `match` takes apart. A `Unit` inside a
-  pattern checks just its part, as in `Pair(n, Unit) = pair`.
+  answer is a `Result`. A `Unit` inside a pattern checks just its part,
+  as in `Pair(n, Unit) = pair`. [`Ok(Unit) <- step(n)`](#fallible-bindings)
+  checks just the success and passes on any error.
 - **Every file has the type and the constructor.** `Unit.Unit` is the same
   constructor. A program that declared `type Unit = Unit` itself must leave
   that declaration out.
@@ -3221,7 +3296,7 @@ expr        = "if" expr "then" expr "else" expr
             | "[" [ expr { "," expr } ] "]"
             | int | float | string | char
             | [ module-name "." ] lower | [ module-name "." ] upper ;
-local       = declaration | pattern "=" expr ;
+local       = declaration | pattern ( "=" | "<-" ) expr ;
 argument    = [ lower "=" ] expr
             | "~" lower [ "=" expr ] ;
 branch      = "|" pattern "->" expr ;
@@ -3253,9 +3328,11 @@ and `::` groups from the right in a `pattern` as it does in an `expr`, where
 parameters of a `type-decl` can be written right in front of a `=`, with no
 space between the two. The
 `expr` on the right of a `|>` is a [call](#the-pipe-operator). The
-`pattern` of a `local` starts with an `upper` and
-[matches every value](#patterns-in-a-let). It is `Unit` or names at least
-one part. A `digit` is one of `0` to `9`, and a `hex` is a `digit` or a
+`pattern` of a `local` starts with an `upper`. Before `=` it
+[matches every value](#patterns-in-a-let) and is `Unit` or names at least
+one part. Before `<-` it is `Some(pattern)` or `Ok(pattern)`, with or without
+the module in front, and [matches every success](#fallible-bindings).
+A `digit` is one of `0` to `9`, and a `hex` is a `digit` or a
 letter from `a` to `f`, in either case. No
 letter, digit or `_` follows an `int` or a `float` directly, and a `float`
 is a number that a `Float` holds. A
@@ -3310,6 +3387,7 @@ on the lines directly above a `header`, a `type-decl`, a `foreign`, or a
 | `let` inside a larger expression | An arrow function that is called on the spot |
 | A [pattern](#patterns-in-a-let) on the left of a binding, `Pair(low, high) = pair` | A `const` for each name, `const low = pair.$0;`, with nothing tested. A value that is not a name gets a `const` of its own first |
 | `Unit = step(n)` in a `let` | `step(n);` with no test and no name |
+| `Ok(x) <- answer` in a `let` | `if (answer.$ !== "Ok") { return answer; }` then `const x = answer.$0;`. Only the outer constructor is tested. A `None` or an `Err` holds nothing of the success type, so the same object can be returned |
 | `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` or a `match` |
 | A function used as a value | The JavaScript function itself |
 | A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
@@ -3400,10 +3478,11 @@ Limits that come from the JavaScript backend, not from the language:
 - **A function that calls itself as the last thing it does is a loop,** and
   takes no stack however often it goes round. The last thing a function does
   is its body, and from there the branches of an `if` or a `match`, what
-  follows the `in` of a `let`, and the right side of an `and` or an `or`. A
-  call on the right of a `|>` is a call like any other there. The
-  `contains?` in [Lists](#lists) ends that way, and so does any function that
-  carries its answer along in a parameter:
+  follows the `in` of a `let` (even after a
+  [fallible binding](#fallible-bindings)), and the right side of an `and`
+  or an `or`. A call on the right of a `|>` is a call like any other there.
+  The `contains?` in [Lists](#lists) ends that way, and so does any function
+  that carries its answer along in a parameter:
 
   ```
   fun length_from(list, count) =
@@ -3588,28 +3667,6 @@ than these rules. An example in a doc comment is a line, and stays one.
 A string that spans lines will be written between `"""`, as in Elixir. Today
 a string ends on the line it starts on, and `"""` is an error that says so.
 What happens to the indentation of the lines is not decided.
-
-### Fallible bindings
-
-```
-fun dimensions(width, height) =
-  let
-    Some(w) <- String.to_int(width)
-    Some(h) <- String.to_int(height)
-  in
-  Some(Pair(w, h))
-```
-
-`=` binds a value. `<-` binds a success. If there is no success, that `let`
-already has its answer: `Some(pattern) <- …` passes on `None`, and
-`Ok(pattern) <- …` passes on `Err(error)`. The rest of that block is skipped,
-not the rest of the function. The pattern has to match every success. The
-body after `in` gives the answer explicitly, with the same kind of failure
-and, for a `Result`, the same error type. Nothing is wrapped or converted.
-
-This is short for [nested matches](effects.md#fallible-bindings), not an
-effect. `Ok(Unit) <- …` checks the success and passes on the error, where
-[`Unit = …`](#unit) checks the whole answer.
 
 ### Failures and effects
 
