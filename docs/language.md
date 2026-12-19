@@ -6,7 +6,9 @@ a program declares, with pattern matching, inferred types, generic functions
 and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library)
 and [doc comments](#doc-comments) on what a file declares, compiled to
-JavaScript. Features that are designed but not built yet, such as a string
+JavaScript. The compiler also checks [what a call needs](#invocation-requirements),
+but does not yet compile operations to JavaScript.
+Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
 are [at the end](#designed-not-implemented-yet).
@@ -65,8 +67,9 @@ main : Int
   function is a [predicate](#predicates): it returns a `Bool`.
 - `_` on its own is not a name. It stands for
   [something that is not used](#underscore).
-- Names of types and constructors start with an uppercase letter. A lowercase
-  name where a type is expected is a [type variable](#type-variables).
+- Names of types, constructors and effect groups start with an uppercase
+  letter. A lowercase name where a type is expected is a
+  [type variable](#type-variables).
 - A name of another [module](#qualified-names) has the module in front of it
   and a dot between the two, as in `Shape.area`.
 - Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
@@ -163,11 +166,13 @@ type Name =
 ```
 
 The last form declares a type, and has [a section of its own](#type-declarations).
+An [`effect`](#invocation-requirements) declares the operations of one group.
 
 - Type annotations are optional, each on its own: on any parameter of a
-  `fun`, on its result, and on a value. What is left out is
-  [inferred](#type-inference), and what is written has to agree with the
-  definition.
+  `fun` with a definition, on its result, and on a value. What is left out
+  is [inferred](#type-inference), and what is written has to agree with the
+  definition. A written return type also says that the call is pure unless
+  a [`uses`](#invocation-requirements) says otherwise.
 - Functions can be recursive and mutually recursive.
 - A value cannot be defined in terms of itself: not directly, not through a
   function its definition uses, and not inside an `fn`. A function counts as
@@ -217,7 +222,8 @@ main = List.range(1, ~through = 10) |> List.filter(even?)
 - **The `?` states the result,** the way `: Bool` after the parameters does.
   A body of another type is an error, and so is a return type that says
   something else: `fun count?(list) = List.length(list)` does not compile.
-  Writing both, `fun even?(n : Int) : Bool`, is fine.
+  Writing both, `fun even?(n : Int) : Bool`, is fine. The `?` alone does
+  not promise [purity](#invocation-requirements).
 - **Only a function has such a name.** A `Bool` that has been worked out is
   an answer, not a question, so a value, a parameter and a name in a
   [pattern](#patterns) cannot end in `?`, and neither can a
@@ -263,9 +269,9 @@ main : List<String>
 
 - **The parameters with a `~` come after the ones without,** so what a
   function works on stays first and unnamed. A `fun` can have them, at the
-  top level or in a `let` block, and so can a
-  [`foreign fun`](#foreign-functions). An [`fn`](#anonymous-functions)
-  cannot: it has no name to be called by.
+  top level or in a `let` block, and so can an
+  [operation](#invocation-requirements) or a [`foreign fun`](#foreign-functions).
+  An [`fn`](#anonymous-functions) cannot: it has no name to be called by.
 - **A call gives such an argument by name:** `~width = 3`. The named
   arguments come after the others, every one of them, in the order the
   function declares them. `pad("7", 3, "0")` is an error that says what to
@@ -282,7 +288,7 @@ main : List<String>
   `(String, Int, String) -> String`, and `(Int, Int) -> Int` stays the only
   shape a [function type](#function-types) has. A name can be written only
   where a function is called by its own name: a `fun` of the file or of a
-  `let` block, or one of another module, as in
+  `let` block, an operation, or one of another module, as in
   `Text.pad("7", ~width = 2, ~fill = "0")`. A call on the right of a
   [`|>`](#the-pipe-operator) is such a call, with its first argument on the
   left: `"7" |> pad(~width = 2, ~fill = "0")`. A function that is passed
@@ -375,11 +381,12 @@ fun leaf?(tree) =
 
 ## Functions as values
 
-A function is a value like any other. A `fun`, a function of the
-[standard library](#the-standard-library) or an `fn` can be passed as an
-argument, returned from a function and bound to a name. Anything whose type is
-a function type can be called, so the function that `adder(3)` returns can be
-called at once: `adder(3)(10)`.
+A function is a value like any other. A `fun`, an `fn`, a function of the
+[standard library](#the-standard-library) or an
+[operation](#invocation-requirements) can be passed as an argument, returned
+from a function and bound to a name. Anything whose type is a function type
+can be called, so the function that `adder(3)` returns can be called at once:
+`adder(3)(10)`.
 
 ```
 fun twice(f : (Int) -> Int, x : Int) : Int =
@@ -402,8 +409,9 @@ compile error, and be `main`.
 
 ### Function types
 
-A function type lists the parameter types in parentheses, then `->` and the
-result type: `(Int) -> Int`, `(Int, Float) -> Bool`, `() -> Int`. It mirrors a
+A function type lists the parameter types in parentheses, what the call
+[needs](#invocation-requirements) if anything, then `->` and the result type:
+`(Int) -> Int`, `(Int, Float) -> Bool`, `() uses Time -> Int`. It mirrors a
 call. Nothing is curried, so `(Int, Int) -> Int` takes two arguments at once;
 it is not a function that returns a function.
 
@@ -411,10 +419,12 @@ it is not a function that returns a function.
   returns a function.
 - A function that takes a function lists it among its parameters:
   `((Int) -> Int, Int) -> Int` is the type of `twice`.
-- Parentheses in a type are only for parameters, so `->` always follows them.
-  `(Int)` and `(Int, Float)` are not types on their own.
-- Two function types are the same when their parameter types and their result
-  types are the same.
+- Parentheses in a type are only for parameters, so an arrow always follows
+  them, with or without a `uses` before it. `(Int)` and `(Int, Float)` are
+  not types on their own.
+- Two function types are the same when their parameter types, invocation
+  requirements and result types are the same. A function can be passed
+  where one that needs more is allowed.
 
 ### Anonymous functions
 
@@ -503,14 +513,16 @@ main : Int =
 
 ```
 fun identity(x : a) : a
-fun compose(f : (a) -> b, g : (c) -> a) : (c) -> b
-fun twice(f : (a) -> a, x : a) : a
+fun compose(f : (a) uses e -> b, g : (c) uses e -> a) : (c) uses e -> b
+fun twice(f : (a) uses e -> a, x : a) uses e : a
 fun apply(f : (a) -> b, x : a) : b
 main : Int
 ```
 
 As a value, `identity` is an `(a) -> a` and `twice` is an
-`((a) -> a, a) -> a`.
+`((a) uses e -> a, a) uses e -> a`. The `e` stands for
+[whatever `f` needs](#invocation-requirements). The written signature of
+`apply` takes only a pure function.
 
 - Each use of a generic function picks its own types, so `identity(True)` and
   `identity(1)` sit side by side.
@@ -530,9 +542,12 @@ As a value, `identity` is an `(a) -> a` and `twice` is an
   as `f`.
 - **Functions that call each other** get their types together and are generic
   only afterwards: among themselves, each has one type. A function whose
-  signature is complete, with every parameter and the result annotated, is the
+  signature states the type of every parameter and the result is the
   exception. Its signature is its type everywhere, its own definition
-  included.
+  included. For a [predicate](#predicates), the `?` states the ordinary
+  result type, so the function can call itself at different types. Without
+  a `uses` or a written return type its invocation requirements are still
+  inferred with the rest of the group.
 
 ### Type variables
 
@@ -576,17 +591,19 @@ fun same?(x : a, y : a) : Bool where a : Eq =
 main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
 ```
 
-- **There are two constraints,** and both are built in. `Eq` holds for every
+- **There are two constraints on types,** and both are built in. `Eq` holds for every
   type that [`==` works on](#comparing), which is every type that holds no
   function. `Comparable` holds for `Int`, `Float`, `Char` and `String`, the
   types that `<` works on, and a `Comparable` type is `Eq` as well. Declared
   types get no order, and neither do lists.
-- **A `where` clause** comes after the return type, or after the parameters
-  where no return type is written, and before the `=`. It lists one
-  constraint for each type variable that needs one, separated by commas:
+- **A `where` clause** comes after the parameters, any `uses` and any
+  return type, and before the `=`. It lists one constraint for each type
+  variable that needs one, separated by commas:
   `where a : Eq, b : Comparable`. A type variable takes one constraint, and
   it has to be a variable that this signature introduces: a local `fun`
   cannot add a constraint to a type variable of the function around it.
+  The same clause can give [bounds on what a callback needs](#bounds-on-effect-variables):
+  `where a : Eq, e fits (Time)`.
 - **A type variable that is written states its constraint.** It is a promise
   to the callers, and what the type can do is part of the promise:
   `fun same?(x : a, y : a) : Bool = x == y` is an error until it says
@@ -605,7 +622,7 @@ main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
   type variable meets a constraint only if its own signature states it.
 - **A comparison of a type that is known adds no constraint.**
   `fun zero?(n) = n == 0` is an `(Int) -> Bool`.
-- **A constraint is always on a type variable in the type of a `fun`,** so
+- **A comparison constrains a type variable in the type of a `fun`,** so
   that each use says what the variable stands for. Nothing else is generic,
   so where a comparison is left open and no function is generic in it,
   nothing would ever say what is compared, and that is an error.
@@ -613,6 +630,181 @@ main = max(1, 2) + Float.round(max(0.5, 1.5))    # 4
   `same(None, None)` and `fun f() = same(None, None)`. An annotation on a
   value settles it, as in `empty : Option<Int> = None`, and so does a
   `match`, which needs to know none of this.
+
+## Invocation requirements
+
+An `effect` names a group of operations. The declaration says what each
+operation takes and what it gives, not how it gets the answer:
+
+```
+effect Time =
+  fun now() : Int
+end
+
+fun snapshot() =
+  let n = now() in
+  fn (deadline) -> deadline <= n
+
+fun live() = fn (deadline) -> deadline <= now()
+
+main = [now]
+```
+
+`midnite check` prints the group and these signatures:
+
+```
+fun snapshot() uses Time : (Int) -> Bool
+fun live() : (Int) uses Time -> Bool
+main : List<() uses Time -> Int>
+```
+
+`snapshot()` needs a clock **now**. Its answer needs none. `live()` makes
+its function without a clock, and every call of that function needs one.
+`main` stores an operation without calling it. `main = [now()]` is an
+error: **computing any top-level value must be pure**, including an unused
+value of an imported module.
+
+- **The group is declared at the top level.** It has a name distinct from
+  the types and other groups in scope, and one or more operations. Each
+  operation is a function of the file, with the usual rules for names,
+  [predicates](#predicates), [named arguments](#named-arguments) and
+  [pipes](#the-pipe-operator). No body, no `where`, and no `uses` on the
+  operation itself: calling it needs its group. Each parameter and the
+  result have a fixed type, with no type or effect variables. They can
+  themselves hold functions.
+- **`uses` describes one call.** It follows the parameters, before the
+  result. A `fun` with neither `uses` nor a written result gets its
+  requirements from its definition, as an `fn` always does. Annotating a
+  parameter alone does not promise purity. A written result with no `uses`
+  does, and so does each arrow without `uses` in a function type.
+- **An annotation says at most what can be needed.** A definition may need
+  less, but callers must still allow what it says. A pure function fits
+  where `() uses Time -> Int` is expected. `now` does not fit where
+  `() -> Int` is expected. For a function taking a function the direction
+  reverses: one that insists on a pure argument cannot stand in for one
+  that promises to take `now`. This also works for lists, pairs and other
+  data types whose declarations hold no functions. In a type declared to
+  hold a function, requirements in its type arguments must agree both ways:
+  `type Consumer<a> = Consumer((a) -> Int)` can *take* an `a`, not give one.
+- **A call counts what it takes to compute the function and each argument,
+  and then to call the function.** In a `let`, that includes the right sides
+  of `=` on values and of `<-`, not the bodies of local functions that are
+  only being defined. Both branches of an `if` count, and every branch of
+  a `match`. The compiler does not try to prove that an operation never
+  runs. Calling `List.map([], live())` still needs `Time`.
+
+A function can pass on the requirements of a callback without naming a
+single group. Here are three signatures:
+
+```
+fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
+fun both(x : () uses e -> a, y : () uses e -> b) uses e : Pair<a, b>
+fun stage(x : () uses e -> a, y : () uses h -> b) uses e : Pair<a, () uses e, h -> b>
+```
+
+- **A lowercase name in `uses` is an effect variable.** Like a
+  [type variable](#type-variables), it is introduced by a `fun` signature
+  and stays in scope in the body. The definition works for every set of
+  groups that it could stand for, including the empty set. Each use of the
+  function gets a fresh choice. This is how the functions of `List`,
+  `Option` and `Result` that apply a callback work, including when they
+  are passed along as values.
+- **A shared `e` does not ask for the same effects.** Both callbacks of
+  `both` have to fit, so the call needs their union. In `stage` only `x`
+  runs now; the function that comes back can call both. Several variables
+  can contribute to one result, as in `uses e, h`. A callback allowance
+  such as `uses Time, e` can have one variable: what `Time` does not cover
+  must fit `e`. With two, nothing would say which should take it. A local
+  function can use several together there if **all** come from enclosing
+  signatures: they are already fixed for that call.
+- **A value still has one type.** With `fun invoke(step) = step(1) + 1`,
+  the definition `go = invoke` at the top level is an error. Even though
+  all the numbers are `Int`s, nothing says what `go` allows its callback
+  to need. Write `go : ((Int) -> Int) -> Int = invoke` for a pure one,
+  or `fun go(step) = invoke(step)` to stay generic.
+
+Groups belong to their [modules](#what-a-module-exposes). With
+`module Clock exposing (Time(..))` above the declaration of `Time`, another
+file can write:
+
+```
+import Clock as C
+
+fun live() : () uses C.Time -> Int = C.now
+```
+
+The `C.Time` here is the same group another file calls `Clock.Time` after
+`import Clock`. A `Time` declared by another module is a different group,
+even if its only operation is also `fun now() : Int`.
+
+**What is built so far.** A program declaring operations can be checked and
+[documented](#generated-documentation) but not built or run.
+[Handlers and host operations](effects.md#handlers) are still plans.
+
+### Bounds on effect variables
+
+**`where e fits (Time)` says that everything `e` needs must fit what the
+parentheses allow.** Here `step` can need a clock and nothing else:
+
+```
+fun twice(step : () uses e -> Int) uses e : Int where e fits (Time) =
+  step() + step()
+```
+
+`twice(now)` needs `Time`, but `twice(fn () -> 1)` is pure. Writing
+`uses Time` in place of both `uses e` would ask for a clock at both calls.
+And `twice` cannot call `now` on its own: its promise must hold even when
+`e` is empty.
+
+What goes in the parentheses can include another variable. Here `ignore`
+accepts a callback that may need `Time` but passes on only the rest of its
+requirements. `split` also returns the callback itself:
+
+```
+fun ignore(step : () uses Time, e -> Int) uses e : Int = 0
+fun split(step) = Pair(ignore(step), step)
+```
+
+`midnite check` infers:
+
+```
+fun split(step : () uses e -> Int) uses rest : Pair<Int, () uses e -> Int>
+  where e fits (Time, rest)
+```
+
+Whatever `Time` does not cover has to fit `rest`. So `split(now)` is pure,
+but calling the function it returns needs a clock. If `step` needs both
+`Time` and `Dice`, `split` needs `Dice` now and its answer needs both.
+
+One callback can also have to fit what another function accepts:
+
+```
+type Adapter<a> = Adapter(wrap : (a) -> a)
+
+fun preview(adapter : Adapter<() uses allowed -> a>, job : () uses needs -> a)
+  uses needs : Pair<a, () uses allowed -> a>
+  where needs fits (allowed) =
+  Pair(job(), adapter.wrap(job))
+```
+
+With an `Adapter<() uses Time -> Int>`, a pure job makes `preview` pure.
+The wrapped job can still need `Time`. A job that needs `Dice` does not fit
+that adapter.
+
+- **A bound introduces no names.** The variable before `fits` comes from a
+  `uses` in this signature. A local `fun` cannot restrict a variable of the
+  function around it, but it can use one in the parentheses.
+- **The allowance lists groups and at most one effect variable.** Groups
+  follow the same [import rules](#imports) as in `uses`. `e fits ()` allows
+  nothing. `e fits (Time, rest)` does not forbid `Time` in `rest`.
+- **All the bounds have to hold.** Separate them by commas, as in
+  `where e fits (Time, Log), e fits (Time, rest)`. An allowance cannot
+  list a name twice, and the same bound cannot be stated twice.
+- **The definition must work for every choice that fits.** Each use of the
+  function needs only the smallest choice that works there. Both `check`
+  and `docs` give the bounds, whether written or inferred. Most functions
+  that take a callback, including those of the standard library, need only
+  `uses`.
 
 ## Type declarations
 
@@ -1239,7 +1431,7 @@ does not need to: they are `List.length`, `List.map`, `List.contains?` and
 
 ```
 fun length(list : List<a>) : Int
-fun map(list : List<a>, f : (a) -> b) : List<b>
+fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
 fun contains?(list : List<a>, wanted : a) : Bool where a : Eq
 fun join(words : List<String>, separator : String) : String
 fun greeting(name : String) : String
@@ -2009,9 +2201,22 @@ import Geometry.Point as Point exposing (Point)
 - **`as` and `exposing` can stand on one import,** in that order.
 - **`exposing`** lists the names to use without the module's name in front.
   The others stay available with it, and so do the listed ones. In the list a
-  lowercase name is a value or a function, a capitalised name is a type, and
-  a type followed by `(..)` comes with all of its constructors. A constructor
-  cannot be listed on its own.
+  lowercase name is a value, function or operation. A capitalised name is
+  a type or an [effect group](#invocation-requirements). A type followed by
+  `(..)` comes with all of its constructors. A constructor cannot be listed
+  on its own.
+- **An import can list a group, its operations, or both.** If `File` exposes
+  `Read(..)` with the operations `read` and `list`, these imports give the
+  following names, **in addition** to `File.Read`, `File.read` and `File.list`:
+
+  | Import | Names available without `File.` |
+  |---|---|
+  | `import File` | none |
+  | `import File exposing (Read)` | `Read` |
+  | `import File exposing (read)` | `read` |
+  | `import File exposing (Read, read)` | `Read`, `read` |
+  | `import File exposing (Read(..))` | `Read`, `read`, `list` |
+
 - **Imports come first:** after the header and before the first declaration,
   with one `import` for each module.
 - **A module is imported before its name is used.** `Shape.area` is an error
@@ -2032,14 +2237,15 @@ import Geometry.Point as Point exposing (Point)
 | A constructor in an expression | `Shape.Circle(1.0)` |
 | A constructor in a pattern | `\| Shape.Circle(radius) -> …` |
 | A type | `fun describe(shape : Shape.Shape) : String` |
+| An effect group and an operation | `fun stamp() uses Clock.Time : Int = Clock.now()` |
 | A name of a module in a directory | `Geometry.Shape.area(shape)`, `Geometry.Shape.Circle(1.0)` |
 
 - **There are no spaces around the dot.** `Shape.area` is one name, the way
   `1.5` is one number, and `Shape . area` is an error.
 - **A capitalised name directly before a dot is always a module,** or part
-  of the name of one, and never a type or a constructor. The module is
-  everything before the last dot: `Geometry.Shape.Circle` is the `Circle` of
-  `Geometry.Shape`.
+  of the name of one, and never a type, constructor or effect group. The
+  module is everything before the last dot: `Geometry.Shape.Circle` is the
+  `Circle` of `Geometry.Shape`.
 - **The module is written the way the file knows it:** under the name its
   import gives it with `as`, and otherwise under its whole name.
 - **Module names are a namespace of their own.** One appears only before a
@@ -2059,8 +2265,9 @@ The [no-shadowing rule](#expressions) reads across modules like this:
   `area`.
 - **A name imported unqualified counts as a top-level name of the file.**
   Nothing in the file can define it again: not a declaration, a parameter, a
-  local value or a name in a pattern. The same goes for a type that an import
-  lists, and for the constructors that come with `(..)`.
+  local value or a name in a pattern. The same goes for a type or group that
+  an import lists, and for the constructors or operations that come with
+  `(..)`. A type and a group cannot have the same name.
 - **A clash is an error where the second name enters scope:** at the second
   of two imports that list it, or at the declaration that repeats an imported
   name. It does not wait for the name to be used.
@@ -2096,17 +2303,21 @@ fun to_int(id) =
   another module can write it in an annotation and pass its values along, and
   can neither build one nor take one apart, nor read or update a
   [field](#fields) of one.
+- **An effect group is exposed with all of its operations or kept private.**
+  Write `module File exposing (Read(..))`. Unlike an [import](#imports),
+  a header cannot list `Read` alone or list an operation separately.
 - **Outside its module, a `match` on an opaque type** can use only a name or
   `_`.
 - **An opaque type keeps `==` outside its module.** Whether a type will be
   able to give that up is an [open question](decisions.md).
 - **Exposed functions need no annotations.** Imports cannot form a cycle, so
   every type of a module is known before anything that imports it is checked.
-- **An exposed declaration mentions only exposed types.** Every type of the
-  module in the type of an exposed value or function, and in the data of an
-  exposed constructor, has to be exposed too; without its constructors is
-  enough. The error is on the name in the exposing list and says which type
-  to add.
+- **An exposed declaration mentions only exposed types and groups.** This
+  applies to values, functions, operations and the data of exposed
+  constructors. It includes requirements on callbacks and returned functions
+  and groups in a `fits` bound, even when inferred. A type can be exposed
+  without its constructors. A group
+  has to come with its operations.
 
 ### `main` in a module
 
@@ -2150,8 +2361,8 @@ fun to_int(id) =
 
 ### How types are printed
 
-A type or a constructor is printed the way the file being reported on would
-write it:
+A type, constructor or effect group is printed the way the file being
+reported on would write it:
 
 - bare, if the file declares it, if an import lists it, if it is built in or
   if every file has it: `Shape`, `List<Int>`, `Option<Float>`;
@@ -2183,10 +2394,10 @@ helpers; and foreign functions that a program declares.
 
 ## Doc comments
 
-A comment that starts with `##` is a doc comment. It says what a module, a
-type, a function or a value is for, to someone who uses it, and the compiler
-keeps it with what it documents. A `#` comment is for someone who reads the
-code, and is dropped.
+A comment that starts with `##` is a doc comment. It says what a module or
+a declaration is for, to someone who uses it, and the compiler keeps it
+with what it documents. A `#` comment is for someone who reads the code,
+and is dropped.
 
 ````
 ## Shapes in the plane, and how large they are.
@@ -2231,10 +2442,11 @@ is not built, and will be given the same text.
 - **The doc of a module stands directly above its header,** the `module`
   line, and has no marker of its own. It is the first thing in its file but
   for `#` comments.
-- **A `type`, a `fun`, a [`foreign fun`](#foreign-functions) and a top-level
-  value each carry one,** `main` included, whether the header exposes the
-  declaration or not. The doc of what a module keeps to itself is there for
-  whoever works on the file.
+- **A `type`, an `effect`, an operation, a `fun`, a
+  [`foreign fun`](#foreign-functions) and a top-level value each carry one,**
+  `main` included, whether the header exposes the declaration or not.
+  The doc of what a module keeps to itself is there for whoever works on
+  the file.
 - **A file without a header has no doc of its own.** A doc comment at the
   top of a script documents its first declaration, if it stands directly
   above it. What a script is for is said in a `#` comment.
@@ -2407,6 +2619,9 @@ midnite docs --library -o reference
   declaration alone.
 - **A type that is exposed without its constructors is shown without
   them:** `type UserId`, and nothing after the name.
+- **An effect group is followed by its operations** in declaration order,
+  each with its own doc comment and its signature as a caller sees it, as
+  in `fun now() uses Time : Int`.
 - **A [foreign function](#foreign-functions) is shown as a `fun`,** which is
   what it is to whoever calls it: `fun round(x : Float) : Int`.
 - **The types on a page are written the way the module's own file writes
@@ -2540,6 +2755,10 @@ imports anything.
   `List.range(1, ~through = 5)`. A call without the name is an error that
   says which name to write. `List.zip(names, ages)` works on two lists
   alike, and takes both by position.
+- **A function that applies another passes on what it needs.** The same
+  `List.map` takes `Int.to_string` and an operation. Its
+  [`uses e`](#invocation-requirements) is empty for the first and the
+  operation's group for the second.
 - **The code of the library is written the way its calls are.** A function
   that a module keeps to itself names every value after the first as well:
   `partition_onto(tail, f, ~kept, ~others = head :: others)`. And a value
@@ -2775,7 +2994,7 @@ main = count_down(100_000, fn (_) -> Unit)
 that `step` must give back `Unit`. `midnite check` prints:
 
 ```
-fun count_down(n : Int, step : (Int) -> Unit) : Unit
+fun count_down(n : Int, step : (Int) uses e -> Unit) uses e : Unit
 main : Unit
 ```
 
@@ -2884,7 +3103,7 @@ main = List.range(1, ~through = 10) |> List.filter(even?) |> describe()
   `List.fold(numbers, add, ~initial = 0)`.
 - **A name is no part of the type of a function,** so one of these that is
   passed along is called by position, in the order of its parameters:
-  `List.fold` is a `(List<a>, (b, a) -> b, b) -> b`.
+  `List.fold` is a `(List<a>, (b, a) uses e -> b, b) uses e -> b`.
 - **A function with two things to return gives a [pair](#pair):**
   `List.partition` and `List.unzip` a pair of lists, which a
   [binding in a `let`](#patterns-in-a-let) takes apart, as in
@@ -3247,9 +3466,9 @@ foreign fun round(x : Float) : Int
 - **There is no body and no name of backend code.** The function is known by
   its own name, `Float.round`, and every backend has to supply every one.
 - **The signature is complete:** every parameter and the result are
-  annotated, and a `where` clause states the constraints. This is the one
-  place where an annotation is required, because there is no definition for
-  the type to come from.
+  annotated, and a `where` clause states the constraints. As with an
+  [operation](#invocation-requirements), there is no definition for the type
+  to come from.
 - **Only the standard library can declare one.** In a program, `foreign fun`
   is an error, and so is `external`, as other languages spell it.
 - **`foreign` is not a reserved word.** It reads as a keyword only in front
@@ -3258,7 +3477,7 @@ foreign fun round(x : Float) : Int
 ## Grammar
 
 ```
-file        = [ header ] { import } { type-decl | declaration | foreign } ;
+file        = [ header ] { import } { type-decl | effect | declaration | foreign } ;
 header      = "module" module-name "exposing" "(" exposed { "," exposed } ")" ;
 import      = "import" module-name [ "as" upper ]
               [ "exposing" "(" exposed { "," exposed } ")" ] ;
@@ -3270,16 +3489,21 @@ constructor = upper [ "(" type { "," type } ")" ]
             | upper "(" field { "," field } ")" ;
 field       = lower ":" type ;
 declaration = function | value ;
-function    = "fun" lower "(" [ param { "," param } ] ")" [ ":" type ]
+effect      = "effect" upper "=" operation { operation } "end" ;
+operation   = "fun" lower "(" [ param { "," param } ] ")" ":" type ;
+uses        = "uses" requirement { "," requirement } ;
+requirement = [ module-name "." ] upper | lower ;
+function    = "fun" lower "(" [ param { "," param } ] ")" [ uses ] [ ":" type ]
               [ "where" constraint { "," constraint } ] "=" expr ;
-constraint  = lower ":" upper ;
+constraint  = lower ":" upper
+            | lower "fits" "(" [ requirement { "," requirement } ] ")" ;
 param       = ( [ "~" ] lower | "_" ) [ ":" type ] ;
 value       = lower [ ":" type ] "=" expr ;
 foreign     = "foreign" "fun" lower "(" [ param { "," param } ] ")" ":" type
               [ "where" constraint { "," constraint } ] ;
 type        = [ module-name "." ] upper [ "<" type { "," type } ">" ]
             | lower
-            | "(" [ type { "," type } ] ")" "->" type ;
+            | "(" [ type { "," type } ] ")" [ uses ] "->" type ;
 
 expr        = "if" expr "then" expr "else" expr
             | "let" local { local } "in" expr
@@ -3344,30 +3568,38 @@ and neither has the other's. The number in a `\u{…}` has six digits at most
 and is the number of a Unicode character.
 The `expr` of a `value` cannot be an `fn` on its own, with or without
 parentheses around it. A `lower` is never `_` on its own, which the grammar
-names where it can stand. A `lower` in a `type` or in a `constraint`, and one
-that is a parameter of a `type-decl`, is a type variable and cannot start
-with `_`. A `lower` can end in one `?` where it is the name of a `function`
-or of a `foreign`, where it stands in an `expr`, and where it is an `exposed`,
-and nowhere else. An `argument` or a `part` has a name only where the
-[constructor names its data](#named-data), and an `argument` after a `..`
-is a name with a value or a name on its own. A `param` has a `~` only in a
-`function` or a `foreign`, after every `param` that has none, and an
+names where it can stand. A `lower` standing for a `type`, before `:` in a
+`constraint` or as a parameter of a `type-decl` is a type variable and
+cannot start with `_`. A `lower` can end in one `?` where it is the name of a `function`
+or of a `foreign` or `operation`, where it stands in an `expr`, and where
+it is an `exposed`, and nowhere else. An `argument` or a `part` has a name
+only where the [constructor names its data](#named-data), and an `argument`
+after a `..` is a name with a value or a name on its own. A `param` has a `~` only in a
+`function`, `operation` or `foreign`, after every `param` that has none, and an
 `argument` has one only in the call of a function, after every `argument`
 that has none; no whitespace follows a `~`. There is no whitespace around
 the dot that reads a [field](#fields), and its `lower` has no `?`. The
-`upper` of a `constraint` is
-`Eq` or `Comparable`. A
+`upper` after `:` in a `constraint` is `Eq` or `Comparable`. A
 `module-name` is written with no whitespace around its dots, and neither is
 there any around the dot between it and the name that follows. Every `upper`
 of such a run but the last belongs to the `module-name`. A `foreign` stands
 only in a file of the
 [standard library](#foreign-functions), every `param` of one has its type,
-and `foreign` is a `lower` everywhere else. A
-[doc comment](#doc-comments) is a comment and not in the grammar: it stands
-on the lines directly above a `header`, a `type-decl`, a `foreign`, or a
-`declaration` of a `file`.
+and `foreign` is a `lower` everywhere else. Every `param` of an `operation`
+has its type too. `effect`, `uses` and `fits` are names outside those forms.
+A `lower` in a `requirement` or before `fits` is an effect variable and
+cannot start with `_`. At most one `requirement` inside the parentheses of
+[a bound](#bounds-on-effect-variables) is an effect variable. An
+`exposed` that names a group in a `header` must include `(..)`. An `import`
+can list the group with or without `(..)`, or list operations by name.
+A [doc comment](#doc-comments) is a comment and not in the grammar: it stands
+on the lines directly above a `header`, `type-decl`, `effect`, `operation`,
+`foreign` or `declaration` of a `file`.
 
 ## JavaScript output
+
+The backend does not yet implement [operations](#invocation-requirements).
+A file that declares a group can be checked but not compiled to JavaScript.
 
 | Midnite | JavaScript |
 |---|---|
@@ -3613,7 +3845,7 @@ holds it to them:
   below it,** however short it is:
 
   ```
-  fun map(list : List<a>, f : (a) -> b) : List<b> =
+  fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b> =
     list
     |> map_onto(f, ~mapped = [])
     |> reverse()
@@ -3684,17 +3916,9 @@ What happens to the indentation of the lines is not decided.
   closed to the program.
 - **Whether today's [run-time failures](#failures-at-run-time) become
   values is not decided.**
-- **Effects describe what a function needs when called.** An `effect`
-  declares a group of operations. The call `File.read(path)` looks like
-  any other, and `uses File.Read` stands after the parameters of a function
-  that needs the group. With no annotation the compiler infers what the
-  function needs. A written return type without `uses` promises purity.
-  A function can pass on what its argument needs:
-
-  ```
-  fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
-  ```
-
+- **[Invocation requirements](#invocation-requirements) are checked.** What
+  is not built is how to answer an operation and how to run a program that
+  needs one.
 - **A `handle` expression answers every operation of each group it handles.**
   The answers run outside that handler. A function returned from one uses
   the handlers in place when it is called, not when it was made.
@@ -3709,9 +3933,9 @@ What happens to the indentation of the lines is not decided.
 
 ### A doc comment on a constructor
 
-A [doc comment](#doc-comments) documents a module, a type, a function or a
-top-level value today. A constructor and a name of its data will each carry
-one as well:
+A [doc comment](#doc-comments) documents a module, a type, an effect group,
+an operation, a function or a top-level value today. A constructor and a
+name of its data will each carry one as well:
 
 ```
 type Shape =

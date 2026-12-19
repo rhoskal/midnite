@@ -1,11 +1,13 @@
 # Fallible bindings and managed effects
 
 **Status.** [`Unit` and `Unit = …`](language.md#unit) and
-[fallible bindings](language.md#fallible-bindings) are built. [Managed
-effects](language.md#failures-and-effects) are a design, not syntax the
-compiler accepts today. The [inference algorithm](#an-inference-proposal) is
-a proposal, not a commitment to one implementation. See the
-[milestones](#implementation-plan) for where to start.
+[fallible bindings](language.md#fallible-bindings) are built. `midnite check`
+checks [invocation requirements](language.md#invocation-requirements),
+including effect groups, operation signatures, `uses` and
+[`fits` bounds](language.md#bounds-on-effect-variables) across modules.
+`check` and `docs` [write these contracts](#writing-the-contract) as signatures.
+[Handlers](#handlers), host operations and [managed programs](#managed-programs)
+are designs, not running code. See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
 facts. A caller can supply the filesystem, deal with the failure, do both or
@@ -134,8 +136,11 @@ effect Write =
 end
 ```
 
-The operation is `File.read`, the group is `File.Read`. The declaration
-specifies the answer; it is not a `foreign fun` or a grant of access.
+Inside the file these are `read` and `Read`. A header can expose
+`Read(..)` and `Write(..)`. With `import File`, a caller writes `File.read`
+for the operation and `File.Read` for its group. An [import](language.md#imports)
+can list either or both. The declaration specifies the answer; it is not a
+`foreign fun` or a grant of access.
 The operations can be passed as values. Calls, including named arguments
 and pipes, look like ordinary calls. There is no `!`, `async` or `await`.
 
@@ -162,10 +167,11 @@ fun echo() uses Console.Read, Console.Write, Trace.Log : Result<Unit, Console.Er
   is not part of the return value. A written return type without `uses`
   promises no escaping operations. On a written function type, the same
   rule applies at each arrow.
-- With neither a return annotation nor a written effect bound, infer the
-  requirements from the definition. Annotating a parameter alone doesn't
-  close the enclosing function. A `?` promises a `Bool`, not purity.
-- The proposed interpretation of `uses` is an **upper bound**. A pure
+- With neither a return annotation nor a `uses` on the function, infer its
+  requirements from the definition. A parameter annotation or a `fits`
+  bound alone doesn't close the enclosing function. A `?` promises a
+  `Bool`, not purity.
+- `uses` gives an **upper bound**, even without a return type. A pure
   callback fits where a clock-reading callback is allowed, not conversely.
   Check a body against its written contract; give callers that contract,
   even if this particular body would have inferred a smaller one. Purity
@@ -217,8 +223,8 @@ the providers, and the checker say which ones must be there.
 
 ## Handlers
 
-A handler interprets operations in one expression. A reusable handler is
-an ordinary function. Here the clock has a single operation:
+**Not built.** A handler interprets operations in one expression. A reusable
+handler is an ordinary function. Here the clock has a single operation:
 
 ```midnite
 fun fixed(run : () uses Clock.Time, e -> a) uses e : a =
@@ -333,10 +339,12 @@ intentions.**
 
 ## Managed programs
 
-Every top-level initializer, including `main`, must be pure. A function
-requiring an effect can be stored there. It cannot be invoked there unless
-its requirements are handled. Importing a module still computes its values,
-including its `main`; it does not launch an application.
+Every top-level initializer, including `main`, must be pure. This is checked
+today. A function requiring an effect can be stored there, but cannot be
+invoked there unless its requirements are handled. Importing a module still
+computes its values, including its `main`; it does not launch an application.
+
+Launching an action like this one is not built:
 
 ```midnite
 import Cli
@@ -368,13 +376,13 @@ main = Cli.program(start)
   use only `File.Write` is not permission to write every path. The host's
   policy and any sandbox are separate from effect inference.
 
-## An inference proposal
+## Invocation inference
 
 Keep [Midnite's ordinary inference](language.md#type-inference). Borrow the
 separation of invocation effects from results from Koka, and use directional
-constraints from work on subeffects. This section describes a rank-1 model
-tried in an independent checker. It is not a soundness or principal-typing
-proof for the language.
+constraints from work on subeffects. The compiler uses this rank-1 model
+for calls and function values. The handler rule is a proposal. The graph
+argument below is not a soundness or principal-typing proof for the language.
 
 ### Immediate and latent requirements
 
@@ -390,7 +398,7 @@ the spelling, not the identity. A set does not encode stack depth.
   of the callee. Do not charge it for invoking every function inside its
   arguments or answer. A conditional covers its condition and both possible
   branches even though only one runs. Likewise for `match` and `<-`.
-- For a handler covering groups `M`, with target requirements `T`, initial
+- For a future handler covering groups `M`, with target requirements `T`, initial
   requirements `I` and branch requirements `Bᵢ`, the immediate requirement
   is `I ∪ (T ∖ M) ∪ B₁ ∪ … ∪ Bₙ`. Never subtract `M` from a returned
   function's type, the initializer or the answers.
@@ -421,8 +429,17 @@ There is no disjointness requirement.
 This does **not** solve arbitrary set equations. In particular, requiring
 `x ⊆ e₁ ∪ e₂` for two unknowns can force a choice of which one must contain
 a label, with no unique least solution. Two flows *into* one answer are not
-that problem. The trial notation allowed at most one variable per written
-bound, not one variable per function.
+that problem. The checker allows `uses e, h` where the two contribute to
+an answer. It rejects a callback allowance where such a choice would have
+to be made, whether that allowance was written or inferred. In a local
+`fun send(step) = k(step)`, if `k` accepts `uses e, h` from the enclosing
+signature, both sets are fixed for `send`. Check each argument against
+that combined allowance in the enclosing scope. Otherwise writing the
+inferred type of `k` could make `send` fail to check.
+
+The right side of `fits` takes at most one variable. At a use,
+`e fits (Time)` gives `Max(e, {Time})`, `e fits (Time, h)` gives
+`Edge(e, {Time}, h)`, and `e fits (h)` gives `Edge(e, ∅, h)`.
 
 **Why not just unify rows?** Consider `fun sample(run) = Pair(fixed(run),
 run())`. The same monomorphic callback is used inside and outside a handler.
@@ -456,19 +473,32 @@ A symbolic implementation can summarize paths for labels not known yet:
    internally. Any unwanted addition to a pinned set would violate a visible
    fact or path. The least hidden assignment therefore supplies a witness.
 
+[`Requirements.project`](../lib/semantics/requirements.mli) implements this
+part. It need not find paths between every pair of internal variables. It
+follows each required group forward, once per invocation reached. A
+conflict identifies both the source of a requirement and the promise that
+rules it out. It searches for paths for as yet unknown groups only from
+the variables being kept. The [tests](../test/test_requirements.ml) compare
+projected bounds with trying every assignment to a hidden variable, including
+a group that appears nowhere in the conditions.
+
 For a fixed ordinary type shape, this suggests an interface and a test
 oracle. Start positive, flip at function arguments, preserve at results
 and covariant data, check invariant positions both ways. At negative arrow
 occurrences the client supplies requirements `Xᵢ` with caps `Uᵢ`; at positive
 ones it supplies allowances `Yⱼ`. With mandatory labels `Bⱼ` and masks
-`Mᵢⱼ`, accept precisely when:
+`Mᵢⱼ`, the test for independent inputs is:
 
 ```text
 Xᵢ ⊆ Uᵢ                                       for every capped input i
 Bⱼ ∪ ⋃ᵢ (Xᵢ ∖ Mᵢⱼ) ⊆ Yⱼ                     for every output j, reachable i only
 ```
 
-Keep occurrences distinct. To compare contracts with the same ordinary
+An invariant occurrence is **both** an input and an output: a caller fixes
+one set there, and the two directions must agree. So an edge to an
+invariant argument can require one input to fit another, as in
+[`preview`](#writing-the-contract). Keep occurrences distinct.
+To compare contracts with the same ordinary
 shape and sharing, ignore contributions already mandatory at an output or
 excluded at their input. The remaining domain of each contribution is
 finite or the complement of a finite set. Empty and singleton inputs witness
@@ -482,26 +512,137 @@ and completely annotated recursion. Generalize only a local function's own
 variables, not those of a captured value. Instantiate the projected contract
 freshly at each generic use, including across files.
 
-A declared `e` means **for every choice of `e`**. It is not a hole to fill
-with a convenient group. After closure a forced label on a rigid parameter
-fails for the empty choice; a finite cap fails for a fresh label; a path
-between distinct independent rigid parameters fails for a fresh unmasked
-label in the first and not the second. In the closed graph these checks
-suffice by the projection argument. For a local declaration, send bounds
-on captured rows back to the enclosing scope. A flow from a captured row
-to a fresh rigid parameter caps the capture at the mask. A flow the other
-way would make one finite capture cover arbitrary fresh labels: reject it.
+A declared `e` means **for every choice of `e` that meets the written
+bounds**. It is not a hole to fill with a convenient group. Close only
+those bounds as assumptions. In particular, a restriction that the body
+would like to impose cannot help prove the promise it is being checked
+against.
 
-### What is still open
+- Choosing all the parameters empty is always legal. Every required
+  concrete group must fit even then.
+- For a requirement `e` reaching a promise, add the groups stopped on the
+  way to the allowance. [`Requirements.uncovered`](../lib/semantics/requirements.mli)
+  asks whether `e` can include a group outside it. Start with the cap on
+  `e`, if any. For each variable in the allowance that `e` reaches under
+  the assumptions, keep only groups stopped on every path to it. Remove
+  the concrete groups in the allowance. Anything left gives a counterexample;
+  if nothing limited the candidates to a finite set, a fresh group does.
+  This also checks a promise such as `uses e, h` without choosing between
+  the two.
+- At a use of the function, give each parameter a fresh variable, shared
+  by its occurrences, its bounds and its contributions to inferred arrows.
+  The same call can now use the **least** sufficient choice. A complete
+  signature is available this way even at a recursive call.
 
-**What can a programmer write?** Keep exact information between modules.
-The shortest reasonable signature need not describe all of it. For example:
+Send restrictions on captured rows back to the enclosing scope, even for
+an unused helper. A flow from a capture to a local parameter must fit even
+when the local choice is empty. In the other direction a capture must cover
+every choice. For `h fits (Time, e)` with `e` from the enclosing function,
+that is `Time, e`, apart from any groups stopped on the way. When several
+bounds do not give a single such maximum in terms of an enclosing variable,
+require a uniform finite allowance. Without one, reject the dependency:
+the same captured value cannot acquire a different type at every call.
+
+### What is shared
+
+These two cases differ:
 
 ```midnite
-fun split(run) = Pair(fixed(run), run)
+fun stage(flag, x, y) =
+  let chosen = if flag then x else y in
+  Pair(x(), fn () -> chosen())
+
+fun keep(flag, x, y) = Pair(if flag then x else y, x)
 ```
 
-| `run` needs | `split` needs now | Returned function needs |
+In `stage`, `Types.unify` has already made `x` and `y` the same ordinary
+type at the `if`, before either is known to be a function. Putting one
+invocation variable on that shared type would make `x()` need everything
+`y` needs. Only the returned function can call `y`. Moving `x()` before
+the `if` does not change the signature. [`Effects.fits`](../lib/semantics/effects.mli)
+keeps the direction from each branch into `chosen` until the declaration
+has settled the ordinary types, field reads included. `Types.expose` gives
+each occurrence its own arrows as the ordinary shape becomes known. The
+signature of `stage` says `uses e` now and `uses e, h` on the answer:
+
+```midnite
+fun stage(flag : Bool, x : () uses e -> a, y : () uses h -> a) uses e : Pair<a, () uses e, h -> a>
+```
+
+A local function needs two different end points:
+
+```midnite
+fun outer(f) =
+  let
+    fun get() = f
+    fun use() = get()()
+  in
+  use()
+```
+
+At the end of `get` nothing says `f` is a function. Only `use` says so.
+Generalize the ordinary type of `get` where it is defined, but wait for
+all the ordinary types and field reads of `outer` before projecting the
+requirements of either helper. Project `get` once, then give each use its
+own arrows with the ordinary variables already chosen for that use. The
+arrow of `f` itself stays shared. So `outer(now)` needs `Time`. A field
+read that has to wait still belongs to the helper that read it: two calls
+of that helper can pass records with different callbacks.
+
+In `keep`, the type is still unknown at generalization. Ordinary sharing
+gives `(Bool, a, a) -> Pair<a, a>`. With a pure `x` and clock-reading `y`
+this can unnecessarily assign a clock to the second component. A trial
+kept directed paths even between abstract types until their shapes became
+known. It preserved the purity of `x`, but needed richer signatures for
+two private library helpers. Keep ordinary sharing here, without introducing
+general subtyping.
+
+**An open callback allowance makes a top-level value ambiguous.** For example:
+
+```midnite
+fun invoke(step) = step(1) + 1
+go = invoke
+main = go(fn (n) -> n)
+```
+
+The ordinary types are all `Int`s and functions of them. But `invoke` is
+generic in what `step` needs, and `go` cannot be. Giving `go` the pure
+instance would silently restrict its callback. Reject `go`, as for
+`keep = identity`, even though this program used to compile. Write
+`go : ((Int) -> Int) -> Int = invoke` or `fun go(step) = invoke(step)`.
+A later call never settles the type of `go`.
+
+### Across modules
+
+A group has the same naming rule as a type. The interface uses `File.Read`,
+even if this file knows it as `Read` or `F.Read`. The importing file uses
+its own spelling. Translate the whole contract, including the groups that
+limit a callback or stop on the way to one result but not another. Otherwise
+an unrelated group of the same name could satisfy a promise. These are
+also the places to check for private groups before exposing a name.
+[Exposing the operations together](language.md#what-a-module-exposes)
+leaves a future handler able to name every operation it must answer.
+
+### Writing the contract
+
+**A callback can have a limit, or pass on different groups at different
+calls.** These cases already arise without a handler:
+
+```midnite
+effect Time = fun now() : Int end
+fun accept(step : () uses Time -> Int) : Unit = Unit
+fun cap(step) = let Unit = accept(step) in step()
+
+fun ignore(step : () uses Time, e -> Int) uses e : Int = 0
+fun split(step) = Pair(ignore(step), step)
+```
+
+`cap` takes a callback that needs at most `Time`, and needs only what that
+callback actually needs. Writing `uses Time` on both arrows loses that:
+`cap(fn () -> 0)` would need a clock. A value `stored = cap` is ambiguous
+even with a finite cap, since varying the callback changes the invocation.
+
+| `step` needs | `split` needs now | Returned function needs |
 |---|---|---|
 | nothing | nothing | nothing |
 | clock | nothing | clock |
@@ -509,31 +650,68 @@ fun split(run) = Pair(fixed(run), run)
 | clock and dice | dice | clock and dice |
 
 One shared `e` everywhere asks for the clock too early. Giving both the
-input and returned callback `Clock.Time, e` adds a clock even to a returned
-pure function. Likewise a function that runs `f` now and returns a function
-calling both `f` and `g` needs just `f` now, both later. A callback can also
-be capped at a clock but contribute nothing when pure. Decide how `check`
-and `docs` show masks, multiple sources and caps, and whether every inferred
-contract must be writable. Do not re-import a lossy rendering as a type.
+input and returned callback `Time, e` adds a clock even to a returned pure
+function. The signature needs to say what must fit the allowance of the
+first call without changing the requirements of the returned function.
 
-**What if an ordinary type variable becomes a function later?** In
-`fun keep(flag, x, y) = Pair(if flag then x else y, x)`, ordinary sharing
-can give `(Bool, a, a) -> Pair<a, a>`. With a pure `x` and clock-reading `y`
-this can unnecessarily assign a clock to the second component. An optional
-experiment kept the directed paths between abstract slots until their
-shapes became known. It preserved the purity of `x`, but needed richer
-signatures for two private library helpers. This is a separate trade-off,
-not a decision to introduce general subtyping.
+**One callback can have to fit another allowance.** This case needs no
+operation declaration at all:
+
+```midnite
+type Adapter<a> = Adapter(wrap : (a) -> a)
+fun preview(adapter, job) = Pair(job(), adapter.wrap(job))
+```
+
+An `Adapter<() uses Time -> Int>` takes a job allowed to read the clock and
+returns one with that same allowance. Give `preview` a pure job. The call is
+pure but the wrapped job may need `Time`. A job that needs `Dice` does not
+fit. A shared variable would charge for `Time` now, and two independent
+variables miss the check at `wrap(job)`. The type argument of `Adapter`
+counts in **both** directions, even for printing.
+
+One rule covers all three cases. Here are the inferred signatures, with
+`preview`'s `e` and `h` named `allowed` and `needs`:
+
+```midnite
+fun cap(step : () uses e -> Int) uses e : Int
+  where e fits (Time)
+
+fun split(step : () uses e -> Int) uses rest : Pair<Int, () uses e -> Int>
+  where e fits (Time, rest)
+
+fun preview(adapter : Adapter<() uses allowed -> a>, job : () uses needs -> a)
+  uses needs : Pair<a, () uses allowed -> a>
+  where needs fits (allowed)
+```
+
+Everything on the left has to fit what the parentheses allow: any number
+of groups and at most one variable. In `split`, whatever `Time` does not
+cover has to fit `rest`. A caller can choose the least such `rest`; the
+definition has to work for **every** legal choice.
+
+[`Effect_signature.describe`](../lib/semantics/effect_signature.mli)
+writes the projected contract. A required set `A` at an input goes in its
+allowance alongside a variable `e`. A finite cap on `e` gives a bound. On
+a path from `A, e` to `B, h` that stops `M`, `A` has already been propagated;
+what remains is `e fits (M, B, h)`. This works in both directions, even
+on a cycle. At a result, combine mandatory groups and direct contributions.
+For contributions that still have groups covered, introduce one `rest` for
+that combination and a bound per contributor. Two callbacks can differ:
+`where e fits (Time, rest), h fits (Log, rest)`.
+
+Keep the ordinary cases short. Independent callbacks with identical
+contributions can share a variable. A group stopped everywhere it could
+matter can be offered directly at an ordinary input, as in `fixed`.
+Leave out bounds implied by others and contributions already covered.
+The checker uses the projection itself, never the display of a signature,
+to instantiate a function or specialize a value.
 
 **What has not been proved?** The graph argument assumes the constraints
 are correct. A language proof still needs the typing and evaluation rules,
 substitution, generalization, typed handler stacks and correspondence to a
-runtime. The checker tried fixed operation signatures, including arguments
-and results containing functions. Generic operations would require checking
-an answer for every instantiation. Record updates, full variance, ambiguous
-higher-order top-level values and the interaction with all existing checks
-need production work. The all-pairs closure was for clarity, not a performance
-target.
+runtime. Operations have fixed signatures, including arguments and results
+containing functions. Generic operations would require checking an answer
+for every instantiation.
 
 ## Implementation plan
 
@@ -547,12 +725,25 @@ target.
    constructor and returns the failure unchanged, without a callback. See
    [the CLI example](../test/cli.t/library/fallible.nite) for nested blocks
    and a final self-call.
-3. **Invocation requirements.** Start with small group declarations and
-   checker tests, no host I/O. Integrate ordinary and effect inference,
-   pure initialization, recursion, aliases, interfaces, annotations and
-   diagnostics. Preserve `Eq`, `Comparable`, named arguments, fields and
-   module visibility. Migrate callback contracts, not function bodies.
-   Decide on signature display and evaluate the precision trade-offs above.
+3. **Invocation requirements (built).** No host I/O.
+   - **Projection (built, internal).** Check a fixed set of conditions and
+     keep the relationships among the invocations that a caller can see.
+   - **Ordinary inference (built).** A call and a pipe meet in `infer_call`.
+     Each `fun` and `fn` body has its own requirements. The right sides of
+     `=` and `<-` on local values count in the enclosing invocation. A `?`
+     can complete the ordinary type for recursive calls without promising
+     purity.
+   - **Local groups and contracts (built).** Operation signatures, `uses`,
+     pure initialization and diagnostics. See the
+     [CLI example](../test/cli.t/library/requirements.nite).
+   - **Modules (built).** Expose groups with all their operations, import
+     names selectively, and preserve group identity through aliases and
+     intermediate files.
+   - **Notation (built).** `where e fits (…)` for limits on a callback
+     and relationships between allowances. Check the [printed contracts](#writing-the-contract)
+     against the original bodies and their callers.
+   - **Library (built).** The callback contracts in `List`, `Option` and
+     `Result` pass on what the callback needs. The bodies did not change.
 4. **Handlers.** Settle evaluation order and the calling convention. Start
    with stateless, exhaustive handlers and explicit forwarding. Add state,
    nesting, then tests of escaping functions at different handler depths.
@@ -587,12 +778,49 @@ target.
 
 ## Regression cases and evidence
 
-The [CLI tests](../test/cli.t/run.t) cover the pure sequencing cases and the
-compiler tests cover the corresponding errors. The cases involving effects
-are still targets for production tests. The evidence below came from separate
-experiments, not a single compiler. The execution probes translated limited
-source forms to pure Midnite or used handwritten JavaScript. The independent
-inference checker did not execute programs.
+The [CLI tests](../test/cli.t/run.t) cover pure sequencing and checking
+operation signatures. The [type checker tests](../test/test_type_checker.ml)
+compare 320 immediate and latent requirement profiles: five functions from
+another module on every ordered pair of subsets of three client groups.
+They also check the nine library modules a second time with the signatures
+of all 53 non-foreign functions erased. The inferred types and constraints
+agree, including the 15 higher-order functions, private helpers included.
+The [solver tests](../test/test_requirements.ml) compare 32,768 assignments
+of visible sets across 2,048 graphs against an independent search.
+
+The tests also copy the `docs` entries back onto 17 function bodies,
+checking that `check` gives the same signatures. For both the original and
+the annotated module they check 369 client calls for the exact requirements
+now and later, plus calls that must fail. These include two different masks
+on the same call, a bounded callback, a local helper using an enclosing
+allowance, `Adapter` and an invariant return type. Names chosen for the
+signature must not capture a type or effect variable of a local helper,
+or change which `a` a local annotation means in mutually recursive functions.
+
+Separately, the solver tests try every assignment for 256 sets of written
+assumptions and 16 promises. For the signature
+printer they generate 4,096 graphs, skip inconsistent ones, and compare the
+clients of the original conditions and the printed bounds for each choice
+of which inputs are invariant, one group at a time.
+
+A separate notation experiment used two named groups and one fresh client
+group. It compared [`fits` bounds](#writing-the-contract) to finite
+caps plus an exclusion per contributor. For one or two independent
+callbacks and two outputs (now and later), each input was open or capped
+at a subset of the named groups. Each path was absent or excluded a subset,
+and each output also needed a fixed subset. Removing differences hidden by
+a cap or a mandatory group left 9,170 distinct cases. Both forms
+agreed with the direct conditions for all calls and admitted only valid
+choices for checking the body. This was a model, not a parser test. In
+`preview` the two inputs are **not** independent: even for one fresh group,
+none of the ways to share the variables and combine them at the outputs
+expressed the contract without a bound between variables. The tests for
+`Adapter` exercise the inferred contract across files.
+
+The evidence below came from separate experiments, not a single compiler.
+The execution probes translated limited source forms to pure Midnite or
+used handwritten JavaScript. The independent inference checker did not
+execute programs. Cases with handlers and host operations are still targets.
 
 - **Sequencing.** Test the pure `pair_results` above with different success
   types, first and second failures, a pure `Option` block inside a `Result`
@@ -629,13 +857,6 @@ inference checker did not execute programs.
   must perform zero operations. Launch just the selected one. Test an
   unsupported group separately from a denied path. Check child-process
   status and both output streams, including ordinary `main` values.
-- **Inference.** Before `Unit`, all eight library modules checked with
-  ordinary function annotations erased and with 15 callback signatures
-  changed to pass on `e`. The ordinary shapes and effect profiles agreed
-  for all 53 non-foreign definitions in the ordinary sharing mode. The
-  unchanged, explicitly pure `List.map` correctly rejected `File.read`-like
-  callbacks. Test both public and private helpers in `List`, `Option` and
-  `Result`.
 - **Independent checks.** For every ordered pair of subsets of three
   groups, one new to the client, compare the inferred requirements of the
   combinators and handlers with explicit sets. The probe matched 1,064

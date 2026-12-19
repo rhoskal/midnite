@@ -6,34 +6,37 @@ open Semantics
    name and its text, the entry is the last, and the standard library is the
    real one unless [library] is another. The loader finds the others from the
    imports, so a file that nothing imports is not part of the program. *)
-let check_files ?(library = Standard_library.modules) ?runs files =
+let load_files ~library files =
   let entry, source = List.nth files (List.length files - 1) in
+  Loader.load ~library
+    ~files:
+      {
+        read =
+          (fun path ->
+            Option.to_result ~none:"No such file or directory"
+              (List.assoc_opt path files));
+        (* A name with a [/] in it is a file in a directory. *)
+        list =
+          (fun directory ->
+            let prefix = if directory = "." then "" else directory ^ "/" in
+            List.sort_uniq compare
+              (List.filter_map
+                 (fun (name, _) ->
+                   if String.starts_with ~prefix name then
+                     let length = String.length prefix in
+                     Some
+                       (List.hd
+                          (String.split_on_char '/'
+                             (String.sub name length
+                                (String.length name - length))))
+                   else None)
+                 files));
+      }
+    ~path:entry ~source
+
+let check_files ?(library = Standard_library.modules) ?runs files =
   Result.bind
-    (Loader.load ~library
-       ~files:
-         {
-           read =
-             (fun path ->
-               Option.to_result ~none:"No such file or directory"
-                 (List.assoc_opt path files));
-           (* A name with a [/] in it is a file in a directory. *)
-           list =
-             (fun directory ->
-               let prefix = if directory = "." then "" else directory ^ "/" in
-               List.sort_uniq compare
-                 (List.filter_map
-                    (fun (name, _) ->
-                      if String.starts_with ~prefix name then
-                        let length = String.length prefix in
-                        Some
-                          (List.hd
-                             (String.split_on_char '/'
-                                (String.sub name length
-                                   (String.length name - length))))
-                      else None)
-                    files));
-         }
-       ~path:entry ~source)
+    (load_files ~library files)
     (Type_checker.check_program ?runs ~library)
 
 (* The last of the files of a program, which is its entry. *)
@@ -243,11 +246,7 @@ let undocumented library =
           (if header.doc = None then [ module_name ] else [])
           @ List.filter_map
               (fun (item : Ast.exposed) ->
-                let name =
-                  match item with
-                  | ExposedValue name -> name.node
-                  | ExposedType { name; _ } -> name.node
-                in
+                let name = (Ast.exposed_name item).node in
                 if List.mem name documented then None
                 else Some (module_name ^ "." ^ name))
               header.exposing)
@@ -411,6 +410,405 @@ let checked_files ?library ?runs files =
   match check_files ?library ?runs files with
   | Ok program -> program
   | Error diagnostic -> fail diagnostic.message
+
+let clock = "effect Time = fun now() : Int end\n"
+let clock_and_dice = clock ^ "effect Dice = fun roll() : Int end\n"
+
+let device_clock =
+  ( "Device/Clock.nite",
+    {|module Device.Clock exposing (Time(..))
+effect Time =
+  fun now() : Int
+  fun after?(instant : Int, ~limit : Int) : Bool
+end|}
+  )
+
+let using_clock source = [ device_clock; ("test.nite", source) ]
+
+(* The middle file writes the group both ways. The entry may know it under
+   a third name, have a different group called Time, or not import it at all. *)
+let using_timer source =
+  [
+    device_clock;
+    ( "Timer.nite",
+      {|module Timer exposing (stamp, Timer(..), run, cap, split)
+import Device.Clock as C exposing (Time, now)
+type Timer = Timer(step : () uses C.Time -> Int)
+fun stamp() = Pair(now(), fn () -> C.now())
+fun run(f : () uses Time -> Int) uses C.Time : Int = f()
+fun allow(f : () uses Time -> Int) : Unit = Unit
+fun cap(f) = let Unit = allow(f) in f()
+fun skip(f : () uses C.Time, e -> Int) uses e : Int = 0
+fun split(f) = Pair(skip(f), f)|}
+    );
+    ("test.nite", source);
+  ]
+
+(* An adapter both takes and returns a callback. Unlike two ordinary
+   callback arguments, its allowance must agree in both directions. *)
+let using_adapter source =
+  [
+    device_clock;
+    ( "Layer.nite",
+      {|module Layer exposing (Adapter(..), preview, cached)
+import Device.Clock as Clock
+type Adapter<a> = Adapter(wrap : (a) -> a)
+fun preview(adapter, job) = Pair(job(), adapter.wrap(job))
+fun skip_time(task : () uses Clock.Time, e -> Int) uses e : Int = 0
+fun cached(adapter, job) = Pair(job(), adapter.wrap(fn () -> skip_time(job)))|}
+    );
+    ( "test.nite",
+      {|import Device.Clock as C
+import Layer exposing (Adapter(..))
+fun timestamp(job : () uses C.Time -> Int) : () uses C.Time -> Int =
+  fn () -> job() + C.now()
+timed : Adapter<() uses C.Time -> Int> = Adapter(wrap = timestamp)
+|}
+      ^ source );
+  ]
+
+(* Instantiate the same functions from another module with every pair of
+   subsets of three groups unknown to that module. Compute the expected
+   sets independently of the constraint solver and the signature printer. *)
+let requirement_profiles () =
+  let library =
+    {|module Apply exposing (both, later, stage, written, separate)
+fun both(x, y) = Pair(x(), y())
+fun later(x, y) = fn () -> both(x, y)
+fun stage(x, y) = let chosen = if True then x else y in Pair(x(), fn () -> chosen())
+fun written(x : () uses e -> a, y : () uses h -> a) uses e : Pair<a, () uses e, h -> a> =
+  Pair(x(), fn () -> if True then x() else y())
+fun separate(x, y) = Pair(x(), fn () -> y())|}
+  in
+  let groups = [ ("Dice", "roll"); ("Time", "now"); ("Trace", "count") ] in
+  let choices =
+    List.init 8 (fun mask ->
+        let includes i = mask land (1 lsl i) <> 0 in
+        let chosen = List.filteri (fun i _ -> includes i) groups in
+        ("step" ^ string_of_int mask, chosen))
+  in
+  let steps =
+    List.map
+      (fun (step, chosen) ->
+        let calls = List.map (fun (_, op) -> op ^ "()") chosen in
+        Printf.sprintf "fun %s() = %s" step (String.concat " + " ("0" :: calls)))
+      choices
+  in
+  let cases =
+    List.concat_map
+      (fun (left, x) ->
+        List.concat_map
+          (fun (right, y) ->
+            let open Type_checker in
+            let x = List.map fst x and y = List.map fst y in
+            let union = List.sort_uniq String.compare (x @ y) in
+            let pair a b = Named ("Pair", [ a; b ]) in
+            let call needs result = Function ([], needs, result) in
+            let staged needs = call x (pair Int (call needs Int)) in
+            List.map
+              (fun (fn, expected) ->
+                let name = String.concat "_" [ fn; left; right ] in
+                ( name,
+                  expected,
+                  Printf.sprintf "fun %s() = Apply.%s(%s, %s)" name fn left
+                    right ))
+              [
+                ("both", call union (pair Int Int));
+                ("later", call [] (call union (pair Int Int)));
+                ("stage", staged union);
+                ("written", staged union);
+                ("separate", staged y);
+              ])
+          choices)
+      choices
+  in
+  let source =
+    "import Apply\n" ^ clock_and_dice ^ "effect Trace = fun count() : Int end\n"
+    ^ String.concat "\n"
+        (steps @ List.map (fun (_, _, decl) -> decl) cases @ [ "main = 0" ])
+  in
+  let types =
+    (entry (checked_files [ ("Apply.nite", library); ("test.nite", source) ]))
+      .types
+  in
+  List.iter
+    (fun (name, expected, _) ->
+      let actual = List.assoc name types in
+      if actual <> expected then
+        failf "%s: expected %s but got %s" name
+          (Type_checker.string_of_ty expected)
+          (Type_checker.string_of_ty actual))
+    cases
+
+(* Copy the reference entries back onto the original bodies. They must be
+   the same signatures as [check], and checking them must preserve the
+   clients, not just the spellings. The entry uses another name for the
+   clock, and brings a group unknown to the module. *)
+let requirement_round_trip () =
+  let definitions =
+    [
+      ("cap", "step", "let Unit = accept(step) in step()");
+      ("split", "step", "Pair(skip_time(step), step)");
+      ("later", "step", "fn () -> split(step)");
+      ("mix", "x, y", "Pair(skip_time(x) + skip_log(y), fn () -> x() + y())");
+      ( "swap",
+        "x, y",
+        "Pair(skip_time(x) + skip_log(y), fn () -> skip_log(x) + skip_time(y))"
+      );
+      ("shared", "x, y", "Pair(skip_time(x) + skip_time(y), fn () -> x() + y())");
+      ( "route",
+        "x, y, k",
+        "let fun send(step) = k(step) in Pair(x() + send(x), fn () -> y() + \
+         send(y))" );
+      ("preview", "adapter, job", "Pair(job(), adapter.wrap(job))");
+      ( "cached",
+        "adapter, job",
+        "Pair(job(), adapter.wrap(fn () -> skip_time(job)))" );
+      ("at_least", "adapter", "adapter.wrap(C.now)");
+      ("make", "", "Runner(fn (run) -> run())");
+      ( "local",
+        "step",
+        "let fun go(f : () uses e -> Int) uses rest : Int where e fits \
+         (C.Time, rest) = skip_time(f) in Pair(go(step), step)" );
+      ("partial", "step : () uses e -> Int", "skip_time(step)");
+      ( "first",
+        "step, y, x : a",
+        "let z : a = x in if True then Pair(step(), y) else second(step, z, y)"
+      );
+      ( "second",
+        "step, v, u : a",
+        "let z : a = u in if True then Pair(step(), u) else first(step, z, v)"
+      );
+      ("same?", "step, x", "let Unit = accept(step) in step() == x");
+      ( "compare?",
+        "step, x",
+        "let fun apply(j : () uses e -> a) uses e : a where e fits (C.Time) = \
+         j() in apply(step) == x and apply(fn () -> 1) == 1" );
+    ]
+  in
+  let api signature =
+    let names = List.map (fun (name, _, _) -> name) definitions in
+    let define (name, params, body) = signature name params ^ " = " ^ body in
+    ( "Apply.nite",
+      "module Apply exposing (Log(..), Adapter(..), Runner(..), "
+      ^ String.concat ", " names ^ ")\n"
+      ^ {|import Device.Clock as C
+effect Log = fun count() : Int end
+type Adapter<a> = Adapter(wrap : (a) -> a)
+type Runner<a> = Runner((a) uses C.Time -> Int)
+fun accept(f : () uses C.Time -> a) : Unit = Unit
+fun skip_time(f : () uses C.Time, e -> Int) uses e : Int = 0
+fun skip_log(f : () uses Log, e -> Int) uses e : Int = 0
+|}
+      ^ String.concat "\n" (List.map define definitions) )
+  in
+  let inferred = api (Printf.sprintf "fun %s(%s)") in
+  let checked = entry (checked_files [ device_clock; inferred ]) in
+  let signatures = Type_checker.signatures checked in
+  let entries = Option.get (Type_checker.reference checked) in
+  let copied =
+    api (fun name _ ->
+        let entry =
+          List.find
+            (fun (doc : Type_checker.documented) -> doc.name = name)
+            entries
+        in
+        check string name entry.declaration
+          (List.find
+             (String.starts_with ~prefix:("fun " ^ name ^ "("))
+             signatures);
+        entry.declaration)
+  in
+  let choices = List.init 8 Fun.id in
+  let groups mask =
+    List.filter_map
+      (fun (bit, name) -> if mask land bit <> 0 then Some name else None)
+      [ (4, "Dice"); (2, "P.Log"); (1, "Wall.Time") ]
+  in
+  let job n = "job" ^ string_of_int n
+  and adapter n = "adapter" ^ string_of_int n in
+  let steps n =
+    let uses = Types.uses (groups n) in
+    Printf.sprintf
+      "fun %s()%s : Int = 0\n\
+       fun wrap%d(f : ()%s -> Int) : ()%s -> Int = f\n\
+       %s : Adapter<()%s -> Int> = Adapter(wrap = wrap%d)"
+      (job n) uses n uses uses (adapter n) uses n
+  in
+  let source =
+    {|import Apply as P exposing (Adapter(..), Runner)
+import Device.Clock as Wall
+effect Dice = fun roll() : Int end
+fun send_any(step : () uses Dice, P.Log, Wall.Time -> Int) : Int = 0
+fun send_pure(step : () -> Int) : Int = step()
+yes = True
+|}
+    ^ String.concat "\n" (List.map steps choices)
+    ^ "\n"
+  in
+  let cases = ref [] in
+  let open Type_checker in
+  let call n ty = Function ([], groups n, ty) in
+  let pair n = Named ("Pair", [ Int; call n Int ]) in
+  let test fn args expected =
+    let name = String.concat "_" (fn :: args) in
+    let definition =
+      Printf.sprintf "fun %s() = P.%s(%s)" name fn (String.concat ", " args)
+    in
+    cases := (name, definition, expected) :: !cases
+  in
+  List.iter
+    (fun x ->
+      let no_time = x land 6 in
+      if no_time = 0 then test "cap" [ job x ] (call x Int);
+      List.iter
+        (fun fn -> test fn [ job x ] (call no_time (pair x)))
+        [ "split"; "local" ];
+      test "partial" [ job x ] (call no_time Int);
+      test "later" [ job x ] (call 0 (call no_time (pair x)));
+      test "first"
+        [ job x; "yes"; "0" ]
+        (call x (Named ("Pair", [ Int; Named ("Bool", []) ])));
+      test "second"
+        [ job x; "yes"; "0" ]
+        (call x (Named ("Pair", [ Int; Int ])));
+      List.iter
+        (fun y ->
+          let jobs = [ job x; job y ] and wrapped = [ adapter y; job x ] in
+          let now = no_time lor (y land 5) in
+          test "mix" jobs (call now (pair (x lor y)));
+          test "swap" jobs (call now (pair (x land 5 lor (y land 6))));
+          test "shared" jobs (call (x lor y land 6) (pair (x lor y)));
+          test "route" (jobs @ [ "send_any" ]) (call x (pair y));
+          if x land y = x then test "preview" wrapped (call x (pair y));
+          if no_time land y = no_time then
+            test "cached" wrapped (call x (pair y)))
+        choices)
+    choices;
+  let valid =
+    String.concat "\n" (List.map (fun (_, body, _) -> body) !cases)
+    ^ {|
+pure : Runner<() -> Int> = P.make()
+timed : Runner<() uses Wall.Time -> Int> = P.make()
+main = Pair(P.split(Wall.now), P.same?(job0, 0) and P.compare?(fn () -> True, True))|}
+  in
+  let check_clients file =
+    let files body = [ device_clock; file; ("test.nite", source ^ body) ] in
+    let types = (entry (checked_files (files valid))).types in
+    List.iter
+      (fun (name, _, expected) ->
+        let actual = List.assoc name types in
+        if actual <> expected then
+          failf "%s: expected %s but got %s" name (string_of_ty expected)
+            (string_of_ty actual))
+      !cases;
+    List.iter
+      (fun bad ->
+        match check_files (files (bad ^ "\nmain = 0")) with
+        | Ok _ -> fail ("unexpectedly accepted: " ^ bad)
+        | Error problem ->
+            check bool bad true
+              (String.starts_with ~prefix:"this needs `" problem.message))
+      [
+        "fun bad() = P.cap(roll)";
+        "fun bad() = P.route(job0, Wall.now, send_pure)";
+        "fun bad() = P.preview(adapter0, Wall.now)";
+        "fun bad() = P.cached(adapter1, job5)";
+        "fun bad() = P.at_least(adapter0)";
+        "bad : Runner<() uses Dice -> Int> = P.make()";
+        "bad = P.split(roll)";
+      ]
+  in
+  check_clients inferred;
+  check_clients copied
+
+(* Check the real library a second time without the signatures on its
+   definitions, private helpers included. Ordinary variables can be named
+   differently in a written signature, e.g. [error] rather than [b]. *)
+let library_inference () =
+  let library = Standard_library.modules in
+  let erase (file : Loader.file) =
+    let declaration (decl : Ast.decl) =
+      match decl.node with
+      | Value _ -> decl
+      | Function fn ->
+          let params =
+            List.map
+              (fun (param : Ast.param) -> { param with annotation = None })
+              fn.params
+          in
+          {
+            decl with
+            node =
+              Ast.Function
+                {
+                  fn with
+                  params;
+                  uses = [];
+                  return_type = None;
+                  constraints = [];
+                };
+          }
+    in
+    let program = file.program in
+    {
+      file with
+      program =
+        {
+          program with
+          declarations = List.map declaration program.declarations;
+        };
+    }
+  in
+  let profile (file : Type_checker.checked) name =
+    let variables = Hashtbl.create 4 in
+    let rename x =
+      match Hashtbl.find_opt variables x with
+      | Some n -> n
+      | None ->
+          let n = string_of_int (Hashtbl.length variables) in
+          Hashtbl.add variables x n;
+          n
+    in
+    let rec canonical (ty : Type_checker.ty) : Type_checker.ty =
+      match ty with
+      | Function (params, uses, result) ->
+          let params = List.map canonical params in
+          Function (params, uses, canonical result)
+      | Named (name, args) -> Named (name, List.map canonical args)
+      | Variable x -> Variable (rename x)
+      | _ -> ty
+    in
+    let ty = canonical (List.assoc name file.types) in
+    let needs =
+      Option.value ~default:[] (List.assoc_opt name file.constraints)
+    in
+    ( ty,
+      ( List.map (fun (x, need) -> (rename x, need)) needs,
+        List.assoc_opt name file.effect_bounds ) )
+  in
+  let get = function
+    | Ok x -> x
+    | Error (d : Common.Diagnostics.t) -> fail d.message
+  in
+  let loaded = get (load_files ~library [ ("test.nite", "main = 0") ]) in
+  let modules files =
+    (get (Type_checker.check_program ~library files)).modules
+  in
+  List.iter2
+    (fun (written : Type_checker.checked) inferred ->
+      List.iter
+        (fun decl ->
+          let name = (Ast.decl_name decl).node in
+          let a = profile written name and b = profile inferred name in
+          if a <> b then
+            failf "%s.%s: declared %s but inferred %s (including constraints)"
+              (Option.get written.name) name
+              (Type_checker.string_of_ty (fst a))
+              (Type_checker.string_of_ty (fst b)))
+        written.functions)
+    (modules loaded)
+    (modules (List.map erase loaded))
 
 let files_diagnostic ?library ?runs files =
   match check_files ?library ?runs files with
@@ -1300,14 +1698,15 @@ let () =
                  ("last", "(List<a>) -> Option<a>");
                  ("at", "(List<a>, Int) -> Option<a>");
                  ("contains?", "(List<a>, a) -> Bool where a : Eq");
-                 ("find", "(List<a>, (a) -> Bool) -> Option<a>");
-                 ("any?", "(List<a>, (a) -> Bool) -> Bool");
-                 ("all?", "(List<a>, (a) -> Bool) -> Bool");
-                 ("map", "(List<a>, (a) -> b) -> List<b>");
-                 ("filter", "(List<a>, (a) -> Bool) -> List<a>");
+                 ("find", "(List<a>, (a) uses e -> Bool) uses e -> Option<a>");
+                 ("any?", "(List<a>, (a) uses e -> Bool) uses e -> Bool");
+                 ("all?", "(List<a>, (a) uses e -> Bool) uses e -> Bool");
+                 ("map", "(List<a>, (a) uses e -> b) uses e -> List<b>");
+                 ("filter", "(List<a>, (a) uses e -> Bool) uses e -> List<a>");
                  ( "partition",
-                   "(List<a>, (a) -> Bool) -> Pair<List<a>, List<a>>" );
-                 ("fold", "(List<a>, (b, a) -> b, b) -> b");
+                   "(List<a>, (a) uses e -> Bool) uses e -> Pair<List<a>, \
+                    List<a>>" );
+                 ("fold", "(List<a>, (b, a) uses e -> b, b) uses e -> b");
                  ("reverse", "(List<a>) -> List<a>");
                  ("take", "(List<a>, Int) -> List<a>");
                  ("drop", "(List<a>, Int) -> List<a>");
@@ -1404,7 +1803,7 @@ let () =
                "main = List.partition([1, 2, 3], fn (n) -> n > 1)");
           test_case "the two lists of a partition are taken apart" `Quick
             (has_signature "count"
-               "fun count(list : List<a>, f : (a) -> Bool) : Int"
+               "fun count(list : List<a>, f : (a) uses e -> Bool) uses e : Int"
                "fun count(list, f) = let Pair(kept, _) = List.partition(list, \
                 f) in List.length(kept)\n\
                 main = 1");
@@ -1706,7 +2105,8 @@ let () =
             (has_signature "f" "fun f(x : Unit) : Bool"
                "fun f(x) = match x with | Unit -> True end\nmain = f(Unit)");
           test_case "a binding asks for the whole answer, more than once" `Quick
-            (has_signature "both" "fun both(f : (Int) -> Unit) : Int"
+            (has_signature "both"
+               "fun both(f : (Int) uses e -> Unit) uses e : Int"
                "fun both(f) = let Unit = f(1) Unit.Unit = f(2) in 3\nmain = 0");
           test_case "a part can be Unit" `Quick
             (has_signature "f" "fun f(pair : Pair<a, Unit>) : a"
@@ -1880,17 +2280,21 @@ let () =
             (library_functions "Option" ~constructors:[ "Some"; "None" ]
                [
                  ("with_default", "(Option<a>, a) -> a");
-                 ("map", "(Option<a>, (a) -> b) -> Option<b>");
-                 ("and_then", "(Option<a>, (a) -> Option<b>) -> Option<b>");
+                 ("map", "(Option<a>, (a) uses e -> b) uses e -> Option<b>");
+                 ( "and_then",
+                   "(Option<a>, (a) uses e -> Option<b>) uses e -> Option<b>" );
                ]);
           test_case "every function of Result has its type" `Quick
             (library_functions "Result" ~constructors:[ "Ok"; "Err" ]
                [
                  ("with_default", "(Result<a, b>, a) -> a");
-                 ("map", "(Result<a, b>, (a) -> c) -> Result<c, b>");
+                 ( "map",
+                   "(Result<a, b>, (a) uses e -> c) uses e -> Result<c, b>" );
                  ( "and_then",
-                   "(Result<a, b>, (a) -> Result<c, b>) -> Result<c, b>" );
-                 ("map_error", "(Result<a, b>, (b) -> c) -> Result<a, c>");
+                   "(Result<a, b>, (a) uses e -> Result<c, b>) uses e -> \
+                    Result<c, b>" );
+                 ( "map_error",
+                   "(Result<a, b>, (b) uses e -> c) uses e -> Result<a, c>" );
                ]);
           test_case "a default for an element that may not be there" `Quick
             (accepts "Int"
@@ -2134,6 +2538,11 @@ let () =
           test_case "the name states the result, as a return type would" `Quick
             (has_signature "same?" "fun same?(x : Bool) : Bool"
                "fun same?(x) = x\nmain = same?(True)");
+          test_case "the name completes the type for recursive calls" `Quick
+            (has_signature "nested?" "fun nested?(x : a, n : Int) : Bool"
+               "fun nested?(x : a, n : Int) =\n\
+               \  if n == 0 then True else nested?(Some(x), n - 1)\n\
+                main = nested?(1, 2)");
           test_case "it can be used before its definition" `Quick
             (accepts "Bool"
                "main = even?(10)\n\
@@ -2429,7 +2838,7 @@ let () =
             (has_type "pick" "(Bool, a, a) -> a"
                "fun pick(c, a, b) = if c then a else b\nmain = pick(True, 1, 2)");
           test_case "from being called" `Quick
-            (has_type "apply" "((a) -> b, a) -> b"
+            (has_type "apply" "((a) uses e -> b, a) uses e -> b"
                (apply ^ "main = apply(Float.round, 2.5)"));
           test_case "no parameters" `Quick
             (has_type "one" "() -> Int" "fun one() = 1\nmain = one()");
@@ -2491,9 +2900,10 @@ let () =
           test_case "identity" `Quick
             (has_type "identity" "(a) -> a" (identity ^ "main = identity(1)"));
           test_case "compose" `Quick
-            (has_type "compose" "((a) -> b, (c) -> a) -> (c) -> b" example);
+            (has_type "compose"
+               "((a) uses e -> b, (c) uses e -> a) -> (c) uses e -> b" example);
           test_case "twice" `Quick
-            (has_type "twice" "((a) -> a, a) -> a" example);
+            (has_type "twice" "((a) uses e -> a, a) uses e -> a" example);
           test_case "a parameter that is not used" `Quick
             (has_type "first" "(a, b) -> a"
                "fun first(x, y) = x\nmain = first(1, True)");
@@ -3055,14 +3465,1199 @@ let () =
             (rejects "1:1: the value `a` is defined in terms of itself"
                "a = f()\nfun f() = a\nmain = a");
         ] );
+      ( "operations and invocation promises",
+        [
+          test_case "library declarations agree with inference" `Quick
+            library_inference;
+          test_case
+            "map keeps failures as answers and passes on what read needs" `Quick
+            (has_signature "load_all"
+               "fun load_all(paths : List<String>) uses Read : \
+                List<Result<String, Error>>"
+               "effect Read = fun read(path : String) : Result<String, Error> \
+                end\n\
+                type Error = Missing\n\
+                fun load_all(paths) = List.map(paths, read)\n\
+                main = 0");
+          test_case "a static callback allowance even on an empty list" `Quick
+            (rejects
+               "2:31: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               (clock ^ "main = List.map([], fn (n) -> now() + n)"));
+          test_case "list, option and result pass on independent requirements"
+            `Quick
+            (has_signature "go" "fun go() uses Dice, Time : Result<Int, Int>"
+               (clock_and_dice
+              ^ "fun go() = let v = [1] |> List.first() |> Option.map(fn (n) \
+                 -> n + now()) in Err(Option.with_default(v, ~fallback = 0)) \
+                 |> Result.map_error(fn (n) -> n + roll()) |> \
+                 Result.and_then(fn (n) -> Ok(n + 1))\n\
+                 main = 0"));
+          test_case "a step of a fold passes on what its own callback needs"
+            `Quick
+            (has_signature "total"
+               "fun total(lines : List<String>) uses Lookup : Int"
+               {|effect Lookup = fun score(key : Int) : Option<Int> end
+fun total(lines) =
+  let
+    fun step(sum, line) =
+      let entry = String.to_int(line) |> Option.and_then(score) in
+      sum + Option.with_default(entry, ~fallback = 0)
+  in
+  lines |> List.fold(step, ~initial = 0)
+main = 0|});
+          test_case "mapping a function that returns an operation stays pure"
+            `Quick
+            (accepts "List<() uses Time -> Int>"
+               (clock ^ "main = List.map([1], fn (_) -> now)"));
+          test_case "client groups, now and later, all 64 pairs" `Quick
+            requirement_profiles;
+          test_case "copying check and docs preserves the clients" `Quick
+            requirement_round_trip;
+          test_case "a group, named arguments, a pipe and a stored operation"
+            `Quick
+            (signatures
+               [
+                 "fun send() uses Time, Trace : Unit";
+                 "effect Trace =\n\
+                 \  fun note(n : Int, ~when : Int) : Unit\n\
+                 \  fun enabled?() : Bool\n\
+                  end";
+                 "effect Time =\n  fun now() : Int\nend";
+                 "saved : (Int, Int) uses Trace -> Unit";
+                 "main : Int";
+               ]
+               ("fun send() = 1 |> note(~when = now())\n"
+              ^ "effect Trace = fun note(n : Int, ~when : Int) : Unit fun \
+                 enabled?() : Bool end\n" ^ clock ^ "saved = note\nmain = 0"));
+          test_case "the operation is a function value, not an invocation"
+            `Quick
+            (has_type "now" "() uses Time -> Int" (clock ^ "main = Some(now)"));
+          test_case "an operation that gives another function" `Quick
+            (has_signature "get" "fun get() uses Source : () uses Time -> Int"
+               (clock
+              ^ "effect Source = fun next() : () uses Time -> Int end\n\
+                 fun get() = next()\n\
+                 main = 0"));
+          test_case "the callee and its result are both invoked" `Quick
+            (has_signature "get" "fun get() uses Source, Time : Int"
+               (clock
+              ^ "effect Source = fun next() : () uses Time -> Int end\n\
+                 fun get() = next()()\n\
+                 main = 0"));
+          test_case "a predicate with inferred requirements" `Quick
+            (has_signature "late?" "fun late?(n : Int) uses Time : Bool"
+               (clock ^ "fun late?(n : Int) = now() > n\nmain = 0"));
+          test_case "a promise can exceed the body, even absent a result" `Quick
+            (has_signature "use" "fun use() uses Time : Int"
+               (clock
+              ^ "fun allowed() uses Time = 0\nfun use() = allowed()\nmain = 0"));
+          test_case "a pure callback is within a clock allowance" `Quick
+            (has_signature "use" "fun use() uses Time : Int"
+               (clock
+              ^ "fun run(f : () uses Time -> Int) uses Time : Int = f()\n\
+                 fun use() = run(fn () -> 1)\n\
+                 main = 0"));
+          test_case "each use of an explicit bound is fresh" `Quick
+            (has_signature "stage" "fun stage() uses Time : () uses Dice -> Int"
+               (clock_and_dice
+              ^ "fun run(f : () uses e -> a) uses e : a = f()\n\
+                 fun stage() = let n = run(now) in fn () -> n + run(roll)\n\
+                 main = 0"));
+          test_case "an enclosing effect variable stays in scope" `Quick
+            (has_signature "go" "fun go() uses Time : Int"
+               (clock
+              ^ "fun run(f : () uses e -> Int) uses e : Int = let g : () uses \
+                 e -> Int = f fun inner() uses e : Int = g() in inner()\n\
+                 fun go() = run(now)\n\
+                 main = 0"));
+          test_case "a local parameter does not escape on a capture" `Quick
+            (has_signature "wrap" "fun wrap(x : () -> Int) : Int"
+               "fun wrap(x) = let fun go(run : () uses e -> Int) uses e : Int \
+                = run() + x() in x()\n\
+                main = 0");
+          test_case "the finite cap is not a mandatory effect" `Quick
+            (accepts "Int"
+               (clock
+              ^ "fun allow(f : () uses Time -> Int) = Unit\n\
+                 fun run(f) = let Unit = allow(f) in f()\n\
+                 main = run(fn () -> 1)"));
+          test_case "a finite cap does not erase a real requirement" `Quick
+            (has_signature "go" "fun go() uses Time : Int"
+               (clock
+              ^ "fun allow(f : () uses Time -> Int) = Unit\n\
+                 fun run(f) = let Unit = allow(f) in f()\n\
+                 fun go() = run(now)\n\
+                 main = 0"));
+          test_case "a fixed group alongside an open allowance" `Quick
+            (has_signature "go" "fun go() uses Dice : Int"
+               (clock_and_dice
+              ^ "fun allow(f : () uses Time, e -> Int) uses e : Int = 0\n\
+                 fun go() = allow(now) + allow(roll)\n\
+                 main = 0"));
+          test_case "a group stops on one path, but reaches a returned function"
+            `Quick
+            (has_signature "go"
+               "fun go() uses Dice : Pair<Int, () uses Dice, Time -> Int>"
+               (clock_and_dice
+              ^ {|fun ignore(step : () uses Time, e -> Int) uses e : Int = 0
+fun split(step) = Pair(ignore(step), step)
+fun go() = split(fn () -> now() + roll())
+main = 0|}
+               ));
+          test_case "an invariant argument can require a particular allowance"
+            `Quick
+            (has_signature "test"
+               "fun test(c : Consumer<() uses Time, e -> Int>) : Int"
+               (clock
+              ^ {|type Consumer<a> = Consumer((a) -> Int)
+fun test(c) = let Consumer(k) = c in k(now)
+main = 0|}
+               ));
+          test_case "a pattern, a delayed field and a record update" `Quick
+            (has_signature "go" "fun go() uses Dice, Time : Int"
+               (clock_and_dice
+              ^ "type Box<a> = Box(step : a, tag : Int)\n\
+                 fun read(box) = let fun get() = box.step() in get()\n\
+                 fun go() = let b = Box(step = now, tag = 0) Box(step, _) = b \
+                 in step() + read(Box(..b, step = roll))\n\
+                 main = 0"));
+          test_case "the right sides of local bindings belong to the call"
+            `Quick
+            (has_signature "go"
+               "fun go() uses Dice, Time, Trace : Option<() uses Time -> Int>"
+               (clock_and_dice
+              ^ "effect Trace = fun log(n : Int) : Unit end\n\
+                 fun go() = let n = now() Unit = log(n) Some(x) <- \
+                 Some(roll()) in Some(fn () -> x + now())\n\
+                 main = 0"));
+          test_case "a fallible step passes on a latent error requirement"
+            `Quick
+            (has_signature "go"
+               "fun go() : Result<Int, () uses Dice, Time -> Int>"
+               (clock_and_dice
+              ^ "fun go() = let Ok(_) <- Err(now) in if True then Ok(1) else \
+                 Err(roll)\n\
+                 main = 0"));
+          test_case "the two kinds of variable and an ordinary constraint"
+            `Quick
+            (has_signature "larger?"
+               "fun larger?(f : () uses e -> a, x : a) uses e : Bool where a : \
+                Comparable"
+               "fun larger?(f, x) = f() > x\nmain = larger?(fn () -> 3, 2)");
+          test_case "a recursive call can choose a fresh bound" `Quick
+            (has_signature "go" "fun go() uses Dice, Time : Int"
+               (clock_and_dice
+              ^ "fun loop(n : Int, f : () uses e -> Int) uses Time, e : Int = \
+                 if n == 0 then f() else loop(n - 1, now)\n\
+                 fun go() = loop(3, roll)\n\
+                 main = 0"));
+          test_case "a group and its operations keep their own docs" `Quick
+            (files_have_docs
+               [
+                 ( "Example",
+                   None,
+                   [ ("Time", "When."); ("now", "The reading.") ] );
+               ]
+               [
+                 ( "Example.nite",
+                   "module Example exposing (zero)\n\
+                    ## When.\n\
+                    effect Time =\n\
+                   \  ## The reading.\n\
+                   \  fun now() : Int\n\
+                    end\n\
+                    zero = 0" );
+               ]);
+        ] );
+      ( "public effect groups",
+        [
+          test_case "qualified group and operations, including a named pipe"
+            `Quick
+            (files_have_signatures
+               [
+                 "fun test() uses Device.Clock.Time : Bool";
+                 "main : List<() uses Device.Clock.Time -> Int>";
+               ]
+               (using_clock
+                  {|import Device.Clock
+fun test() uses Device.Clock.Time : Bool =
+  Device.Clock.now() |> Device.Clock.after?(~limit = 4)
+main = [Device.Clock.now]|}));
+          test_case "an alias and just the group" `Quick
+            (files_have_signatures
+               [ "fun test() uses Time : Int"; "main : Int" ]
+               (using_clock
+                  "import Device.Clock as C exposing (Time)\n\
+                   fun test() uses C.Time : Int = C.now()\n\
+                   main = 0"));
+          test_case "an operation alone, even in a higher-order call" `Quick
+            (files_have_signatures
+               [ "fun test() uses C.Time : List<Int>"; "main : Int" ]
+               (using_clock
+                  "import Device.Clock as C exposing (now)\n\
+                   fun test() = List.map([1], fn (_) -> now())\n\
+                   main = 0"));
+          test_case "a group and one operation" `Quick
+            (files_have_signatures
+               [ "fun test() uses Time : Bool"; "main : Int" ]
+               (using_clock
+                  "import Device.Clock as C exposing (Time, after?)\n\
+                   fun test() = after?(C.now(), ~limit = 0)\n\
+                   main = 0"));
+          test_case "all operations, still available by qualified name" `Quick
+            (files_have_signatures
+               [
+                 "fun test() uses Time : Bool";
+                 "main : List<() uses Time -> Int>";
+               ]
+               (using_clock
+                  "import Device.Clock as C exposing (Time(..))\n\
+                   fun test() = after?(now(), ~limit = C.now())\n\
+                   main = [now, C.now]"));
+          test_case "the checked import and header include the operation names"
+            `Quick (fun () ->
+              let program =
+                checked_files
+                  (using_clock
+                     "import Device.Clock as C exposing (Time(..))\nmain = 0")
+              in
+              let clock =
+                List.find
+                  (fun (file : Type_checker.checked) ->
+                    file.name = Some "Device.Clock")
+                  program.modules
+              in
+              check
+                (option (list string))
+                "header order"
+                (Some [ "now"; "after?" ])
+                clock.exposed;
+              let imported =
+                List.find
+                  (fun (i : Type_checker.import) -> i.called = "C")
+                  (entry program).imports
+              in
+              check (list string) "imported functions" [ "after?"; "now" ]
+                imported.values;
+              check (list string) "not constructors" [] imported.constructors);
+          test_case "no direct import, in an inferred type and a field" `Quick
+            (files_have_signatures
+               [
+                 "fun test() uses Device.Clock.Time : Pair<Int, () uses \
+                  Device.Clock.Time -> Int>";
+                 "fun get(t : Timer.Timer) : () uses Device.Clock.Time -> Int";
+                 "main : Int";
+               ]
+               (using_timer
+                  "import Timer\n\
+                   fun test() = Timer.stamp()\n\
+                   fun get(t : Timer.Timer) = t.step\n\
+                   main = 0"));
+          test_case
+            "rename an operation, a declared contract, a field and an inferred \
+             path together"
+            `Quick
+            (files_have_signatures
+               [
+                 "fun test() uses Wall.Time : Pair<Int, () uses Wall.Time -> \
+                  Int>";
+                 "fun get() uses Wall.Time : Int";
+                 "fun cap() uses Wall.Time : Int";
+                 "main : Int";
+               ]
+               (using_timer
+                  {|import Timer exposing (Timer(..))
+import Device.Clock as Wall
+fun test() = Timer.stamp()
+fun get() = let t = Timer(step = Wall.now) in Timer.run(t.step)
+fun cap() = Timer.cap(Wall.now)
+main = Timer.cap(fn () -> 42)|}));
+          test_case
+            "an imported mask affects only the right Time on the right path"
+            `Quick
+            (files_have_signatures
+               [
+                 "effect Time =\n  fun now() : Int\nend";
+                 "fun test() uses Time : Pair<Int, () uses Time, Wall.Time -> \
+                  Int>";
+                 "main : Pair<Int, () uses Wall.Time -> Int>";
+               ]
+               (using_timer
+                  ("import Timer\nimport Device.Clock as Wall\n" ^ clock
+                 ^ "fun test() = Timer.split(fn () -> now() + Wall.now())\n\
+                    main = Timer.split(Wall.now)")));
+          test_case "the same spelling and operations in different modules"
+            `Quick
+            (files_have_signatures
+               [ "fun test() uses Other.Time, Time : Int"; "main : Int" ]
+               [
+                 device_clock;
+                 ("Other.nite", "module Other exposing (Time(..))\n" ^ clock);
+                 ( "test.nite",
+                   "import Device.Clock exposing (Time(..))\n\
+                    import Other\n\
+                    fun test() = Other.now() + now()\n\
+                    main = 0" );
+               ]);
+          test_case "a group can refer to another group in a nested arrow"
+            `Quick
+            (files_have_signatures
+               [
+                 "fun test() uses S.Source : () uses C.Time -> Int";
+                 "main : Int";
+               ]
+               [
+                 device_clock;
+                 ( "Signals.nite",
+                   "module Signals exposing (Source(..))\n\
+                    import Device.Clock exposing (Time)\n\
+                    effect Source = fun get() : () uses Time -> Int end" );
+                 ( "test.nite",
+                   "import Signals as S\n\
+                    import Device.Clock as C\n\
+                    fun test() = S.get()\n\
+                    main = 0" );
+               ]);
+          test_case "a cap from another module does not accept the local Time"
+            `Quick
+            (files_reject
+               "test.nite:3:24: this needs `Time`, which the signature does \
+                not allow"
+               (using_timer
+                  ("import Timer\n" ^ clock
+                 ^ "fun test() = Timer.cap(now)\nmain = 0")));
+          test_case
+            "a group and an operation are not interchangeable in an import"
+            `Quick
+            (files_hint
+               "`Device.Clock` exposes `now`: write `C.now`, or list it in the \
+                import, as in `import Device.Clock as C exposing (now)`"
+               (using_clock
+                  "import Device.Clock as C exposing (Time)\nmain = [now]"));
+          test_case "an imported operation cannot run during initialization"
+            `Quick
+            (files_reject
+               "test.nite:2:8: this needs `C.Time`, but computing the \
+                top-level value `main` must be pure"
+               (using_clock
+                  "import Device.Clock as C exposing (now)\nmain = now()"));
+          test_case "importing one operation does not import the group" `Quick
+            (files_hint
+               "`Device.Clock` exposes the effect group `Time`: write \
+                `C.Time`, or list it in the import, as in `import Device.Clock \
+                as C exposing (Time)`"
+               (using_clock
+                  "import Device.Clock as C exposing (now)\n\
+                   fun test() uses Time = now()\n\
+                   main = 0"));
+          test_case "an alias is the only name of a module in uses" `Quick
+            (files_reject
+               "test.nite:2:17: `Device.Clock` is called `C` in this file"
+               (using_clock
+                  "import Device.Clock as C\n\
+                   fun test() uses Device.Clock.Time = C.now()\n\
+                   main = 0"));
+          test_case "duplicate qualified and bare requirements" `Quick
+            (files_reject
+               "test.nite:2:23: `Time` is listed twice in this `uses`"
+               (using_clock
+                  "import Device.Clock as C exposing (Time)\n\
+                   fun test() uses Time, C.Time = C.now()\n\
+                   main = 0"));
+          test_case "no group by this name" `Quick
+            (files_reject
+               "test.nite:2:19: the module `Device.Clock` has no effect group \
+                named `Tick`"
+               (using_clock
+                  "import Device.Clock as C\n\
+                   fun test() uses C.Tick = C.now()\n\
+                   main = 0"));
+          test_case "imported groups cannot be shadowed" `Quick
+            (files_reject
+               "test.nite:2:8: the effect group `Time` is already defined"
+               (using_clock
+                  ("import Device.Clock exposing (Time)\n" ^ clock ^ "main = 0")));
+          test_case "a type cannot shadow an imported group" `Quick
+            (files_reject
+               "test.nite:2:6: `Time` is already the name of an effect group"
+               (using_clock
+                  "import Device.Clock exposing (Time)\n\
+                   type Time = Tick\n\
+                   main = 0"));
+          test_case "a group cannot shadow an imported type" `Quick
+            (files_reject "test.nite:2:8: `Time` is already the name of a type"
+               [
+                 ("Times.nite", "module Times exposing (Time)\ntype Time = Tick");
+                 ( "test.nite",
+                   "import Times exposing (Time)\n" ^ clock ^ "main = 0" );
+               ]);
+          test_case "an imported type and group cannot have one bare name"
+            `Quick
+            (files_reject "test.nite:2:24: `Time` is already imported"
+               [
+                 device_clock;
+                 ("Times.nite", "module Times exposing (Time)\ntype Time = Tick");
+                 ( "test.nite",
+                   "import Device.Clock exposing (Time)\n\
+                    import Times exposing (Time)\n\
+                    main = 0" );
+               ]);
+          test_case "an adapter may allow more than the job needs now" `Quick
+            (files_have_signatures
+               [
+                 "fun timestamp(job : () uses C.Time -> Int) : () uses C.Time \
+                  -> Int";
+                 "timed : Adapter<() uses C.Time -> Int>";
+                 "fun test() uses C.Time : Pair<Int, () uses C.Time -> Int>";
+                 "main : Pair<Int, () uses C.Time -> Int>";
+               ]
+               (using_adapter
+                  "fun test() = Layer.preview(timed, C.now)\n\
+                   main = Layer.preview(timed, fn () -> 0)"));
+          test_case "a job has to fit the adapter, even across modules" `Quick
+            (files_reject
+               "test.nite:7:35: this needs `Time`, which the signature does \
+                not allow"
+               (using_adapter
+                  (clock ^ "fun test() = Layer.preview(timed, now)\nmain = 0")));
+          test_case "a group can stop between inputs but reach the call" `Quick
+            (files_have_signatures
+               [
+                 "fun timestamp(job : () uses C.Time -> Int) : () uses C.Time \
+                  -> Int";
+                 "timed : Adapter<() uses C.Time -> Int>";
+                 "fun keep(step : () -> Int) : () -> Int";
+                 "pure : Adapter<() -> Int>";
+                 "fun test() uses C.Time : Pair<Int, () -> Int>";
+                 "main : Int";
+               ]
+               (using_adapter
+                  {|fun keep(step : () -> Int) : () -> Int = step
+pure : Adapter<() -> Int> = Adapter(wrap = keep)
+fun test() = Layer.cached(pure, C.now)
+main = 0|}));
+          test_case
+            "nested requirements have one spelling in the group and its \
+             operations"
+            `Quick
+            (files_have_reference
+               (Some
+                  [
+                    "effect Source =\n\
+                    \  fun echo(f : () uses Time -> Int) : () uses Time -> Int\n\
+                     end";
+                    "fun echo(f : () uses Time -> Int) uses Source : () uses \
+                     Time -> Int";
+                  ])
+               [
+                 device_clock;
+                 ( "Signals.nite",
+                   {|module Signals exposing (Source(..))
+import Device.Clock as C exposing (Time)
+effect Source =
+  fun echo(f : () uses C.Time -> Int) : () uses Time -> Int
+end|}
+                 );
+               ]);
+          test_case "a group is not a qualified type" `Quick
+            (files_reject
+               "test.nite:2:10: `Time` is an effect group of `Device.Clock`, \
+                not a type"
+               (using_clock "import Device.Clock as C\nmain : C.Time = 0"));
+          test_case "no operation twice through the same import" `Quick
+            (files_reject "test.nite:1:41: `now` is listed twice"
+               (using_clock
+                  "import Device.Clock exposing (Time(..), now)\nmain = 0"));
+          test_case "an operation clashes with a value imported first" `Quick
+            (files_reject "test.nite:2:31: `now` is already imported"
+               [
+                 device_clock;
+                 ("Other.nite", "module Other exposing (now)\nnow = 0");
+                 ( "test.nite",
+                   "import Other exposing (now)\n\
+                    import Device.Clock exposing (Time(..))\n\
+                    main = 0" );
+               ]);
+          test_case "an imported group cannot be re-exported" `Quick
+            (files_reject
+               "Other.nite:1:24: the effect group `Time` is not declared in \
+                this file"
+               [
+                 device_clock;
+                 ( "Other.nite",
+                   "module Other exposing (Time(..))\n\
+                    import Device.Clock exposing (Time)" );
+               ]);
+          test_case "a group is not exposed without its operations" `Quick
+            (files_reject
+               "Clock.nite:1:24: the effect group `Time` cannot be exposed \
+                without its operations"
+               [ ("Clock.nite", "module Clock exposing (Time)\n" ^ clock) ]);
+          test_case "an operation is not exposed on its own" `Quick
+            (files_reject
+               "Clock.nite:1:24: `now` is an operation of `Time`, and an \
+                operation is not exposed on its own"
+               [ ("Clock.nite", "module Clock exposing (now)\n" ^ clock) ]);
+          test_case "the header cannot expose an operation twice" `Quick
+            (files_hint
+               "`Time(..)` already exposes `now`; leave its separate listing \
+                out"
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (Time(..), now)\n" ^ clock );
+               ]);
+          test_case "a private operation stays private" `Quick
+            (files_hint
+               "the effect group `Time` is private to `Clock`; to expose it \
+                and its operations, add `Time(..)` to the list in `module \
+                Clock exposing (…)`"
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (one)\n" ^ clock ^ "one = 1" );
+                 ("test.nite", "import Clock\nmain = [Clock.now]");
+               ]);
+          test_case "a private group stays private" `Quick
+            (files_reject "test.nite:2:23: `Clock` does not expose `Time`"
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (one)\n" ^ clock ^ "one = 1" );
+                 ( "test.nite",
+                   "import Clock\nfun test() uses Clock.Time = 1\nmain = 0" );
+               ]);
+          test_case "a public operation cannot mention a private type" `Quick
+            (files_reject
+               "Clock.nite:1:24: `now` is exposed, but its type mentions \
+                `Tick`, which is private"
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (Time(..))\n\
+                    effect Time = fun now() : Tick end\n\
+                    type Tick = Tick(Int)" );
+               ]);
+          test_case "a public operation cannot mention a private group" `Quick
+            (files_reject
+               "Clock.nite:1:24: `get` is exposed, but its type mentions the \
+                private effect group `Time`"
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (Source(..))\n" ^ clock
+                   ^ "effect Source = fun get() : () uses Time -> Int end" );
+               ]);
+          test_case "a public constructor cannot mention a private group" `Quick
+            (files_reject
+               "Clock.nite:1:24: `Box` is exposed, but its type mentions the \
+                private effect group `Time`"
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (Box(..))\n" ^ clock
+                   ^ "type Box = Box(List<() uses Time -> Int>)" );
+               ]);
+          test_case "an opaque type can keep a group private" `Quick
+            (files_have_reference
+               (Some [ "type Box"; "box : Box" ])
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (Box, box)\n" ^ clock
+                   ^ "type Box = Box(() uses Time -> Int)\nbox = Box(now)" );
+               ]);
+          test_case "a group private only in a cap" `Quick
+            (files_reject
+               "Clock.nite:1:24: `cap` is exposed, but its type mentions the \
+                private effect group `Time`"
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (cap)\n" ^ clock
+                   ^ "fun allow(f : () uses Time -> Int) = Unit\n\
+                      fun cap(f) = let Unit = allow(f) in f()" );
+               ]);
+          test_case "a group private only on a masked path" `Quick
+            (files_reject
+               "Clock.nite:1:24: `split` is exposed, but its type mentions the \
+                private effect group `Time`"
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (split)\n" ^ clock
+                   ^ "fun skip(f : () uses Time, e -> Int) uses e : Int = 0\n\
+                      fun split(f) = Pair(skip(f), f)" );
+               ]);
+        ] );
+      ( "invocation bounds",
+        [
+          test_case "a finite upper bound, not a fixed requirement" `Quick
+            (has_signature "cap"
+               "fun cap(step : () uses e -> Int) uses e : Int where e fits \
+                (Time)"
+               (clock
+              ^ "fun accept(f : () uses Time -> Int) : Unit = Unit\n\
+                 fun cap(step) = let Unit = accept(step) in step()\n\
+                 main = cap(fn () -> 0)"));
+          test_case "a type constraint and a bound inferred together" `Quick
+            (has_signature "same?"
+               "fun same?(f : () uses e -> a, x : a) uses e : Bool where a : \
+                Eq, e fits (Time)"
+               (clock
+              ^ "fun limit(f : () uses Time -> a) : Unit = Unit\n\
+                 fun same?(f,x) = let Unit = limit(f) in f() == x\n\
+                 main = 0"));
+          test_case
+            "ordinary constraints come first, independent of source order"
+            `Quick
+            (has_signature "less?"
+               "fun less?(f : () uses e -> t, x : t) uses e : Bool where t : \
+                Comparable, e fits (Time)"
+               (clock
+              ^ "fun less?(f : () uses e -> t, x : t) uses e where e fits \
+                 (Time), t : Comparable = f() < x\n\
+                 main = less?(fn () -> 1, 2)"));
+          test_case "a stated bound on an inferred invocation" `Quick
+            (has_signature "test"
+               "fun test(f : () uses e -> Int) uses e : Int where e fits (Time)"
+               (clock
+              ^ "fun accept(f : () uses Time -> Int) : Unit = Unit\n\
+                 fun test(f : () uses e -> Int) where e fits (Time) = let Unit \
+                 = accept(f) in f()\n\
+                 main = 0"));
+          test_case "a bound can leave nothing to pass on" `Quick
+            (has_signature "test"
+               "fun test(f : () uses e -> Int) : Int where e fits (Time)"
+               (clock
+              ^ "fun skip(f : () uses Time, e -> Int) uses e : Int = 0\n\
+                 fun test(f : () uses e -> Int) where e fits (Time) = skip(f)\n\
+                 main = test(now)"));
+          test_case "different allowances now and later" `Quick
+            (has_signature "swap"
+               "fun swap(x : () uses e -> Int, y : () uses h -> Int) uses rest \
+                : Pair<Int, () uses rest1 -> Int> where e fits (Time, rest), h \
+                fits (Dice, rest), e fits (Dice, rest1), h fits (Time, rest1)"
+               (clock_and_dice
+              ^ {|fun first(f : () uses Time, e -> Int) uses e : Int = 0
+fun second(f : () uses Dice, e -> Int) uses e : Int = 0
+fun swap(x, y) = Pair(first(x) + second(y), fn () -> second(x) + first(y))
+main = swap(now, roll)|}
+               ));
+          test_case "the adapter's allowance need not be spent now" `Quick
+            (has_signature "preview"
+               "fun preview(adapter : Adapter<() uses e -> a>, job : () uses h \
+                -> a) uses h : Pair<a, () uses e -> a> where h fits (e)"
+               "type Adapter<a> = Adapter(wrap : (a) -> a)\n\
+                fun preview(adapter, job) = Pair(job(), adapter.wrap(job))\n\
+                main = 0");
+          test_case "the caller can select an invariant result" `Quick
+            (has_signature "make"
+               "fun make() : Runner<() uses e -> Int> where e fits (Time)"
+               (clock
+              ^ {|type Runner<a> = Runner((a) uses Time -> Int)
+fun make() = Runner(fn (run) -> run())
+pure : Runner<() -> Int> = make()
+timed : Runner<() uses Time -> Int> = make()
+main = 0|}
+               ));
+          test_case "bounds can imply another bound through a cycle" `Quick
+            (has_signature "call" "fun call() uses Time : Int"
+               (clock
+              ^ {|fun accept(f : () uses Time -> Int) : Unit = Unit
+fun go(f : () uses e -> Int) uses h : Int where e fits (h), h fits (e), h fits (Time) =
+  let Unit = accept(f) in f()
+fun call() = go(now)
+main = go(fn () -> 1)|}
+               ));
+          test_case "two bounds can leave only the empty choice" `Quick
+            (accepts "Int"
+               (clock_and_dice
+              ^ "fun go(f : () uses e -> Int) : Int where e fits (Time), e \
+                 fits (Dice) = f()\n\
+                 main = go(fn () -> 0)"));
+          test_case "an empty allowance promises purity" `Quick
+            (accepts "Int"
+               "fun go(f : () uses e -> Int) : Int where e fits () = f()\n\
+                main = go(fn () -> 0)");
+          test_case "the bound applies afresh at each call" `Quick
+            (has_signature "stage" "fun stage() uses Time : () uses Dice -> Int"
+               (clock_and_dice
+              ^ {|fun go(f : () uses e -> Int) uses e : Int where e fits (Time, Dice) = f()
+fun stage() = let n = now |> go() in fn () -> n + go(roll)
+main = go(fn () -> 0)|}
+               ));
+          test_case "a recursive call can make another legal choice" `Quick
+            (has_signature "go" "fun go() uses Dice, Time : Int"
+               (clock_and_dice
+              ^ {|fun loop(n : Int, f : () uses e -> Int) uses Time, e : Int where e fits (Time, Dice) =
+  if n == 0 then f() else loop(n-1, now)
+fun go() = loop(1, roll)
+main = 0|}
+               ));
+          test_case "a local name is not captured when the signature is copied"
+            `Quick
+            (has_signature "test"
+               "fun test(f : () uses h -> Int) uses rest1 : Pair<Int, () uses \
+                h -> Int> where h fits (Time, rest1)"
+               (clock
+              ^ {|fun ignore(f : () uses Time, e -> Int) uses e : Int = 0
+fun test(f) = let fun go(j : () uses e -> Int) uses rest : Int where e fits (Time, rest) = ignore(j) in Pair(go(f), f)
+main = 0|}
+               ));
+          test_case "a local type constraint stays local on copying" `Quick
+            (has_signature "test"
+               "fun test(step : () uses h -> b) uses h : Bool where b : Eq"
+               {|fun test(step) =
+  let
+    fun same?(f : () uses e -> a) uses e : Bool where a : Eq = f() == f()
+  in
+  step() == step() and same?(fn () -> 1)
+main = test(fn () -> True)|});
+          test_case "a name from a recursive neighbour cannot capture a local"
+            `Quick
+            (has_signature "test" "fun test(x : b) : b"
+               {|fun other(y : a) = test(y)
+fun test(x) =
+  let fun same?(u : a, v : a) where a : Eq = u == v in
+  if same?(1, 2) then x else other(x)
+main = 0|});
+          test_case "a type variable cannot spell a type in lowercase" `Quick
+            (has_signature "test" "fun test(f : () uses e -> b) uses e : b"
+               "type A = A\nfun test(f) = f()\nmain = 0");
+          test_case "a local helper can name the fixed enclosing allowance"
+            `Quick
+            (has_signature "test" "fun test() uses Dice, Time : Int"
+               (clock_and_dice
+              ^ {|fun outer(x : () uses e -> Int, y : () uses h -> Int) uses e, h : Int =
+  let fun send(step : () uses e, h -> Int) uses e, h : Int = step() in
+  send(x) + send(y)
+fun test() = outer(now, roll)
+main = 0|}
+               ));
+          test_case "a capture can cover a local variable's finite maximum"
+            `Quick
+            (has_signature "test"
+               "fun test(k : (() uses Time -> Int) uses h -> a) uses h : a"
+               (clock
+              ^ "fun test(k) = let fun go(step : () uses e -> Int) where e \
+                 fits (Time) = k(step) in go(now)\n\
+                 main = 0"));
+          test_case "a local variable bounded by an enclosing one" `Quick
+            (has_signature "test"
+               "fun test(k : (() uses Time, e -> Int) uses e1 -> a, tag : () \
+                uses e -> Int) uses e1 : a"
+               (clock
+              ^ "fun test(k, tag : () uses e -> Int) = let fun go(f : () uses \
+                 h -> Int) where h fits (Time,e) = k(f) in go(tag)\n\
+                 main = 0"));
+        ] );
+      ( "invocation bound errors",
+        [
+          test_case "the left side must occur in a uses" `Quick
+            (rejects
+               "1:51: there is no effect variable named `other` in the \
+                signature of `test`"
+               "fun test(f : () uses e -> Int) uses h : Int where other fits \
+                (e) = f()\n\
+                main = 0");
+          test_case "the right side cannot introduce a variable either" `Quick
+            (rejects
+               "1:59: there is no effect variable named `other` in the \
+                signature of `test`"
+               "fun test(f : () uses e -> Int) uses h : Int where e fits \
+                (other) = f()\n\
+                main = 0");
+          test_case "a type variable does not have a fits bound" `Quick
+            (hints
+               "`a` is a type variable; `fits` is about an effect variable \
+                named in `uses`"
+               "fun test(value : a) : a where a fits () = value\nmain = 0");
+          test_case "no choice between two unknown allowances" `Quick
+            (rejects
+               "1:65: a `fits` allowance cannot split a requirement between \
+                two unknown sets"
+               "fun test(f : () uses e -> Int) uses h, k : Int where e fits \
+                (h, k) = f()\n\
+                main = 0");
+          test_case "a group cannot occur twice in a bound" `Quick
+            (rejects "2:45: `Time` is listed twice in this `fits`"
+               (clock
+              ^ "fun test() uses e : Int where e fits (Time, Time) = 0\n\
+                 main = 0"));
+          test_case "the same allowance in another order is still a duplicate"
+            `Quick
+            (rejects "2:52: this bound on `e` is stated twice"
+               (clock
+              ^ "fun test() uses e, h : Int where e fits (Time, h), e fits (h, \
+                 Time) = 0\n\
+                 main = 0"));
+          test_case "a local function cannot restrict an outer choice" `Quick
+            (rejects
+               "2:51: `e` is an effect variable of `outer`, so `inner` cannot \
+                state a bound for it"
+               (clock
+              ^ "fun outer() uses e = let fun inner() uses e where e fits \
+                 (Time) = 0 in inner()\n\
+                 main = 0"));
+          test_case "the empty choice must work too" `Quick
+            (rejects
+               "2:47: this needs `Time`, which the signature does not allow"
+               (clock
+              ^ "fun test() uses e : Int where e fits (Time) = now()\nmain = 0"
+               ));
+          test_case "a mixed allowance does not put the group in the variable"
+            `Quick
+            (rejects
+               "2:70: this needs whatever `e` includes, which the signature \
+                does not allow"
+               (clock
+              ^ "fun test(f : () uses e -> Int) uses h : Int where e fits \
+                 (Time, h) = f()\n\
+                 main = 0"));
+          test_case "the direction of a bound matters" `Quick
+            (rejects
+               "1:64: this needs whatever `e` includes, which the signature \
+                does not allow"
+               "fun test(f : () uses e -> Int) uses h : Int where h fits (e) = \
+                f()\n\
+                main = 0");
+          test_case "the body has to cover the whole allowance" `Quick
+            (rejects
+               "3:76: this needs whatever `e` includes, which the signature \
+                does not allow"
+               (clock_and_dice
+              ^ "fun test(f : () uses e -> Int) uses Time : Int where e fits \
+                 (Time, Dice) = f()\n\
+                 main = 0"));
+          test_case "a call exceeding a written cap points to the argument"
+            `Quick
+            (rejects
+               "4:18: this needs `Dice`, which the signature does not allow"
+               (clock_and_dice
+              ^ "fun cap(f : () uses e -> Int) uses e : Int where e fits \
+                 (Time) = f()\n\
+                 fun test() = cap(roll)\n\
+                 main = 0"));
+          test_case "the promise is the bound at its definition" `Quick
+            (hints "the promise is on line 3, column 50"
+               (clock_and_dice
+              ^ "fun cap(f : () uses e -> Int) uses e : Int where e fits \
+                 (Time) = f()\n\
+                 fun test() = cap(roll)\n\
+                 main = 0"));
+          test_case "recursive calls have to meet the same cap" `Quick
+            (rejects
+               "3:116: this needs `Dice`, which the signature does not allow"
+               (clock_and_dice
+              ^ "fun loop(n : Int, f : () uses e -> Int) uses Time, e : Int \
+                 where e fits (Time) = if n == 0 then f() else loop(n-1, roll)\n\
+                 main = 0"));
+          test_case "an invariant result needs a choice for a value" `Quick
+            (rejects
+               "4:1: nothing in the definition of `stored` says what its \
+                callback can need"
+               (clock
+              ^ "type Runner<a> = Runner((a) uses Time -> Int)\n\
+                 fun make() = Runner(fn (run) -> run())\n\
+                 stored = make()\n\
+                 main = 0"));
+          test_case "a private group in a written bound" `Quick
+            (files_reject
+               "Watch.nite:1:24: `watch` is exposed, but its type mentions the \
+                private effect group `Time`"
+               [
+                 ( "Watch.nite",
+                   "module Watch exposing (watch)\n" ^ clock
+                   ^ "fun watch(f : () uses e -> Int) uses e : Int where e \
+                      fits (Time) = f()" );
+               ]);
+        ] );
+      ( "invocation errors",
+        [
+          test_case "no immediate operation in main" `Quick
+            (rejects
+               "2:8: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               (clock ^ "main = now()"));
+          test_case "an unused value in an imported file is still computed"
+            `Quick
+            (files_reject
+               "Source.nite:4:10: this needs `Time`, but computing the \
+                top-level value `unused` must be pure"
+               [
+                 ( "Source.nite",
+                   "module Source exposing (one)\n" ^ clock
+                   ^ "one = 1\nunused = now()" );
+                 ("test.nite", "import Source\nmain = Source.one");
+               ]);
+          test_case "not even indirectly through a callback" `Quick
+            (rejects
+               "3:12: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               (clock ^ "fun run(f) = f()\nmain = run(now)"));
+          test_case "a second helper cannot hide an invocation of a capture"
+            `Quick
+            (rejects
+               "3:14: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               (clock
+              ^ "fun outer(f) = let fun get() = f fun use() = get()() in use()\n\
+                 main = outer(now)"));
+          test_case "a pure result annotation" `Quick
+            (rejects
+               "2:20: this needs `Time`, which the signature does not allow"
+               (clock ^ "fun test() : Int = now()\nmain = 0"));
+          test_case "point to the promise as well" `Quick
+            (hints "the promise is on line 2, column 14"
+               (clock ^ "fun test() : Int = now()\nmain = 0"));
+          test_case "the wrong group" `Quick
+            (rejects
+               "3:30: this needs `Time`, which the signature does not allow"
+               (clock_and_dice ^ "fun test() uses Dice : Int = now()\nmain = 0"));
+          test_case "no smuggling through a returned closure" `Quick
+            (rejects
+               "2:35: this needs `Time`, which the signature does not allow"
+               (clock ^ "fun test() : () -> Int = fn () -> now()\nmain = 0"));
+          test_case "a pure callback promise applies even if unused" `Quick
+            (rejects
+               "3:21: this needs `Time`, which the signature does not allow"
+               (clock
+              ^ "fun ignore(f : () -> Int) = 1\n\
+                 fun test() = ignore(now)\n\
+                 main = 0"));
+          test_case "a callback's arguments are contravariant" `Quick
+            (rejects
+               "4:20: this needs `Time`, which the signature does not allow"
+               (clock
+              ^ "fun demand(f : () -> Int) = f()\n\
+                 fun takes(k : (() uses Time -> Int) -> Int) = k(now)\n\
+                 fun test() = takes(demand)\n\
+                 main = 0"));
+          test_case "a callback's arguments inside a declared type" `Quick
+            (rejects
+               "5:8: this needs `Time`, which the signature does not allow"
+               (clock
+              ^ {|type Consumer<a> = Consumer((a) -> Int)
+fun test(c) = let Consumer(k) = c in k(now)
+fun pure(k : () -> Int) = k()
+main = test(Consumer(pure))|}
+               ));
+          test_case "a variable is not permission to use a concrete group"
+            `Quick
+            (rejects
+               "2:27: this needs `Time`, which the signature does not allow"
+               (clock ^ "fun test() uses e : Int = now()\nmain = 0"));
+          test_case "one universal variable is not another" `Quick
+            (rejects
+               "1:47: this needs whatever `e` includes, which the signature \
+                does not allow"
+               "fun test(f : () uses e -> Int) uses h : Int = f()\nmain = 0");
+          test_case "a variable cannot be introduced on a value" `Quick
+            (rejects "2:17: there is no effect variable named `e` in scope"
+               (clock ^ "saved : () uses e -> Int = now\nmain = 0"));
+          test_case "a missing group" `Quick
+            (rejects "1:17: there is no effect group named `Missing`"
+               "fun test() uses Missing : Int = 0\nmain = 0");
+          test_case "a repeated allowance" `Quick
+            (rejects "2:23: `Time` is listed twice in this `uses`"
+               (clock ^ "fun test() uses Time, Time : Int = now()\nmain = 0"));
+          test_case "an unknown union cannot be a callback allowance" `Quick
+            (rejects
+               "1:23: a callback allowance cannot split a requirement between \
+                two unknown sets"
+               "fun test(f: () uses e,h -> Int) uses e, h : Int = f()\nmain = 0");
+          test_case "the same when the allowance is inferred" `Quick
+            (rejects
+               "1:5: a callback of `amb` would need an allowance with more \
+                than one effect variable"
+               "fun amb(f) uses e, h : Int = f()\nmain = 0");
+          test_case "a callback cannot mix outer and new choices" `Quick
+            (rejects
+               "2:34: a callback allowance cannot split a requirement between \
+                two unknown sets"
+               {|fun outer(x : () uses e -> Int) =
+  let fun send(step : () uses e, h -> Int) = step() in
+  send(x)
+main = 0|});
+          test_case "an enclosing union does not permit a concrete group" `Quick
+            (rejects
+               "4:8: this needs `Time`, which the signature does not allow"
+               (clock
+              ^ {|fun outer(k : (() uses e, h -> Int) -> Int) : Int =
+  let fun send(step) = k(step) in
+  send(now)
+main = 0|}
+               ));
+          test_case "a local helper cannot split an outer input either" `Quick
+            (rejects
+               "1:5: a callback of `outer` would need an allowance with more \
+                than one effect variable"
+               {|fun outer(k : (() uses e, h -> Int) -> Int, f) : Int =
+  let fun send(step) = k(step) in
+  send(f)
+main = 0|});
+          test_case "a local parameter cannot escape into a capture" `Quick
+            (rejects
+               "1:54: the requirements of a captured value cannot depend on `e`"
+               "fun outer(x) = let fun use(f : () uses e -> Int) = x(f) in 0\n\
+                main = 0");
+          test_case "an open but capped callback does not specialize itself"
+            `Quick
+            (rejects
+               "4:1: nothing in the definition of `stored` says what its \
+                callback can need"
+               (clock
+              ^ "fun grant(step : () uses Time -> Int) : Unit = Unit\n\
+                 fun cap(step) = let Unit = grant(step) in step()\n\
+                 stored = cap\n\
+                 main = stored(now)"));
+          test_case "a group cannot be repeated" `Quick
+            (rejects "2:8: the effect group `Time` is already defined"
+               (clock ^ "effect Time = fun later() : Int end\nmain = 0"));
+          test_case "an operation is a top-level name" `Quick
+            (rejects "2:5: `now` is already defined"
+               (clock ^ "fun now() = 1\nmain = 0"));
+          test_case "a fixed operation signature" `Quick
+            (rejects
+               "1:28: the operation `int` has a fixed signature, so it cannot \
+                introduce `a`"
+               "effect Thing = fun int(x : a) : a end\nmain = 0");
+          test_case "a predicate operation" `Quick
+            (rejects
+               "1:37: `test?` ends in `?`, so it returns a Bool, but it is \
+                declared to return an Int"
+               "effect Thing = fun test?(x : Int) : Int end\nmain = 0");
+          test_case "the names of an operation's parameters" `Quick
+            (rejects "1:34: `x` is already defined"
+               "effect Thing = fun test(x : Int, x : Int) : Int end\nmain = 0");
+          test_case "a module cannot leak a private group" `Quick
+            (files_reject
+               "Watch.nite:1:24: `watch` is exposed, but its type mentions the \
+                private effect group `Time`"
+               [
+                 ( "Watch.nite",
+                   "module Watch exposing (watch)\n" ^ clock
+                   ^ "fun watch() = fn () -> now()" );
+               ]);
+        ] );
+      ( "inferred invocation requirements",
+        [
+          test_case "independent calls now and later" `Quick
+            (has_signature "stage"
+               "fun stage(flag : Bool, x : () uses e -> a, y : () uses h -> a) \
+                uses e : Pair<a, () uses e, h -> a>"
+               "fun stage(flag, x, y) = let chosen = if flag then x else y in \
+                Pair(x(), fn () -> chosen())\n\
+                main = 0");
+          test_case "the same when an arrow is known before the join" `Quick
+            (has_signature "stage"
+               "fun stage(flag : Bool, x : () uses e -> a, y : () uses h -> a) \
+                uses e : Pair<a, () uses e, h -> a>"
+               "fun stage(flag, x, y) = let now = x() chosen = if flag then y \
+                else x in Pair(now, fn () -> chosen())\n\
+                main = 0");
+          test_case "a local function is generic in its own callback" `Quick
+            (has_signature "stage"
+               "fun stage(f : (Int) uses e -> a, g : (Int) uses h -> b) uses e \
+                : Pair<a, () uses h -> b>"
+               "fun stage(f, g) = let fun apply(step) = step(1) in \
+                Pair(apply(f), fn () -> apply(g))\n\
+                main = 0");
+          test_case "a capture is not freshened with the local callback" `Quick
+            (has_signature "stage"
+               "fun stage(f : (Int) uses e -> a, g : () uses h -> b) uses e, h \
+                : Pair<Pair<a, b>, () uses h -> b>"
+               "fun stage(f, g) = let fun apply(step) = Pair(step(1), g()) in \
+                Pair(apply(f), fn () -> g())\n\
+                main = 0");
+          test_case "a sibling discovers the callback in a capture" `Quick
+            (has_signature "outer" "fun outer(f : () uses e -> a) uses e : a"
+               "fun outer(f) = let fun get() = f fun use() = get()() in use()\n\
+                main = 0");
+          test_case "a capture first called after a local join" `Quick
+            (has_signature "outer"
+               "fun outer(f : () uses e -> Int) uses e : Pair<() uses Time, e \
+                -> Int, () uses Dice, e -> Int>"
+               (clock_and_dice
+              ^ "fun outer(f) = let fun pick(x) = if True then f else x n = \
+                 f() in Pair(pick(now), pick(roll))\n\
+                 main = 0"));
+          test_case "a capture first called before a local join" `Quick
+            (has_signature "outer"
+               "fun outer(f : () uses e -> Int) uses e : Pair<() uses Time, e \
+                -> Int, () uses Dice, e -> Int>"
+               (clock_and_dice
+              ^ "fun outer(f) = let n = f() fun pick(x) = if True then f else \
+                 x in Pair(pick(now), pick(roll))\n\
+                 main = 0"));
+          test_case "a field read can start waiting before its owner is known"
+            `Quick
+            (has_signature "outer"
+               "fun outer(f : Box<() uses e -> Int>) uses e : Int"
+               "type Box<a> = Box(step : a)\n\
+                fun outer(f) = let fun get(box) = let n = box.step() t = if \
+                True then box else f in n + 1 in get(f)\n\
+                main = 0");
+          test_case "a delayed read keeps each use of a local parameter apart"
+            `Quick
+            (has_signature "outer"
+               "fun outer(f : Box<() uses e -> Int>) uses Dice, e : Pair<Int, \
+                () uses Time, e -> Int>"
+               (clock_and_dice
+              ^ {|type Box<a> = Box(step : a)
+fun outer(f) =
+  let
+    fun use(box) = let chosen = if True then box else f in chosen.step()
+  in
+  Pair(use(Box(step = roll)), fn () -> use(Box(step = now)))
+main = 0|}
+               ));
+          test_case "a later call through a field does not run in main" `Quick
+            (accepts "Pair<Int, () uses Time -> Int>"
+               (clock
+              ^ {|type Box<a> = Box(step : a)
+fun outer(f) =
+  let
+    fun use(box) = let n = box.step() joined = if True then box else f in n
+    fun later() = use(Box(step = now))
+  in
+  Pair(use(f), later)
+main = outer(Box(step = fn () -> 1))|}
+               ));
+          test_case "a delayed field read in a local function" `Quick
+            (has_signature "later"
+               "fun later(box : Box<() uses e -> a>) : () uses e -> a"
+               "type Box<a> = Box(step : a)\n\
+                fun later(box) = let fun go() = box.step() in go\n\
+                main = 0");
+          test_case "a whole recursive group before either is generalized"
+            `Quick
+            (has_signature "go" "fun go(f : () uses e -> a, n : Int) uses e : a"
+               "fun go(f,n) = step(f,n)\n\
+                fun step(f,n) = if n == 0 then f() else go(f,n-1)\n\
+                main = 0");
+          test_case "the predicate's name is not a purity annotation" `Quick
+            (has_signature "test?"
+               "fun test?(f : (Int) uses e -> Bool) uses e : Bool"
+               "fun test?(f) = f(1)\nmain = 0");
+          test_case "a written result constrains an inferred callback" `Quick
+            (has_signature "test?" "fun test?(f : (Int) -> Bool) : Bool"
+               "fun test?(f) : Bool = f(1)\nmain = 0");
+          test_case "an open allowance alone leaves a value ambiguous" `Quick
+            (rejects
+               "2:1: nothing in the definition of `go` says what its callback \
+                can need"
+               "fun invoke(step) = step(1) + 1\n\
+                go = invoke\n\
+                main = go(fn (n) -> n)");
+          test_case "one specialization is a value" `Quick
+            (accepts "Int"
+               "fun invoke(step) = step(1) + 1\n\
+                go : ((Int) -> Int) -> Int = invoke\n\
+                main = go(fn (n) -> n)");
+        ] );
       ( "signatures",
         [
           test_case "are written the way annotations are" `Quick
             (signatures
                [
                  "fun identity(x : a) : a";
-                 "fun compose(f : (a) -> b, g : (c) -> a) : (c) -> b";
-                 "fun twice(f : (a) -> a, x : a) : a";
+                 "fun compose(f : (a) uses e -> b, g : (c) uses e -> a) : (c) \
+                  uses e -> b";
+                 "fun twice(f : (a) uses e -> a, x : a) uses e : a";
                  "fun apply(f : (a) -> b, x : a) : b";
                  "main : Int";
                ]
@@ -4953,7 +6548,8 @@ let () =
                \  in\n\
                \    add(1, ~to = 2)");
           test_case "a generic function" `Quick
-            (has_signature "twice" "fun twice(x : a, ~step : (a) -> a) : a"
+            (has_signature "twice"
+               "fun twice(x : a, ~step : (a) uses e -> a) uses e : a"
                "fun twice(x, ~step) = step(step(x))\n\
                 main = twice(1, ~step = fn (n) -> n * 2)");
           test_case "passed as a value, it is called by position" `Quick
@@ -5178,7 +6774,8 @@ let () =
             (accepts "Int"
                "fun double(n) = n * 2\nmain = 1 |> double() |> double()");
           test_case "a function that a parameter holds" `Quick
-            (has_signature "twice" "fun twice(f : (a) -> a, x : a) : a"
+            (has_signature "twice"
+               "fun twice(f : (a) uses e -> a, x : a) uses e : a"
                "fun twice(f, x) = x |> f() |> f()\nmain = 1");
           test_case "a local function" `Quick
             (accepts "Int" "main = let fun inc(n) = n + 1 in 1 |> inc()");
@@ -5511,7 +7108,7 @@ let () =
                 \  end\n\
                  main = 1"));
           test_case "a function that a constructor holds can be called" `Quick
-            (has_type "f" "(Option<(Int) -> Int>) -> Int"
+            (has_type "f" "(Option<(Int) uses e -> Int>) uses e -> Int"
                "fun f(o) = match o with | None -> 1 | Some(g) -> g(1) end\n\
                 main = 1");
           test_case "a function can be matched by a name" `Quick
@@ -6114,8 +7711,8 @@ one : Result<Pair<Int, String>, Bool> = pair_results(Ok(1), Err(False))
 main : Result<Pair<Char, Bool>, Unit> = pair_results(Err(Unit), Ok(True))|});
           test_case "a step says what the answer after in has to be" `Quick
             (has_signature "next"
-               "fun next(value : Result<a, b>, f : (a) -> Result<c, b>) : \
-                Result<c, b>"
+               "fun next(value : Result<a, b>, f : (a) uses e -> Result<c, b>) \
+                uses e : Result<c, b>"
                "fun next(value, f) = let Ok(x) <- value in f(x)\nmain = 1");
           test_case "the success can itself be an Option" `Quick
             (has_signature "join"
@@ -6706,11 +8303,12 @@ main = 0|});
                "fun is_zero(n) = n == 0\nmain = is_zero(1)");
           test_case "a function called with a parameter" `Quick
             (has_signature "f"
-               "fun f(g : (a) -> a, b : a) : Bool where a : Comparable"
+               "fun f(g : (a) uses e -> a, b : a) uses e : Bool where a : \
+                Comparable"
                "fun f(g, b) = g(b) <= b\nmain = 1");
           test_case "the result of a parameter that is called" `Quick
             (has_signature "f"
-               "fun f(g : (Int) -> a) : Bool where a : Comparable"
+               "fun f(g : (Int) uses e -> a) uses e : Bool where a : Comparable"
                "fun f(g) = g(1) < g(2)\nmain = 1");
           test_case "a comparison inside a local value" `Quick
             (has_signature "f" "fun f(x : a) : Bool where a : Eq"
@@ -9487,7 +11085,7 @@ main = f('a')|});
             (signatures
                [
                  "fun length(list : List<a>) : Int";
-                 "fun map(list : List<a>, f : (a) -> b) : List<b>";
+                 "fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>";
                  "fun contains?(list : List<a>, wanted : a) : Bool where a : Eq";
                  "fun join(words : List<String>, separator : String) : String";
                  "fun greeting(name : String) : String";

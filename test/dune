@@ -3,6 +3,7 @@
   test_lexer
   test_parser
   test_loader
+  test_requirements
   test_type_checker
   test_codegen
   test_docs)
@@ -10,6 +11,7 @@
   test_lexer
   test_parser
   test_loader
+  test_requirements
   test_type_checker
   test_codegen
   test_docs)

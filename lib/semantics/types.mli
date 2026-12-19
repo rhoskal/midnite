@@ -35,6 +35,27 @@ type need =
           one, and nothing else does: not a [Bool], and not a list. A type with
           an order has [Eq] as well. *)
 
+type row = { id : Requirements.variable; level : int }
+(** A requirement to be inferred. Like an ordinary variable it lives at the
+    level of the declaration it belongs to. *)
+
+type invocation =
+  | Uses of Requirements.group list * Common.Location.t option
+      (** A written allowance, or a known requirement such as that of an
+          operation. Keep the promise's location for a diagnostic. *)
+  | Row of row
+      (** What calling this function requires, still being inferred. *)
+
+val pure : invocation
+(** An invocation needing nothing. *)
+
+val uses : string list -> string
+(** The [ uses …] of a signature, including the space, or the empty string. *)
+
+type binder = { spelling : string; declared_by : string option }
+(** A written variable and the function that introduced it, or [None] for a
+    parameter of a declared type. *)
+
 type t =
   | Int
   | Float
@@ -46,10 +67,10 @@ type t =
           [List<Int>]. [Bool] is one of these. Two of them are the same when
           they have the same name and the same arguments; what the type is made
           of is {!Type_checker}'s business. *)
-  | Function of t list * t
-      (** The parameter types, then the result type. Nothing is curried, so two
-          function types only match when they take the same number of
-          parameters. *)
+  | Function of t list * invocation * t
+      (** The parameters, the requirement of this invocation and the result. The
+          requirement is not part of ordinary unification. Two function types
+          only match when they take the same number of parameters. *)
   | Variable of variable ref
 
 (** What is known about a type variable. *)
@@ -57,13 +78,17 @@ and variable =
   | Unsolved of int * need option
       (** Nothing yet, except what it needs to be able to do. The number is its
           level: the depth of the outermost declaration that can see it. *)
-  | Solved of t  (** Inference found what the variable stands for. *)
-  | Rigid of string * int * need option
+  | Solved of int * t
+      (** Its level and its ordinary shape. Two variables can have the same
+          shape before either is known to contain a function. *)
+  | Separate of t
+      (** The same shape with this occurrence's own invocation requirements. *)
+  | Rigid of binder * int * need option
       (** A type variable written in the signature of a [fun] that is still
           being checked, by name, with the level of that [fun] and the need the
           signature states for it. It stands for any type that meets the need,
           so it matches nothing but itself. *)
-  | Quantified of string option * need option
+  | Quantified of binder option * need option
       (** A variable of a finished generic function, with its name if it was
           written in the signature, and what the function needs of it. It is
           never unified: every use of the function replaces it with a fresh
@@ -84,9 +109,9 @@ val quantified : string -> t
     a parameter of a declared type, as it appears in the types of its
     constructors. *)
 
-val rigid : level:int -> string -> t
-(** [rigid ~level name] is a new rigid variable called [name], with no need
-    until {!add_need} states one. *)
+val rigid : level:int -> owner:string -> string -> t
+(** [rigid ~level ~owner name] is a new rigid variable called [name] introduced
+    by [owner], with no need until {!add_need} states one. *)
 
 val covers : need option -> need -> bool
 (** [covers held need] is whether a type that is known to meet [held] meets
@@ -98,11 +123,21 @@ val resolve : t -> t
     parameters and the result of a function type, and the arguments of a named
     type, may still be solved variables. *)
 
+val distinct : level:int -> t -> t
+(** [distinct ~level ty] has the same ordinary type as [ty], but can have
+    different invocation requirements. *)
+
+val expose : fresh:(level:int -> invocation) -> t -> t
+(** Like {!resolve}, but when a shape is known, give its arrows their own
+    requirements, once per occurrence. Keeps an as yet unknown occurrence
+    intact, so a future arrow can have its own requirement too. *)
+
 val rename : (string -> string) -> t -> t
-(** [rename name ty] is [ty] with every named type called what [name] makes of
-    its name. Two files can know one type under two names, and this is how a
-    type goes from one to the other. The variables of [ty] are kept as they are,
-    not copied, so the result is generic in the same variables. *)
+(** [rename name ty] is [ty] with each named type and effect group called what
+    [name] makes of its name. Two files can know one type under two names, and
+    this is how a type goes from one to the other. The variables of [ty] are
+    kept as they are, not copied, so the result is generic in the same
+    variables. *)
 
 (** Why two types cannot be the same. *)
 type failure =
@@ -141,8 +176,15 @@ val instantiate : level:int -> t -> t * (t * need) list
 (** [instantiate ~level ty] is [ty] with each quantified variable replaced by a
     fresh variable at [level] that has the same need. It comes with the fresh
     variables that have one, in the order they first appear in [ty]: each is
-    something the use of [ty] asks of a type. A type without quantified
-    variables comes back unchanged, with nothing asked. *)
+    something the use of [ty] asks of a type. *)
+
+val instance :
+  level:int -> invocation:(invocation -> invocation) -> t -> t * (t * need) list
+(** [instance ~level] gives one substitution for one use of a generic function.
+    Apply it as in {!instantiate}, giving each arrow its requirements with
+    [invocation]. Where the ordinary type is needed before all the arrows are
+    known, apply it again to the finished signature to keep the same ordinary
+    variables. *)
 
 val unsolved : t -> t list
 (** [unsolved ty] is the unsolved variables of [ty], in the order they first
@@ -157,8 +199,11 @@ val add_need : t -> need -> unit
     that covers it. For an unsolved variable, that is something found out about
     it; for a rigid one, something its signature states. *)
 
-val printer : t list -> t -> string
+val printer : ?owner:string -> ?avoid:(string -> bool) -> t list -> t -> string
 (** [printer types] writes a type as it appears in source, such as
     ["(a) -> Int"]. A variable that was written in a signature keeps its name.
-    The others are called [a], [b] and so on, in the order they first appear in
-    [types], and one variable gets one name in everything the printer writes. *)
+    With [owner], keep only the names written on that function, not on others
+    checked with it. The others are called [a], [b] and so on, in the order they
+    first appear in [types], and one variable gets one name in everything the
+    printer writes. [avoid] rules out fresh names that would mean something else
+    if copied into this signature. *)

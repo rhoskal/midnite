@@ -123,7 +123,7 @@ fun contains?(list : List<a>, ~element : a) : Bool where a : Eq =
 ## List.find([1, 2, 3], fn (n) -> n > 1) == Some(2)
 ## List.find([1, 2, 3], fn (n) -> n > 3) == None
 ## ```
-fun find(list : List<a>, f : (a) -> Bool) : Option<a> =
+fun find(list : List<a>, f : (a) uses e -> Bool) uses e : Option<a> =
   match list with
   | [] -> None
   | head :: tail ->
@@ -139,7 +139,7 @@ fun find(list : List<a>, f : (a) -> Bool) : Option<a> =
 ## List.any?([1, 2, 3], fn (n) -> n > 2)
 ## not List.any?([], fn (n) -> n > 2)
 ## ```
-fun any?(list : List<a>, f : (a) -> Bool) : Bool =
+fun any?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool =
   match list with
   | [] -> False
   | head :: tail -> f(head) or any?(tail, f)
@@ -151,7 +151,7 @@ fun any?(list : List<a>, f : (a) -> Bool) : Bool =
 ## List.all?([1, 2, 3], fn (n) -> n > 0)
 ## List.all?([], fn (n) -> n > 0)
 ## ```
-fun all?(list : List<a>, f : (a) -> Bool) : Bool =
+fun all?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool =
   match list with
   | [] -> True
   | head :: tail -> f(head) and all?(tail, f)
@@ -163,12 +163,14 @@ fun all?(list : List<a>, f : (a) -> Bool) : Bool =
 ## List.map([1, 2, 3], fn (n) -> n * 2) == [2, 4, 6]
 ## List.map([1, 2], Int.to_string) == ["1", "2"]
 ## ```
-fun map(list : List<a>, f : (a) -> b) : List<b> =
+fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b> =
   list
   |> map_onto(f, ~mapped = [])
   |> reverse()
 
-fun map_onto(list : List<a>, f : (a) -> b, ~mapped : List<b>) : List<b> =
+fun map_onto(
+  list : List<a>, f : (a) uses e -> b, ~mapped : List<b>
+) uses e : List<b> =
   match list with
   | [] -> mapped
   | head :: tail -> map_onto(tail, f, ~mapped = f(head) :: mapped)
@@ -179,12 +181,14 @@ fun map_onto(list : List<a>, f : (a) -> b, ~mapped : List<b>) : List<b> =
 ## ```
 ## List.filter([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == [2, 4]
 ## ```
-fun filter(list : List<a>, f : (a) -> Bool) : List<a> =
+fun filter(list : List<a>, f : (a) uses e -> Bool) uses e : List<a> =
   list
   |> filter_onto(f, ~kept = [])
   |> reverse()
 
-fun filter_onto(list : List<a>, f : (a) -> Bool, ~kept : List<a>) : List<a> =
+fun filter_onto(
+  list : List<a>, f : (a) uses e -> Bool, ~kept : List<a>
+) uses e : List<a> =
   match list with
   | [] -> kept
   | head :: tail ->
@@ -200,12 +204,14 @@ fun filter_onto(list : List<a>, f : (a) -> Bool, ~kept : List<a>) : List<a> =
 ## ```
 ## List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
 ## ```
-fun partition(list : List<a>, f : (a) -> Bool) : Pair<List<a>, List<a>> =
+fun partition(
+  list : List<a>, f : (a) uses e -> Bool
+) uses e : Pair<List<a>, List<a>> =
   partition_onto(list, f, ~kept = [], ~others = [])
 
 fun partition_onto(
-  list : List<a>, f : (a) -> Bool, ~kept : List<a>, ~others : List<a>
-) : Pair<List<a>, List<a>> =
+  list : List<a>, f : (a) uses e -> Bool, ~kept : List<a>, ~others : List<a>
+) uses e : Pair<List<a>, List<a>> =
   match list with
   | [] -> Pair(reverse(kept), reverse(others))
   | head :: tail ->
@@ -224,7 +230,7 @@ fun partition_onto(
 ## List.fold(["a", "b"], fn (all, s) -> all <> s, ~initial = ">") == ">ab"
 ## List.fold([], fn (sum, n) -> sum + n, ~initial = 0) == 0
 ## ```
-fun fold(list : List<a>, f : (b, a) -> b, ~initial : b) : b =
+fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
   match list with
   | [] -> initial
   | head :: tail -> fold(tail, f, ~initial = f(initial, head))

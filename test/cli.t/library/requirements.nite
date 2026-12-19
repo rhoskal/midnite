@@ -1,0 +1,17 @@
+effect Time =
+  fun now() : Int
+end
+
+fun snapshot() =
+  let n = now() in
+  fn (deadline) -> deadline <= n
+
+fun live() = fn (deadline) -> deadline <= now()
+
+fun overdue(deadlines) = List.filter(deadlines, live())
+
+fun timed(step : () uses e -> Int) uses e : Int where e fits (Time) = step()
+
+fun twice(step) = timed(step) + timed(step)
+
+main = [now]

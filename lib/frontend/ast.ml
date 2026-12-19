@@ -31,11 +31,16 @@ type binary_op =
 
 type qualified = { qualifier : string located; name : string located }
 
+type requirement =
+  | Group of string located
+  | QualifiedGroup of qualified
+  | EffectVariable of string located
+
 type type_expr_node =
   | TypeName of string * type_expr list
   | TypeQualified of qualified * type_expr list
   | TypeVariable of string
-  | TypeFunction of type_expr list * type_expr
+  | TypeFunction of type_expr list * requirement list * type_expr
 
 and type_expr = type_expr_node located
 
@@ -108,6 +113,7 @@ and decl_node =
       doc : doc option;
       name : string located;
       params : param list;
+      uses : requirement list;
       return_type : type_expr option;
       constraints : constraint_decl list;
       body : expr;
@@ -115,10 +121,12 @@ and decl_node =
 
 and decl = decl_node located
 
-and constraint_decl = {
-  variable : string located;
-  constraint_name : string located;
-}
+and constraint_decl =
+  | TypeConstraint of {
+      variable : string located;
+      constraint_name : string located;
+    }
+  | Fits of { variable : string located; allowance : requirement list located }
 
 and param = {
   name : string located;
@@ -139,9 +147,9 @@ type type_decl = {
 
 type exposed =
   | ExposedValue of string located
-  | ExposedType of {
+  | ExposedUpper of {
       name : string located;
-      constructors : bool;
+      members : bool;
       location : Location.t;
     }
 
@@ -170,8 +178,24 @@ type foreign_decl = {
   location : Location.t;
 }
 
+type operation = {
+  doc : doc option;
+  name : string located;
+  params : param list;
+  return_type : type_expr;
+  location : Location.t;
+}
+
+type effect_decl = {
+  doc : doc option;
+  name : string located;
+  operations : operation list;
+  location : Location.t;
+}
+
 type program = {
   header : header option;
+  effects : effect_decl list;
   imports : import list;
   types : type_decl list;
   foreign : foreign_decl list;
@@ -265,13 +289,12 @@ let qualified_source (name : qualified) =
   Printf.sprintf "%s.%s" name.qualifier.node name.name.node
 
 let exposed_name (item : exposed) =
-  match item with ExposedValue name | ExposedType { name; _ } -> name
+  match item with ExposedValue name | ExposedUpper { name; _ } -> name
 
 let exposed_source (item : exposed) =
   match item with
-  | ExposedValue name | ExposedType { name; constructors = false; _ } ->
-      name.node
-  | ExposedType { name; constructors = true; _ } -> name.node ^ "(..)"
+  | ExposedValue name | ExposedUpper { name; members = false; _ } -> name.node
+  | ExposedUpper { name; members = true; _ } -> name.node ^ "(..)"
 
 (* A name applied to what it takes, the way a call is written. *)
 let applied name arguments =
@@ -285,6 +308,17 @@ let applied_type name arguments =
   | [] -> name
   | _ -> Printf.sprintf "%s<%s>" name (String.concat ", " arguments)
 
+let requirements_source requirements =
+  let written = function
+    | Group name | EffectVariable name -> name.node
+    | QualifiedGroup name -> qualified_source name
+  in
+  String.concat ", " (List.map written requirements)
+
+let uses_source = function
+  | [] -> ""
+  | requirements -> " uses " ^ requirements_source requirements
+
 let rec type_expr_source (ty : type_expr) =
   match ty.node with
   | TypeName (name, arguments) ->
@@ -292,10 +326,10 @@ let rec type_expr_source (ty : type_expr) =
   | TypeQualified (name, arguments) ->
       applied_type (qualified_source name) (List.map type_expr_source arguments)
   | TypeVariable name -> name
-  | TypeFunction (params, result) ->
-      Printf.sprintf "(%s) -> %s"
+  | TypeFunction (params, uses, result) ->
+      Printf.sprintf "(%s)%s -> %s"
         (String.concat ", " (List.map type_expr_source params))
-        (type_expr_source result)
+        (uses_source uses) (type_expr_source result)
 
 let rec pattern_source (pattern : pattern) =
   match pattern.node with

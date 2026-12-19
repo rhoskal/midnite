@@ -143,6 +143,18 @@ main : Int =
   factorial(5) + sum_of_squares(3, 4)
 |})
 
+let test_operation_has_no_backend () =
+  let source = "effect Time = fun now() : Int end\nstored = now\nmain = 0" in
+  match
+    Codegen.generate_program (checked_program [ ("test.nite", source) ])
+  with
+  | Ok _ -> fail "a reference to an operation would be an unbound name"
+  | Error diagnostic ->
+      check string "message"
+        "the JavaScript backend does not implement effect operations yet"
+        diagnostic.message;
+      check int "column" 8 diagnostic.location.position.column
+
 let test_integer_too_large_for_javascript () =
   check string "largest exact integer" "9007199254740991"
     (expression "9007199254740991");
@@ -1320,6 +1332,8 @@ export { widen, main };
           test_case "the largest Float and the smallest above zero" `Quick
             (compiles_to "1.7976931348623157e+308 + 5e-324"
                "1.7976931348623157e308 +. 5.0e-324");
+          test_case "operations are checked but not implemented" `Quick
+            test_operation_has_no_backend;
           test_case "integer too large for JavaScript" `Quick
             test_integer_too_large_for_javascript;
           test_case "integer pattern too large for JavaScript" `Quick

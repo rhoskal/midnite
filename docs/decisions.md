@@ -141,10 +141,34 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   thing while it is in scope. And `x : int` is an error rather than a variable
   called `int`, which would make a function generic by a slip of the shift
   key.
-- **Every inferred type can be written as an annotation.** `midnite check`
-  prints nothing that the parser would not take back. It is why `max` could
-  not be generic before there was a `where` clause to write its constraint
-  in, and the rule to hold the next feature of the type checker to.
+- **Every inferred type must be writable as an annotation.** It is why
+  `max` could not be generic before there was a `where` clause to write its
+  constraint in. It is not enough that the parser takes back what
+  `midnite check` prints: giving a function that signature must not change
+  what a caller can do. For a callback that can need at most a clock,
+  writing `uses Time` on the call would take away the caller's ability to
+  make a pure call with a pure callback. `uses e` with
+  [`where e fits (Time)`](language.md#bounds-on-effect-variables) keeps it.
+- **One `fits` rule, not a way to subtract groups from a call.** Two
+  callbacks can contribute to one call, one with a clock already covered
+  and the other with a log covered. Subtracting both from the call would
+  hide a clock that the second needs. Subtracting from each callback
+  separately would work there, but still could not say that what a job
+  needs must fit what an adapter takes. `needs fits (allowed)` says that
+  directly. `needs fits (Time, allowed)` is the same rule with a clock
+  covered. The [examples](effects.md#writing-the-contract) need no second
+  spelling.
+- **One unknown at most on the right of `fits`.** In `e fits (Time, h)`,
+  whatever `Time` does not cover has to go into `h`. In `e fits (h, k)`
+  nothing would say which of the two should take it, and a caller might
+  need `h` now and `k` only later. There is no smallest answer. Combining
+  known contributions, `uses h, k` on the result, has no such choice.
+- **A `?` promises a `Bool`, not a pure call.** Otherwise adding the mark
+  to `fun late(deadline) = deadline <= now()` would make it an error where
+  every other name leaves the requirements to inference. The `Bool` still
+  counts towards a complete ordinary signature for recursive calls. A
+  written return type goes further: a reader of a signature with no `uses`
+  can count on a pure call.
 - **`List<a>`, not `List(a)`, `List a` or `'a`.** Angle brackets hold what a
   type is applied to, and parentheses hold what a function or a constructor
   is given: values, or the types of those values. `List(a)` was the first
@@ -513,6 +537,15 @@ that someone will want to reopen.
   definition under its new name, and messages in two files would describe one
   function under two names. Each of these can be added without breaking a
   program, and `import Foo exposing (ys as zs)` needs no new word.
+- **`Read(..)` exposes a group and all its operations.** A type can be
+  useful without its constructors: a caller can pass a value along. A
+  [handler](effects.md#handlers) for `Read` will have to answer every
+  operation. Hiding one would leave another module able to name the group
+  but unable to handle it. Listing `Read`, `list` and `read` separately
+  would obscure which operations go together. Adding an operation to the
+  group already changes what a handler must do, unlike adding a private
+  helper to a module. An import decides only which names can be written
+  without the module in front, so it can list `Read` or `read` alone.
 - **A module exposes only what it declares.** A re-export would give one type
   two public names, and every message that prints a type would have to pick
   one. The exposing list would no longer be a module's whole interface in one
@@ -560,7 +593,7 @@ that someone will want to reopen.
   tomorrow is public without anyone deciding so, which undoes "private unless
   listed" for that module. The file that would want it most is a script, and
   a script has no header.
-- **An exposed declaration mentions only exposed types.** This is "every
+- **An exposed declaration mentions only exposed types and groups.** This is "every
   inferred type can be written as an annotation" carried across modules. Elm
   allows the other thing, and the importer then holds a value whose type it
   cannot write, and `midnite check` would print one. The check is on the
@@ -1566,8 +1599,8 @@ as chosen parses without conflicts. These are the walls nearby:
 
 ## Open questions
 
-- **Constraints: what is left.** `Eq` and `Comparable` are built in and are
-  the only two. Still open: whether a program will ever declare a constraint
+- **Type constraints: what is left.** `Eq` and `Comparable` are built in and
+  are the only two. Still open: whether a program will ever declare a constraint
   of its own, which nothing needs yet; and what a collection with keys does,
   since a dictionary keyed by a declared type wants an order and declared
   types have none. A `String` is the likeliest key, and its order is

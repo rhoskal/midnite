@@ -38,7 +38,7 @@ fun with_default(option : Option<a>, ~fallback : a) : a =
 ## Option.map(Some(3), fn (n) -> n + 1) == Some(4)
 ## Option.map(None, fn (n) -> n + 1) == None
 ## ```
-fun map(option : Option<a>, f : (a) -> b) : Option<b> =
+fun map(option : Option<a>, f : (a) uses e -> b) uses e : Option<b> =
   match option with
   | Some(value) -> Some(f(value))
   | None -> None
@@ -52,7 +52,7 @@ fun map(option : Option<a>, f : (a) -> b) : Option<b> =
 ## Option.and_then(Some("x"), String.to_int) == None
 ## Option.and_then(None, String.to_int) == None
 ## ```
-fun and_then(option : Option<a>, f : (a) -> Option<b>) : Option<b> =
+fun and_then(option : Option<a>, f : (a) uses e -> Option<b>) uses e : Option<b> =
   match option with
   | Some(value) -> f(value)
   | None -> None
