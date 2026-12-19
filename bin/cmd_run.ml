@@ -8,12 +8,7 @@ let runner_file = "midnite-runner.mjs"
 let launcher_file = "midnite-launcher.mjs"
 
 let run file : (unit, string) result =
-  let emit program =
-    Result.map
-      (fun compiled ->
-        (compiled, Backend.Codegen.runner ~entry:entry_file program))
-      (Backend.Codegen.generate_program program)
-  in
+  let emit = Backend.Codegen.generate_run ~entry:entry_file in
   match Cli.compile ~runs:true ~emit file with
   | Error message -> Error message
   | Ok ((compiled : Backend.Codegen.compiled), runner) -> (
@@ -30,11 +25,17 @@ let run file : (unit, string) result =
           with
           | Error message -> Error message
           | Ok (0, _) -> Ok ()
+          | Ok (status, _) when status = Backend.Codegen.application_failure ->
+              (* The application has reported its own failure. Returning an
+                 [Error] would add a message and give Cmdliner's status 123. *)
+              exit 1
           | Ok (status, _) ->
               Error (Printf.sprintf "the program exited with code %d" status)))
 
 let cmd =
-  let doc = "Compile a program and run it with Node.js, printing $(b,main)" in
+  let doc =
+    "Run the command-line program in $(b,main) or print its value with Node.js"
+  in
   let info = Cmd.info "run" ~doc in
 
   Cmd.make info Term.(const run $ Cli.source_file)

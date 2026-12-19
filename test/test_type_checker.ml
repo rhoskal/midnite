@@ -130,21 +130,22 @@ let test_library_names_every_other_value () =
       match Parser.parse_program ~filename:(module_name ^ ".nite") source with
       | Error diagnostic -> fail diagnostic.message
       | Ok program ->
-          (* How many values the function takes by position. *)
-          let by_position (params : Ast.param list) =
-            List.length
-              (List.filter
-                 (fun (param : Ast.param) ->
-                   (not param.named)
-                   &&
-                   match param.annotation with
-                   | Some { node = TypeFunction _; _ } -> false
-                   | Some _ -> true
-                   | None ->
-                       fail
-                         (Printf.sprintf "%s has a parameter without its type"
-                            module_name))
-                 params)
+          (* The first argument can itself be a function, as in [Cli.program]. *)
+          let named name i (param : Ast.param) =
+            let expected =
+              match param.annotation with
+              | Some { node = TypeFunction _; _ } -> false
+              | Some _ ->
+                  i
+                  >= if List.mem (module_name, name) works_on_two then 2 else 1
+              | None ->
+                  failf "%s.%s has a parameter without its type" module_name
+                    name
+            in
+            check bool
+              (Printf.sprintf "argument %d of %s.%s is named" (i + 1)
+                 module_name name)
+              expected param.named
           in
           let functions =
             List.filter_map
@@ -161,11 +162,7 @@ let test_library_names_every_other_value () =
           List.iter
             (fun (name, params) ->
               incr checked;
-              check int
-                (Printf.sprintf "the values that %s.%s takes by position"
-                   module_name name)
-                (if List.mem (module_name, name) works_on_two then 2 else 1)
-                (by_position params))
+              List.iteri (named name) params)
             functions)
     Standard_library.modules;
   check bool "the functions of the library were looked at" true (!checked > 70)
@@ -428,6 +425,26 @@ end|}
   )
 
 let using_clock source = [ device_clock; ("test.nite", source) ]
+
+(* The checked entry, not its imports, decides what to run. *)
+let action_needs expected files () =
+  let program = checked_files ~runs:true files in
+  check
+    (option (list (pair string string)))
+    "the groups of the action" expected
+    (Option.map
+       (fun (action : Type_checker.action) -> action.requires)
+       program.action)
+
+let timed_command =
+  ( "Timer.nite",
+    {|module Timer exposing (app, main)
+import Device.Clock as C
+import Cli exposing (Exit(..), program)
+fun start() = Failure(Int.to_string(C.now()))
+app = program(start)
+main = app|}
+  )
 
 (* The middle file writes the group both ways. The entry may know it under
    a third name, have a different group called Time, or not import it at all. *)
@@ -13393,6 +13410,128 @@ main = f('a')|});
                 float_to_string = Float.to_string\n\
                 main = 1");
         ] );
+      ( "command-line programs",
+        [
+          test_case "Cli needs an import" `Quick
+            (rejects "1:8: the module `Cli` is not imported"
+               "main = Cli.program(fn () -> Cli.Success)");
+          test_case "the constructor is private" `Quick
+            (rejects "2:12: the constructor `Program` is private to `Cli`"
+               "import Cli\nmain = Cli.Program(fn () -> 1)");
+          test_case "a program records the requirements of its action" `Quick
+            (signatures
+               [
+                 "fun save(job : () uses e -> Cli.Exit) : Cli.Program<() uses \
+                  e -> Cli.Exit>";
+                 "fun call(app : Cli.Program<() uses e -> Cli.Exit>) uses e : \
+                  Cli.Exit";
+                 "main : Cli.Program<() -> Cli.Exit>";
+               ]
+               "import Cli\n\
+                fun save(job) = Cli.program(job)\n\
+                fun call(app) = Cli.run(app)\n\
+                main = save(fn () -> Cli.Success)");
+          test_case "a pure action" `Quick
+            (action_needs (Some [])
+               [
+                 ( "test.nite",
+                   "import Cli as C exposing (Program, Exit(..), program)\n\
+                    main : Program<() -> Exit> = program(fn () -> Success)" );
+               ]);
+          test_case "the names of the group in the host and the entry" `Quick
+            (action_needs
+               (Some [ ("Device.Clock.Time", "C.Time") ])
+               [ device_clock; timed_command ]);
+          test_case "a group an import lists" `Quick
+            (action_needs
+               (Some [ ("Device.Clock.Time", "Time") ])
+               [
+                 device_clock;
+                 timed_command;
+                 ( "test.nite",
+                   "import Device.Clock exposing (Time)\n\
+                    import Timer\n\
+                    main = Timer.app" );
+               ]);
+          test_case "neither module imported by the entry" `Quick
+            (action_needs
+               (Some [ ("Device.Clock.Time", "Device.Clock.Time") ])
+               [
+                 device_clock;
+                 timed_command;
+                 ("test.nite", "import Timer\nmain = Timer.app");
+               ]);
+          test_case "an imported main never requests invocation" `Quick
+            (action_needs None
+               [
+                 device_clock;
+                 timed_command;
+                 ("test.nite", "import Timer\nmain = [Timer.app]");
+               ]);
+          test_case "the declared upper bound counts even if unused" `Quick
+            (action_needs
+               (Some [ ("A.Time", "Time") ])
+               [
+                 ( "A.nite",
+                   "module A exposing (Time(..), main)\nimport Cli\n" ^ clock
+                   ^ "main : Cli.Program<() uses Time -> Cli.Exit> = \
+                      Cli.program(fn () -> Cli.Success)" );
+               ]);
+          test_case "the standard Exit is still data" `Quick
+            (action_needs None
+               [ ("test.nite", {|import Cli
+main = Cli.Failure("no")|}) ]);
+          test_case "a local Program is still data" `Quick
+            (action_needs None
+               [
+                 ( "test.nite",
+                   "import Cli\n\
+                    type Program<a> = Program(a)\n\
+                    main = Program(fn () -> Cli.Success)" );
+               ]);
+          test_case "the action takes no arguments" `Quick
+            (rejects
+               "2:20: this function takes 1 parameter, but a function of type \
+                `() -> Cli.Exit` is expected here"
+               "import Cli\nmain = Cli.program(fn (_) -> Cli.Success)");
+          test_case "the action returns the standard Exit" `Quick
+            (rejects
+               "3:20: argument 1 of `Cli.program` must be a function of type \
+                `() -> Cli.Exit`, but this is a function of type `() -> Exit`"
+               "import Cli\n\
+                type Exit = Success | Failure(String)\n\
+                main = Cli.program(fn () -> Success)");
+          test_case "an ordinary result is not an exit" `Quick
+            (rejects
+               "2:20: argument 1 of `Cli.program` must be a function of type \
+                `() -> Cli.Exit`, but this is a function of type `() -> \
+                Result<Unit, a>`"
+               "import Cli\nmain = Cli.program(fn () -> Ok(Unit))");
+          test_case "calling the action is not pure initialization" `Quick
+            (rejects
+               "4:28: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               ("import Cli\n" ^ clock
+              ^ "fun start() = Cli.Failure(Int.to_string(now()))\n\
+                 main = Cli.run(Cli.program(start))"));
+          test_case "the requirements cannot be hidden by an annotation" `Quick
+            (rejects
+               "4:50: this needs `Time`, which the signature does not allow"
+               ("import Cli\n" ^ clock
+              ^ "fun start() = Cli.Failure(Int.to_string(now()))\n\
+                 main : Cli.Program<() -> Cli.Exit> = Cli.program(start)"));
+          test_case "even an uninhabited program type must describe an action"
+            `Quick
+            (files_reject ~runs:true
+               "test.nite:3:1: the action in `main` must take no arguments and \
+                return a `Cli.Exit`"
+               [
+                 ( "test.nite",
+                   "import Cli\n\
+                    fun loop() : Cli.Program<Int> = loop()\n\
+                    main = loop()" );
+               ]);
+        ] );
       ( "main in a module",
         [
           test_case "a module needs none" `Quick
@@ -13410,7 +13549,7 @@ main = f('a')|});
           test_case "a module that is run needs one, and gets a hint" `Quick
             (files_hint ~runs:true
                "add an entry point, for example `main : Int = 42`, and list \
-                `main` in the header: `midnite run` prints the `main` that a \
+                `main` in the header: `midnite run` uses the `main` that a \
                 module exposes"
                [ ("A.nite", "module A exposing (x)\nx = 1") ]);
           test_case "a module that is run lists its main" `Quick
@@ -13420,7 +13559,7 @@ main = f('a')|});
           test_case "a module that is run lists its main, and gets a hint"
             `Quick
             (files_hint ~runs:true
-               "`midnite run` prints the `main` that a module exposes: add \
+               "`midnite run` uses the `main` that a module exposes: add \
                 `main` to the list in `module A exposing (…)`"
                [ ("A.nite", "module A exposing (x)\nx = 1\nmain = x") ]);
           test_case "a module that lists its main can be run" `Quick

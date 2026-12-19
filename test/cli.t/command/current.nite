@@ -1,0 +1,4 @@
+import Cli
+import Verify
+
+main = Cli.program(fn () -> Verify.verify(True))

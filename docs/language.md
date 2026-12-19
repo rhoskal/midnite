@@ -8,6 +8,7 @@ and constraints on what they are generic in, in one file or in several
 and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. The compiler checks [what a call needs](#invocation-requirements)
 and compiles operations as functions. [Handlers](#handlers) answer them.
+A [command-line program](#command-line-programs) can return an exit status.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -191,7 +192,8 @@ An [`effect`](#invocation-requirements) declares the operations of one group.
   like any other argument.
 - A file with no header must define a value named `main`, and
   [a module](#main-in-a-module) can. It is the program's entry
-  point, and it cannot be a function. For now `midnite run` prints it. A
+  point, and it cannot be a function. `midnite run` runs a
+  [command-line program](#command-line-programs) and prints any other value. A
   `main` that is a `String` is what the program has to say, so its text is
   printed as it is. Anything else is printed the way it would be written: an
   `Int` as digits, a `Float` the way
@@ -966,6 +968,53 @@ For a larger example, the [indexer](../test/cli.t/index/Indexer.nite)
 reads and writes files. Its [handlers](../test/cli.t/index/Memory.nite)
 store the files in a list, replace a single read with a draft, count
 attempted writes or deny them. None reaches the filesystem.
+
+## Command-line programs
+
+A `main` that is a program describes what to do. Computing it does not
+call the action:
+
+```
+import Cli
+
+fun start() =
+  if 6 * 7 == 42 then
+    Cli.Success
+  else
+    Cli.Failure("unexpected product")
+
+main = Cli.program(start)
+```
+
+`midnite check` gives:
+
+```
+fun start() : Cli.Exit
+main : Cli.Program<() -> Cli.Exit>
+```
+
+- **Only a `main` of the standard [`Cli.Program`](library/Cli.md) type
+  in the entry file asks `midnite run` to call an action.** A module
+  [lists `main` in its header](#main-in-a-module) to run it. Importing
+  the module computes its `main` but never runs the action. Neither does
+  `midnite test`. Both the construction of `main` and all other top-level
+  initializations must be pure.
+- **The action takes no arguments and returns a `Cli.Exit`.** After
+  initialization, `midnite run` calls it once. `Cli.Success` gives status 0
+  and prints nothing. `Cli.Failure(message)` writes the text and a newline
+  to standard error and gives status 1. The application decides which exit
+  to give. `main = Cli.Failure("stale")` is not a program: it prints
+  `Cli.Failure("stale")` on standard output and succeeds. A `Program` of
+  your own and a list of programs are data too.
+- **The argument of `Cli.Program` is the type of the action, including
+  what it needs.** A `Cli.Program<() uses Time -> Cli.Exit>` still needs a
+  clock when run, even if made under a clock handler. `midnite run` rejects
+  any group it cannot supply before starting the program. It supplies none
+  yet. `midnite check` and `midnite build` do not require a particular host.
+- **`Cli.run(app)` is an ordinary call.** It needs the handlers of the
+  action and returns the exit as data. A test can run the same program
+  under different handlers. See [the check](../test/cli.t/command/Check.nite)
+  and [its caller](../test/cli.t/command/Verify.nite).
 
 ## Type declarations
 
@@ -2334,7 +2383,7 @@ main = Float.round(Shape.area(Circle(2.0)))
 - **Only the files that the entry reaches are read.** A broken file that
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
-  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair` and `Unit`. A
+  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair`, `Unit` and `Cli`. A
   program cannot have a module with one of these names, or with a name that
   starts with one of them and a dot, such as `List.Extra`. Only `Bool` has
   no [module](#the-standard-library) yet.
@@ -2498,7 +2547,7 @@ fun to_int(id) =
 - **`main` follows the rule for exposed types.** If it is a `Report`, the
   header lists `Report` as well.
 - **Importing a module that has a `main` computes it,** like any other value
-  of that module.
+  of that module. It never launches a [command-line program](#command-line-programs).
 
 ### The program as a whole
 
@@ -2884,14 +2933,16 @@ What the command says at its end, or in place of running anything:
 ## The standard library
 
 The standard library is written in Midnite and ships inside the compiler, so
-there is nothing to install and its version is the compiler's. It is nine
-modules, and [its reference](library/index.md) has a page for each:
+there is nothing to install and its version is the compiler's.
+[Its reference](library/index.md) has a page for each module. Every file has
 [`Int`](library/Int.md), [`Float`](library/Float.md),
 [`String`](library/String.md), [`Char`](library/Char.md),
 [`List`](library/List.md), [`Option`](library/Option.md),
 [`Result`](library/Result.md), [`Pair`](library/Pair.md) and
-[`Unit`](library/Unit.md). A page has every type and every function that
-its module exposes: how it is declared, what it gives, and examples of it.
+[`Unit`](library/Unit.md). A [command-line program](#command-line-programs)
+imports [`Cli`](library/Cli.md) explicitly. A page has every type and every
+function that its module exposes: how it is declared, what it gives, and
+examples of it.
 
 ```
 fun half(n) =
@@ -3972,8 +4023,10 @@ and the script that `midnite run` uses starts it on the thread with the
 larger stack. `midnite build` emits none of this either.
 
 `midnite run` writes the modules of the program into a temporary directory of
-its own, beside a small module that imports the entry and prints its `main`,
-and removes the directory afterwards. For a list or a value of a declared
+its own, beside a small module that imports the entry, and removes the
+directory afterwards. For a [command-line program](#command-line-programs)
+that module calls `Cli.run` and reports a `Cli.Failure` to the launcher.
+Otherwise it prints `main`. For a list or a value of a declared
 type that small module holds a `$show` helper and a description of the types
 that `main` is made of, because JavaScript cannot tell an `Int` from a
 `Float`. A
@@ -4103,10 +4156,8 @@ What happens to the indentation of the lines is not decided.
   closed to the program.
 - **Whether today's [run-time failures](#failures-at-run-time) become
   values is not decided.**
-- **`main` stays a value.** Computing any top-level value must be pure.
-  `main = Cli.program(start)` describes a program; only the host runs
-  `start`, which returns a `Cli.Exit`. Ordinary values are still printed.
-  See [the effects design](effects.md) for examples, stateful handlers,
+- **Host operations are planned.** [Command-line programs](#command-line-programs)
+  and handlers are built. See [the effects design](effects.md) for examples,
   inference and the questions still open.
 - **Native code is the real target,** generated by hand rather than through
   LLVM. JavaScript is the stepping stone, and its limits are not the

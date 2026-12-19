@@ -8,8 +8,8 @@ including effect groups, operation signatures, `uses` and
 `check` and `docs` [write these contracts](#writing-the-contract) as signatures.
 [Handlers](#handlers), including [state](#state-without-a-reference), are
 built. The JavaScript backend compiles operations and passes
-[the caller's handlers](#calling-convention). Host operations and
-[managed programs](#managed-programs) are still plans.
+[the caller's handlers](#calling-convention). `midnite run` launches
+[managed programs](#managed-programs). Host operations are still planned.
 See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
@@ -351,7 +351,14 @@ today. A function requiring an effect can be stored there, but cannot be
 invoked there unless its requirements are handled. Importing a module still
 computes its values, including its `main`; it does not launch an application.
 
-Launching an action like this one is not built:
+[`Cli.program`](library/Cli.md) stores an action. The action's type is
+an ordinary type argument, so `Cli.Program<() uses File.Read -> Cli.Exit>`
+keeps the read requirement until invocation. `Cli.run` calls the action
+with the caller's handlers and returns its `Cli.Exit` as a value. This
+lets a [test](../test/cli.t/command/Verify.nite) supply a handler for a
+[program](../test/cli.t/command/Check.nite) the host cannot run on its own.
+
+The filesystem in this example is still planned:
 
 ```midnite
 import Cli
@@ -374,9 +381,9 @@ main = Cli.program(start)
   tag named `Program`, or by trying to call whatever the value holds.
 - A CLI action must return **`Cli.Exit`**. It is the application's decision
   that `Ok(False)` means an unsuccessful command. There is no runner rule
-  for `Bool`, `Int`, `Option` or `Result`. Proposed first exits: silent
-  `Cli.Success` with status 0, `Cli.Failure(message)` on stderr with status 1.
-  Other statuses and reporting are open.
+  for `Bool`, `Int`, `Option` or `Result`. `Cli.Success` is silent with
+  status 0. `Cli.Failure(message)` writes one message to stderr with a
+  newline and gives status 1. Other statuses and reporting are open.
 - The host is the outermost provider. Check that the action's remaining
   groups are supported **before starting**. That is different from a
   supported write returning `Err(File.Denied(path))`. A type promising to
@@ -780,10 +787,12 @@ for every instantiation.
    - **[State](language.md#handler-state) (built).** Share state across
      groups of one handler, keep nested states separate, and let functions
      in answers and state escape with snapshots.
-5. **Real applications.** Introduce `Cli`, `Console`, `File`, host providers
-   and managed `midnite run`. Settle library names and exports, supported
-   groups and how the program type carries the action's requirements.
-   Run a greeting and the index generator without a translator.
+5. **Real applications (in progress).**
+   - **[Managed entry](language.md#command-line-programs) (built).** `Cli`,
+     actions, exits and launch by checked type. Only `midnite run` checks
+     that the host can supply the action's groups. It supplies none yet.
+   - **Host operations (planned).** Introduce `Console` and `File`, and
+     run a greeting and the index generator without a translator.
 6. **Structured concurrency later.** Suspension, scheduling, cancellation,
    resource lifetimes and how child tasks inherit handlers are not settled.
    Neither concurrency nor a type class mechanism is a prerequisite here.
@@ -866,7 +875,7 @@ functions at each level instead of searching a stack.
 The [type checker tests](../test/test_type_checker.ml)
 compare 320 immediate and latent requirement profiles: five functions from
 another module on every ordered pair of subsets of three client groups.
-They also check the nine library modules a second time with the signatures
+They also check the nine default modules a second time with the signatures
 of all 53 non-foreign functions erased. The inferred types and constraints
 agree, including the 15 higher-order functions, private helpers included.
 The [solver tests](../test/test_requirements.ml) compare 32,768 assignments

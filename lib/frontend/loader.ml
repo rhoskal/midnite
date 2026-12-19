@@ -26,6 +26,7 @@ let reserved =
     "Result";
     "Pair";
     "Unit";
+    "Cli";
   ]
 
 let defaults =
@@ -396,8 +397,8 @@ let load ~library ~files ~path ~source =
         if List.mem alias.node reserved then
           Diagnostics.fail alias.location
             ~hint:
-              "every file has the standard modules under their own names; \
-               choose another name after `as`"
+              "the names of the standard modules are reserved; choose another \
+               name after `as`"
             (Printf.sprintf "`%s` is the name of a standard module" alias.node);
         match
           List.find_opt

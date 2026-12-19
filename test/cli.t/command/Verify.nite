@@ -1,0 +1,16 @@
+module Verify exposing (verify, main)
+
+import Check as Index
+import Cli as C exposing (program)
+
+## Running under a handler gives an exit as data, not a process status.
+##
+## ```
+## Verify.verify(True) /= Verify.verify(False)
+## ```
+fun verify(current) =
+  handle C.run(Index.app) with
+  | Index.current?() -> current
+  end
+
+main = program(fn () -> verify(False))

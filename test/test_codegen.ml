@@ -372,21 +372,24 @@ export { main };
 |}
     (List.assoc "entry" (modules files))
 
+let for_run files =
+  match
+    Codegen.generate_run ~entry:"entry.mjs" (checked_program ~runs:true files)
+  with
+  | Ok output -> output
+  | Error diagnostic -> fail diagnostic.message
+
 (* What the runner passes to [$show] for the [main] of the program
    [files]. *)
 let shows_program expected files () =
-  let script =
-    Codegen.runner ~entry:"entry.mjs" (checked_program ~runs:true files)
-  in
+  let _, script = for_run files in
   check bool
     (Printf.sprintf "ends with %s in: %s" expected script)
     true
     (String.ends_with ~suffix:(expected ^ "\n") script)
 
-(* The module that prints the [main] of [source]. *)
-let runner source =
-  Codegen.runner ~entry:"entry.mjs"
-    (checked_program ~runs:true [ ("test.nite", source) ])
+(* The module that prints or runs the [main] of [source]. *)
+let runner source = snd (for_run [ ("test.nite", source) ])
 
 let test_runner_prints_main () =
   let ends_with suffix source =
@@ -420,6 +423,44 @@ console.log(String($entry.main));
   (* The plain module must stay free of Node-specific code. *)
   check bool "module has no Node glue" false
     (contains "node:" (javascript "main = 1"))
+
+(* The host calls the library function, not the private constructor's data.
+   Nothing in a build chooses an action or contains Node's launcher. *)
+let test_run_command () =
+  let source = "import Cli as C\nmain = C.program(fn () -> C.Success)" in
+  let compiled, script = for_run [ ("test.nite", source) ] in
+  check string "runner"
+    {|// Runs the command-line program in `main`.
+
+import * as $entry from "./entry.mjs";
+import * as $worker from "node:worker_threads";
+import * as $Cli from "./midnite/Cli.mjs";
+
+const $exit = $Cli.run($entry.main);
+
+if ($exit.$ === "Failure") {
+  $worker.parentPort.postMessage($exit.$0);
+}
+|}
+    script;
+  check string "same entry as a build" (javascript source) (body compiled.entry);
+  List.iter
+    (fun (name, javascript) ->
+      check bool name false (contains "node:" javascript))
+    (("entry", compiled.entry) :: compiled.modules)
+
+let test_runner_imports_library () =
+  (* Only the runner refers to the ES module. *)
+  let source =
+    "import Cli\n\
+     fun loop() : Cli.Program<() -> Cli.Exit> = loop()\n\
+     main = loop()"
+  in
+  let files = [ ("test.nite", source) ] in
+  is_written_as [ "entry" ] files ();
+  let compiled, _ = for_run files in
+  check (list string) "the runner needs Cli" [ "midnite/Cli.mjs" ]
+    (List.map fst compiled.modules)
 
 (* The runner is a module of its own, so it shares no name with the program:
    whatever the program defines, the runner reaches [console] all the same. *)
@@ -5101,6 +5142,9 @@ export { main };
         [
           test_case "prints main according to its type" `Quick
             test_runner_prints_main;
+          test_case "runs a command through Cli" `Quick test_run_command;
+          test_case "includes the modules the runner needs" `Quick
+            test_runner_imports_library;
           test_case "is an import and a line" `Quick
             test_runner_is_an_import_and_a_line;
           test_case "leaves `console` and `process` to the program" `Quick

@@ -3,6 +3,61 @@ Running a program prints the value of main.
   $ midnite run math.nite
   145
 
+A command-line program is different. The action in Check needs a handler
+that the host does not have. Checking, building and importing it do not run
+it, nor does running another program that imports it.
+
+  $ midnite check command/Check.nite | tail -n 3
+  fun start() uses Status : Cli.Exit
+  app : Cli.Program<() uses Status -> Cli.Exit>
+  main : Cli.Program<() uses Status -> Cli.Exit>
+  $ midnite build command/Check.nite -o built/Check.mjs
+  Compiled command/Check.nite to built/Check.mjs
+  $ node built/Check.mjs
+  $ midnite run command/Check.nite 2>err.txt
+  [123]
+  $ grep . err.txt
+  command/Check.nite:16:1: error: the action in `main` needs `Status`, which `midnite run` does not provide
+   16 | main = app
+      | ^^^^
+  hint: answer the operations of `Status` with a `handle` inside the action
+  midnite: could not compile command/Check.nite
+
+Verify supplies that handler and returns an exit. Running the examples
+launches no program. Running the module reports just its failure, on
+standard error, with status 1. Importing it from a successful program is
+silent, including on standard error.
+
+  $ midnite check command/Verify.nite
+  fun verify(current : Bool) : C.Exit
+  main : C.Program<() -> C.Exit>
+  $ midnite test command/Verify.nite
+  The example of command/Verify.nite is `True`
+  $ midnite run command/Verify.nite >out.txt 2>err.txt
+  [1]
+  $ test ! -s out.txt
+  $ cat err.txt
+  stale
+  $ midnite run command/current.nite
+
+Only the standard program type at the outside of `main` asks for a call.
+A runtime failure of that call still gets the usual diagnostic.
+
+  $ echo 'import Cli main = Cli.Failure("stale")' > ordinary.nite
+  $ midnite run ordinary.nite
+  Cli.Failure("stale")
+  $ echo 'import Cli type Program<a> = Program(a) main = Program(fn () -> Cli.Failure("no"))' > ordinary.nite
+  $ midnite run ordinary.nite
+  Program(<function>)
+  $ echo 'import Cli main = Some(Cli.program(fn () -> Cli.Failure("no")))' > ordinary.nite
+  $ midnite run ordinary.nite
+  Some(Cli.Program(<function>))
+  $ echo 'import Cli main = Cli.program(fn () -> Cli.Failure(Int.to_string(1 div 0)))' > ordinary.nite
+  $ midnite run ordinary.nite
+  runtime error: division by zero
+  midnite: the program exited with code 1
+  [123]
+
 A Float is printed with a decimal point and a Bool as its constructor.
 
   $ midnite run numbers.nite
@@ -1040,7 +1095,7 @@ it keeps private too, and `midnite run` prints the `main` that it exposes.
    13 | 
       | ^
   
-  hint: add an entry point, for example `main : Int = 42`, and list `main` in the header: `midnite run` prints the `main` that a module exposes
+  hint: add an entry point, for example `main : Int = 42`, and list `main` in the header: `midnite run` uses the `main` that a module exposes
   
   midnite: could not compile geometry/UserId.nite
   [123]
@@ -2753,6 +2808,7 @@ The reference of the standard library comes out of the compiler.
   Documented the standard library in reference/library
   $ ls reference/library | LC_ALL=C sort
   Char.md
+  Cli.md
   Float.md
   Int.md
   List.md
@@ -3013,7 +3069,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 131 examples of the standard library are `True`
+  The 135 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

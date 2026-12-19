@@ -171,14 +171,20 @@ val generate_program :
     [Geometry.Demo] for ["Geometry/Demo.mjs"]. [entry_in_place] defaults to
     [false]. *)
 
-val runner : entry:string -> Type_checker.program -> string
-(** [runner ~entry program] is the source of an ES module for Node.js that
-    prints the [main] of [program]. It imports the ES module of the entry from
+val generate_run :
+  entry:string ->
+  Type_checker.program ->
+  (compiled * string, Diagnostics.t) result
+(** [generate_run ~entry program] compiles [program] as {!generate_program} does
+    and gives it a runner for Node.js, including any extra modules of the
+    library that the runner needs. It imports the ES module of the entry from
     the file called [entry] in its own directory, and that module has to export
     [main], as {!Semantics.Type_checker.check_program} makes sure of when it is
     asked to. {!launcher} is what runs it.
 
-    A [main] that is a [String] is printed as the text it is. Any other value is
+    For an action identified by the type checker, the runner calls [Cli.run]
+    once. A group that the host cannot supply is an error before execution. A
+    [main] that is a [String] is printed as the text it is. Any other value is
     printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
     or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char]
     has them wherever it is, a [Float] is written the way [Float.to_string]
@@ -193,8 +199,12 @@ val stack_megabytes : int
 (** How much stack {!launcher} gives a program, in megabytes. Node.js gives its
     main thread about one. *)
 
+val application_failure : int
+(** The launcher's status for a [Cli.Failure], internal to [midnite run]. Its
+    message has already gone to standard error; the command exits with 1. *)
+
 val launcher : string
-(** The source of the Node.js script that runs what {!runner} makes, as
+(** The source of the Node.js script that runs what {!generate_run} makes, as
     [node launcher runner]. It runs the program on a thread that has
     {!stack_megabytes} of stack, and reports a failure as a one-line message
     with a non-zero exit code: an operation with no answer, a stack that is full

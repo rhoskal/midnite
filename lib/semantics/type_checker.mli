@@ -339,10 +339,22 @@ type printed_type = {
 type interfaces
 (** What each module of a program offers the files that import it. *)
 
+type action = {
+  main_at : Location.t;  (** Where the entry defines [main]. *)
+  requires : (string * string) list;
+      (** Each effect group the action needs, by its full name for the host and
+          as the entry writes it for diagnostics. *)
+}
+(** What the host has to supply to run a command-line program. *)
+
 type program = {
   modules : checked list;
       (** The files of the program, each after the modules it imports. The entry
           is the last. *)
+  action : action option;
+      (** [Some] only for a [main] of the entry whose type is the standard
+          [Cli.Program] of an action returning [Cli.Exit]. A pure action has an
+          empty list of requirements, not [None]. *)
   printed : printed_type list;
       (** Every declared type of every file, under the name that the entry has
           for it. No two have the same name. *)
@@ -367,7 +379,9 @@ val check_program :
 
     [runs] says that the program is going to be run, and defaults to [false]. An
     entry with a header then has to define a [main] and list it. An entry
-    without a header has to define one either way. *)
+    without a header has to define one either way. For a [main] of type
+    [Cli.Program], check the shape of the action. Whether its groups are
+    available is for the host to decide. *)
 
 type sides = {
   left : string;  (** The function of the file that gives the left side. *)

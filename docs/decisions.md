@@ -299,11 +299,20 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   either a constraint that says a type can be written out, or a backend that
   can look at a value and tell what it is, which JavaScript nearly can and
   native code cannot.
-- **`midnite run` prints a `main` that is a `String` as its text, and any
-  other value the way it is written.** Until there are effects, `main` is all
-  a program can say, and a program that builds a report wants the report, not
-  a literal with `\n` in it. Inside another value the quotes stay, so that
-  `["a, b"]` cannot be read as two elements.
+- **When `midnite run` prints `main`, it prints a `String` as its text, and
+  any other value the way it is written.** A program that builds a report
+  wants the report, not a literal with `\n` in it. Inside another value the
+  quotes stay, so that `["a, b"]` cannot be read as two elements.
+- **A [command-line program](language.md#command-line-programs) carries the
+  type of its action.** With one fixed `Cli.Program` holding a function
+  allowed to use all the groups of the host, even a pure action would need
+  every one of them when called through the program. The ordinary type
+  argument of `Cli.Program<action>` keeps the requirements without a new
+  kind of parameter. The constructor is private: `Cli.program` checks the
+  argument and result types, and `Cli.run` lets a test supply its own
+  handlers. Only the type of the selected `main` asks the host to call it.
+  A runtime tag would run a `Program` of the user's own, and a check for a
+  call of `Cli.program` in the source would miss a value from another file.
 - **`midnite run` runs the program on a second thread, from a script of its
   own.** A thread is the only stack whose size Node.js lets a program choose.
   Its `--stack-size` flag moves the mark that V8 stops at and not the stack
@@ -611,8 +620,8 @@ that someone will want to reopen.
   listed, the command would reach a private name, and nothing in the header
   would say that the module can be run. If it were a name like any other, as
   in Elm, another module could depend on `App.main`, and `main` is the
-  declaration that will change most when effects arrive. Allowing the import
-  later breaks no program; forbidding it later would.
+  choice of what to run, not an API for the module. A program that another
+  file should be able to run as well can be exposed under another name.
 - **Imports cannot form a cycle,** as in Elm and OCaml; Elixir allows one. It
   is what makes the rest simple. The types of a module are known before
   anything that imports it is checked, which is why an exposed function needs
@@ -1917,10 +1926,10 @@ as chosen parses without conflicts. These are the walls nearby:
   assertions of a test library, where the module's name in front of every
   word is noise. To be decided when such a library exists; adding it breaks
   no program.
-- **The names of future standard modules.** Ten names are reserved, those of
-  the nine modules of the library and `Bool`, and every dotted name under
-  them. A later `Dict`, `Set` or [`File`](effects.md)
-  would take a name that a program may already use for a module of its own,
+- **The names of future standard modules.** The names of the modules of the
+  library and `Bool` are reserved, and every dotted name under them. A later
+  `Dict`, `Set` or [`File`](effects.md) would take a name that a program may
+  already use for a module of its own,
   and that program would stop compiling. Open: whether the library grows
   only under the names it has, whether it gets one more name of its own to
   grow under, or whether a program's own modules go under a prefix once

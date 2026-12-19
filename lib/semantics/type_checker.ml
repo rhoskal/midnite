@@ -6701,9 +6701,11 @@ type printed_type = {
 }
 
 type interfaces = interface Names.t
+type action = { main_at : Location.t; requires : (string * string) list }
 
 type program = {
   modules : checked list;
+  action : action option;
   printed : printed_type list;
   interfaces : interfaces;
 }
@@ -6874,11 +6876,11 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
 
 (* Check one file of a program. [interfaces] is what the modules checked
    before it offer, by name. The result comes with what this file offers in
-   turn, if it is a module, and with every declared type of the program so
-   far as this file would write it, which is worked out only when asked for. *)
+   turn, if it is a module. Only for the entry do we ask how to run [main]
+   and how to write every declared type of the program. *)
 let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
     ({ standard; program; _ } : Loader.file) :
-    checked * interface option * (unit -> printed_type list) =
+    checked * interface option * (unit -> action option * printed_type list) =
   let env, values = check_declarations ~standard:library ~interfaces program in
   let functions =
     List.filter (fun decl -> not (is_value decl)) program.declarations
@@ -6913,8 +6915,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       Diagnostics.fail program.eof
         ~hint:
           "add an entry point, for example `main : Int = 42`, and list `main` \
-           in the header: `midnite run` prints the `main` that a module \
-           exposes"
+           in the header: `midnite run` uses the `main` that a module exposes"
         "this file has no `main`"
   | true, Some header, Some _
     when not
@@ -6924,8 +6925,8 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       Diagnostics.fail header.module_name.location
         ~hint:
           (Printf.sprintf
-             "`midnite run` prints the `main` that a module exposes: add \
-              `main` to the list in `module %s exposing (…)`"
+             "`midnite run` uses the `main` that a module exposes: add `main` \
+              to the list in `module %s exposing (…)`"
              header.module_name.node)
         (Printf.sprintf "`%s` does not expose its `main`"
            header.module_name.node)
@@ -6999,6 +7000,8 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
       Name_set.empty program.types
   in
+  let own = Names.fold (fun name _ -> Name_set.add name) env.groups own_types in
+  let known_as = known_as env.modules ~own in
   let constructors_of_type name = (Names.find name env.types).constructors in
   let imports = imported_by env program.imports in
   (* What this file offers, with types and groups under the names the whole
@@ -7019,10 +7022,6 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
               | ExposedUpper { members = false; _ } -> [])
             header.exposing
         in
-        let own =
-          Names.fold (fun name _ -> Name_set.add name) env.groups own_types
-        in
-        let known_as = known_as env.modules ~own in
         let upper =
           List.fold_left
             (fun names (item : Ast.exposed) ->
@@ -7100,7 +7099,34 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
                   own_types Names.empty;
             } )
   in
-  let printed () = printed_types ~interfaces env type_declarations in
+  (* Only the standard [Cli.Program] at the outside of the type of [main]
+     asks to run an action. The entry need not import [Cli] itself, and may
+     have other names for the type and the groups that the action needs. *)
+  let entry () =
+    let action =
+      match (main_type, Names.find_opt "Cli" interfaces) with
+      | Some (Named (name, arguments)), Some { standard = true; _ }
+        when known_as name = "Cli.Program" -> (
+          let _, main_at = Option.get (type_of "main") in
+          match arguments with
+          | [ Function ([], groups, Named (exit, [])) ]
+            when known_as exit = "Cli.Exit" ->
+              let requires =
+                List.map (fun group -> (known_as group, group)) groups
+              in
+              Some { main_at; requires }
+          | _ when runs ->
+              Diagnostics.fail main_at
+                ~hint:
+                  "use `Cli.program(start)` where `start` takes no arguments \
+                   and returns a `Cli.Exit`"
+                "the action in `main` must take no arguments and return a \
+                 `Cli.Exit`"
+          | _ -> None)
+      | _ -> None
+    in
+    (action, printed_types ~interfaces env type_declarations)
+  in
   ( {
       name =
         Option.map
@@ -7155,19 +7181,21 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       field_reads = !(env.reads);
     },
     interface,
-    printed )
+    entry )
 
 let check_files ~runs ~library (files : Loader.file list) : program =
   let library = Name_set.of_list (List.map fst library) in
   let rec check interfaces checked = function
     | [] -> invalid_arg "Type_checker: a program has at least one file"
     | [ entry ] ->
-        let entry, interface, printed =
+        let entry, interface, as_entry =
           check_file ~runs ~library ~interfaces entry
         in
+        let action, printed = as_entry () in
         {
           modules = List.rev (entry :: checked);
-          printed = printed ();
+          action;
+          printed;
           interfaces =
             (match interface with
             | Some interface ->

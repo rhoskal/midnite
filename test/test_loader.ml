@@ -1401,8 +1401,8 @@ let () =
                [ ("main.nite", "import Shape as List\nmain = 1"); shape ]);
           test_case "the name of a standard module gets a hint" `Quick
             (hints
-               "every file has the standard modules under their own names; \
-                choose another name after `as`"
+               "the names of the standard modules are reserved; choose another \
+                name after `as`"
                "main.nite"
                [ ("main.nite", "import Shape as List\nmain = 1"); shape ]);
           test_case "the name of a standard module that is not built" `Quick
