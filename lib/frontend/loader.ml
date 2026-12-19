@@ -29,6 +29,7 @@ let reserved =
     "Cli";
     "Console";
     "File";
+    "Task";
   ]
 
 let defaults =
@@ -257,6 +258,15 @@ let load ~library ~files ~path ~source =
   let rec load_file ~entered ~imported_at ~standard ~stem ~file path
       (program : Ast.program) =
     if standard then Hashtbl.replace standard_programs stem program;
+    if not standard then
+      List.iter
+        (fun (group : Ast.effect_decl) ->
+          if group.operations = [] then
+            Diagnostics.fail group.location
+              ~hint:
+                "declare an `effect` with the operations a handler must answer"
+              "only the standard library can declare a foreign effect")
+        program.effects;
     (match program.foreign with
     | (first : Ast.foreign_decl) :: _ when not standard ->
         Diagnostics.fail first.keyword

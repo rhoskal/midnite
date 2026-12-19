@@ -2,9 +2,10 @@ module Check exposing (main)
 
 import Cli
 import File
+import Task
 import Indexer as Index
 
-fun start() uses File.Read : Cli.Exit =
+fun start() uses File.Read, Task.Concurrent : Cli.Exit =
   match Index.check() with
   | Ok(True) -> Cli.Success
   | Ok(False) -> Cli.Failure("The library index is out of date.")

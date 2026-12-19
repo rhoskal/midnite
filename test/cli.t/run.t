@@ -180,6 +180,95 @@ CRLF across reads, and preserve a byte order mark, NUL and a lone CR.
   > assert.deepEqual(output, Buffer.from(`[${a}]\n[${b}]\ninvalid\n[${last}]\n`));
   > '
 
+Jobs share stateful handlers. The second operation sees the first one's
+commit even if it had to wait for it. Interrupting both the active and
+queued operations commits neither. Escaped functions keep snapshots and
+use the handlers of the new caller.
+
+  $ midnite run tasks/state.nite
+  Runs(shared = Pair(Pair(10, Err(11)), 12), interrupted = Pair(Pair(None, Err(10)), 11), escaped = Pair(3, Pair(Pair(111, 113), 12)))
+
+Simulated time distinguishes a sliding window from a batch. Stopping a
+traversal closes admission. The nested timeout runs both cleanups, not
+the rest of the inner job. A timeout during cleanup waits for it too.
+An ordinary timer handler can answer first.
+
+  $ midnite run tasks/lifetime.nite
+  Runs(window = Pair(Some([8, 1, 2, 7]), [8, 1, -1, 2, -2, 7, -8, -7]), interrupted = Pair(None, [8, 1, -1, 2]), serial = Pair([8, 1, 2, 7], [8, -8, 1, -1, 2, -2, 7, -7]), nested = Pair(None, [10, 2, 3, 4]), finishing = Pair(None, [5]), overridden = Pair(None, [10]), first = Err(1))
+
+Resuming pending callers and cancelling nested groups work on Node's
+ordinary stack as well as on the large stack of `midnite run`.
+
+  $ midnite build tasks/long.nite -o scheduled/long.mjs
+  Compiled tasks/long.nite to scheduled/long.mjs
+  $ node --input-type=module -e '
+  > import { main } from "./scheduled/long.mjs";
+  > console.log(main.$0.$0.$0, main.$0.$0.$1, main.$0.$1, main.$1.$0.$, main.$1.$1);
+  > '
+  99999 100000 true None 50000
+
+Two workers in a simulated service. One slow client does not hold up two
+others. Shutdown joins both workers and closes the unfinished request.
+
+  $ midnite run tasks/service.nite
+  Pair(Pair(None, []), [Replied(1), Closed(1), Replied(2), Closed(2), Closed(20)])
+
+The loser of a race still runs cleanup. A runtime failure in it cannot
+be hidden by the winner. A real alarm can interrupt a pending console
+read, and the command drains cleanup on a terminal interrupt.
+
+  $ midnite run tasks/defect.nite >out.txt 2>err.txt
+  [123]
+  $ cat out.txt
+  released
+  $ cat err.txt
+  runtime error: division by zero
+  midnite: the program exited with code 1
+  $ node tasks/io.mjs
+
+When a defect stops the group, do not hide a second defect in cleanup.
+
+  $ cat > failures.nite <<'EOF'
+  > import Task
+  > fun fail() = let Unit = Task.yield() in 1 div 0
+  > fun release() = let bad = 1 mod 0 in Unit
+  > fun other() = Task.ensure(fn () -> Task.sleep(10), release)
+  > main = Task.simulate(fn () -> Task.both(fail, other))
+  > EOF
+  $ midnite run failures.nite
+  runtime error: job 1: division by zero; job 2: mod by zero
+  midnite: the program exited with code 1
+  [123]
+
+A defect closes even the outer group before waiting for cleanup. The
+peer must not reach `mod` while the failing job is cleaning up.
+
+  $ cat > cleanup.nite <<'EOF'
+  > import Task
+  > fun fail() = Task.ensure(fn () -> 1 div 0, fn () -> Task.sleep(5))
+  > fun peer() = let Unit = Task.sleep(1) in 1 mod 0
+  > fun inner() = Task.both(fail, fn () -> 0)
+  > main = Task.simulate(fn () -> Task.both(inner, peer))
+  > EOF
+  $ midnite run cleanup.nite
+  runtime error: division by zero
+  midnite: the program exited with code 1
+  [123]
+
+Concurrent file calls keep separate answers and permissions. The host
+finishes issued writes before a race returns. Neither a queued write nor
+the rest of a losing job may run.
+
+  $ mkdir concurrent
+  $ cd concurrent
+  $ node -e 'process.stdout.write("😀".repeat(100000))' > large
+  $ printf small > small
+  $ touch empty
+  $ midnite run ../tasks/files.nite --allow-read=large --allow-read=small --allow-read=empty --allow-read=missing --allow-read=out --allow-write=out
+  $ printf first | cmp - out
+  $ printf small | cmp - small
+  $ cd ..
+
 File operations are supported, but no path is granted by default. The
 program gets a Denied even for a missing file, and decides its own exit.
 A grant for the target says nothing about reading the source.
@@ -555,13 +644,15 @@ A call works out the function first, then its arguments from left to right,
 even the ones it does not use. A pipe is the same call. In a chain, the
 last function is chosen first but called last. A `let` can put the input
 first. A stateful handler and a plain callback must see the same calls,
-including the ones before a failed binding and in a loop.
+including the ones before a failed binding and in a loop. Suspending in
+every answer must not change the trace.
 
   $ midnite run evaluation.nite > handled.txt
   $ midnite build evaluation.nite -o evaluation/evaluation.mjs
   Compiled evaluation.nite to evaluation/evaluation.mjs
   $ node --input-type=module -e '
   > import * as test from "./evaluation/evaluation.mjs";
+  > if (test.suspended !== test.main) throw new Error(test.suspended);
   > const calls = ["direct", "piped", "bound", "chain", "parts", "update", "branches"];
   > for (const name of [...calls, "callbacks", "searches", "options", "results", "loop"]) {
   >   const seen = [];
@@ -3083,6 +3174,7 @@ The reference of the standard library comes out of the compiler.
   Pair.md
   Result.md
   String.md
+  Task.md
   Unit.md
   index.md
   $ cat reference/library/Pair.md
@@ -3135,17 +3227,18 @@ The reference of the standard library comes out of the compiler.
   Pair.second(Pair(1, "one")) == "one"
   ```
 
-An indexer in Midnite. The plan needs only reads; a write is a function
-inside its result. Updating needs both. Handlers supply the answers from
-memory. Starting without an index, two updates write exactly once. The
-examples also try a stale index, a malformed source, a draft, a single
-staged write under two different permissions and a denied index read.
+An indexer in Midnite. The plan reads up to four sources concurrently;
+a write is a function inside its result. Updating needs both permissions.
+In the simulation handlers supply the answers from memory. Starting
+without an index, two updates write exactly once. The examples also try
+a stale index, two malformed sources that answer out of order, a draft,
+a single staged write under two different permissions and a denied index read.
 
   $ midnite check index/Indexer.nite | tail -n 4
-  fun render() uses File.Read : Result<String, Problem>
-  fun plan() uses File.Read : Result<Option<() uses File.Write -> Result<Unit, File.Error>>, Problem>
-  fun check() uses File.Read : Result<Bool, Problem>
-  fun update() uses File.Read, File.Write : Result<Change, Problem>
+  fun render() uses File.Read, Task.Concurrent : Result<String, Problem>
+  fun plan() uses File.Read, Task.Concurrent : Result<Option<() uses File.Write -> Result<Unit, File.Error>>, Problem>
+  fun check() uses File.Read, Task.Concurrent : Result<Bool, Problem>
+  fun update() uses File.Read, File.Write, Task.Concurrent : Result<Change, Problem>
   $ midnite run index/Example.nite
   Report(before = Ok(False), updates = [Ok(Index.Updated), Ok(Index.Unchanged)], writes = 1, after = Ok(True))
   $ midnite docs index/Example.nite -o reference/indexer --format markdown
@@ -3158,16 +3251,16 @@ staged write under two different permissions and a denied index read.
   The 5 examples of index/Example.nite are `True`
 
 Run the same indexer against real files in a scratch tree. Check promises
-only reads. Update imports no File itself, but its action needs both groups.
+not to write. Update imports no File itself but needs both file groups.
 Both commands need to read the previous index. A denied read is not evidence
 that it is missing, even with permission to write it.
 
   $ midnite check index/Check.nite
-  fun start() uses File.Read : Cli.Exit
-  main : Cli.Program<() uses File.Read -> Cli.Exit>
+  fun start() uses File.Read, Task.Concurrent : Cli.Exit
+  main : Cli.Program<() uses File.Read, Task.Concurrent -> Cli.Exit>
   $ midnite check index/Update.nite
-  fun start() uses File.Read, File.Write : Cli.Exit
-  main : Cli.Program<() uses File.Read, File.Write -> Cli.Exit>
+  fun start() uses File.Read, File.Write, Task.Concurrent : Cli.Exit
+  main : Cli.Program<() uses File.Read, File.Write, Task.Concurrent -> Cli.Exit>
   $ mkdir -p stdlib docs/library
   $ cp ../../stdlib/*.nite stdlib/
   $ echo 'Not a module' > stdlib/README.md
@@ -3370,7 +3463,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 146 examples of the standard library are `True`
+  The 158 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

@@ -11,4 +11,5 @@
 - [Pair](Pair.md): Two values together.
 - [Result](Result.md): What an operation that can fail gives back.
 - [String](String.md): Text: how long it is, the parts of it, and what it reads as.
+- [Task](Task.md): Run jobs together and wait for them to finish.
 - [Unit](Unit.md): One value for an answer that carries no data.

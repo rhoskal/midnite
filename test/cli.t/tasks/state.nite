@@ -1,0 +1,49 @@
+import Task
+
+effect Counter = fun take() : Int end
+effect Check = fun check() : Result<Unit, Int> end
+effect Memory = fun remember() : () uses Counter -> Int end
+
+fun later(value) =
+  let Unit = Task.yield() in
+  value
+
+# Both groups share one queue. Even an Err commits a step. The initializer
+# and an answer both wait, but the initializer runs just once.
+fun counting(job) =
+  handle job() with n = later(10)
+  | take() -> let Unit = Task.sleep(3) in Pair(n, n + 1)
+  | check() -> Pair(Err(n), n + 1)
+  end
+
+fun two() = Task.both(take, check)
+
+# The first operation holds the turn, the second is queued. Interrupt both
+# before either has committed, then ask again through the same frame.
+fun cancel() =
+  let expired = Task.timeout(two, ~milliseconds = 1) in
+  Pair(expired, check())
+
+fun snapshots() =
+  handle Task.both(remember, remember) with n = 1
+  | remember() -> Pair(fn () -> n + take(), later(n + 1))
+  end
+
+# Each fn remembers a separate snapshot. The new jobs see the handler
+# where they are started. Its answer forwards through the parent.
+fun reuse() =
+  let
+    Pair(Pair(first, second), final) = snapshots()
+    fun shifted() =
+      handle Task.both(first, second) with
+      | take() -> 100 + later(take())
+      end
+  in
+  Pair(final, counting(shifted))
+
+type Runs<a, b, c> = Runs(shared : a, interrupted : b, escaped : c)
+
+fun run() =
+  Runs(shared = counting(two), interrupted = counting(cancel), escaped = reuse())
+
+main = Task.simulate(run)

@@ -305,9 +305,10 @@ let group_name = function
   | _ -> false
 
 (* Whether the lowercase name [name], which is the current token, starts the
-   next declaration: [name =], [name :], [effect Group] or [foreign fun]. A
-   name that does not is taken for something written beside what stands before
-   it, the way another language writes it. The tokens are read directly:
+   next declaration: [name =], [name :], [effect Group], [foreign effect]
+   or [foreign fun]. A name that does not is taken for something written
+   beside what stands before it, the way another language writes it. The
+   tokens are read directly:
    [peek] would report invalid input before this. *)
 let starts_a_declaration parser name =
   let lexer = Lexer.copy parser.lexer in
@@ -315,6 +316,7 @@ let starts_a_declaration parser name =
   match next.kind with
   | Equals | Colon -> true
   | Fun -> name = "foreign"
+  | LowerIdent "effect" when name = "foreign" -> true
   | kind when group_name kind -> name = "effect"
   | _ -> starts_left_arrow next lexer (* [x <- …] gets its own error *)
 
@@ -3458,6 +3460,7 @@ let parse_prototype ~operation parser =
       ~hint:
         "the enclosing `effect` already says which group this operation needs"
       "an operation has no `uses` of its own";
+  let uses = parse_uses parser in
   let return_type =
     let tok = peek parser in
     match tok.kind with
@@ -3475,11 +3478,11 @@ let parse_prototype ~operation parser =
              "expected `:` and what the %s `%s` returns, but found %s" what name
              (found tok))
   in
-  (keyword, Ast.mk name_tok.location name, params, return_type)
+  (keyword, Ast.mk name_tok.location name, params, uses, return_type)
 
 let parse_foreign ~doc parser : Ast.foreign_decl =
   let foreign_tok = advance parser in
-  let _, written, params, return_type =
+  let _, written, params, uses, return_type =
     parse_prototype ~operation:false parser
   in
   let name = written.node in
@@ -3507,20 +3510,24 @@ let parse_foreign ~doc parser : Ast.foreign_decl =
     keyword = foreign_tok.location;
     name = written;
     params;
+    uses;
     return_type;
     constraints;
     location = Location.merge foreign_tok.location last;
   }
 
-let parse_effect ~doc parser : Ast.effect_decl =
-  let keyword = advance parser in
+let effect_name parser =
   let tok = advance parser in
-  (match tok.kind with
+  match tok.kind with
+  | UpperIdent name -> Ast.mk tok.location name
   | LowerIdent _ ->
       Diagnostics.fail tok.location
         "the name of an effect group starts with an uppercase letter"
-  | _ -> ());
-  let name = Ast.mk tok.location tok.lexeme in
+  | _ -> Diagnostics.fail tok.location "expected the name of an effect group"
+
+let parse_effect ~doc parser : Ast.effect_decl =
+  let keyword = advance parser in
+  let name = effect_name parser in
   ignore
     (expect parser Token.Equals
        (Printf.sprintf "`=` after the effect group `%s`" name.node));
@@ -3529,7 +3536,7 @@ let parse_effect ~doc parser : Ast.effect_decl =
     match next.kind with
     | Fun ->
         let doc = take_doc parser in
-        let start, name, params, return_type =
+        let start, name, params, _, return_type =
           parse_prototype ~operation:true parser
         in
         let location = Location.merge start.location return_type.location in
@@ -3615,9 +3622,22 @@ let program parser : Ast.program =
     | LowerIdent "effect" when group_name (peek_second parser).kind ->
         let doc = take_doc parser in
         loop types (parse_effect ~doc parser :: effects) foreign declarations
+    | LowerIdent "foreign" when (peek_second parser).kind = LowerIdent "effect"
+      ->
+        let doc = take_doc parser in
+        let start = advance parser in
+        ignore (advance parser);
+        let name = effect_name parser in
+        let group : Ast.effect_decl =
+          {
+            doc;
+            name;
+            operations = [];
+            location = Location.merge start.location name.location;
+          }
+        in
+        loop types (group :: effects) foreign declarations
     | LowerIdent "foreign" when (peek_second parser).kind = Token.Fun ->
-        (* [foreign] is a name everywhere but here, in front of a [fun] at the
-           top level of a file. *)
         let doc = take_doc parser in
         loop types effects (parse_foreign ~doc parser :: foreign) declarations
     | LowerIdent _ | Fun ->

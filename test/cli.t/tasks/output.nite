@@ -1,0 +1,13 @@
+import Cli
+import Console
+import Task
+
+fun write(text) = Console.write_line(String.repeat(text, ~times = 100_000))
+
+fun start() =
+  match Task.both(fn () -> write("😀"), fn () -> write("!")) with
+  | Pair(Ok(Unit), Ok(Unit)) -> Cli.Success
+  | _ -> Cli.Failure("could not write both lines")
+  end
+
+main = Cli.program(start)

@@ -22,7 +22,18 @@ type helper =
   | Is_float
   | Compare
   | Perform
-  | Retry_io
+  | Step
+  | Serial
+  | Together
+  | Map_jobs
+  | Race
+  | Pause
+  | Delay
+  | Ensure
+  | Scheduler
+  | Schedule
+  | Sleep
+  | Run
   | Line_reader
   | Write_line
   | File_request
@@ -34,7 +45,9 @@ let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
-    Is_int; Is_float; Compare; Perform; Retry_io; Line_reader; Write_line;
+    Is_int; Is_float; Compare; Perform; Step; Serial; Together; Map_jobs;
+    Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
+    Line_reader; Write_line;
     File_request; File_list; File_read; File_write;
   ]
 [@@ocamlformat "disable"]
@@ -64,7 +77,18 @@ let name helper =
   | Is_float -> "$is_float"
   | Compare -> "$compare"
   | Perform -> "$perform"
-  | Retry_io -> "$retry_io"
+  | Step -> "$step"
+  | Serial -> "$serial"
+  | Together -> "$together"
+  | Map_jobs -> "$map_jobs"
+  | Race -> "$race"
+  | Pause -> "$pause_job"
+  | Delay -> "$delay"
+  | Ensure -> "$ensure"
+  | Scheduler -> "$scheduler"
+  | Schedule -> "$schedule"
+  | Sleep -> "$sleep"
+  | Run -> "$run"
   | Line_reader -> "$line_reader"
   | Write_line -> "$write_line"
   | File_request -> "$file_request"
@@ -80,12 +104,16 @@ let requires helper =
   | Take | Drop -> [ Offset ]
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
-  | Line_reader | Write_line -> [ Retry_io ]
+  | Serial | Ensure | Scheduler -> [ Step ]
+  | Map_jobs -> [ List ]
+  | Schedule | Run -> [ Scheduler ]
+  | Sleep -> [ Delay ]
+  | Write_line -> [ Serial ]
   | File_list -> [ File_request; List ]
   | File_read | File_write -> [ File_request ]
   | File_request | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty
   | Cons | Length | Offset | Space | Is_int | Is_float | Compare | Perform
-  | Retry_io ->
+  | Step | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -356,145 +384,591 @@ let source helper =
   throw new Error("no handler for effect group `" + group + "`");
 }
 |}
-  | Retry_io ->
-      (* Node can put a pipe in nonblocking mode. A full pipe is not a
-         failed write. Sleep briefly on the worker instead of spinning. *)
-      {|const $pause = new Int32Array(new SharedArrayBuffer(4));
-
-function $retry_io(error) {
-  if (error.code === "EAGAIN" || error.code === "EWOULDBLOCK") {
-    Atomics.wait($pause, 0, 0, 1);
-    return true;
+  | Step ->
+      (* A yield in generated code does not itself give up a turn. Most
+         calls return an ordinary Midnite value. Only a runtime request
+         (no Midnite value has a [$wait] field) takes the unfinished caller
+         with it. The innermost caller attaches itself first. *)
+      {|function $step(frame, value, error) {
+  let step = error ? frame.throw(error) : frame.next(value);
+  while (!step.done) {
+    const result = step.value;
+    if (result?.$wait) {
+      (result.frames ??= []).push(frame);
+      return result;
+    }
+    step = frame.next(result);
   }
-  return error.code === "EINTR";
+  return step.value;
 }
 |}
-  | Line_reader ->
-      (* Keep read-ahead in the handler. Split at LF before decoding: a read
-         can finish inside a character or deliver several lines at once, and
-         a bad line must not lose the next one. [ignoreBOM] keeps U+FEFF as
-         data even at the start of a line. *)
-      {|function $line_reader() {
-  const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  const buffer = Buffer.alloc(8192);
-  let unread = buffer.subarray(0, 0);
-  return () => {
-    const parts = [];
-    let newline = false;
-    while (true) {
-      if (unread.length === 0) {
-        let count;
+  | Serial ->
+      (* One queue for all the groups of a stateful handler, not one per
+         operation. Take the snapshot only after admission. Unwinding a
+         queued or active call removes its ticket, even on cancellation. *)
+      {|function $serial() {
+  const turns = new Set();
+  return answer => (...args) => {
+    if (!turns.size) {
+      const result = answer(...args);
+      if (!result?.$wait) return result;
+      return hold(result);
+    }
+    return hold();
+
+    function hold(pending) {
+      return $step((function* () {
+        const ticket = {};
+        const first = () => turns.values().next().value;
+        turns.add(ticket);
         try {
-          count = $fs.readSync(0, buffer, 0, buffer.length, null);
-        } catch (error) {
-          if ($retry_io(error)) {
-            continue;
-          }
-          if (error.syscall !== "read") {
-            throw error;
-          }
-          return $Result.Err($Console.ReadFailed);
+          if (pending) return yield pending;
+          yield { $wait: "turn", start(done) {
+            ticket.wake = done;
+            if (first() === ticket) done();
+            return () => true;
+          } };
+          return yield answer(...args);
+        } finally {
+          const owner = first() === ticket;
+          turns.delete(ticket);
+          if (owner) first()?.wake?.();
         }
-        if (count === 0) {
-          if (parts.length === 0) {
-            return $Result.Err($Console.EndOfInput);
-          }
-          break;
-        }
-        unread = buffer.subarray(0, count);
-      }
-      const end = unread.indexOf(10);
-      if (end !== -1) {
-        parts.push(unread.subarray(0, end));
-        unread = unread.subarray(end + 1);
-        newline = true;
-        break;
-      }
-      parts.push(Buffer.from(unread));
-      unread = buffer.subarray(0, 0);
-    }
-    let bytes = parts.length === 1 ? parts[0] : Buffer.concat(parts);
-    if (newline && bytes[bytes.length - 1] === 13) {
-      bytes = bytes.subarray(0, -1);
-    }
-    try {
-      return $Result.Ok(utf8.decode(bytes));
-    } catch (error) {
-      if (error.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") {
-        throw error;
-      }
-      return $Result.Err($Console.InvalidUtf8);
+      })());
     }
   };
 }
 |}
-  | Write_line ->
-      (* The worker's console forwards a message to another thread. Instead
-         write to the descriptor so the caller gets the answer before it goes
-         on. Keep the byte offset: a partial write can split a character. *)
-      {|function $write_line(text) {
-  const bytes = Buffer.from(text + "\n");
-  let offset = 0;
-  while (offset < bytes.length) {
-    try {
-      const written = $fs.writeSync(1, bytes, offset, bytes.length - offset);
-      if (written === 0) {
-        return $Result.Err($Console.WriteFailed);
-      }
-      offset += written;
-    } catch (error) {
-      if ($retry_io(error)) {
-        continue;
-      }
-      if (error.code === "EPIPE" || error.code === "EBADF") {
-        return $Result.Err($Console.OutputClosed);
-      }
-      if (error.syscall !== "write") {
-        throw error;
-      }
-      return $Result.Err($Console.WriteFailed);
-    }
-  }
-  return $Result.Ok($Unit.Unit);
+  | Together ->
+      {|function $together(left, right, combine, handlers) {
+  return { $wait: "both", left, right, handlers, finish: xs => combine(xs[0], xs[1]) };
 }
 |}
-  | File_request ->
-      (* [File_host] in the command holds the grants. Only the descriptor of
-         a private blocking socket comes to the runner. The lengths are in
-         bytes; a path may contain a newline, and contents may include NUL. *)
-      {|function $file_request(operation, path, contents, decode) {
-  const fd = $worker.workerData;
-  if (!Number.isInteger(fd) || fd < 3) {
-    return $Result.Err($File.Denied(path));
-  }
-  const name = Buffer.from(path);
-  const data = Buffer.from(contents);
-  const header = Buffer.alloc(9);
-  header[0] = operation.charCodeAt(0);
-  header.writeUInt32BE(name.length, 1);
-  header.writeUInt32BE(data.length, 5);
-  $fs.writeFileSync(fd, header);
-  $fs.writeFileSync(fd, name);
-  $fs.writeFileSync(fd, data);
-
-  function receive(length) {
-    const bytes = Buffer.alloc(length);
-    let offset = 0;
-    while (offset < length) {
-      const n = $fs.readSync(fd, bytes, offset, length - offset, null);
-      if (n === 0) {
-        throw new Error("the file host stopped responding");
-      }
-      offset += n;
+  | Map_jobs ->
+      {|function $map_jobs(list, f, limit, handlers) {
+  return { $wait: "map", list, f, limit: Math.max(1, limit), handlers, finish: $list };
+}
+|}
+  | Race ->
+      {|function $race(left, right, handlers) {
+  return { $wait: "race", left, right, handlers };
+}
+|}
+  | Pause ->
+      {|function $pause_job(value) {
+  return { $wait: "ready", value };
+}
+|}
+  | Delay ->
+      {|function $delay(milliseconds, value) {
+  return { $wait: "timer", milliseconds, value };
+}
+|}
+  | Ensure ->
+      (* Cleanup starts in the same handlers. If it parks, its pending
+         work gets a protected lifetime of its own. Keep the original
+         failure even if cancellation arrives during that cleanup. *)
+      {|function $ensure(job, cleanup, handlers) {
+  return $step((function* () {
+    let value, failure;
+    try {
+      value = yield job(handlers);
+    } catch (error) {
+      failure = error;
     }
-    return bytes;
+    try {
+      const end = cleanup(handlers);
+      if (end?.$wait) yield { $wait: "cleanup", end, failure };
+    } catch (error) {
+      // Only defects are Errors. A cancellation during cleanup must not
+      // hide an earlier defect, or the failure of cleanup itself.
+      if (!(failure instanceof Error)) throw error;
+      if (!(error instanceof Error)) throw failure;
+      throw new Error(failure.message + "; during cleanup: " + error.message);
+    }
+    if (failure) throw failure;
+    return value;
+  })());
+}
+|}
+  | Scheduler ->
+      (* Each invocation owns a queue. The task carrying the continuation
+         is independent of handler lookup: an answer can forward to a
+         parent frame without changing whose wait it is. Neither a task
+         nor a continuation is a value in Midnite. *)
+      {|function $scheduler(job, timer, notify) {
+  const stopped = Symbol();
+  const ready = [], stopping = [];
+  let head = 0, pendingHosts = 0, outcome;
+
+  function enqueue(task, value, error, take) {
+    task.interrupt = null;
+    ready.push({ task, value, error, take });
+    notify();
   }
-  const length = receive(4).readInt32BE(0);
-  const text = receive(Math.abs(length)).toString("utf8");
-  if (length < 0) {
-    return $Result.Err($File[text](path));
+
+  function start(owner, run, finish) {
+    const task = { owner, run, finish, stack: [], cancelled: false };
+    enqueue(task);
+    return task;
   }
-  return $Result.Ok(decode(text));
+
+  // A group can own another group at arbitrary depth. Walk the tree
+  // without recursing, before any of the jobs can resume.
+  function cancel(task) {
+    if (task.cancelled) return;
+    task.cancelled = true;
+    stopping.push(task);
+    if (stopping.length === 1) {
+      for (const current of stopping) current.interrupt?.();
+      stopping.length = 0;
+    }
+  }
+
+  // Close every enclosing group as soon as a defect is known, not after
+  // the failing job finishes cleanup. A cancelled loser can still have a
+  // defect, so cancellation alone does not end this walk. The error itself
+  // travels back on joining, along with any other cleanup errors.
+  function stopPeers(task, error) {
+    if (!error || error === stopped) return;
+    for (let owner = task.owner; owner && !owner.failing; owner = owner.owner) {
+      owner.failing = true;
+      cancel(owner);
+    }
+  }
+
+  // A slot belongs to a child until its entire subtree and cleanup have
+  // finished. Closing forbids new admissions; only an empty group wakes
+  // its parent. An Err or None is just another answer.
+  function group(parent, request) {
+    const active = new Set(), answers = [], failures = [];
+    const { handlers, limit = 2 } = request;
+    let index = 0, closing = false, winner;
+
+    function close() {
+      if (closing) return;
+      closing = true;
+      for (const child of active) cancel(child);
+    }
+
+    function fill() {
+      while (!closing && active.size < limit) {
+        let run;
+        if (request.$wait === "map") {
+          if (request.list.$ === "[]") break;
+          const item = request.list.$0;
+          request.list = request.list.$1;
+          run = () => request.f(item, handlers);
+        } else {
+          if (index === 2) break;
+          const job = index === 0 ? request.left : request.right;
+          run = () => job(handlers);
+        }
+        const slot = index++;
+        active.add(start(parent, run, (child, value, error) => {
+          active.delete(child);
+          if (error && error !== stopped) {
+            failures.push({ slot, error });
+          } else if (!closing) {
+            if (request.$wait === "race") {
+              winner = value;
+              close();
+            } else {
+              answers[slot] = value;
+            }
+          }
+          fill();
+        }));
+      }
+      if (active.size) return;
+      const failure = failures.length < 2 ? failures[0]?.error : new Error(
+        failures.map(({ slot, error }) => `job ${slot + 1}: ${error.message}`).join("; "));
+      enqueue(parent, closing ? winner : request.finish(answers), failure);
+    }
+
+    parent.interrupt = close;
+    fill();
+  }
+
+  function park(task, request) {
+    const frames = request.frames;
+    if (frames) {
+      for (let i = frames.length - 1; i >= 0; i--) task.stack.push(frames[i]);
+      request.frames = undefined;
+    }
+    switch (request.$wait) {
+      case "both": case "map": case "race": return group(task, request);
+      case "ready": return enqueue(task, request.value);
+      case "cleanup":
+        // No interrupt on the parent. A timeout within the cleanup still
+        // has its own, cancellable children.
+        stopPeers(task, request.failure);
+        start(task, () => request.end, (_, value, error) => enqueue(task, value, error));
+        return;
+    }
+    // A provider can wake immediately, when interrupted, or later. A
+    // non-revocable operation retains ownership until acknowledgement.
+    const external = request.$wait !== "turn";
+    if (external) pendingHosts++;
+    let pending = true;
+    function wake(value, error, take) {
+      if (!pending) return;
+      pending = false;
+      if (external) pendingHosts--;
+      enqueue(task, value, error, take);
+    }
+    try {
+      const withdraw = request.$wait === "timer"
+        ? timer(request.milliseconds, () => wake(request.value))
+        : request.start(wake);
+      if (pending && withdraw) task.interrupt = () => {
+        if (withdraw()) wake();
+      };
+    } catch (error) {
+      wake(undefined, error);
+    }
+  }
+
+  function step() {
+    if (head === ready.length) return false;
+    let { task, value, error, take } = ready[head];
+    ready[head++] = undefined; // Release even a large file answer now.
+    if (head === ready.length) {
+      head = ready.length = 0;
+    } else if (head >= 1024 && head * 2 >= ready.length) {
+      ready.splice(0, head);
+      head = 0;
+    }
+    // A line offered to a ready task belongs to the input buffer until
+    // this point. If cancelled in the queue, give it to the next reader.
+    if (take) value = take(task.cancelled);
+    if (task.cancelled) error ??= stopped;
+    // No recursive continuation calls: a parked chain unwinds iteratively.
+    while (task.run || task.stack.length) {
+      try {
+        if (task.run) {
+          const run = task.run;
+          task.run = null;
+          if (error) break;
+          value = run();
+        } else {
+          value = $step(task.stack.pop(), value, error);
+          error = undefined;
+        }
+      } catch (problem) {
+        error = problem;
+        continue;
+      }
+      if (value?.$wait) {
+        park(task, value);
+        return true;
+      }
+    }
+    stopPeers(task, error);
+    task.finish(task, value, error);
+    return true;
+  }
+
+  const root = start(null, job, (_, value, error) => { outcome = { value, error }; });
+  return {
+    step,
+    cancel() { cancel(root); },
+    get interrupted() { return outcome?.error === stopped; },
+    get waiting() { return pendingHosts > 0; },
+    get done() { return !!outcome; },
+    result() {
+      if (outcome.error) throw outcome.error;
+      return outcome.value;
+    }
+  };
+}
+|}
+  | Schedule ->
+      (* The closed interpreter never reads a clock. Timers with equal
+         deadlines wake in registration order, the iteration order of Set. *)
+      {|function $schedule(job) {
+  let now = 0n;
+  const timers = new Set();
+  function timer(ms, wake) {
+    // No need to wait for quiescence if the timer is due already.
+    if (ms <= 0) return wake();
+    const item = { at: now + BigInt(ms), wake };
+    timers.add(item);
+    return () => timers.delete(item);
+  }
+  const tasks = $scheduler(job, timer, () => {});
+  while (!tasks.done) {
+    if (tasks.step()) continue;
+    if (!timers.size) throw new Error("the simulated jobs are waiting for one another");
+    let next;
+    for (const item of timers) {
+      if (next === undefined || item.at < next) next = item.at;
+    }
+    now = next;
+    for (const item of timers) {
+      if (item.at === now) {
+        timers.delete(item);
+        item.wake();
+      }
+    }
+  }
+  return tasks.result();
+}
+|}
+  | Sleep ->
+      {|function $sleep(milliseconds) {
+  return $delay(milliseconds, $Unit.Unit);
+}
+|}
+  | Run ->
+      (* Give the host an actual event-loop turn even with a permanently
+         ready queue. Chain long delays instead of letting Node truncate
+         them to a millisecond. *)
+      {|async function $run(job) {
+  function timer(ms, wake) {
+    const deadline = performance.now() + ms;
+    let id;
+    function check() {
+      const left = deadline - performance.now();
+      if (left <= 0) wake();
+      else id = setTimeout(check, Math.min(2147483647, Math.ceil(left)));
+    }
+    check();
+    return () => { clearTimeout(id); return true; };
+  }
+  let resume;
+  const tasks = $scheduler(job, timer, () => {
+    if (resume) {
+      resume();
+      resume = undefined;
+    }
+  });
+  // The launcher owns terminal signals. Only this runner can unwind the
+  // root; doing so must not look like an ordinary exit to Midnite code.
+  const port = $worker.parentPort;
+  // Install the signal handler before the program can print a prompt.
+  await new Promise(resolve => {
+    port.once("message", resolve);
+    port.postMessage(null);
+  });
+  port.on("message", tasks.cancel);
+  port.unref();
+  try {
+    let turns = 0;
+    while (!tasks.done) {
+      if (!tasks.step()) {
+        if (!tasks.waiting) throw new Error("the jobs are waiting for one another");
+        await new Promise(resolve => { resume = resolve; });
+      } else if (++turns % 256 === 0) {
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    }
+    return tasks.interrupted ? $Cli.Success : tasks.result();
+  } finally {
+    port.off("message", tasks.cancel);
+  }
+}
+|}
+  | Line_reader ->
+      (* A worker's process.stdin is not the command's input. Use readiness
+         for pipes and terminals: even an asynchronous fs.read can keep a
+         worker alive forever after the last waiter has gone. Only the host
+         reader owns bytes, including an incomplete character or CRLF. *)
+      {|function $line_reader() {
+  const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const waiting = new Set(), parts = [];
+  let input, ended, offered, unread = Buffer.alloc(0);
+
+  function open() {
+    const stat = $fs.fstatSync(0);
+    if (stat.isFIFO() || stat.isSocket()) {
+      input = new $net.Socket({ fd: 0, readable: true, writable: false });
+    } else if ($tty.isatty(0)) {
+      input = new $tty.ReadStream(0);
+    } else {
+      input = $fs.createReadStream(null, { fd: 0, autoClose: false });
+    }
+    input.on("readable", pump);
+    input.on("end", () => { ended = $Console.EndOfInput; pump(); });
+    input.on("error", () => { ended = $Console.ReadFailed; pump(); });
+  }
+
+  function line(bytes) {
+    try {
+      return $Result.Ok(utf8.decode(bytes));
+    } catch (error) {
+      if (error.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") throw error;
+      return $Result.Err($Console.InvalidUtf8);
+    }
+  }
+
+  function pump() {
+    if (!waiting.size) {
+      if (!ended && !input.destroyed) input.unref?.();
+      return;
+    }
+    if (offered) return;
+    while (true) {
+      const end = unread.indexOf(10);
+      if (end !== -1) {
+        parts.push(unread.subarray(0, end));
+        unread = unread.subarray(end + 1);
+        const bytes = Buffer.concat(parts);
+        offered = line(bytes.at(-1) === 13 ? bytes.subarray(0, -1) : bytes);
+        break;
+      }
+      if (unread.length) parts.push(unread);
+      unread = input.read() ?? Buffer.alloc(0);
+      if (unread.length) continue;
+      if (!ended) return;
+      offered = parts.length && ended === $Console.EndOfInput
+        ? line(Buffer.concat(parts)) : $Result.Err(ended);
+      break;
+    }
+    parts.length = 0;
+    deliver();
+  }
+
+  function deliver() {
+    const first = waiting.values().next().value;
+    first(undefined, undefined, cancelled => {
+      waiting.delete(first);
+      const result = offered;
+      if (!cancelled) offered = undefined;
+      if (offered && waiting.size) deliver();
+      else pump();
+      return result;
+    });
+  }
+
+  return () => ({ $wait: "io", start(done) {
+    if (!input) open();
+    if (!ended && !input.destroyed) input.ref?.();
+    waiting.add(done);
+    if (offered && waiting.size === 1) deliver();
+    else pump();
+    return () => {
+      waiting.delete(done);
+      pump();
+      return true;
+    };
+  } });
+}
+|}
+  | Write_line ->
+      (* Serialize whole lines independently of input. A queued write can
+         be withdrawn; once started, drain it before releasing the turn.
+         A partial write can split a character, so keep the byte offset. *)
+      {|const $write_line = $serial()(text => ({ $wait: "io", start(done) {
+  const bytes = Buffer.from(text + "\n");
+  let offset = 0;
+  function write() {
+    $fs.write(1, bytes, offset, bytes.length - offset, null, (error, count) => {
+      if (error) {
+        if (error.code === "EINTR") return write();
+        if (error.code === "EAGAIN" || error.code === "EWOULDBLOCK") {
+          return setTimeout(write, 1);
+        }
+        const closed = error.code === "EPIPE" || error.code === "EBADF";
+        return done($Result.Err(closed ? $Console.OutputClosed : $Console.WriteFailed));
+      }
+      if (!count) return done($Result.Err($Console.WriteFailed));
+      offset += count;
+      if (offset < bytes.length) write();
+      else done($Result.Ok($Unit.Unit));
+    });
+  }
+  write();
+} }));
+|}
+  | File_request ->
+      (* The grants stay in [File_host]. One private connection, a bounded
+         window of requests with distinct IDs, and one reply per admission.
+         A queued request can be withdrawn. Once sent, even a cancelled
+         request owns its slot until the host has finished using the grant. *)
+      {|function $file_channel(fd) {
+  const socket = new $net.Socket({ fd, readable: true, writable: true });
+  const waiting = new Set(), active = new Map();
+  const slots = [0, 1, 2, 3];
+  let failure;
+
+  function send() {
+    while (waiting.size && slots.length) {
+      const job = waiting.values().next().value;
+      waiting.delete(job);
+      const id = slots.pop();
+      active.set(id, job);
+      const header = Buffer.alloc(13);
+      header.writeInt32BE(id);
+      header[4] = job.operation.charCodeAt(0);
+      header.writeInt32BE(Buffer.byteLength(job.path), 5);
+      header.writeInt32BE(Buffer.byteLength(job.contents), 9);
+      socket.ref();
+      socket.cork();
+      socket.write(header);
+      socket.write(job.path);
+      socket.write(job.contents);
+      socket.uncork();
+    }
+    if (!active.size) socket.unref();
+  }
+
+  function stop() {
+    if (failure) return;
+    failure = new Error("the file host stopped responding");
+    socket.destroy();
+    for (const job of active.values()) job.done(undefined, failure);
+    for (const job of waiting) job.done(undefined, failure);
+    active.clear();
+    waiting.clear();
+  }
+
+  // Neither the header nor the body need arrive in one piece. A zero
+  // length body is a successful write, empty file or empty listing.
+  const header = Buffer.alloc(8);
+  let id, length, part = header, offset = 0;
+  socket.on("error", stop);
+  socket.on("close", stop);
+  socket.on("data", bytes => {
+    let pos = 0;
+    while (pos < bytes.length) {
+      const n = bytes.copy(part, offset, pos);
+      pos += n;
+      offset += n;
+      if (offset < part.length) return;
+      offset = 0;
+      if (part === header) {
+        id = header.readInt32BE();
+        if (!active.has(id)) return stop();
+        length = header.readInt32BE(4);
+        part = Buffer.alloc(Math.abs(length));
+        if (length) continue;
+      }
+      const text = part.toString("utf8");
+      part = header;
+      const job = active.get(id);
+      active.delete(id);
+      slots.push(id);
+      job.done(length < 0 ? $Result.Err($File[text](job.path)) : $Result.Ok(job.decode(text)));
+      send();
+    }
+  });
+  return job => {
+    if (failure) throw failure;
+    waiting.add(job);
+    send();
+    return () => waiting.delete(job);
+  };
+}
+
+let $submit;
+function $file_request(operation, path, contents, decode) {
+  const fd = $worker.workerData;
+  if (!Number.isInteger(fd) || fd < 3) return $Result.Err($File.Denied(path));
+  return { $wait: "io", start(done) {
+    $submit ??= $file_channel(fd);
+    return $submit({ operation, path, contents, decode, done });
+  } };
 }
 |}
   | File_list ->

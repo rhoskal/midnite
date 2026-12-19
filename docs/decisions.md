@@ -313,6 +313,21 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   handlers. Only the type of the selected `main` asks the host to call it.
   A runtime tag would run a `Program` of the user's own, and a check for a
   call of `Cli.program` in the source would miss a value from another file.
+- **[Scheduling](effects.md#structured-concurrency) is a requirement even
+  for two pure jobs.** A race can reveal the order chosen by the host. An
+  ordinary operation that merely asks permission to race could be answered
+  with `Unit`, making that choice look pure. An operation that takes the
+  jobs and runs them in its answer has another problem: the jobs would see
+  the answering handler's parent instead of the handlers at the call.
+  `Task.Concurrent` has no operations. Only the host and the deterministic
+  `Task.simulate` supply it.
+- **The call that starts jobs owns them.** An opaque handle would keep a
+  caller from making up a job but not from returning one, even hidden in a
+  function. Joining before returning needs no lifetime in a type. And one
+  stateful handler still has one final state: copying it per job needs a
+  rule for combining arbitrary values, even functions, and retrying a
+  conflicting answer could repeat a write. Let each whole answer take its
+  turn instead.
 - **[File grants](effects.md#file-permissions) belong to the host, not to
   the type of a function.** A function that needs to write a file can be
   passed a path it may not write. Refusing to start the program would also
@@ -781,8 +796,8 @@ that someone will want to reopen.
   a name that every backend knows. The signature is complete because there
   is no definition for a type to come from.
 - **Only the standard library declares a foreign function.** One is trusted
-  to be pure, to return what its signature says and never to fail without
-  saying so, and nothing checks that. `foreign` is not reserved, so the rule
+  to need only what its signature allows and to return what it says, and
+  nothing checks that. `foreign` is not reserved, so the rule
   takes no name from a program.
 - **A standard module is loaded only where it is used.** A module of the
   program is imported in JavaScript by every file that imports it, used or

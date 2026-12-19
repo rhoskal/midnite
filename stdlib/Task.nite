@@ -1,0 +1,153 @@
+## Run jobs together and wait for them to finish.
+##
+## A job is an ordinary function. Pass `File.read` to `Task.map`, or
+## `fn () -> File.read(path)` to `Task.both`. Making a function does not
+## start a job. When a call returns, none of the jobs it started is still
+## running, even after a timeout. Write `import Task` to use this module.
+module Task exposing
+  ( Concurrent(..)
+  , Wait(..)
+  , both
+  , map
+  , race
+  , timeout
+  , yield
+  , ensure
+  , simulate
+  )
+
+import Option exposing (Option(..))
+import Pair exposing (Pair(..))
+import Unit exposing (Unit(..))
+
+## The scheduler that runs jobs together.
+##
+## `midnite run` supplies it to a command. For a pure computation use
+## `Task.simulate`. There are no operations of this group to answer with
+## `handle`.
+##
+## ```
+## Task.simulate(fn () -> Task.both(fn () -> 1, fn () -> 2)) == Pair(1, 2)
+## ```
+foreign effect Concurrent
+
+## Waiting for a length of time. Waiting alone needs no `Task.Concurrent`.
+##
+## ```
+## handle Task.sleep(100) with | Task.sleep(_) -> Unit end == Unit
+## ```
+effect Wait =
+  ## Wait for `milliseconds` without holding up other jobs. A value of
+  ## zero or less asks for no delay.
+  ##
+  ## ```
+  ## Task.simulate(fn () -> Task.sleep(100)) == Unit
+  ## ```
+  fun sleep(milliseconds : Int) : Unit
+end
+
+## Call `left` and `right` concurrently. Give their answers in that order,
+## whichever finished first. An `Err` is an answer like any other.
+##
+## ```
+## Task.simulate(fn () -> Task.both(fn () -> "a", fn () -> 2)) == Pair("a", 2)
+## ```
+fun both(
+  left : () uses e -> a, right : () uses e -> b
+) uses Concurrent, e : Pair<a, b> =
+  together(left, right, Pair)
+
+foreign fun together(
+  left : () uses e -> a, right : () uses e -> b, combine : (a, b) -> c
+) uses Concurrent, e : c
+
+## Apply `f` to each element, with up to `limit` calls in progress at once.
+## A limit of one or less takes one at a time. Give the answers in list
+## order, not necessarily the order of the operations that produced them.
+##
+## ```
+## Task.simulate(fn () -> Task.map([3, 1], Int.to_string, ~limit = 2)) == ["3", "1"]
+## ```
+foreign fun map(
+  list : List<a>, f : (a) uses e -> b, ~limit : Int
+) uses Concurrent, e : List<b>
+
+## Give the first answer from `left` and `right`, even an `Err` or `None`.
+## Cancel the other job and wait for it to stop before returning. It may
+## have done some work already. Cancellation does not undo it.
+##
+## ```
+## Task.simulate(fn () -> Task.race(fn () -> let Unit = Task.sleep(10) in 1, fn () -> 2)) == 2
+## ```
+foreign fun race(
+  left : () uses e -> a, right : () uses e -> a
+) uses Concurrent, e : a
+
+## Give `Some` of the answer if `job` finishes before the wait, or cancel
+## the job and give `None`. With zero or fewer milliseconds the job never
+## starts. The wait uses `Task.sleep` with the caller's handlers.
+##
+## This is not a bound on the time it takes to return. A job needs to
+## reach a point where it can stop, and its cleanup has to finish.
+##
+## ```
+## Task.simulate(fn () -> Task.timeout(fn () -> 42, ~milliseconds = 5)) == Some(42)
+## Task.simulate(fn () -> Task.timeout(fn () -> 1 div 0, ~milliseconds = 0)) == None
+## Task.simulate(fn () -> Task.timeout(fn () -> Task.sleep(10), ~milliseconds = 5)) == None
+## ```
+fun timeout(
+  job : () uses e -> a, ~milliseconds : Int
+) uses Concurrent, Wait, e : Option<a> =
+  let
+    fun expired() =
+      let Unit = sleep(milliseconds) in
+      None
+  in
+  if milliseconds <= 0 then
+    None
+  else
+    race(expired, fn () -> Some(job()))
+
+## Give other jobs a turn. In a long computation that does not wait for
+## anything else, `Task.yield()` also gives cancellation a chance to stop it.
+##
+## ```
+## Task.simulate(Task.yield) == Unit
+## ```
+fun yield() uses Concurrent : Unit =
+  pause(Unit)
+
+foreign fun pause(value : a) uses Concurrent : a
+
+## Call `job`, then `cleanup`, and give the answer of `job`. Once the job
+## starts, cleanup runs once even on cancellation. An enclosing cancellation
+## waits for cleanup rather than interrupting it. Keep cleanup short.
+##
+## ```
+## Task.simulate(fn () -> Task.ensure(fn () -> 42, Task.yield)) == 42
+## ```
+foreign fun ensure(
+  job : () uses e -> a, cleanup : () uses e -> Unit
+) uses e : a
+
+## Run `job` with a deterministic scheduler and simulated time. Answer any
+## other operations inside the job. Nothing waits for real time.
+##
+## Ready jobs take turns in queue order, starting on the left. When none
+## is ready, time advances to the next timer. Timers due together wake in
+## the order they were set. `Task.timeout` starts its wait first.
+##
+## ```
+## Task.simulate(fn () -> Task.timeout(fn () -> Task.sleep(5), ~milliseconds = 5)) == None
+## ```
+fun simulate(job : () uses Concurrent, Wait -> a) : a =
+  let
+    fun run() =
+      handle job() with
+      | sleep(milliseconds) -> delay(milliseconds, ~answer = Unit)
+      end
+  in
+  schedule(run)
+
+foreign fun delay(milliseconds : Int, ~answer : a) uses Concurrent : a
+foreign fun schedule(job : () uses Concurrent -> a) : a

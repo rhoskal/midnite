@@ -10,9 +10,9 @@ including effect groups, operation signatures, `uses` and
 built. The JavaScript backend compiles operations and passes
 [the caller's handlers](#calling-convention). `midnite run` launches
 [managed programs](#managed-programs) and supplies
-[console input and output](language.md#the-console) and
-[file operations](language.md#files-and-permissions). File access is denied
-by default.
+[console input and output](language.md#the-console),
+[file operations](language.md#files-and-permissions), timers and
+[a scheduler](#structured-concurrency). File access is denied by default.
 See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
@@ -374,9 +374,10 @@ Here is the [read-only command](../test/cli.t/index/Check.nite) for the
 ```midnite
 import Cli
 import File
+import Task
 import Indexer as Index
 
-fun start() uses File.Read : Cli.Exit =
+fun start() uses File.Read, Task.Concurrent : Cli.Exit =
   match Index.check() with
   | Ok(True) -> Cli.Success
   | Ok(False) -> Cli.Failure("The library index is out of date.")
@@ -394,7 +395,7 @@ main = Cli.program(start)
   that `Ok(False)` means an unsuccessful command. There is no runner rule
   for `Bool`, `Int`, `Option` or `Result`. `Cli.Success` is silent with
   status 0. `Cli.Failure(message)` writes one message to stderr with a
-  newline and gives status 1. Other statuses and reporting are open.
+  newline and gives status 1. An interrupt gives status 130.
 - The host is the outermost provider. Check that the action's remaining
   groups are supported **before starting**. That is different from a
   supported write returning `Err(File.Denied(path))`. A type promising to
@@ -420,11 +421,11 @@ midnite run test/cli.t/index/Update.nite \
 ```
 
 The [update](../test/cli.t/index/Update.nite) has no `uses` annotation.
-The compiler infers `File.Read, File.Write`. When the index is current,
-the command succeeds even without the last grant: it never attempts a
-write. When it is stale, the same command without that grant reports
+The compiler infers `File.Read, File.Write, Task.Concurrent`. When the
+index is current, the command succeeds even without the last grant: it
+never attempts a write. When it is stale, the same command without that grant reports
 `Cannot write docs/library/index.md: permission denied.` The check cannot
-write, even with that grant: its action promises `uses File.Read`.
+write, even with that grant: its action promises `uses File.Read, Task.Concurrent`.
 
 The [host](../lib/host/files.ml) holds each granted directory open. A
 file grant holds the parent and a single name. The file need not exist yet:
@@ -445,6 +446,94 @@ This policy is for the operations of a managed program. It is not an OS
 sandbox for untrusted code. It does not restrict how the compiler reads
 sources, where Node.js loads a module, or what the user connects to the
 standard streams. A grant trusts the mounted filesystem and its contents.
+
+## Structured concurrency
+
+[The language reference](language.md#structured-concurrency) gives the
+rules and [Task](library/Task.md) the signatures. Three things are separate:
+
+1. **Suspension.** A job can wait for an answer without holding up other
+   jobs. The function and its caller keep their ordinary types. In particular
+   `File.read` still needs just `File.Read`. A handler might have the answer
+   already. `List.map` still makes its calls one at a time.
+2. **Concurrency.** A call of `Task.both`, `Task.map`, `Task.race` or
+   `Task.timeout` owns all the jobs it starts. The caller waits for the
+   whole group, including cleanup. There is no detached work or handle to
+   a pending answer.
+3. **Parallel execution.** The language does not require more than one
+   processor. A backend can overlap I/O without running user code in parallel.
+
+### What a job needs
+
+```midnite
+import Task
+
+fun later(x, y) = fn () -> Task.both(x, y)
+fun split(x, y) = Pair(Task.both(x, y), x)
+```
+
+The inferred contracts are:
+
+```midnite
+fun later(x : () uses e -> a, y : () uses e -> b) : () uses Task.Concurrent, e -> Pair<a, b>
+fun split(x : () uses e -> a, y : () uses h -> b) uses Task.Concurrent, e, h : Pair<Pair<a, b>, () uses e -> a>
+```
+
+`later` starts nothing. Its result needs a scheduler and the union of
+both callbacks' requirements. `split` needs the same now but passes on
+`x` separately. It must not charge a later caller of `x` for running `y`.
+No change to [inference](#invocation-inference) or `fits` is needed.
+
+`Task.Wait` is an ordinary group with one operation, `sleep`. A timeout
+is a race against that operation, not a private clock read. In contrast,
+`Task.Concurrent` names a service supplied by the runtime. It has no
+operation whose answer a handler could replace. `Task.simulate` supplies
+both services with a fresh scheduler and virtual time. Its callback's
+allowance is **closed**: external I/O cannot compete with a simulated timer.
+
+### Stopping a group
+
+A group admits jobs, closes admission, then waits for the last job to
+finish. For a traversal, keep a slot until the callback and its cleanup
+are done. For a race, keep the first answer and close admission before
+asking any remaining jobs to stop. A runtime failure closes all enclosing
+groups before waiting for cleanup. Report it after joining, including any
+other failures during cleanup. `Err` and `None` need no special cases.
+
+Cancellation belongs to a job, not to the handlers answering its calls.
+It reaches descendants, including a job waiting inside a different race.
+An enclosing cancellation cannot turn into an ordinary timeout of that
+inner race. Remove a pending wait if possible. Otherwise keep its owner
+until the operation acknowledges completion. Run nested cleanups inside
+out, protected from the enclosing cancellation. A race inside cleanup can
+still stop one of its own jobs.
+
+`Task.ensure` protects the call it encloses. It cannot close a gap between
+acquiring a resource and registering cleanup in a subsequent call. The
+host owns each resource from the outset. For example, a file descriptor
+never travels back in an answer that might be lost to cancellation. Even
+if the caller stops, the host finishes with the descriptor before replying.
+
+### Host waits
+
+The console has independent input and output queues. Keep the partial
+line and any read-ahead at the root. Even a complete line offered to a
+ready job remains there until that job takes its turn. A cancelled waiter
+can therefore leave a split UTF-8 character for the next reader. Once a
+write starts, drain it, including partial writes, before offering the next
+line to the output stream.
+
+The [file connection](../bin/file_host.ml) uses request IDs. The runner
+admits up to four requests at a time, independently of `Task.map`'s
+limit. A small pool can serve reads and listings out of order. A write
+waits for earlier reads and runs before later ones. Abandoning a queued
+request sends nothing. An admitted one keeps its ID until the terminal
+reply. The command joins the workers before releasing its pinned grants.
+
+An interrupt asks the [launcher](../lib/backend/codegen.ml) to cancel
+the root. Keep the host alive: a cleanup may itself use a file grant.
+The next interrupt can force termination, for instance if a loop never
+yields or a started write cannot finish.
 
 ## Invocation inference
 
@@ -858,9 +947,13 @@ for every instantiation.
      `File.Read` and `File.Write` under separate grants, both empty by default.
    - **Index generator (built).** Run the same code under in-memory handlers
      and against the filesystem without a translator.
-6. **Structured concurrency later.** Suspension, scheduling, cancellation,
-   resource lifetimes and how child tasks inherit handlers are not settled.
-   Neither concurrency nor a type class mechanism is a prerequisite here.
+6. **[Structured concurrency](#structured-concurrency) (built).**
+   - Ordinary calls can suspend. The managed runner and `Task.simulate`
+     drive the same scheduler with different clocks.
+   - Owned jobs inherit the handlers of the call. Stateful answers take
+     turns. A race cancels and joins losers, including their cleanup.
+   - The console and file host support overlapping waits. The indexer
+     reads concurrently but reports the first error in file name order.
 
 ### Calling convention
 
@@ -884,11 +977,26 @@ handler and any handlers installed inside it. A `handle` expression adds a
 frame for its target, not for its answers. It cannot turn a recursive call
 in the target into a jump that would discard the new frame.
 
-A stateful frame's answers share one local variable. An answer binds the
-current value to a fresh constant, evaluates the pair, replaces the shared
-value with the second part and returns the first. A closure can capture
-that constant, never the variable. No caller or operation needs to know
-which handlers have state or what the type of that state is.
+A stateful frame's answers share one local variable and one queue for
+all its groups. Only at the front of that queue does an answer bind the
+current value to a fresh constant. It evaluates the pair, replaces the
+shared value with the second part and returns the first. A closure can
+capture that constant, never the variable. Hold the turn over a wait,
+and release it on completion or unwinding. No caller or operation needs
+to know which handlers have state or what the type of that state is.
+
+A call can return an immediate answer or a private request to wait. The
+[JavaScript backend](../lib/backend/codegen.ml) saves the place of a call
+that might wait in a generator, including any arguments already evaluated.
+A tail call can return the request directly. The [runtime](../lib/backend/runtime.ml)
+drives straight through immediate answers; a JavaScript `yield` here
+does not imply a `Task.yield()`. For a wait the unfinished callers attach
+themselves to the request, innermost first. The scheduler resumes them
+iteratively, with the answer or with an unwind. No user value contains a
+promise, and a synchronous JavaScript caller still gets an immediate result
+for an immediate computation. Only the host runner awaits the event loop.
+A native backend could keep the same semantics with explicit continuation
+frames or one-shot stacks.
 
 A reference translation passed dictionaries and state `w` and returned
 `Pair<answer, w>`. Adding a handler changed the hidden type to
@@ -915,7 +1023,8 @@ the buffer and a final line without a newline.
 
 The tests also compare
 [twelve traces](../test/cli.t/evaluation.nite) from a recording callback
-to those from a stateful handler. They include
+to those from a stateful handler, both with an immediate answer and
+with a suspension at every call. They include
 computed callees, pipelines, short-circuiting searches, callbacks in
 `List`, `Option` and `Result`, failed bindings and a tail call.
 The tests also supply handlers from JavaScript to [compiled Midnite
@@ -929,12 +1038,22 @@ reading under an inner clock and takes another in an outer answer. The
 forwarding, failure without rollback, escaping snapshots and 100,000
 updates from a loop in another module.
 
+The [state](../test/cli.t/tasks/state.nite) and [lifetime](../test/cli.t/tasks/lifetime.nite)
+tests use virtual time to interrupt active and queued answers, stop a
+traversal, distinguish slot refill from batches and check nested cleanup.
+A [two-worker service model](../test/cli.t/tasks/service.nite) answers
+two requests while a third is waiting and closes it on shutdown. It
+models clients with delays, not real network connections.
+[A long run](../test/cli.t/tasks/long.nite) suspends on each of 100,000
+turns. [Host tests](../test/cli.t/tasks/io.mjs) keep a pipe open during a
+timeout and interrupt a program whose cleanup needs the file host.
+
 The [file tests](../test/test_files.ml) check grants for a tree and a single
 file, parent traversal, links, special files, replacing a directory after a
 grant and reusing descriptor numbers after a run. The CLI tests
 [copy a file](../test/cli.t/files/Copy.nite) under all four combinations of
-permissions, then [use all four groups](../test/cli.t/files/access.nite) in
-one action. A [read-only caller](../test/cli.t/files/preview.nite) imports
+permissions, then [use both file and both console groups](../test/cli.t/files/access.nite)
+in one action. A [read-only caller](../test/cli.t/files/preview.nite) imports
 the writable command and supplies its own answer for the write.
 
 The [indexer](../test/cli.t/index/Indexer.nite) uses the standard
@@ -942,11 +1061,15 @@ The [indexer](../test/cli.t/index/Indexer.nite) uses the standard
 the files in memory. Starting with no index,
 [two updates](../test/cli.t/index/Example.nite) give `Ok(Updated)` and
 `Ok(Unchanged)` and count one write. The same
-program checks a stale index, a malformed source, a watcher called under
-the original, draft and restored contents, and a single staged write
-first denied and then accepted. The plan that holds it needs `File.Read`;
-calling the function in the plan needs `File.Write`. A denied read of the
-old index stops the plan, whereas a missing index gives a plan to write it.
+program checks a stale index, a watcher called under the original, draft
+and restored contents, and a single staged write first denied and then
+accepted. Two malformed sources take four and three simulated milliseconds
+to read. With a five millisecond timeout the update still reports the
+first by name, not the first to answer, and writes nothing.
+
+Making the plan needs `File.Read` and `Task.Concurrent`; calling the
+function in the plan needs `File.Write`. A denied read of the old index
+stops the plan, whereas a missing index gives a plan to write it.
 
 The [CLI tests](../test/cli.t/run.t) run both commands on a copy of the
 real library sources. They compare the entire Markdown index to the one
@@ -1038,6 +1161,14 @@ execute programs.
   not counts of programs or a proof about the whole compiler.
 
 ## Reading
+
+- [Structured Asynchrony with Algebraic Effects](https://www.microsoft.com/en-us/research/wp-content/uploads/2017/05/asynceffects-msr-tr-2017-21.pdf),
+  [Trio nurseries, cancellation and cleanup](https://trio.readthedocs.io/en/stable/reference-core.html),
+  [Swift structured concurrency](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0304-structured-concurrency.md)
+  and [Eio fibers and switches](https://github.com/ocaml-multicore/eio).
+- [Asynchronous timeouts and resources in Kotlin](https://kotlinlang.org/docs/cancellation-and-timeouts.html#asynchronous-timeout-and-resources),
+  [virtual time in Go tests](https://go.dev/blog/testing-time) and
+  [Node.js file I/O](https://nodejs.org/api/fs.html).
 
 - [Koka: effect polymorphism](https://koka-lang.github.io/koka/doc/book.html#sec-polymorphic-effects),
   [tail-resumptive operations](https://koka-lang.github.io/koka/doc/book.html#sec-opfun)

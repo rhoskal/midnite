@@ -1,0 +1,47 @@
+import Task
+
+effect Steps = fun next() : Int end
+
+fun count(n, ~last) =
+  if n == 0 then
+    last
+  else
+    count(n - 1, ~last = next())
+
+fun loop() =
+  handle count(100_000, ~last = 0) with n = 0
+  | next() -> let Unit = Task.yield() in Pair(n, n + 1)
+  end
+
+fun traverse() =
+  let
+    values = List.range(1, ~through = 100_000)
+    fun delayed(n) = let Unit = Task.yield() in n
+  in
+  Task.map(values, delayed, ~limit = 4) == values
+
+# Each call waits before making the next. There are 50,000 additions to
+# resume, even though the function is not tail-recursive.
+fun parked(n) =
+  if n == 0 then
+    0
+  else
+    let Unit = Task.yield() in
+    1 + parked(n - 1)
+
+# All the groups are open before simulated time advances. Cancelling
+# the outermost job must reach the innermost without a stack per group.
+fun nested(n) uses Task.Concurrent, Task.Wait : Unit =
+  if n == 0 then
+    Task.sleep(10)
+  else
+    Task.race(fn () -> nested(n - 1), fn () -> Task.sleep(10))
+
+fun run() =
+  let
+    iterations = Task.both(loop, traverse)
+    stopped = Task.timeout(fn () -> nested(10_000), ~milliseconds = 1)
+  in
+  Pair(iterations, Pair(stopped, parked(50_000)))
+
+main = Task.simulate(run)

@@ -1001,6 +1001,25 @@ let offering (modules : modules) offers =
       | None -> if offers imported.interface then Some imported else None)
     modules.imports None
 
+(* The scheduler has no operations to answer with a handler. The name in a
+   conflict is the one this file uses, including for a listed group. *)
+let initialization_hint modules group =
+  let task = offering modules (fun i -> i.standard && i.module_name = "Task") in
+  let called = match task with Some m -> m.called | None -> "Task" in
+  let concurrent =
+    match task with
+    | Some m when Names.mem "Concurrent" m.bare_upper -> "Concurrent"
+    | _ -> called ^ ".Concurrent"
+  in
+  if group = Requirements.Group concurrent then
+    Printf.sprintf
+      "use `%s.simulate(fn () -> …)` for a pure simulation, or run the jobs \
+       inside the action of a command-line program"
+      called
+  else
+    "answer the operations with a `handle`, or store the function here and \
+     call it inside a `fun` instead"
+
 (* The import of a module as the file writes it, without what it lists:
    [import Geometry.Shape as Shape]. *)
 let import_line (imported : imported) =
@@ -5323,7 +5342,11 @@ let check_group env (group : Ast.decl list) : env =
       (match Types.unsolved ty with
       | [] -> ()
       | variables -> unsettled_value name body ty variables);
-      let scheme = Effects.initialize ~parent env.effects name ty in
+      let scheme =
+        Effects.initialize ~parent
+          ~hint:(initialization_hint env.modules)
+          env.effects name ty
+      in
       bind_scheme { env with effects = parent } name scheme Stated
   | functions ->
       if List.exists is_value functions then
@@ -6511,7 +6534,7 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       (fun env (foreign : Ast.foreign_decl) ->
         ensure_new env foreign.name;
         match
-          declared_type env foreign.name foreign.params []
+          declared_type env foreign.name foreign.params foreign.uses
             (Some foreign.return_type) foreign.constraints
         with
         | Some ty ->
@@ -7518,7 +7541,11 @@ let written_declarations (checked : checked) =
            group.operations)
     in
     let line =
-      String.concat "\n" ((("effect " ^ name ^ " =") :: signatures) @ [ "end" ])
+      match signatures with
+      | [] -> "foreign effect " ^ name
+      | _ ->
+          String.concat "\n"
+            ((("effect " ^ name ^ " =") :: signatures) @ [ "end" ])
     in
     { name; starts = group.location.span.start; standalone = true; line }
     :: operations

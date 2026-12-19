@@ -29,6 +29,9 @@ type expr =
   | Conditional of expr * expr * expr
   | Call of expr * expr list
   | Arrow of string list * arrow_body
+  | Generator of stmt list
+  | Yield of expr
+  | Await of expr
 
 and arrow_body = Expression of expr | Block of stmt list
 
@@ -155,9 +158,9 @@ let binary_info op =
 let level expression =
   match expression with
   | Number _ | Bool _ | String _ | Ident _ | Array _ | Object _ | Spread _
-  | Member _ | Call _ ->
+  | Member _ | Call _ | Generator _ | Yield _ ->
       primary_level
-  | Unary _ -> unary_level
+  | Unary _ | Await _ -> unary_level
   | Binary (op, _, _) ->
       let _, level, _, _ = binary_info op in
       level
@@ -245,6 +248,18 @@ let rec expr buffer indent required expression =
       add "(";
       arguments buffer indent list;
       add ")"
+  | Generator statements ->
+      add "(function* () {\n";
+      block buffer (indent + 1) statements;
+      pad buffer indent;
+      add "})()"
+  | Yield value ->
+      add "(yield ";
+      expr buffer indent arrow_level value;
+      add ")"
+  | Await value ->
+      add "await ";
+      expr buffer indent unary_level value
   | Arrow (params, body) -> (
       (* An arrow function binds loosest of all. It stands bare as an
          argument, a definition or a returned value, and is parenthesized

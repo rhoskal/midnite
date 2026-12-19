@@ -1,0 +1,19 @@
+import Cli
+import Console
+import Task
+
+fun release() =
+  let
+    Unit = Task.yield()
+    sent = Console.write_line("released")
+    bad = 1 div 0
+  in
+  Unit
+
+fun slow() = Task.ensure(fn () -> Task.sleep(60_000), release)
+
+fun start() =
+  let Unit = Task.race(slow, Task.yield) in
+  Cli.Success
+
+main = Cli.program(start)

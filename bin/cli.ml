@@ -137,8 +137,37 @@ let missing_node =
 let rec wait pid =
   match Unix.waitpid [] pid with
   | _, WEXITED status -> status
+  | _, WSIGNALED signal when signal = Sys.sigint -> 130
   | _, (WSIGNALED _ | WSTOPPED _) -> 1
   | exception Unix.Unix_error (EINTR, _, _) -> wait pid
+
+(* Keep serving file requests, including those of cleanup, after the first
+   interrupt. A second interrupt need not wait for a job that never yields.
+   Record the child as soon as it starts, before the file host takes over. *)
+let run_child start launch =
+  let child = ref None and interrupts = ref 0 in
+  let send pid =
+    let signal = if !interrupts > 1 then Sys.sigkill else Sys.sigint in
+    try Unix.kill pid signal with Unix.Unix_error (ESRCH, _, _) -> ()
+  in
+  let interrupt _ =
+    incr interrupts;
+    Option.iter send !child
+  in
+  let run args =
+    let pid = start args in
+    child := Some pid;
+    if !interrupts > 0 then send pid;
+    pid
+  in
+  let previous = Sys.signal Sys.sigint (Sys.Signal_handle interrupt) in
+  Fun.protect
+    ~finally:(fun () -> Sys.set_signal Sys.sigint previous)
+    (fun () ->
+      let status = wait (launch run) in
+      (* A forced stop is an interrupt, not a runtime error. On the first
+         interrupt still report any failure of cleanup. *)
+      if !interrupts > 1 || (!interrupts = 1 && status = 0) then 130 else status)
 
 (* A closed standard stream would let the next open take its number. A file
    grant or the request socket must never double as console input or output.
@@ -195,7 +224,7 @@ let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = []) files
                 spawn (Unix.descr_of_out_channel channel))
           else spawn Unix.stdout
         in
-        let pid =
+        let launch start =
           with_standard_streams (fun () ->
               if allow_read = [] && allow_write = [] then start []
               else
@@ -204,7 +233,9 @@ let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = []) files
                     File_host.serve grants (fun fd ->
                         start [ string_of_int fd ])))
         in
-        let status = wait pid in
+        let status =
+          if capture then wait (launch start) else run_child start launch
+        in
         ( status,
           if capture then
             In_channel.with_open_bin (path output_file) In_channel.input_all

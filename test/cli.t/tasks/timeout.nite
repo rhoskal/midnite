@@ -1,0 +1,19 @@
+import Cli
+import Console
+import Task
+
+fun again() uses Task.Concurrent : Unit =
+  let Unit = Task.yield() in
+  again()
+
+# Both children wait forever. The alarm must get a turn and neither child
+# should keep the command running once it has gone off.
+fun wait() = Task.both(again, Console.read_line)
+
+fun start() =
+  match Task.timeout(wait, ~milliseconds = 10) with
+  | None -> Cli.Success
+  | Some(_) -> Cli.Failure("unexpected answer")
+  end
+
+main = Cli.program(start)

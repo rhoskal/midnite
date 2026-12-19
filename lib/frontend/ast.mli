@@ -346,11 +346,12 @@ type foreign_decl = {
   keyword : Location.t;  (** The word [foreign]. *)
   name : string located;
   params : param list;  (** Every one of them has its annotation. *)
+  uses : requirement list;  (** What the backend needs on this invocation. *)
   return_type : type_expr;
   constraints : constraint_decl list;
   location : Location.t;
 }
-(** [foreign fun name(params) : Type], with a [where] clause where one is
+(** [foreign fun name(params) uses … : Type], with a [where] clause where one is
     written: a function that has no definition in Midnite, because each backend
     supplies it. Its signature is all there is to it, so nothing in it is left
     out. Only a file of the standard library can declare one, which {!Loader}
@@ -370,6 +371,8 @@ type effect_decl = {
   doc : doc option;
   name : string located;
   operations : operation list;
+      (** Empty only for a [foreign effect], a requirement supplied by the
+          runtime rather than a set of operations a [handle] can answer. *)
   location : Location.t;
 }
 (** [effect Read = fun read(path : String) : String end]. *)

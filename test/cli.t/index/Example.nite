@@ -9,6 +9,7 @@ module Example exposing
   )
 
 import File
+import Task
 import Indexer as Index
 import Memory exposing
   ( Source(..)
@@ -39,7 +40,9 @@ fun trial() =
   in
   Report(before, updates, writes, after)
 
-main = Pair.first(with_files(sample, trial))
+fun simulate(files) = Task.simulate(fn () -> with_files(files, trial))
+
+main = Pair.first(simulate(sample))
 
 ## A stale file and a missing one lead to the same edits and final files.
 ##
@@ -48,20 +51,32 @@ main = Pair.first(with_files(sample, trial))
 ## ```
 fun stale?() =
   let stale = put(sample, ~path = "docs/library/index.md", ~text = "old") in
-  with_files(stale, trial) == with_files(sample, trial)
+  simulate(stale) == simulate(sample)
 
-## A malformed source stops the update before the write.
+## Both sources are malformed. B answers first, but A comes first by
+## name. The reads must overlap to finish before the timeout.
 ##
 ## ```
 ## Example.malformed?()
 ## ```
 fun malformed?() =
   let
-    broken = put(sample, ~path = "stdlib/A.nite", ~text = "module A")
+    broken =
+      empty
+      |> put(~path = "stdlib/A.nite", ~text = "module A")
+      |> put(~path = "stdlib/B.nite", ~text = "module B")
+    fun delayed() =
+      handle Index.update() with
+      | File.list(directory) -> File.list(directory)
+      | File.read(path) ->
+          let Unit = Task.sleep(if path == "stdlib/A.nite" then 4 else 3) in
+          File.read(path)
+      end
+    fun timed() = Task.timeout(delayed, ~milliseconds = 5)
     Pair(Pair(result, writes), final) =
-      with_files(broken, fn () -> count_writes(Index.update))
+      Task.simulate(fn () -> with_files(broken, fn () -> count_writes(timed)))
   in
-  result == Err(Index.NoSummary("stdlib/A.nite")) and writes == 0 and final == broken
+  result == Some(Err(Index.NoSummary("stdlib/A.nite"))) and writes == 0 and final == broken
 
 fun watch(path) =
   let original = File.read(path) in
@@ -80,7 +95,7 @@ fun preview?() =
     fun inspect() = Pair(changed(), Index.render())
     fun preview() = Memory.with_draft(draft, inspect)
     Pair(Pair(Pair(during, page), writes), final) =
-      with_files(sample, fn () -> count_writes(preview))
+      Task.simulate(fn () -> with_files(sample, fn () -> count_writes(preview)))
     after = with_sources(final, changed)
     expected =
       "# The standard library\n\n"
@@ -96,7 +111,7 @@ fun preview?() =
 ## Example.staged?()
 ## ```
 fun staged?() =
-  match with_sources(sample, Index.plan) with
+  match Task.simulate(fn () -> with_sources(sample, Index.plan)) with
   | Ok(Some(write)) ->
       let
         fun counted() = count_writes(write)
@@ -107,7 +122,8 @@ fun staged?() =
       in
       denied == Err(File.Denied("docs/library/index.md")) and attempts == 1 and
       untouched == empty and result == Ok(Unit) and
-      Result.map_error(actual, Index.Reading) == with_sources(sample, Index.render)
+      Result.map_error(actual, Index.Reading) ==
+        Task.simulate(fn () -> with_sources(sample, Index.render))
   | _ -> False
   end
 
@@ -132,7 +148,7 @@ fun permissions?() =
     fun both() = [without_index_read(), Index.update()]
     fun counted() = count_writes(both)
     Pair(results, attempts) =
-      with_sources(sample, fn () -> Memory.deny_writes(counted))
+      Task.simulate(fn () -> with_sources(sample, fn () -> Memory.deny_writes(counted)))
   in
   results == [Err(Index.Reading(denied)), Err(Index.Writing(denied))] and
   attempts == 1

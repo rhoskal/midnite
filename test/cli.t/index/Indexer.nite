@@ -9,6 +9,7 @@ module Indexer exposing
   )
 
 import File
+import Task
 
 type Problem =
   | Reading(File.Error)
@@ -59,26 +60,27 @@ fun summary(lines, ~taken) =
       |> List.join(~separator = " ")
   end
 
-fun rows(paths, ~taken) =
-  match paths with
+fun row(file) =
+  let
+    path = sources <> "/" <> file
+    Ok(source) <- File.read(path) |> Result.map_error(Reading)
+    description =
+      source
+      |> String.split(~separator = "\n")
+      |> summary(~taken = [])
+  in
+  if description == "" then
+    Err(NoSummary(path))
+  else
+    let name = String.take(file, ~count = String.length(file) - 5) in
+    Ok("- [" <> name <> "](" <> name <> ".md): " <> description <> "\n")
+
+# All the reads may run. The first error is still the first by file name.
+fun collect(results, ~taken) =
+  match results with
   | [] -> Ok(List.reverse(taken))
-  | file :: rest ->
-      let
-        path = sources <> "/" <> file
-        Ok(source) <- File.read(path) |> Result.map_error(Reading)
-        description =
-          source
-          |> String.split(~separator = "\n")
-          |> summary(~taken = [])
-      in
-      if description == "" then
-        Err(NoSummary(path))
-      else
-        let
-          name = String.take(file, ~count = String.length(file) - 5)
-          row = "- [" <> name <> "](" <> name <> ".md): " <> description <> "\n"
-        in
-        rows(rest, ~taken = row :: taken)
+  | Err(problem) :: _ -> Err(problem)
+  | Ok(line) :: tail -> collect(tail, ~taken = line :: taken)
   end
 
 fun render() =
@@ -88,7 +90,10 @@ fun render() =
       names
       |> List.filter(fn (name) -> String.ends_with?(name, ~suffix = ".nite"))
       |> List.fold(insert, ~initial = [])
-    Ok(lines) <- rows(sorted, ~taken = [])
+    Ok(lines) <-
+      sorted
+      |> Task.map(row, ~limit = 4)
+      |> collect(~taken = [])
   in
   if List.empty?(lines) then
     Ok("# The standard library\n")

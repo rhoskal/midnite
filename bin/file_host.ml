@@ -10,26 +10,40 @@ let reason = function
   | ReadFailed -> "ReadFailed"
   | WriteFailed -> "WriteFailed"
 
-(* One synchronous request at a time, from [Runtime.File_request]. A letter
-   and two big-endian byte counts, then the path and the contents. Only a
-   write has contents. A listing can separate names with NUL: unlike a
-   newline it cannot occur in a name. *)
-let request files input =
+type request = { id : int; operation : char; path : string; contents : string }
+
+(* One reader owns the connection. An identifier and two big-endian byte
+   counts surround the operation letter. Only a write has contents. *)
+let request input =
+  let id = input_binary_int input in
   let operation = input_char input in
   let path_length = input_binary_int input in
   let length = input_binary_int input in
-  if path_length < 0 || length < 0 then raise End_of_file;
+  if id < 0 || path_length < 0 || length < 0 then raise End_of_file;
+  (match operation with
+  | ('L' | 'R') when length = 0 -> ()
+  | 'W' -> ()
+  | _ -> raise End_of_file);
   let path = really_input_string input path_length in
   let contents = really_input_string input length in
-  match operation with
-  | 'L' -> Result.map (String.concat "\000") (Files.list files path)
-  | 'R' -> Files.read files path
-  | 'W' -> Result.map (fun () -> "") (Files.write files path ~contents)
-  | _ -> raise End_of_file
+  { id; operation; path; contents }
 
-(* A negative length means an error name instead of the result. The runner
-   never receives the path of a grant or a system error message. *)
-let reply output result =
+(* A listing can separate names with NUL: unlike a newline it cannot occur in
+   a name. All lookups still go through the grants of this invocation. *)
+let answer files job =
+  match job.operation with
+  | 'L' -> Result.map (String.concat "\000") (Files.list files job.path)
+  | 'R' -> Files.read files job.path
+  | 'W' ->
+      Result.map
+        (fun () -> "")
+        (Files.write files job.path ~contents:job.contents)
+  | _ -> assert false
+
+(* A reply identifies the request, not its place in the queue. A negative
+   length means an error name instead of the result. The runner never
+   receives the path of a grant or a system error message. *)
+let reply output id result =
   let failure problem =
     let name = reason problem in
     (-String.length name, name)
@@ -40,9 +54,67 @@ let reply output result =
     | Ok text -> (String.length text, text)
     | Error problem -> failure problem
   in
+  output_binary_int output id;
   output_binary_int output size;
   output_string output bytes;
   flush output
+
+(* Bound the number of outstanding reads independently of the program's
+   traversal limit. A write is a barrier: finish earlier reads, write on
+   the receiving domain, then admit later work. No worker can still be
+   using a pinned descriptor when [with_grants] closes it. *)
+let dispatch files input output =
+  let width = 4 in
+  let jobs = Queue.create () and workers = ref [] in
+  let pending = ref 0 and closing = ref false in
+  let lock = Mutex.create () and writer = Mutex.create () in
+  let changed = Condition.create () in
+  let wait_while condition =
+    while condition () do
+      Condition.wait changed lock
+    done
+  in
+  let send job =
+    let result = answer files job in
+    Mutex.protect writer (fun () -> reply output job.id result)
+  in
+  let rec worker () =
+    let job =
+      Mutex.protect lock (fun () ->
+          wait_while (fun () -> Queue.is_empty jobs && not !closing);
+          Queue.take_opt jobs)
+    in
+    match job with
+    | None -> ()
+    | Some job ->
+        (try send job with Sys_error _ -> ());
+        Mutex.protect lock (fun () ->
+            decr pending;
+            Condition.broadcast changed);
+        worker ()
+  in
+  let stop () =
+    Mutex.protect lock (fun () ->
+        closing := true;
+        Condition.broadcast changed);
+    List.iter Domain.join !workers
+  in
+  Fun.protect ~finally:stop (fun () ->
+      while true do
+        let job = request input in
+        if job.operation = 'W' then begin
+          Mutex.protect lock (fun () -> wait_while (fun () -> !pending > 0));
+          send job
+        end
+        else
+          Mutex.protect lock (fun () ->
+              wait_while (fun () -> !pending = width);
+              if !pending = List.length !workers then
+                workers := Domain.spawn worker :: !workers;
+              incr pending;
+              Queue.add job jobs;
+              Condition.broadcast changed)
+      done)
 
 (* On the POSIX hosts of [Files], a file descriptor is its number. *)
 external number : Unix.file_descr -> int = "%identity"
@@ -69,9 +141,5 @@ let serve files start =
       close_out_noerr output;
       Sys.set_signal Sys.sigpipe previous)
     (fun () ->
-      try
-        while true do
-          reply output (request files input)
-        done
-      with End_of_file | Sys_error _ -> ());
+      try dispatch files input output with End_of_file | Sys_error _ -> ());
   pid

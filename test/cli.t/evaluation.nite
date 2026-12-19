@@ -1,5 +1,7 @@
-# Run each job twice: once with a recording function and once with an
-# operation that a Midnite handler answers. Both give the argument back.
+import Task
+
+# Compare a recording function with both immediate and suspended answers
+# to the same operation. All three give the argument back.
 fun choose(note, name) =
   let chosen = note(name) in
   fn (_, _) -> note("call " <> chosen)
@@ -100,19 +102,20 @@ effect Trace =
   fun note_int(n : Int) : Int
 end
 
-fun trace(job) =
+fun report(pause) =
   let
-    Pair(_, reversed) =
-      handle job() with seen = []
-      | note_text(text) -> Pair(text, text :: seen)
-      | note_int(n) -> Pair(n, Int.to_string(n) :: seen)
-      end
+    fun trace(job) =
+      let
+        Pair(_, reversed) =
+          handle job() with seen = []
+          | note_text(text) -> let Unit = pause() in Pair(text, text :: seen)
+          | note_int(n) -> let Unit = pause() in Pair(n, Int.to_string(n) :: seen)
+          end
+      in
+      reversed
+      |> List.reverse()
+      |> List.join(~separator = ", ")
   in
-  reversed
-  |> List.reverse()
-  |> List.join(~separator = ", ")
-
-main =
   [
     "direct: " <> trace(fn () -> direct(note_text)),
     "piped: " <> trace(fn () -> piped(note_text)),
@@ -128,3 +131,6 @@ main =
     "loop: " <> trace(fn () -> loop(note_int))
   ]
   |> List.join(~separator = "\n")
+
+suspended = Task.simulate(fn () -> report(Task.yield))
+main = report(fn () -> Unit)

@@ -75,4 +75,9 @@
 (rule
  (alias runtest)
  (action
+  (diff Task.md generated/Task.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Unit.md generated/Unit.md)))
