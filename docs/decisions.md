@@ -313,6 +313,19 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   handlers. Only the type of the selected `main` asks the host to call it.
   A runtime tag would run a `Program` of the user's own, and a check for a
   call of `Cli.program` in the source would miss a value from another file.
+- **[File grants](effects.md#file-permissions) belong to the host, not to
+  the type of a function.** A function that needs to write a file can be
+  passed a path it may not write. Refusing to start the program would also
+  refuse the code it has for dealing with that failure. Granting read access
+  with write access would let a program that delivers a report inspect
+  earlier reports too.
+- **Open each name relative to an open directory.** Resolving a path, checking
+  it and then opening it by name leaves time for a symbolic link to take the
+  place of a directory. `openat` with `O_NOFOLLOW` protects only the last
+  name, so make each name the last in turn, starting with the grant itself.
+  A hard link is not a symbolic link: changing the contents of a file by one
+  name changes what another name reads. Refuse files with more than one link
+  and check the open file before truncating it.
 - **`midnite run` runs the program on a second thread, from a script of its
   own.** A thread is the only stack whose size Node.js lets a program choose.
   Its `--stack-size` flag moves the mark that V8 stops at and not the stack

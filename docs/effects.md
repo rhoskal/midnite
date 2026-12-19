@@ -145,7 +145,6 @@ end
 
 effect Write =
   fun write(path : String, ~contents : String) : Result<Unit, Error>
-  fun remove(path : String) : Result<Unit, Error>
 end
 ```
 
@@ -285,8 +284,8 @@ fun with_sources(files : List<Source>, run : () uses File.Read, e -> a) uses e :
 An index generator's `with_sources(sample, render)` is pure. Supplying
 `update` instead still needs `File.Write`. Splitting listing into a third
 group saves one forwarding branch here, but every function that both lists
-and reads must then say so. Group boundaries are a library decision, as is
-whether removal belongs with writing.
+and reads must then say so. Group boundaries are a library decision. There
+is no operation for deleting a file.
 
 ### State without a reference
 
@@ -298,7 +297,6 @@ fun count_writes(run) =
   handle run() with count = 0
   | File.write(path, contents) ->
       Pair(File.write(path, ~contents), count + 1)
-  | File.remove(path) -> Pair(File.remove(path), count)
   end
 ```
 
@@ -310,7 +308,7 @@ The operation's caller gets only `answer`. The whole expression gives
 one type. Without a state binding there are no extra pairs.
 
 This counts attempted writes, including ones the outer handler denies. It
-forwards both operations, so it still needs `File.Write`. A handler that
+forwards the write, so it still needs `File.Write`. A handler that
 records proposed edits and does not forward them removes that requirement.
 A handler for both groups can make a change visible to the next read:
 
@@ -321,7 +319,6 @@ fun with_files(initial, run) =
   | File.read(path) -> Pair(Memory.read(files, ~path), files)
   | File.write(path, contents) ->
       Pair(Ok(Unit), Memory.put(files, ~path, ~contents))
-  | File.remove(path) -> Memory.remove(files, ~path)
   end
 ```
 
@@ -400,6 +397,28 @@ main = Cli.program(start)
   supported write returning `Err(File.Denied(path))`. A type promising to
   use only `File.Write` is not permission to write every path. The host's
   policy and any sandbox are separate from effect inference.
+
+### File permissions
+
+`File.Read` groups listing a directory with reading a file. `File.Write`
+lets a program create or replace the contents of a file. Neither grants
+access to a path. `midnite run` will accept `--allow-read=PATH` and
+`--allow-write=PATH` independently, each repeatable and each empty by
+default. A program that checks an index needs to read both the sources and
+the old index. Updating it needs a separate write grant for the index,
+not for the sources.
+
+The [host](../lib/host/files.ml) holds each granted directory open. A
+file grant holds the parent and a single name. The file need not exist yet:
+a permitted read can report `Missing` and a permitted write can create it.
+This must not become a directory grant if a directory of that name later
+appears. Match whole components before doing any lookup for a request.
+A path outside the grants gives `Denied` whether it exists or not.
+
+This policy is for the operations of a managed program. It is not an OS
+sandbox for untrusted code. It does not restrict how the compiler reads
+sources, where Node.js loads a module, or what the user connects to the
+standard streams. A grant trusts the mounted filesystem and its contents.
 
 ## Invocation inference
 
@@ -809,8 +828,10 @@ for every instantiation.
      [interactive greeting](../test/cli.t/command/Ask.nite) needs both
      groups. Its [transcript](../test/cli.t/command/transcript.nite) needs
      neither.
-   - **Files (planned).** Run the index generator against the filesystem
-     without a translator.
+   - **[File permissions](#file-permissions) (built, internal).** Separate
+     read and write grants, both empty by default.
+   - **Files (planned).** Connect `File` and the command-line options to the
+     host. Run the index generator against the filesystem without a translator.
 6. **Structured concurrency later.** Suspension, scheduling, cancellation,
    resource lifetimes and how child tasks inherit handlers are not settled.
    Neither concurrency nor a type class mechanism is a prerequisite here.
