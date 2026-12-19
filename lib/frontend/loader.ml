@@ -28,6 +28,7 @@ let reserved =
     "Unit";
     "Cli";
     "Console";
+    "File";
   ]
 
 let defaults =

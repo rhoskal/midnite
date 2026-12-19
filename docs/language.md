@@ -8,8 +8,9 @@ and constraints on what they are generic in, in one file or in several
 and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. The compiler checks [what a call needs](#invocation-requirements)
 and compiles operations as functions. [Handlers](#handlers) answer them.
-A [command-line program](#command-line-programs) can read and write lines
-of text and return an exit status.
+A [command-line program](#command-line-programs) can use the console,
+read and write [files with permission](#files-and-permissions) and return
+an exit status.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -969,7 +970,8 @@ when it is called.
 For a larger example, the [indexer](../test/cli.t/index/Indexer.nite)
 reads and writes files. Its [handlers](../test/cli.t/index/Memory.nite)
 store the files in a list, replace a single read with a draft, count
-attempted writes or deny them. None reaches the filesystem.
+attempted writes or deny them. Its
+[in-memory tests](../test/cli.t/index/Example.nite) need no file permissions.
 
 ## Command-line programs
 
@@ -1071,6 +1073,74 @@ The type is `fun greet() uses Console.Read, Console.Write : Result<Unit,
 Console.Error>`. If the prompt fails there is no read. If the read fails
 there is no greeting. Compare [a command](../test/cli.t/command/Ask.nite)
 with [a transcript](../test/cli.t/command/transcript.nite) of the same calls.
+
+### Files and permissions
+
+**A command-line program has no file access by default.** A `uses File.Read`
+in a signature says the call needs a handler for that group. It gives no
+permission to read a particular file. The same goes for `File.Write`.
+
+```
+import Cli
+import File
+
+fun copy(source, ~target) =
+  let Ok(contents) <- File.read(source) in
+  File.write(target, ~contents)
+
+fun start() =
+  match copy("original", ~target = "copy.txt") with
+  | Ok(Unit) -> Cli.Success
+  | Err(File.Denied(path)) -> Cli.Failure("Denied: " <> path)
+  | Err(_) -> Cli.Failure("Copy failed.")
+  end
+
+main = Cli.program(start)
+```
+
+`copy` needs `File.Read, File.Write` and returns a `Result<Unit, File.Error>`.
+With `original` a readable text file, try these commands:
+
+| Command | Result |
+|---|---|
+| `midnite run copy.nite` | `Denied: original` |
+| `midnite run copy.nite --allow-write=copy.txt` | `Denied: original`; the failed read skips the write |
+| `midnite run copy.nite --allow-read=original` | `Denied: copy.txt` |
+| `midnite run copy.nite --allow-read=original --allow-write=copy.txt` | Copies the file if the operating system allows it |
+
+- **`--allow-read=PATH` and `--allow-write=PATH` are independent.** Repeat
+  either option for more paths. An existing directory grants its whole tree.
+  A file name grants just that name in its directory, even if the file is
+  yet to be created. It does not grant a listing of the directory. `.`
+  grants the working directory and everything below it.
+- **Paths are relative to the working directory of the command,** not the
+  source file or the compiled program. An absolute path starts at `/`.
+  The host reduces `.` and `..` before looking anything up, and compares
+  whole names: `src` does not include `src-old` or `src/../other`.
+  Empty paths and paths containing NUL are denied.
+- **A grant holds a directory open,** the parent in the case of a file.
+  The host follows no symbolic links, even in a grant. Use the physical
+  path. It only reads and writes regular files with a single hard link.
+  A grant the host cannot open gives no access.
+- **A refusal gives `Err(File.Denied(path))`,** with the path as the caller
+  wrote it. It does not say whether an ungranted file exists. A permitted
+  lookup of a missing file gives `Err(File.Missing(path))`. The program
+  chooses how to report either, if at all. This is different from a group
+  the host cannot answer, which prevents the action from starting.
+
+[`File.list(directory)`](library/File.md) and `File.read(path)` belong to
+`File.Read`. A listing gives the immediate names, not paths, in no particular
+order. A read gives the whole text as UTF-8, including a byte order mark and
+line endings if present. Invalid text or a name that is not UTF-8 gives
+`Err(File.InvalidUtf8(path))`. `File.write(path, ~contents)` belongs to
+`File.Write`. It creates or overwrites a file without adding a newline or
+creating any directories. A failed write can have changed the file.
+
+These grants govern the standard `File` operations of `midnite run`. They
+are **not a sandbox for untrusted code**. They do not restrict the compiler's
+own file access, Node.js or the standard streams. A [handler](#handlers)
+can answer a call without going to the host. If it forwards the call, the
+same permission check applies.
 
 ## Type declarations
 
@@ -2439,9 +2509,10 @@ main = Float.round(Shape.area(Circle(2.0)))
 - **Only the files that the entry reaches are read.** A broken file that
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
-  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair`, `Unit`, `Cli`
-  and `Console`. A program cannot have a module with one of these names, or
-  with a name that starts with one of them and a dot, such as `List.Extra`.
+  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair`, `Unit`, `Cli`,
+  `Console` and `File`. A program cannot have a module with one of these
+  names, or with a name that starts with one of them and a dot, such as
+  `List.Extra`.
   Only `Bool` has no [module](#the-standard-library) yet.
 
 ### Imports
@@ -2476,8 +2547,8 @@ import Geometry.Point as Point exposing (Point)
   a type or an [effect group](#invocation-requirements). A type followed by
   `(..)` comes with all of its constructors. A constructor cannot be listed
   on its own.
-- **An import can list a group, its operations, or both.** If `File` exposes
-  `Read(..)` with the operations `read` and `list`, these imports give the
+- **An import can list a group, its operations, or both.** `File` exposes
+  `Read(..)` with the operations `read` and `list`. These imports give the
   following names, **in addition** to `File.Read`, `File.read` and `File.list`:
 
   | Import | Names available without `File.` |
@@ -2575,8 +2646,8 @@ fun to_int(id) =
   can neither build one nor take one apart, nor read or update a
   [field](#fields) of one.
 - **An effect group is exposed with all of its operations or kept private.**
-  Write `module File exposing (Read(..))`. Unlike an [import](#imports),
-  a header cannot list `Read` alone or list an operation separately.
+  Write `module Clock exposing (Time(..))`. Unlike an [import](#imports),
+  a header cannot list `Time` alone or list an operation separately.
 - **Outside its module, a `match` on an opaque type** can use only a name or
   `_`.
 - **An opaque type keeps `==` outside its module.** Whether a type will be
@@ -2995,10 +3066,11 @@ there is nothing to install and its version is the compiler's.
 [`String`](library/String.md), [`Char`](library/Char.md),
 [`List`](library/List.md), [`Option`](library/Option.md),
 [`Result`](library/Result.md), [`Pair`](library/Pair.md) and
-[`Unit`](library/Unit.md). The other modules, [`Cli`](library/Cli.md) and
-[`Console`](library/Console.md), need an [import](#imports). A page has
-every type, group, operation and function that its module exposes: how it
-is declared, what it gives, and examples of it.
+[`Unit`](library/Unit.md). The other modules, [`Cli`](library/Cli.md),
+[`Console`](library/Console.md) and [`File`](library/File.md), need an
+[import](#imports). A page has every type, group, operation and function
+that its module exposes: how it is declared, what it gives, and examples
+of it.
 
 ```
 fun half(n) =
@@ -3149,7 +3221,8 @@ type Result<value, error> =
   `Result.Result<Int, String>`, and never needs to be. A message prints
   `Option<Int>`.
 - **`List.first`, `List.last`, `List.at` and `List.find` return an
-  `Option`.** The operations of [the console](#the-console) return a `Result`.
+  `Option`.** The operations of [the console](#the-console) and of
+  [`File`](#files-and-permissions) return a `Result`.
   An arithmetic operation with no answer still
   [stops the program](#failures-at-run-time).
   [Which of the two a function returns](#failures-and-effects) is settled.
@@ -4084,7 +4157,11 @@ its own, beside a small module that imports the entry, and removes the
 directory afterwards. For a [command-line program](#command-line-programs)
 that module calls `Cli.run` with a frame for just the groups the action
 needs, and reports a `Cli.Failure` to the launcher. Only that module
-contains the host answers. Otherwise it prints `main`. For a list or a
+contains the host answers. File operations go over a private connection to
+`midnite run`, which holds the grants. Without grants there is no connection
+and the host answers `Denied` directly.
+
+For an ordinary `main` the module prints its value. For a list or a
 value of a declared type that small module holds a `$show` helper and a
 description of the types that `main` is made of, because JavaScript cannot
 tell an `Int` from a `Float`. A second script starts it on the thread with
@@ -4214,15 +4291,11 @@ A string that spans lines will be written between `"""`, as in Elixir. Today
 a string ends on the line it starts on, and `"""` is an error that says so.
 What happens to the indentation of the lines is not decided.
 
-### Host operations and native code
+### Native code
 
-- **File operations are planned.** `midnite run` will deny all file
-  operations unless given `--allow-read=PATH` or `--allow-write=PATH`.
-  These are [separate permissions](effects.md#file-permissions), not a
-  consequence of the groups that the action needs.
-- **Native code is the real target,** generated by hand rather than through
-  LLVM. JavaScript is the stepping stone, and its limits are not the
-  language's.
+**Native code is the real target,** generated by hand rather than through
+LLVM. JavaScript is the stepping stone, and its limits are not the
+language's.
 
 ### A doc comment on a constructor
 

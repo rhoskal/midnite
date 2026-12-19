@@ -25,12 +25,17 @@ type helper =
   | Retry_io
   | Line_reader
   | Write_line
+  | File_request
+  | File_list
+  | File_read
+  | File_write
 
 let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
     Is_int; Is_float; Compare; Perform; Retry_io; Line_reader; Write_line;
+    File_request; File_list; File_read; File_write;
   ]
 [@@ocamlformat "disable"]
 
@@ -62,6 +67,10 @@ let name helper =
   | Retry_io -> "$retry_io"
   | Line_reader -> "$line_reader"
   | Write_line -> "$write_line"
+  | File_request -> "$file_request"
+  | File_list -> "$file_list"
+  | File_read -> "$file_read"
+  | File_write -> "$file_write"
 
 let requires helper =
   match helper with
@@ -72,8 +81,11 @@ let requires helper =
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
   | Line_reader | Write_line -> [ Retry_io ]
-  | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons | Length
-  | Offset | Space | Is_int | Is_float | Compare | Perform | Retry_io ->
+  | File_list -> [ File_request; List ]
+  | File_read | File_write -> [ File_request ]
+  | File_request | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty
+  | Cons | Length | Offset | Space | Is_int | Is_float | Compare | Perform
+  | Retry_io ->
       []
 
 let source helper =
@@ -444,5 +456,60 @@ function $retry_io(error) {
     }
   }
   return $Result.Ok($Unit.Unit);
+}
+|}
+  | File_request ->
+      (* [File_host] in the command holds the grants. Only the descriptor of
+         a private blocking socket comes to the runner. The lengths are in
+         bytes; a path may contain a newline, and contents may include NUL. *)
+      {|function $file_request(operation, path, contents, decode) {
+  const fd = $worker.workerData;
+  if (!Number.isInteger(fd) || fd < 3) {
+    return $Result.Err($File.Denied(path));
+  }
+  const name = Buffer.from(path);
+  const data = Buffer.from(contents);
+  const header = Buffer.alloc(9);
+  header[0] = operation.charCodeAt(0);
+  header.writeUInt32BE(name.length, 1);
+  header.writeUInt32BE(data.length, 5);
+  $fs.writeFileSync(fd, header);
+  $fs.writeFileSync(fd, name);
+  $fs.writeFileSync(fd, data);
+
+  function receive(length) {
+    const bytes = Buffer.alloc(length);
+    let offset = 0;
+    while (offset < length) {
+      const n = $fs.readSync(fd, bytes, offset, length - offset, null);
+      if (n === 0) {
+        throw new Error("the file host stopped responding");
+      }
+      offset += n;
+    }
+    return bytes;
+  }
+  const length = receive(4).readInt32BE(0);
+  const text = receive(Math.abs(length)).toString("utf8");
+  if (length < 0) {
+    return $Result.Err($File[text](path));
+  }
+  return $Result.Ok(decode(text));
+}
+|}
+  | File_list ->
+      {|function $file_list(directory) {
+  return $file_request("L", directory, "", names =>
+    $list(names === "" ? [] : names.split("\0")));
+}
+|}
+  | File_read ->
+      {|function $file_read(path) {
+  return $file_request("R", path, "", text => text);
+}
+|}
+  | File_write ->
+      {|function $file_write(path, contents) {
+  return $file_request("W", path, contents, () => $Unit.Unit);
 }
 |}

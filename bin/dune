@@ -1,10 +1,20 @@
 (executable
  (name main)
  (public_name midnite)
- (libraries common frontend semantics backend docs standard_library cmdliner)
+ (libraries
+  common
+  frontend
+  semantics
+  backend
+  docs
+  host
+  standard_library
+  cmdliner
+  unix)
  (modules
   main
   cli
+  file_host
   cmd_build
   cmd_check
   cmd_docs

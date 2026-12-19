@@ -325,7 +325,9 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   name, so make each name the last in turn, starting with the grant itself.
   A hard link is not a symbolic link: changing the contents of a file by one
   name changes what another name reads. Refuse files with more than one link
-  and check the open file before truncating it.
+  and check the open file before truncating it. Node.js has no `openat`.
+  Keep the grants in the command, with a private connection for requests,
+  rather than weaken the policy for the JavaScript backend.
 - **`midnite run` runs the program on a second thread, from a script of its
   own.** A thread is the only stack whose size Node.js lets a program choose.
   Its `--stack-size` flag moves the mark that V8 stops at and not the stack
@@ -1941,12 +1943,11 @@ as chosen parses without conflicts. These are the walls nearby:
   no program.
 - **The names of future standard modules.** The names of the modules of the
   library and `Bool` are reserved, and every dotted name under them. A later
-  `Dict`, `Set` or [`File`](effects.md) would take a name that a program may
-  already use for a module of its own,
-  and that program would stop compiling. Open: whether the library grows
-  only under the names it has, whether it gets one more name of its own to
-  grow under, or whether a program's own modules go under a prefix once
-  there are packages.
+  `Dict` or `Set` would take a name that a program may already use for a
+  module of its own, and that program would stop compiling. Open: whether
+  the library grows only under the names it has, whether it gets one more
+  name of its own to grow under, or whether a program's own modules go
+  under a prefix once there are packages.
 - **What `midnite lint` asks for.** The command is a stub. Its first rule is
   known: a function that returns a `Bool` ends in `?`. Open: whether a rule
   can be turned off, for a file or for a line; whether `lint` only reports or

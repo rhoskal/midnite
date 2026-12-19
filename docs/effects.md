@@ -10,7 +10,9 @@ including effect groups, operation signatures, `uses` and
 built. The JavaScript backend compiles operations and passes
 [the caller's handlers](#calling-convention). `midnite run` launches
 [managed programs](#managed-programs) and supplies
-[console input and output](language.md#the-console). Files are still planned.
+[console input and output](language.md#the-console) and
+[file operations](language.md#files-and-permissions). File access is denied
+by default.
 See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
@@ -22,7 +24,7 @@ fun load_all(paths) =
   List.map(paths, File.read)
 ```
 
-The aim is for that to be the whole definition. The compiler infers:
+With `import File` that is the whole definition. The compiler infers:
 
 ```midnite
 fun load_all(paths : List<String>) uses File.Read : List<Result<String, File.Error>>
@@ -366,7 +368,7 @@ with the caller's handlers and returns its `Cli.Exit` as a value. This
 lets a [test](../test/cli.t/command/Verify.nite) supply a handler for a
 [program](../test/cli.t/command/Check.nite) the host cannot run on its own.
 
-The filesystem in this example is still planned:
+Here is the planned read-only command for the indexer:
 
 ```midnite
 import Cli
@@ -402,7 +404,7 @@ main = Cli.program(start)
 
 `File.Read` groups listing a directory with reading a file. `File.Write`
 lets a program create or replace the contents of a file. Neither grants
-access to a path. `midnite run` will accept `--allow-read=PATH` and
+access to a path. `midnite run` accepts `--allow-read=PATH` and
 `--allow-write=PATH` independently, each repeatable and each empty by
 default. A program that checks an index needs to read both the sources and
 the old index. Updating it needs a separate write grant for the index,
@@ -414,6 +416,14 @@ a permitted read can report `Missing` and a permitted write can create it.
 This must not become a directory grant if a directory of that name later
 appears. Match whole components before doing any lookup for a request.
 A path outside the grants gives `Denied` whether it exists or not.
+
+The [runner](../lib/backend/runtime.ml) sends the operation and its arguments
+on a private connection to the [command](../bin/file_host.ml). Only the
+command needs the [directory operations](../lib/host/file_stubs.c) that let
+it look up one name at a time without following symbolic links. Neither the
+granted directories nor their names go into the generated program. With no
+grants for the groups the action needs, there is no connection: the runner
+can answer `Denied` itself.
 
 This policy is for the operations of a managed program. It is not an OS
 sandbox for untrusted code. It does not restrict how the compiler reads
@@ -828,10 +838,10 @@ for every instantiation.
      [interactive greeting](../test/cli.t/command/Ask.nite) needs both
      groups. Its [transcript](../test/cli.t/command/transcript.nite) needs
      neither.
-   - **[File permissions](#file-permissions) (built, internal).** Separate
-     read and write grants, both empty by default.
-   - **Files (planned).** Connect `File` and the command-line options to the
-     host. Run the index generator against the filesystem without a translator.
+   - **[Files and permissions](#file-permissions) (built).** The host answers
+     `File.Read` and `File.Write` under separate grants, both empty by default.
+   - **Index generator (planned).** Run it against the filesystem without
+     a translator.
 6. **Structured concurrency later.** Suspension, scheduling, cancellation,
    resource lifetimes and how child tasks inherit handlers are not settled.
    Neither concurrency nor a type class mechanism is a prerequisite here.
@@ -903,9 +913,16 @@ reading under an inner clock and takes another in an outer answer. The
 forwarding, failure without rollback, escaping snapshots and 100,000
 updates from a loop in another module.
 
-The [indexer](../test/cli.t/index/Indexer.nite) uses a
-[test module](../test/cli.t/index/File.nite) for one directory, not a
-host implementation. Its [handlers](../test/cli.t/index/Memory.nite) keep
+The [file tests](../test/test_files.ml) check grants for a tree and a single
+file, parent traversal, links, special files, replacing a directory after a
+grant and reusing descriptor numbers after a run. The CLI tests
+[copy a file](../test/cli.t/files/Copy.nite) under all four combinations of
+permissions, then [use all four groups](../test/cli.t/files/access.nite) in
+one action. A [read-only caller](../test/cli.t/files/preview.nite) imports
+the writable command and supplies its own answer for the write.
+
+The [indexer](../test/cli.t/index/Indexer.nite) uses the standard
+[`File`](library/File.md). Its [handlers](../test/cli.t/index/Memory.nite) keep
 the files in memory. The test supplies the real library sources in reverse
 order and compares the entire Markdown index with the one from
 `midnite docs --library`. Starting with no index,
@@ -965,7 +982,7 @@ expressed the contract without a bound between variables. The tests for
 The evidence below came from separate experiments, not a single compiler.
 The execution probes translated limited source forms to pure Midnite or
 used handwritten JavaScript. The independent inference checker did not
-execute programs. Cases with host file operations are still targets.
+execute programs.
 
 - **Sequencing.** Test the pure `pair_results` above with different success
   types, first and second failures, a pure `Option` block inside a `Result`

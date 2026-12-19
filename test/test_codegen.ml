@@ -530,6 +530,37 @@ main = Cli.program(start)|}
   check bool "a reader needs no writer" false (contains "$write_line" script);
   check bool "a reader needs no Unit" false (contains "$Unit" script)
 
+let test_file_frames () =
+  let frame group =
+    let source =
+      Printf.sprintf
+        "import File as Disk exposing (Read, Write)\n\
+         import Cli\n\
+         fun start() uses %s : Cli.Exit = Cli.Success\n\
+         main = Cli.program(start)"
+        group
+    in
+    let compiled, script = for_run [ ("test.nite", source) ] in
+    List.iter
+      (fun (name, source) -> check bool name false (contains "node:" source))
+      (("entry", compiled.entry) :: compiled.modules);
+    check bool "the runner has the error constructors" true
+      (List.mem_assoc "midnite/File.mjs" compiled.modules);
+    check bool "the runner asks the host" true
+      (contains "$worker.workerData" script);
+    script
+  in
+  let read = frame "Read" and write = frame "Write" in
+  check bool "both operations, in declaration order" true
+    (contains {|"File.Read": [$file_list, $file_read]|} read);
+  check bool "a listing makes a list" true (contains "function $list(" read);
+  check bool "no writer" false (contains "$file_write" read);
+  check bool "no Unit" false (contains "$Unit" read);
+  check bool "write group" true (contains {|"File.Write": [$file_write]|} write);
+  check bool "a write returns Unit" true (contains "$Unit.Unit" write);
+  check bool "no reader" false (contains "$file_read" write);
+  check bool "no lists" false (contains "$list" write)
+
 (* The runner is a module of its own, so it shares no name with the program:
    whatever the program defines, the runner reaches [console] all the same. *)
 let test_runner_leaves_node_names_to_the_program () =
@@ -681,6 +712,7 @@ let test_launcher_asks_for_a_stack () =
   check bool "the thread gets them" true
     (contains
        {|const program = new Worker(process.argv[2], {
+  workerData: process.argv[3] === undefined ? null : Number(process.argv[3]),
   resourceLimits: { stackSizeMb: 256 },
 });|}
        Codegen.launcher)
@@ -5215,6 +5247,7 @@ export { main };
           test_case "runs a command through Cli" `Quick test_run_command;
           test_case "the host is the outermost handler" `Quick test_host_frame;
           test_case "a reader without a writer" `Quick test_input_frame;
+          test_case "only the required file operations" `Quick test_file_frames;
           test_case "includes the modules the runner needs" `Quick
             test_runner_imports_library;
           test_case "is an import and a line" `Quick

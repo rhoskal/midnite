@@ -35,6 +35,11 @@
 (rule
  (alias runtest)
  (action
+  (diff File.md generated/File.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Float.md generated/Float.md)))
 
 (rule

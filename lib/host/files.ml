@@ -158,7 +158,8 @@ let file files path ~writing f =
   access files grants path ~listing:false ~failure (fun directory rest ->
       match List.rev rest with
       | [] -> Error IsDirectory
-      | _ when names_directory path -> Error NotDirectory
+      | _ when names_directory path ->
+          using (descend directory rest) (fun _ -> Error IsDirectory)
       | name :: parents ->
           let opened =
             using

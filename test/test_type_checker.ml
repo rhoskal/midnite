@@ -13372,6 +13372,34 @@ main = f('a')|});
           test_case "Console needs an import" `Quick
             (rejects "1:8: the module `Console` is not imported"
                "main = Console.write_line(\"hi\")");
+          test_case "File needs an import" `Quick
+            (rejects "1:8: the module `File` is not imported"
+               "main = File.read(\"config\")");
+          test_case "a read cannot happen in an initializer" `Quick
+            (rejects
+               "2:8: this needs `File.Read`, but computing the top-level value \
+                `main` must be pure"
+               "import File\nmain = File.list(\".\")");
+          test_case "a file write names the contents" `Quick
+            (rejects
+               "2:30: the argument `contents` of `File.write` is passed by name"
+               "import File\nfun save() = File.write(\"a\", \"b\")\nmain = 1");
+          test_case "a read handler must also answer list" `Quick
+            (rejects
+               "2:8: this `handle` does not answer `File.list` of `File.Read`"
+               "import File\n\
+                main = handle File.read(\"a\") with | File.read(_) -> \
+                Ok(\"a\") end");
+          test_case "a file writer passed on through a read-only plan" `Quick
+            (has_signature "plan"
+               "fun plan(path : String) uses F.Read : () uses F.Write -> \
+                Result<Unit, F.Error>"
+               "import File as F\n\
+                fun plan(path) =\n\
+               \  let contents = F.read(path) |> Result.with_default(~fallback \
+                = \"\") in\n\
+               \  fn () -> F.write(path, ~contents)\n\
+                main = 0");
           test_case "output cannot happen in an initializer" `Quick
             (rejects
                "2:8: this needs `Console.Write`, but computing the top-level \

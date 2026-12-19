@@ -180,6 +180,149 @@ CRLF across reads, and preserve a byte order mark, NUL and a lone CR.
   > assert.deepEqual(output, Buffer.from(`[${a}]\n[${b}]\ninvalid\n[${last}]\n`));
   > '
 
+File operations are supported, but no path is granted by default. The
+program gets a Denied even for a missing file, and decides its own exit.
+A grant for the target says nothing about reading the source.
+
+  $ midnite check files/Copy.nite
+  fun copy(source : String, ~target : String) uses F.Write, Read : Result<Unit, F.Error>
+  fun start() uses F.Write, Read : Cli.Exit
+  main : Cli.Program<() uses F.Write, Read -> Cli.Exit>
+  $ midnite build files/Copy.nite -o built/Copy.mjs
+  Compiled files/Copy.nite to built/Copy.mjs
+  $ node built/Copy.mjs
+  $ midnite test files/Copy.nite
+  files/Copy.nite has no examples to run
+  $ midnite run files/Copy.nite >out.txt 2>err.txt
+  [1]
+  $ test ! -s out.txt
+  $ cat err.txt
+  Denied: original
+  $ midnite run files/Copy.nite --allow-read=original
+  Missing: original
+  [1]
+  $ printf 'hello' > original
+  $ midnite run files/Copy.nite --allow-write=copy.txt
+  Denied: original
+  [1]
+  $ midnite run files/Copy.nite --allow-read=original
+  Denied: copy.txt
+  [1]
+  $ midnite check files/preview.nite
+  fun start() uses File.Read : Cli.Exit
+  main : Cli.Program<() uses File.Read -> Cli.Exit>
+  $ midnite run files/preview.nite --allow-read=original --allow-write=copy.txt
+  $ test ! -e copy.txt
+  $ midnite run files/Copy.nite --allow-read=original --allow-write=copy.txt
+  $ cmp original copy.txt
+  $ midnite run files/Copy.nite --allow-write= --allow-read=original 2>&1 | grep '^midnite:'
+  midnite: option --allow-write: expected a non-empty path
+
+A grant does not supply another module's Write. The runner checks all the
+required groups before opening any grants, even for an earlier operation.
+
+  $ cat > other.nite <<'EOF'
+  > import Cli
+  > import File
+  > effect Write = fun save() : Unit end
+  > fun start() =
+  >   let
+  >     first = File.write("copy.txt", ~contents = "not this")
+  >     Unit = save()
+  >   in
+  >   Cli.Success
+  > main = Cli.program(start)
+  > EOF
+  $ midnite run other.nite --allow-write=copy.txt 2>err.txt
+  [123]
+  $ head -1 err.txt
+  other.nite:10:1: error: the action in `main` needs `Write`, which `midnite run` does not provide
+  $ cmp original copy.txt
+
+A bad read skips the write. A large file crosses the connection both ways,
+including its byte order mark, NUL, CRLF and last line without a newline.
+
+  $ printf '\377' > original
+  $ midnite run files/Copy.nite --allow-read=original --allow-write=copy.txt
+  Not UTF-8: original
+  [1]
+  $ test "$(cat copy.txt)" = hello
+  $ node -e 'process.stdout.write("\uFEFFhello\0\r\n" + "😀".repeat(100000))' > original
+  $ midnite run --allow-read=original --allow-write=copy.txt files/Copy.nite
+  $ cmp original copy.txt
+
+Even with both standard descriptors closed, the file channel is separate.
+
+  $ printf 'second' > original
+  $ midnite run files/Copy.nite --allow-read=original --allow-write=copy.txt <&- >&-
+  $ cmp original copy.txt
+
+Use all four host groups. Only a directory grant allows listing. Grants can
+be repeated. Read and write stay separate even on a file just created.
+
+  $ mkdir -p box/sub box-other
+  $ printf 'contents' > box/sub/one
+  $ printf 'private' > box-other/one
+  $ midnite check files/access.nite | tail -1
+  main : Cli.Program<() uses Console.Read, Console.Write, File.Read, File.Write -> Cli.Exit>
+  $ printf 'list box\nread box/sub/one\nwrite box/new\n' | midnite run files/access.nite
+  denied: box
+  denied: box/sub/one
+  denied: box/new
+  $ midnite run files/access.nite --allow-read=box/sub --allow-write=box/new --allow-write='box/with space' --allow-read='box/with space' <<'EOF'
+  > list box
+  > list box/sub
+  > read box/sub/one
+  > write box/sub/one
+  > write box/new
+  > read box/new
+  > write box/with space
+  > read box/with space
+  > read box/sub
+  > list box/sub/one
+  > read box/sub/absent
+  > EOF
+  denied: box
+  one
+  contents
+  denied: box/sub/one
+  written
+  denied: box/new
+  written
+  saved
+  directory: box/sub
+  not a directory: box/sub/one
+  missing: box/sub/absent
+  $ test "$(cat box/new)" = saved
+  $ test "$(cat box/sub/one)" = contents
+
+A sibling with the same prefix, a parent traversal, a link in the middle,
+a hard link and a dangling link are not ways to reach outside the tree.
+
+  $ ln -s ../box-other box/link
+  $ ln -s ../box-other/new box/dangling
+  $ ln box-other/one box/hard
+  $ midnite run files/access.nite --allow-read=box --allow-write=box <<'EOF'
+  > read box-other/one
+  > write box/../box-other/one
+  > list box/link
+  > write box/link/new
+  > read box/hard
+  > write box/hard
+  > write box/dangling
+  > read box/sub/one
+  > EOF
+  denied: box-other/one
+  denied: box/../box-other/one
+  denied: box/link
+  denied: box/link/new
+  denied: box/hard
+  denied: box/hard
+  denied: box/dangling
+  contents
+  $ test "$(cat box-other/one)" = private
+  $ test ! -e box-other/new
+
 A Float is printed with a decimal point and a Bool as its constructor.
 
   $ midnite run numbers.nite
@@ -2932,6 +3075,7 @@ The reference of the standard library comes out of the compiler.
   Char.md
   Cli.md
   Console.md
+  File.md
   Float.md
   Int.md
   List.md
@@ -3011,7 +3155,7 @@ staged write under two different permissions.
   fun with_files(initial : List<Source>, run : () uses F.Read, F.Write, e -> a) uses e : Pair<a, List<Source>>
   fun with_draft(draft : Source, run : () uses F.Read, e -> a) uses F.Read, e : a
   $ midnite test index/Example.nite
-  The 5 examples of index/Example.nite are `True`
+  The 4 examples of index/Example.nite are `True`
 
 Give the same handlers the actual library sources in reverse order. Only
 the test reads from disk. Compare the entire index with the one from the
@@ -3026,7 +3170,7 @@ doc comments above.
   > const directory = "../../stdlib/";
   > let files = empty;
   > for (const path of readdirSync(directory).sort()) {
-  >   if (path.endsWith(".nite")) files = put(files, path, readFileSync(directory + path, "utf8"));
+  >   if (path.endsWith(".nite")) files = put(files, "stdlib/" + path, readFileSync(directory + path, "utf8"));
   > }
   > const page = with_sources(files, render);
   > if (page.$ !== "Ok") throw new Error(JSON.stringify(page));
@@ -3192,7 +3336,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 140 examples of the standard library are `True`
+  The 146 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

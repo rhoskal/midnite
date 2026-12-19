@@ -1407,11 +1407,12 @@ let too_deep = "the recursion went too deep for the JavaScript stack"
 
 let launcher =
   Printf.sprintf
-    {|// Runs a program that the Midnite compiler made: node <this file> <program>
+    {|// Runs a program that the Midnite compiler made: node <this file> <program> [file channel]
 import process from "node:process";
 import { Worker } from "node:worker_threads";
 
 const program = new Worker(process.argv[2], {
+  workerData: process.argv[3] === undefined ? null : Number(process.argv[3]),
   resourceLimits: { stackSizeMb: %d },
 });
 
@@ -1660,6 +1661,16 @@ let providers =
       {
         library = [ "Console"; "Result"; "Unit" ];
         answers = [ ("write_line", Runtime.Write_line) ];
+      } );
+    ( "File.Read",
+      {
+        library = [ "File"; "Result" ];
+        answers = [ ("list", Runtime.File_list); ("read", Runtime.File_read) ];
+      } );
+    ( "File.Write",
+      {
+        library = [ "File"; "Result"; "Unit" ];
+        answers = [ ("write", Runtime.File_write) ];
       } );
   ]
 

@@ -81,6 +81,14 @@ type helper =
       (** [$write_line(text)]: the host answer for [Console.write_line]. Only in
           the runner, which imports Node's [fs] and the library modules that
           supply the constructors of the answer. *)
+  | File_request
+      (** [$file_request(operation, path, contents, decode)]: request one
+          operation from the command's file host. The runner has no paths of its
+          own to open and no grants to interpret. *)
+  | File_list  (** [$file_list(directory)]: the host answer for [File.list]. *)
+  | File_read  (** [$file_read(path)]: the host answer for [File.read]. *)
+  | File_write
+      (** [$file_write(path, contents)]: the host answer for [File.write]. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

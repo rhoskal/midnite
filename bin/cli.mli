@@ -60,13 +60,17 @@ val report : Common.Diagnostics.t -> unit
 
 val run_node :
   ?capture:bool ->
+  ?allow_read:string list ->
+  ?allow_write:string list ->
   (string * string) list ->
   string list ->
   (int * string, string) result
 (** [run_node files arguments] writes [files] into a directory of their own,
     each where its name says, as {!write_module} does, runs [node] with
     [arguments], which are names of files among them, and removes the directory
-    again, whatever happened. It is the exit code of [node], and with
+    again, whatever happened. [allow_read] and [allow_write] are independent
+    grants for the file host, both empty by default. Only a run with grants gets
+    a file channel. The result is the exit code of [node], and with
     [~capture:true] what it wrote to standard output, which is otherwise the
     empty text and goes where the output of the command goes. An [Error] is a
     file that could not be written, or [node] itself not being there. *)

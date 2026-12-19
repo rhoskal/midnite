@@ -131,14 +131,38 @@ let report (diagnostic : Common.Diagnostics.t) =
         diagnostic.message);
   prerr_newline ()
 
-(* The exit code a shell reports when it cannot find the command. *)
-let command_not_found = 127
+let missing_node =
+  "could not run `node`; is Node.js installed and on your PATH?"
+
+let rec wait pid =
+  match Unix.waitpid [] pid with
+  | _, WEXITED status -> status
+  | _, (WSIGNALED _ | WSTOPPED _) -> 1
+  | exception Unix.Unix_error (EINTR, _, _) -> wait pid
+
+(* A closed standard stream would let the next open take its number. A file
+   grant or the request socket must never double as console input or output.
+   Fill gaps in order, with descriptors on which that operation fails. *)
+let with_standard_streams run =
+  let rec reserve = function
+    | [] -> run ()
+    | (stream, mode) :: rest -> (
+        match Unix.fstat stream with
+        | _ -> reserve rest
+        | exception Unix.Unix_error (EBADF, _, _) ->
+            let fd = Unix.openfile "/dev/null" [ mode; O_KEEPEXEC ] 0 in
+            Fun.protect
+              ~finally:(fun () -> Unix.close fd)
+              (fun () -> reserve rest))
+  in
+  reserve Unix.[ (stdin, O_WRONLY); (stdout, O_RDONLY); (stderr, O_WRONLY) ]
 
 (* The file that takes what Node.js writes. A module is named after a Midnite
    module, which has no dash in its name, so this is the file of none. *)
 let output_file = "midnite-output.txt"
 
-let run_node ?(capture = false) files arguments =
+let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = []) files
+    arguments =
   match
     let directory = Filename.temp_dir "midnite-" "" in
     let files = if capture then (output_file, "") :: files else files in
@@ -159,18 +183,35 @@ let run_node ?(capture = false) files arguments =
       (fun () ->
         List.iter (fun (name, text) -> write_module ~directory name text) files;
         flush stdout;
-        let status =
-          Sys.command
-            (Filename.quote_command "node"
-               ?stdout:(if capture then Some (path output_file) else None)
-               (List.map path arguments))
+        let start extra =
+          let command =
+            Array.of_list ("node" :: (List.map path arguments @ extra))
+          in
+          let spawn output =
+            Unix.create_process "node" command Unix.stdin output Unix.stderr
+          in
+          if capture then
+            Out_channel.with_open_bin (path output_file) (fun channel ->
+                spawn (Unix.descr_of_out_channel channel))
+          else spawn Unix.stdout
         in
+        let pid =
+          with_standard_streams (fun () ->
+              if allow_read = [] && allow_write = [] then start []
+              else
+                Host.Files.with_grants ~read:allow_read ~write:allow_write
+                  (fun grants ->
+                    File_host.serve grants (fun fd ->
+                        start [ string_of_int fd ])))
+        in
+        let status = wait pid in
         ( status,
           if capture then
             In_channel.with_open_bin (path output_file) In_channel.input_all
           else "" ))
   with
   | exception Sys_error message -> Error message
-  | status, _ when status = command_not_found ->
-      Error "could not run `node`; is Node.js installed and on your PATH?"
+  | exception Unix.Unix_error (ENOENT, _, "node") -> Error missing_node
+  | exception Unix.Unix_error (error, operation, _) ->
+      Error (operation ^ ": " ^ Unix.error_message error)
   | ran -> Ok ran

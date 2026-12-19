@@ -36,6 +36,14 @@ For a [command-line program](docs/language.md#command-line-programs), try
 `Cli.program(start)` leaves the call to `start` to the host. The
 [interactive greeting](test/cli.t/command/Ask.nite) asks for a name.
 
+[File operations](docs/language.md#files-and-permissions) are denied by
+default. Grant reads and writes separately. To copy a text file named
+`original` to `copy.txt`:
+
+```sh
+just run run test/cli.t/files/Copy.nite --allow-read=original --allow-write=copy.txt
+```
+
 See [docs/language.md](docs/language.md) for what the language supports so far,
 [docs/library](docs/library/index.md) for the reference of the standard
 library, and [docs/decisions.md](docs/decisions.md) for the reasoning behind

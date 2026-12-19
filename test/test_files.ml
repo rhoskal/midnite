@@ -159,6 +159,8 @@ let failures () =
   with_grants ~read:[ "in" ] ~write:[ "in" ] (fun files ->
       reads "directory" (Error IsDirectory) (read files "in");
       writes "directory" (Error IsDirectory) (write files "in" ~contents:"");
+      Unix.mkdir "in/sub" 0o700;
+      reads "trailing slash" (Error IsDirectory) (read files "in/sub/");
       lists "not directory" (Error NotDirectory) (list files "in/one");
       reads "not directory" (Error NotDirectory) (read files "in/one/two");
       writes "no parent" (Error Missing) (write files "in/no/two" ~contents:"");

@@ -17,7 +17,8 @@ type Change =
   | Updated
   | Unchanged
 
-target = "index.md"
+sources = "stdlib"
+target = "docs/library/index.md"
 
 fun insert(sorted, path) =
   match sorted with
@@ -41,8 +42,9 @@ fun summary(lines, ~taken) =
 fun rows(paths, ~taken) =
   match paths with
   | [] -> Ok(List.reverse(taken))
-  | path :: rest ->
+  | file :: rest ->
       let
+        path = sources <> "/" <> file
         Ok(source) <- File.read(path) |> Result.map_error(Access)
         description =
           source
@@ -53,7 +55,7 @@ fun rows(paths, ~taken) =
         Err(NoSummary(path))
       else
         let
-          name = String.take(path, ~count = String.length(path) - 5)
+          name = String.take(file, ~count = String.length(file) - 5)
           row = "- [" <> name <> "](" <> name <> ".md): " <> description <> "\n"
         in
         rows(rest, ~taken = row :: taken)
@@ -61,7 +63,7 @@ fun rows(paths, ~taken) =
 
 fun render() =
   let
-    Ok(names) <- File.list() |> Result.map_error(Access)
+    Ok(names) <- File.list(sources) |> Result.map_error(Access)
     sorted =
       names
       |> List.filter(fn (name) -> String.ends_with?(name, ~suffix = ".nite"))
