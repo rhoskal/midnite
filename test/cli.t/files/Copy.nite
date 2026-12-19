@@ -1,0 +1,19 @@
+module Copy exposing (copy, main)
+
+import Cli
+import File as F exposing (Read(..), write)
+
+fun copy(source, ~target) =
+  let Ok(contents) <- read(source) in
+  write(target, ~contents)
+
+fun start() =
+  match copy("original", ~target = "copy.txt") with
+  | Ok(Unit) -> Cli.Success
+  | Err(F.Denied(path)) -> Cli.Failure("Denied: " <> path)
+  | Err(F.Missing(path)) -> Cli.Failure("Missing: " <> path)
+  | Err(F.InvalidUtf8(path)) -> Cli.Failure("Not UTF-8: " <> path)
+  | Err(_) -> Cli.Failure("Copy failed.")
+  end
+
+main = Cli.program(start)

@@ -20,7 +20,13 @@
   (glob_files %{project_root}/docs/library/*.md)
   %{project_root}/docs/library/dune))
 
+(test
+ (name test_files)
+ (modules test_files)
+ (libraries unix host alcotest))
+
 (cram
  (deps
   %{bin:midnite}
+  %{project_root}/docs/library/index.md
   (glob_files %{project_root}/stdlib/*.nite)))

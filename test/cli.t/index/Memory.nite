@@ -18,7 +18,16 @@ empty : List<Source> = []
 fun put(files, ~path, ~text) =
   Source(path, text) :: List.filter(files, fn (file) -> file.path /= path)
 
-fun paths(files) = Ok(List.map(files, fn (file) -> file.path))
+# The files of one source directory, and the index elsewhere.
+fun names(files, directory) =
+  let
+    prefix = directory <> "/"
+    paths =
+      files
+      |> List.filter(fn (file) -> String.starts_with?(file.path, ~prefix))
+      |> List.map(fn (file) -> String.drop(file.path, ~count = String.length(prefix)))
+  in
+  Ok(paths)
 
 fun lookup(files, path) =
   match List.find(files, fn (file) -> file.path == path) with
@@ -28,20 +37,20 @@ fun lookup(files, path) =
 
 fun with_sources(files, run) =
   handle run() with
-  | F.list() -> paths(files)
+  | F.list(directory) -> names(files, directory)
   | F.read(path) -> lookup(files, path)
   end
 
 fun with_files(initial, run) =
   handle run() with files = initial
-  | F.list() -> Pair(paths(files), files)
+  | F.list(directory) -> Pair(names(files, directory), files)
   | F.read(path) -> Pair(lookup(files, path), files)
   | F.write(path, text) -> Pair(Ok(Unit), put(files, ~path, ~text))
   end
 
 fun with_draft(draft, run) =
   handle run() with
-  | F.list() -> F.list()
+  | F.list(directory) -> F.list(directory)
   | F.read(path) ->
       if path == draft.path then
         Ok(draft.text)

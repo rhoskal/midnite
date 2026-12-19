@@ -1,0 +1,16 @@
+module Check exposing (Status(..), app, main)
+
+import Cli
+
+effect Status =
+  fun current?() : Bool
+end
+
+fun start() =
+  if current?() then
+    Cli.Success
+  else
+    Cli.Failure("stale")
+
+app = Cli.program(start)
+main = app

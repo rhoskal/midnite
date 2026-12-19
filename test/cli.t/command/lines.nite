@@ -1,0 +1,28 @@
+import Cli
+import Console exposing (read_line, write_line)
+
+# Mark the boundaries of each line, and keep reading after a bad one.
+fun copy() =
+  let
+    answer = read_line()
+    line =
+      match answer with
+      | Ok(text) -> Some("[" <> text <> "]")
+      | Err(Console.InvalidUtf8) -> Some("invalid")
+      | _ -> None
+      end
+  in
+  match line with
+  | Some(text) ->
+      match write_line(text) with
+      | Ok(Unit) -> copy()
+      | Err(_) -> Cli.Failure("could not write")
+      end
+  | None ->
+      if answer == Err(Console.EndOfInput) and read_line() == Err(Console.EndOfInput) then
+        Cli.Success
+      else
+        Cli.Failure("could not read")
+  end
+
+main = Cli.program(copy)

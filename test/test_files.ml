@@ -1,0 +1,200 @@
+open Alcotest
+open Host.Files
+
+let problem =
+  let name = function
+    | Denied -> "Denied"
+    | Missing -> "Missing"
+    | NotDirectory -> "NotDirectory"
+    | IsDirectory -> "IsDirectory"
+    | InvalidUtf8 -> "InvalidUtf8"
+    | ReadFailed -> "ReadFailed"
+    | WriteFailed -> "WriteFailed"
+  in
+  testable (fun out error -> Format.pp_print_string out (name error)) ( = )
+
+let reads = check (result string problem)
+let lists = check (result (Alcotest.list string) problem)
+let writes = check (result unit problem)
+
+let put path text =
+  Out_channel.with_open_bin path (fun channel ->
+      Out_channel.output_string channel text)
+
+let get path = In_channel.with_open_bin path In_channel.input_all
+
+let rec remove path =
+  if (Unix.lstat path).st_kind = S_DIR then begin
+    Array.iter
+      (fun name -> remove (Filename.concat path name))
+      (Sys.readdir path);
+    Unix.rmdir path
+  end
+  else Unix.unlink path
+
+let in_directory test () =
+  let before = Sys.getcwd () in
+  let scratch = Unix.realpath (Filename.temp_dir "midnite-files-" "") in
+  Fun.protect
+    ~finally:(fun () ->
+      Sys.chdir before;
+      remove scratch)
+    (fun () ->
+      Sys.chdir scratch;
+      Unix.mkdir "in" 0o700;
+      put "in/one" "first";
+      put "outside" "untouched";
+      test ();
+      check string "outside file" "untouched" (get "outside"))
+
+let denied () =
+  with_grants ~read:[] ~write:[] (fun files ->
+      lists "no listing" (Error Denied) (list files "in");
+      reads "existing" (Error Denied) (read files "in/one");
+      reads "absent" (Error Denied) (read files "no");
+      writes "no overwrite" (Error Denied) (write files "in/one" ~contents:"");
+      writes "no creation" (Error Denied) (write files "new" ~contents:""));
+  check string "not truncated" "first" (get "in/one");
+  check bool "not created" false (Sys.file_exists "new")
+
+let separate () =
+  Unix.mkdir "out" 0o700;
+  put "out/result" "longer";
+  with_grants ~read:[ "in" ] ~write:[ "out" ] (fun files ->
+      lists "names" (Ok [ "one" ]) (list files "in");
+      lists "again" (Ok [ "one" ]) (list files "./in/");
+      reads "read" (Ok "first") (read files "in//./one");
+      writes "read only" (Error Denied) (write files "in/one" ~contents:"");
+      writes "write" (Ok ()) (write files "out/result" ~contents:"x");
+      reads "write only" (Error Denied) (read files "out/result");
+      lists "no listing either" (Error Denied) (list files "out"));
+  check string "old suffix removed" "x" (get "out/result")
+
+let exact () =
+  let all = [ "in/one"; "in/new"; "another name" ] in
+  with_grants ~read:all ~write:all (fun files ->
+      reads "one" (Ok "first") (read files "in/one");
+      lists "not the directory" (Error Denied) (list files "in");
+      reads "new" (Error Missing) (read files "in/new");
+      writes "only one name" (Error Denied) (write files "in/news" ~contents:"");
+      writes "new" (Ok ()) (write files "in/new" ~contents:"");
+      reads "created" (Ok "") (read files "in/new");
+      check int "private file" 0 ((Unix.stat "in/new").st_perm land 0o077);
+      Unix.mkdir "another name" 0o700;
+      put "another name/one" "no";
+      lists "no widening" (Error Denied) (list files "another name");
+      reads "no widening" (Error Denied) (read files "another name/one");
+      writes "no widening" (Error Denied)
+        (write files "another name/two" ~contents:""))
+
+let paths () =
+  Unix.mkdir "in/sub" 0o700;
+  Unix.mkdir "inside" 0o700;
+  put "inside/one" "no";
+  let absolute = Filename.concat (Sys.getcwd ()) "in" in
+  with_grants ~read:[ "in/./sub/.." ] ~write:[ absolute ] (fun files ->
+      reads "absolute" (Ok "first") (read files (absolute ^ "/one"));
+      writes "descendant" (Ok ()) (write files "in/sub/two" ~contents:"second");
+      reads "descendant" (Ok "second") (read files "in/sub/two");
+      reads "within" (Ok "first") (read files "in/sub/../one");
+      List.iter
+        (fun path ->
+          reads path (Error Denied) (read files path);
+          lists path (Error Denied) (list files path);
+          writes path (Error Denied) (write files path ~contents:"no"))
+        [
+          "";
+          "in/one\000suffix";
+          "in/../outside";
+          "inside/one";
+          absolute ^ "/../outside";
+        ])
+
+let links () =
+  Unix.symlink "../outside" "in/link";
+  Unix.symlink ".." "in/parent";
+  Unix.symlink "../new" "in/dangling";
+  Unix.link "outside" "in/hard";
+  Unix.mkfifo "in/pipe" 0o600;
+  let check_paths files paths =
+    List.iter
+      (fun path ->
+        reads path (Error Denied) (read files path);
+        writes path (Error Denied) (write files path ~contents:"no"))
+      paths
+  in
+  let paths =
+    [ "in/link"; "in/parent/outside"; "in/dangling"; "in/hard"; "in/pipe" ]
+  in
+  with_grants ~read:[ "in" ] ~write:[ "in" ] (fun files ->
+      lists "linked directory" (Error Denied) (list files "in/parent");
+      check_paths files paths);
+  with_grants ~read:paths ~write:paths (fun files -> check_paths files paths);
+  check bool "dangling link not followed" false (Sys.file_exists "new")
+
+let replacement () =
+  let grants = [ "in" ] in
+  with_grants ~read:grants ~write:grants (fun files ->
+      Unix.rename "in" "moved";
+      Unix.mkdir "in" 0o700;
+      put "in/one" "different";
+      reads "original directory" (Ok "first") (read files "in/one");
+      writes "original directory" (Ok ())
+        (write files "in/one" ~contents:"updated");
+      check string "pinned" "updated" (get "moved/one");
+      check string "not replaced" "different" (get "in/one");
+      Unix.symlink "../outside" "moved/swap";
+      writes "link after grant" (Error Denied)
+        (write files "in/swap" ~contents:"no"))
+
+let lifetime () =
+  let old = with_grants ~read:[ "in" ] ~write:[ "in" ] Fun.id in
+  (* Even if a later invocation reuses the descriptor numbers. *)
+  with_grants ~read:[ "." ] ~write:[ "." ] (fun _ ->
+      reads "released read" (Error Denied) (read old "in/outside");
+      writes "released write" (Error Denied)
+        (write old "in/outside" ~contents:"no"))
+
+let failures () =
+  with_grants ~read:[ "in" ] ~write:[ "in" ] (fun files ->
+      reads "directory" (Error IsDirectory) (read files "in");
+      writes "directory" (Error IsDirectory) (write files "in" ~contents:"");
+      Unix.mkdir "in/sub" 0o700;
+      reads "trailing slash" (Error IsDirectory) (read files "in/sub/");
+      lists "not directory" (Error NotDirectory) (list files "in/one");
+      reads "not directory" (Error NotDirectory) (read files "in/one/two");
+      writes "no parent" (Error Missing) (write files "in/no/two" ~contents:"");
+      reads "missing" (Error Missing) (read files "in/no");
+      writes "not a file name" (Error NotDirectory)
+        (write files "in/one/" ~contents:""));
+  check string "file unchanged" "first" (get "in/one")
+
+let utf8 () =
+  let contents = "\xef\xbb\xbf" ^ String.make 8188 'x' ^ "😀\000\r\n" in
+  with_grants ~read:[ "in" ] ~write:[ "in" ] (fun files ->
+      writes "text" (Ok ()) (write files "in/😀" ~contents);
+      reads "no translation" (Ok contents) (read files "in/😀");
+      put "in/one" "bad\xff";
+      reads "invalid contents" (Error InvalidUtf8) (read files "in/one");
+      (* Some file systems refuse the name in the first place. *)
+      match put "in/\xff" "text" with
+      | () -> lists "invalid name" (Error InvalidUtf8) (list files "in")
+      | exception Sys_error _ -> ())
+
+let () =
+  let case name test = test_case name `Quick (in_directory test) in
+  run "File grants"
+    [
+      ( "host",
+        [
+          case "denied by default" denied;
+          case "independent read and write" separate;
+          case "exact files, including new ones" exact;
+          case "whole components from the working directory" paths;
+          case "links and special files" links;
+          case "a grant holds its directory" replacement;
+          case "grants end with their invocation" lifetime;
+          case "operational failures" failures;
+          case "UTF-8 contents and names" utf8;
+        ] );
+    ]

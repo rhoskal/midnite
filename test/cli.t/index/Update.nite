@@ -1,0 +1,12 @@
+module Update exposing (main)
+
+import Cli
+import Indexer as Index
+
+fun start() =
+  match Index.update() with
+  | Ok(_) -> Cli.Success
+  | Err(problem) -> Cli.Failure(Index.describe(problem))
+  end
+
+main = Cli.program(start)

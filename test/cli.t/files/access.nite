@@ -1,0 +1,41 @@
+import Cli
+import Console
+import File
+
+# Exercise all four groups in the same program. Each line is a request.
+fun request(line) =
+  match line with
+  | "read " <> path -> File.read(path)
+  | "list " <> path ->
+      File.list(path)
+      |> Result.map(fn (names) -> List.join(names, ~separator = ", "))
+  | "write " <> path ->
+      File.write(path, ~contents = "saved")
+      |> Result.map(fn (_) -> "written")
+  | _ -> Ok("unknown request")
+  end
+
+fun answer(line) =
+  match request(line) with
+  | Ok(text) -> text
+  | Err(File.Denied(path)) -> "denied: " <> path
+  | Err(File.Missing(path)) -> "missing: " <> path
+  | Err(File.IsDirectory(path)) -> "directory: " <> path
+  | Err(File.NotDirectory(path)) -> "not a directory: " <> path
+  | Err(File.InvalidUtf8(path)) -> "invalid: " <> path
+  | Err(File.ReadFailed(path)) -> "could not read: " <> path
+  | Err(File.WriteFailed(path)) -> "could not write: " <> path
+  end
+
+fun start() =
+  match Console.read_line() with
+  | Err(Console.EndOfInput) -> Cli.Success
+  | Err(_) -> Cli.Failure("Could not read the request.")
+  | Ok(line) ->
+      match Console.write_line(answer(line)) with
+      | Ok(Unit) -> start()
+      | Err(_) -> Cli.Failure("Could not write the answer.")
+      end
+  end
+
+main = Cli.program(start)

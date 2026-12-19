@@ -1,6 +1,7 @@
 module Indexer exposing
   ( Problem(..)
   , Change(..)
+  , describe
   , render
   , plan
   , check
@@ -10,14 +11,34 @@ module Indexer exposing
 import File
 
 type Problem =
-  | Access(File.Error)
+  | Reading(File.Error)
+  | Writing(File.Error)
   | NoSummary(String)
 
 type Change =
   | Updated
   | Unchanged
 
-target = "index.md"
+sources = "stdlib"
+target = "docs/library/index.md"
+
+fun explain(error) =
+  match error with
+  | File.Denied(path) -> path <> ": permission denied."
+  | File.Missing(path) -> path <> ": no such file or directory."
+  | File.NotDirectory(path) -> path <> ": not a directory."
+  | File.IsDirectory(path) -> path <> ": expected a file, not a directory."
+  | File.InvalidUtf8(path) -> path <> ": not UTF-8."
+  | File.ReadFailed(path) -> path <> ": input error."
+  | File.WriteFailed(path) -> path <> ": output error."
+  end
+
+fun describe(problem) =
+  match problem with
+  | Reading(error) -> "Cannot read " <> explain(error)
+  | Writing(error) -> "Cannot write " <> explain(error)
+  | NoSummary(path) -> "No module summary in " <> path <> "."
+  end
 
 fun insert(sorted, path) =
   match sorted with
@@ -41,9 +62,10 @@ fun summary(lines, ~taken) =
 fun rows(paths, ~taken) =
   match paths with
   | [] -> Ok(List.reverse(taken))
-  | path :: rest ->
+  | file :: rest ->
       let
-        Ok(source) <- File.read(path) |> Result.map_error(Access)
+        path = sources <> "/" <> file
+        Ok(source) <- File.read(path) |> Result.map_error(Reading)
         description =
           source
           |> String.split(~separator = "\n")
@@ -53,7 +75,7 @@ fun rows(paths, ~taken) =
         Err(NoSummary(path))
       else
         let
-          name = String.take(path, ~count = String.length(path) - 5)
+          name = String.take(file, ~count = String.length(file) - 5)
           row = "- [" <> name <> "](" <> name <> ".md): " <> description <> "\n"
         in
         rows(rest, ~taken = row :: taken)
@@ -61,7 +83,7 @@ fun rows(paths, ~taken) =
 
 fun render() =
   let
-    Ok(names) <- File.list() |> Result.map_error(Access)
+    Ok(names) <- File.list(sources) |> Result.map_error(Reading)
     sorted =
       names
       |> List.filter(fn (name) -> String.ends_with?(name, ~suffix = ".nite"))
@@ -81,7 +103,7 @@ fun plan() =
   in
   match File.read(target) with
   | Err(File.Missing(_)) -> Ok(Some(write))
-  | Err(problem) -> Err(Access(problem))
+  | Err(problem) -> Err(Reading(problem))
   | Ok(existing) ->
       if contents == existing then
         Ok(None)
@@ -101,7 +123,7 @@ fun update() =
     Ok(action) <- plan()
     fun apply(write) =
       write()
-      |> Result.map_error(Access)
+      |> Result.map_error(Writing)
       |> Result.map(fn (_) -> Updated)
   in
   action

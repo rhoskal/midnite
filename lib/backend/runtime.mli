@@ -71,6 +71,24 @@ type helper =
       (** [$perform(handlers, group, operation, ...args)]: call the branch at
           index [operation] of the nearest frame answering [group], with the
           ordinary arguments followed by that frame's parent. *)
+  | Retry_io
+      (** [$retry_io(error)]: whether to try the same input or output again,
+          waiting briefly if the descriptor is not ready. *)
+  | Line_reader
+      (** [$line_reader()]: make the host answer for [Console.read_line]. Its
+          buffer of bytes after a newline belongs to this handler. *)
+  | Write_line
+      (** [$write_line(text)]: the host answer for [Console.write_line]. Only in
+          the runner, which imports Node's [fs] and the library modules that
+          supply the constructors of the answer. *)
+  | File_request
+      (** [$file_request(operation, path, contents, decode)]: request one
+          operation from the command's file host. The runner has no paths of its
+          own to open and no grants to interpret. *)
+  | File_list  (** [$file_list(directory)]: the host answer for [File.list]. *)
+  | File_read  (** [$file_read(path)]: the host answer for [File.read]. *)
+  | File_write
+      (** [$file_write(path, contents)]: the host answer for [File.write]. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

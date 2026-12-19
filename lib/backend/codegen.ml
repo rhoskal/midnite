@@ -135,14 +135,15 @@ let namespace module_name =
 let directories module_name =
   List.length (String.split_on_char '.' module_name) - 1
 
+let standard_file name = Loader.standard_directory ^ "/" ^ name ^ ".mjs"
+
 (* Where the ES module of a file goes, from the directory that holds the
    program: a module of the program under its own name, in the directories
    that the dots in the name spell, and a module of the standard library in a
    directory of its own, which no module of a program can be called. *)
 let module_file (file : Type_checker.checked) =
   match file.name with
-  | Some module_name when file.standard ->
-      Loader.standard_directory ^ "/" ^ module_name ^ ".mjs"
+  | Some module_name when file.standard -> standard_file module_name
   | Some module_name ->
       String.concat "/" (String.split_on_char '.' module_name) ^ ".mjs"
   | None -> invalid_arg "Codegen: only the entry can be without a header"
@@ -1312,10 +1313,10 @@ type compiled = {
    {!program} takes, the second for each file.
 
    A module of the standard library is part of the output only if a file that
-   is part of it imports it. A file comes after the modules it imports, so
-   going from the last backwards meets every importer before what it
-   imports. *)
-let sources ~(others : Type_checker.checked list) ~down
+   is part of it imports it. [roots] are the modules that the runner itself
+   imports. A file comes after the modules it imports, so going from the last
+   backwards meets every importer before what it imports. *)
+let sources ~roots ~(others : Type_checker.checked list) ~down
     (files : Type_checker.checked list) =
   let implementations = implementations files in
   let sources =
@@ -1328,6 +1329,7 @@ let sources ~(others : Type_checker.checked list) ~down
       files
   in
   let needed = Hashtbl.create 16 in
+  List.iter (fun name -> Hashtbl.replace needed name ()) roots;
   List.fold_left
     (fun kept ((file : Type_checker.checked), source, imported) ->
       let wanted =
@@ -1346,40 +1348,46 @@ let sources ~(others : Type_checker.checked list) ~down
       else kept)
     [] (List.rev sources)
 
-let generate_program ?(entry_in_place = false) (checked : Type_checker.program)
-    =
-  Diagnostics.catch (fun () ->
-      let entry_file =
-        match List.rev checked.modules with
-        | entry :: _ -> entry
-        | [] -> invalid_arg "Codegen: a program has at least one file"
-      in
-      (* How far down each ES module is written. A module is where the dots
-         in its name put it. The entry is where the command says, which is
-         with the other modules unless it is to be in its own place too. *)
-      let down (file : Type_checker.checked) =
-        match file.name with
-        | Some module_name
-          when (not file.standard) && (file != entry_file || entry_in_place) ->
-            directories module_name
-        | Some _ | None -> 0
-      in
-      match
-        List.rev (sources ~others:checked.modules ~down checked.modules)
-      with
-      | [] -> invalid_arg "Codegen: a program has at least one file"
-      | (_, entry) :: others ->
-          {
-            entry;
-            entry_down = down entry_file;
-            modules =
-              List.rev_map
-                (fun ((file : Type_checker.checked), source) ->
-                  (module_file file, source))
-                others;
-          })
+let compile ~entry_in_place ~roots (checked : Type_checker.program) =
+  let entry_file =
+    match List.rev checked.modules with
+    | entry :: _ -> entry
+    | [] -> invalid_arg "Codegen: a program has at least one file"
+  in
+  (* How far down each ES module is written. A module is where the dots
+     in its name put it. The entry is where the command says, which is
+     with the other modules unless it is to be in its own place too. *)
+  let down (file : Type_checker.checked) =
+    match file.name with
+    | Some module_name
+      when (not file.standard) && (file != entry_file || entry_in_place) ->
+        directories module_name
+    | Some _ | None -> 0
+  in
+  match
+    List.rev (sources ~roots ~others:checked.modules ~down checked.modules)
+  with
+  | [] -> invalid_arg "Codegen: a program has at least one file"
+  | (_, entry) :: others ->
+      {
+        entry;
+        entry_down = down entry_file;
+        modules =
+          List.rev_map
+            (fun ((file : Type_checker.checked), source) ->
+              (module_file file, source))
+            others;
+      }
+
+let generate_program ?(entry_in_place = false) checked =
+  Diagnostics.catch (fun () -> compile ~entry_in_place ~roots:[] checked)
 
 let stack_megabytes = 256
+
+(* A [Cli.Failure] is an answer, not a runtime error. Use a distinct status
+   between the launcher and the command so that only the former becomes
+   status 1 without a second message. *)
+let application_failure = 2
 
 (* The launcher is a module of its own, so it shares no name with the program
    and can call Node.js by its usual names.
@@ -1399,12 +1407,18 @@ let too_deep = "the recursion went too deep for the JavaScript stack"
 
 let launcher =
   Printf.sprintf
-    {|// Runs a program that the Midnite compiler made: node <this file> <program>
+    {|// Runs a program that the Midnite compiler made: node <this file> <program> [file channel]
 import process from "node:process";
 import { Worker } from "node:worker_threads";
 
 const program = new Worker(process.argv[2], {
+  workerData: process.argv[3] === undefined ? null : Number(process.argv[3]),
   resourceLimits: { stackSizeMb: %d },
+});
+
+program.on("message", (message) => {
+  console.error(message);
+  process.exitCode = %d;
 });
 
 program.on("error", (error) => {
@@ -1418,7 +1432,7 @@ program.on("error", (error) => {
   process.exitCode = 1;
 });
 |}
-    stack_megabytes too_deep
+    stack_megabytes application_failure too_deep
 
 (* Writes a value the way it is written in Midnite. JavaScript cannot tell an
    [Int] from a [Float] or say what a constructor carries, so the type comes
@@ -1583,7 +1597,7 @@ let helpers_for (needs : Runtime.helper list) : Js.stmt list =
 (* What the runner calls the ES module of the entry. *)
 let entry_namespace = "$entry"
 
-let runner ~entry (checked : Type_checker.program) =
+let print_main ~entry (checked : Type_checker.program) =
   let main_type =
     match List.rev checked.modules with
     | { main_type = Some main_type; _ } :: _ -> main_type
@@ -1628,6 +1642,123 @@ let runner ~entry (checked : Type_checker.program) =
         Js.Evaluate
           (Js.Call (Js.Member (Js.Ident "console", "log"), [ printed ]));
       ])
+
+(* A host handler, like any other, answers a whole group. A test compares
+   the order here with the order of the operations in the library. *)
+type provider = {
+  library : string list;
+  answers : (string * Runtime.helper) list;
+}
+
+let providers =
+  [
+    ( "Console.Read",
+      {
+        library = [ "Console"; "Result" ];
+        answers = [ ("read_line", Runtime.Line_reader) ];
+      } );
+    ( "Console.Write",
+      {
+        library = [ "Console"; "Result"; "Unit" ];
+        answers = [ ("write_line", Runtime.Write_line) ];
+      } );
+    ( "File.Read",
+      {
+        library = [ "File"; "Result" ];
+        answers = [ ("list", Runtime.File_list); ("read", Runtime.File_read) ];
+      } );
+    ( "File.Write",
+      {
+        library = [ "File"; "Result"; "Unit" ];
+        answers = [ ("write", Runtime.File_write) ];
+      } );
+  ]
+
+let provided =
+  List.map
+    (fun (name, provider) -> (name, List.map fst provider.answers))
+    providers
+
+(* Invoke through the library, not by looking inside its private [Program].
+   The only message back to the launcher is the text of a [Cli.Failure]. *)
+let run_main ~entry (action : Type_checker.action) =
+  let supply (group, written) =
+    match List.assoc_opt group providers with
+    | Some provider -> (group, provider)
+    | None ->
+        Diagnostics.fail action.main_at
+          ~hint:
+            (Printf.sprintf
+               "answer the operations of `%s` with a `handle` inside the action"
+               written)
+          (Printf.sprintf
+             "the action in `main` needs `%s`, which `midnite run` does not \
+              provide"
+             written)
+  in
+  let selected = List.map supply action.requires in
+  let roots =
+    "Cli"
+    :: (List.concat_map (fun (_, provider) -> provider.library) selected
+       |> List.sort_uniq String.compare)
+  in
+  let imports =
+    (if selected = [] then [] else [ ("$fs", "node:fs") ])
+    @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
+  in
+  let helpers =
+    List.concat_map
+      (fun (_, provider) -> List.map snd provider.answers)
+      selected
+  in
+  let frame =
+    let group (name, provider) =
+      let answer (_, helper) =
+        let value = Js.Ident (Runtime.name helper) in
+        (* A fresh input buffer for this handler, not for each read. *)
+        match helper with
+        | Runtime.Line_reader -> Js.Call (value, [])
+        | _ -> value
+      in
+      (name, Js.Array (List.map answer provider.answers))
+    in
+    match selected with
+    | [] -> []
+    | _ -> [ Js.Object [ ("groups", Js.Object (List.map group selected)) ] ]
+  in
+  let main = Js.Member (Js.Ident entry_namespace, "main") in
+  let run = Js.Member (Js.Ident (namespace "Cli"), "run") in
+  let exit = Js.Ident "$exit" in
+  let port = Js.Member (Js.Ident "$worker", "parentPort") in
+  let report = Js.Member (port, "postMessage") in
+  ( roots,
+    Js.to_string
+      ([
+         Js.Comment "Runs the command-line program in `main`.";
+         Js.Import
+           ((entry_namespace, "./" ^ entry)
+           :: ("$worker", "node:worker_threads")
+           :: imports);
+       ]
+      @ helpers_for helpers
+      @ [
+          Js.Const ("$exit", Js.Call (run, main :: frame));
+          Js.If
+            ( built_by exit "Failure",
+              [
+                Js.Evaluate (Js.Call (report, [ Js.Member (exit, field_at 0) ]));
+              ],
+              [] );
+        ]) )
+
+let generate_run ~entry (checked : Type_checker.program) =
+  Diagnostics.catch (fun () ->
+      let roots, runner =
+        match checked.action with
+        | None -> ([], print_main ~entry checked)
+        | Some action -> run_main ~entry action
+      in
+      (compile ~entry_in_place:false ~roots checked, runner))
 
 type examples = { runner : string; modules : (string * string) list }
 
@@ -1763,5 +1894,5 @@ let generate_examples (checked : Type_checker.program)
               with
               | Some examples -> (examples_file examples.of_module, source)
               | None -> (module_file file, source))
-            (sources ~others:modules ~down (modules @ files));
+            (sources ~roots:[] ~others:modules ~down (modules @ files));
       })

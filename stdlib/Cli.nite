@@ -1,0 +1,55 @@
+## Programs for the command line.
+##
+## `main = Cli.program(start)` leaves the call of `start` to `midnite run`.
+## Importing the module does not make that call. Write `import Cli` to use
+## this module.
+module Cli exposing
+  ( Program
+  , Exit(..)
+  , program
+  , run
+  )
+
+## A program that keeps its action until it is run.
+##
+## The type of the action says what running it needs. For example, a
+## `Cli.Program<() -> Cli.Exit>` needs no operations.
+##
+## ```
+## let app : Cli.Program<() -> Cli.Exit> = Cli.program(fn () -> Cli.Success) in Cli.run(app) == Cli.Success
+## ```
+type Program<action> = Program(action)
+
+## What the command should report when it finishes.
+##
+## `Cli.Success` says nothing and gives status 0. `Cli.Failure(message)`
+## writes the message and a newline to standard error and gives status 1.
+## Only the exit of a program does this: a `main` of type `Cli.Exit` is
+## printed like any other value.
+##
+## ```
+## Cli.Failure("stale") /= Cli.Success
+## ```
+type Exit =
+  | Success
+  | Failure(String)
+
+## Make a program without calling `start`.
+##
+## ```
+## Cli.program(fn () -> Cli.Failure("stale")) |> Cli.run() == Cli.Failure("stale")
+## ```
+fun program(start : () uses e -> Exit) : Program<() uses e -> Exit> =
+  Program(start)
+
+## Call the action with the caller's handlers and return its exit as data.
+##
+## This is an ordinary call: a test can supply handlers and check the exit
+## without ending the test or printing a message.
+##
+## ```
+## let app = Cli.program(fn () -> Cli.Success) in [Cli.run(app), Cli.run(app)] == [Cli.Success, Cli.Success]
+## ```
+fun run(app : Program<() uses e -> Exit>) uses e : Exit =
+  let Program(start) = app in
+  start()

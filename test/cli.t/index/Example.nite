@@ -5,6 +5,7 @@ module Example exposing
   , malformed?
   , preview?
   , staged?
+  , permissions?
   )
 
 import File
@@ -20,8 +21,8 @@ import Memory exposing
 
 sample =
   empty
-  |> put(~path = "A.nite", ~text = "## First.\nmodule A")
-  |> put(~path = "B.nite", ~text = "## Two\n## lines.\n##\n## Details.")
+  |> put(~path = "stdlib/A.nite", ~text = "## First.\nmodule A")
+  |> put(~path = "stdlib/B.nite", ~text = "## Two\n## lines.\n##\n## Details.")
 
 type Report = Report(
   before : Result<Bool, Index.Problem>,
@@ -46,7 +47,7 @@ main = Pair.first(with_files(sample, trial))
 ## Example.stale?()
 ## ```
 fun stale?() =
-  let stale = put(sample, ~path = "index.md", ~text = "old") in
+  let stale = put(sample, ~path = "docs/library/index.md", ~text = "old") in
   with_files(stale, trial) == with_files(sample, trial)
 
 ## A malformed source stops the update before the write.
@@ -56,11 +57,11 @@ fun stale?() =
 ## ```
 fun malformed?() =
   let
-    broken = put(sample, ~path = "A.nite", ~text = "module A")
+    broken = put(sample, ~path = "stdlib/A.nite", ~text = "module A")
     Pair(Pair(result, writes), final) =
       with_files(broken, fn () -> count_writes(Index.update))
   in
-  result == Err(Index.NoSummary("A.nite")) and writes == 0 and final == broken
+  result == Err(Index.NoSummary("stdlib/A.nite")) and writes == 0 and final == broken
 
 fun watch(path) =
   let original = File.read(path) in
@@ -73,7 +74,7 @@ fun watch(path) =
 ## ```
 fun preview?() =
   let
-    draft = Source(path = "A.nite", text = "## Edited.")
+    draft = Source(path = "stdlib/A.nite", text = "## Edited.")
     changed = with_sources(sample, fn () -> watch(draft.path))
     before = with_sources(sample, changed)
     fun inspect() = Pair(changed(), Index.render())
@@ -102,10 +103,36 @@ fun staged?() =
         Pair(Pair(denied, attempts), untouched) =
           with_files(empty, fn () -> Memory.deny_writes(counted))
         Pair(result, files) = with_files(empty, write)
-        actual = with_sources(files, fn () -> File.read("index.md"))
+        actual = with_sources(files, fn () -> File.read("docs/library/index.md"))
       in
-      denied == Err(File.Denied("index.md")) and attempts == 1 and
+      denied == Err(File.Denied("docs/library/index.md")) and attempts == 1 and
       untouched == empty and result == Ok(Unit) and
-      Result.map_error(actual, Index.Access) == with_sources(sample, Index.render)
+      Result.map_error(actual, Index.Reading) == with_sources(sample, Index.render)
   | _ -> False
   end
+
+## A denied read is not a missing file. Only the latter leads to a write.
+##
+## ```
+## Example.permissions?()
+## ```
+fun permissions?() =
+  let
+    target = "docs/library/index.md"
+    denied = File.Denied(target)
+    fun without_index_read() =
+      handle Index.update() with
+      | File.list(directory) -> File.list(directory)
+      | File.read(path) ->
+          if path == target then
+            Err(denied)
+          else
+            File.read(path)
+      end
+    fun both() = [without_index_read(), Index.update()]
+    fun counted() = count_writes(both)
+    Pair(results, attempts) =
+      with_sources(sample, fn () -> Memory.deny_writes(counted))
+  in
+  results == [Err(Index.Reading(denied)), Err(Index.Writing(denied))] and
+  attempts == 1

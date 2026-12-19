@@ -1,0 +1,25 @@
+module Ask exposing (greet, start, main)
+
+import Cli
+import Console as C
+
+fun greet() =
+  let
+    Ok(Unit) <- C.write_line("What is your name?")
+    Ok(line) <- C.read_line()
+    name = String.trim(line)
+    guest = if name == "" then "Guest" else name
+  in
+  C.write_line("Hello, " <> guest <> "!")
+
+fun start() =
+  match greet() with
+  | Ok(Unit) -> Cli.Success
+  | Err(C.EndOfInput) -> Cli.Failure("No name given.")
+  | Err(C.InvalidUtf8) -> Cli.Failure("The name was not UTF-8.")
+  | Err(C.ReadFailed) -> Cli.Failure("Could not read a name.")
+  | Err(C.OutputClosed) -> Cli.Failure("The output is closed.")
+  | Err(C.WriteFailed) -> Cli.Failure("Could not write to the console.")
+  end
+
+main = Cli.program(start)

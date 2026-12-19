@@ -1213,9 +1213,14 @@ let () =
                another_module);
           test_case "another module of the program gets a hint" `Quick
             (examples_hint
-               "an example sees the standard library and the module that it \
-                documents, `Drawing`, and no other module yet"
+               "an example sees only the default imports and the module that \
+                it documents, `Drawing`"
                another_module);
+          test_case "a standard module that is not a default import" `Quick
+            (examples_hint
+               "an example sees only the default imports and the module that \
+                it documents, `T`"
+               (with_example "Cli.Success == Cli.Success"));
           test_case "the first mistake of a page, and of the first page" `Quick
             (examples_fail_with
                "A.nite:9:4: an example in a doc comment is `True`, but this is \

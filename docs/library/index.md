@@ -1,6 +1,9 @@
 # The standard library
 
 - [Char](Char.md): The number and the `String` of a `Char`, and what kind of character it is.
+- [Cli](Cli.md): Programs for the command line.
+- [Console](Console.md): Lines of text on the console.
+- [File](File.md): Directories and UTF-8 text files.
 - [Float](Float.md): A `Float` as a value of another type: an `Int` or a `String`.
 - [Int](Int.md): An `Int` as a value of another type: a `Float`, a `String` or a `Char`.
 - [List](List.md): Lists: what is in one, and the lists that are made of one.

@@ -8,6 +8,9 @@ and constraints on what they are generic in, in one file or in several
 and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. The compiler checks [what a call needs](#invocation-requirements)
 and compiles operations as functions. [Handlers](#handlers) answer them.
+A [command-line program](#command-line-programs) can use the console,
+read and write [files with permission](#files-and-permissions) and return
+an exit status.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -191,7 +194,8 @@ An [`effect`](#invocation-requirements) declares the operations of one group.
   like any other argument.
 - A file with no header must define a value named `main`, and
   [a module](#main-in-a-module) can. It is the program's entry
-  point, and it cannot be a function. For now `midnite run` prints it. A
+  point, and it cannot be a function. `midnite run` runs a
+  [command-line program](#command-line-programs) and prints any other value. A
   `main` that is a `String` is what the program has to say, so its text is
   printed as it is. Anything else is printed the way it would be written: an
   `Int` as digits, a `Float` the way
@@ -766,8 +770,9 @@ The `C.Time` here is the same group another file calls `Clock.Time` after
 even if its only operation is also `fun now() : Int`.
 
 `midnite run` prints `[<function>]` for the `main` above. A
-[handler](#handlers) says how to answer a call. `midnite run` itself
-supplies no answers.
+[handler](#handlers) says how to answer a call. Only when it runs a
+[command-line program](#command-line-programs) does `midnite run` itself
+supply any answers.
 
 ### Bounds on effect variables
 
@@ -965,7 +970,183 @@ when it is called.
 For a larger example, the [indexer](../test/cli.t/index/Indexer.nite)
 reads and writes files. Its [handlers](../test/cli.t/index/Memory.nite)
 store the files in a list, replace a single read with a draft, count
-attempted writes or deny them. None reaches the filesystem.
+attempted writes or deny them. Its
+[in-memory tests](../test/cli.t/index/Example.nite) need no file permissions.
+
+## Command-line programs
+
+A `main` that is a program describes what to do. Computing it does not
+call the action:
+
+```
+import Cli
+import Console
+
+fun start() =
+  match Console.write_line("Hello, Midnite!") with
+  | Ok(Unit) -> Cli.Success
+  | Err(_) -> Cli.Failure("Could not write the greeting.")
+  end
+
+main = Cli.program(start)
+```
+
+`midnite run` writes `Hello, Midnite!` and a newline. `midnite check` gives:
+
+```
+fun start() uses Console.Write : Cli.Exit
+main : Cli.Program<() uses Console.Write -> Cli.Exit>
+```
+
+- **Only a `main` of the standard [`Cli.Program`](library/Cli.md) type
+  in the entry file asks `midnite run` to call an action.** A module
+  [lists `main` in its header](#main-in-a-module) to run it. Importing
+  the module computes its `main` but never runs the action. Neither does
+  `midnite test`. Both the construction of `main` and all other top-level
+  initializations must be pure.
+- **The action takes no arguments and returns a `Cli.Exit`.** After
+  initialization, `midnite run` calls it once. `Cli.Success` gives status 0
+  and prints nothing. `Cli.Failure(message)` writes the text and a newline
+  to standard error and gives status 1. The application decides which exit
+  to give. `main = Cli.Failure("stale")` is not a program: it prints
+  `Cli.Failure("stale")` on standard output and succeeds. A `Program` of
+  your own and a list of programs are data too.
+- **The argument of `Cli.Program` is the type of the action, including
+  what it needs.** A `Cli.Program<() uses Time -> Cli.Exit>` still needs a
+  clock when run, even if made under a clock handler. `midnite run` rejects
+  any group it cannot supply before starting the program. `midnite check`
+  and `midnite build` do not require a particular host.
+- **`Cli.run(app)` is an ordinary call.** It needs the handlers of the
+  action and returns the exit as data. A test can run the same program
+  under different handlers. See [the check](../test/cli.t/command/Check.nite)
+  and [its caller](../test/cli.t/command/Verify.nite).
+
+### The console
+
+`midnite run` supplies an outermost handler for the standard
+[`Console.Read` and `Console.Write`](library/Console.md) groups, just the
+ones the action needs. A group of the same name in another module is not
+that group. A handler in the program can take the place of the host, or
+call the operation in its answer to pass it on.
+
+`Console.write_line(text)` writes the text as UTF-8 followed by `\n` to
+standard output. It returns `Ok(Unit)` or `Err(problem)` with a
+`Console.Error`, for instance `Console.OutputClosed` when the other end
+of a pipe has closed. A failed write can have written part of the line.
+A program can handle that failure like any other `Result`. That is quite
+different from a group the host cannot answer: in that case no action runs.
+
+To test the greeting without writing anything, replace `main` with:
+
+```
+main =
+  handle start() with lines = []
+  | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+  end
+```
+
+Now `midnite run` prints `Pair(Cli.Success, ["Hello, Midnite!"])`. Even
+without `Cli.program`, this `main` is legal: the handler makes the call
+pure. See also [a handler that forwards](../test/cli.t/command/forward.nite).
+
+`Console.read_line()` reads one line from standard input. It returns
+`Ok(text)` without the final `\n` or `\r\n`. A `\r` on its own is data. So
+is a byte order mark. A blank line gives `Ok("")`. The last line can end
+without a newline. When nothing is left, the answer is
+`Err(Console.EndOfInput)`. A line that is not UTF-8 gives
+`Err(Console.InvalidUtf8)` and the next read starts on the next line.
+Other failures to read give `Err(Console.ReadFailed)`.
+
+Both operations use the same error type, so the steps of this
+[fallible block](#fallible-bindings) agree:
+
+```
+fun greet() =
+  let
+    Ok(Unit) <- Console.write_line("What is your name?")
+    Ok(line) <- Console.read_line()
+  in
+  Console.write_line("Hello, " <> line <> "!")
+```
+
+The type is `fun greet() uses Console.Read, Console.Write : Result<Unit,
+Console.Error>`. If the prompt fails there is no read. If the read fails
+there is no greeting. Compare [a command](../test/cli.t/command/Ask.nite)
+with [a transcript](../test/cli.t/command/transcript.nite) of the same calls.
+
+### Files and permissions
+
+**A command-line program has no file access by default.** A `uses File.Read`
+in a signature says the call needs a handler for that group. It gives no
+permission to read a particular file. The same goes for `File.Write`.
+
+```
+import Cli
+import File
+
+fun copy(source, ~target) =
+  let Ok(contents) <- File.read(source) in
+  File.write(target, ~contents)
+
+fun start() =
+  match copy("original", ~target = "copy.txt") with
+  | Ok(Unit) -> Cli.Success
+  | Err(File.Denied(path)) -> Cli.Failure("Denied: " <> path)
+  | Err(_) -> Cli.Failure("Copy failed.")
+  end
+
+main = Cli.program(start)
+```
+
+`copy` needs `File.Read, File.Write` and returns a `Result<Unit, File.Error>`.
+With `original` a readable text file, try these commands:
+
+| Command | Result |
+|---|---|
+| `midnite run copy.nite` | `Denied: original` |
+| `midnite run copy.nite --allow-write=copy.txt` | `Denied: original`; the failed read skips the write |
+| `midnite run copy.nite --allow-read=original` | `Denied: copy.txt` |
+| `midnite run copy.nite --allow-read=original --allow-write=copy.txt` | Copies the file if the operating system allows it |
+
+- **`--allow-read=PATH` and `--allow-write=PATH` are independent.** Repeat
+  either option for more paths. An existing directory grants its whole tree.
+  A file name grants just that name in its directory, even if the file is
+  yet to be created. It does not grant a listing of the directory. `.`
+  grants the working directory and everything below it.
+- **Paths are relative to the working directory of the command,** not the
+  source file or the compiled program. An absolute path starts at `/`.
+  The host reduces `.` and `..` before looking anything up, and compares
+  whole names: `src` does not include `src-old` or `src/../other`.
+  Empty paths and paths containing NUL are denied.
+- **A grant holds a directory open,** the parent in the case of a file.
+  The host follows no symbolic links, even in a grant. Use the physical
+  path. It only reads and writes regular files with a single hard link.
+  A grant the host cannot open gives no access.
+- **A refusal gives `Err(File.Denied(path))`,** with the path as the caller
+  wrote it. It does not say whether an ungranted file exists. A permitted
+  lookup of a missing file gives `Err(File.Missing(path))`. The program
+  chooses how to report either, if at all. This is different from a group
+  the host cannot answer, which prevents the action from starting.
+
+[`File.list(directory)`](library/File.md) and `File.read(path)` belong to
+`File.Read`. A listing gives the immediate names, not paths, in no particular
+order. A read gives the whole text as UTF-8, including a byte order mark and
+line endings if present. Invalid text or a name that is not UTF-8 gives
+`Err(File.InvalidUtf8(path))`. `File.write(path, ~contents)` belongs to
+`File.Write`. It creates or overwrites a file without adding a newline or
+creating any directories. A failed write can have changed the file.
+
+The [index checker](../test/cli.t/index/Check.nite) needs to read the
+sources and the old index. The [updater](../test/cli.t/index/Update.nite)
+needs the same reads and may write the index. If it is already current,
+the updater succeeds with just the two read grants. See
+[how to run both](effects.md#file-permissions).
+
+These grants govern the standard `File` operations of `midnite run`. They
+are **not a sandbox for untrusted code**. They do not restrict the compiler's
+own file access, Node.js or the standard streams. A [handler](#handlers)
+can answer a call without going to the host. If it forwards the call, the
+same permission check applies.
 
 ## Type declarations
 
@@ -2284,7 +2465,7 @@ main = Float.round(Shape.area(Circle(2.0)))
 ```
 
 `midnite run report.nite` prints `12`. `Float` is a module of the
-[standard library](#the-standard-library), which every file has without an
+[standard library](#the-standard-library) that every file has without an
 import.
 
 A module can be in a directory, which puts a dot in its name, and an import
@@ -2334,10 +2515,11 @@ main = Float.round(Shape.area(Circle(2.0)))
 - **Only the files that the entry reaches are read.** A broken file that
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
-  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair` and `Unit`. A
-  program cannot have a module with one of these names, or with a name that
-  starts with one of them and a dot, such as `List.Extra`. Only `Bool` has
-  no [module](#the-standard-library) yet.
+  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair`, `Unit`, `Cli`,
+  `Console` and `File`. A program cannot have a module with one of these
+  names, or with a name that starts with one of them and a dot, such as
+  `List.Extra`.
+  Only `Bool` has no [module](#the-standard-library) yet.
 
 ### Imports
 
@@ -2371,8 +2553,8 @@ import Geometry.Point as Point exposing (Point)
   a type or an [effect group](#invocation-requirements). A type followed by
   `(..)` comes with all of its constructors. A constructor cannot be listed
   on its own.
-- **An import can list a group, its operations, or both.** If `File` exposes
-  `Read(..)` with the operations `read` and `list`, these imports give the
+- **An import can list a group, its operations, or both.** `File` exposes
+  `Read(..)` with the operations `read` and `list`. These imports give the
   following names, **in addition** to `File.Read`, `File.read` and `File.list`:
 
   | Import | Names available without `File.` |
@@ -2470,8 +2652,8 @@ fun to_int(id) =
   can neither build one nor take one apart, nor read or update a
   [field](#fields) of one.
 - **An effect group is exposed with all of its operations or kept private.**
-  Write `module File exposing (Read(..))`. Unlike an [import](#imports),
-  a header cannot list `Read` alone or list an operation separately.
+  Write `module Clock exposing (Time(..))`. Unlike an [import](#imports),
+  a header cannot list `Time` alone or list an operation separately.
 - **Outside its module, a `match` on an opaque type** can use only a name or
   `_`.
 - **An opaque type keeps `==` outside its module.** Whether a type will be
@@ -2498,7 +2680,7 @@ fun to_int(id) =
 - **`main` follows the rule for exposed types.** If it is a `Report`, the
   header lists `Report` as well.
 - **Importing a module that has a `main` computes it,** like any other value
-  of that module.
+  of that module. It never launches a [command-line program](#command-line-programs).
 
 ### The program as a whole
 
@@ -2745,7 +2927,7 @@ differences:
 | `Shape.area(` | What a file says of an expression that is cut short, with `the end of the example` in place of the end of the file |
 | `area(Shape.unit) == 1.0` | That there is no function named `area` in scope, and that `Shape` exposes `area`: write `Shape.area`. Nothing is said of an import, since an example has none to change |
 | `Circle.area(Circle.unit) == 1.0` in a doc comment of `Geometry.Circle` | That an example writes the whole name of a module: write `Geometry.Circle.area` |
-| `Drawing.width == 2` in a doc comment of `Shape` | That the module `Drawing` is not imported: an example sees the standard library and the module that it documents, `Shape`, and no other module yet |
+| `Drawing.width == 2` in a doc comment of `Shape` | That the module `Drawing` is not imported: an example sees only the default imports and the module that it documents, `Shape` |
 | `List.first([]) == None` | What a file says of a comparison whose type is not known, with `nothing in this example says` in place of the name of a declaration |
 
 ## Generated documentation
@@ -2884,14 +3066,17 @@ What the command says at its end, or in place of running anything:
 ## The standard library
 
 The standard library is written in Midnite and ships inside the compiler, so
-there is nothing to install and its version is the compiler's. It is nine
-modules, and [its reference](library/index.md) has a page for each:
+there is nothing to install and its version is the compiler's.
+[Its reference](library/index.md) has a page for each module. Every file has
 [`Int`](library/Int.md), [`Float`](library/Float.md),
 [`String`](library/String.md), [`Char`](library/Char.md),
 [`List`](library/List.md), [`Option`](library/Option.md),
 [`Result`](library/Result.md), [`Pair`](library/Pair.md) and
-[`Unit`](library/Unit.md). A page has every type and every function that
-its module exposes: how it is declared, what it gives, and examples of it.
+[`Unit`](library/Unit.md). The other modules, [`Cli`](library/Cli.md),
+[`Console`](library/Console.md) and [`File`](library/File.md), need an
+[import](#imports). A page has every type, group, operation and function
+that its module exposes: how it is declared, what it gives, and examples
+of it.
 
 ```
 fun half(n) =
@@ -2908,11 +3093,11 @@ imports anything.
   included: `Bool.negate(True)` is an error that says the module does not
   exist yet. `Int`, `Float`, `String`, `Char` and `List` are each a type and
   a module.
-- **A function lives in the module of the type of its first argument.**
-  Turning an `Int` into a `Float` is `Int.to_float`, not `Float.from_int`,
-  and joining a list of `String`s is `List.join`. `List.range` is the one
-  that does not: its arguments are the two ends of a list, not something it
-  works on.
+- **A function over a value lives in the module of its type.** Turning an
+  `Int` into a `Float` is `Int.to_float`, not `Float.from_int`, and joining
+  a list of `String`s is `List.join`. `List.range` and `Cli.program` are
+  named for what they build instead. An operation belongs with its group:
+  `Console.write_line`, not `String.write_line`.
 - **Every value after the first has a [name](#named-arguments).** What a
   function works on comes first, by position, and so does a function that
   it applies: `List.map(list, f)`. Every other value is given by name, so
@@ -3042,8 +3227,10 @@ type Result<value, error> =
   `Result.Result<Int, String>`, and never needs to be. A message prints
   `Option<Int>`.
 - **`List.first`, `List.last`, `List.at` and `List.find` return an
-  `Option`.** Nothing returns a `Result` yet: an arithmetic operation with no
-  answer still [stops the program](#failures-at-run-time).
+  `Option`.** The operations of [the console](#the-console) and of
+  [`File`](#files-and-permissions) return a `Result`.
+  An arithmetic operation with no answer still
+  [stops the program](#failures-at-run-time).
   [Which of the two a function returns](#failures-and-effects) is settled.
 
 The functions over them are in the reference of
@@ -3972,20 +4159,26 @@ and the script that `midnite run` uses starts it on the thread with the
 larger stack. `midnite build` emits none of this either.
 
 `midnite run` writes the modules of the program into a temporary directory of
-its own, beside a small module that imports the entry and prints its `main`,
-and removes the directory afterwards. For a list or a value of a declared
-type that small module holds a `$show` helper and a description of the types
-that `main` is made of, because JavaScript cannot tell an `Int` from a
-`Float`. A
-second script starts it on the thread with the larger stack and reports a
-failure in one line. `midnite build` emits none of this.
+its own, beside a small module that imports the entry, and removes the
+directory afterwards. For a [command-line program](#command-line-programs)
+that module calls `Cli.run` with a frame for just the groups the action
+needs, and reports a `Cli.Failure` to the launcher. Only that module
+contains the host answers. File operations go over a private connection to
+`midnite run`, which holds the grants. Without grants there is no connection
+and the host answers `Denied` directly.
+
+For an ordinary `main` the module prints its value. For a list or a
+value of a declared type that small module holds a `$show` helper and a
+description of the types that `main` is made of, because JavaScript cannot
+tell an `Int` from a `Float`. A second script starts it on the thread with
+the larger stack and reports a failure in one line. `midnite build` emits
+none of this.
 
 ## Failures at run time
 
-A function of the library that may have no answer returns an
-[`Option`](#list-and-string). Nothing returns a
-[`Result`](#option-and-result) yet, so these operations with no answer stop
-the program with a one-line error:
+A failure such as a closed output is a [value](#failures-and-effects).
+These arithmetic operations with no answer stop the program with a
+one-line error:
 
 - `div` or `mod` by zero;
 - `^` with a negative exponent;
@@ -4003,6 +4196,23 @@ Arithmetic on `Int`s whose answer does not fit an `Int` is
 `Float` arithmetic never stops the program: `1.0 /. 0.0` is `Infinity` and
 `0.0 /. 0.0` is `NaN`. Neither does a `match`, whose branches
 [cover every case](#every-case-is-covered).
+
+### Failures and effects
+
+Failure and the need for a handler are separate. `Console.write_line`
+needs `Console.Write` and can fail. A handler can answer it without any
+output, and the caller still has a `Result` to deal with.
+
+- **An `Option` is for one way to have no answer, which the call itself
+  tells:** the list is empty, the position is not there, the text is
+  [not a number](#reading-a-number). The caller holds everything there is to
+  say about it.
+- **A `Result` is for a failure that the caller cannot tell from the call.**
+  Its error in the library is a declared type that a `match` takes apart,
+  never a `String` that holds a message.
+- **Whether today's [run-time failures](#failures-at-run-time) become
+  values is not decided.** See [the effects design](effects.md) for
+  examples, inference and the questions still open.
 
 ## Designed, not implemented yet
 
@@ -4087,30 +4297,11 @@ A string that spans lines will be written between `"""`, as in Elixir. Today
 a string ends on the line it starts on, and `"""` is an error that says so.
 What happens to the indentation of the lines is not decided.
 
-### Failures and effects
+### Native code
 
-- **Failures are values:** `Result` and `Option`, not exceptions. Both types
-  [are there](#option-and-result).
-- **An `Option` is for one way to have no answer, which the call itself
-  tells:** the list is empty, the position is not there, the text is
-  [not a number](#reading-a-number). The caller holds everything there is to
-  say about it.
-- **A `Result` is for a failure that the caller cannot tell from the call:**
-  a function that can fail in more than one way, which a program would treat
-  differently. Its error is a declared type that a `match` takes apart, and
-  never a `String` that holds a message. Nothing returns a `Result` yet. The
-  first are expected with effects, where a file can be missing or can be
-  closed to the program.
-- **Whether today's [run-time failures](#failures-at-run-time) become
-  values is not decided.**
-- **`main` stays a value.** Computing any top-level value must be pure.
-  `main = Cli.program(start)` describes a program; only the host runs
-  `start`, which returns a `Cli.Exit`. Ordinary values are still printed.
-  See [the effects design](effects.md) for examples, stateful handlers,
-  inference and the questions still open.
-- **Native code is the real target,** generated by hand rather than through
-  LLVM. JavaScript is the stepping stone, and its limits are not the
-  language's.
+**Native code is the real target,** generated by hand rather than through
+LLVM. JavaScript is the stepping stone, and its limits are not the
+language's.
 
 ### A doc comment on a constructor
 

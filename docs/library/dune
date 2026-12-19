@@ -25,6 +25,21 @@
 (rule
  (alias runtest)
  (action
+  (diff Cli.md generated/Cli.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Console.md generated/Console.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff File.md generated/File.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Float.md generated/Float.md)))
 
 (rule

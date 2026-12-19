@@ -130,21 +130,24 @@ let test_library_names_every_other_value () =
       match Parser.parse_program ~filename:(module_name ^ ".nite") source with
       | Error diagnostic -> fail diagnostic.message
       | Ok program ->
-          (* How many values the function takes by position. *)
-          let by_position (params : Ast.param list) =
-            List.length
-              (List.filter
-                 (fun (param : Ast.param) ->
-                   (not param.named)
-                   &&
-                   match param.annotation with
-                   | Some { node = TypeFunction _; _ } -> false
-                   | Some _ -> true
-                   | None ->
-                       fail
-                         (Printf.sprintf "%s has a parameter without its type"
-                            module_name))
-                 params)
+          (* The first argument can itself be a function, as in [Cli.program]. *)
+          let named name i (param : Ast.param) =
+            let expected =
+              match param.annotation with
+              | Some { node = TypeFunction _; _ } -> false
+              | Some _ ->
+                  let data =
+                    if List.mem (module_name, name) works_on_two then 2 else 1
+                  in
+                  i >= data
+              | None ->
+                  failf "%s.%s has a parameter without its type" module_name
+                    name
+            in
+            check bool
+              (Printf.sprintf "argument %d of %s.%s is named" (i + 1)
+                 module_name name)
+              expected param.named
           in
           let functions =
             List.filter_map
@@ -157,15 +160,17 @@ let test_library_names_every_other_value () =
                 (fun (foreign : Ast.foreign_decl) ->
                   (foreign.name.node, foreign.params))
                 program.foreign
+            @ List.concat_map
+                (fun (group : Ast.effect_decl) ->
+                  List.map
+                    (fun (op : Ast.operation) -> (op.name.node, op.params))
+                    group.operations)
+                program.effects
           in
           List.iter
             (fun (name, params) ->
               incr checked;
-              check int
-                (Printf.sprintf "the values that %s.%s takes by position"
-                   module_name name)
-                (if List.mem (module_name, name) works_on_two then 2 else 1)
-                (by_position params))
+              List.iteri (named name) params)
             functions)
     Standard_library.modules;
   check bool "the functions of the library were looked at" true (!checked > 70)
@@ -217,53 +222,31 @@ let test_library_pipes_through_two_calls () =
 (* What [library] exposes and has no doc comment for, each as [Module.name],
    and each module that has none above its header as its name alone. *)
 let undocumented library =
-  List.concat_map
-    (fun (module_name, source) ->
-      match Parser.parse_program ~filename:(module_name ^ ".nite") source with
-      | Error diagnostic -> fail diagnostic.message
-      | Ok program ->
-          let header =
-            match program.header with
-            | Some header -> header
-            | None -> fail (module_name ^ " has no header")
-          in
-          let documented =
-            List.filter_map
-              (fun (decl : Ast.type_decl) ->
-                Option.map (fun _ -> decl.name.node) decl.doc)
-              program.types
-            @ List.filter_map
-                (fun (foreign : Ast.foreign_decl) ->
-                  Option.map (fun _ -> foreign.name.node) foreign.doc)
-                program.foreign
-            @ List.filter_map
-                (fun (decl : Ast.decl) ->
-                  Option.map
-                    (fun _ -> (Ast.decl_name decl).node)
-                    (Ast.decl_doc decl))
-                program.declarations
-          in
-          (if header.doc = None then [ module_name ] else [])
-          @ List.filter_map
-              (fun (item : Ast.exposed) ->
-                let name = (Ast.exposed_name item).node in
-                if List.mem name documented then None
-                else Some (module_name ^ "." ^ name))
-              header.exposing)
-    library
+  let program =
+    match Docs.Reference.library_program ~library with
+    | Ok program -> program
+    | Error diagnostic -> fail diagnostic.message
+  in
+  let names (page : Docs.Reference.page) =
+    (if page.doc = None then [ page.name ] else [])
+    @ List.filter_map
+        (fun (item : Type_checker.documented) ->
+          if item.doc = None then Some (page.name ^ "." ^ item.name) else None)
+        page.exposes
+  in
+  List.concat_map names (Docs.Reference.of_library program)
 
-(* Every module of the library has a doc comment, and so has every type and
-   every function that one exposes: the reference of the library is written
-   from them. *)
+(* Check the whole reference, including every operation of an exposed group. *)
 let test_library_is_documented () =
   check (list string) "what the library exposes without a doc comment" []
     (undocumented Standard_library.modules);
   check (list string) "a library that leaves some out"
-    [ "Unit"; "Unit.Unit"; "Unit.twice"; "Unit.one" ]
+    [ "Unit"; "Unit.Unit"; "Unit.twice"; "Unit.one"; "Unit.Write"; "Unit.send" ]
     (undocumented
        [
          ( "Unit",
-           "module Unit exposing (Unit, twice, same, one)\n\
+           "module Unit exposing (Unit(..), twice, same, one, Write(..))\n\
+            effect Write = fun send(text : String) : Unit end\n\
             foreign fun twice(n : Int) : Int\n\
             ## Whether two are the same.\n\
             fun same(a : Unit, b : Unit) : Bool = True\n\
@@ -272,39 +255,7 @@ let test_library_is_documented () =
             fun hidden() = 1\n\
             # Not a doc comment.\n\
             type Unit = Unit" );
-       ]);
-  (* The checker hands on what the parser kept, for every module. *)
-  let imports =
-    List.filter_map
-      (fun (name, _) ->
-        if List.mem_assoc name Loader.defaults then None
-        else Some (Printf.sprintf "import %s\n" name))
-      Standard_library.modules
-  in
-  let program =
-    match
-      check_files [ ("main.nite", String.concat "" imports ^ "main = 1") ]
-    with
-    | Ok program -> program
-    | Error diagnostic -> fail diagnostic.message
-  in
-  List.iter
-    (fun (name, _) ->
-      match
-        List.find_opt
-          (fun (checked : Type_checker.checked) -> checked.name = Some name)
-          program.modules
-      with
-      | None -> fail (name ^ " is not part of the program")
-      | Some checked ->
-          check bool
-            (name ^ " has the doc comment of its module")
-            true
-            (checked.module_doc <> None);
-          check bool
-            (name ^ " has the doc comments of its declarations")
-            true (checked.docs <> []))
-    Standard_library.modules
+       ])
 
 (* A call of a function of the library that gives a value after the first
    without its name is told the name, and the call with the name is taken. *)
@@ -428,6 +379,26 @@ end|}
   )
 
 let using_clock source = [ device_clock; ("test.nite", source) ]
+
+(* The checked entry, not its imports, decides what to run. *)
+let action_needs expected files () =
+  let program = checked_files ~runs:true files in
+  check
+    (option (list (pair string string)))
+    "the groups of the action" expected
+    (Option.map
+       (fun (action : Type_checker.action) -> action.requires)
+       program.action)
+
+let timed_command =
+  ( "Timer.nite",
+    {|module Timer exposing (app, main)
+import Device.Clock as C
+import Cli exposing (Exit(..), program)
+fun start() = Failure(Int.to_string(C.now()))
+app = program(start)
+main = app|}
+  )
 
 (* The middle file writes the group both ways. The entry may know it under
    a third name, have a different group called Time, or not import it at all. *)
@@ -13393,6 +13364,176 @@ main = f('a')|});
                 float_to_string = Float.to_string\n\
                 main = 1");
         ] );
+      ( "command-line programs",
+        [
+          test_case "Cli needs an import" `Quick
+            (rejects "1:8: the module `Cli` is not imported"
+               "main = Cli.program(fn () -> Cli.Success)");
+          test_case "Console needs an import" `Quick
+            (rejects "1:8: the module `Console` is not imported"
+               "main = Console.write_line(\"hi\")");
+          test_case "File needs an import" `Quick
+            (rejects "1:8: the module `File` is not imported"
+               "main = File.read(\"config\")");
+          test_case "a read cannot happen in an initializer" `Quick
+            (rejects
+               "2:8: this needs `File.Read`, but computing the top-level value \
+                `main` must be pure"
+               "import File\nmain = File.list(\".\")");
+          test_case "a file write names the contents" `Quick
+            (rejects
+               "2:30: the argument `contents` of `File.write` is passed by name"
+               "import File\nfun save() = File.write(\"a\", \"b\")\nmain = 1");
+          test_case "a read handler must also answer list" `Quick
+            (rejects
+               "2:8: this `handle` does not answer `File.list` of `File.Read`"
+               "import File\n\
+                main = handle File.read(\"a\") with | File.read(_) -> \
+                Ok(\"a\") end");
+          test_case "a file writer passed on through a read-only plan" `Quick
+            (has_signature "plan"
+               "fun plan(path : String) uses F.Read : () uses F.Write -> \
+                Result<Unit, F.Error>"
+               "import File as F\n\
+                fun plan(path) =\n\
+               \  let contents = F.read(path) |> Result.with_default(~fallback \
+                = \"\") in\n\
+               \  fn () -> F.write(path, ~contents)\n\
+                main = 0");
+          test_case "output cannot happen in an initializer" `Quick
+            (rejects
+               "2:8: this needs `Console.Write`, but computing the top-level \
+                value `main` must be pure"
+               "import Console\nmain = Console.write_line(\"hi\")");
+          test_case "the host sees a group by the name the library gives it"
+            `Quick
+            (action_needs
+               (Some [ ("Console.Write", "Out.Write") ])
+               [
+                 ( "test.nite",
+                   {|import Cli
+import Console as Out
+fun start() = let sent = Out.write_line("hi") in Cli.Success
+main = handle Cli.program(start) with | Out.write_line(_) -> Ok(Unit) end|}
+                 );
+               ]);
+          test_case "the constructor is private" `Quick
+            (rejects "2:12: the constructor `Program` is private to `Cli`"
+               "import Cli\nmain = Cli.Program(fn () -> 1)");
+          test_case "a program records the requirements of its action" `Quick
+            (signatures
+               [
+                 "fun save(job : () uses e -> Cli.Exit) : Cli.Program<() uses \
+                  e -> Cli.Exit>";
+                 "fun call(app : Cli.Program<() uses e -> Cli.Exit>) uses e : \
+                  Cli.Exit";
+                 "main : Cli.Program<() -> Cli.Exit>";
+               ]
+               "import Cli\n\
+                fun save(job) = Cli.program(job)\n\
+                fun call(app) = Cli.run(app)\n\
+                main = save(fn () -> Cli.Success)");
+          test_case "a pure action" `Quick
+            (action_needs (Some [])
+               [
+                 ( "test.nite",
+                   "import Cli as C exposing (Program, Exit(..), program)\n\
+                    main : Program<() -> Exit> = program(fn () -> Success)" );
+               ]);
+          test_case "the names of the group in the host and the entry" `Quick
+            (action_needs
+               (Some [ ("Device.Clock.Time", "C.Time") ])
+               [ device_clock; timed_command ]);
+          test_case "a group an import lists" `Quick
+            (action_needs
+               (Some [ ("Device.Clock.Time", "Time") ])
+               [
+                 device_clock;
+                 timed_command;
+                 ( "test.nite",
+                   "import Device.Clock exposing (Time)\n\
+                    import Timer\n\
+                    main = Timer.app" );
+               ]);
+          test_case "neither module imported by the entry" `Quick
+            (action_needs
+               (Some [ ("Device.Clock.Time", "Device.Clock.Time") ])
+               [
+                 device_clock;
+                 timed_command;
+                 ("test.nite", "import Timer\nmain = Timer.app");
+               ]);
+          test_case "an imported main never requests invocation" `Quick
+            (action_needs None
+               [
+                 device_clock;
+                 timed_command;
+                 ("test.nite", "import Timer\nmain = [Timer.app]");
+               ]);
+          test_case "the declared upper bound counts even if unused" `Quick
+            (action_needs
+               (Some [ ("A.Time", "Time") ])
+               [
+                 ( "A.nite",
+                   "module A exposing (Time(..), main)\nimport Cli\n" ^ clock
+                   ^ "main : Cli.Program<() uses Time -> Cli.Exit> = \
+                      Cli.program(fn () -> Cli.Success)" );
+               ]);
+          test_case "the standard Exit is still data" `Quick
+            (action_needs None
+               [ ("test.nite", {|import Cli
+main = Cli.Failure("no")|}) ]);
+          test_case "a local Program is still data" `Quick
+            (action_needs None
+               [
+                 ( "test.nite",
+                   "import Cli\n\
+                    type Program<a> = Program(a)\n\
+                    main = Program(fn () -> Cli.Success)" );
+               ]);
+          test_case "the action takes no arguments" `Quick
+            (rejects
+               "2:20: this function takes 1 parameter, but a function of type \
+                `() -> Cli.Exit` is expected here"
+               "import Cli\nmain = Cli.program(fn (_) -> Cli.Success)");
+          test_case "the action returns the standard Exit" `Quick
+            (rejects
+               "3:20: argument 1 of `Cli.program` must be a function of type \
+                `() -> Cli.Exit`, but this is a function of type `() -> Exit`"
+               "import Cli\n\
+                type Exit = Success | Failure(String)\n\
+                main = Cli.program(fn () -> Success)");
+          test_case "an ordinary result is not an exit" `Quick
+            (rejects
+               "2:20: argument 1 of `Cli.program` must be a function of type \
+                `() -> Cli.Exit`, but this is a function of type `() -> \
+                Result<Unit, a>`"
+               "import Cli\nmain = Cli.program(fn () -> Ok(Unit))");
+          test_case "calling the action is not pure initialization" `Quick
+            (rejects
+               "4:28: this needs `Time`, but computing the top-level value \
+                `main` must be pure"
+               ("import Cli\n" ^ clock
+              ^ "fun start() = Cli.Failure(Int.to_string(now()))\n\
+                 main = Cli.run(Cli.program(start))"));
+          test_case "the requirements cannot be hidden by an annotation" `Quick
+            (rejects
+               "4:50: this needs `Time`, which the signature does not allow"
+               ("import Cli\n" ^ clock
+              ^ "fun start() = Cli.Failure(Int.to_string(now()))\n\
+                 main : Cli.Program<() -> Cli.Exit> = Cli.program(start)"));
+          test_case "even an uninhabited program type must describe an action"
+            `Quick
+            (files_reject ~runs:true
+               "test.nite:3:1: the action in `main` must take no arguments and \
+                return a `Cli.Exit`"
+               [
+                 ( "test.nite",
+                   "import Cli\n\
+                    fun loop() : Cli.Program<Int> = loop()\n\
+                    main = loop()" );
+               ]);
+        ] );
       ( "main in a module",
         [
           test_case "a module needs none" `Quick
@@ -13410,7 +13551,7 @@ main = f('a')|});
           test_case "a module that is run needs one, and gets a hint" `Quick
             (files_hint ~runs:true
                "add an entry point, for example `main : Int = 42`, and list \
-                `main` in the header: `midnite run` prints the `main` that a \
+                `main` in the header: `midnite run` uses the `main` that a \
                 module exposes"
                [ ("A.nite", "module A exposing (x)\nx = 1") ]);
           test_case "a module that is run lists its main" `Quick
@@ -13420,7 +13561,7 @@ main = f('a')|});
           test_case "a module that is run lists its main, and gets a hint"
             `Quick
             (files_hint ~runs:true
-               "`midnite run` prints the `main` that a module exposes: add \
+               "`midnite run` uses the `main` that a module exposes: add \
                 `main` to the list in `module A exposing (…)`"
                [ ("A.nite", "module A exposing (x)\nx = 1\nmain = x") ]);
           test_case "a module that lists its main can be run" `Quick

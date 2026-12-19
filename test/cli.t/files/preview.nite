@@ -1,0 +1,18 @@
+import Cli
+import Copy
+import File
+
+# Importing the writable command does not launch it. Pass on only the read.
+fun start() =
+  let
+    result =
+      handle Copy.copy("original", ~target = "copy.txt") with
+      | File.write(_, _) -> Ok(Unit)
+      end
+  in
+  match result with
+  | Ok(Unit) -> Cli.Success
+  | Err(_) -> Cli.Failure("Could not read the original.")
+  end
+
+main = Cli.program(start)

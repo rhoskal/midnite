@@ -8,8 +8,11 @@ including effect groups, operation signatures, `uses` and
 `check` and `docs` [write these contracts](#writing-the-contract) as signatures.
 [Handlers](#handlers), including [state](#state-without-a-reference), are
 built. The JavaScript backend compiles operations and passes
-[the caller's handlers](#calling-convention). Host operations and
-[managed programs](#managed-programs) are still plans.
+[the caller's handlers](#calling-convention). `midnite run` launches
+[managed programs](#managed-programs) and supplies
+[console input and output](language.md#the-console) and
+[file operations](language.md#files-and-permissions). File access is denied
+by default.
 See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
@@ -21,7 +24,7 @@ fun load_all(paths) =
   List.map(paths, File.read)
 ```
 
-The aim is for that to be the whole definition. The compiler infers:
+With `import File` that is the whole definition. The compiler infers:
 
 ```midnite
 fun load_all(paths : List<String>) uses File.Read : List<Result<String, File.Error>>
@@ -92,12 +95,21 @@ Result<c, b>) : Result<Pair<a, c>, b>`. Notice why the failure branch builds
   arguments**. To avoid the second read on failure, put the calls on the
   right of two successive `<-` bindings instead.
 
-Here is how this will work with the proposed console operations. `ask`
+Here is how this works with the [console](language.md#the-console). `ask`
 prompts, reads and trims a name. A blank name falls back to `Guest`. Failure
 to read a name skips the final write. Extracting the inner block into a pure
 function changes neither case.
 
 ```midnite
+import Console
+
+fun ask(prompt) =
+  let
+    Ok(Unit) <- Console.write_line(prompt)
+    Ok(line) <- Console.read_line()
+  in
+  Ok(String.trim(line))
+
 fun badge() =
   let
     Ok(first) <- ask("First name?")
@@ -135,7 +147,6 @@ end
 
 effect Write =
   fun write(path : String, ~contents : String) : Result<Unit, Error>
-  fun remove(path : String) : Result<Unit, Error>
 end
 ```
 
@@ -275,8 +286,8 @@ fun with_sources(files : List<Source>, run : () uses File.Read, e -> a) uses e :
 An index generator's `with_sources(sample, render)` is pure. Supplying
 `update` instead still needs `File.Write`. Splitting listing into a third
 group saves one forwarding branch here, but every function that both lists
-and reads must then say so. Group boundaries are a library decision, as is
-whether removal belongs with writing.
+and reads must then say so. Group boundaries are a library decision. There
+is no operation for deleting a file.
 
 ### State without a reference
 
@@ -288,7 +299,6 @@ fun count_writes(run) =
   handle run() with count = 0
   | File.write(path, contents) ->
       Pair(File.write(path, ~contents), count + 1)
-  | File.remove(path) -> Pair(File.remove(path), count)
   end
 ```
 
@@ -300,7 +310,7 @@ The operation's caller gets only `answer`. The whole expression gives
 one type. Without a state binding there are no extra pairs.
 
 This counts attempted writes, including ones the outer handler denies. It
-forwards both operations, so it still needs `File.Write`. A handler that
+forwards the write, so it still needs `File.Write`. A handler that
 records proposed edits and does not forward them removes that requirement.
 A handler for both groups can make a change visible to the next read:
 
@@ -311,7 +321,6 @@ fun with_files(initial, run) =
   | File.read(path) -> Pair(Memory.read(files, ~path), files)
   | File.write(path, contents) ->
       Pair(Ok(Unit), Memory.put(files, ~path, ~contents))
-  | File.remove(path) -> Memory.remove(files, ~path)
   end
 ```
 
@@ -351,7 +360,16 @@ today. A function requiring an effect can be stored there, but cannot be
 invoked there unless its requirements are handled. Importing a module still
 computes its values, including its `main`; it does not launch an application.
 
-Launching an action like this one is not built:
+[`Cli.program`](library/Cli.md) stores an action. The action's type is
+an ordinary type argument, so `Cli.Program<() uses Console.Write -> Cli.Exit>`
+keeps the [greeting's](../test/cli.t/command/Greeting.nite) write requirement
+until invocation. `Cli.run` calls the action
+with the caller's handlers and returns its `Cli.Exit` as a value. This
+lets a [test](../test/cli.t/command/Verify.nite) supply a handler for a
+[program](../test/cli.t/command/Check.nite) the host cannot run on its own.
+
+Here is the [read-only command](../test/cli.t/index/Check.nite) for the
+[indexer](../test/cli.t/index/Indexer.nite):
 
 ```midnite
 import Cli
@@ -374,14 +392,59 @@ main = Cli.program(start)
   tag named `Program`, or by trying to call whatever the value holds.
 - A CLI action must return **`Cli.Exit`**. It is the application's decision
   that `Ok(False)` means an unsuccessful command. There is no runner rule
-  for `Bool`, `Int`, `Option` or `Result`. Proposed first exits: silent
-  `Cli.Success` with status 0, `Cli.Failure(message)` on stderr with status 1.
-  Other statuses and reporting are open.
+  for `Bool`, `Int`, `Option` or `Result`. `Cli.Success` is silent with
+  status 0. `Cli.Failure(message)` writes one message to stderr with a
+  newline and gives status 1. Other statuses and reporting are open.
 - The host is the outermost provider. Check that the action's remaining
   groups are supported **before starting**. That is different from a
   supported write returning `Err(File.Denied(path))`. A type promising to
   use only `File.Write` is not permission to write every path. The host's
   policy and any sandbox are separate from effect inference.
+
+### File permissions
+
+`File.Read` groups listing a directory with reading a file. `File.Write`
+lets a program create or replace the contents of a file. Neither grants
+access to a path. `midnite run` accepts `--allow-read=PATH` and
+`--allow-write=PATH` independently, each repeatable and each empty by
+default. A program that checks an index needs to read both the sources and
+the old index. Updating it needs a separate write grant for the index,
+not for the sources. From the root of this repository:
+
+```sh
+midnite run test/cli.t/index/Check.nite \
+  --allow-read=stdlib --allow-read=docs/library/index.md
+midnite run test/cli.t/index/Update.nite \
+  --allow-read=stdlib --allow-read=docs/library/index.md \
+  --allow-write=docs/library/index.md
+```
+
+The [update](../test/cli.t/index/Update.nite) has no `uses` annotation.
+The compiler infers `File.Read, File.Write`. When the index is current,
+the command succeeds even without the last grant: it never attempts a
+write. When it is stale, the same command without that grant reports
+`Cannot write docs/library/index.md: permission denied.` The check cannot
+write, even with that grant: its action promises `uses File.Read`.
+
+The [host](../lib/host/files.ml) holds each granted directory open. A
+file grant holds the parent and a single name. The file need not exist yet:
+a permitted read can report `Missing` and a permitted write can create it.
+This must not become a directory grant if a directory of that name later
+appears. Match whole components before doing any lookup for a request.
+A path outside the grants gives `Denied` whether it exists or not.
+
+The [runner](../lib/backend/runtime.ml) sends the operation and its arguments
+on a private connection to the [command](../bin/file_host.ml). Only the
+command needs the [directory operations](../lib/host/file_stubs.c) that let
+it look up one name at a time without following symbolic links. Neither the
+granted directories nor their names go into the generated program. With no
+grants for the groups the action needs, there is no connection: the runner
+can answer `Denied` itself.
+
+This policy is for the operations of a managed program. It is not an OS
+sandbox for untrusted code. It does not restrict how the compiler reads
+sources, where Node.js loads a module, or what the user connects to the
+standard streams. A grant trusts the mounted filesystem and its contents.
 
 ## Invocation inference
 
@@ -780,10 +843,21 @@ for every instantiation.
    - **[State](language.md#handler-state) (built).** Share state across
      groups of one handler, keep nested states separate, and let functions
      in answers and state escape with snapshots.
-5. **Real applications.** Introduce `Cli`, `Console`, `File`, host providers
-   and managed `midnite run`. Settle library names and exports, supported
-   groups and how the program type carries the action's requirements.
-   Run a greeting and the index generator without a translator.
+5. **Real applications (built).**
+   - **[Managed entry](language.md#command-line-programs) (built).** `Cli`,
+     actions, exits and launch by checked type. Only `midnite run` checks
+     that the host can supply the action's groups.
+   - **[Console output](language.md#the-console) (built).** A host handler
+     for `Console.Write`. The greeting runs unchanged under the host or a
+     Midnite handler.
+   - **Console input (built).** A separate `Console.Read` group. The
+     [interactive greeting](../test/cli.t/command/Ask.nite) needs both
+     groups. Its [transcript](../test/cli.t/command/transcript.nite) needs
+     neither.
+   - **[Files and permissions](#file-permissions) (built).** The host answers
+     `File.Read` and `File.Write` under separate grants, both empty by default.
+   - **Index generator (built).** Run the same code under in-memory handlers
+     and against the filesystem without a translator.
 6. **Structured concurrency later.** Suspension, scheduling, cancellation,
    resource lifetimes and how child tasks inherit handlers are not settled.
    Neither concurrency nor a type class mechanism is a prerequisite here.
@@ -827,7 +901,19 @@ changing which handler answers an operation.
 
 ## Regression cases and evidence
 
-The [CLI tests](../test/cli.t/run.t) compare
+The [CLI tests](../test/cli.t/run.t) run the greeting once on its own,
+[capture](../test/cli.t/command/capture.nite) the line, and
+[forward](../test/cli.t/command/forward.nite) it through `List.map`.
+With standard output open only for reading the program gets
+`Err(Console.OutputClosed)` and chooses its exit. With an unsupported
+[group of the same name](../test/cli.t/command/unsupported.nite) it never
+starts, not even for a supported write that would come first. A pipe
+carries a line of 400,002 bytes, including its final newline. An interactive
+prompt is answered without closing the input. The [line reader](../test/cli.t/command/lines.nite)
+checks blank lines, invalid UTF-8 followed by good input, a line longer than
+the buffer and a final line without a newline.
+
+The tests also compare
 [twelve traces](../test/cli.t/evaluation.nite) from a recording callback
 to those from a stateful handler. They include
 computed callees, pipelines, short-circuiting searches, callbacks in
@@ -843,18 +929,31 @@ reading under an inner clock and takes another in an outer answer. The
 forwarding, failure without rollback, escaping snapshots and 100,000
 updates from a loop in another module.
 
-The [indexer](../test/cli.t/index/Indexer.nite) uses a
-[test module](../test/cli.t/index/File.nite) for one directory, not a
-host implementation. Its [handlers](../test/cli.t/index/Memory.nite) keep
-the files in memory. The test supplies the real library sources in reverse
-order and compares the entire Markdown index with the one from
-`midnite docs --library`. Starting with no index,
+The [file tests](../test/test_files.ml) check grants for a tree and a single
+file, parent traversal, links, special files, replacing a directory after a
+grant and reusing descriptor numbers after a run. The CLI tests
+[copy a file](../test/cli.t/files/Copy.nite) under all four combinations of
+permissions, then [use all four groups](../test/cli.t/files/access.nite) in
+one action. A [read-only caller](../test/cli.t/files/preview.nite) imports
+the writable command and supplies its own answer for the write.
+
+The [indexer](../test/cli.t/index/Indexer.nite) uses the standard
+[`File`](library/File.md). Its [handlers](../test/cli.t/index/Memory.nite) keep
+the files in memory. Starting with no index,
 [two updates](../test/cli.t/index/Example.nite) give `Ok(Updated)` and
 `Ok(Unchanged)` and count one write. The same
 program checks a stale index, a malformed source, a watcher called under
 the original, draft and restored contents, and a single staged write
 first denied and then accepted. The plan that holds it needs `File.Read`;
-calling the function in the plan needs `File.Write`.
+calling the function in the plan needs `File.Write`. A denied read of the
+old index stops the plan, whereas a missing index gives a plan to write it.
+
+The [CLI tests](../test/cli.t/run.t) run both commands on a copy of the
+real library sources. They compare the entire Markdown index to the one
+from `midnite docs --library` and the [checked-in page](library/index.md).
+They also check the two permission failures separately, an update with no
+change and no write grant, and a malformed source leaving a stale page
+untouched even with write permission.
 
 In a separate check, four nested handlers each selected any nonempty
 subset of three groups, with or without state. Initializers called an
@@ -866,7 +965,7 @@ functions at each level instead of searching a stack.
 The [type checker tests](../test/test_type_checker.ml)
 compare 320 immediate and latent requirement profiles: five functions from
 another module on every ordered pair of subsets of three client groups.
-They also check the nine library modules a second time with the signatures
+They also check the nine default modules a second time with the signatures
 of all 53 non-foreign functions erased. The inferred types and constraints
 agree, including the 15 higher-order functions, private helpers included.
 The [solver tests](../test/test_requirements.ml) compare 32,768 assignments
@@ -905,7 +1004,7 @@ expressed the contract without a bound between variables. The tests for
 The evidence below came from separate experiments, not a single compiler.
 The execution probes translated limited source forms to pure Midnite or
 used handwritten JavaScript. The independent inference checker did not
-execute programs. Cases with host operations are still targets.
+execute programs.
 
 - **Sequencing.** Test the pure `pair_results` above with different success
   types, first and second failures, a pure `Option` block inside a `Result`

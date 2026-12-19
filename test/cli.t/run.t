@@ -3,6 +3,326 @@ Running a program prints the value of main.
   $ midnite run math.nite
   145
 
+A command-line program is different. The action in Check needs a handler
+that the host does not have. Checking, building and importing it do not run
+it, nor does running another program that imports it.
+
+  $ midnite check command/Check.nite | tail -n 3
+  fun start() uses Status : Cli.Exit
+  app : Cli.Program<() uses Status -> Cli.Exit>
+  main : Cli.Program<() uses Status -> Cli.Exit>
+  $ midnite build command/Check.nite -o built/Check.mjs
+  Compiled command/Check.nite to built/Check.mjs
+  $ node built/Check.mjs
+  $ midnite run command/Check.nite 2>err.txt
+  [123]
+  $ grep . err.txt
+  command/Check.nite:16:1: error: the action in `main` needs `Status`, which `midnite run` does not provide
+   16 | main = app
+      | ^^^^
+  hint: answer the operations of `Status` with a `handle` inside the action
+  midnite: could not compile command/Check.nite
+
+Verify supplies that handler and returns an exit. Running the examples
+launches no program. Running the module reports just its failure, on
+standard error, with status 1. Importing it from a successful program is
+silent, including on standard error.
+
+  $ midnite check command/Verify.nite
+  fun verify(current : Bool) : C.Exit
+  main : C.Program<() -> C.Exit>
+  $ midnite test command/Verify.nite
+  The example of command/Verify.nite is `True`
+  $ midnite run command/Verify.nite >out.txt 2>err.txt
+  [1]
+  $ test ! -s out.txt
+  $ cat err.txt
+  stale
+  $ midnite run command/current.nite
+
+Only the standard program type at the outside of `main` asks for a call.
+A runtime failure of that call still gets the usual diagnostic.
+
+  $ echo 'import Cli main = Cli.Failure("stale")' > ordinary.nite
+  $ midnite run ordinary.nite
+  Cli.Failure("stale")
+  $ echo 'import Cli type Program<a> = Program(a) main = Program(fn () -> Cli.Failure("no"))' > ordinary.nite
+  $ midnite run ordinary.nite
+  Program(<function>)
+  $ echo 'import Cli main = Some(Cli.program(fn () -> Cli.Failure("no")))' > ordinary.nite
+  $ midnite run ordinary.nite
+  Some(Cli.Program(<function>))
+  $ echo 'import Cli main = Cli.program(fn () -> Cli.Failure(Int.to_string(1 div 0)))' > ordinary.nite
+  $ midnite run ordinary.nite
+  runtime error: division by zero
+  midnite: the program exited with code 1
+  [123]
+
+The host answers Console.Write for a greeting. Loading the same module
+from a script does not write a line. A handler can record the text, and
+a call in an answer can pass it on to the host, even through List.map.
+
+  $ midnite check command/Greeting.nite
+  fun start() uses Console.Write : Cli.Exit
+  main : Cli.Program<() uses Console.Write -> Cli.Exit>
+  $ midnite run command/Greeting.nite >out.txt
+  $ cat out.txt
+  Hello, Midnite!
+  $ midnite run command/capture.nite
+  Pair(Cli.Success, ["Hello, Midnite!"])
+  $ midnite check command/forward.nite
+  fun start() uses Write : Cli.Exit
+  main : Cli.Program<() uses Write -> Cli.Exit>
+  $ midnite run command/forward.nite
+  copy: Hello, Midnite!
+  copy: café 😀
+
+A real write to an output that is not open for writing fails. The action
+gets an Err and chooses the message and status. A group of the same name
+is instead rejected before even the first, supported, operation can run.
+
+  $ midnite run command/Greeting.nite 1<out.txt 2>err.txt
+  [1]
+  $ cat err.txt
+  The output is closed.
+  $ midnite run command/unsupported.nite >out.txt 2>err.txt
+  [123]
+  $ test ! -s out.txt
+  $ head -1 err.txt
+  command/unsupported.nite:15:1: error: the action in `main` needs `Write`, which `midnite run` does not provide
+
+A pipe may take only part of a long line at a time. Check every byte,
+including the newline, with characters that can straddle a write.
+
+  $ cat > long_line.nite << EOF
+  > import Cli
+  > import Console
+  > fun start() =
+  >   match Console.write_line("!" <> String.repeat("😀", ~times = 100_000)) with
+  >   | Ok(Unit) -> Cli.Success
+  >   | Err(_) -> Cli.Failure("write failed")
+  >   end
+  > main = Cli.program(start)
+  > EOF
+  $ midnite run long_line.nite | node -e 'const line = require("node:fs").readFileSync(0, "utf8"); if (line !== "!" + "😀".repeat(100000) + "\n") process.exit(1);'
+
+The same greeting asks for a name. Each `Ok` binding waits for its own
+answer. The transcript records no read when the prompt fails, and no
+second write at end of input.
+
+  $ midnite check command/Ask.nite
+  fun greet() uses C.Read, C.Write : Result<Unit, C.Error>
+  fun start() uses C.Read, C.Write : Cli.Exit
+  main : Cli.Program<() uses C.Read, C.Write -> Cli.Exit>
+  $ midnite run command/transcript.nite
+  [Pair(Ok(Unit), ["What is your name?", "read", "Hello, Ada!"]), Pair(Err(C.EndOfInput), ["What is your name?", "read"]), Pair(Err(C.OutputClosed), ["What is your name?"])]
+  $ printf '  Ada  \r\n' | midnite run command/Ask.nite
+  What is your name?
+  Hello, Ada!
+  $ printf '\n' | midnite run command/Ask.nite
+  What is your name?
+  Hello, Guest!
+  $ midnite run command/Ask.nite </dev/null 2>err.txt
+  What is your name?
+  [1]
+  $ cat err.txt
+  No name given.
+  $ midnite run command/Ask.nite 0>unreadable.txt 2>err.txt
+  What is your name?
+  [1]
+  $ cat err.txt
+  Could not read a name.
+
+A prompt must arrive before we send a name, and a complete line must be
+answered without waiting for the end of the input stream.
+
+  $ node --input-type=module -e '
+  > import { spawn } from "node:child_process";
+  > const child = spawn("midnite", ["run", "command/Ask.nite"], { stdio: ["pipe", "pipe", "inherit"] });
+  > const timeout = setTimeout(() => {
+  >   console.error("no reply before end of input");
+  >   child.stdin.end();
+  > }, 10000);
+  > let output = "";
+  > child.stdout.setEncoding("utf8");
+  > child.stdout.on("data", text => {
+  >   output += text;
+  >   if (output === "What is your name?\n") child.stdin.write("Lin\n");
+  > });
+  > child.on("close", status => {
+  >   clearTimeout(timeout);
+  >   process.stdout.write(output);
+  >   process.exitCode = status;
+  > });
+  > '
+  What is your name?
+  Hello, Lin!
+
+A bad line is consumed, not replaced or allowed to spoil the next line.
+A final line need not end with a newline. Exercise both a character and
+CRLF across reads, and preserve a byte order mark, NUL and a lone CR.
+
+  $ printf 'one\n\377\nthree\r\n\nlast' | midnite run command/lines.nite
+  [one]
+  invalid
+  [three]
+  []
+  [last]
+  $ midnite run command/lines.nite </dev/null
+  $ node --input-type=module -e '
+  > import { execFileSync } from "node:child_process";
+  > import assert from "node:assert/strict";
+  > const a = "a".repeat(8191);
+  > const b = "!" + "😀".repeat(50000);
+  > const last = "\uFEFFlast\0\r";
+  > const input = Buffer.concat([Buffer.from(a + "\r\n" + b + "\n"), Buffer.from([0xc0, 0x80, 10]), Buffer.from(last)]);
+  > const output = execFileSync("midnite", ["run", "command/lines.nite"], { input });
+  > assert.deepEqual(output, Buffer.from(`[${a}]\n[${b}]\ninvalid\n[${last}]\n`));
+  > '
+
+File operations are supported, but no path is granted by default. The
+program gets a Denied even for a missing file, and decides its own exit.
+A grant for the target says nothing about reading the source.
+
+  $ midnite check files/Copy.nite
+  fun copy(source : String, ~target : String) uses F.Write, Read : Result<Unit, F.Error>
+  fun start() uses F.Write, Read : Cli.Exit
+  main : Cli.Program<() uses F.Write, Read -> Cli.Exit>
+  $ midnite build files/Copy.nite -o built/Copy.mjs
+  Compiled files/Copy.nite to built/Copy.mjs
+  $ node built/Copy.mjs
+  $ midnite test files/Copy.nite
+  files/Copy.nite has no examples to run
+  $ midnite run files/Copy.nite >out.txt 2>err.txt
+  [1]
+  $ test ! -s out.txt
+  $ cat err.txt
+  Denied: original
+  $ midnite run files/Copy.nite --allow-read=original
+  Missing: original
+  [1]
+  $ printf 'hello' > original
+  $ midnite run files/Copy.nite --allow-write=copy.txt
+  Denied: original
+  [1]
+  $ midnite run files/Copy.nite --allow-read=original
+  Denied: copy.txt
+  [1]
+  $ midnite check files/preview.nite
+  fun start() uses File.Read : Cli.Exit
+  main : Cli.Program<() uses File.Read -> Cli.Exit>
+  $ midnite run files/preview.nite --allow-read=original --allow-write=copy.txt
+  $ test ! -e copy.txt
+  $ midnite run files/Copy.nite --allow-read=original --allow-write=copy.txt
+  $ cmp original copy.txt
+  $ midnite run files/Copy.nite --allow-write= --allow-read=original 2>&1 | grep '^midnite:'
+  midnite: option --allow-write: expected a non-empty path
+
+A grant does not supply another module's Write. The runner checks all the
+required groups before opening any grants, even for an earlier operation.
+
+  $ cat > other.nite <<'EOF'
+  > import Cli
+  > import File
+  > effect Write = fun save() : Unit end
+  > fun start() =
+  >   let
+  >     first = File.write("copy.txt", ~contents = "not this")
+  >     Unit = save()
+  >   in
+  >   Cli.Success
+  > main = Cli.program(start)
+  > EOF
+  $ midnite run other.nite --allow-write=copy.txt 2>err.txt
+  [123]
+  $ head -1 err.txt
+  other.nite:10:1: error: the action in `main` needs `Write`, which `midnite run` does not provide
+  $ cmp original copy.txt
+
+A bad read skips the write. A large file crosses the connection both ways,
+including its byte order mark, NUL, CRLF and last line without a newline.
+
+  $ printf '\377' > original
+  $ midnite run files/Copy.nite --allow-read=original --allow-write=copy.txt
+  Not UTF-8: original
+  [1]
+  $ test "$(cat copy.txt)" = hello
+  $ node -e 'process.stdout.write("\uFEFFhello\0\r\n" + "😀".repeat(100000))' > original
+  $ midnite run --allow-read=original --allow-write=copy.txt files/Copy.nite
+  $ cmp original copy.txt
+
+Even with both standard descriptors closed, the file channel is separate.
+
+  $ printf 'second' > original
+  $ midnite run files/Copy.nite --allow-read=original --allow-write=copy.txt <&- >&-
+  $ cmp original copy.txt
+
+Use all four host groups. Only a directory grant allows listing. Grants can
+be repeated. Read and write stay separate even on a file just created.
+
+  $ mkdir -p box/sub box-other
+  $ printf 'contents' > box/sub/one
+  $ printf 'private' > box-other/one
+  $ midnite check files/access.nite | tail -1
+  main : Cli.Program<() uses Console.Read, Console.Write, File.Read, File.Write -> Cli.Exit>
+  $ printf 'list box\nread box/sub/one\nwrite box/new\n' | midnite run files/access.nite
+  denied: box
+  denied: box/sub/one
+  denied: box/new
+  $ midnite run files/access.nite --allow-read=box/sub --allow-write=box/new --allow-write='box/with space' --allow-read='box/with space' <<'EOF'
+  > list box
+  > list box/sub
+  > read box/sub/one
+  > write box/sub/one
+  > write box/new
+  > read box/new
+  > write box/with space
+  > read box/with space
+  > read box/sub
+  > list box/sub/one
+  > read box/sub/absent
+  > EOF
+  denied: box
+  one
+  contents
+  denied: box/sub/one
+  written
+  denied: box/new
+  written
+  saved
+  directory: box/sub
+  not a directory: box/sub/one
+  missing: box/sub/absent
+  $ test "$(cat box/new)" = saved
+  $ test "$(cat box/sub/one)" = contents
+
+A sibling with the same prefix, a parent traversal, a link in the middle,
+a hard link and a dangling link are not ways to reach outside the tree.
+
+  $ ln -s ../box-other box/link
+  $ ln -s ../box-other/new box/dangling
+  $ ln box-other/one box/hard
+  $ midnite run files/access.nite --allow-read=box --allow-write=box <<'EOF'
+  > read box-other/one
+  > write box/../box-other/one
+  > list box/link
+  > write box/link/new
+  > read box/hard
+  > write box/hard
+  > write box/dangling
+  > read box/sub/one
+  > EOF
+  denied: box-other/one
+  denied: box/../box-other/one
+  denied: box/link
+  denied: box/link/new
+  denied: box/hard
+  denied: box/hard
+  denied: box/dangling
+  contents
+  $ test "$(cat box-other/one)" = private
+  $ test ! -e box-other/new
+
 A Float is printed with a decimal point and a Bool as its constructor.
 
   $ midnite run numbers.nite
@@ -1040,7 +1360,7 @@ it keeps private too, and `midnite run` prints the `main` that it exposes.
    13 | 
       | ^
   
-  hint: add an entry point, for example `main : Int = 42`, and list `main` in the header: `midnite run` prints the `main` that a module exposes
+  hint: add an entry point, for example `main : Int = 42`, and list `main` in the header: `midnite run` uses the `main` that a module exposes
   
   midnite: could not compile geometry/UserId.nite
   [123]
@@ -2753,6 +3073,9 @@ The reference of the standard library comes out of the compiler.
   Documented the standard library in reference/library
   $ ls reference/library | LC_ALL=C sort
   Char.md
+  Cli.md
+  Console.md
+  File.md
   Float.md
   Int.md
   List.md
@@ -2815,8 +3138,8 @@ The reference of the standard library comes out of the compiler.
 An indexer in Midnite. The plan needs only reads; a write is a function
 inside its result. Updating needs both. Handlers supply the answers from
 memory. Starting without an index, two updates write exactly once. The
-examples also try a stale index, a malformed source, a draft, and a single
-staged write under two different permissions.
+examples also try a stale index, a malformed source, a draft, a single
+staged write under two different permissions and a denied index read.
 
   $ midnite check index/Indexer.nite | tail -n 4
   fun render() uses File.Read : Result<String, Problem>
@@ -2834,26 +3157,60 @@ staged write under two different permissions.
   $ midnite test index/Example.nite
   The 5 examples of index/Example.nite are `True`
 
-Give the same handlers the actual library sources in reverse order. Only
-the test reads from disk. Compare the entire index with the one from the
-doc comments above.
+Run the same indexer against real files in a scratch tree. Check promises
+only reads. Update imports no File itself, but its action needs both groups.
+Both commands need to read the previous index. A denied read is not evidence
+that it is missing, even with permission to write it.
 
-  $ midnite build index/Example.nite -o catalog/Example.mjs
-  Compiled index/Example.nite to catalog/Example.mjs
-  $ node --input-type=module -e '
-  > import { readdirSync, readFileSync } from "node:fs";
-  > import { empty, put, with_sources } from "./catalog/Memory.mjs";
-  > import { render } from "./catalog/Indexer.mjs";
-  > const directory = "../../stdlib/";
-  > let files = empty;
-  > for (const path of readdirSync(directory).sort()) {
-  >   if (path.endsWith(".nite")) files = put(files, path, readFileSync(directory + path, "utf8"));
-  > }
-  > const page = with_sources(files, render);
-  > if (page.$ !== "Ok") throw new Error(JSON.stringify(page));
-  > process.stdout.write(page.$0);
-  > ' > rendered.md
-  $ cmp reference/library/index.md rendered.md
+  $ midnite check index/Check.nite
+  fun start() uses File.Read : Cli.Exit
+  main : Cli.Program<() uses File.Read -> Cli.Exit>
+  $ midnite check index/Update.nite
+  fun start() uses File.Read, File.Write : Cli.Exit
+  main : Cli.Program<() uses File.Read, File.Write -> Cli.Exit>
+  $ mkdir -p stdlib docs/library
+  $ cp ../../stdlib/*.nite stdlib/
+  $ echo 'Not a module' > stdlib/README.md
+  $ midnite run index/Check.nite
+  Cannot read stdlib: permission denied.
+  [1]
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-write=docs/library/index.md
+  Cannot read docs/library/index.md: permission denied.
+  [1]
+  $ midnite run index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md
+  The library index is out of date.
+  [1]
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md
+  Cannot write docs/library/index.md: permission denied.
+  [1]
+  $ test ! -e docs/library/index.md
+
+Grant the one write, then take it away. The entire page must match both the
+one generated above and the checked-in reference. Updating again needs no
+write permission because the index is current.
+
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md --allow-write=docs/library/index.md
+  $ cmp reference/library/index.md docs/library/index.md
+  $ cmp ../../docs/library/index.md docs/library/index.md
+  $ midnite run index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md
+
+A stale page fails the check without changing it. An error in a source
+stops even a permitted update. Fix it and the update replaces the page.
+
+  $ echo stale > docs/library/index.md
+  $ midnite run index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md --allow-write=docs/library/index.md
+  The library index is out of date.
+  [1]
+  $ echo 'module Broken' > stdlib/Broken.nite
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md --allow-write=docs/library/index.md
+  No module summary in stdlib/Broken.nite.
+  [1]
+  $ cat docs/library/index.md
+  stale
+  $ rm stdlib/Broken.nite
+  $ midnite run index/Update.nite --allow-read=stdlib --allow-read=docs/library/index.md --allow-write=docs/library/index.md
+  $ cmp reference/library/index.md docs/library/index.md
 
 The library reference as HTML, too.
 
@@ -3013,7 +3370,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 131 examples of the standard library are `True`
+  The 146 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

@@ -22,12 +22,20 @@ type helper =
   | Is_float
   | Compare
   | Perform
+  | Retry_io
+  | Line_reader
+  | Write_line
+  | File_request
+  | File_list
+  | File_read
+  | File_write
 
 let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
-    Is_int; Is_float; Compare; Perform;
+    Is_int; Is_float; Compare; Perform; Retry_io; Line_reader; Write_line;
+    File_request; File_list; File_read; File_write;
   ]
 [@@ocamlformat "disable"]
 
@@ -56,6 +64,13 @@ let name helper =
   | Is_float -> "$is_float"
   | Compare -> "$compare"
   | Perform -> "$perform"
+  | Retry_io -> "$retry_io"
+  | Line_reader -> "$line_reader"
+  | Write_line -> "$write_line"
+  | File_request -> "$file_request"
+  | File_list -> "$file_list"
+  | File_read -> "$file_read"
+  | File_write -> "$file_write"
 
 let requires helper =
   match helper with
@@ -65,8 +80,12 @@ let requires helper =
   | Take | Drop -> [ Offset ]
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
-  | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons | Length
-  | Offset | Space | Is_int | Is_float | Compare | Perform ->
+  | Line_reader | Write_line -> [ Retry_io ]
+  | File_list -> [ File_request; List ]
+  | File_read | File_write -> [ File_request ]
+  | File_request | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty
+  | Cons | Length | Offset | Space | Is_int | Is_float | Compare | Perform
+  | Retry_io ->
       []
 
 let source helper =
@@ -335,5 +354,162 @@ let source helper =
     }
   }
   throw new Error("no handler for effect group `" + group + "`");
+}
+|}
+  | Retry_io ->
+      (* Node can put a pipe in nonblocking mode. A full pipe is not a
+         failed write. Sleep briefly on the worker instead of spinning. *)
+      {|const $pause = new Int32Array(new SharedArrayBuffer(4));
+
+function $retry_io(error) {
+  if (error.code === "EAGAIN" || error.code === "EWOULDBLOCK") {
+    Atomics.wait($pause, 0, 0, 1);
+    return true;
+  }
+  return error.code === "EINTR";
+}
+|}
+  | Line_reader ->
+      (* Keep read-ahead in the handler. Split at LF before decoding: a read
+         can finish inside a character or deliver several lines at once, and
+         a bad line must not lose the next one. [ignoreBOM] keeps U+FEFF as
+         data even at the start of a line. *)
+      {|function $line_reader() {
+  const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const buffer = Buffer.alloc(8192);
+  let unread = buffer.subarray(0, 0);
+  return () => {
+    const parts = [];
+    let newline = false;
+    while (true) {
+      if (unread.length === 0) {
+        let count;
+        try {
+          count = $fs.readSync(0, buffer, 0, buffer.length, null);
+        } catch (error) {
+          if ($retry_io(error)) {
+            continue;
+          }
+          if (error.syscall !== "read") {
+            throw error;
+          }
+          return $Result.Err($Console.ReadFailed);
+        }
+        if (count === 0) {
+          if (parts.length === 0) {
+            return $Result.Err($Console.EndOfInput);
+          }
+          break;
+        }
+        unread = buffer.subarray(0, count);
+      }
+      const end = unread.indexOf(10);
+      if (end !== -1) {
+        parts.push(unread.subarray(0, end));
+        unread = unread.subarray(end + 1);
+        newline = true;
+        break;
+      }
+      parts.push(Buffer.from(unread));
+      unread = buffer.subarray(0, 0);
+    }
+    let bytes = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+    if (newline && bytes[bytes.length - 1] === 13) {
+      bytes = bytes.subarray(0, -1);
+    }
+    try {
+      return $Result.Ok(utf8.decode(bytes));
+    } catch (error) {
+      if (error.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") {
+        throw error;
+      }
+      return $Result.Err($Console.InvalidUtf8);
+    }
+  };
+}
+|}
+  | Write_line ->
+      (* The worker's console forwards a message to another thread. Instead
+         write to the descriptor so the caller gets the answer before it goes
+         on. Keep the byte offset: a partial write can split a character. *)
+      {|function $write_line(text) {
+  const bytes = Buffer.from(text + "\n");
+  let offset = 0;
+  while (offset < bytes.length) {
+    try {
+      const written = $fs.writeSync(1, bytes, offset, bytes.length - offset);
+      if (written === 0) {
+        return $Result.Err($Console.WriteFailed);
+      }
+      offset += written;
+    } catch (error) {
+      if ($retry_io(error)) {
+        continue;
+      }
+      if (error.code === "EPIPE" || error.code === "EBADF") {
+        return $Result.Err($Console.OutputClosed);
+      }
+      if (error.syscall !== "write") {
+        throw error;
+      }
+      return $Result.Err($Console.WriteFailed);
+    }
+  }
+  return $Result.Ok($Unit.Unit);
+}
+|}
+  | File_request ->
+      (* [File_host] in the command holds the grants. Only the descriptor of
+         a private blocking socket comes to the runner. The lengths are in
+         bytes; a path may contain a newline, and contents may include NUL. *)
+      {|function $file_request(operation, path, contents, decode) {
+  const fd = $worker.workerData;
+  if (!Number.isInteger(fd) || fd < 3) {
+    return $Result.Err($File.Denied(path));
+  }
+  const name = Buffer.from(path);
+  const data = Buffer.from(contents);
+  const header = Buffer.alloc(9);
+  header[0] = operation.charCodeAt(0);
+  header.writeUInt32BE(name.length, 1);
+  header.writeUInt32BE(data.length, 5);
+  $fs.writeFileSync(fd, header);
+  $fs.writeFileSync(fd, name);
+  $fs.writeFileSync(fd, data);
+
+  function receive(length) {
+    const bytes = Buffer.alloc(length);
+    let offset = 0;
+    while (offset < length) {
+      const n = $fs.readSync(fd, bytes, offset, length - offset, null);
+      if (n === 0) {
+        throw new Error("the file host stopped responding");
+      }
+      offset += n;
+    }
+    return bytes;
+  }
+  const length = receive(4).readInt32BE(0);
+  const text = receive(Math.abs(length)).toString("utf8");
+  if (length < 0) {
+    return $Result.Err($File[text](path));
+  }
+  return $Result.Ok(decode(text));
+}
+|}
+  | File_list ->
+      {|function $file_list(directory) {
+  return $file_request("L", directory, "", names =>
+    $list(names === "" ? [] : names.split("\0")));
+}
+|}
+  | File_read ->
+      {|function $file_read(path) {
+  return $file_request("R", path, "", text => text);
+}
+|}
+  | File_write ->
+      {|function $file_write(path, contents) {
+  return $file_request("W", path, contents, () => $Unit.Unit);
 }
 |}

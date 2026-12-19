@@ -1,0 +1,15 @@
+import Cli
+import Console
+
+effect Write =
+  fun write_line(text : String) : Unit
+end
+
+fun start() =
+  let
+    first = Console.write_line("not even this")
+    Unit = write_line("another group")
+  in
+  Cli.Success
+
+main = Cli.program(start)

@@ -1,0 +1,6 @@
+(library
+ (name host)
+ (libraries unix)
+ (foreign_stubs
+  (language c)
+  (names file_stubs)))

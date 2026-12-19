@@ -142,6 +142,10 @@ val implemented : string list
 (** The foreign functions that this backend has code for, each by its module and
     its name: ["Float.round"]. *)
 
+val provided : (string * string list) list
+(** The effect groups [midnite run] can answer, each under its full name with
+    its operations in slot order. *)
+
 type compiled = {
   entry : string;  (** The ES module of the entry. *)
   entry_down : int;
@@ -171,12 +175,22 @@ val generate_program :
     [Geometry.Demo] for ["Geometry/Demo.mjs"]. [entry_in_place] defaults to
     [false]. *)
 
-val runner : entry:string -> Type_checker.program -> string
-(** [runner ~entry program] is the source of an ES module for Node.js that
-    prints the [main] of [program]. It imports the ES module of the entry from
+val generate_run :
+  entry:string ->
+  Type_checker.program ->
+  (compiled * string, Diagnostics.t) result
+(** [generate_run ~entry program] compiles [program] as {!generate_program} does
+    and gives it a runner for Node.js, including any extra modules of the
+    library that the runner needs. It imports the ES module of the entry from
     the file called [entry] in its own directory, and that module has to export
     [main], as {!Semantics.Type_checker.check_program} makes sure of when it is
     asked to. {!launcher} is what runs it.
+
+    For an action identified by the type checker, the runner calls [Cli.run]
+    once with an outermost handler for the required groups. A group that the
+    host cannot supply is an error before execution. The answers live only in
+    this runner, never in an ES module from {!generate_program}. File operations
+    use the channel from {!launcher}, or return [File.Denied] without one.
 
     A [main] that is a [String] is printed as the text it is. Any other value is
     printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
@@ -193,9 +207,14 @@ val stack_megabytes : int
 (** How much stack {!launcher} gives a program, in megabytes. Node.js gives its
     main thread about one. *)
 
+val application_failure : int
+(** The launcher's status for a [Cli.Failure], internal to [midnite run]. Its
+    message has already gone to standard error; the command exits with 1. *)
+
 val launcher : string
-(** The source of the Node.js script that runs what {!runner} makes, as
-    [node launcher runner]. It runs the program on a thread that has
+(** The source of the Node.js script that runs what {!generate_run} makes, as
+    [node launcher runner]. An optional last argument is the descriptor for file
+    requests to the host. It runs the program on a thread that has
     {!stack_megabytes} of stack, and reports a failure as a one-line message
     with a non-zero exit code: an operation with no answer, a stack that is full
     all the same, or memory that has run out. *)
