@@ -104,7 +104,8 @@
     - A binding of a [let] block with a pattern on its left takes a value apart.
       Its pattern is checked like the pattern of a branch, and has to match
       every value on its own, which {!Coverage} decides as well. Its names have
-      one type each, like the name of any value.
+      one type each, like the name of any value. [Unit = expression] checks that
+      the answer is the [Unit] of the standard library and binds no name.
     - A parameter with a [~] takes its argument by name. The name is a check on
       a call that names the function, a [fun] or a [foreign fun] of this file or
       of another module: every such argument is there, under its name, in the

@@ -38,6 +38,7 @@ let defaults =
     ("Option", [ "Option" ]);
     ("Result", [ "Result" ]);
     ("Pair", [ "Pair" ]);
+    ("Unit", [ "Unit" ]);
   ]
 
 let standard_directory = "midnite"

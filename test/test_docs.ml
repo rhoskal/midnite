@@ -44,7 +44,7 @@ let pages files = Reference.of_program (checked_program files)
 
 (* The standard library with one more module in it, under a name that is kept
    for the library and that it has no module for. *)
-let with_unit source = Standard_library.modules @ [ ("Unit", source) ]
+let with_bool source = Standard_library.modules @ [ ("Bool", source) ]
 
 let library_program library =
   match Reference.library_program ~library with
@@ -175,10 +175,10 @@ let test_library_pages () =
           float.exposes));
   check page_list "a library that a test passes"
     [
-      ( "Unit",
+      ( "Bool",
         Some "One thing.",
         [
-          ("type Unit = Unit", None);
+          ("type Flag = Flag", None);
           ("fun twice(n : Int) : Int", Some "Twice a number.");
           ( "fun same?(a : t, b : t) : Bool where t : Eq",
             Some "Whether two are the same." );
@@ -186,12 +186,12 @@ let test_library_pages () =
     ]
     (List.map shown
        (List.filter
-          (fun (page : Reference.page) -> page.name = "Unit")
+          (fun (page : Reference.page) -> page.name = "Bool")
           (library_pages
-             (with_unit
+             (with_bool
                 "## One thing.\n\
-                 module Unit exposing (Unit(..), twice, same?)\n\
-                 type Unit = Unit\n\
+                 module Bool exposing (Flag(..), twice, same?)\n\
+                 type Flag = Flag\n\
                  ## Twice a number.\n\
                  foreign fun twice(n : Int) : Int\n\
                  ## Whether two are the same.\n\
@@ -202,11 +202,11 @@ let test_library_pages () =
 let test_library_error () =
   match
     Reference.library_program
-      ~library:(with_unit "module Unit exposing (one)\none = 1 + True")
+      ~library:(with_bool "module Bool exposing (one)\none = 1 + True")
   with
   | Ok _ -> fail "a library with a mistake was documented"
   | Error diagnostic ->
-      check string "the file that the mistake is in" "midnite/Unit.nite"
+      check string "the file that the mistake is in" "midnite/Bool.nite"
         diagnostic.location.filename
 
 let target =
@@ -980,34 +980,34 @@ let test_library_examples () =
   check (list string) "what the library exposes without an example" []
     (without_example library);
   check (list string) "a library that leaves some out"
-    [ "Unit.twice"; "Unit.same?"; "Unit.one" ]
+    [ "Bool.twice"; "Bool.same?"; "Bool.one" ]
     (without_example
-       (with_unit
+       (with_bool
           "## Nothing much.\n\
-           module Unit exposing (Unit, twice, same?, one)\n\
-           ## Twice a number, as in `Unit.twice(2) == 4`.\n\
+           module Bool exposing (Flag, twice, same?, one)\n\
+           ## Twice a number, as in `Bool.twice(2) == 4`.\n\
            foreign fun twice(n : Int) : Int\n\
            ## Whether two are the same.\n\
            ##\n\
            ## ```midnite\n\
-           ## Unit.same?(Unit.one, Unit.one)\n\
+           ## Bool.same?(Bool.one, Bool.one)\n\
            ## ```\n\
-           fun same?(a : Unit, b : Unit) : Bool = True\n\
-           one = Unit\n\
+           fun same?(a : Flag, b : Flag) : Bool = True\n\
+           one = Flag\n\
            ## The one value.\n\
            ##\n\
            ## ```\n\
-           ## Unit.one == Unit.one\n\
+           ## Bool.one == Bool.one\n\
            ## ```\n\
-           type Unit = Unit"));
+           type Flag = Flag"));
   (* A mistake in an example of the library is in a file of the library. *)
   let library =
-    with_unit
-      "module Unit exposing (twice)\n\
+    with_bool
+      "module Bool exposing (twice)\n\
        ## Twice a number.\n\
        ##\n\
        ## ```\n\
-       ## Unit.twice(2) == \"4\"\n\
+       ## Bool.twice(2) == \"4\"\n\
        ## ```\n\
        foreign fun twice(n : Int) : Int"
   in
@@ -1017,7 +1017,7 @@ let test_library_examples () =
   with
   | Ok _ -> fail "an example of the wrong type was taken"
   | Error diagnostic ->
-      check string "the file" "midnite/Unit.nite" diagnostic.location.filename;
+      check string "the file" "midnite/Bool.nite" diagnostic.location.filename;
       check string "the message"
         "`==` compares two values of the same type, but the left side is an \
          Int and the right side is a String"

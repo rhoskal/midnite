@@ -56,3 +56,8 @@
  (alias runtest)
  (action
   (diff String.md generated/String.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Unit.md generated/Unit.md)))

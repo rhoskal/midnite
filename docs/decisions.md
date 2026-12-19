@@ -591,8 +591,8 @@ that someone will want to reopen.
   find when it runs, and a library that cannot be of another version than the
   compiler. Elm fetches its core as a package, and OCaml and Elixir install a
   directory beside the compiler. Its module names are reserved before the
-  modules exist, so that adding one breaks no program: `Char` came that way,
-  and `Unit` will.
+  modules exist, so that adding one does not displace a module of a program.
+  A type brought into scope by default can still take a name from a program.
 - **A function lives in the module of the type of its first argument.** That
   is "data first" applied to modules, and it is why converting an `Int` to a
   `Float` is `Int.to_float` and not `Float.from_int`. There is no flat
@@ -725,7 +725,7 @@ that someone will want to reopen.
 - **A standard module is loaded only where it is used.** A module of the
   program is imported in JavaScript by every file that imports it, used or
   not, because the language promises that its values are computed. The
-  library is exempt: every file imports eight of its modules without saying
+  library is exempt: every file imports its default modules without saying
   so, and no program of one file would build to one file. Nothing can tell
   the difference as long as no top-level value of the library can stop the
   program, which the library has to keep true. `midnite run` describes only
@@ -881,6 +881,11 @@ reopen.
   name, and one definition with two names changes each of those. The cost is
   that a file and a `let` block no longer hold exactly the same
   declarations. Allowing it at the top level later breaks no program.
+- **`Unit = …`, not `_ = …`.** A binding with no name must still say what
+  the answer is. If `step` starts returning a `Result<Unit, Problem>` instead
+  of `Unit`, `Unit = step(n)` stops compiling where the error needs handling.
+  `_ = step(n)` would quietly lose the error. A `Unit` is a constructor, so
+  the rules for patterns already do the check.
 - **There is no `match` on several values at once.** `match left, right with`
   parses, with `| [], _ -> …` for a branch. It would be a second way to write
   what `Pair` does, for the sake of one word.
@@ -1758,8 +1763,8 @@ as chosen parses without conflicts. These are the walls nearby:
   that lists every field; a field that decides together with the other
   fields read; a pattern in place of a
   parameter, as in `fn (Pair(name, age)) -> …`; a pattern binding at the top
-  level; a pattern binding that names nothing; `(a, b)` as a way to write a
-  pair; and a pair of three.
+  level; a nameless pattern binding other than `Unit = …`; `(a, b)` as a
+  way to write a pair; and a pair of three.
 - **Showing where a type was settled.** A parameter or a local value without
   an annotation gets its type from the first use that needs one, and the
   error lands on a later use that disagrees. The hint says so in words,
@@ -1855,8 +1860,8 @@ as chosen parses without conflicts. These are the walls nearby:
   word is noise. To be decided when such a library exists; adding it breaks
   no program.
 - **The names of future standard modules.** Ten names are reserved, those of
-  the eight modules of the library and of two that are not there yet, and
-  every dotted name under them. A later `Dict` or `Set`
+  the nine modules of the library and `Bool`, and every dotted name under
+  them. A later `Dict`, `Set` or [`File`](effects.md)
   would take a name that a program may already use for a module of its own,
   and that program would stop compiling. Open: whether the library grows
   only under the names it has, whether it gets one more name of its own to
@@ -1870,8 +1875,8 @@ as chosen parses without conflicts. These are the walls nearby:
   compiler has no warnings, and that should not change by the back door.
 - **Reading `main` from another module.** It cannot be imported, so a test
   cannot look at `App.main` and has to test the functions that `main` is
-  built from. Whether that is enough depends on what `main` becomes with
-  effects. Allowing the import later breaks no program.
+  built from. Whether that is enough for a [managed program](effects.md)
+  remains to be seen. Allowing the import later breaks no program.
 - **Tags in a doc comment.** Wanted, and not designed. The first would say
   since which version something is there and that it should no longer be
   used, and neither has a reader yet: the version of the library is the

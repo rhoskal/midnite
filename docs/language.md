@@ -135,9 +135,9 @@ A `Float` can have an exponent after its digits: `1.0e3` is `1000.0`, and
 A program declares further types with [`type`](#type-declarations). `Bool` is
 one of those in every way but where it is written: `True` and `False` are its
 constructors, and a [`match`](#pattern-matching) takes it apart like any other.
-There is no other built-in type. `Option`, `Result` and `Pair` are declared
-in the [standard library](#the-standard-library), which every file has, and
-a program that wants a `Unit` declares it.
+There is no other built-in type. `Option`, `Result`, `Pair` and [`Unit`](#unit)
+are declared in the [standard library](#the-standard-library), which every
+file has.
 
 A function has a [function type](#function-types), such as `(Int) -> Int`.
 The type of a [generic function](#generic-functions) has
@@ -735,8 +735,8 @@ the [constraint](#constraints) that its `<` and `>` put on `a`.
   `numbers : List<Int>= []` the `>` closes the list, although `>=` is one
   operator anywhere else.
 - **Names.** A file declares a type once, and `Int`, `Float`, `Bool`,
-  `String` and `List` are taken. So are `Option`, `Result` and `Pair` with
-  their constructors, which
+  `String`, `Char` and `List` are taken. So are `Option`, `Result`, `Pair`
+  and `Unit` with their constructors, which
   [every file has](#names-in-scope-without-an-import). A
   constructor belongs to one type: two types in a file cannot both have a
   `Leaf`. A constructor can have the name of its own type, as in
@@ -1476,10 +1476,12 @@ main = Pair(spread(3, [8, 1, 5]), norm(Point(x = 3.0, y = 4.0)))
   shows what the pattern leaves out, `None`, and points to `match`, which has
   a branch for each case. So is a number, a `String`, a `Char` or a list
   inside the pattern. A binding never fails while the program runs.
-- **The pattern names at least one part.** `Pair(_, _) = pair` is an error,
-  as `_ = pair` is: a binding is there for its names. A capitalised name
-  alone, as in `Total = 1`, is such a pattern, and the error says that a
-  value has a lowercase name.
+- **The pattern names at least one part, unless it is [`Unit`](#unit).**
+  `Unit = step(n)` checks that the whole answer is `Unit`. It names nothing,
+  so it can be repeated. Each right side is worked out once, in order.
+  `Pair(_, _) = pair`, `Pair(Unit, _) = pair` and `_ = pair` are errors.
+  So is any other capitalised name alone, as in `Total = 1`: the name of a
+  value starts with a lowercase letter.
 - **There is no annotation on such a binding.** The names get their types
   from the value, and `Pair(low, high) : Pair<Int, Int> = …` is an error.
 - **The names follow the [no-shadowing rule](#expressions)** like every
@@ -1902,10 +1904,9 @@ main = Float.round(Shape.area(Circle(2.0)))
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
   `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair` and `Unit`. A
-  program
-  cannot have a module with one of these names, or with a name that starts
-  with one of them and a dot, such as `List.Extra`. `Bool` and `Unit` do not
-  exist yet, and the others [do](#the-standard-library).
+  program cannot have a module with one of these names, or with a name that
+  starts with one of them and a dot, such as `List.Extra`. Only `Bool` has
+  no [module](#the-standard-library) yet.
 
 ### Imports
 
@@ -2428,14 +2429,14 @@ What the command says at its end, or in place of running anything:
 ## The standard library
 
 The standard library is written in Midnite and ships inside the compiler, so
-there is nothing to install and its version is the compiler's. It is eight
+there is nothing to install and its version is the compiler's. It is nine
 modules, and [its reference](library/index.md) has a page for each:
 [`Int`](library/Int.md), [`Float`](library/Float.md),
 [`String`](library/String.md), [`Char`](library/Char.md),
 [`List`](library/List.md), [`Option`](library/Option.md),
-[`Result`](library/Result.md) and [`Pair`](library/Pair.md). A page has every
-type and every function that its module exposes: how it is declared, what
-it gives, and examples of it.
+[`Result`](library/Result.md), [`Pair`](library/Pair.md) and
+[`Unit`](library/Unit.md). A page has every type and every function that
+its module exposes: how it is declared, what it gives, and examples of it.
 
 ```
 fun half(n) =
@@ -2448,10 +2449,10 @@ main = List.range(7, ~through = 8) |> List.map(half)
 imports anything.
 
 - **A module with a standard name is looked for in the standard library,**
-  and nowhere else. The [names are reserved](#files-and-modules), the two
-  without a module included: `Unit.unit` is an error that says the module
-  does not exist yet. `Int`, `Float`, `String`, `Char` and `List` are each a
-  type and a module.
+  and nowhere else. The [names are reserved](#files-and-modules), `Bool`
+  included: `Bool.negate(True)` is an error that says the module does not
+  exist yet. `Int`, `Float`, `String`, `Char` and `List` are each a type and
+  a module.
 - **A function lives in the module of the type of its first argument.**
   Turning an `Int` into a `Float` is `Int.to_float`, not `Float.from_int`,
   and joining a list of `String`s is `List.join`. `List.range` is the one
@@ -2505,6 +2506,7 @@ imports anything.
   import Option exposing (Option(..))
   import Result exposing (Result(..))
   import Pair exposing (Pair(..))
+  import Unit exposing (Unit(..))
   ```
 - **The defaults bring capitalised names only:** modules, and types with
   their constructors. No function is in scope without its module's name, so
@@ -2513,10 +2515,10 @@ imports anything.
   declares none is an error that names `Float.round`.
 - **The default imports are the one exception** to importing a module before
   its name is used.
-- **`Option`, `Result`, `Pair`, `Some`, `None`, `Ok` and `Err` are taken in
-  every file,** as `Bool`, `True` and `False` are, because they are default
-  imports. `type Validation = Ok | Invalid(String)` is an error, and so is
-  `type Pair = Pair(Int, Int)`.
+- **`Option`, `Result`, `Pair`, `Unit`, `Some`, `None`, `Ok` and `Err` are
+  taken in every file,** as `Bool`, `True` and `False` are, because they are
+  default imports. `type Validation = Ok | Invalid(String)` is an error, and
+  so is `type Pair = Pair(Int, Int)`.
 - **An import of one of these modules adds to what every file has.** After
   `import Float exposing (round)` the file can write `round(x)`, and
   `Float.round` and `Float.floor` are still there. Nothing takes a default
@@ -2670,6 +2672,45 @@ main = [eighth(40), eighth(12)]
   module, say `and_then`.
 - **Nothing turns an `Option` into a `Result` or back.** A `match` does, and
   a function for it is an [open question](decisions.md).
+
+### `Unit`
+
+```
+type Unit = Unit
+```
+
+[`Unit`](library/Unit.md) is an ordinary declaration in the library. It has
+one value, also called `Unit`. Where a function can fail but has no data to
+give back on success, its answer can be a `Result<Unit, Problem>`: either
+`Ok(Unit)` or `Err(problem)`.
+
+```
+fun count_down(n, step) =
+  if n <= 0 then
+    Unit
+  else
+    let
+      Unit = step(n)
+    in
+    count_down(n - 1, step)
+
+main = count_down(100_000, fn (_) -> Unit)
+```
+
+`midnite run` prints `Unit`. The [binding](#patterns-in-a-let) is what says
+that `step` must give back `Unit`. `midnite check` prints:
+
+```
+fun count_down(n : Int, step : (Int) -> Unit) : Unit
+main : Unit
+```
+
+- **`Unit` is not a wildcard.** `Unit = Ok(Unit)` is an error: the whole
+  answer is a `Result`, which a `match` takes apart. A `Unit` inside a
+  pattern checks just its part, as in `Pair(n, Unit) = pair`.
+- **Every file has the type and the constructor.** `Unit.Unit` is the same
+  constructor. A program that declared `type Unit = Unit` itself must leave
+  that declaration out.
 
 ### `Pair`
 
@@ -3212,9 +3253,10 @@ and `::` groups from the right in a `pattern` as it does in an `expr`, where
 parameters of a `type-decl` can be written right in front of a `=`, with no
 space between the two. The
 `expr` on the right of a `|>` is a [call](#the-pipe-operator). The
-`pattern` of a `local` starts with an `upper`, names at least one part and
-[matches every value](#patterns-in-a-let). A `digit` is one of `0` to `9`,
-and a `hex` is a `digit` or a letter from `a` to `f`, in either case. No
+`pattern` of a `local` starts with an `upper` and
+[matches every value](#patterns-in-a-let). It is `Unit` or names at least
+one part. A `digit` is one of `0` to `9`, and a `hex` is a `digit` or a
+letter from `a` to `f`, in either case. No
 letter, digit or `_` follows an `int` or a `float` directly, and a `float`
 is a number that a `Float` holds. A
 `character` is any character but `\`, a line break and the other control
@@ -3256,7 +3298,7 @@ on the lines directly above a `header`, a `type-decl`, a `foreign`, or a
 | `import Shape` | `import * as $Shape from "./Shape.mjs";`. The `$` keeps the module apart from a constructor of the same name, since JavaScript has one namespace where Midnite has several |
 | `import Geometry.Shape`, with `as` or without | `import * as $Geometry$Shape from "./Geometry/Shape.mjs";`, and from a module that is itself in a directory, `"../Geometry/Shape.mjs"`. The name that `as` gives is not in the output |
 | A module of the standard library | `import * as $Option from "./midnite/Option.mjs";`, in each file that builds a value with one of its constructors or uses something else it defines in Midnite, and in no other |
-| `Some(1)`, `None`, `Ok(1)`, `Pair(1, "one")` | `$Option.Some(1)`, `$Option.None`, `$Result.Ok(1)`, `$Pair.Pair(1, "one")` |
+| `Some(1)`, `None`, `Ok(1)`, `Pair(1, "one")`, `Unit` | `$Option.Some(1)`, `$Option.None`, `$Result.Ok(1)`, `$Pair.Pair(1, "one")`, `$Unit.Unit` |
 | A name of another module, written with its module or without | `$Shape.area`, `$Geometry$Shape.area` |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
 | A [named](#named-arguments) parameter and its argument, `~width` and `~width = 3` | The parameter and the argument in their places, `width` and `3`: a name is checked and dropped |
@@ -3267,6 +3309,7 @@ on the lines directly above a `header`, a `type-decl`, a `foreign`, or a
 | `let` in a function body | `const` declarations, then `return` |
 | `let` inside a larger expression | An arrow function that is called on the spot |
 | A [pattern](#patterns-in-a-let) on the left of a binding, `Pair(low, high) = pair` | A `const` for each name, `const low = pair.$0;`, with nothing tested. A value that is not a name gets a `const` of its own first |
+| `Unit = step(n)` in a `let` | `step(n);` with no test and no name |
 | `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` or a `match` |
 | A function used as a value | The JavaScript function itself |
 | A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
@@ -3469,19 +3512,6 @@ The compiler rejects everything in this section today. The design is settled
 enough to write down, so that new work heads the same way. The points still
 open are in [decisions.md](decisions.md).
 
-### Standard types
-
-`Bool` is declared for every program, and `Option` and `Result` are
-[in the standard library](#option-and-result). `Unit` is meant to be one more
-ordinary declaration there. Its module name is reserved, and it comes when
-something needs it:
-
-```
-type Unit = Unit
-```
-
-Until then a program that needs one declares it.
-
 ### Numbers
 
 - **An `Int` is a 64-bit signed integer** on every backend: from -2^63 to
@@ -3559,6 +3589,28 @@ A string that spans lines will be written between `"""`, as in Elixir. Today
 a string ends on the line it starts on, and `"""` is an error that says so.
 What happens to the indentation of the lines is not decided.
 
+### Fallible bindings
+
+```
+fun dimensions(width, height) =
+  let
+    Some(w) <- String.to_int(width)
+    Some(h) <- String.to_int(height)
+  in
+  Some(Pair(w, h))
+```
+
+`=` binds a value. `<-` binds a success. If there is no success, that `let`
+already has its answer: `Some(pattern) <- …` passes on `None`, and
+`Ok(pattern) <- …` passes on `Err(error)`. The rest of that block is skipped,
+not the rest of the function. The pattern has to match every success. The
+body after `in` gives the answer explicitly, with the same kind of failure
+and, for a `Result`, the same error type. Nothing is wrapped or converted.
+
+This is short for [nested matches](effects.md#fallible-bindings), not an
+effect. `Ok(Unit) <- …` checks the success and passes on the error, where
+[`Unit = …`](#unit) checks the whole answer.
+
 ### Failures and effects
 
 - **Failures are values:** `Result` and `Option`, not exceptions. Both types
@@ -3575,9 +3627,25 @@ What happens to the indentation of the lines is not decided.
   closed to the program.
 - **Whether today's [run-time failures](#failures-at-run-time) become
   values is not decided.**
-- **The language is pure, with managed side effects as in Elm.** That is why
-  `main` is a value and not a function. How effects are described is not
-  designed.
+- **Effects describe what a function needs when called.** An `effect`
+  declares a group of operations. The call `File.read(path)` looks like
+  any other, and `uses File.Read` stands after the parameters of a function
+  that needs the group. With no annotation the compiler infers what the
+  function needs. A written return type without `uses` promises purity.
+  A function can pass on what its argument needs:
+
+  ```
+  fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
+  ```
+
+- **A `handle` expression answers every operation of each group it handles.**
+  The answers run outside that handler. A function returned from one uses
+  the handlers in place when it is called, not when it was made.
+- **`main` stays a value.** Computing any top-level value must be pure.
+  `main = Cli.program(start)` describes a program; only the host runs
+  `start`, which returns a `Cli.Exit`. Ordinary values are still printed.
+  See [the effects design](effects.md) for examples, stateful handlers,
+  inference and the questions still open.
 - **Native code is the real target,** generated by hand rather than through
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.
