@@ -1,0 +1,95 @@
+import Task as T
+
+effect Trace = fun note(n : Int) : Unit end
+
+fun record(job) =
+  let
+    Pair(result, log) =
+      handle job() with seen = []
+      | note(n) -> Pair(Unit, n :: seen)
+      end
+  in
+  Pair(result, List.reverse(log))
+
+fun read(n) =
+  let
+    Unit = note(n)
+    Unit = T.sleep(n)
+    Unit = note(-n)
+  in
+  n
+
+# The last call must start at time 3 to finish in time. Batches of two
+# would not start it until time 8. Passing map on keeps the same handlers.
+fun traverse(limit) =
+  let map = T.map in
+  map([8, 1, 2, 7], read, limit)
+
+fun window() = T.timeout(fn () -> traverse(2), ~milliseconds = 11)
+fun interrupted() = T.timeout(fn () -> traverse(2), ~milliseconds = 2)
+
+fun release(n) =
+  # Protected from the enclosing cancellation, not from its own timeout.
+  match T.timeout(fn () -> T.sleep(20), ~milliseconds = 2) with
+  | None -> note(n)
+  | Some(Unit) -> note(0)
+  end
+
+fun inner() = T.ensure(fn () -> read(10), fn () -> release(2))
+
+# Cancellation comes from the outer timeout. The inner one must not give
+# None and continue to note(9). Both cleanups finish before note(4).
+fun nested() =
+  let
+    answer = T.timeout(inner, ~milliseconds = 8)
+    Unit = note(9)
+  in
+  answer
+
+fun close() =
+  let
+    fun protected() = T.ensure(nested, fn () -> release(3))
+    result = T.timeout(protected, ~milliseconds = 1)
+    Unit = note(4)
+  in
+  result
+
+# The job already gave its answer. The timeout arrives during cleanup.
+fun finishing() =
+  let fun job() = T.ensure(fn () -> 1, fn () -> release(5)) in
+  T.timeout(job, ~milliseconds = 1)
+
+fun overridden() =
+  handle T.timeout(fn () -> read(5), ~milliseconds = 10) with
+  | T.sleep(n) -> note(n)
+  end
+
+type Runs<a, b, c, d, e> = Runs(
+  window : a,
+  interrupted : a,
+  serial : b,
+  nested : c,
+  finishing : d,
+  overridden : d,
+  first : e
+)
+
+fun run() =
+  let
+    race = T.race
+    # A timer already due joins the ready queue without waiting for it
+    # to empty. An Err wins the race just as an Ok would.
+    fun due() = let Unit = T.sleep(-1) in Err(1)
+    fun other() = let Unit = T.yield() in Ok(2)
+  in
+  Runs(
+    window = record(window),
+    interrupted = record(interrupted),
+    serial = record(fn () -> traverse(0)),
+    nested = record(close),
+    finishing = record(finishing),
+    overridden = record(overridden),
+    first = race(due, other)
+  )
+
+main = T.simulate(run)

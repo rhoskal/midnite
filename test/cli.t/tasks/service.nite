@@ -1,0 +1,45 @@
+# A finite model, not a network interface. One worker has a slow client,
+# the other can answer two requests and go back to waiting for the next.
+import Task
+
+effect Requests = fun next() : Option<Int> end
+
+type Event =
+  | Replied(Int)
+  | Closed(Int)
+
+effect Trace = fun note(event : Event) : Unit end
+
+fun worker() =
+  match next() with
+  | None -> Task.sleep(60_000)
+  | Some(id) ->
+      let
+        fun reply() = let Unit = Task.sleep(id) in note(Replied(id))
+        fun release() = let Unit = Task.yield() in note(Closed(id))
+        Unit = Task.ensure(reply, release)
+      in
+      worker()
+  end
+
+fun serve() = Task.both(worker, worker)
+
+fun requests() =
+  handle Task.timeout(serve, ~milliseconds = 5) with pending = [20, 1, 2]
+  | next() ->
+      match pending with
+      | [] -> Pair(None, [])
+      | id :: rest -> Pair(Some(id), rest)
+      end
+  end
+
+fun run() =
+  let
+    Pair(result, reversed) =
+      handle requests() with events = []
+      | note(event) -> Pair(Unit, event :: events)
+      end
+  in
+  Pair(result, List.reverse(reversed))
+
+main = Task.simulate(run)

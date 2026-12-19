@@ -1,0 +1,23 @@
+import Cli
+import Console
+import File
+import Task
+
+fun wait() =
+  let
+    sent = Console.write_line("ready")
+    Unit = Task.sleep(60_000)
+  in
+  Cli.Failure("not interrupted")
+
+fun release() =
+  let
+    sent = Console.write_line("closing")
+    reply = Console.read_line()
+    written = File.write("closed", ~contents = "released")
+  in
+  Unit
+
+fun start() = Task.ensure(wait, release)
+
+main = Cli.program(start)

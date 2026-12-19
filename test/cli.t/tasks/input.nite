@@ -1,0 +1,33 @@
+import Cli
+import Console exposing (read_line, write_line)
+import Task
+
+fun cleanup() =
+  let
+    Unit = Task.sleep(1)
+    sent = write_line("released")
+  in
+  Unit
+
+fun pending() = Task.ensure(read_line, cleanup)
+
+fun start() =
+  match Task.timeout(pending, ~milliseconds = 10) with
+  | Some(_) -> Cli.Failure("expected a timeout")
+  | None ->
+      let
+        sent = write_line("expired")
+        first = read_line()
+        # Even if the next line is already buffered, an offer to a
+        # cancelled reader must leave it for the following call.
+        winner = Task.race(read_line, fn () -> Ok("cancelled"))
+        pair = Task.both(read_line, read_line)
+      in
+      if first == Ok("a€") and winner == Ok("cancelled") and
+         pair == Pair(Err(Console.InvalidUtf8), Ok("tail")) then
+        Cli.Success
+      else
+        Cli.Failure("lost input")
+  end
+
+main = Cli.program(start)
