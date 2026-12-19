@@ -3227,17 +3227,18 @@ The reference of the standard library comes out of the compiler.
   Pair.second(Pair(1, "one")) == "one"
   ```
 
-An indexer in Midnite. The plan needs only reads; a write is a function
-inside its result. Updating needs both. Handlers supply the answers from
-memory. Starting without an index, two updates write exactly once. The
-examples also try a stale index, a malformed source, a draft, a single
-staged write under two different permissions and a denied index read.
+An indexer in Midnite. The plan reads up to four sources concurrently;
+a write is a function inside its result. Updating needs both permissions.
+In the simulation handlers supply the answers from memory. Starting
+without an index, two updates write exactly once. The examples also try
+a stale index, two malformed sources that answer out of order, a draft,
+a single staged write under two different permissions and a denied index read.
 
   $ midnite check index/Indexer.nite | tail -n 4
-  fun render() uses File.Read : Result<String, Problem>
-  fun plan() uses File.Read : Result<Option<() uses File.Write -> Result<Unit, File.Error>>, Problem>
-  fun check() uses File.Read : Result<Bool, Problem>
-  fun update() uses File.Read, File.Write : Result<Change, Problem>
+  fun render() uses File.Read, Task.Concurrent : Result<String, Problem>
+  fun plan() uses File.Read, Task.Concurrent : Result<Option<() uses File.Write -> Result<Unit, File.Error>>, Problem>
+  fun check() uses File.Read, Task.Concurrent : Result<Bool, Problem>
+  fun update() uses File.Read, File.Write, Task.Concurrent : Result<Change, Problem>
   $ midnite run index/Example.nite
   Report(before = Ok(False), updates = [Ok(Index.Updated), Ok(Index.Unchanged)], writes = 1, after = Ok(True))
   $ midnite docs index/Example.nite -o reference/indexer --format markdown
@@ -3250,16 +3251,16 @@ staged write under two different permissions and a denied index read.
   The 5 examples of index/Example.nite are `True`
 
 Run the same indexer against real files in a scratch tree. Check promises
-only reads. Update imports no File itself, but its action needs both groups.
+not to write. Update imports no File itself but needs both file groups.
 Both commands need to read the previous index. A denied read is not evidence
 that it is missing, even with permission to write it.
 
   $ midnite check index/Check.nite
-  fun start() uses File.Read : Cli.Exit
-  main : Cli.Program<() uses File.Read -> Cli.Exit>
+  fun start() uses File.Read, Task.Concurrent : Cli.Exit
+  main : Cli.Program<() uses File.Read, Task.Concurrent -> Cli.Exit>
   $ midnite check index/Update.nite
-  fun start() uses File.Read, File.Write : Cli.Exit
-  main : Cli.Program<() uses File.Read, File.Write -> Cli.Exit>
+  fun start() uses File.Read, File.Write, Task.Concurrent : Cli.Exit
+  main : Cli.Program<() uses File.Read, File.Write, Task.Concurrent -> Cli.Exit>
   $ mkdir -p stdlib docs/library
   $ cp ../../stdlib/*.nite stdlib/
   $ echo 'Not a module' > stdlib/README.md

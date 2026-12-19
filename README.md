@@ -44,8 +44,10 @@ default. Grant reads and writes separately. To copy a text file named
 just run run test/cli.t/files/Copy.nite --allow-read=original --allow-write=copy.txt
 ```
 
-To [check the library index](test/cli.t/index/Check.nite) from this
-repository without granting any writes:
+The [indexer](test/cli.t/index/Indexer.nite) uses
+[`Task.map`](docs/language.md#structured-concurrency) to read up to four
+sources at once. Check the index from this repository without granting
+any writes:
 
 ```sh
 just run run test/cli.t/index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md

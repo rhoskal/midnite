@@ -9,8 +9,8 @@ and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. The compiler checks [what a call needs](#invocation-requirements)
 and compiles operations as functions. [Handlers](#handlers) answer them.
 A [command-line program](#command-line-programs) can use the console,
-read and write [files with permission](#files-and-permissions) and return
-an exit status.
+read and write [files with permission](#files-and-permissions),
+[run jobs together](#structured-concurrency) and return an exit status.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -702,7 +702,8 @@ value of an imported module.
   [pipes](#the-pipe-operator). No body, no `where`, and no `uses` on the
   operation itself: calling it needs its group. Each parameter and the
   result have a fixed type, with no type or effect variables. They can
-  themselves hold functions.
+  themselves hold functions. The library can also name a requirement
+  supplied by the runtime, [without operations](#foreign-functions).
 - **`uses` describes one call.** It follows the parameters, before the
   result. A `fun` with neither `uses` nor a written result gets its
   requirements from its definition, as an `fn` always does. Annotating a
@@ -973,6 +974,146 @@ store the files in a list, replace a single read with a draft, count
 attempted writes or deny them. Its
 [in-memory tests](../test/cli.t/index/Example.nite) need no file permissions.
 
+## Structured concurrency
+
+A job is a function. **Calling a function waits for its answer.** While
+one job is waiting, for instance for a file, another can run. It takes
+an explicit call to start jobs together. With `import File` and
+`import Task`, compare:
+
+```
+fun in_order() = Pair(File.read("a"), File.read("b"))
+
+fun together() =
+  Task.both(fn () -> File.read("a"), fn () -> File.read("b"))
+```
+
+`in_order` needs `File.Read`. It finishes the first read before starting
+the second. `together` needs `File.Read, Task.Concurrent`. Either read
+can finish first. Both functions give the answer for `"a"` on the left.
+An `Err` is an answer too. Neither call needs a different kind of function
+or gives a different kind of pair. There is no promise of running on two
+processors.
+
+### Starting and joining jobs
+
+- **Each call owns the work it starts.** When it returns, every child,
+  including the children of that child, has stopped. There is no way
+  to start a job and leave it running. Making an `fn` starts nothing.
+  In `Task.both(make_job(), other)` the caller evaluates `make_job()`
+  before starting either job, by the usual [evaluation order](#evaluation-order).
+- [`Task.both(left, right)`](library/Task.md) calls both jobs and returns
+  `Pair(left_answer, right_answer)`. Passing the same function twice asks
+  for two calls, not one shared answer.
+- **`Task.map(list, f, ~limit)` keeps the answers in list order.** It
+  starts calls in that order, up to `limit` at once. As one finishes,
+  another can start. A limit of one or less takes one at a time. An empty
+  list starts none. The limit counts calls of `f`, including cleanup, not
+  the jobs that `f` in turn starts. `List.map` is still sequential.
+- **`Task.race(left, right)` gives the first answer**, even `None` or
+  `Err(problem)`. It cancels the other job and waits for it to stop.
+  A job can lose before it starts. Do not depend on which job wins a tie
+  at the host. A [runtime failure](#failures-at-run-time) is not an
+  answer: it asks the other jobs to stop and ends the program after
+  cleanup, even if the failure itself happened during cleanup.
+- **`Task.Concurrent` is a requirement, not a permission.** `midnite run`
+  supplies it to a command. Only [a simulation](#simulated-time) can
+  supply it in a pure computation. Even a race between two pure functions
+  needs it. The jobs' own requirements count too, by the ordinary rules
+  for [callbacks](#invocation-requirements).
+
+The [indexer](../test/cli.t/index/Indexer.nite) reads up to four sources
+at once. A later file can be read even if an earlier one is malformed.
+`collect` looks at the answers in order, so the first error is always the
+first by file name. No write is started until the whole page is ready.
+
+```
+sorted
+|> Task.map(row, ~limit = 4)
+|> collect(~taken = [])
+```
+
+### Handlers in jobs
+
+Each job starts with the handlers in place **at the call that starts it**.
+An answer runs with the [answering handler's parent](#handlers), still
+in the job that asked. Forwarding changes neither cancellation nor the
+host's permissions. A returned function uses its later caller's handlers,
+not the handlers of the job that returned it.
+
+Answers can overlap unless the handler has [state](#handler-state).
+There is **one turn at a time for the whole stateful handler**, across all
+its groups, in order of arrival. An answer sees the state at the start
+of its turn. It keeps the turn even while it waits. Its completed pair
+changes the state once, including when the answer is an `Err`. An
+interrupted answer that has not given a pair makes no change. It does not
+undo effects it has already passed on. The final state is taken after all
+the target's jobs have stopped.
+
+This can make a slow operation hold up unrelated ones. A stateful handler
+that forwards every file read will do the reads one at a time. To give
+two jobs independent states put a handler inside each job.
+
+### Waiting and cancellation
+
+`Task.sleep(milliseconds)` needs only `Task.Wait`. It waits without
+holding up other jobs. Zero or less asks for no delay. `Task.Wait` is an
+ordinary group: a handler can answer `Task.sleep` or forward it.
+
+```
+import Console
+import Task
+
+fun ask() = Task.timeout(Console.read_line, ~milliseconds = 1500)
+```
+
+`ask()` needs `Console.Read, Task.Concurrent, Task.Wait`. Its answer is
+`Option<Result<String, Console.Error>>`: `None` if the wait finished first,
+`Some(Ok(line))` for a line, `Some(Err(problem))` for an input error.
+`Task.timeout` races the caller's `Task.sleep` against the job. With zero
+or fewer milliseconds it gives `None` without starting the job.
+
+- **Cancellation is cooperative.** It stops new calls in a traversal,
+  reaches all children and takes effect when a job gives up its turn.
+  It is not a `Result` or an `Option` that the cancelled job can inspect.
+  An outer cancellation stops an inner timeout too; the inner call does
+  not give `None` and continue. In a long computation, `Task.yield()`
+  gives other jobs a turn and lets cancellation take effect.
+- **A timeout is not a bound on when a call returns.** A computation that
+  never gives up its turn can hold up the alarm. An operation already
+  started may have to finish. Cancelling a write does not undo it.
+- **Once `Task.ensure(job, cleanup)` starts `job()`, it calls `cleanup()`
+  exactly once**, on an answer, cancellation or a runtime failure. Cleanup
+  must give `Unit`. Nested cleanups run from the inside out. Cancellation
+  waits for cleanup rather than interrupting it. Cleanup can itself wait
+  or set a timeout. Keep it short: it too can prevent the call from returning.
+  Nothing guarantees cleanup after forced termination or exhaustion of
+  the runtime's resources.
+
+### Simulated time
+
+`Task.simulate(job)` runs a job with a fresh deterministic scheduler and
+clock. It is pure. The job may need `Task.Concurrent` and `Task.Wait` but
+nothing else. Put any other handlers **inside** the simulation, as in the
+[indexer tests](../test/cli.t/index/Example.nite). Returning a function
+does not remove requirements from a later call of it.
+
+```
+import Task
+
+fun slow() = let Unit = Task.sleep(1000) in 42
+
+main = Task.simulate(fn () -> Task.timeout(slow, ~milliseconds = 5))
+```
+
+This gives `None` without waiting five real milliseconds. Ready jobs take
+turns in queue order, starting on the left. A yield goes to the back,
+as does a sleep of zero or less, without advancing time. Only when no
+job is ready does time advance to the next timer. Timers due
+together wake in registration order. `Task.timeout` starts its wait first,
+so in this example a sleep of exactly five would also time out. A job
+that yields forever keeps simulated time from advancing.
+
 ## Command-line programs
 
 A `main` that is a program describes what to do. Computing it does not
@@ -1020,6 +1161,9 @@ main : Cli.Program<() uses Console.Write -> Cli.Exit>
   action and returns the exit as data. A test can run the same program
   under different handlers. See [the check](../test/cli.t/command/Check.nite)
   and [its caller](../test/cli.t/command/Verify.nite).
+- **Interrupting a running command** with `Ctrl-C` asks the host to
+  cancel its jobs and wait for cleanup. An interrupted command exits with
+  status 130. A second interrupt can force it to stop without cleanup.
 
 ### The console
 
@@ -1056,6 +1200,11 @@ without a newline. When nothing is left, the answer is
 `Err(Console.EndOfInput)`. A line that is not UTF-8 gives
 `Err(Console.InvalidUtf8)` and the next read starts on the next line.
 Other failures to read give `Err(Console.ReadFailed)`.
+
+Concurrent readers get lines in order of request. Cancelling a waiting
+reader leaves its input, including a partial line, for the next reader.
+Writes take turns independently of reads: two calls do not interleave the
+bytes of their lines.
 
 Both operations use the same error type, so the steps of this
 [fallible block](#fallible-bindings) agree:
@@ -1146,7 +1295,10 @@ These grants govern the standard `File` operations of `midnite run`. They
 are **not a sandbox for untrusted code**. They do not restrict the compiler's
 own file access, Node.js or the standard streams. A [handler](#handlers)
 can answer a call without going to the host. If it forwards the call, the
-same permission check applies.
+same permission check applies. Starting a child gives it no additional
+access. A handler that answers a write with `Denied` is useful in a test,
+but is not a security boundary: answers of enclosing handlers can still
+use the grants of the command.
 
 ## Type declarations
 
@@ -2516,7 +2668,7 @@ main = Float.round(Shape.area(Circle(2.0)))
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
   `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair`, `Unit`, `Cli`,
-  `Console` and `File`. A program cannot have a module with one of these
+  `Console`, `File` and `Task`. A program cannot have a module with one of these
   names, or with a name that starts with one of them and a dot, such as
   `List.Extra`.
   Only `Bool` has no [module](#the-standard-library) yet.
@@ -3073,7 +3225,8 @@ there is nothing to install and its version is the compiler's.
 [`List`](library/List.md), [`Option`](library/Option.md),
 [`Result`](library/Result.md), [`Pair`](library/Pair.md) and
 [`Unit`](library/Unit.md). The other modules, [`Cli`](library/Cli.md),
-[`Console`](library/Console.md) and [`File`](library/File.md), need an
+[`Console`](library/Console.md), [`File`](library/File.md) and
+[`Task`](library/Task.md), need an
 [import](#imports). A page has every type, group, operation and function
 that its module exposes: how it is declared, what it gives, and examples
 of it.
@@ -3097,7 +3250,8 @@ imports anything.
   `Int` into a `Float` is `Int.to_float`, not `Float.from_int`, and joining
   a list of `String`s is `List.join`. `List.range` and `Cli.program` are
   named for what they build instead. An operation belongs with its group:
-  `Console.write_line`, not `String.write_line`.
+  `Console.write_line`, not `String.write_line`. The functions that run
+  jobs together are in `Task`, including `Task.map` over a list.
 - **Every value after the first has a [name](#named-arguments).** What a
   function works on comes first, by position, and so does a function that
   it applies: `List.map(list, f)`. Every other value is given by name, so
@@ -3824,13 +3978,18 @@ foreign fun round(x : Float) : Int
 - **There is no body and no name of backend code.** The function is known by
   its own name, `Float.round`, and every backend has to supply every one.
 - **The signature is complete:** every parameter and the result are
-  annotated, and a `where` clause states the constraints. As with an
+  annotated, `uses` states any requirements and a `where` clause states
+  the constraints. As with an
   [operation](#invocation-requirements), there is no definition for the type
   to come from.
 - **Only the standard library can declare one.** In a program, `foreign fun`
   is an error, and so is `external`, as other languages spell it.
+- **Only the library can declare a `foreign effect`**, as in
+  `foreign effect Concurrent` in `Task`. It has no operations for a
+  `handle` to answer. Its name works like that of any other group in
+  imports, `uses` and `fits`.
 - **`foreign` is not a reserved word.** It reads as a keyword only in front
-  of `fun` at the top level, and is a name anywhere else.
+  of `fun` or `effect` at the top level, and is a name anywhere else.
 
 ## Grammar
 
@@ -3857,7 +4016,8 @@ constraint  = lower ":" upper
             | lower "fits" "(" [ requirement { "," requirement } ] ")" ;
 param       = ( [ "~" ] lower | "_" ) [ ":" type ] ;
 value       = lower [ ":" type ] "=" expr ;
-foreign     = "foreign" "fun" lower "(" [ param { "," param } ] ")" ":" type
+foreign     = "foreign" "effect" upper
+            | "foreign" "fun" lower "(" [ param { "," param } ] ")" [ uses ] ":" type
               [ "where" constraint { "," constraint } ] ;
 type        = [ module-name "." ] upper [ "<" type { "," type } ">" ]
             | lower
@@ -3993,6 +4153,7 @@ ignore it.
 | An operation, the first of `Clock.Time` | `function now($handlers) { return $perform($handlers, "Clock.Time", 0); }`. The helper looks up the group by its own module's name, regardless of any `as` |
 | A [handler](#handlers) | An arrow function for the target, called with a new frame. Each group has an array of answers in declaration order. `$perform` calls the answer with the arguments and the parent of that frame |
 | [Handler state](#handler-state) | An enclosing arrow takes the initial value and returns `$Pair.Pair($result, $state)`. Each answer takes a `const` copy of `$state` and replaces `$state` with the second part of its pair before returning the first |
+| A call that can suspend, with work left for its caller | A generator saves the place in the expression. `$step` continues immediately unless the call has to wait. A tail call can pass the wait straight back |
 | A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
 | A foreign function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
@@ -4103,16 +4264,15 @@ Limits that come from the JavaScript backend, not from the language:
   handlers from one turn to the next. A recursive call that installs a new
   `handle` around itself is not such a loop: the handler stays in place
   until the call returns.
-- **Any other recursion is as deep as the JavaScript stack allows.** The
-  `length` and the `map` in [Lists](#lists) call themselves once for each
-  element and have work left to do afterwards, so the stack bounds the list
-  they can walk. `midnite run` runs the program on a thread with 256 MB of
-  stack: on Node.js 24, `length` works up to about 2.4 million elements and
-  `map` up to about 1.9 million, and past that the program stops with
-  `runtime error: the recursion went too deep for the JavaScript stack`. A
-  module from `midnite build` runs on the stack of whatever imports it, and
-  on the default stack of Node.js 24 the same two functions work up to about
-  8,700 and 6,800 elements.
+- **Other recursion between waits is as deep as the JavaScript stack
+  allows.** The `length` and `map` in [Lists](#lists) call themselves once
+  for each element and have work left to do afterwards. With an immediate
+  callback the stack bounds the list they can walk. `midnite run` runs the
+  program on a thread with 256 MB of stack. A module from `midnite build`
+  runs on the stack of whatever imports it. When that stack fills up,
+  `midnite run` reports `runtime error: the recursion went too deep for the
+  JavaScript stack`. Resuming a chain of suspended calls, on the other hand,
+  is a loop. Each saved caller costs memory but no stack while waiting.
 - **The functions of [`List`](#list-and-string) are loops,** each of them,
   and so is `String.repeat`: they walk a list of any length on any stack.
   The ones that build a list in the order of another, such as `List.map`,
@@ -4165,7 +4325,11 @@ that module calls `Cli.run` with a frame for just the groups the action
 needs, and reports a `Cli.Failure` to the launcher. Only that module
 contains the host answers. File operations go over a private connection to
 `midnite run`, which holds the grants. Without grants there is no connection
-and the host answers `Denied` directly.
+and the host answers `Denied` directly. The runner drives suspended calls
+with Node's event loop. One thread runs the Midnite jobs, while a bounded
+number of file reads can run in parallel in the command. A write waits
+for earlier reads and runs alone. This does not prevent other programs
+from reading or changing the file.
 
 For an ordinary `main` the module prints its value. For a list or a
 value of a declared type that small module holds a `$show` helper and a
