@@ -17,6 +17,7 @@ type implementation =
 module Groups = Map.Make (String)
 
 let handler_parameter = "$handlers"
+let state_parameter = "$state"
 
 type context = {
   helpers : Runtime.helper list ref;
@@ -65,6 +66,17 @@ let handlers context =
       used := true;
       Js.Ident handler_parameter)
     context.handlers
+
+(* Each [fun], [fn] and answer has its own handler parameter, never the
+   one in scope when it was made. In contrast, a block standing for a [let]
+   or [match] belongs to the enclosing invocation. Omit a parameter the
+   body never reads. *)
+let invocation context ~pure params compile =
+  let used = ref false in
+  let handlers = if pure then None else Some used in
+  let compiled = compile { context with handlers } in
+  let params = if !used then params @ [ handler_parameter ] else params in
+  (params, compiled)
 
 (* Refer to a runtime helper, noting that the module has to include it. *)
 let helper context (wanted : Runtime.helper) : Js.expr =
@@ -751,7 +763,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         ( expression context condition,
           expression context then_branch,
           expression context else_branch )
-  | Handle { target; branches; _ } -> handle context target branches
+  | Handle { target; state; branches; _ } ->
+      handle context target state branches
   | Let _ | Match _ ->
       (* Statements standing in for an expression: an arrow function that is
          called on the spot. *)
@@ -762,13 +775,20 @@ let rec expression context (expr : Ast.expr) : Js.expr =
    a function in its own right: [$perform] supplies the frame's parent when
    it calls one, not the handlers in place at the operation call. The
    checker has seen to it that every selected group has every slot once. *)
-and handle context target branches =
+and handle context target state branches =
+  let initial = Option.map (fun (_, seed) -> expression context seed) state in
   let target = arrow context [] target in
   let add groups (branch : Ast.handler_branch) =
     let group, index =
       operation_slot (implementation context branch.operation)
     in
-    let answer = arrow context (parameter_names branch.params) branch.answer in
+    let params = parameter_names branch.params in
+    let answer =
+      match state with
+      | None -> arrow context params branch.answer
+      | Some ((binding : string Ast.located), _) ->
+          stateful_answer context binding.node params branch.answer
+    in
     Groups.update group
       (fun slots -> Some ((index, answer) :: Option.value slots ~default:[]))
       groups
@@ -786,27 +806,55 @@ and handle context target branches =
     | None -> []
     | Some parent -> [ ("parent", parent) ]
   in
-  Js.Call (target, [ Js.Object (("groups", Js.Object groups) :: parent) ])
+  let frame = Js.Object (("groups", Js.Object groups) :: parent) in
+  let run = Js.Call (target, [ frame ]) in
+  match initial with
+  | None -> run
+  | Some initial ->
+      (* The parameter holds the one current value shared by the answers.
+         Work out its initial value before installing the frame and read
+         its final value only after the target returns, even on failure. *)
+      let final =
+        Js.Call
+          ( reference context "Pair",
+            [ Js.Ident "$result"; Js.Ident state_parameter ] )
+      in
+      Js.Call
+        ( Js.Arrow
+            ( [ state_parameter ],
+              Js.Block [ Js.Const ("$result", run); Js.Return final ] ),
+          [ initial ] )
+
+(* An escaping function can refer to [binding], so give the answer a
+   snapshot, not the variable the next operation will update. Only after
+   the entire pair is ready do we advance the state and return its first
+   part to the caller. *)
+and stateful_answer context binding params definition =
+  let params, step =
+    invocation context ~pure:false params (fun context ->
+        expression context definition)
+  in
+  let part index = Js.Member (Js.Ident "$step", field_at index) in
+  Js.Arrow
+    ( params,
+      Js.Block
+        [
+          Js.Const (name binding, Js.Ident state_parameter);
+          Js.Const ("$step", step);
+          Js.Assign (state_parameter, part 1);
+          Js.Return (part 0);
+        ] )
 
 and arrow context params definition =
   let params, statements =
-    invocation context ~pure:false params None definition
+    invocation context ~pure:false params (fun context ->
+        body context None definition)
   in
   Js.Arrow
     ( params,
       match statements with
       | [ Js.Return value ] -> Js.Expression value
       | statements -> Js.Block statements )
-
-(* Each [fun] and [fn] has its own parameter, never the one in scope when
-   it was made. In contrast, a block standing for a [let] or [match] belongs
-   to the enclosing invocation. Omit a parameter the body never reads. *)
-and invocation context ~pure params loop definition =
-  let used = ref false in
-  let handlers = if pure then None else Some used in
-  let statements = body { context with handlers } loop definition in
-  let params = if !used then params @ [ handler_parameter ] else params in
-  (params, statements)
 
 (* Compile an expression whose value is returned: the body of a function, or
    of an arrow function with a block for a body. [loop] is the function that
@@ -966,7 +1014,8 @@ and declaration context (decl : Ast.decl) : Js.stmt =
       match tail_calls identifier definition with
       | [] ->
           let params, statements =
-            invocation context ~pure variables None definition
+            invocation context ~pure variables (fun context ->
+                body context None definition)
           in
           Js.Function (name identifier, params, statements)
       | calls ->
@@ -1014,8 +1063,8 @@ and declaration context (decl : Ast.decl) : Js.stmt =
           let params, statements =
             invocation context ~pure
               (List.map (fun slot -> slot.variable) slots)
-              (Some { callee = identifier; slots })
-              definition
+              (fun context ->
+                body context (Some { callee = identifier; slots }) definition)
           in
           Js.Function
             (name identifier, params, [ Js.Loop (copies @ statements) ]))

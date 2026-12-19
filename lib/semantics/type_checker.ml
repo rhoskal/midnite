@@ -3840,6 +3840,63 @@ let handler_branches env keyword branches =
   in
   (groups, answers)
 
+(* User files have the standard [Pair] by default. As for [<-], a file of
+   the library can have a constructor of the same name and mean another. *)
+let require_pair env at =
+  match Names.find_opt "Pair" env.constructors with
+  | Some ({ of_type = "Pair"; arity = 2; _ } as pair)
+    when declared_in env pair "Pair" ->
+      ()
+  | _ ->
+      Diagnostics.fail at ~hint:"write `import Pair exposing (Pair(..))`"
+        "a handler with state needs the `Pair` of the standard library"
+
+(* A branch can compute its pair any way it likes. Where it builds one
+   directly, point to the part at fault, not the whole answer. *)
+let check_answer env name state (answer : Ast.expr) ~actual ~expected =
+  let check (part : Ast.expr) ~actual ~expected what =
+    unify_at env part.location ~expected ~actual ~otherwise:(fun unmet ->
+        let a = describing [ expected; actual ] in
+        Diagnostics.fail part.location
+          ?hint:
+            (first_hint
+               [
+                 conversion_hint part ~expected ~actual;
+                 mismatch_hint env part unmet ~expected ~actual;
+               ])
+          (Printf.sprintf "%s %s, but this is %s" what (a expected) (a actual)))
+  in
+  let operation = Printf.sprintf "`%s` must be answered with" name in
+  match state with
+  | None -> check answer ~actual ~expected operation
+  | Some (binding, current) -> (
+      match (Effects.expose env.effects actual, expected) with
+      | Named ("Pair", [ returned; next ]), Named ("Pair", [ result; _ ]) ->
+          let first, second =
+            match answer.node with
+            | Call
+                ( { node = Constructor _ | QualifiedConstructor _; _ },
+                  [ Positional first; Positional second ] ) ->
+                (first, second)
+            | _ -> (answer, answer)
+          in
+          check first ~actual:returned ~expected:result operation;
+          check second ~actual:next ~expected:current
+            (Printf.sprintf "the next state of `%s` must be" binding)
+      | _ ->
+          unify_at env answer.location ~actual ~expected
+            ~otherwise:(fun unmet ->
+              let a = describing [ expected; actual ] in
+              Diagnostics.fail answer.location
+                ~hint:
+                  (Option.value unmet
+                     ~default:
+                       "a stateful branch gives `Pair(answer, next_state)`; \
+                        the caller gets just the answer")
+                (Printf.sprintf
+                   "the branch for `%s` must give %s, but this is %s" name
+                   (a expected) (a actual))))
+
 (* The type of [expr]. Anything not known yet is a variable that later uses
    solve.
 
@@ -3992,8 +4049,8 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
   | Lambda (params, body) -> infer_lambda ?expected env expr params body
   | Match { keyword; subject; branches } ->
       infer_match ?expected env keyword subject branches
-  | Handle { keyword; target; branches } ->
-      infer_handle ?expected env keyword target branches
+  | Handle { keyword; target; state; branches } ->
+      infer_handle ?expected env keyword target state branches
 
 (* Every element is checked against the type of the first one, the way the
    branches of a [match] are. An empty list is a list of anything, for the
@@ -4064,28 +4121,45 @@ and infer_match ?expected env keyword (subject : Ast.expr)
 (* The target contributes only what the handler does not answer. Its type
    goes through unchanged: in particular, an arrow in the result still needs
    everything it did before. The answers run in the original invocation. *)
-and infer_handle ?expected env keyword target branches =
-  let groups, answers = handler_branches env keyword branches in
+and infer_handle ?expected env keyword target state branches =
+  let branch_env, state, expected =
+    match state with
+    | None -> (env, None, expected)
+    | Some (name, initial) ->
+        ensure_new env name;
+        require_pair env name.location;
+        let result, seed =
+          match Option.map resolve expected with
+          | Some (Named ("Pair", [ result; seed ])) -> (Some result, Some seed)
+          | _ -> (None, None)
+        in
+        (* As in a fold, the initializer and every subsequent state flow
+           into one common type. A function in that state can come from
+           either, without making the initializer itself need more. *)
+        let first = infer ?expected:seed env initial in
+        let current = joined env initial.location first in
+        let origin =
+          if Types.unsolved current = [] then Stated else Open_value
+        in
+        (bind env name current origin, Some (name.node, current), result)
+  in
+  let with_state ty =
+    match state with
+    | None -> ty
+    | Some (_, current) -> Named ("Pair", [ ty; current ])
+  in
+  let groups, answers = handler_branches branch_env keyword branches in
   let invocation =
     Effects.handling env.effects keyword ~groups ~inside:env.invocation
   in
   let result = infer ?expected { env with invocation } target in
   List.iter
-    (fun (env, name, answer, expected) ->
+    (fun (env, name, answer, result) ->
+      let expected = with_state result in
       let actual = infer ~expected env answer in
-      unify_at env answer.location ~expected ~actual ~otherwise:(fun unmet ->
-          let a = describing [ expected; actual ] in
-          Diagnostics.fail answer.location
-            ?hint:
-              (first_hint
-                 [
-                   conversion_hint answer ~expected ~actual;
-                   mismatch_hint env answer unmet ~expected ~actual;
-                 ])
-            (Printf.sprintf "`%s` must be answered with %s, but this is %s" name
-               (a expected) (a actual))))
+      check_answer env name state answer ~actual ~expected)
     answers;
-  result
+  with_state result
 
 and infer_lambda ?expected env (lambda : Ast.expr) (params : Ast.param list)
     (body : Ast.expr) : Types.t =

@@ -377,6 +377,9 @@ reached, each of its parts is worked out once unless skipped. A
   `or` skips it when the left is `True`. `xor` needs both.
 - **An `if` works out its condition and a `match` its subject,** then only
   the chosen branch.
+- **A [handler](#handlers) works out its initial state, if any, then
+  installs the handler for its target.** It works out an answer only
+  when a call reaches it, after all the arguments of that call.
 - **A `let` works out its bindings in order,** then the expression after
   `in`, unless a [fallible binding](#fallible-bindings) fails first.
   Defining a `fun` or making an `fn` does not run its body.
@@ -834,8 +837,8 @@ that adapter.
 ## Handlers
 
 A `handle` answers operations while one expression is being worked out.
-Its value is the value of that expression. A reusable handler is an
-ordinary function:
+Without [state](#handler-state) it gives the value of that expression.
+A reusable handler is an ordinary function:
 
 ```
 effect Time =
@@ -881,7 +884,7 @@ main : Int
   `| after?(n, bound) -> n > bound`. Each parameter is a new name in that
   branch alone or `_`. No patterns, annotations or `~` here. A call still
   takes the `~`, even in `| after?(n, bound) -> after?(n, ~limit = bound)`.
-- **Each answer has the result type of its operation.** It need not have
+- **The caller gets the result type of its operation.** It need not have
   the type of the handled expression or of the other answers. A branch
   supplies one answer and the caller continues with it.
 - **Only the calls made while working out the expression are handled.**
@@ -906,6 +909,56 @@ returns `now` itself, not a function that always gives `7`. To keep an
 interpretation, put the `handle` inside the returned function instead.
 See [bounds on effect variables](#bounds-on-effect-variables) for a
 callback used both now and later.
+
+### Handler state
+
+To let each call see what the previous one did, give the handler one
+initial value after `with`:
+
+```
+effect Counter =
+  fun take() : Int
+end
+
+fun counting(start, job) =
+  handle job() with n = start
+  | take() -> Pair(n, n + 1)
+  end
+
+main = counting(7, fn () -> [take(), take(), take()])
+```
+
+`midnite run` prints `Pair([7, 8, 9], 10)`. `midnite check` gives:
+
+```
+fun counting(start : Int, job : () uses Counter, e -> a) uses e : Pair<a, Int>
+```
+
+- **The initializer runs once, before the target, in the enclosing
+  handlers.** `with n = take()` would take from an outer counter, not
+  the one being started. Even `counting(7, fn () -> True)` has a state:
+  it gives `Pair(True, 7)`.
+- **The name stands for the current state in the answers only.** It is
+  a new lowercase name, not `_` or a pattern. All the groups of this
+  handler share that state. Another handler has its own, even if it
+  answers the same operations.
+- **The branch gives [a pair](#pair), `Pair(answer, next_state)`.** The
+  first part has the result type of the operation. The second becomes
+  the state for the next call. The whole pair is worked out before the
+  state changes. The caller gets only `answer` and goes on as usual.
+- **The `handle` gives `Pair(result, final_state)`.** `result` is what
+  the target gives. Neither `Err` nor `None` undoes a change, even when
+  a [fallible binding](#fallible-bindings) skips the rest of a `let`.
+- **The initial state and all subsequent states have one type.** As in
+  a [fold](#list-and-string), that type can hold a function. It must
+  allow what any of the functions stored there can need. Storing one
+  does not call it.
+
+The state name is a value, not a reference. An `fn` made in an answer
+can keep `n` just as it can keep an argument. It always sees the `n` of
+**that call**, not the final state. The same holds for a function passed
+on in the state. Any operations it calls still use the handlers in place
+when it is called.
 
 ## Type declarations
 
@@ -3620,7 +3673,7 @@ expr        = "if" expr "then" expr "else" expr
             | "let" local { local } "in" expr
             | "fn" "(" [ param { "," param } ] ")" "->" expr
             | "match" expr "with" branch { branch } "end"
-            | "handle" expr "with" answer { answer } "end"
+            | "handle" expr "with" [ lower "=" expr ] answer { answer } "end"
             | prefix-op expr
             | expr binary-op expr
             | expr "|>" expr
@@ -3745,6 +3798,7 @@ ignore it.
 | A function used as a value | The JavaScript function itself |
 | An operation, the first of `Clock.Time` | `function now($handlers) { return $perform($handlers, "Clock.Time", 0); }`. The helper looks up the group by its own module's name, regardless of any `as` |
 | A [handler](#handlers) | An arrow function for the target, called with a new frame. Each group has an array of answers in declaration order. `$perform` calls the answer with the arguments and the parent of that frame |
+| [Handler state](#handler-state) | An enclosing arrow takes the initial value and returns `$Pair.Pair($result, $state)`. Each answer takes a `const` copy of `$state` and replaces `$state` with the second part of its pair before returning the first |
 | A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
 | A foreign function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
@@ -4042,10 +4096,6 @@ What happens to the indentation of the lines is not decided.
   closed to the program.
 - **Whether today's [run-time failures](#failures-at-run-time) become
   values is not decided.**
-- **A [handler](#handlers) will also be able to keep state.** A state
-  binding after `with` gives the branches a current value. Each answer
-  supplies the next one as well, and the `handle` returns the final state
-  alongside its result.
 - **`main` stays a value.** Computing any top-level value must be pure.
   `main = Cli.program(start)` describes a program; only the host runs
   `start`, which returns a `Cli.Exit`. Ordinary values are still printed.

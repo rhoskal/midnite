@@ -2290,6 +2290,16 @@ The same calls with Midnite handlers. The callback captures 40 but reads
   $ midnite run invocation/handled.nite
   Pair(Pair(Pair(54, 11), Pair([7, 10, 3, 7], [False, True, False])), [15, 9, 100000])
 
+The initializer runs once before the target even with no calls to answer.
+The nested counters both advance, but setting the inner one does not set
+the outer one. A failed binding leaves the shared state at 7. Functions
+returned by `remember` keep 1, 2 and 3 and use a new counter on each run.
+The final state can itself be a function. The last pair counts the steps
+of a long loop, once in a parameter and once in the handler.
+
+  $ midnite run invocation/state.nite
+  Results(idle = Pair(Pair(11, 10), 12), nested = Pair(Pair(Pair(3, 15), 20), 6), failed = Pair(Err(Stopped(5)), 7), snapshots = Pair(4, [Pair([11, 13, 15], 13), Pair([2, 4, 6], 4)]), saved = Pair(7, 5), loop = Pair(100000, 100000))
+
 Even a handler that calls only `now` has to answer the other operations.
 The message uses the names the import gives them, in declaration order.
 

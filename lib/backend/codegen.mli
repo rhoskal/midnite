@@ -50,6 +50,13 @@
     the next turn of an enclosing loop: the handler must stay in place until the
     target returns.
 
+    A handler with state evaluates the initializer as an argument to an
+    enclosing arrow function. Its parameter holds the current state. Every
+    answer gets its own [const] copy so a function returned from it keeps a
+    snapshot. After evaluating the answer, update the parameter and give only
+    the first part of the pair to the operation's caller. After the target
+    returns, pair its result with the final state.
+
     A module of the standard library becomes an ES module like any other, in a
     directory of its own, and it is part of the output only when a file of the
     program reaches into it: none of its values can stop a program, so leaving

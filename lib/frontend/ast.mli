@@ -176,6 +176,9 @@ type expr_node =
   | Handle of {
       keyword : Location.t;
       target : expr;
+      state : (string located * expr) option;
+          (** [with name = initial] gives each answer the current state as
+              [name]. The initial value is evaluated before [target]. *)
       branches : handler_branch list;
     }
       (** [handle target with | operation(params) -> answer … end]. The branches
@@ -423,8 +426,8 @@ val children : expr -> expr list
     the operands of an operator, the callee and the arguments of a call, the
     value whose field is read, the value that an update starts from and the ones
     it changes, the definitions and the body of a [let], the body of an [fn],
-    the subject and the branch bodies of a [match], and the target and answers
-    of a [handle]. *)
+    the subject and the branch bodies of a [match], and the target, optional
+    initial state and answers of a [handle]. *)
 
 val unused : string
 (** The name that marks a parameter as not used: ["_"]. *)

@@ -230,7 +230,7 @@ let rec show (expr : Ast.expr) =
                   (Ast.pattern_source branch.pattern)
                   (show branch.body))
               branches))
-  | Ast.Handle { target; branches; _ } ->
+  | Ast.Handle { target; state; branches; _ } ->
       let branch (branch : Ast.handler_branch) =
         Printf.sprintf "[%s(%s) -> %s]" (show branch.operation)
           (String.concat ", "
@@ -239,7 +239,13 @@ let rec show (expr : Ast.expr) =
                 branch.params))
           (show branch.answer)
       in
-      Printf.sprintf "(handle %s %s)" (show target)
+      let state =
+        match state with
+        | None -> ""
+        | Some (name, initial) ->
+            Printf.sprintf " (%s = %s)" name.node (show initial)
+      in
+      Printf.sprintf "(handle %s%s %s)" (show target) state
         (String.concat " " (List.map branch branches))
 
 and show_local (local : Ast.local) =
@@ -807,7 +813,7 @@ let test_match_location () =
 let test_handler_locations () =
   let expr = parse "(handle run() with | C.ask(a, _) -> a end)" in
   match expr.node with
-  | Ast.Handle { keyword; target; branches = [ branch ] } ->
+  | Ast.Handle { keyword; target; state = None; branches = [ branch ] } ->
       check (pair int int) "whole" (0, 42) (span expr.location);
       check (pair int int) "keyword" (1, 7) (span keyword);
       check (pair int int) "target" (8, 13) (span target.location);
@@ -823,6 +829,19 @@ let test_handler_locations () =
       check (list string) "the head is not a call" [ "(call run)"; "a" ]
         (List.map show (Ast.children expr))
   | _ -> fail "expected a handler with one branch"
+
+let test_handler_state () =
+  let expr =
+    parse "handle x with count = start() | step() -> Pair(x, count) end"
+  in
+  match expr.node with
+  | Ast.Handle { state = Some (name, initial); _ } ->
+      check (pair int int) "state name" (14, 19) (span name.location);
+      check (pair int int) "initial value" (22, 29) (span initial.location);
+      check (list string) "children in source order"
+        [ "x"; "(call start)"; "(call Pair x count)" ]
+        (List.map show (Ast.children expr))
+  | _ -> fail "expected a handler with state"
 
 let test_field_locations () =
   let expr = parse "Point(x = 1, y)" in
@@ -2226,6 +2245,19 @@ let () =
                "f(handle let n = 2 in n |> op() with | op(x) -> x end, 0)");
           test_case "the keyword, head, parameters and answer" `Quick
             test_handler_locations;
+          test_case "state binding locations and traversal" `Quick
+            test_handler_state;
+          test_case "a state binding with a pipeline" `Quick
+            (parses_as
+               "(handle (call job) (s = (|> x (call start))) [next() -> (call \
+                Pair s (+ s 1))])"
+               "handle job() with s=x|>start()|next()->Pair(s,s+1)end");
+          test_case "a handler can initialize another handler" `Quick
+            (parses_as
+               "(handle y (s = (handle x [read() -> 3])) [read() -> (call Pair \
+                s s)])"
+               "handle y with s = handle x with | read() -> 3 end | read() -> \
+                Pair(s, s) end");
         ] );
       ( "patterns",
         [
@@ -4177,6 +4209,31 @@ let () =
                "1:22: expected `|` in front of the first branch, but found the \
                 name `x`"
                "main = handle x with x() -> 1 end");
+          test_case "an underscore is not a state name" `Quick
+            (fails_with "1:22: `_` cannot name the state of a handler"
+               "main = handle x with _ = 0 | f() -> 1 end");
+          test_case "a state name is lowercase" `Quick
+            (fails_with
+               "1:22: the name of the state starts with a lowercase letter"
+               "main = handle x with N = 0 | f() -> 1 end");
+          test_case "a state name is not a predicate" `Quick
+            (fails_with
+               "1:22: `n?` is a state name, and only the name of a function \
+                can end in `?`"
+               "main = handle x with n? = 0 | f() -> 1 end");
+          test_case "a state binding needs an equals sign" `Quick
+            (fails_with
+               "1:24: expected `=` after the name of the state, but found `|`"
+               "main = handle x with n | f() -> 1 end");
+          test_case "a state binding needs an initializer" `Quick
+            (fails_with "1:26: expected the initial state after `=`"
+               "main = handle x with n = | f() -> 1 end");
+          test_case "only one state binding" `Quick
+            (fails_with "1:28: a handler has only one state binding"
+               "main = handle x with n = 1 m = 2 | f() -> 1 end");
+          test_case "state without a branch" `Quick
+            (fails_with "1:28: this `handle` has no branches"
+               "main = handle x with n = 0 end");
           test_case "no end" `Quick
             (hints
                "the `handle` on line 2 is still open; a `handle` ends with \

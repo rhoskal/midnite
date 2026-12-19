@@ -90,6 +90,7 @@ type expr_node =
   | Handle of {
       keyword : Location.t;
       target : expr;
+      state : (string located * expr) option;
       branches : handler_branch list;
     }
 
@@ -292,8 +293,11 @@ let children (expr : expr) : expr list =
   | Lambda (_, body) -> [ body ]
   | Match { subject; branches; _ } ->
       subject :: List.map (fun (branch : branch) -> branch.body) branches
-  | Handle { target; branches; _ } ->
-      target :: List.map (fun branch -> branch.answer) branches
+  | Handle { target; state; branches; _ } -> (
+      let answers = List.map (fun branch -> branch.answer) branches in
+      match state with
+      | None -> target :: answers
+      | Some (_, initial) -> target :: initial :: answers)
 
 let unused = "_"
 let is_predicate name = String.ends_with ~suffix:"?" name

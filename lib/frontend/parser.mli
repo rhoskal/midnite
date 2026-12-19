@@ -33,6 +33,8 @@
     operator or the arguments of a call, as after a parenthesis. A branch of a
     [handle] starts with the name of an operation and a parenthesized list of
     names or [_]. It binds the arguments by position, even the named ones.
+    Between [with] and the first [|] there can be one state binding, as in
+    [with count = 0]. It takes a name, not a pattern.
 
     A pipe, [value |> f(a)], is a node of its own, with the value, the callee
     and the arguments that are written. What stands on its right is a call, with

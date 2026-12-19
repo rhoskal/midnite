@@ -68,7 +68,11 @@
       returns. The handled groups are removed only from what evaluating that
       target needs. Each answer is checked against the operation's declared
       result, with its parameters bound by position, in the enclosing
-      invocation.
+      invocation. An initial state is checked in the same enclosing invocation.
+      The state name is in scope only in the answers. Each returns a [Pair] with
+      the next state, and the whole expression pairs the target's result with
+      the final state. The initial and subsequent states flow into one type,
+      including the requirements of any functions they hold.
     - A type variable in a signature, such as the [a] in [fun f(x : a) : a], is
       a promise that the function works for every type. The body is checked
       against it and cannot treat it as any type in particular. Only the

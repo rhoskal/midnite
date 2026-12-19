@@ -1,0 +1,93 @@
+import Jobs
+
+effect Counter =
+  fun take() : Int
+  fun set(n : Int) : Unit
+end
+
+effect Steps =
+  fun advance(n : Int) : Int
+end
+
+effect Memory =
+  fun remember() : () uses Counter -> Int
+end
+
+fun counting(start, job) =
+  handle job() with n = start
+  | set(to) -> Pair(Unit, to)
+  | take() -> Pair(n, n + 1)
+  end
+
+# The initializer takes once from the outer counter. Every inner take
+# advances both counters, in spite of set changing only the inner one.
+fun nested() =
+  handle
+    let
+      first = take()
+      Unit = set(15)
+    in
+    Pair(first, take())
+  with inner = take()
+  | take() -> Pair(inner, inner + take())
+  | set(to) -> Pair(Unit, to)
+  end
+
+# Even if no answer is needed, initialize once and before the target.
+fun idle() =
+  handle take() with first = take()
+  | advance(_) -> Pair(1 div 0, first)
+  end
+
+# An operation can return a function. It sees n as it was when the
+# operation was answered, but it takes from the counter of each call.
+fun snapshots() =
+  handle [remember(), remember(), remember()] with n = 1
+  | remember() -> Pair(fn () -> n + take(), n + 1)
+  end
+
+# A function in the final state also takes from the caller's counter.
+fun save() =
+  handle [advance(1), advance(2)] with saved = take
+  | advance(i) -> Pair(i, fn () -> saved() + i)
+  end
+
+type Problem = Stopped(Int)
+
+# The groups share one state. Failure skips the last set, not the first.
+fun attempt() =
+  handle
+    let
+      Unit = set(5)
+      Ok(n) <- Err(Stopped(advance(2)))
+      Unit = set(n)
+    in
+    Ok(take())
+  with value = 0
+  | take() -> Pair(value, value)
+  | advance(by) -> Pair(value, value + by)
+  | set(to) -> Pair(Unit, to)
+  end
+
+fun repeat() =
+  handle Jobs.repeat(100000, advance, ~start = 0) with count = 0
+  | advance(x) -> Pair(x + 1, count + 1)
+  end
+
+type Results<a, b, c, d, e, f> =
+  Results(idle : a, nested : b, failed : c, snapshots : d, saved : e, loop : f)
+
+main =
+  let
+    Pair(readers, final) = snapshots()
+    fun read() = List.map(readers, fn (f) -> f())
+    Pair(_, later) = save()
+  in
+  Results(
+    idle = counting(10, idle),
+    nested = counting(3, nested),
+    failed = attempt(),
+    snapshots = Pair(final, [counting(10, read), counting(1, read)]),
+    saved = counting(4, later),
+    loop = repeat()
+  )

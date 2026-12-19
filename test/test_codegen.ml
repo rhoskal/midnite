@@ -1356,6 +1356,43 @@ main = handle fixed(7, now) with
                {|effect Time = fun now() : Int end
 fun reading(n) = handle now() with | now() -> n end
 main = reading(1)|});
+          test_case "a snapshot per call and the final state after the target"
+            `Quick
+            (defines "count"
+               {|function count(job, $handlers) {
+  return (($state) => {
+    const $result = (($handlers) => job($handlers))({ groups: { Time: [($handlers) => {
+      const class$ = $state;
+      const $step = $Pair.Pair(class$, now($handlers));
+      $state = $step.$1;
+      return $step.$0;
+    }] }, parent: $handlers });
+    return $Pair.Pair($result, $state);
+  })(now($handlers));
+}
+|}
+               {|effect Time = fun now() : Int end
+fun count(job) = handle job() with class = now() | now() -> Pair(class, now()) end
+main = 0|});
+          test_case "the result needs Pair even if no branch builds one here"
+            `Quick (fun () ->
+              let built =
+                modules
+                  [
+                    ( "Provider.nite",
+                      {|module Provider exposing (step)
+fun step(n) = Pair(n, n + 1)|}
+                    );
+                    ( "test.nite",
+                      {|import Provider
+effect Time = fun now() : Int end
+main = handle now() with n = 0 | now() -> Provider.step(n) end|}
+                    );
+                  ]
+              in
+              check bool "the caller also imports Pair" true
+                (contains {|import * as $Pair from "./midnite/Pair.mjs";|}
+                   (List.assoc "entry" built)));
           test_case "a branch can return an fn with its own handlers" `Quick
             (defines "later"
                {|function later(n) {

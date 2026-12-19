@@ -6,9 +6,9 @@ checks [invocation requirements](language.md#invocation-requirements),
 including effect groups, operation signatures, `uses` and
 [`fits` bounds](language.md#bounds-on-effect-variables) across modules.
 `check` and `docs` [write these contracts](#writing-the-contract) as signatures.
-[Stateless handlers](#handlers) are built. The JavaScript backend compiles
-operations and passes [the caller's handlers](#calling-convention).
-State, host operations and
+[Handlers](#handlers), including [state](#state-without-a-reference), are
+built. The JavaScript backend compiles operations and passes
+[the caller's handlers](#calling-convention). Host operations and
 [managed programs](#managed-programs) are still plans.
 See the [milestones](#implementation-plan).
 
@@ -280,7 +280,8 @@ whether removal belongs with writing.
 
 ### State without a reference
 
-**Not built.** A state binding lets the answers share one value.
+A [state binding](language.md#handler-state) lets the answers share one
+value.
 
 ```midnite
 fun count_writes(run) =
@@ -387,7 +388,7 @@ main = Cli.program(start)
 Keep [Midnite's ordinary inference](language.md#type-inference). Borrow the
 separation of invocation effects from results from Koka, and use directional
 constraints from work on subeffects. The compiler uses this rank-1 model
-for calls, function values and stateless handlers. The graph argument
+for calls, function values and handlers. The graph argument
 below is not a soundness or principal-typing proof for the language.
 
 ### Immediate and latent requirements
@@ -410,7 +411,14 @@ the spelling, not the identity. A set does not encode stack depth.
   scope, not a generalization boundary. Stop `M` only on its way out to the
   enclosing invocation. Check the answers in that enclosing invocation.
   Never subtract `M` from a returned function's type. A state initializer
-  will contribute its own requirements `I` unmasked too.
+  contributes its own requirements `I` unmasked too.
+- The initializer and every next state flow into one common type, as do
+  the elements of a list. Bind the current state at that type in every
+  answer and return it as the second part of the result. For instance, in
+  `handle now() with f = x | now() -> Pair(f(), y) end`, both `x` and `y`
+  contribute to what `f()` needs. Neither has to allow what the other needs.
+  An answer that stores `fn () -> f() + roll()` instead gives a cycle in
+  the flow of requirements, not a recursive value.
 - Check actual functions against expected functions **directionally**:
   ordinary shapes agree, parameters reverse direction, results preserve it,
   and actual invocation requirements must fit the expected allowance.
@@ -760,7 +768,7 @@ for every instantiation.
      against the original bodies and their callers.
    - **Library (built).** The callback contracts in `List`, `Option` and
      `Result` pass on what the callback needs. The bodies did not change.
-4. **Handlers.** Fully handled programs should need no external permissions.
+4. **Handlers (built).** Fully handled programs need no external permissions.
    - **[Evaluation order](language.md#evaluation-order) (built).** The
      [CLI tests](../test/cli.t/evaluation.nite) trace calls, including a
      pipeline whose functions are themselves the results of calls.
@@ -769,8 +777,9 @@ for every instantiation.
    - **[Stateless handlers](language.md#handlers) (built).** Check coverage,
      answers and requirements. Run fully handled programs, including explicit
      forwarding, nesting and escaping functions.
-   - **State (design).** Add state and test escaping functions at different
-     handler depths with and without state.
+   - **[State](language.md#handler-state) (built).** Share state across
+     groups of one handler, keep nested states separate, and let functions
+     in answers and state escape with snapshots.
 5. **Real applications.** Introduce `Cli`, `Console`, `File`, host providers
    and managed `midnite run`. Settle library names and exports, supported
    groups and how the program type carries the action's requirements.
@@ -801,6 +810,12 @@ handler and any handlers installed inside it. A `handle` expression adds a
 frame for its target, not for its answers. It cannot turn a recursive call
 in the target into a jump that would discard the new frame.
 
+A stateful frame's answers share one local variable. An answer binds the
+current value to a fresh constant, evaluates the pair, replaces the shared
+value with the second part and returns the first. A closure can capture
+that constant, never the variable. No caller or operation needs to know
+which handlers have state or what the type of that state is.
+
 A reference translation passed dictionaries and state `w` and returned
 `Pair<answer, w>`. Adding a handler changed the hidden type to
 `Pair<local, w>`. A monomorphic function value called at two different
@@ -819,7 +834,10 @@ function called under two clocks and a loop of 100,000 calls. They also
 compare the output for a higher-order module built on its own and with
 a caller that passes operations. [Midnite handlers](../test/cli.t/invocation/handled.nite)
 exercise the same convention, including a callback that captures one
-reading under an inner clock and takes another in an outer answer.
+reading under an inner clock and takes another in an outer answer. The
+[state tests](../test/cli.t/invocation/state.nite) check initialization,
+forwarding, failure without rollback, escaping snapshots and 100,000
+updates from a loop in another module.
 
 The [type checker tests](../test/test_type_checker.ml)
 compare 320 immediate and latent requirement profiles: five functions from
@@ -830,14 +848,15 @@ agree, including the 15 higher-order functions, private helpers included.
 The [solver tests](../test/test_requirements.ml) compare 32,768 assignments
 of visible sets across 2,048 graphs against an independent search.
 
-The tests also copy the `docs` entries back onto 24 function bodies,
+The tests also copy the `docs` entries back onto 29 function bodies,
 including handlers, checking that `check` gives the same signatures. For
-both the original and the annotated module they check 475 client calls for
+both the original and the annotated module they check 739 client calls for
 the exact requirements now and later, plus calls that must fail. These
 include two different masks on the same call, a bounded callback, a local
-helper using an enclosing allowance, `Adapter` and an invariant return type. Names chosen for the
-signature must not capture a type or effect variable of a local helper,
-or change which `a` a local annotation means in mutually recursive functions.
+helper using an enclosing allowance, state that can itself be a function,
+`Adapter` and an invariant return type. Names chosen for the signature
+must not capture a type or effect variable of a local helper, or change
+which `a` a local annotation means in mutually recursive functions.
 
 Separately, the solver tests try every assignment for 256 sets of written
 assumptions and 16 promises. For the signature
@@ -862,7 +881,7 @@ expressed the contract without a bound between variables. The tests for
 The evidence below came from separate experiments, not a single compiler.
 The execution probes translated limited source forms to pure Midnite or
 used handwritten JavaScript. The independent inference checker did not
-execute programs. Cases with state and host operations are still targets.
+execute programs. Cases with host operations are still targets.
 
 - **Sequencing.** Test the pure `pair_results` above with different success
   types, first and second failures, a pure `Option` block inside a `Result`

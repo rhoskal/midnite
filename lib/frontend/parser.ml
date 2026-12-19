@@ -1699,6 +1699,38 @@ and parse_handle parser : Ast.expr =
   ignore
     (expect parser Token.With ~hint:shape
        "`with` after the expression to handle");
+  (* Every branch starts with a bar. Keep the missing-bar diagnostic for
+     [with op() -> ...], which cannot be a state binding. *)
+  let state =
+    let tok = peek parser in
+    let hint = "give the initial state after `with`, as in `with count = 0`" in
+    match tok.kind with
+    | LowerIdent name when (peek_second parser).kind <> LParen ->
+        if name = Ast.unused then
+          Diagnostics.fail tok.location ~hint
+            "`_` cannot name the state of a handler";
+        no_question_mark tok "a state name";
+        ignore (advance parser);
+        ignore
+          (expect parser Token.Equals ~hint "`=` after the name of the state");
+        (match (peek parser).kind with
+        | Bar | End | EOF ->
+            Diagnostics.fail parser.current.location ~hint
+              "expected the initial state after `=`"
+        | _ -> ());
+        let initial = parse_expr parser 0 in
+        (match parser.current.kind with
+        | LowerIdent _ when (peek_second parser).kind = Equals ->
+            Diagnostics.fail parser.current.location
+              ~hint:"use a `Pair` or a type of your own to keep several values"
+              "a handler has only one state binding"
+        | _ -> ());
+        Some (Ast.mk tok.location name, initial)
+    | UpperIdent _ when (peek_second parser).kind = Equals ->
+        Diagnostics.fail tok.location ~hint
+          "the name of the state starts with a lowercase letter"
+    | _ -> None
+  in
   let parameter parser =
     let tok = peek parser in
     match tok.kind with
@@ -1770,7 +1802,7 @@ and parse_handle parser : Ast.expr =
   parser.bar_is_read <- outside;
   Ast.mk
     (Location.merge start.location last.location)
-    (Ast.Handle { keyword = start.location; target; branches })
+    (Ast.Handle { keyword = start.location; target; state; branches })
 
 (* A pattern. [::] groups from the right, as it does in an expression, so the
    pattern after it is a whole pattern. *)
