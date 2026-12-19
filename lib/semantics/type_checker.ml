@@ -2933,6 +2933,28 @@ let given_value fields (argument : Ast.argument) =
       Unnamed { at = value.location; written = "…"; is_a_name = false }
   | Named (name, _) -> no_tilde_in_data name
 
+(* A file of the library has no default imports, so a constructor there
+   can have the spelling of a standard one and mean something else. *)
+let declared_in env (constructor : constructor) module_name =
+  match constructor.from_module with
+  | Some from -> from = module_name
+  | None -> env.modules.own = Some module_name
+
+(* Where a binding asks for the wrong constructor, show the two ways to
+   take apart the answer it actually gets. *)
+let binding_hint matched =
+  let either success failure =
+    Some
+      (Printf.sprintf
+         "write `%s(value) <- …` to pass on `%s` from this `let`, or use a \
+          `match` to handle both cases"
+         success failure)
+  in
+  match resolve matched with
+  | Named ("Option", _) -> either "Some" "None"
+  | Named ("Result", _) -> either "Ok" "Err(…)"
+  | _ -> None
+
 (* Check [pattern] against [matched], the type of the value it takes apart,
    and bring the names it introduces into scope. A pattern says what type it
    matches, so this is also where an unknown [matched] is settled. [subject]
@@ -3089,19 +3111,12 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
         | None -> unknown_constructor env name ~matched:(Some matched)
       in
       (* Only [Unit = …] can have a constructor alone as the whole pattern
-         of a binding. A file of the library has no default imports, so a
-         constructor there can have that spelling and mean something else. *)
-      let unit_binding =
-        in_binding && Option.is_some subject && arguments = []
-      in
-      (if unit_binding then
-         match constructor.from_module with
-         | Some "Unit" -> ()
-         | None when env.modules.own = Some "Unit" -> ()
-         | _ ->
-             Diagnostics.fail name.location
-               "only the `Unit` of the standard library can stand alone in a \
-                binding");
+         of a binding. *)
+      let whole_binding = in_binding && Option.is_some subject in
+      let unit_binding = whole_binding && arguments = [] in
+      if unit_binding && not (declared_in env constructor "Unit") then
+        Diagnostics.fail name.location
+          "only the `Unit` of the standard library can stand alone in a binding";
       let argument_types, result = instantiate_constructor env constructor in
       unify_at env pattern.location ~expected:matched ~actual:result
         ~otherwise:(fun unmet ->
@@ -3113,6 +3128,8 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
                      "`Unit = …` checks the whole answer; use a `match` to \
                       handle both cases of the `%s`"
                      ty)
+            | _ when whole_binding ->
+                first_hint [ unmet; binding_hint matched; why () ]
             | _ -> first_hint [ unmet; why () ]
           in
           Diagnostics.fail name.location ?hint
@@ -3202,15 +3219,17 @@ let rec simplified env (pattern : Ast.pattern) : Coverage.pattern =
   | PatternCons (first, rest) ->
       Constructed (Coverage.cons, [ simplified first; simplified rest ])
 
+(* Every constructor of the type that [name] belongs to, with its arity. *)
+let siblings env name =
+  let constructor = Names.find name env.constructors in
+  List.map
+    (fun sibling -> (sibling, (Names.find sibling env.constructors).arity))
+    (Names.find constructor.of_type env.types).constructors
+
 (* Fail if a branch of the [match] at [keyword] can never be chosen, or if
    some value gets past all of them. The patterns have been checked. *)
 let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
-  let siblings name =
-    let constructor = Names.find name env.constructors in
-    List.map
-      (fun sibling -> (sibling, (Names.find sibling env.constructors).arity))
-      (Names.find constructor.of_type env.types).constructors
-  in
+  let siblings = siblings env in
   let patterns =
     List.fold_left
       (fun earlier (branch : Ast.branch) ->
@@ -3280,28 +3299,98 @@ let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
            "this `match` does not cover every case: nothing matches `%s`"
            (Coverage.to_string example))
 
-(* Fail if some value gets past [pattern], which a binding of a [let] block
-   takes a value apart with. Nothing fails while a program runs, so such a
-   pattern has no value that it does not match. The pattern has been checked.
-*)
-let matches_every_value env (pattern : Ast.pattern) =
-  let siblings name =
-    let constructor = Names.find name env.constructors in
-    List.map
-      (fun sibling -> (sibling, (Names.find sibling env.constructors).arity))
-      (Names.find constructor.of_type env.types).constructors
-  in
-  match Coverage.missing ~siblings [ simplified env pattern ] with
+(* A pattern before [=] must match the whole value, whatever it is. *)
+let matches_every_value env (pattern : Ast.pattern) matched =
+  match
+    Coverage.missing ~siblings:(siblings env) [ simplified env pattern ]
+  with
   | None -> ()
   | Some example ->
       Diagnostics.fail pattern.location
         ~hint:
-          "a binding takes a value apart only where one pattern matches \
-           whatever the value is; use a `match`, which has a branch for each \
-           case"
+          (Option.value (binding_hint matched)
+             ~default:
+               "a binding takes a value apart only where one pattern matches \
+                whatever the value is; use a `match`, which has a branch for \
+                each case")
         (Printf.sprintf
            "this pattern does not match every value: it leaves out `%s`"
            (Coverage.to_string example))
+
+(* The pattern before [<-] has been checked against the right side. Only
+   the outer constructor can fail: check coverage of what it holds, then
+   put the constructor back on any counterexample. *)
+let matches_every_success env (pattern : Ast.pattern) matched =
+  let not_standard () =
+    Diagnostics.fail pattern.location
+      ~hint:"use a `match` to give an answer for each case of another type"
+      "`<-` takes only the `Some` of `Option` or the `Ok` of `Result` from the \
+       standard library"
+  in
+  match (simplified env pattern, resolve matched) with
+  | Constructed (name, [ part ]), Named (family, _ :: errors) ->
+      let constructor = Names.find name env.constructors in
+      (match errors with
+      | [] when declared_in env constructor "Option" -> ()
+      | [ _ ] when declared_in env constructor "Result" -> ()
+      | _ -> not_standard ());
+      (match Coverage.missing ~siblings:(siblings env) [ part ] with
+      | None -> ()
+      | Some example ->
+          Diagnostics.fail pattern.location
+            ~hint:
+              (Printf.sprintf
+                 "write `%s(value) <- …` and use a `match` on `value` to \
+                  handle each case"
+                 name)
+            (Printf.sprintf
+               "this pattern does not match every success: it leaves out `%s`"
+               (Coverage.to_string (Constructed (name, [ example ])))));
+      (family, errors)
+  | _ -> not_standard ()
+
+(* A failed step gives this [let] its answer. That answer must also be the
+   type of the rest of the block. Only the error travels from one to the
+   other: in particular, [Err(e)] can stand for a fresh success type. *)
+let pass_failure env arrow (family, errors) answer =
+  let expected = Named (family, Types.fresh ~level:env.level :: errors) in
+  unify_at env arrow ~expected ~actual:answer ~otherwise:(fun unmet ->
+      match (errors, resolve answer) with
+      | [ error ], Named (other, [ _; rest ]) when other = family ->
+          let show = Types.printer [ error; rest ] in
+          Diagnostics.fail arrow
+            ~hint:
+              (Option.value unmet
+                 ~default:
+                   "`<-` passes the error on unchanged; use `Result.map_error` \
+                    to change it, or handle it with a `match`")
+            (Printf.sprintf
+               "this step has error type `%s`, but the rest of this `let` has \
+                error type `%s`"
+               (show error) (show rest))
+      | _, other ->
+          let success, failure, required =
+            match errors with
+            | [] -> ("Some", "None", "an Option")
+            | _ -> ("Ok", "Err(…)", "a Result")
+          in
+          let hint =
+            match other with
+            | Named (("Result" | "Option"), _) ->
+                "`<-` never turns an `Option` into a `Result` or a `Result` \
+                 into an `Option`; use a `match` to say what the failure means"
+            | _ ->
+                Printf.sprintf
+                  "give the answer after `in` explicitly, as in `%s(…)`, or \
+                   use a `match` to handle `%s` here"
+                  success failure
+          in
+          Diagnostics.fail arrow
+            ~hint:(Option.value unmet ~default:hint)
+            (Printf.sprintf
+               "this step can give `%s`, so this `let` must give %s, but the \
+                rest of it gives %s"
+               failure required (a answer)))
 
 (* The type of [expr]. Anything not known yet is a variable that later uses
    solve.
@@ -3440,9 +3529,7 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
                 `then` branch is %s and the `else` branch is %s"
                (a then_type) (a else_type)));
       then_type
-  | Let (locals, body) ->
-      let env = List.fold_left check_local env locals in
-      infer ?expected env body
+  | Let (locals, body) -> infer_let ?expected env locals body
   | Lambda (params, body) -> infer_lambda ?expected env expr params body
   | Match { keyword; subject; branches } ->
       infer_match ?expected env keyword subject branches
@@ -4331,18 +4418,29 @@ and check_functions env (declarations : Ast.decl list) : env =
       bind env fn.name fn.own_type Stated ~parameters:(parameters_of fn.params))
     env functions
 
-(* Check a declaration inside a [let] block and bring it into scope, or the
-   names that a pattern there gives to the parts of a value. *)
-and check_local env (local : Ast.local) : env =
-  match local with
-  | TakenApart { pattern; body } ->
-      let matched = infer env body in
-      let env =
-        check_pattern ~subject:body ~in_binding:true env pattern matched
-      in
-      matches_every_value env pattern;
-      env
-  | Declared decl -> check_declared env decl
+(* The names a pattern binds are in scope only after its right side. *)
+and check_binding env pattern value =
+  let matched = infer env value in
+  let env = check_pattern ~subject:value ~in_binding:true env pattern matched in
+  (env, matched)
+
+(* Bring names into scope in order. At [<-] the rest of the block is the
+   success branch, and it must agree with the failure at this step. *)
+and infer_let ?expected env (locals : Ast.local list) body =
+  match locals with
+  | [] -> infer ?expected env body
+  | Declared decl :: rest ->
+      infer_let ?expected (check_declared env decl) rest body
+  | TakenApart { pattern; body = value } :: rest ->
+      let env, matched = check_binding env pattern value in
+      matches_every_value env pattern matched;
+      infer_let ?expected env rest body
+  | Fallible { pattern; arrow; body = value } :: rest ->
+      let env, matched = check_binding env pattern value in
+      let failure = matches_every_success env pattern matched in
+      let answer = infer_let ?expected env rest body in
+      pass_failure env arrow failure answer;
+      answer
 
 and check_declared env (decl : Ast.decl) : env =
   match decl.node with

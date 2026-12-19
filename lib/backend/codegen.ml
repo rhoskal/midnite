@@ -439,9 +439,7 @@ let captured (expr : Ast.expr) =
             match local with
             | Declared { node = Function { body; _ }; _ } ->
                 note_names names body
-            | Declared { node = Value { body; _ }; _ } | TakenApart { body; _ }
-              ->
-                outside body)
+            | _ -> outside (Ast.local_body local))
           locals;
         outside rest
     | _ -> List.iter outside (Ast.children expr)
@@ -794,8 +792,10 @@ and taken_apart context (subject : Ast.expr) : Js.expr * Js.stmt list =
       let temporary = Printf.sprintf "$m%d" context.temporaries in
       (Js.Ident temporary, [ Js.Const (temporary, expression context subject) ])
 
-(* What a [let] block holds. A pattern there matches every value, which the
-   type checker has seen to, so it only gives the parts their names. *)
+(* A pattern before [=] matches every value. Before [<-] it matches every
+   success, so the only test is that of the outer constructor. A [return]
+   here answers just this [let]: unless its answer is already being returned,
+   [expression] gave it a block of its own. *)
 and local context (local : Ast.local) : Js.stmt list =
   match local with
   | Declared decl -> [ declaration context decl ]
@@ -811,6 +811,22 @@ and local context (local : Ast.local) : Js.stmt list =
       let target, named = taken_apart context value in
       let _, names = pattern_tests context target pattern in
       named @ names
+  | Fallible { pattern; body = value; _ } -> (
+      let target, named = taken_apart context value in
+      match pattern.node with
+      | PatternConstructor (success, arguments)
+      | PatternQualified ({ name = success; _ }, arguments) ->
+          (* The success type may change, but a [None] or an [Err] holds
+             nothing of that type. Its object can be passed on as it is. *)
+          let failed =
+            Js.Binary
+              ( Js.StrictNotEqual,
+                Js.Member (target, tag),
+                Js.String success.node )
+          in
+          let _, names = constructed context target [] arguments in
+          named @ (Js.If (failed, [ Js.Return target ], []) :: names)
+      | _ -> invalid_arg "Codegen: a fallible binding without a constructor")
 
 and declaration context (decl : Ast.decl) : Js.stmt =
   match decl.node with

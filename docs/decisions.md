@@ -873,19 +873,25 @@ reopen.
   hard to remember, and a name for each reads better. Elm stops at three.
   Two is the stricter rule, and what a function returns in threes has so far
   always had names worth writing.
-- **A pattern on the left of a binding cannot fail, and stands only in a
-  `let`.** In Elixir `{:ok, value} = result` fails while the program runs
-  when the result is an error. Here nothing fails that way, so such a binding
-  takes only a pattern that covers every value, and anything else is a
-  `match`. At the top level a value is exposed, ordered and printed by its
-  name, and one definition with two names changes each of those. The cost is
-  that a file and a `let` block no longer hold exactly the same
-  declarations. Allowing it at the top level later breaks no program.
+- **A pattern before `=` cannot fail, and stands only in a `let`.** In
+  Elixir `{:ok, value} = result` fails while the program runs when the result
+  is an error. Here nothing fails that way, so `=` takes only a pattern that
+  covers every value. At the top level a value is exposed, ordered and
+  printed by its name, and one definition with two names changes each of
+  those. The cost is that a file and a `let` block no longer hold exactly
+  the same declarations. Allowing it at the top level later breaks no program.
+- **[`<-` answers the `let`, not the function](language.md#fallible-bindings).**
+  An inner block that reads numbers can give `None` and let the outer block
+  supply a default. Moving that inner block into a helper changes nothing.
+  The constructor before `<-` says which failure to pass on, even when the
+  right side has no type yet. Its contents must match every success: there
+  is no error to pass on when `Ok(Some(x))` meets `Ok(None)`.
 - **`Unit = …`, not `_ = …`.** A binding with no name must still say what
   the answer is. If `step` starts returning a `Result<Unit, Problem>` instead
   of `Unit`, `Unit = step(n)` stops compiling where the error needs handling.
   `_ = step(n)` would quietly lose the error. A `Unit` is a constructor, so
-  the rules for patterns already do the check.
+  the rules for patterns already do the check. `Ok(_) <- step(n)` can
+  ignore the success because it still passes on the error.
 - **There is no `match` on several values at once.** `match left, right with`
   parses, with `| [], _ -> …` for a branch. It would be a second way to write
   what `Pair` does, for the sake of one word.
@@ -1763,7 +1769,7 @@ as chosen parses without conflicts. These are the walls nearby:
   that lists every field; a field that decides together with the other
   fields read; a pattern in place of a
   parameter, as in `fn (Pair(name, age)) -> …`; a pattern binding at the top
-  level; a nameless pattern binding other than `Unit = …`; `(a, b)` as a
+  level; a nameless `=` binding other than `Unit = …`; `(a, b)` as a
   way to write a pair; and a pair of three.
 - **Showing where a type was settled.** A parameter or a local value without
   an annotation gets its type from the first use that needs one, and the

@@ -236,6 +236,8 @@ and show_local (local : Ast.local) =
   | Declared decl -> show_decl decl
   | TakenApart { pattern; body } ->
       Printf.sprintf "(%s = %s)" (Ast.pattern_source pattern) (show body)
+  | Fallible { pattern; body; _ } ->
+      Printf.sprintf "(%s <- %s)" (Ast.pattern_source pattern) (show body)
 
 and show_argument (argument : Ast.argument) =
   match argument with
@@ -614,6 +616,17 @@ let test_pipe_locations () =
       check (pair int int) "the first call" (11, 32) (span first.call);
       check (pair int int) "the first value" (0, 7) (span first.value.location)
   | _ -> fail "expected a pipe into a pipe"
+
+let test_fallible_locations () =
+  match (parse "let Some(n)<-read() in Some(n)").node with
+  | Ast.Let ([ Fallible { pattern; arrow; body } ], _) ->
+      let span (location : Common.Location.t) =
+        (location.span.start, location.span.stop)
+      in
+      check (pair int int) "the pattern" (4, 11) (span pattern.location);
+      check (pair int int) "the arrow" (11, 13) (span arrow);
+      check (pair int int) "the value" (13, 19) (span body.location)
+  | _ -> fail "expected a fallible binding"
 
 let test_fn_location () =
   let expr = parse "f(fn (x) -> x + 1, 2)" in
@@ -1958,6 +1971,29 @@ let () =
           test_case "a pattern that is a list of a first and the rest" `Quick
             (parses_as "(let [(Pair(a, b) :: rest = pairs)] a)"
                "let Pair(a, b) :: rest = pairs in a");
+        ] );
+      ( "fallible bindings",
+        [
+          test_case "two successes with no separators" `Quick
+            (parses_as
+               "(let [(Some(w) <- (call parse x)) (Some(h) <- (call parse y))] \
+                (call Some (call Pair w h)))"
+               "let Some(w)<-parse(x) Some(h)<-parse(y) in Some(Pair(w, h))");
+          test_case "a qualified pattern after a bare constructor" `Quick
+            (parses_as
+               "(let [(Unit = Unit) (Result.Ok(Pair(n, Unit)) <- x) (Ok(_) <- \
+                (call f n))] (call Ok n))"
+               "let Unit = Unit Result.Ok(Pair(n, Unit)) <- x Ok(_) <- f(n) in \
+                Ok(n)");
+          test_case "a step after a failure, with no names" `Quick
+            (parses_as "(let [(Some(_) <- None) (Some(Unit) <- (call f))] None)"
+               "let Some(_) <- None Some(Unit) <- f() in None");
+          test_case "a comparison next to a binding" `Quick
+            (parses_as
+               "(let [(low = (< n (- 1))) (Some(x) <- value)] (call Some (< x \
+                (- 2))))"
+               "let low = n<-1 Some(x)<-value in Some(x<-2)");
+          test_case "locations" `Quick test_fallible_locations;
         ] );
       ( "type application",
         [
@@ -3447,6 +3483,47 @@ let () =
                 constructor, with `..` in front of the value: `Point(..point, \
                 x = 1.0)`"
                "main = { ...point, x: 1.0 }");
+        ] );
+      ( "errors in a fallible binding",
+        [
+          test_case "a bare name" `Quick
+            (fails_with
+               "1:12: the pattern before `<-` has to name a success: `Some(…)` \
+                or `Ok(…)`"
+               "main = let x <- read() in Ok(x)");
+          test_case "a bare wildcard does not discard an answer" `Quick
+            (hints
+               "in a `let` block, write `Some(_) <- …` for an `Option` or \
+                `Ok(_) <- …` for a `Result`"
+               "main = let Unit = Unit _ <- read() in Ok(Unit)");
+          test_case "a failure is not a success" `Quick
+            (fails_with
+               "1:12: the pattern before `<-` has to name a success: `Some(…)` \
+                or `Ok(…)`"
+               "main = let Err(e) <- read() in Err(e)");
+          test_case "a pattern for the whole value" `Quick
+            (hints
+               "write `Some(value) <- …` for an `Option` or `Ok(value) <- …` \
+                for a `Result`; use `=` to bind the whole answer"
+               "main = let Pair(a, b) <- pair in a");
+          test_case "the arrow cannot be split" `Quick
+            (fails_with
+               "1:20: the `<` and `-` of a fallible binding belong together"
+               "main = let Some(n) < - read() in Some(n)");
+          test_case "a split arrow after a bare constructor" `Quick
+            (hints "write `<-`, without a space"
+               "main = let Unit = Unit Some(n) < - read() in Some(n)");
+          test_case "a success without a name still needs the arrow" `Quick
+            (hints
+               "use `<-` to require success, as in `Ok(Unit) <- …` or `Some(_) \
+                <- …`, or use a `match` to handle both cases"
+               "main = let Ok(Unit) = write() in Ok(Unit)");
+          test_case "an arrow pointing the other way" `Quick
+            (hints "write `Some(n) <- …` to bind a success"
+               "main = let Some(n) -> read() in Some(n)");
+          test_case "not a top-level declaration" `Quick
+            (fails_with "1:7: `<-` binds a success only inside a `let` block"
+               "Ok(n) <- read()\nmain = n");
         ] );
       ( "errors in a pattern in a let",
         [

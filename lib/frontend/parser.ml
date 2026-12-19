@@ -244,26 +244,54 @@ let a_record name =
      %s = %s(…)`, with each field as `name : Type`"
     name name
 
+(* The lexer leaves [<] and [-] apart: [n<-1] is [n < -1]. Only where a
+   binding expects its [=] do we look for [<-]. Look ahead even for a split
+   one, so the error is about the arrow, not the binding before it. *)
+let starts_left_arrow (tok : Token.token) lexer =
+  tok.kind = Less && (Lexer.next_token (Lexer.copy lexer)).kind = Minus
+
+let take_left_arrow parser =
+  let left = advance parser in
+  let dash = advance parser in
+  if left.location.span.stop <> dash.location.span.start then
+    Diagnostics.fail left.location ~hint:"write `<-`, without a space"
+      "the `<` and `-` of a fallible binding belong together";
+  Location.merge left.location dash.location
+
+(* Its spelling is enough here. The checker sees to which module declares it. *)
+let names_a_success (pattern : Ast.pattern) =
+  match pattern.node with
+  | PatternConstructor (name, _ :: _) | PatternQualified ({ name; _ }, _ :: _)
+    ->
+      name.node = "Some" || name.node = "Ok"
+  | _ -> false
+
+let needs_success =
+  "the pattern before `<-` has to name a success: `Some(…)` or `Ok(…)`"
+
 (* Whether the capitalised name that is the current token starts a binding
-   that takes a value apart, [Pair(first, second) = …]: a constructor, with
-   its module where it is written with one, then what stands between its
-   parentheses, then [=]. *)
+   that takes a value apart: a constructor, with its module where it is
+   written with one, then what stands between its parentheses, then [=] or
+   [<-]. *)
 let takes_apart parser =
   let lexer = Lexer.copy parser.lexer in
+  let delimiter (tok : Token.token) =
+    tok.kind = Equals || starts_left_arrow tok lexer
+  in
   let rec after_name () =
-    match (Lexer.next_token lexer).kind with
+    let tok = Lexer.next_token lexer in
+    match tok.kind with
     | Dot -> (
         match (Lexer.next_token lexer).kind with
         | UpperIdent _ -> after_name ()
         | _ -> false)
     | LParen -> closed 1
-    | Equals -> true
-    | _ -> false
+    | _ -> delimiter tok
   and closed depth =
     match (Lexer.next_token lexer).kind with
     | LParen -> closed (depth + 1)
     | RParen ->
-        if depth = 1 then (Lexer.next_token lexer).kind = Token.Equals
+        if depth = 1 then delimiter (Lexer.next_token lexer)
         else closed (depth - 1)
     | EOF -> false
     | _ -> closed depth
@@ -277,10 +305,12 @@ let takes_apart parser =
    it, the way another language writes it. The tokens are read directly:
    [peek] would report invalid input before this. *)
 let starts_a_declaration parser name =
-  match (peek_second parser).kind with
+  let lexer = Lexer.copy parser.lexer in
+  let next = Lexer.next_token lexer in
+  match next.kind with
   | Equals | Colon -> true
   | Fun -> name = "foreign"
-  | _ -> false
+  | _ -> starts_left_arrow next lexer (* [x <- …] gets its own error *)
 
 (* The names and numbers written one after another from here on, the way
    arguments are in languages that apply by putting things side by side:
@@ -1961,7 +1991,7 @@ and parse_let parser : Ast.expr =
           (Ast.Declared (parse_declaration ~doc:None parser) :: parsed)
     | UpperIdent _ ->
         no_local_doc parser;
-        declarations (parse_taken_apart parser :: parsed)
+        declarations (parse_pattern_binding parser :: parsed)
     | LParen ->
         (* [(low, high) = bounds(numbers)], as a language with tuples takes
            one apart. After another binding this is never reached: the
@@ -2013,24 +2043,38 @@ and parse_let parser : Ast.expr =
   let location = Location.merge let_tok.location body.location in
   Ast.mk location (Ast.Let (declarations, body))
 
-(* [Pair(evens, odds) = body] inside a [let] block: a pattern that takes the
-   value of [body] apart. The next token is a capitalised name, which no
-   expression continues with, so the binding before this one has ended. Any
-   pattern is read here; that it matches every value is for the type checker
-   to see to. *)
-and parse_taken_apart parser : Ast.local =
+(* A capitalised name cannot continue the expression before it. Read the
+   pattern once, then let the delimiter say what it has to match. *)
+and parse_pattern_binding parser : Ast.local =
   let pattern = parse_pattern parser in
-  let written = Ast.pattern_source pattern in
   let tok = peek parser in
-  (match tok.kind with
-  | Equals -> ignore (advance parser)
+  match tok.kind with
+  | Equals ->
+      ignore (advance parser);
+      parse_taken_apart parser pattern
+  | Less when starts_left_arrow tok parser.lexer ->
+      let arrow = take_left_arrow parser in
+      if not (names_a_success pattern) then
+        Diagnostics.fail pattern.location
+          ~hint:
+            "write `Some(value) <- …` for an `Option` or `Ok(value) <- …` for \
+             a `Result`; use `=` to bind the whole answer"
+          needs_success;
+      Ast.Fallible { pattern; arrow; body = parse_expr parser 0 }
   | Colon ->
       Diagnostics.fail tok.location
         ~hint:
           "the names get their types from the value that is taken apart; leave \
            the annotation out, or annotate that value where it is declared"
         "a binding that takes a value apart has no annotation"
+  | _ when names_a_success pattern ->
+      let written = Ast.pattern_source pattern in
+      Diagnostics.fail tok.location
+        ~hint:(Printf.sprintf "write `%s <- …` to bind a success" written)
+        (Printf.sprintf "expected `<-` after the pattern `%s`, but found %s"
+           written (found tok))
   | _ ->
+      let written = Ast.pattern_source pattern in
       Diagnostics.fail tok.location
         ~hint:
           (Printf.sprintf
@@ -2042,9 +2086,12 @@ and parse_taken_apart parser : Ast.local =
                  written
              | _ -> "Pair(first, second)"))
         (Printf.sprintf "expected `=` after the pattern `%s`, but found %s"
-           written (found tok)));
-  (* A binding is there for its names, unless its whole pattern is [Unit].
-     In particular [Pair(Unit, _)] gives no name to anything. *)
+           written (found tok))
+
+(* [Pair(evens, odds) = body]. A pattern before [=] is there for its names,
+   unless its whole pattern is [Unit]. In particular [Pair(Unit, _)] gives no
+   name to anything. Before [<-] even [Ok(_)] has work to do. *)
+and parse_taken_apart parser (pattern : Ast.pattern) : Ast.local =
   let rec names (pattern : Ast.pattern) =
     match pattern.node with
     | PatternName _ -> true
@@ -2075,6 +2122,12 @@ and parse_taken_apart parser : Ast.local =
               "a capitalised name is a constructor, so the binding of `%s` \
                gives no name to anything"
               constructor.node)
+     | _ when names_a_success pattern ->
+         Diagnostics.fail pattern.location
+           ~hint:
+             "use `<-` to require success, as in `Ok(Unit) <- …` or `Some(_) \
+              <- …`, or use a `match` to handle both cases"
+           "`=` binds the whole answer, not just the success"
      | _ ->
          Diagnostics.fail pattern.location
            ~hint:
@@ -2099,6 +2152,16 @@ and parse_value ~doc parser : Ast.decl =
   in
   let name_tok = advance parser in
   let name = name_tok.lexeme in
+  if starts_left_arrow parser.current parser.lexer then begin
+    ignore (take_left_arrow parser);
+    Diagnostics.fail name_tok.location
+      ~hint:
+        (Printf.sprintf
+           "in a `let` block, write `Some(%s) <- …` for an `Option` or `Ok(%s) \
+            <- …` for a `Result`"
+           name name)
+      needs_success
+  end;
   if name = Ast.unused then
     Diagnostics.fail name_tok.location
       ~hint:
@@ -3265,43 +3328,44 @@ let program parser : Ast.program =
             "a module runs to the end of its file, and nothing closes it; \
              remove this `end`"
           (Printf.sprintf "expected a declaration, but found %s" (found tok))
-    | UpperIdent name ->
+    | UpperIdent name -> (
         (* [Pair(low, high) = bounds(numbers)], which a [let] block takes.
            What follows the [=] tells it from a type that was declared
            without the word [type], whose constructors are capitalised.
            Nothing is parsed after this, so reading ahead costs nothing. *)
-        let takes_apart =
-          match
-            Diagnostics.catch (fun () ->
-                let pattern = parse_pattern parser in
-                match (pattern.node, (peek parser).kind) with
-                | ( ( PatternConstructor (_, _ :: _)
-                    | PatternQualified (_, _ :: _) ),
-                    Equals ) -> (
-                    ignore (advance parser);
-                    match (peek parser).kind with
-                    | UpperIdent _ -> None
-                    | _ -> Some (Ast.pattern_source pattern))
-                | _ -> None)
-          with
-          | Ok takes_apart -> takes_apart
-          | Error _ -> None
+        let ordinary_binding (pattern : Ast.pattern) =
+          match (pattern.node, parser.current.kind) with
+          | ( (PatternConstructor (_, _ :: _) | PatternQualified (_, _ :: _)),
+              Equals ) -> (
+              match (peek_second parser).kind with
+              | UpperIdent _ | Error _ -> false
+              | _ -> true)
+          | _ -> false
         in
-        Diagnostics.fail tok.location
-          ~hint:
-            (match takes_apart with
-            | Some pattern ->
-                Printf.sprintf
-                  "a pattern takes a value apart only in a `let` block, and a \
-                   definition at the top level gives one name: write `name = \
-                   …` here, and `let %s = name in …` where the parts are used"
-                  pattern
-            | None ->
-                Printf.sprintf
-                  "a type is declared with `type`, as in `type %s = …`; the \
-                   names of values and functions start with a lowercase letter"
-                  name)
-          (Printf.sprintf "expected a declaration, but found %s" (found tok))
+        let expected_declaration hint =
+          Diagnostics.fail tok.location ~hint
+            (Printf.sprintf "expected a declaration, but found %s" (found tok))
+        in
+        match Diagnostics.catch (fun () -> parse_pattern parser) with
+        | Ok _ when starts_left_arrow parser.current parser.lexer ->
+            Diagnostics.fail (take_left_arrow parser)
+              ~hint:
+                "give the block a name, as in `answer = let Some(x) <- … in \
+                 Some(x)`"
+              "`<-` binds a success only inside a `let` block"
+        | Ok pattern when ordinary_binding pattern ->
+            expected_declaration
+              (Printf.sprintf
+                 "a pattern takes a value apart only in a `let` block, and a \
+                  definition at the top level gives one name: write `name = …` \
+                  here, and `let %s = name in …` where the parts are used"
+                 (Ast.pattern_source pattern))
+        | _ ->
+            expected_declaration
+              (Printf.sprintf
+                 "a type is declared with `type`, as in `type %s = …`; the \
+                  names of values and functions start with a lowercase letter"
+                 name))
     | Where
       when match (peek_second parser).kind with
            | Equals | Colon -> false

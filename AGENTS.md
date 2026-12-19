@@ -146,11 +146,13 @@ raise it instead of working around the rule.
   update changes, and so that `midnite run` can print them.
 - A `let` block holds declarations and bindings that take a value apart, and
   the top level of a file only declarations, so the AST has a type for each.
-  The parser reads any pattern on the left of such a binding, the type
-  checker sees to it that the pattern matches every value, and the backend
-  tests nothing: it only names the parts. `Unit = expression` is the one
-  binding with no name: it checks the whole answer and still evaluates it.
-  `_ = expression` is not a binding.
+  A pattern before `=` matches every value, so the backend tests nothing.
+  `Unit = expression` is the one `=` binding with no name: it checks the
+  whole answer and still evaluates it. `_ = expression` is not a binding.
+  Before `<-` the pattern is the standard `Some` or `Ok` and matches every
+  success. The backend tests just that constructor. A failure answers this
+  `let`, not the function. Only in a binding do `<` and `-` together make
+  an arrow: `n<-1` in an expression still means `n < -1`.
 - The name of an argument is a check on the call and nothing else. The
   checker keeps the parameters of each `fun` beside its type, an interface
   carries those of the functions it exposes, and a call is checked against

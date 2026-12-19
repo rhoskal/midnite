@@ -95,6 +95,7 @@ and branch = { pattern : pattern; body : expr }
 and local =
   | Declared of decl
   | TakenApart of { pattern : pattern; body : expr }
+  | Fallible of { pattern : pattern; arrow : Location.t; body : expr }
 
 and decl_node =
   | Value of {
@@ -221,7 +222,7 @@ let decl_body (decl : decl) =
 let local_body (local : local) =
   match local with
   | Declared decl -> decl_body decl
-  | TakenApart { body; _ } -> body
+  | TakenApart { body; _ } | Fallible { body; _ } -> body
 
 let argument_value (argument : argument) =
   match argument with

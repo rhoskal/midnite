@@ -6090,6 +6090,226 @@ let () =
                 function can end in `?`"
                "fun f(pair) = let Pair(empty?, b) = pair in b\nmain = 1");
         ] );
+      ( "fallible bindings",
+        [
+          test_case "an Option step can change the type of the success" `Quick
+            (has_signature "dimensions"
+               "fun dimensions(width : String, height : String) : \
+                Option<Pair<Int, Int>>"
+               {|fun dimensions(width, height) =
+  let Some(w) <- String.to_int(width) Some(h) <- String.to_int(height) in
+  Some(Pair(w, h))
+main = 0|});
+          test_case "only the error is shared, and only within one call" `Quick
+            (signatures
+               [
+                 "fun pair_results(first : Result<a, b>, second : Result<c, \
+                  b>) : Result<Pair<a, c>, b>";
+                 "one : Result<Pair<Int, String>, Bool>";
+                 "main : Result<Pair<Char, Bool>, Unit>";
+               ]
+               {|fun pair_results(first, second) =
+  let Ok(left) <- first Ok(right) <- second in Ok(Pair(left, right))
+one : Result<Pair<Int, String>, Bool> = pair_results(Ok(1), Err(False))
+main : Result<Pair<Char, Bool>, Unit> = pair_results(Err(Unit), Ok(True))|});
+          test_case "a step says what the answer after in has to be" `Quick
+            (has_signature "next"
+               "fun next(value : Result<a, b>, f : (a) -> Result<c, b>) : \
+                Result<c, b>"
+               "fun next(value, f) = let Ok(x) <- value in f(x)\nmain = 1");
+          test_case "the success can itself be an Option" `Quick
+            (has_signature "join"
+               "fun join(value : Option<Option<a>>) : Option<a>"
+               "fun join(value) = let Option.Some(x) <- value in x\nmain = 1");
+          test_case "a success can name nothing, with or without a type" `Quick
+            (has_signature "both"
+               "fun both(first : Result<Unit, a>, second : Result<b, a>) : \
+                Result<Unit, a>"
+               "fun both(first, second) = let Ok(Unit) <- first Ok(_) <- \
+                second in Ok(Unit)\n\
+                main = 1");
+          test_case "a pair inside a success, and a qualified constructor"
+            `Quick
+            (has_signature "keep"
+               "fun keep(input : Result<Pair<a, Unit>, b>) : Result<a, b>"
+               "fun keep(input) = let Result.Ok(Pair(x, Unit)) <- input in Ok(x)\n\
+                main = 1");
+          test_case "a local fun is generic but not in what the step gives it"
+            `Quick
+            (has_signature "both"
+               "fun both(value : Option<a>) : Option<Pair<Pair<a, Int>, \
+                Pair<a, Bool>>>"
+               {|fun both(value) =
+  let
+    Some(x) <- value
+    fun with_x(y) = Pair(x, y)
+    first = with_x(1)
+    Some(other) <- Some(with_x(True))
+  in
+  Some(Pair(first, other))
+main = 0|});
+          test_case "a field and a comparison still settle the types" `Quick
+            (has_signature "same"
+               "fun same(value : Option<Box<a>>, other : a) : Option<Bool> \
+                where a : Eq"
+               "type Box<a> = Box(item : a)\n\
+                fun same(value, other) = let Some(box) <- value in \
+                Some(box.item == other)\n\
+                main = 1");
+          test_case "an inner block answers only for itself" `Quick
+            (has_signature "parse"
+               "fun parse(input : Result<String, a>) : Result<Int, a>"
+               {|fun parse(input) =
+  let
+    Ok(text) <- input
+    half = let Some(n) <- String.to_int(text) in Some(n div 2)
+  in
+  Ok(Option.with_default(half, ~fallback = 0))
+main = 0|});
+          test_case "an explicit change of error type" `Quick
+            (has_signature "convert"
+               "fun convert(value : Result<a, Before>) : Result<a, After>"
+               {|type Before = Missing
+type After = Bad(Before)
+fun convert(value) = let Ok(x) <- value |> Result.map_error(Bad) in Ok(x)
+main = 0|});
+          test_case "a local pattern can name the fields from another module"
+            `Quick
+            (files_have_signatures
+               [
+                 "fun first(value : Option<Points.Point>) : Option<Float>";
+                 "main : Option<Float>";
+               ]
+               (with_points
+                  "import Points\n\
+                   fun first(value) = let Some(Points.Point(x, _)) <- value in \
+                   Some(x)\n\
+                   main = first(Some(Points.origin))"));
+        ] );
+      ( "errors in a fallible binding",
+        [
+          test_case "another constructor of the same name is no success" `Quick
+            (files_reject
+               ~library:
+                 (with_bool
+                    "module Bool exposing (Choice(..))\n\
+                     type Choice<a> = Some(a) | Missing")
+               "main.nite:2:12: `<-` takes only the `Some` of `Option` or the \
+                `Ok` of `Result` from the standard library"
+               [
+                 ( "main.nite",
+                   "import Bool\n\
+                    main = let Bool.Some(n) <- Bool.Some(1) in Some(n)" );
+               ]);
+          test_case "an inner pattern that misses a success" `Quick
+            (rejects
+               "1:12: this pattern does not match every success: it leaves out \
+                `Ok(None)`"
+               "main = let Ok(Some(x)) <- Ok(Some(1)) in Ok(x)");
+          test_case "what to match instead" `Quick
+            (hints
+               "write `Ok(value) <- …` and use a `match` on `value` to handle \
+                each case"
+               "main = let Ok(Some(x)) <- Ok(Some(1)) in Ok(x)");
+          test_case "a missing success inside a pair" `Quick
+            (rejects
+               "1:12: this pattern does not match every success: it leaves out \
+                `Some(Pair(False, _))`"
+               "main = let Some(Pair(True, n)) <- Some(Pair(True, 1)) in \
+                Some(n)");
+          test_case "a list inside a success" `Quick
+            (rejects
+               "1:12: this pattern does not match every success: it leaves out \
+                `Ok([])`"
+               "main = let Ok(n :: _) <- Ok([1]) in Ok(n)");
+          test_case "a step with the wrong kind of answer" `Quick
+            (rejects
+               "1:12: `Some` is a constructor of `Option`, but the value \
+                matched here is a Result<Int, a>"
+               "main = let Some(n) <- Ok(1) in Some(n)");
+          test_case "a step with the wrong constructor gets the right one"
+            `Quick
+            (hints
+               "write `Some(value) <- …` to pass on `None` from this `let`, or \
+                use a `match` to handle both cases"
+               "main = let Ok(n) <- String.to_int(\"7\") in Ok(n)");
+          test_case "an ordinary binding cannot silently pass on an error"
+            `Quick
+            (hints
+               "write `Ok(value) <- …` to pass on `Err(…)` from this `let`, or \
+                use a `match` to handle both cases"
+               "main = let Ok(n) = Ok(1) in Ok(n)");
+          test_case "Unit checks the success payload" `Quick
+            (rejects
+               "1:15: `Unit` is a constructor of `Unit`, but the value matched \
+                here is an Int"
+               "main = let Ok(Unit) <- Ok(1) in Ok(Unit)");
+          test_case "the last expression is not wrapped in Some" `Quick
+            (rejects
+               "1:20: this step can give `None`, so this `let` must give an \
+                Option, but the rest of it gives an Int"
+               "main = let Some(n) <- String.to_int(\"7\") in n");
+          test_case "the last expression is not wrapped in Ok" `Quick
+            (hints
+               "give the answer after `in` explicitly, as in `Ok(…)`, or use a \
+                `match` to handle `Err(…)` here"
+               "main = let Ok(n) <- Ok(1) in n");
+          test_case "two different kinds of failure" `Quick
+            (rejects
+               "1:18: this step can give `Err(…)`, so this `let` must give a \
+                Result, but the rest of it gives an Option<Int>"
+               "main = let Ok(n) <- Ok(1) Some(m) <- Some(n) in Some(m)");
+          test_case "the choice between None and Err is the caller's" `Quick
+            (hints
+               "`<-` never turns an `Option` into a `Result` or a `Result` \
+                into an `Option`; use a `match` to say what the failure means"
+               "main = let Some(n) <- Some(1) in Ok(n)");
+          test_case "two steps with different errors" `Quick
+            (rejects
+               "5:11: this step has error type `Missing`, but the rest of this \
+                `let` has error type `Invalid`"
+               {|type Missing = Absent
+type Invalid = Bad
+fun f(a : Result<Int, Missing>, b : Result<Bool, Invalid>) =
+  let
+    Ok(n) <- a
+    Ok(flag) <- b
+  in
+  Ok(Pair(n, flag))
+main = 0|});
+          test_case "the error name is the one the file writes" `Quick
+            (files_reject
+               "main.nite:4:9: this step has error type `Source.Error`, but \
+                the rest of this `let` has error type `Error`"
+               [
+                 ( "Input.nite",
+                   "module Input exposing (Error, read)\n\
+                    type Error = Missing\n\
+                    fun read() : Result<Int, Error> = Err(Missing)" );
+                 ( "main.nite",
+                   "import Input as Source\n\
+                    type Error = Invalid\n\
+                    main = let\n\
+                   \  Ok(n) <- Source.read()\n\
+                    in if n < 0 then Err(Invalid) else Ok(n)" );
+               ]);
+          test_case "the body can fail differently too" `Quick
+            (hints
+               "`<-` passes the error on unchanged; use `Result.map_error` to \
+                change it, or handle it with a `match`"
+               "main = let Ok(_) <- Err(1) in Err(False)");
+          test_case "a name is not in scope in its own step" `Quick
+            (rejects "1:28: there is no value named `n` in scope"
+               "main = let Some(n) <- Some(n) in Some(n)");
+          test_case "two steps cannot give a part the same name" `Quick
+            (rejects "1:36: `n` is already defined"
+               "main = let Some(n) <- Some(1) Some(n) <- Some(2) in Some(n)");
+          test_case "a name is not generic" `Quick
+            (rejects
+               "1:50: argument 1 of `f` must be an Int, but this is a Bool"
+               "fun g(x) = let Some(f) <- x in Some(Pair(f(1), f(True)))\n\
+                main = 1");
+        ] );
       ( "a pattern in a let matches every value",
         [
           test_case "a constructor of a type that has another" `Quick
@@ -6100,9 +6320,8 @@ let () =
           test_case "a constructor of a type that has another gets a hint"
             `Quick
             (hints
-               "a binding takes a value apart only where one pattern matches \
-                whatever the value is; use a `match`, which has a branch for \
-                each case"
+               "write `Some(value) <- …` to pass on `None` from this `let`, or \
+                use a `match` to handle both cases"
                "fun f(list) = let Some(n) = List.first(list) in n\nmain = 1");
           test_case "the first of several constructors" `Quick
             (rejects
