@@ -142,6 +142,10 @@ val implemented : string list
 (** The foreign functions that this backend has code for, each by its module and
     its name: ["Float.round"]. *)
 
+val provided : (string * string list) list
+(** The effect groups [midnite run] can answer, each under its full name with
+    its operations in slot order. *)
+
 type compiled = {
   entry : string;  (** The ES module of the entry. *)
   entry_down : int;
@@ -183,14 +187,16 @@ val generate_run :
     asked to. {!launcher} is what runs it.
 
     For an action identified by the type checker, the runner calls [Cli.run]
-    once. A group that the host cannot supply is an error before execution. A
-    [main] that is a [String] is printed as the text it is. Any other value is
-    printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
-    or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char]
-    has them wherever it is, a [Float] is written the way [Float.to_string]
-    writes it, and a function is printed as [<function>]. A value of a type
-    whose constructors the entry cannot name is printed all the same, with the
-    module of each constructor in front of it.
+    once with an outermost handler for the required groups. A group that the
+    host cannot supply is an error before execution. The answers live only in
+    this runner, never in an ES module from {!generate_program}. A [main] that
+    is a [String] is printed as the text it is. Any other value is printed the
+    way the entry would write it, such as [Some(Shape.Circle(1.0))] or
+    [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char] has
+    them wherever it is, a [Float] is written the way [Float.to_string] writes
+    it, and a function is printed as [<function>]. A value of a type whose
+    constructors the entry cannot name is printed all the same, with the module
+    of each constructor in front of it.
 
     The runner is a module of its own. It shares no scope with the program, so a
     program is free to define [console] or [process]. *)

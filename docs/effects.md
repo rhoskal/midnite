@@ -9,7 +9,8 @@ including effect groups, operation signatures, `uses` and
 [Handlers](#handlers), including [state](#state-without-a-reference), are
 built. The JavaScript backend compiles operations and passes
 [the caller's handlers](#calling-convention). `midnite run` launches
-[managed programs](#managed-programs). Host operations are still planned.
+[managed programs](#managed-programs) and supplies
+[console output](language.md#the-console). Input and files are still planned.
 See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
@@ -352,8 +353,9 @@ invoked there unless its requirements are handled. Importing a module still
 computes its values, including its `main`; it does not launch an application.
 
 [`Cli.program`](library/Cli.md) stores an action. The action's type is
-an ordinary type argument, so `Cli.Program<() uses File.Read -> Cli.Exit>`
-keeps the read requirement until invocation. `Cli.run` calls the action
+an ordinary type argument, so `Cli.Program<() uses Console.Write -> Cli.Exit>`
+keeps the [greeting's](../test/cli.t/command/Greeting.nite) write requirement
+until invocation. `Cli.run` calls the action
 with the caller's handlers and returns its `Cli.Exit` as a value. This
 lets a [test](../test/cli.t/command/Verify.nite) supply a handler for a
 [program](../test/cli.t/command/Check.nite) the host cannot run on its own.
@@ -790,9 +792,12 @@ for every instantiation.
 5. **Real applications (in progress).**
    - **[Managed entry](language.md#command-line-programs) (built).** `Cli`,
      actions, exits and launch by checked type. Only `midnite run` checks
-     that the host can supply the action's groups. It supplies none yet.
-   - **Host operations (planned).** Introduce `Console` and `File`, and
-     run a greeting and the index generator without a translator.
+     that the host can supply the action's groups.
+   - **[Console output](language.md#the-console) (built).** A host handler
+     for `Console.Write`. The greeting runs unchanged under the host or a
+     Midnite handler.
+   - **Input and files (planned).** Read a line from the console and run
+     the index generator against the filesystem without a translator.
 6. **Structured concurrency later.** Suspension, scheduling, cancellation,
    resource lifetimes and how child tasks inherit handlers are not settled.
    Neither concurrency nor a type class mechanism is a prerequisite here.
@@ -836,7 +841,16 @@ changing which handler answers an operation.
 
 ## Regression cases and evidence
 
-The [CLI tests](../test/cli.t/run.t) compare
+The [CLI tests](../test/cli.t/run.t) run the greeting once on its own,
+[capture](../test/cli.t/command/capture.nite) the line, and
+[forward](../test/cli.t/command/forward.nite) it through `List.map`.
+With standard output open only for reading the program gets
+`Err(Console.OutputClosed)` and chooses its exit. With an unsupported
+[group of the same name](../test/cli.t/command/unsupported.nite) it never
+starts, not even for a supported write that would come first. A pipe
+carries a line of 400,002 bytes, including its final newline.
+
+The tests also compare
 [twelve traces](../test/cli.t/evaluation.nite) from a recording callback
 to those from a stateful handler. They include
 computed callees, pipelines, short-circuiting searches, callbacks in
@@ -914,7 +928,7 @@ expressed the contract without a bound between variables. The tests for
 The evidence below came from separate experiments, not a single compiler.
 The execution probes translated limited source forms to pure Midnite or
 used handwritten JavaScript. The independent inference checker did not
-execute programs. Cases with host operations are still targets.
+execute programs. Cases with host file operations are still targets.
 
 - **Sequencing.** Test the pure `pair_results` above with different success
   types, first and second failures, a pure `Option` block inside a `Result`

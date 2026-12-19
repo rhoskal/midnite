@@ -58,6 +58,54 @@ A runtime failure of that call still gets the usual diagnostic.
   midnite: the program exited with code 1
   [123]
 
+The host answers Console.Write for a greeting. Loading the same module
+from a script does not write a line. A handler can record the text, and
+a call in an answer can pass it on to the host, even through List.map.
+
+  $ midnite check command/Greeting.nite
+  fun start() uses Console.Write : Cli.Exit
+  main : Cli.Program<() uses Console.Write -> Cli.Exit>
+  $ midnite run command/Greeting.nite >out.txt
+  $ cat out.txt
+  Hello, Midnite!
+  $ midnite run command/capture.nite
+  Pair(Cli.Success, ["Hello, Midnite!"])
+  $ midnite check command/forward.nite
+  fun start() uses Write : Cli.Exit
+  main : Cli.Program<() uses Write -> Cli.Exit>
+  $ midnite run command/forward.nite
+  copy: Hello, Midnite!
+  copy: café 😀
+
+A real write to an output that is not open for writing fails. The action
+gets an Err and chooses the message and status. A group of the same name
+is instead rejected before even the first, supported, operation can run.
+
+  $ midnite run command/Greeting.nite 1<out.txt 2>err.txt
+  [1]
+  $ cat err.txt
+  The output is closed.
+  $ midnite run command/unsupported.nite >out.txt 2>err.txt
+  [123]
+  $ test ! -s out.txt
+  $ head -1 err.txt
+  command/unsupported.nite:15:1: error: the action in `main` needs `Write`, which `midnite run` does not provide
+
+A pipe may take only part of a long line at a time. Check every byte,
+including the newline, with characters that can straddle a write.
+
+  $ cat > long_line.nite << EOF
+  > import Cli
+  > import Console
+  > fun start() =
+  >   match Console.write_line("!" <> String.repeat("😀", ~times = 100_000)) with
+  >   | Ok(Unit) -> Cli.Success
+  >   | Err(_) -> Cli.Failure("write failed")
+  >   end
+  > main = Cli.program(start)
+  > EOF
+  $ midnite run long_line.nite | node -e 'const line = require("node:fs").readFileSync(0, "utf8"); if (line !== "!" + "😀".repeat(100000) + "\n") process.exit(1);'
+
 A Float is printed with a decimal point and a Bool as its constructor.
 
   $ midnite run numbers.nite
@@ -2809,6 +2857,7 @@ The reference of the standard library comes out of the compiler.
   $ ls reference/library | LC_ALL=C sort
   Char.md
   Cli.md
+  Console.md
   Float.md
   Int.md
   List.md
@@ -3069,7 +3118,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 135 examples of the standard library are `True`
+  The 138 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

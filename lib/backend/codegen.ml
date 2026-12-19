@@ -1642,24 +1642,71 @@ let print_main ~entry (checked : Type_checker.program) =
           (Js.Call (Js.Member (Js.Ident "console", "log"), [ printed ]));
       ])
 
+(* A host handler, like any other, answers a whole group. A test compares
+   the order here with the order of the operations in the library. *)
+type provider = {
+  library : string list;
+  answers : (string * Runtime.helper) list;
+}
+
+let providers =
+  [
+    ( "Console.Write",
+      {
+        library = [ "Console"; "Result"; "Unit" ];
+        answers = [ ("write_line", Runtime.Write_line) ];
+      } );
+  ]
+
+let provided =
+  List.map
+    (fun (name, provider) -> (name, List.map fst provider.answers))
+    providers
+
 (* Invoke through the library, not by looking inside its private [Program].
    The only message back to the launcher is the text of a [Cli.Failure]. *)
 let run_main ~entry (action : Type_checker.action) =
-  (match action.requires with
-  | [] -> ()
-  | (_, written) :: _ ->
-      Diagnostics.fail action.main_at
-        ~hint:
+  let supply (group, written) =
+    match List.assoc_opt group providers with
+    | Some provider -> (group, provider)
+    | None ->
+        Diagnostics.fail action.main_at
+          ~hint:
+            (Printf.sprintf
+               "answer the operations of `%s` with a `handle` inside the action"
+               written)
           (Printf.sprintf
-             "answer the operations of `%s` with a `handle` inside the action"
+             "the action in `main` needs `%s`, which `midnite run` does not \
+              provide"
              written)
-        (Printf.sprintf
-           "the action in `main` needs `%s`, which `midnite run` does not \
-            provide"
-           written));
-  let roots = [ "Cli" ] in
+  in
+  let selected = List.map supply action.requires in
+  let roots =
+    "Cli"
+    :: (List.concat_map (fun (_, provider) -> provider.library) selected
+       |> List.sort_uniq String.compare)
+  in
   let imports =
-    List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
+    (if selected = [] then [] else [ ("$fs", "node:fs") ])
+    @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
+  in
+  let helpers =
+    List.concat_map
+      (fun (_, provider) -> List.map snd provider.answers)
+      selected
+  in
+  let frame =
+    let group (name, provider) =
+      let answers =
+        List.map
+          (fun (_, helper) -> Js.Ident (Runtime.name helper))
+          provider.answers
+      in
+      (name, Js.Array answers)
+    in
+    match selected with
+    | [] -> []
+    | _ -> [ Js.Object [ ("groups", Js.Object (List.map group selected)) ] ]
   in
   let main = Js.Member (Js.Ident entry_namespace, "main") in
   let run = Js.Member (Js.Ident (namespace "Cli"), "run") in
@@ -1668,18 +1715,23 @@ let run_main ~entry (action : Type_checker.action) =
   let report = Js.Member (port, "postMessage") in
   ( roots,
     Js.to_string
-      [
-        Js.Comment "Runs the command-line program in `main`.";
-        Js.Import
-          ((entry_namespace, "./" ^ entry)
-          :: ("$worker", "node:worker_threads")
-          :: imports);
-        Js.Const ("$exit", Js.Call (run, [ main ]));
-        Js.If
-          ( built_by exit "Failure",
-            [ Js.Evaluate (Js.Call (report, [ Js.Member (exit, field_at 0) ])) ],
-            [] );
-      ] )
+      ([
+         Js.Comment "Runs the command-line program in `main`.";
+         Js.Import
+           ((entry_namespace, "./" ^ entry)
+           :: ("$worker", "node:worker_threads")
+           :: imports);
+       ]
+      @ helpers_for helpers
+      @ [
+          Js.Const ("$exit", Js.Call (run, main :: frame));
+          Js.If
+            ( built_by exit "Failure",
+              [
+                Js.Evaluate (Js.Call (report, [ Js.Member (exit, field_at 0) ]));
+              ],
+              [] );
+        ]) )
 
 let generate_run ~entry (checked : Type_checker.program) =
   Diagnostics.catch (fun () ->

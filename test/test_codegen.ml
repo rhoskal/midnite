@@ -220,10 +220,9 @@ let is_written_as ?library expected files () =
    for the library and that it has no module for. *)
 let with_bool source = Standard_library.modules @ [ ("Bool", source) ]
 
-(* Every foreign function that the library declares has code in this backend,
-   and the backend has code for nothing else. A program reaches every module
-   of the library here, so one that is added later is covered as well. *)
-let test_foreign_functions_have_code () =
+(* A program reaches every module of the library here, so one that is
+   added later is covered as well. *)
+let library_modules () =
   let imports =
     List.filter_map
       (fun (name, _) ->
@@ -234,27 +233,52 @@ let test_foreign_functions_have_code () =
   let program =
     checked_program [ ("main.nite", String.concat "" imports ^ "main = 1") ]
   in
-  let declared =
-    List.concat_map
-      (fun (file : Type_checker.checked) ->
-        if file.standard then
-          List.map
-            (fun (foreign : Ast.foreign_decl) ->
-              Option.get file.name ^ "." ^ foreign.name.node)
-            file.foreign
-        else [])
+  let modules =
+    List.filter
+      (fun (file : Type_checker.checked) -> file.standard)
       program.modules
   in
   check (list string) "the modules of the library"
     (List.sort compare (List.map fst Standard_library.modules))
     (List.sort compare
        (List.filter_map
-          (fun (file : Type_checker.checked) ->
-            if file.standard then file.name else None)
-          program.modules));
+          (fun (file : Type_checker.checked) -> file.name)
+          modules));
+  modules
+
+let test_foreign_functions_have_code () =
+  let declared =
+    List.concat_map
+      (fun (file : Type_checker.checked) ->
+        List.map
+          (fun (foreign : Ast.foreign_decl) ->
+            Option.get file.name ^ "." ^ foreign.name.node)
+          file.foreign)
+      (library_modules ())
+  in
   check (list string) "the foreign functions"
     (List.sort compare declared)
     (List.sort compare Codegen.implemented)
+
+(* Host answers occupy slots in declaration order, as in a [handle]. *)
+let test_host_answers () =
+  let declared =
+    List.concat_map
+      (fun (file : Type_checker.checked) ->
+        List.map
+          (fun (group : Ast.effect_decl) ->
+            ( Option.get file.name ^ "." ^ group.name.node,
+              List.map
+                (fun (op : Ast.operation) -> op.name.node)
+                group.operations ))
+          file.effect_declarations)
+      (library_modules ())
+  in
+  check
+    (list (pair string (list string)))
+    "groups and slots"
+    (List.sort compare declared)
+    (List.sort compare Codegen.provided)
 
 let shape =
   ( "Shape.nite",
@@ -461,6 +485,34 @@ let test_runner_imports_library () =
   let compiled, _ = for_run files in
   check (list string) "the runner needs Cli" [ "midnite/Cli.mjs" ]
     (List.map fst compiled.modules)
+
+let test_host_frame () =
+  let source =
+    {|import Console as Terminal exposing (Write(..))
+import Cli
+fun start() uses Write : Cli.Exit = Cli.Success
+main = Cli.program(start)|}
+  in
+  let files = [ ("test.nite", source) ] in
+  is_written_as [ "midnite/Cli.mjs"; "entry" ] files ();
+  let compiled, script = for_run files in
+  check (list string)
+    "the host needs the constructors, even if the program does not"
+    [
+      "midnite/Cli.mjs";
+      "midnite/Console.mjs";
+      "midnite/Result.mjs";
+      "midnite/Unit.mjs";
+    ]
+    (List.sort compare (List.map fst compiled.modules));
+  check bool "the outer frame supplies the group by its own name" true
+    (contains
+       {|$Cli.run($entry.main, { groups: { "Console.Write": [$write_line] } })|}
+       script);
+  check bool "only the host imports node:fs" true (contains "node:fs" script);
+  List.iter
+    (fun (name, source) -> check bool name false (contains "node:" source))
+    (("entry", compiled.entry) :: compiled.modules)
 
 (* The runner is a module of its own, so it shares no name with the program:
    whatever the program defines, the runner reaches [console] all the same. *)
@@ -4691,6 +4743,8 @@ export { main };
                [ ("main.nite", "import Bool\nmain = Bool.nearest_even(2.5)") ]);
           test_case "every foreign function of the library has code" `Quick
             test_foreign_functions_have_code;
+          test_case "the host answers the operations in order" `Quick
+            test_host_answers;
           test_case "a function of List is a member of its module" `Quick
             (generates_module "entry"
                {|import * as $List from "./midnite/List.mjs";
@@ -5143,6 +5197,7 @@ export { main };
           test_case "prints main according to its type" `Quick
             test_runner_prints_main;
           test_case "runs a command through Cli" `Quick test_run_command;
+          test_case "the host is the outermost handler" `Quick test_host_frame;
           test_case "includes the modules the runner needs" `Quick
             test_runner_imports_library;
           test_case "is an import and a line" `Quick

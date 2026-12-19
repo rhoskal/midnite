@@ -31,6 +31,10 @@ main : Int =
 - `just run test Shape.nite` runs the examples in the doc comments of a
   module and of every module it imports.
 
+For a [command-line program](docs/language.md#command-line-programs), try
+`just run run test/cli.t/command/Greeting.nite`. Its `main` is a value too:
+`Cli.program(start)` leaves the call to `start` to the host.
+
 See [docs/language.md](docs/language.md) for what the language supports so far,
 [docs/library](docs/library/index.md) for the reference of the standard
 library, and [docs/decisions.md](docs/decisions.md) for the reasoning behind

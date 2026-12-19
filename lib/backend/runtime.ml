@@ -22,12 +22,14 @@ type helper =
   | Is_float
   | Compare
   | Perform
+  | Retry_io
+  | Write_line
 
 let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
-    Is_int; Is_float; Compare; Perform;
+    Is_int; Is_float; Compare; Perform; Retry_io; Write_line;
   ]
 [@@ocamlformat "disable"]
 
@@ -56,6 +58,8 @@ let name helper =
   | Is_float -> "$is_float"
   | Compare -> "$compare"
   | Perform -> "$perform"
+  | Retry_io -> "$retry_io"
+  | Write_line -> "$write_line"
 
 let requires helper =
   match helper with
@@ -65,8 +69,9 @@ let requires helper =
   | Take | Drop -> [ Offset ]
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
+  | Write_line -> [ Retry_io ]
   | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons | Length
-  | Offset | Space | Is_int | Is_float | Compare | Perform ->
+  | Offset | Space | Is_int | Is_float | Compare | Perform | Retry_io ->
       []
 
 let source helper =
@@ -335,5 +340,48 @@ let source helper =
     }
   }
   throw new Error("no handler for effect group `" + group + "`");
+}
+|}
+  | Retry_io ->
+      (* Node can put a pipe in nonblocking mode. A full pipe is not a
+         failed write. Sleep briefly on the worker instead of spinning. *)
+      {|const $pause = new Int32Array(new SharedArrayBuffer(4));
+
+function $retry_io(error) {
+  if (error.code === "EAGAIN" || error.code === "EWOULDBLOCK") {
+    Atomics.wait($pause, 0, 0, 1);
+    return true;
+  }
+  return error.code === "EINTR";
+}
+|}
+  | Write_line ->
+      (* The worker's console forwards a message to another thread. Instead
+         write to the descriptor so the caller gets the answer before it goes
+         on. Keep the byte offset: a partial write can split a character. *)
+      {|function $write_line(text) {
+  const bytes = Buffer.from(text + "\n");
+  let offset = 0;
+  while (offset < bytes.length) {
+    try {
+      const written = $fs.writeSync(1, bytes, offset, bytes.length - offset);
+      if (written === 0) {
+        return $Result.Err($Console.WriteFailed);
+      }
+      offset += written;
+    } catch (error) {
+      if ($retry_io(error)) {
+        continue;
+      }
+      if (error.code === "EPIPE" || error.code === "EBADF") {
+        return $Result.Err($Console.OutputClosed);
+      }
+      if (error.syscall !== "write") {
+        throw error;
+      }
+      return $Result.Err($Console.WriteFailed);
+    }
+  }
+  return $Result.Ok($Unit.Unit);
 }
 |}

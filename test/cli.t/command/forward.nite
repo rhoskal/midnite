@@ -1,0 +1,21 @@
+import Cli
+import Console as Out exposing (Write(..))
+import Greeting
+
+fun start() =
+  let
+    Pair(exit, lines) =
+      handle Greeting.start() with sent = []
+      | write_line(text) -> Pair(Ok(Unit), text :: sent)
+      end
+    results =
+      handle List.map(lines ++ ["café 😀"], write_line) with
+      | Out.write_line(text) -> write_line("copy: " <> text)
+      end
+  in
+  if exit == Cli.Success and results == [Ok(Unit), Ok(Unit)] then
+    Cli.Success
+  else
+    Cli.Failure("Could not repeat the greeting.")
+
+main = Cli.program(start)

@@ -637,19 +637,19 @@ that someone will want to reopen.
 - **The standard library is inside the compiler.** One binary, nothing to
   find when it runs, and a library that cannot be of another version than the
   compiler. Elm fetches its core as a package, and OCaml and Elixir install a
-  directory beside the compiler. Its module names are reserved before the
-  modules exist, so that adding one does not displace a module of a program.
-  A type brought into scope by default can still take a name from a program.
+  directory beside the compiler. Its module names are reserved, but a
+  library module need not be imported by default. An explicit import for
+  `Console` keeps `Write` and `Error` free for a program to declare.
 - **A function lives in the module of the type of its first argument.** That
   is "data first" applied to modules, and it is why converting an `Int` to a
   `Float` is `Int.to_float` and not `Float.from_int`. There is no flat
   `round` beside `Float.round`: it would be a second spelling of one thing,
   and a name taken from every program. It is also why joining is
   `List.join(words, ~separator = ", ")`, as `Enum.join` is in Elixir. Elm
-  and OCaml have it in `String`, with the separator first. `List.range` is
-  the exception:
-  its arguments are the ends of a list and not what it works on, and
-  `Int.range(1, ~through = 5)` would say nothing of what comes back.
+  and OCaml have it in `String`, with the separator first. `List.range` and
+  `Cli.program` are named for what they build. `Int.range(1, ~through = 5)`
+  would say nothing of what comes back. An operation belongs to its group:
+  `Console.write_line` does not work on the text, it sends it somewhere.
 - **The functions of `List` are loops, at the price of walking twice.**
   `List.map` written the natural way puts each element in front of the
   answer after its call to itself returns, so it is as deep as the list is

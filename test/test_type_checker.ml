@@ -136,8 +136,10 @@ let test_library_names_every_other_value () =
               match param.annotation with
               | Some { node = TypeFunction _; _ } -> false
               | Some _ ->
-                  i
-                  >= if List.mem (module_name, name) works_on_two then 2 else 1
+                  let data =
+                    if List.mem (module_name, name) works_on_two then 2 else 1
+                  in
+                  i >= data
               | None ->
                   failf "%s.%s has a parameter without its type" module_name
                     name
@@ -158,6 +160,12 @@ let test_library_names_every_other_value () =
                 (fun (foreign : Ast.foreign_decl) ->
                   (foreign.name.node, foreign.params))
                 program.foreign
+            @ List.concat_map
+                (fun (group : Ast.effect_decl) ->
+                  List.map
+                    (fun (op : Ast.operation) -> (op.name.node, op.params))
+                    group.operations)
+                program.effects
           in
           List.iter
             (fun (name, params) ->
@@ -214,53 +222,31 @@ let test_library_pipes_through_two_calls () =
 (* What [library] exposes and has no doc comment for, each as [Module.name],
    and each module that has none above its header as its name alone. *)
 let undocumented library =
-  List.concat_map
-    (fun (module_name, source) ->
-      match Parser.parse_program ~filename:(module_name ^ ".nite") source with
-      | Error diagnostic -> fail diagnostic.message
-      | Ok program ->
-          let header =
-            match program.header with
-            | Some header -> header
-            | None -> fail (module_name ^ " has no header")
-          in
-          let documented =
-            List.filter_map
-              (fun (decl : Ast.type_decl) ->
-                Option.map (fun _ -> decl.name.node) decl.doc)
-              program.types
-            @ List.filter_map
-                (fun (foreign : Ast.foreign_decl) ->
-                  Option.map (fun _ -> foreign.name.node) foreign.doc)
-                program.foreign
-            @ List.filter_map
-                (fun (decl : Ast.decl) ->
-                  Option.map
-                    (fun _ -> (Ast.decl_name decl).node)
-                    (Ast.decl_doc decl))
-                program.declarations
-          in
-          (if header.doc = None then [ module_name ] else [])
-          @ List.filter_map
-              (fun (item : Ast.exposed) ->
-                let name = (Ast.exposed_name item).node in
-                if List.mem name documented then None
-                else Some (module_name ^ "." ^ name))
-              header.exposing)
-    library
+  let program =
+    match Docs.Reference.library_program ~library with
+    | Ok program -> program
+    | Error diagnostic -> fail diagnostic.message
+  in
+  let names (page : Docs.Reference.page) =
+    (if page.doc = None then [ page.name ] else [])
+    @ List.filter_map
+        (fun (item : Type_checker.documented) ->
+          if item.doc = None then Some (page.name ^ "." ^ item.name) else None)
+        page.exposes
+  in
+  List.concat_map names (Docs.Reference.of_library program)
 
-(* Every module of the library has a doc comment, and so has every type and
-   every function that one exposes: the reference of the library is written
-   from them. *)
+(* Check the whole reference, including every operation of an exposed group. *)
 let test_library_is_documented () =
   check (list string) "what the library exposes without a doc comment" []
     (undocumented Standard_library.modules);
   check (list string) "a library that leaves some out"
-    [ "Unit"; "Unit.Unit"; "Unit.twice"; "Unit.one" ]
+    [ "Unit"; "Unit.Unit"; "Unit.twice"; "Unit.one"; "Unit.Write"; "Unit.send" ]
     (undocumented
        [
          ( "Unit",
-           "module Unit exposing (Unit, twice, same, one)\n\
+           "module Unit exposing (Unit(..), twice, same, one, Write(..))\n\
+            effect Write = fun send(text : String) : Unit end\n\
             foreign fun twice(n : Int) : Int\n\
             ## Whether two are the same.\n\
             fun same(a : Unit, b : Unit) : Bool = True\n\
@@ -269,39 +255,7 @@ let test_library_is_documented () =
             fun hidden() = 1\n\
             # Not a doc comment.\n\
             type Unit = Unit" );
-       ]);
-  (* The checker hands on what the parser kept, for every module. *)
-  let imports =
-    List.filter_map
-      (fun (name, _) ->
-        if List.mem_assoc name Loader.defaults then None
-        else Some (Printf.sprintf "import %s\n" name))
-      Standard_library.modules
-  in
-  let program =
-    match
-      check_files [ ("main.nite", String.concat "" imports ^ "main = 1") ]
-    with
-    | Ok program -> program
-    | Error diagnostic -> fail diagnostic.message
-  in
-  List.iter
-    (fun (name, _) ->
-      match
-        List.find_opt
-          (fun (checked : Type_checker.checked) -> checked.name = Some name)
-          program.modules
-      with
-      | None -> fail (name ^ " is not part of the program")
-      | Some checked ->
-          check bool
-            (name ^ " has the doc comment of its module")
-            true
-            (checked.module_doc <> None);
-          check bool
-            (name ^ " has the doc comments of its declarations")
-            true (checked.docs <> []))
-    Standard_library.modules
+       ])
 
 (* A call of a function of the library that gives a value after the first
    without its name is told the name, and the call with the name is taken. *)
@@ -13415,6 +13369,26 @@ main = f('a')|});
           test_case "Cli needs an import" `Quick
             (rejects "1:8: the module `Cli` is not imported"
                "main = Cli.program(fn () -> Cli.Success)");
+          test_case "Console needs an import" `Quick
+            (rejects "1:8: the module `Console` is not imported"
+               "main = Console.write_line(\"hi\")");
+          test_case "output cannot happen in an initializer" `Quick
+            (rejects
+               "2:8: this needs `Console.Write`, but computing the top-level \
+                value `main` must be pure"
+               "import Console\nmain = Console.write_line(\"hi\")");
+          test_case "the host sees a group by the name the library gives it"
+            `Quick
+            (action_needs
+               (Some [ ("Console.Write", "Out.Write") ])
+               [
+                 ( "test.nite",
+                   {|import Cli
+import Console as Out
+fun start() = let sent = Out.write_line("hi") in Cli.Success
+main = handle Cli.program(start) with | Out.write_line(_) -> Ok(Unit) end|}
+                 );
+               ]);
           test_case "the constructor is private" `Quick
             (rejects "2:12: the constructor `Program` is private to `Cli`"
                "import Cli\nmain = Cli.Program(fn () -> 1)");

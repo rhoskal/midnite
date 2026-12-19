@@ -71,6 +71,13 @@ type helper =
       (** [$perform(handlers, group, operation, ...args)]: call the branch at
           index [operation] of the nearest frame answering [group], with the
           ordinary arguments followed by that frame's parent. *)
+  | Retry_io
+      (** [$retry_io(error)]: whether to try the same input or output again,
+          waiting briefly if the descriptor is not ready. *)
+  | Write_line
+      (** [$write_line(text)]: the host answer for [Console.write_line]. Only in
+          the runner, which imports Node's [fs] and the library modules that
+          supply the constructors of the answer. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

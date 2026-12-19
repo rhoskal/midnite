@@ -1,0 +1,44 @@
+## Lines of text on the console.
+##
+## Write `import Console` to use this module. `midnite run` supplies the
+## operations to a command-line program. A `handle` can answer them instead.
+module Console exposing
+  ( Error(..)
+  , Write(..)
+  )
+
+import Result exposing (Result)
+import Unit exposing (Unit)
+
+## Why an operation on the console failed.
+##
+## `OutputClosed` means the output is closed, for instance because the
+## reader of a pipe has finished. `WriteFailed` is any other failure to
+## write. A failed write may already have written part of the text.
+##
+## ```
+## Console.OutputClosed /= Console.WriteFailed
+## ```
+type Error =
+  | OutputClosed
+  | WriteFailed
+
+## Write to standard output.
+##
+## A handler can record what would have been written without writing it.
+##
+## ```
+## handle Console.write_line("hi") with lines = []
+##   | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+##   end == Pair(Ok(Unit), ["hi"])
+## ```
+effect Write =
+  ## Write `text` followed by a newline, or give the reason the write failed.
+  ##
+  ## ```
+  ## handle Console.write_line("hi") with
+  ##   | Console.write_line(_) -> Err(Console.OutputClosed)
+  ##   end == Err(Console.OutputClosed)
+  ## ```
+  fun write_line(text : String) : Result<Unit, Error>
+end

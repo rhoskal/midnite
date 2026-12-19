@@ -1,0 +1,7 @@
+import Console
+import Greeting
+
+main =
+  handle Greeting.start() with lines = []
+  | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+  end

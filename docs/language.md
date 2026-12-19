@@ -8,7 +8,8 @@ and constraints on what they are generic in, in one file or in several
 and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. The compiler checks [what a call needs](#invocation-requirements)
 and compiles operations as functions. [Handlers](#handlers) answer them.
-A [command-line program](#command-line-programs) can return an exit status.
+A [command-line program](#command-line-programs) can write to the console
+and return an exit status.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -768,8 +769,9 @@ The `C.Time` here is the same group another file calls `Clock.Time` after
 even if its only operation is also `fun now() : Int`.
 
 `midnite run` prints `[<function>]` for the `main` above. A
-[handler](#handlers) says how to answer a call. `midnite run` itself
-supplies no answers.
+[handler](#handlers) says how to answer a call. Only when it runs a
+[command-line program](#command-line-programs) does `midnite run` itself
+supply any answers.
 
 ### Bounds on effect variables
 
@@ -976,21 +978,22 @@ call the action:
 
 ```
 import Cli
+import Console
 
 fun start() =
-  if 6 * 7 == 42 then
-    Cli.Success
-  else
-    Cli.Failure("unexpected product")
+  match Console.write_line("Hello, Midnite!") with
+  | Ok(Unit) -> Cli.Success
+  | Err(_) -> Cli.Failure("Could not write the greeting.")
+  end
 
 main = Cli.program(start)
 ```
 
-`midnite check` gives:
+`midnite run` writes `Hello, Midnite!` and a newline. `midnite check` gives:
 
 ```
-fun start() : Cli.Exit
-main : Cli.Program<() -> Cli.Exit>
+fun start() uses Console.Write : Cli.Exit
+main : Cli.Program<() uses Console.Write -> Cli.Exit>
 ```
 
 - **Only a `main` of the standard [`Cli.Program`](library/Cli.md) type
@@ -1009,12 +1012,39 @@ main : Cli.Program<() -> Cli.Exit>
 - **The argument of `Cli.Program` is the type of the action, including
   what it needs.** A `Cli.Program<() uses Time -> Cli.Exit>` still needs a
   clock when run, even if made under a clock handler. `midnite run` rejects
-  any group it cannot supply before starting the program. It supplies none
-  yet. `midnite check` and `midnite build` do not require a particular host.
+  any group it cannot supply before starting the program. `midnite check`
+  and `midnite build` do not require a particular host.
 - **`Cli.run(app)` is an ordinary call.** It needs the handlers of the
   action and returns the exit as data. A test can run the same program
   under different handlers. See [the check](../test/cli.t/command/Check.nite)
   and [its caller](../test/cli.t/command/Verify.nite).
+
+### The console
+
+`midnite run` supplies an outermost handler for the standard
+[`Console.Write`](library/Console.md) group. A group of the same name in
+another module is not that group. A handler in the program can take the
+place of the host, or call the operation in its answer to pass it on.
+
+`Console.write_line(text)` writes the text as UTF-8 followed by `\n` to
+standard output. It returns `Ok(Unit)` or `Err(problem)` with a
+`Console.Error`, for instance `Console.OutputClosed` when the other end
+of a pipe has closed. A failed write can have written part of the line.
+A program can handle that failure like any other `Result`. That is quite
+different from a group the host cannot answer: in that case no action runs.
+
+To test the greeting without writing anything, replace `main` with:
+
+```
+main =
+  handle start() with lines = []
+  | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+  end
+```
+
+Now `midnite run` prints `Pair(Cli.Success, ["Hello, Midnite!"])`. Even
+without `Cli.program`, this `main` is legal: the handler makes the call
+pure. See also [a handler that forwards](../test/cli.t/command/forward.nite).
 
 ## Type declarations
 
@@ -2383,10 +2413,10 @@ main = Float.round(Shape.area(Circle(2.0)))
 - **Only the files that the entry reaches are read.** A broken file that
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
-  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair`, `Unit` and `Cli`. A
-  program cannot have a module with one of these names, or with a name that
-  starts with one of them and a dot, such as `List.Extra`. Only `Bool` has
-  no [module](#the-standard-library) yet.
+  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair`, `Unit`, `Cli`
+  and `Console`. A program cannot have a module with one of these names, or
+  with a name that starts with one of them and a dot, such as `List.Extra`.
+  Only `Bool` has no [module](#the-standard-library) yet.
 
 ### Imports
 
@@ -2939,10 +2969,10 @@ there is nothing to install and its version is the compiler's.
 [`String`](library/String.md), [`Char`](library/Char.md),
 [`List`](library/List.md), [`Option`](library/Option.md),
 [`Result`](library/Result.md), [`Pair`](library/Pair.md) and
-[`Unit`](library/Unit.md). A [command-line program](#command-line-programs)
-imports [`Cli`](library/Cli.md) explicitly. A page has every type and every
-function that its module exposes: how it is declared, what it gives, and
-examples of it.
+[`Unit`](library/Unit.md). The other modules, [`Cli`](library/Cli.md) and
+[`Console`](library/Console.md), need an [import](#imports). A page has
+every type, group, operation and function that its module exposes: how it
+is declared, what it gives, and examples of it.
 
 ```
 fun half(n) =
@@ -2959,11 +2989,11 @@ imports anything.
   included: `Bool.negate(True)` is an error that says the module does not
   exist yet. `Int`, `Float`, `String`, `Char` and `List` are each a type and
   a module.
-- **A function lives in the module of the type of its first argument.**
-  Turning an `Int` into a `Float` is `Int.to_float`, not `Float.from_int`,
-  and joining a list of `String`s is `List.join`. `List.range` is the one
-  that does not: its arguments are the two ends of a list, not something it
-  works on.
+- **A function over a value lives in the module of its type.** Turning an
+  `Int` into a `Float` is `Int.to_float`, not `Float.from_int`, and joining
+  a list of `String`s is `List.join`. `List.range` and `Cli.program` are
+  named for what they build instead. An operation belongs with its group:
+  `Console.write_line`, not `String.write_line`.
 - **Every value after the first has a [name](#named-arguments).** What a
   function works on comes first, by position, and so does a function that
   it applies: `List.map(list, f)`. Every other value is given by name, so
@@ -3093,8 +3123,9 @@ type Result<value, error> =
   `Result.Result<Int, String>`, and never needs to be. A message prints
   `Option<Int>`.
 - **`List.first`, `List.last`, `List.at` and `List.find` return an
-  `Option`.** Nothing returns a `Result` yet: an arithmetic operation with no
-  answer still [stops the program](#failures-at-run-time).
+  `Option`.** The operations of [the console](#the-console) return a `Result`.
+  An arithmetic operation with no answer still
+  [stops the program](#failures-at-run-time).
   [Which of the two a function returns](#failures-and-effects) is settled.
 
 The functions over them are in the reference of
@@ -4025,20 +4056,20 @@ larger stack. `midnite build` emits none of this either.
 `midnite run` writes the modules of the program into a temporary directory of
 its own, beside a small module that imports the entry, and removes the
 directory afterwards. For a [command-line program](#command-line-programs)
-that module calls `Cli.run` and reports a `Cli.Failure` to the launcher.
-Otherwise it prints `main`. For a list or a value of a declared
-type that small module holds a `$show` helper and a description of the types
-that `main` is made of, because JavaScript cannot tell an `Int` from a
-`Float`. A
-second script starts it on the thread with the larger stack and reports a
+that module calls `Cli.run` with a frame for just the groups the action
+needs, and reports a `Cli.Failure` to the launcher. Only that module
+contains the host answers. Otherwise it prints `main`. For a list or a
+value of a declared type that small module holds a `$show` helper and a
+description of the types that `main` is made of, because JavaScript cannot
+tell an `Int` from a `Float`. A second script starts it on the thread with
+the larger stack and reports a
 failure in one line. `midnite build` emits none of this.
 
 ## Failures at run time
 
-A function of the library that may have no answer returns an
-[`Option`](#list-and-string). Nothing returns a
-[`Result`](#option-and-result) yet, so these operations with no answer stop
-the program with a one-line error:
+A failure such as a closed output is a [value](#failures-and-effects).
+These arithmetic operations with no answer stop the program with a
+one-line error:
 
 - `div` or `mod` by zero;
 - `^` with a negative exponent;
@@ -4056,6 +4087,23 @@ Arithmetic on `Int`s whose answer does not fit an `Int` is
 `Float` arithmetic never stops the program: `1.0 /. 0.0` is `Infinity` and
 `0.0 /. 0.0` is `NaN`. Neither does a `match`, whose branches
 [cover every case](#every-case-is-covered).
+
+### Failures and effects
+
+Failure and the need for a handler are separate. `Console.write_line`
+needs `Console.Write` and can fail. A handler can answer it without any
+output, and the caller still has a `Result` to deal with.
+
+- **An `Option` is for one way to have no answer, which the call itself
+  tells:** the list is empty, the position is not there, the text is
+  [not a number](#reading-a-number). The caller holds everything there is to
+  say about it.
+- **A `Result` is for a failure that the caller cannot tell from the call.**
+  Its error in the library is a declared type that a `match` takes apart,
+  never a `String` that holds a message.
+- **Whether today's [run-time failures](#failures-at-run-time) become
+  values is not decided.** See [the effects design](effects.md) for
+  examples, inference and the questions still open.
 
 ## Designed, not implemented yet
 
@@ -4140,25 +4188,10 @@ A string that spans lines will be written between `"""`, as in Elixir. Today
 a string ends on the line it starts on, and `"""` is an error that says so.
 What happens to the indentation of the lines is not decided.
 
-### Failures and effects
+### Host operations and native code
 
-- **Failures are values:** `Result` and `Option`, not exceptions. Both types
-  [are there](#option-and-result).
-- **An `Option` is for one way to have no answer, which the call itself
-  tells:** the list is empty, the position is not there, the text is
-  [not a number](#reading-a-number). The caller holds everything there is to
-  say about it.
-- **A `Result` is for a failure that the caller cannot tell from the call:**
-  a function that can fail in more than one way, which a program would treat
-  differently. Its error is a declared type that a `match` takes apart, and
-  never a `String` that holds a message. Nothing returns a `Result` yet. The
-  first are expected with effects, where a file can be missing or can be
-  closed to the program.
-- **Whether today's [run-time failures](#failures-at-run-time) become
-  values is not decided.**
-- **Host operations are planned.** [Command-line programs](#command-line-programs)
-  and handlers are built. See [the effects design](effects.md) for examples,
-  inference and the questions still open.
+- **Console input and file operations are planned.** See the
+  [implementation plan](effects.md#implementation-plan).
 - **Native code is the real target,** generated by hand rather than through
   LLVM. JavaScript is the stepping stone, and its limits are not the
   language's.

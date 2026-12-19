@@ -27,6 +27,7 @@ let reserved =
     "Pair";
     "Unit";
     "Cli";
+    "Console";
   ]
 
 let defaults =
