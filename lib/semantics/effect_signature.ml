@@ -126,14 +126,7 @@ let describe ~fresh ~inputs ~outputs ~parameters ~limits projection =
     let mandatory = (bounds id).required in
     let contribution source =
       match (source.variable, path source.id id) with
-      | Some p, Some except ->
-          let relevant g =
-            Option.fold ~none:true ~some:(List.mem g) (bounds source.id).allowed
-          in
-          let mask =
-            List.filter relevant (minus except (mandatory @ source.fixed))
-          in
-          Some (p, mask)
+      | Some p, Some except -> Some (p, minus except (mandatory @ source.fixed))
       | _ -> None
     in
     (* Two callbacks can have the same variable. It contributes once, and

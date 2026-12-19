@@ -620,6 +620,13 @@ its own spelling. Translate the whole contract, including the groups that
 limit a callback or stop on the way to one result but not another. Otherwise
 an unrelated group of the same name could satisfy a promise. These are
 also the places to check for private groups before exposing a name.
+
+Once the maxima have been computed, keep only groups a source can need in
+its masks: if `x ⊆ U`, then `x ∖ M = x ∖ (M ∩ U)`. For example, a pure
+callback cannot need a private clock, even if one helper allows it. If only
+the printer dropped the clock, a function could fail the visibility check
+yet pass with its printed signature copied onto it.
+
 [Exposing the operations together](language.md#what-a-module-exposes)
 leaves a future handler able to name every operation it must answer.
 
@@ -788,9 +795,9 @@ agree, including the 15 higher-order functions, private helpers included.
 The [solver tests](../test/test_requirements.ml) compare 32,768 assignments
 of visible sets across 2,048 graphs against an independent search.
 
-The tests also copy the `docs` entries back onto 17 function bodies,
+The tests also copy the `docs` entries back onto 18 function bodies,
 checking that `check` gives the same signatures. For both the original and
-the annotated module they check 369 client calls for the exact requirements
+the annotated module they check 371 client calls for the exact requirements
 now and later, plus calls that must fail. These include two different masks
 on the same call, a bounded callback, a local helper using an enclosing
 allowance, `Adapter` and an invariant return type. Names chosen for the

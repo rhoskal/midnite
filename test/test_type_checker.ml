@@ -548,6 +548,11 @@ let requirement_round_trip () =
   let definitions =
     [
       ("cap", "step", "let Unit = accept(step) in step()");
+      (* [accept] allows only [C.Time]. The private [Time] in [skip_private]
+         cannot cover it and must not appear in the signature. *)
+      ( "capped_split",
+        "step",
+        "let Unit = accept(step) in Pair(skip_private(step), step)" );
       ("split", "step", "Pair(skip_time(step), step)");
       ("later", "step", "fn () -> split(step)");
       ("mix", "x, y", "Pair(skip_time(x) + skip_log(y), fn () -> x() + y())");
@@ -593,10 +598,12 @@ let requirement_round_trip () =
       "module Apply exposing (Log(..), Adapter(..), Runner(..), "
       ^ String.concat ", " names ^ ")\n"
       ^ {|import Device.Clock as C
+effect Time = fun now() : Int end
 effect Log = fun count() : Int end
 type Adapter<a> = Adapter(wrap : (a) -> a)
 type Runner<a> = Runner((a) uses C.Time -> Int)
 fun accept(f : () uses C.Time -> a) : Unit = Unit
+fun skip_private(f : () uses Time, e -> Int) uses e : Int = 0
 fun skip_time(f : () uses C.Time, e -> Int) uses e : Int = 0
 fun skip_log(f : () uses Log, e -> Int) uses e : Int = 0
 |}
@@ -660,7 +667,10 @@ yes = True
   List.iter
     (fun x ->
       let no_time = x land 6 in
-      if no_time = 0 then test "cap" [ job x ] (call x Int);
+      if no_time = 0 then begin
+        test "cap" [ job x ] (call x Int);
+        test "capped_split" [ job x ] (call x (pair x))
+      end;
       List.iter
         (fun fn -> test fn [ job x ] (call no_time (pair x)))
         [ "split"; "local" ];
@@ -711,6 +721,7 @@ main = Pair(P.split(Wall.now), P.same?(job0, 0) and P.compare?(fn () -> True, Tr
               (String.starts_with ~prefix:"this needs `" problem.message))
       [
         "fun bad() = P.cap(roll)";
+        "fun bad() = P.capped_split(roll)";
         "fun bad() = P.route(job0, Wall.now, send_pure)";
         "fun bad() = P.preview(adapter0, Wall.now)";
         "fun bad() = P.cached(adapter1, job5)";
@@ -4070,6 +4081,15 @@ end|}
                    "module Clock exposing (cap)\n" ^ clock
                    ^ "fun allow(f : () uses Time -> Int) = Unit\n\
                       fun cap(f) = let Unit = allow(f) in f()" );
+               ]);
+          test_case "a pure callback cannot need the private group" `Quick
+            (files_have_reference (Some [ "fun run(f : () -> Int) : Int" ])
+               [
+                 ( "Clock.nite",
+                   "module Clock exposing (run)\n" ^ clock
+                   ^ "fun pure(f : () -> Int) : Unit = Unit\n\
+                      fun skip(f : () uses Time, e -> Int) uses e : Int = 0\n\
+                      fun run(f) = let Unit = pure(f) in skip(f)" );
                ]);
           test_case "a group private only on a masked path" `Quick
             (files_reject

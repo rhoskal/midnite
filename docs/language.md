@@ -2341,12 +2341,13 @@ fun to_int(id) =
   able to give that up is an [open question](decisions.md).
 - **Exposed functions need no annotations.** Imports cannot form a cycle, so
   every type of a module is known before anything that imports it is checked.
-- **An exposed declaration mentions only exposed types and groups.** This
+- **An exposed signature mentions only exposed types and groups.** This
   applies to values, functions, operations and the data of exposed
   constructors. It includes requirements on callbacks and returned functions
-  and groups in a `fits` bound, even when inferred. A type can be exposed
-  without its constructors. A group
-  has to come with its operations.
+  and groups in a `fits` bound, even when inferred. A group used only inside
+  the definition can stay private. For example, passing a callback that has
+  to be pure to [`ignore`](#bounds-on-effect-variables) does not put `Time`
+  in the signature.
 
 ### `main` in a module
 
