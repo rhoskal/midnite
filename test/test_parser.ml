@@ -1909,6 +1909,9 @@ let () =
         ] );
       ( "patterns in a let",
         [
+          test_case "Unit on its own can stand there more than once" `Quick
+            (parses_as "(let [(Unit = (call f)) (Unit.Unit = Unit)] Unit)"
+               "let Unit = f() Unit.Unit = Unit in Unit");
           test_case "a constructor on the left of a binding" `Quick
             (parses_as "(let [(Pair(a, b) = pair)] (+ a b))"
                "let Pair(a, b) = pair in a + b");
@@ -3506,6 +3509,9 @@ let () =
                "a pattern in a binding is there to name the parts of a value; \
                 name the part that is needed, or leave the binding out"
                "main = let Pair(_, _) = pair in 1");
+          test_case "Unit inside a pattern does not give a name" `Quick
+            (fails_with "1:12: this binding gives no name to anything"
+               "main = let Pair(Unit, _) = pair in 1");
           test_case "a pattern of another module that names nothing" `Quick
             (fails_with "1:12: this binding gives no name to anything"
                "main = let Shape.Unit = unit in 1");

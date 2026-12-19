@@ -2041,6 +2041,24 @@ one constructor.
   fun norm(point : Point) : Float
   main : Pair<String, Float>
 
+`Unit` names no part, but each call still happens, once and in order. The
+last call in the block can still go round a loop.
+
+  $ midnite check library/unit.nite
+  fun count_down(n : Int, step : (Int) -> Unit) : Unit
+  main : Unit
+  $ midnite run library/unit.nite
+  Unit
+  $ midnite build library/unit.nite -o unit/unit.mjs
+  Compiled library/unit.nite to unit/unit.mjs
+  $ node --input-type=module -e '
+  > import { count_down, main } from "./unit/unit.mjs";
+  > count_down(3, n => { console.log(n); return main; });
+  > '
+  3
+  2
+  1
+
 A pattern that leaves a value out is for a `match`, so nothing fails while
 the program runs.
 
@@ -2505,6 +2523,7 @@ The reference of the standard library comes out of the compiler.
   Pair.md
   Result.md
   String.md
+  Unit.md
   index.md
   $ cat reference/library/Pair.md
   # Pair
@@ -2711,7 +2730,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 129 examples of the standard library are `True`
+  The 131 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

@@ -3088,11 +3088,34 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
         | Some constructor -> constructor
         | None -> unknown_constructor env name ~matched:(Some matched)
       in
+      (* Only [Unit = …] can have a constructor alone as the whole pattern
+         of a binding. A file of the library has no default imports, so a
+         constructor there can have that spelling and mean something else. *)
+      let unit_binding =
+        in_binding && Option.is_some subject && arguments = []
+      in
+      (if unit_binding then
+         match constructor.from_module with
+         | Some "Unit" -> ()
+         | None when env.modules.own = Some "Unit" -> ()
+         | _ ->
+             Diagnostics.fail name.location
+               "only the `Unit` of the standard library can stand alone in a \
+                binding");
       let argument_types, result = instantiate_constructor env constructor in
       unify_at env pattern.location ~expected:matched ~actual:result
         ~otherwise:(fun unmet ->
-          Diagnostics.fail name.location
-            ?hint:(first_hint [ unmet; why () ])
+          let hint =
+            match resolve matched with
+            | Named ((("Result" | "Option") as ty), _) when unit_binding ->
+                Some
+                  (Printf.sprintf
+                     "`Unit = …` checks the whole answer; use a `match` to \
+                      handle both cases of the `%s`"
+                     ty)
+            | _ -> first_hint [ unmet; why () ]
+          in
+          Diagnostics.fail name.location ?hint
             (Printf.sprintf
                "`%s` is a constructor of `%s`, but the value matched here is %s"
                name.node constructor.of_type (a matched)));
@@ -4732,10 +4755,15 @@ let declare_types ~modules ~(types : declared Names.t)
                  name.node defined_at.position.line)
         | Some { defined_at = None; from_module = Some _; _ } ->
             already_defined
-              (Printf.sprintf
-                 "`%s` is a type of the standard library, and every file has \
-                  it without an import; give this one another name"
-                 name.node)
+              (match (name.node, decl.params, decl.constructors) with
+              | "Unit", [], [ { name = { node = "Unit"; _ }; fields = [] } ] ->
+                  "every file has `type Unit = Unit` without an import; leave \
+                   this declaration out"
+              | _ ->
+                  Printf.sprintf
+                    "`%s` is a type of the standard library, and every file \
+                     has it without an import; give this one another name"
+                    name.node)
         | Some { defined_at = None; _ } ->
             already_defined (Printf.sprintf "`%s` is a built-in type" name.node)
         | None when List.mem_assoc name.node primitive_types ->

@@ -799,6 +799,14 @@ and taken_apart context (subject : Ast.expr) : Js.expr * Js.stmt list =
 and local context (local : Ast.local) : Js.stmt list =
   match local with
   | Declared decl -> [ declaration context decl ]
+  | TakenApart
+      {
+        pattern =
+          { node = PatternConstructor (_, []) | PatternQualified (_, []); _ };
+        body;
+      } ->
+      (* [Unit = …] has no parts to name, but the value is still worked out. *)
+      [ Js.Evaluate (expression context body) ]
   | TakenApart { pattern; body = value } ->
       let target, named = taken_apart context value in
       let _, names = pattern_tests context target pattern in

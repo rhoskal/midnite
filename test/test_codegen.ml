@@ -218,7 +218,7 @@ let is_written_as ?library expected files () =
 
 (* The standard library with one more module in it, under a name that is kept
    for the library and that it has no module for. *)
-let with_unit source = Standard_library.modules @ [ ("Unit", source) ]
+let with_bool source = Standard_library.modules @ [ ("Bool", source) ]
 
 (* Every foreign function that the library declares has code in this backend,
    and the backend has code for nothing else. A program reaches every module
@@ -2376,6 +2376,15 @@ export { UserId, to_int, main };
                {|type UserId = UserId(Int)
 fun to_int(id) = let UserId(n) = id in n
 main = to_int(UserId(7))|});
+          test_case "Unit bindings work out each answer once, in order" `Quick
+            (defines "both"
+               {|function both(f) {
+  f(1);
+  f(2);
+  return 3;
+}
+|}
+               "fun both(f) = let Unit = f(1) Unit.Unit = f(2) in 3\nmain = 0");
           test_case "a value that is not a name is worked out once" `Quick
             (generates
                {|import * as $Pair from "./midnite/Pair.mjs";
@@ -4349,11 +4358,11 @@ export { main, b };
           test_case "modules of the library are side by side" `Quick
             (generates_module
                ~library:
-                 (with_unit
-                    "module Unit exposing (wrap)\n\
+                 (with_bool
+                    "module Bool exposing (wrap)\n\
                      import Option exposing (Option(..))\n\
                      fun wrap(x) = Some(x)")
-               "midnite/Unit.mjs"
+               "midnite/Bool.mjs"
                {|import * as $Option from "./Option.mjs";
 
 function wrap(x) {
@@ -4362,39 +4371,39 @@ function wrap(x) {
 
 export { wrap };
 |}
-               [ ("main.nite", "import Unit\nmain = Unit.wrap(1)") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.wrap(1)") ]);
           test_case "a module of the library that another one needs is written"
             `Quick
             (is_written_as
                ~library:
-                 (with_unit
-                    "module Unit exposing (wrap)\n\
+                 (with_bool
+                    "module Bool exposing (wrap)\n\
                      import Option exposing (Option(..))\n\
                      fun wrap(x) = Some(x)")
-               [ "midnite/Option.mjs"; "midnite/Unit.mjs"; "entry" ]
-               [ ("main.nite", "import Unit\nmain = Unit.wrap(1)") ]);
+               [ "midnite/Option.mjs"; "midnite/Bool.mjs"; "entry" ]
+               [ ("main.nite", "import Bool\nmain = Bool.wrap(1)") ]);
           test_case "a module of the library that is imported and not used"
             `Quick
             (is_written_as
-               ~library:(with_unit "module Unit exposing (one)\none = 1")
+               ~library:(with_bool "module Bool exposing (one)\none = 1")
                [ "entry" ]
-               [ ("main.nite", "import Unit\nmain = 1") ]);
+               [ ("main.nite", "import Bool\nmain = 1") ]);
           test_case "a function of the library that is written in Midnite"
             `Quick
             (generates_module
                ~library:
-                 (with_unit
-                    "module Unit exposing (nearest_even)\n\
+                 (with_bool
+                    "module Bool exposing (nearest_even)\n\
                      import Float\n\
                      fun nearest_even(x) = Float.round(x /. 2.0) * 2")
                "entry"
-               {|import * as $Unit from "./midnite/Unit.mjs";
+               {|import * as $Bool from "./midnite/Bool.mjs";
 
-const main = $Unit.nearest_even(2.5);
+const main = $Bool.nearest_even(2.5);
 
 export { main };
 |}
-               [ ("main.nite", "import Unit\nmain = Unit.nearest_even(2.5)") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.nearest_even(2.5)") ]);
           test_case "every foreign function of the library has code" `Quick
             test_foreign_functions_have_code;
           test_case "a function of List is a member of its module" `Quick

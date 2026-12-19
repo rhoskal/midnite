@@ -2043,7 +2043,8 @@ and parse_taken_apart parser : Ast.local =
              | _ -> "Pair(first, second)"))
         (Printf.sprintf "expected `=` after the pattern `%s`, but found %s"
            written (found tok)));
-  (* A binding is there for its names, as [_ = …] is no value. *)
+  (* A binding is there for its names, unless its whole pattern is [Unit].
+     In particular [Pair(Unit, _)] gives no name to anything. *)
   let rec names (pattern : Ast.pattern) =
     match pattern.node with
     | PatternName _ -> true
@@ -2058,6 +2059,11 @@ and parse_taken_apart parser : Ast.local =
   in
   (if not (names pattern) then
      match pattern.node with
+     | PatternConstructor ({ node = "Unit"; _ }, [])
+     | PatternQualified
+         ({ qualifier = { node = "Unit"; _ }; name = { node = "Unit"; _ } }, [])
+       ->
+         ()
      | PatternConstructor (constructor, []) ->
          Diagnostics.fail pattern.location
            ~hint:

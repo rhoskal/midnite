@@ -194,7 +194,8 @@ and local =
       (** [Pair(evens, odds) = body]: the parts of a value, each under the name
           that the pattern gives it. The pattern starts with a constructor, and
           the type checker sees to it that it matches every value. Only a [let]
-          block has these: a definition at the top level gives one name. *)
+          block has these: a definition at the top level gives one name.
+          [Unit = expression] checks the whole answer and names no part. *)
 
 (** A declaration. The same forms appear at the top level of a file and inside a
     [let] block. *)

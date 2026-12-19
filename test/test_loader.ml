@@ -112,14 +112,14 @@ let geometry =
   ("Geometry/Shape.nite", "module Geometry.Shape exposing (area)\narea = 1")
 
 (* A library whose one module is not imported by default. *)
-let units =
+let bools =
   [
-    ("Unit", "module Unit exposing (code)\nforeign fun code(c : String) : Int");
+    ("Bool", "module Bool exposing (code)\nforeign fun code(c : String) : Int");
   ]
 
 (* A library whose one module imports [name]. *)
 let needing name =
-  [ ("Unit", Printf.sprintf "module Unit exposing (a)\nimport %s\na = 1" name) ]
+  [ ("Bool", Printf.sprintf "module Bool exposing (a)\nimport %s\na = 1" name) ]
 
 let loaded ?library entry texts =
   match load ?library entry texts with
@@ -137,13 +137,14 @@ let test_library_comes_first () =
       "midnite/List.nite=List";
       "midnite/String.nite=String";
       "midnite/Result.nite=Result";
+      "midnite/Unit.nite=Unit";
       "Shape.nite=Shape";
       "main.nite";
     ]
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    [ true; true; true; true; true; true; true; true; false; false ]
+    [ true; true; true; true; true; true; true; true; true; false; false ]
     (List.map
        (fun (file : Loader.file) -> file.standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -185,6 +186,7 @@ let test_default_imports () =
       "*Option (Option(..))";
       "*Result (Result(..))";
       "*Pair (Pair(..))";
+      "*Unit (Unit(..))";
       "Shape";
       "Float (round, floor)";
     ]
@@ -199,6 +201,7 @@ let test_default_imports () =
       "*Option (Option(..))";
       "*Result (Result(..))";
       "*Pair (Pair(..))";
+      "*Unit (Unit(..))";
     ]
     (imports_of "Shape.nite" files)
 
@@ -248,7 +251,7 @@ let test_library_files_import_each_other () =
   check (list string) "files"
     [ "midnite/Bool.nite=Bool"; "midnite/Unit.nite=Unit"; "main.nite" ]
     (List.map described
-       (loaded ~library "main.nite" [ ("main.nite", "import Unit\nmain = 1") ]))
+       (loaded ~library "main.nite" [ ("main.nite", "main = 1") ]))
 
 let test_standard_source () =
   let library = Standard_library.modules in
@@ -365,6 +368,7 @@ let test_other_names_are_kept () =
       "*Option (Option(..))";
       "*Result (Result(..))";
       "*Pair (Pair(..))";
+      "*Unit (Unit(..))";
       "Shape as S (area)";
       "Geometry.Shape as Form";
     ]
@@ -718,21 +722,21 @@ let () =
                  shape;
                ]);
           test_case "a standard module that is not there yet" `Quick
-            (fails_with "main.nite:1:8: the module `Unit` does not exist yet"
+            (fails_with "main.nite:1:8: the module `Bool` does not exist yet"
                "main.nite"
-               [ ("main.nite", "import Unit\nmain = 1") ]);
+               [ ("main.nite", "import Bool\nmain = 1") ]);
           test_case "a standard module that is not there yet gets a hint" `Quick
             (hints
                "the name is kept for the standard library, which has no such \
                 module yet; a module of a program needs another name"
                "main.nite"
-               [ ("main.nite", "import Unit exposing (Unit)\nmain = 1") ]);
+               [ ("main.nite", "import Bool exposing (negate)\nmain = 1") ]);
           test_case "a standard module that a file is named after" `Quick
-            (fails_with "main.nite:1:8: the module `Unit` does not exist yet"
+            (fails_with "main.nite:1:8: the module `Bool` does not exist yet"
                "main.nite"
                [
-                 ("main.nite", "import Unit\nmain = 1");
-                 ("Unit.nite", "module Unit exposing (ok)\nok = 1");
+                 ("main.nite", "import Bool\nmain = 1");
+                 ("Bool.nite", "module Bool exposing (ok)\nok = 1");
                ]);
         ] );
       ( "the standard library",
@@ -747,8 +751,8 @@ let () =
           test_case "a library can be without a default module" `Quick
             test_partial_library;
           test_case "a module of it that is not a default is imported" `Quick
-            (loads [ "main.nite" ] ~library:units "main.nite"
-               [ ("main.nite", "import Unit\nmain = 1") ]);
+            (loads [ "main.nite" ] ~library:bools "main.nite"
+               [ ("main.nite", "import Bool\nmain = 1") ]);
           test_case "a file named like a module of it can be the entry" `Quick
             (loads [ "Float.nite" ] "Float.nite" [ ("Float.nite", "main = 1") ]);
           test_case "a module of it is not the file of that name" `Quick
@@ -760,15 +764,15 @@ let () =
             test_library_files_import_each_other;
           test_case "its files import nothing else" `Quick
             (fails_with ~library:(needing "Shape")
-               "midnite/Unit.nite:2:8: there is no module named `Shape`"
+               "midnite/Bool.nite:2:8: there is no module named `Shape`"
                "main.nite"
-               [ ("main.nite", "import Unit\nmain = 1"); shape ]);
+               [ ("main.nite", "import Bool\nmain = 1"); shape ]);
           test_case "its files import nothing else, with a hint" `Quick
             (hints ~library:(needing "Shape")
                "a file of the standard library imports modules of the standard \
                 library only"
                "main.nite"
-               [ ("main.nite", "import Unit\nmain = 1"); shape ]);
+               [ ("main.nite", "import Bool\nmain = 1"); shape ]);
           test_case "its files cannot import each other in a cycle" `Quick
             (fails_with
                ~library:
@@ -779,7 +783,7 @@ let () =
                "midnite/Bool.nite:2:8: this import closes a cycle: `Unit` \
                 imports `Bool` and `Bool` imports `Unit`"
                "main.nite"
-               [ ("main.nite", "import Unit\nmain = 1") ]);
+               [ ("main.nite", "main = 1") ]);
           test_case "its text is found by the path of a diagnostic" `Quick
             test_standard_source;
           test_case "its modules have the reserved names" `Quick
@@ -802,15 +806,8 @@ let () =
                "main.nite"
                [ ("main.nite", "import Float\nmain = 1") ]);
           test_case "one of a module that has no functions" `Quick
-            (hints
-               ~library:
-                 [
-                   ( "Option",
-                     "module Option exposing (Option(..))\n\
-                      type Option<a> = Some(a) | None" );
-                 ]
-               "leave this line out" "main.nite"
-               [ ("main.nite", "import Option\nmain = 1") ]);
+            (hints "leave this line out" "main.nite"
+               [ ("main.nite", "import Unit\nmain = 1") ]);
           test_case "one of a module that has types and functions" `Quick
             (hints
                "leave this line out; to use a name of `Option` without the \
@@ -1387,8 +1384,8 @@ let () =
                  shape;
                ]);
           test_case "a standard module that is not a default one" `Quick
-            (loads [ "main.nite" ] ~library:units "main.nite"
-               [ ("main.nite", "import Unit as U\nmain = 1") ]);
+            (loads [ "main.nite" ] ~library:bools "main.nite"
+               [ ("main.nite", "import Bool as B\nmain = 1") ]);
           test_case "the name the module has" `Quick
             (fails_with
                "main.nite:1:17: `Shape` is the name of the module already"

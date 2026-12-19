@@ -1,0 +1,10 @@
+fun count_down(n, step) =
+  if n <= 0 then
+    Unit
+  else
+    let
+      Unit = step(n)
+    in
+    count_down(n - 1, step)
+
+main = count_down(100_000, fn (_) -> Unit)

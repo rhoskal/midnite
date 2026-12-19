@@ -529,24 +529,24 @@ let geometry_points =
 (* A program whose entry is [source] and imports {!geometry_points}. *)
 let with_points source = [ geometry_points; ("main.nite", source) ]
 
-(* The standard library with one more module in it. [Unit] is a name that is
+(* The standard library with one more module in it. [Bool] is a name that is
    kept for the library and that it has no module for, so a test can say what
    one holds: a file of the library is the only one that declares a foreign
    function, and the only one without the default imports. *)
-let with_unit source = Standard_library.modules @ [ ("Unit", source) ]
+let with_bool source = Standard_library.modules @ [ ("Bool", source) ]
 
 (* A module of the library whose names are the ones that every file has. *)
 let lookalikes =
-  with_unit
-    "module Unit exposing (Option, Choice(..), chosen)\n\
+  with_bool
+    "module Bool exposing (Option, Choice(..), chosen)\n\
      type Option = Chosen\n\
      type Choice = None | Other\n\
      chosen = Chosen"
 
 (* A module of the library with foreign functions, and a function over one. *)
 let foreign =
-  with_unit
-    "module Unit exposing (twice, same, largest, four_times)\n\
+  with_bool
+    "module Bool exposing (twice, same, largest, four_times)\n\
      foreign fun twice(n : Int) : Int\n\
      foreign fun same(a : t, b : t) : Bool where t : Eq\n\
      foreign fun largest(a : t, b : t) : t where t : Comparable\n\
@@ -557,11 +557,11 @@ let foreign =
 let test_foreign_functions_are_typed () =
   let program =
     checked_files ~library:foreign
-      [ ("main.nite", "import Unit\nmain = Unit.four_times(1)") ]
+      [ ("main.nite", "import Bool\nmain = Bool.four_times(1)") ]
   in
-  let unit =
+  let file =
     List.find
-      (fun (checked : Type_checker.checked) -> checked.name = Some "Unit")
+      (fun (checked : Type_checker.checked) -> checked.name = Some "Bool")
       program.modules
   in
   check
@@ -575,13 +575,13 @@ let test_foreign_functions_are_typed () =
     ]
     (List.map
        (fun (name, ty) -> (name, Type_checker.string_of_ty ty))
-       unit.types);
+       file.types);
   check (list string) "the functions that ask something of a type"
     [ "same"; "largest" ]
-    (List.map fst unit.constraints);
+    (List.map fst file.constraints);
   check (list string) "the signatures"
     [ "fun four_times(n : Int) : Int" ]
-    (Type_checker.signatures unit);
+    (Type_checker.signatures file);
   check
     (option (list string))
     "the reference"
@@ -595,7 +595,7 @@ let test_foreign_functions_are_typed () =
     (Option.map
        (List.map (fun (documented : Type_checker.documented) ->
             documented.declaration))
-       (Type_checker.reference unit))
+       (Type_checker.reference file))
 
 (* A module with one type, which it exposes with its constructor. *)
 let boxed =
@@ -637,6 +637,7 @@ let test_what_a_file_imports () =
       Some "List";
       Some "String";
       Some "Result";
+      Some "Unit";
     ]
     (names true);
   let main = entry program in
@@ -652,6 +653,7 @@ let test_what_a_file_imports () =
       ("Option", [], [ "None"; "Some" ]);
       ("Result", [], [ "Err"; "Ok" ]);
       ("Pair", [], [ "Pair" ]);
+      ("Unit", [], [ "Unit" ]);
       ("Shape", [ "area" ], [ "Circle"; "Rectangle" ]);
       ("A", [], []);
     ]
@@ -733,6 +735,7 @@ let standard_types =
     "Option = Some as Some(a) | None as None";
     "Pair = Pair as Pair(a, b)";
     "Result = Ok as Ok(value) | Err as Err(error)";
+    "Unit = Unit as Unit";
   ]
 
 (* The types that a program declares. Those of the standard library are
@@ -1691,6 +1694,63 @@ let () =
             (files_hint "`Shape` exposes `area`, `big` and `unit`"
                (with_shape "import Shape\nmain = Shape.head"));
         ] );
+      ( "Unit",
+        [
+          test_case "the module exposes just the constructor" `Quick
+            (library_functions "Unit" ~constructors:[ "Unit" ] []);
+          test_case "the type and its one value need no import" `Quick
+            (accepts "Unit" "main : Unit = Unit");
+          test_case "a qualified name denotes the same value" `Quick
+            (accepts "Bool" "main = Unit.Unit == Unit");
+          test_case "its one pattern covers the type" `Quick
+            (has_signature "f" "fun f(x : Unit) : Bool"
+               "fun f(x) = match x with | Unit -> True end\nmain = f(Unit)");
+          test_case "a binding asks for the whole answer, more than once" `Quick
+            (has_signature "both" "fun both(f : (Int) -> Unit) : Int"
+               "fun both(f) = let Unit = f(1) Unit.Unit = f(2) in 3\nmain = 0");
+          test_case "a part can be Unit" `Quick
+            (has_signature "f" "fun f(pair : Pair<a, Unit>) : a"
+               "fun f(pair) = let Pair(x, Unit) = pair in x\nmain = 1");
+          test_case "a binding cannot discard a Result" `Quick
+            (rejects
+               "1:12: `Unit` is a constructor of `Unit`, but the value matched \
+                here is a Result<Unit, a>"
+               "main = let Unit = Ok(Unit) in 1");
+          test_case "a binding cannot discard a Result, with a hint" `Quick
+            (hints
+               "`Unit = …` checks the whole answer; use a `match` to handle \
+                both cases of the `Result`"
+               "main = let Unit = Ok(Unit) in 1");
+          test_case "a binding cannot discard an Option" `Quick
+            (hints
+               "`Unit = …` checks the whole answer; use a `match` to handle \
+                both cases of the `Option`"
+               "main = let Unit = Some(Unit) in 1");
+          test_case "a type named Unit" `Quick
+            (rejects "1:6: the type `Unit` is already defined"
+               "type Unit = Unit\nmain = Unit");
+          test_case "a copy of the standard type gets a hint" `Quick
+            (hints
+               "every file has `type Unit = Unit` without an import; leave \
+                this declaration out"
+               "type Unit = Unit\nmain = Unit");
+          test_case "a different type named Unit needs a different name" `Quick
+            (hints
+               "`Unit` is a type of the standard library, and every file has \
+                it without an import; give this one another name"
+               "type Unit = Meter | Foot\nmain = Meter");
+          test_case "a constructor of the same name in a file of the library"
+            `Quick
+            (files_reject
+               ~library:
+                 (with_bool
+                    "module Bool exposing (x)\n\
+                     type Mark = Unit\n\
+                     x = let Unit = Unit in 1")
+               "midnite/Bool.nite:3:9: only the `Unit` of the standard library \
+                can stand alone in a binding"
+               [ ("main.nite", "import Bool\nmain = Bool.x") ]);
+        ] );
       ( "pairs",
         [
           test_case "every function of Pair has its type" `Quick
@@ -2139,20 +2199,20 @@ let () =
           test_case "a foreign function" `Quick
             (files_have_signatures
                ~library:
-                 (with_unit
-                    "module Unit exposing (odd?)\n\
+                 (with_bool
+                    "module Bool exposing (odd?)\n\
                      foreign fun odd?(n : Int) : Bool")
                [ "main : Bool" ]
-               [ ("main.nite", "import Unit\nmain = Unit.odd?(1)") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.odd?(1)") ]);
           test_case "a foreign function that does not return a Bool" `Quick
             (files_reject
                ~library:
-                 (with_unit
-                    "module Unit exposing (odd?)\n\
+                 (with_bool
+                    "module Bool exposing (odd?)\n\
                      foreign fun odd?(n : Int) : Int")
-               "midnite/Unit.nite:2:29: `odd?` ends in `?`, so it returns a \
+               "midnite/Bool.nite:2:29: `odd?` ends in `?`, so it returns a \
                 Bool, but it is declared to return an Int"
-               [ ("main.nite", "import Unit\nmain = 1") ]);
+               [ ("main.nite", "import Bool\nmain = 1") ]);
         ] );
       ( "functions as values",
         [
@@ -3039,12 +3099,12 @@ let () =
                  "main : Colour";
                  "type Colour =\n  | Red\n  | Green";
                  "fun pick() : Colour";
-                 "type Unit = Unit";
+                 "type Marker = Marker";
                ]
                "main = pick()\n\
                 type Colour = Red | Green\n\
                 fun pick() = Red\n\
-                type Unit = Unit");
+                type Marker = Marker");
           test_case "a declared type in a signature" `Quick
             (signatures
                [
@@ -3266,7 +3326,7 @@ let () =
           test_case "a constructor can have the name of its type" `Quick
             (accepts "Meters" "type Meters = Meters(Float)\nmain = Meters(1.5)");
           test_case "a constructor without data named after its type" `Quick
-            (accepts "Unit" "type Unit = Unit\nmain = Unit");
+            (accepts "Marker" "type Marker = Marker\nmain = Marker");
           test_case "a type can be used before it is declared" `Quick
             (accepts "Later" "main : Later = Now\ntype Later = Now");
           test_case "a type that refers to itself" `Quick
@@ -5082,23 +5142,23 @@ let () =
           test_case "a foreign function takes an argument by name" `Quick
             (files_have_signatures
                ~library:
-                 (with_unit
-                    "module Unit exposing (pad)\n\
+                 (with_bool
+                    "module Bool exposing (pad)\n\
                      foreign fun pad(text : String, ~width : Int) : String")
                [ "main : String" ]
                [
-                 ("main.nite", "import Unit\nmain = Unit.pad(\"7\", ~width = 3)");
+                 ("main.nite", "import Bool\nmain = Bool.pad(\"7\", ~width = 3)");
                ]
                ~runs:false);
           test_case "a foreign function is checked like any other" `Quick
             (files_reject
                ~library:
-                 (with_unit
-                    "module Unit exposing (pad)\n\
+                 (with_bool
+                    "module Bool exposing (pad)\n\
                      foreign fun pad(text : String, ~width : Int) : String")
-               "main.nite:2:22: the argument `width` of `Unit.pad` is passed \
+               "main.nite:2:22: the argument `width` of `Bool.pad` is passed \
                 by name"
-               [ ("main.nite", "import Unit\nmain = Unit.pad(\"7\", 3)") ]
+               [ ("main.nite", "import Bool\nmain = Bool.pad(\"7\", 3)") ]
                ~runs:false);
         ] );
       ( "pipes",
@@ -9564,14 +9624,11 @@ main = f('a')|});
                [
                  ("A.nite", "module A exposing (T, g)\ntype T = T\ng : A.T = T");
                ]);
-          test_case "a standard module" `Quick
-            (rejects "1:8: the module `Unit` does not exist yet"
+          test_case "a standard module without functions" `Quick
+            (rejects "1:13: the module `Unit` has no value named `unit`"
                "main = Unit.unit");
-          test_case "a standard module gets a hint" `Quick
-            (hints
-               "the name is kept for the standard library, which has no such \
-                module yet"
-               "main = Unit.unit");
+          test_case "a standard module without functions gets a hint" `Quick
+            (hints "`Unit` exposes no values or functions" "main = Unit.unit");
           test_case "a standard module that is there" `Quick
             (accepts "Int" "main = Float.round(1.5)");
           test_case "a value that a standard module does not have" `Quick
@@ -9605,6 +9662,11 @@ main = f('a')|});
                (with_shape "import Shape exposing (Size)\nmain = Size.big"));
           test_case "a built-in type that is no module" `Quick
             (rejects "1:8: the module `Bool` does not exist yet"
+               "main = Bool.negate(True)");
+          test_case "a built-in type that is no module gets a hint" `Quick
+            (hints
+               "the name is kept for the standard library, which has no such \
+                module yet"
                "main = Bool.negate(True)");
           test_case "two colons, as in Rust" `Quick
             (files_reject
@@ -10718,149 +10780,149 @@ main = f('a')|});
           test_case "a type that an import lists and every file has" `Quick
             (files_reject ~library:lookalikes
                "main.nite:1:23: the type `Option` is already imported"
-               [ ("main.nite", "import Unit exposing (Option)\nmain = 1") ]);
+               [ ("main.nite", "import Bool exposing (Option)\nmain = 1") ]);
           test_case "a type that an import lists and every file has gets a hint"
             `Quick
             (files_hint ~library:lookalikes
                "every file has the `Option` of the standard library without an \
-                import; leave it out of this list, and write `Unit.Option` for \
+                import; leave it out of this list, and write `Bool.Option` for \
                 this one"
-               [ ("main.nite", "import Unit exposing (Option)\nmain = 1") ]);
+               [ ("main.nite", "import Bool exposing (Option)\nmain = 1") ]);
           test_case "that type by the name of its module" `Quick
             (files_have_signatures ~library:lookalikes
-               [ "x : Unit.Option"; "main : Option<Unit.Option>" ]
+               [ "x : Bool.Option"; "main : Option<Bool.Option>" ]
                [
                  ( "main.nite",
-                   "import Unit\nx : Unit.Option = Unit.chosen\nmain = Some(x)"
+                   "import Bool\nx : Bool.Option = Bool.chosen\nmain = Some(x)"
                  );
                ]);
           test_case "a constructor that an import brings and every file has"
             `Quick
             (files_reject ~library:lookalikes
                "main.nite:1:23: the constructor `None` is already imported"
-               [ ("main.nite", "import Unit exposing (Choice(..))\nmain = 1") ]);
+               [ ("main.nite", "import Bool exposing (Choice(..))\nmain = 1") ]);
           test_case
             "a constructor that an import brings and every file has gets a hint"
             `Quick
             (files_hint ~library:lookalikes
                "`None` is also a constructor of `Option`, a type of the \
                 standard library that every file has without an import; write \
-                `Choice` without the `(..)` here, and `Unit.None` for this one"
-               [ ("main.nite", "import Unit exposing (Choice(..))\nmain = 1") ]);
+                `Choice` without the `(..)` here, and `Bool.None` for this one"
+               [ ("main.nite", "import Bool exposing (Choice(..))\nmain = 1") ]);
           test_case "that constructor by the name of its module" `Quick
             (files_have_signatures ~library:lookalikes [ "main : List<Bool>" ]
                [
                  ( "main.nite",
-                   "import Unit exposing (Choice)\n\
-                    main = [Unit.None == Unit.Other, None == Some(1)]" );
+                   "import Bool exposing (Choice)\n\
+                    main = [Bool.None == Bool.Other, None == Some(1)]" );
                ]);
           test_case "a file of the library has only what it imports" `Quick
             (files_reject
-               ~library:(with_unit "module Unit exposing (x)\nx = Some(1)")
-               "midnite/Unit.nite:2:5: there is no constructor named `Some`"
-               [ ("main.nite", "import Unit\nmain = Unit.x") ]);
+               ~library:(with_bool "module Bool exposing (x)\nx = Some(1)")
+               "midnite/Bool.nite:2:5: there is no constructor named `Some`"
+               [ ("main.nite", "import Bool\nmain = Bool.x") ]);
           test_case "a file of the library names a module it does not import"
             `Quick
             (files_reject
                ~library:
-                 (with_unit "module Unit exposing (x)\nx = Float.round(1.5)")
-               "midnite/Unit.nite:2:5: the module `Float` is not imported"
-               [ ("main.nite", "import Unit\nmain = Unit.x") ]);
+                 (with_bool "module Bool exposing (x)\nx = Float.round(1.5)")
+               "midnite/Bool.nite:2:5: the module `Float` is not imported"
+               [ ("main.nite", "import Bool\nmain = Bool.x") ]);
           test_case "a module of the library that a file does not import" `Quick
             (files_reject
-               ~library:(with_unit "module Unit exposing (one)\none = 1")
-               "main.nite:1:8: the module `Unit` is not imported"
-               [ ("main.nite", "main = Unit.one") ]);
+               ~library:(with_bool "module Bool exposing (one)\none = 1")
+               "main.nite:1:8: the module `Bool` is not imported"
+               [ ("main.nite", "main = Bool.one") ]);
           test_case "a module of the library that is not imported gets a hint"
             `Quick
             (files_hint
-               ~library:(with_unit "module Unit exposing (one)\none = 1")
-               "a name of another module needs an import: write `import Unit` \
+               ~library:(with_bool "module Bool exposing (one)\none = 1")
+               "a name of another module needs an import: write `import Bool` \
                 above the first declaration of this file"
-               [ ("main.nite", "main = Unit.one") ]);
+               [ ("main.nite", "main = Bool.one") ]);
           test_case "a file of the library imports what it uses" `Quick
             (files_have_signatures
                ~library:
-                 (with_unit
-                    "module Unit exposing (x)\n\
+                 (with_bool
+                    "module Bool exposing (x)\n\
                      import Option exposing (Option(..))\n\
                      x = Some(1)")
                [ "main : Option<Int>" ]
-               [ ("main.nite", "import Unit\nmain = Unit.x") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.x") ]);
         ] );
       ( "foreign functions",
         [
           test_case "its type is its signature" `Quick
             (files_have_signatures ~library:foreign [ "main : Int" ]
-               [ ("main.nite", "import Unit\nmain = Unit.twice(2)") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.twice(2)") ]);
           test_case "an argument of the wrong type" `Quick
             (files_reject ~library:foreign
-               "main.nite:2:19: argument 1 of `Unit.twice` must be an Int, but \
+               "main.nite:2:19: argument 1 of `Bool.twice` must be an Int, but \
                 this is a Float"
-               [ ("main.nite", "import Unit\nmain = Unit.twice(2.5)") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.twice(2.5)") ]);
           test_case "listed in an import" `Quick
             (files_have_signatures ~library:foreign [ "main : Int" ]
                [
-                 ("main.nite", "import Unit exposing (twice)\nmain = twice(2)");
+                 ("main.nite", "import Bool exposing (twice)\nmain = twice(2)");
                ]);
           test_case "passed as a value" `Quick
             (files_have_signatures ~library:foreign
                [ "main : List<(Int) -> Int>" ]
                [
                  ( "main.nite",
-                   "import Unit\nmain = [Unit.twice, Unit.four_times]" );
+                   "import Bool\nmain = [Bool.twice, Bool.four_times]" );
                ]
                ~runs:false);
           test_case "a function of its file calls it" `Quick
             (files_have_signatures ~library:foreign [ "main : Int" ]
-               [ ("main.nite", "import Unit\nmain = Unit.four_times(2)") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.four_times(2)") ]);
           test_case "generic in what its signature leaves open" `Quick
             (files_have_signatures ~library:foreign [ "main : List<Bool>" ]
                [
                  ( "main.nite",
-                   "import Unit\n\
-                    main = [Unit.same(1, 2), Unit.same(\"a\", \"b\")]" );
+                   "import Bool\n\
+                    main = [Bool.same(1, 2), Bool.same(\"a\", \"b\")]" );
                ]);
           test_case "its constraint is asked of the arguments" `Quick
             (files_reject ~library:foreign
-               "main.nite:2:18: argument 1 of `Unit.same` must be a value that \
+               "main.nite:2:18: argument 1 of `Bool.same` must be a value that \
                 `==` can compare, but this is a function of type `(a) -> a`"
                [
                  ( "main.nite",
-                   "import Unit\nmain = Unit.same(fn (x) -> x, fn (x) -> x + 1)"
+                   "import Bool\nmain = Bool.same(fn (x) -> x, fn (x) -> x + 1)"
                  );
                ]);
           test_case "an ordering constraint" `Quick
             (files_have_signatures ~library:foreign [ "main : Float" ]
-               [ ("main.nite", "import Unit\nmain = Unit.largest(1.5, 2.5)") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.largest(1.5, 2.5)") ]);
           test_case "a foreign function that the module keeps to itself" `Quick
             (files_reject
                ~library:
-                 (with_unit
-                    "module Unit exposing (four_times)\n\
+                 (with_bool
+                    "module Bool exposing (four_times)\n\
                      foreign fun twice(n : Int) : Int\n\
                      fun four_times(n) = twice(twice(n))")
-               "main.nite:2:13: the module `Unit` has no value named `twice`"
-               [ ("main.nite", "import Unit\nmain = Unit.twice(2)") ]);
+               "main.nite:2:13: the module `Bool` has no value named `twice`"
+               [ ("main.nite", "import Bool\nmain = Bool.twice(2)") ]);
           test_case "a type that a module of the library keeps to itself" `Quick
             (files_reject
                ~library:
-                 (with_unit
-                    "module Unit exposing (one)\ntype Hidden = Hidden\none = 1")
-               "main.nite:2:16: the module `Unit` has no type named `Hidden`"
+                 (with_bool
+                    "module Bool exposing (one)\ntype Hidden = Hidden\none = 1")
+               "main.nite:2:16: the module `Bool` has no type named `Hidden`"
                [
                  ( "main.nite",
-                   "import Unit\nfun f(x : Unit.Hidden) = 1\nmain = 1" );
+                   "import Bool\nfun f(x : Bool.Hidden) = 1\nmain = 1" );
                ]);
           test_case "a constructor that a module of the library keeps to itself"
             `Quick
             (files_reject
                ~library:
-                 (with_unit
-                    "module Unit exposing (one)\ntype Hidden = Secret\none = 1")
-               "main.nite:2:13: the module `Unit` has no constructor named \
+                 (with_bool
+                    "module Bool exposing (one)\ntype Hidden = Secret\none = 1")
+               "main.nite:2:13: the module `Bool` has no constructor named \
                 `Secret`"
-               [ ("main.nite", "import Unit\nmain = Unit.Secret") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.Secret") ]);
           test_case "a constructor of a private type where a type is expected"
             `Quick
             (files_hint "`A` exposes no types"
@@ -10872,31 +10934,31 @@ main = f('a')|});
           test_case "a module of the library is told what it exposes" `Quick
             (files_hint
                ~library:
-                 (with_unit
-                    "module Unit exposing (one)\ntype Hidden = Hidden\none = 1")
-               "`Unit` exposes no types"
+                 (with_bool
+                    "module Bool exposing (one)\ntype Hidden = Hidden\none = 1")
+               "`Bool` exposes no types"
                [
                  ( "main.nite",
-                   "import Unit\nfun f(x : Unit.Hidden) = 1\nmain = 1" );
+                   "import Bool\nfun f(x : Bool.Hidden) = 1\nmain = 1" );
                ]);
           test_case "a name that is declared twice" `Quick
             (files_reject
                ~library:
-                 (with_unit
-                    "module Unit exposing (twice)\n\
+                 (with_bool
+                    "module Bool exposing (twice)\n\
                      foreign fun twice(n : Int) : Int\n\
                      fun twice(n) = n + n")
-               "midnite/Unit.nite:3:5: `twice` is already defined"
-               [ ("main.nite", "import Unit\nmain = Unit.twice(2)") ]);
+               "midnite/Bool.nite:3:5: `twice` is already defined"
+               [ ("main.nite", "import Bool\nmain = Bool.twice(2)") ]);
           test_case "a type that its signature names and nothing declares"
             `Quick
             (files_reject
                ~library:
-                 (with_unit
-                    "module Unit exposing (twice)\n\
+                 (with_bool
+                    "module Bool exposing (twice)\n\
                      foreign fun twice(n : Number) : Int")
-               "midnite/Unit.nite:2:23: there is no type named `Number`"
-               [ ("main.nite", "import Unit\nmain = Unit.twice(2)") ]);
+               "midnite/Bool.nite:2:23: there is no type named `Number`"
+               [ ("main.nite", "import Bool\nmain = Bool.twice(2)") ]);
           test_case "the ones of the standard library" `Quick
             (signatures
                [
@@ -11046,22 +11108,22 @@ main = f('a')|});
           test_case "of a module of the library, a foreign fun included" `Quick
             (files_have_docs
                ~library:
-                 (with_unit
+                 (with_bool
                     "## One thing.\n\
-                     module Unit exposing (twice, four_times)\n\
+                     module Bool exposing (twice, four_times)\n\
                      ## Twice a number.\n\
                      foreign fun twice(n : Int) : Int\n\
                      ## Four times a number.\n\
                      fun four_times(n) = twice(twice(n))")
                [
-                 ( "Unit",
+                 ( "Bool",
                    Some "One thing.",
                    [
                      ("twice", "Twice a number.");
                      ("four_times", "Four times a number.");
                    ] );
                ]
-               [ ("main.nite", "import Unit\nmain = Unit.four_times(1)") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.four_times(1)") ]);
           test_case "a program without any" `Quick
             (files_have_docs []
                [
