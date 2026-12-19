@@ -106,6 +106,80 @@ including the newline, with characters that can straddle a write.
   > EOF
   $ midnite run long_line.nite | node -e 'const line = require("node:fs").readFileSync(0, "utf8"); if (line !== "!" + "😀".repeat(100000) + "\n") process.exit(1);'
 
+The same greeting asks for a name. Each `Ok` binding waits for its own
+answer. The transcript records no read when the prompt fails, and no
+second write at end of input.
+
+  $ midnite check command/Ask.nite
+  fun greet() uses C.Read, C.Write : Result<Unit, C.Error>
+  fun start() uses C.Read, C.Write : Cli.Exit
+  main : Cli.Program<() uses C.Read, C.Write -> Cli.Exit>
+  $ midnite run command/transcript.nite
+  [Pair(Ok(Unit), ["What is your name?", "read", "Hello, Ada!"]), Pair(Err(C.EndOfInput), ["What is your name?", "read"]), Pair(Err(C.OutputClosed), ["What is your name?"])]
+  $ printf '  Ada  \r\n' | midnite run command/Ask.nite
+  What is your name?
+  Hello, Ada!
+  $ printf '\n' | midnite run command/Ask.nite
+  What is your name?
+  Hello, Guest!
+  $ midnite run command/Ask.nite </dev/null 2>err.txt
+  What is your name?
+  [1]
+  $ cat err.txt
+  No name given.
+  $ midnite run command/Ask.nite 0>unreadable.txt 2>err.txt
+  What is your name?
+  [1]
+  $ cat err.txt
+  Could not read a name.
+
+A prompt must arrive before we send a name, and a complete line must be
+answered without waiting for the end of the input stream.
+
+  $ node --input-type=module -e '
+  > import { spawn } from "node:child_process";
+  > const child = spawn("midnite", ["run", "command/Ask.nite"], { stdio: ["pipe", "pipe", "inherit"] });
+  > const timeout = setTimeout(() => {
+  >   console.error("no reply before end of input");
+  >   child.stdin.end();
+  > }, 10000);
+  > let output = "";
+  > child.stdout.setEncoding("utf8");
+  > child.stdout.on("data", text => {
+  >   output += text;
+  >   if (output === "What is your name?\n") child.stdin.write("Lin\n");
+  > });
+  > child.on("close", status => {
+  >   clearTimeout(timeout);
+  >   process.stdout.write(output);
+  >   process.exitCode = status;
+  > });
+  > '
+  What is your name?
+  Hello, Lin!
+
+A bad line is consumed, not replaced or allowed to spoil the next line.
+A final line need not end with a newline. Exercise both a character and
+CRLF across reads, and preserve a byte order mark, NUL and a lone CR.
+
+  $ printf 'one\n\377\nthree\r\n\nlast' | midnite run command/lines.nite
+  [one]
+  invalid
+  [three]
+  []
+  [last]
+  $ midnite run command/lines.nite </dev/null
+  $ node --input-type=module -e '
+  > import { execFileSync } from "node:child_process";
+  > import assert from "node:assert/strict";
+  > const a = "a".repeat(8191);
+  > const b = "!" + "😀".repeat(50000);
+  > const last = "\uFEFFlast\0\r";
+  > const input = Buffer.concat([Buffer.from(a + "\r\n" + b + "\n"), Buffer.from([0xc0, 0x80, 10]), Buffer.from(last)]);
+  > const output = execFileSync("midnite", ["run", "command/lines.nite"], { input });
+  > assert.deepEqual(output, Buffer.from(`[${a}]\n[${b}]\ninvalid\n[${last}]\n`));
+  > '
+
 A Float is printed with a decimal point and a Bool as its constructor.
 
   $ midnite run numbers.nite
@@ -3118,7 +3192,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 138 examples of the standard library are `True`
+  The 140 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

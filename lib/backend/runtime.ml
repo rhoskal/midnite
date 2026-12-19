@@ -23,13 +23,14 @@ type helper =
   | Compare
   | Perform
   | Retry_io
+  | Line_reader
   | Write_line
 
 let all =
   [
     Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
-    Is_int; Is_float; Compare; Perform; Retry_io; Write_line;
+    Is_int; Is_float; Compare; Perform; Retry_io; Line_reader; Write_line;
   ]
 [@@ocamlformat "disable"]
 
@@ -59,6 +60,7 @@ let name helper =
   | Compare -> "$compare"
   | Perform -> "$perform"
   | Retry_io -> "$retry_io"
+  | Line_reader -> "$line_reader"
   | Write_line -> "$write_line"
 
 let requires helper =
@@ -69,7 +71,7 @@ let requires helper =
   | Take | Drop -> [ Offset ]
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
-  | Write_line -> [ Retry_io ]
+  | Line_reader | Write_line -> [ Retry_io ]
   | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty | Cons | Length
   | Offset | Space | Is_int | Is_float | Compare | Perform | Retry_io ->
       []
@@ -353,6 +355,65 @@ function $retry_io(error) {
     return true;
   }
   return error.code === "EINTR";
+}
+|}
+  | Line_reader ->
+      (* Keep read-ahead in the handler. Split at LF before decoding: a read
+         can finish inside a character or deliver several lines at once, and
+         a bad line must not lose the next one. [ignoreBOM] keeps U+FEFF as
+         data even at the start of a line. *)
+      {|function $line_reader() {
+  const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const buffer = Buffer.alloc(8192);
+  let unread = buffer.subarray(0, 0);
+  return () => {
+    const parts = [];
+    let newline = false;
+    while (true) {
+      if (unread.length === 0) {
+        let count;
+        try {
+          count = $fs.readSync(0, buffer, 0, buffer.length, null);
+        } catch (error) {
+          if ($retry_io(error)) {
+            continue;
+          }
+          if (error.syscall !== "read") {
+            throw error;
+          }
+          return $Result.Err($Console.ReadFailed);
+        }
+        if (count === 0) {
+          if (parts.length === 0) {
+            return $Result.Err($Console.EndOfInput);
+          }
+          break;
+        }
+        unread = buffer.subarray(0, count);
+      }
+      const end = unread.indexOf(10);
+      if (end !== -1) {
+        parts.push(unread.subarray(0, end));
+        unread = unread.subarray(end + 1);
+        newline = true;
+        break;
+      }
+      parts.push(Buffer.from(unread));
+      unread = buffer.subarray(0, 0);
+    }
+    let bytes = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+    if (newline && bytes[bytes.length - 1] === 13) {
+      bytes = bytes.subarray(0, -1);
+    }
+    try {
+      return $Result.Ok(utf8.decode(bytes));
+    } catch (error) {
+      if (error.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") {
+        throw error;
+      }
+      return $Result.Err($Console.InvalidUtf8);
+    }
+  };
 }
 |}
   | Write_line ->

@@ -1,0 +1,18 @@
+import Ask
+import Console as C
+
+fun trial(input, output) =
+  let
+    Pair(answer, events) =
+      handle Ask.greet() with log = []
+      | C.read_line() -> Pair(input, "read" :: log)
+      | C.write_line(text) -> Pair(output, text :: log)
+      end
+  in
+  Pair(answer, List.reverse(events))
+
+main =
+  [ trial(Ok("Ada"), Ok(Unit))
+  , trial(Err(C.EndOfInput), Ok(Unit))
+  , trial(Ok("skipped"), Err(C.OutputClosed))
+  ]

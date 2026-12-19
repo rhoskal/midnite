@@ -10,7 +10,7 @@ including effect groups, operation signatures, `uses` and
 built. The JavaScript backend compiles operations and passes
 [the caller's handlers](#calling-convention). `midnite run` launches
 [managed programs](#managed-programs) and supplies
-[console output](language.md#the-console). Input and files are still planned.
+[console input and output](language.md#the-console). Files are still planned.
 See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
@@ -93,12 +93,21 @@ Result<c, b>) : Result<Pair<a, c>, b>`. Notice why the failure branch builds
   arguments**. To avoid the second read on failure, put the calls on the
   right of two successive `<-` bindings instead.
 
-Here is how this will work with the proposed console operations. `ask`
+Here is how this works with the [console](language.md#the-console). `ask`
 prompts, reads and trims a name. A blank name falls back to `Guest`. Failure
 to read a name skips the final write. Extracting the inner block into a pure
 function changes neither case.
 
 ```midnite
+import Console
+
+fun ask(prompt) =
+  let
+    Ok(Unit) <- Console.write_line(prompt)
+    Ok(line) <- Console.read_line()
+  in
+  Ok(String.trim(line))
+
 fun badge() =
   let
     Ok(first) <- ask("First name?")
@@ -796,8 +805,12 @@ for every instantiation.
    - **[Console output](language.md#the-console) (built).** A host handler
      for `Console.Write`. The greeting runs unchanged under the host or a
      Midnite handler.
-   - **Input and files (planned).** Read a line from the console and run
-     the index generator against the filesystem without a translator.
+   - **Console input (built).** A separate `Console.Read` group. The
+     [interactive greeting](../test/cli.t/command/Ask.nite) needs both
+     groups. Its [transcript](../test/cli.t/command/transcript.nite) needs
+     neither.
+   - **Files (planned).** Run the index generator against the filesystem
+     without a translator.
 6. **Structured concurrency later.** Suspension, scheduling, cancellation,
    resource lifetimes and how child tasks inherit handlers are not settled.
    Neither concurrency nor a type class mechanism is a prerequisite here.
@@ -848,7 +861,10 @@ With standard output open only for reading the program gets
 `Err(Console.OutputClosed)` and chooses its exit. With an unsupported
 [group of the same name](../test/cli.t/command/unsupported.nite) it never
 starts, not even for a supported write that would come first. A pipe
-carries a line of 400,002 bytes, including its final newline.
+carries a line of 400,002 bytes, including its final newline. An interactive
+prompt is answered without closing the input. The [line reader](../test/cli.t/command/lines.nite)
+checks blank lines, invalid UTF-8 followed by good input, a line longer than
+the buffer and a final line without a newline.
 
 The tests also compare
 [twelve traces](../test/cli.t/evaluation.nite) from a recording callback

@@ -74,6 +74,9 @@ type helper =
   | Retry_io
       (** [$retry_io(error)]: whether to try the same input or output again,
           waiting briefly if the descriptor is not ready. *)
+  | Line_reader
+      (** [$line_reader()]: make the host answer for [Console.read_line]. Its
+          buffer of bytes after a newline belongs to this handler. *)
   | Write_line
       (** [$write_line(text)]: the host answer for [Console.write_line]. Only in
           the runner, which imports Node's [fs] and the library modules that

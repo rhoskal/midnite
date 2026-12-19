@@ -1651,6 +1651,11 @@ type provider = {
 
 let providers =
   [
+    ( "Console.Read",
+      {
+        library = [ "Console"; "Result" ];
+        answers = [ ("read_line", Runtime.Line_reader) ];
+      } );
     ( "Console.Write",
       {
         library = [ "Console"; "Result"; "Unit" ];
@@ -1697,12 +1702,14 @@ let run_main ~entry (action : Type_checker.action) =
   in
   let frame =
     let group (name, provider) =
-      let answers =
-        List.map
-          (fun (_, helper) -> Js.Ident (Runtime.name helper))
-          provider.answers
+      let answer (_, helper) =
+        let value = Js.Ident (Runtime.name helper) in
+        (* A fresh input buffer for this handler, not for each read. *)
+        match helper with
+        | Runtime.Line_reader -> Js.Call (value, [])
+        | _ -> value
       in
-      (name, Js.Array answers)
+      (name, Js.Array (List.map answer provider.answers))
     in
     match selected with
     | [] -> []

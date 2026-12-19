@@ -7,7 +7,7 @@ fun start() =
   match Console.write_line("Hello, Midnite!") with
   | Ok(Unit) -> Cli.Success
   | Err(Console.OutputClosed) -> Cli.Failure("The output is closed.")
-  | Err(Console.WriteFailed) -> Cli.Failure("Could not write the greeting.")
+  | Err(_) -> Cli.Failure("Could not write the greeting.")
   end
 
 main = Cli.program(start)

@@ -517,8 +517,8 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
             match modules.example_of with
             | Some documented ->
                 Printf.sprintf
-                  "an example sees the standard library and the module that it \
-                   documents, `%s`, and no other module yet"
+                  "an example sees only the default imports and the module \
+                   that it documents, `%s`"
                   documented
             | None ->
                 Printf.sprintf
@@ -555,8 +555,8 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
                name.name.node (Option.get modules.own))
           "a module does not qualify its own names"
       else if Name_set.mem qualifier.node modules.standard then
-        (* A file of the library, which has no import that it does not
-           write. *)
+        (* Only the default modules are imported without saying so, and a
+           file of the library has to import even those itself. *)
         not_imported ()
       else if List.mem qualifier.node Loader.reserved then
         Diagnostics.fail qualifier.location

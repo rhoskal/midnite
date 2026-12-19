@@ -8,8 +8,8 @@ and constraints on what they are generic in, in one file or in several
 and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. The compiler checks [what a call needs](#invocation-requirements)
 and compiles operations as functions. [Handlers](#handlers) answer them.
-A [command-line program](#command-line-programs) can write to the console
-and return an exit status.
+A [command-line program](#command-line-programs) can read and write lines
+of text and return an exit status.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -1022,9 +1022,10 @@ main : Cli.Program<() uses Console.Write -> Cli.Exit>
 ### The console
 
 `midnite run` supplies an outermost handler for the standard
-[`Console.Write`](library/Console.md) group. A group of the same name in
-another module is not that group. A handler in the program can take the
-place of the host, or call the operation in its answer to pass it on.
+[`Console.Read` and `Console.Write`](library/Console.md) groups, just the
+ones the action needs. A group of the same name in another module is not
+that group. A handler in the program can take the place of the host, or
+call the operation in its answer to pass it on.
 
 `Console.write_line(text)` writes the text as UTF-8 followed by `\n` to
 standard output. It returns `Ok(Unit)` or `Err(problem)` with a
@@ -1045,6 +1046,31 @@ main =
 Now `midnite run` prints `Pair(Cli.Success, ["Hello, Midnite!"])`. Even
 without `Cli.program`, this `main` is legal: the handler makes the call
 pure. See also [a handler that forwards](../test/cli.t/command/forward.nite).
+
+`Console.read_line()` reads one line from standard input. It returns
+`Ok(text)` without the final `\n` or `\r\n`. A `\r` on its own is data. So
+is a byte order mark. A blank line gives `Ok("")`. The last line can end
+without a newline. When nothing is left, the answer is
+`Err(Console.EndOfInput)`. A line that is not UTF-8 gives
+`Err(Console.InvalidUtf8)` and the next read starts on the next line.
+Other failures to read give `Err(Console.ReadFailed)`.
+
+Both operations use the same error type, so the steps of this
+[fallible block](#fallible-bindings) agree:
+
+```
+fun greet() =
+  let
+    Ok(Unit) <- Console.write_line("What is your name?")
+    Ok(line) <- Console.read_line()
+  in
+  Console.write_line("Hello, " <> line <> "!")
+```
+
+The type is `fun greet() uses Console.Read, Console.Write : Result<Unit,
+Console.Error>`. If the prompt fails there is no read. If the read fails
+there is no greeting. Compare [a command](../test/cli.t/command/Ask.nite)
+with [a transcript](../test/cli.t/command/transcript.nite) of the same calls.
 
 ## Type declarations
 
@@ -2363,7 +2389,7 @@ main = Float.round(Shape.area(Circle(2.0)))
 ```
 
 `midnite run report.nite` prints `12`. `Float` is a module of the
-[standard library](#the-standard-library), which every file has without an
+[standard library](#the-standard-library) that every file has without an
 import.
 
 A module can be in a directory, which puts a dot in its name, and an import
@@ -2824,7 +2850,7 @@ differences:
 | `Shape.area(` | What a file says of an expression that is cut short, with `the end of the example` in place of the end of the file |
 | `area(Shape.unit) == 1.0` | That there is no function named `area` in scope, and that `Shape` exposes `area`: write `Shape.area`. Nothing is said of an import, since an example has none to change |
 | `Circle.area(Circle.unit) == 1.0` in a doc comment of `Geometry.Circle` | That an example writes the whole name of a module: write `Geometry.Circle.area` |
-| `Drawing.width == 2` in a doc comment of `Shape` | That the module `Drawing` is not imported: an example sees the standard library and the module that it documents, `Shape`, and no other module yet |
+| `Drawing.width == 2` in a doc comment of `Shape` | That the module `Drawing` is not imported: an example sees only the default imports and the module that it documents, `Shape` |
 | `List.first([]) == None` | What a file says of a comparison whose type is not known, with `nothing in this example says` in place of the name of a declaration |
 
 ## Generated documentation
@@ -4062,8 +4088,8 @@ contains the host answers. Otherwise it prints `main`. For a list or a
 value of a declared type that small module holds a `$show` helper and a
 description of the types that `main` is made of, because JavaScript cannot
 tell an `Int` from a `Float`. A second script starts it on the thread with
-the larger stack and reports a
-failure in one line. `midnite build` emits none of this.
+the larger stack and reports a failure in one line. `midnite build` emits
+none of this.
 
 ## Failures at run time
 
@@ -4190,7 +4216,7 @@ What happens to the indentation of the lines is not decided.
 
 ### Host operations and native code
 
-- **Console input and file operations are planned.** See the
+- **File operations are planned.** See the
   [implementation plan](effects.md#implementation-plan).
 - **Native code is the real target,** generated by hand rather than through
   LLVM. JavaScript is the stepping stone, and its limits are not the

@@ -33,7 +33,8 @@ main : Int =
 
 For a [command-line program](docs/language.md#command-line-programs), try
 `just run run test/cli.t/command/Greeting.nite`. Its `main` is a value too:
-`Cli.program(start)` leaves the call to `start` to the host.
+`Cli.program(start)` leaves the call to `start` to the host. The
+[interactive greeting](test/cli.t/command/Ask.nite) asks for a name.
 
 See [docs/language.md](docs/language.md) for what the language supports so far,
 [docs/library](docs/library/index.md) for the reference of the standard

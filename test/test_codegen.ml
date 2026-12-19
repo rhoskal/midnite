@@ -510,9 +510,25 @@ main = Cli.program(start)|}
        {|$Cli.run($entry.main, { groups: { "Console.Write": [$write_line] } })|}
        script);
   check bool "only the host imports node:fs" true (contains "node:fs" script);
+  check bool "a writer needs no reader" false (contains "$line_reader" script);
   List.iter
     (fun (name, source) -> check bool name false (contains "node:" source))
     (("entry", compiled.entry) :: compiled.modules)
+
+let test_input_frame () =
+  let script =
+    runner
+      {|import Cli
+import Console exposing (Read(..))
+fun start() = match read_line() with | Ok(line) -> Cli.Failure(line) | Err(_) -> Cli.Success end
+main = Cli.program(start)|}
+  in
+  check bool "one line reader in the frame, not one per call" true
+    (contains
+       {|$Cli.run($entry.main, { groups: { "Console.Read": [$line_reader()] } })|}
+       script);
+  check bool "a reader needs no writer" false (contains "$write_line" script);
+  check bool "a reader needs no Unit" false (contains "$Unit" script)
 
 (* The runner is a module of its own, so it shares no name with the program:
    whatever the program defines, the runner reaches [console] all the same. *)
@@ -5198,6 +5214,7 @@ export { main };
             test_runner_prints_main;
           test_case "runs a command through Cli" `Quick test_run_command;
           test_case "the host is the outermost handler" `Quick test_host_frame;
+          test_case "a reader without a writer" `Quick test_input_frame;
           test_case "includes the modules the runner needs" `Quick
             test_runner_imports_library;
           test_case "is an import and a line" `Quick
