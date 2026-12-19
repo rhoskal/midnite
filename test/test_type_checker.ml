@@ -13364,6 +13364,97 @@ main = f('a')|});
                 float_to_string = Float.to_string\n\
                 main = 1");
         ] );
+      ( "structured concurrency",
+        [
+          test_case "Task needs an import" `Quick
+            (rejects "1:8: the module `Task` is not imported"
+               "main = Task.yield()");
+          test_case "a race between pure jobs is not pure" `Quick
+            (rejects
+               "2:8: this needs `Task.Concurrent`, but computing the top-level \
+                value `main` must be pure"
+               "import Task\nmain = Task.race(fn () -> True, fn () -> False)");
+          test_case "a scheduler has no operation to handle" `Quick
+            (hints
+               "use `T.simulate(fn () -> …)` for a pure simulation, or run the \
+                jobs inside the action of a command-line program"
+               "import Task as T exposing (Concurrent)\nmain = T.yield()");
+          test_case "handling time does not supply a scheduler" `Quick
+            (rejects
+               "2:15: this needs `Task.Concurrent`, but computing the \
+                top-level value `main` must be pure"
+               "import Task\n\
+                main = handle Task.timeout(fn () -> 0, ~milliseconds = 1) with \
+                | Task.sleep(_) -> Unit end");
+          test_case "a simulation cannot read a file, even over an empty list"
+            `Quick
+            (rejects
+               "3:44: this needs `File.Read`, which the signature does not \
+                allow"
+               "import Task\n\
+                import File\n\
+                main = Task.simulate(fn () -> Task.map([], File.read, ~limit = \
+                1))");
+          test_case "cleanup contributes requirements too" `Quick
+            (rejects
+               "3:72: this needs `File.Read`, which the signature does not \
+                allow"
+               "import Task\n\
+                import File\n\
+                main = Task.simulate(fn () -> Task.ensure(Task.yield, fn () -> \
+                let x = File.read(\"x\") in Unit))");
+          test_case "jobs share an allowance unless one also escapes" `Quick
+            (signatures
+               [
+                 "fun later(x : () uses e -> a, y : () uses e -> b) : () uses \
+                  T.Concurrent, e -> Pair<a, b>";
+                 "fun split(x : () uses e -> a, y : () uses h -> b) uses \
+                  T.Concurrent, e, h : Pair<Pair<a, b>, () uses e -> a>";
+                 "fun union() uses C.Read, F.Read, T.Concurrent : \
+                  Pair<Result<String, F.Error>, Result<String, C.Error>>";
+                 "fun limited(paths : List<String>) uses F.Read, T.Concurrent \
+                  : List<Result<String, F.Error>>";
+                 "fun delay() uses T.Wait : Unit";
+                 "fun timed() uses C.Read, T.Concurrent, T.Wait : \
+                  Option<Result<String, C.Error>>";
+                 "fun release(job : () uses e -> a, cleanup : () uses e -> \
+                  Unit) uses e : a";
+                 "fun saved() : Pair<(String) uses F.Read -> Result<String, \
+                  F.Error>, () uses C.Read -> Result<String, C.Error>>";
+                 "fun restricted(job : () uses e -> a) uses T.Concurrent, e : \
+                  Pair<a, a> where e fits (F.Read)";
+                 "fun borrow() uses T.Concurrent : Pair<Int, Int>";
+                 "main : Int";
+               ]
+               {|import Task as T
+import Console as C
+import File as F
+fun later(x, y) = fn () -> T.both(x, y)
+fun split(x, y) = Pair(T.both(x, y), x)
+fun union() = T.both(fn () -> F.read("x"), C.read_line)
+fun limited(paths) = paths |> T.map(F.read, ~limit = 4)
+fun delay() = T.sleep(4)
+fun timed() = T.timeout(C.read_line, ~milliseconds = 20)
+fun release(job, cleanup) = T.ensure(job, cleanup)
+fun saved() = T.simulate(fn () -> T.both(fn () -> F.read, fn () -> C.read_line))
+fun restricted(job : () uses e -> a) uses T.Concurrent, e : Pair<a, a> where e fits (F.Read) = T.both(job, job)
+fun borrow() = restricted(fn () -> 0)
+main = 0|});
+          test_case "the action needs the scheduler by its defining name" `Quick
+            (action_needs
+               (Some
+                  [
+                    ("Task.Concurrent", "T.Concurrent"); ("Task.Wait", "T.Wait");
+                  ])
+               [
+                 ( "test.nite",
+                   {|import Cli
+import Task as T
+fun start() = let result = T.timeout(T.yield, ~milliseconds = 10) in Cli.Success
+main = Cli.program(start)|}
+                 );
+               ]);
+        ] );
       ( "command-line programs",
         [
           test_case "Cli needs an import" `Quick

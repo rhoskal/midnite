@@ -42,6 +42,12 @@
     the full name of its group, its place in that group and its arguments.
     Merely referring to the operation does no lookup.
 
+    A general call can return an immediate value or a private request to wait.
+    Where there is more to do after it, a generator saves the caller's place,
+    including already evaluated operands. [$step] runs through immediate answers
+    without a scheduler. In a tail position the request itself can be returned,
+    without a suspended caller.
+
     A [handle] calls an arrow function for the target with a fresh frame. The
     frame has the enclosing handlers as its parent, and one array of answers for
     each group, in the group's declaration order. [$perform] calls the selected
@@ -55,7 +61,8 @@
     answer gets its own [const] copy so a function returned from it keeps a
     snapshot. After evaluating the answer, update the parameter and give only
     the first part of the pair to the operation's caller. After the target
-    returns, pair its result with the final state.
+    returns, pair its result with the final state. All groups in the same
+    stateful frame take turns, including when an answer suspends.
 
     A module of the standard library becomes an ES module like any other, in a
     directory of its own, and it is part of the output only when a file of the
@@ -122,9 +129,9 @@
     A parameter that a function made in the loop reads is copied at the start of
     every turn, so that the function finds the value it was made with.
 
-    Any other call is a JavaScript call, so a function that calls itself and
-    then does something with the answer can go no deeper than the JavaScript
-    stack. One that walks a list that way goes as deep as the list is long.
+    Other calls use the JavaScript stack between waits. On a wait the unfinished
+    callers are saved and the scheduler resumes them in a loop, so resuming them
+    needs no stack proportional to their number.
 
     Both [Int] and [Float] are JavaScript numbers for now, so an [Int] is only
     exact up to 2^53 - 1. Integer literals beyond that are rejected here.
@@ -144,7 +151,7 @@ val implemented : string list
 
 val provided : (string * string list) list
 (** The effect groups [midnite run] can answer, each under its full name with
-    its operations in slot order. *)
+    its operations in slot order. A [foreign effect] has no operations. *)
 
 type compiled = {
   entry : string;  (** The ES module of the entry. *)
@@ -190,7 +197,9 @@ val generate_run :
     once with an outermost handler for the required groups. A group that the
     host cannot supply is an error before execution. The answers live only in
     this runner, never in an ES module from {!generate_program}. File operations
-    use the channel from {!launcher}, or return [File.Denied] without one.
+    use the channel from {!launcher}, or return [File.Denied] without one. For
+    an action with requirements, drive the root job and its children on the host
+    event loop and join them before reporting the exit.
 
     A [main] that is a [String] is printed as the text it is. Any other value is
     printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]

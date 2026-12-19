@@ -72,5 +72,7 @@ val run_node :
     grants for the file host, both empty by default. Only a run with grants gets
     a file channel. The result is the exit code of [node], and with
     [~capture:true] what it wrote to standard output, which is otherwise the
-    empty text and goes where the output of the command goes. An [Error] is a
-    file that could not be written, or [node] itself not being there. *)
+    empty text and goes where the output of the command goes. Without [capture],
+    an interrupt is forwarded to the child, which can finish cleanup before
+    exiting. An [Error] is a file that could not be written, or [node] itself
+    not being there. *)

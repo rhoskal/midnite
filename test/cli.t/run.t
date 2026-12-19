@@ -3083,6 +3083,7 @@ The reference of the standard library comes out of the compiler.
   Pair.md
   Result.md
   String.md
+  Task.md
   Unit.md
   index.md
   $ cat reference/library/Pair.md
@@ -3370,7 +3371,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 146 examples of the standard library are `True`
+  The 158 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

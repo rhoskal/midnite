@@ -37,6 +37,7 @@ let run file read write : (unit, string) result =
       in
       match status with
       | 0 -> Ok ()
+      | 130 -> exit 130
       | status when status = Backend.Codegen.application_failure ->
           (* The application has reported its own failure. Returning an
              [Error] would add a message and give Cmdliner's status 123. *)
@@ -49,7 +50,10 @@ let cmd =
     "Run the command-line program in $(b,main) or print its value with Node.js"
   in
   let exits =
-    Cmd.Exit.(info 1 ~doc:"The program returned $(b,Cli.Failure)." :: defaults)
+    Cmd.Exit.(
+      info 1 ~doc:"The program returned $(b,Cli.Failure)."
+      :: info 130 ~doc:"The program was interrupted."
+      :: defaults)
   in
   let man =
     [

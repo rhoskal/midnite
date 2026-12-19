@@ -39,6 +39,9 @@ type expr =
   | Conditional of expr * expr * expr  (** [condition ? a : b] *)
   | Call of expr * expr list
   | Arrow of string list * arrow_body  (** [(params) => body] *)
+  | Generator of stmt list  (** [(function* () { … })()], a fresh iterator. *)
+  | Yield of expr  (** [(yield value)], inside a generator. *)
+  | Await of expr  (** [await value], at the top level of the runner. *)
 
 and arrow_body =
   | Expression of expr  (** [(x) => x + 1] *)

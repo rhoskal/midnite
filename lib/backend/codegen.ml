@@ -9,7 +9,8 @@ let max_safe_integer = 9007199254740991L
    needs no handlers. Everything else, including an indirect call, can take
    the caller's handlers after the ordinary arguments. *)
 type implementation =
-  | Foreign of string * int
+  | Foreign of string * int * bool
+      (** Name, arity, needs the caller's handlers. *)
   | Operation of string * int  (** The defining group and the slot in it. *)
   | Pure
   | General
@@ -52,6 +53,8 @@ type context = {
   handlers : bool ref option;
       (** [None] at top level and in a known pure invocation. Otherwise the flag
           says whether this body has used its handler parameter. *)
+  suspends : bool ref;
+      (** Whether the current block has to keep a continuation for a call. *)
   used : (string, unit) Hashtbl.t;
       (** The modules whose ES module the file reaches into. *)
   temporaries : int ref;
@@ -67,17 +70,6 @@ let handlers context =
       Js.Ident handler_parameter)
     context.handlers
 
-(* Each [fun], [fn] and answer has its own handler parameter, never the
-   one in scope when it was made. In contrast, a block standing for a [let]
-   or [match] belongs to the enclosing invocation. Omit a parameter the
-   body never reads. *)
-let invocation context ~pure params compile =
-  let used = ref false in
-  let handlers = if pure then None else Some used in
-  let compiled = compile { context with handlers } in
-  let params = if !used then params @ [ handler_parameter ] else params in
-  (params, compiled)
-
 (* Refer to a runtime helper, noting that the module has to include it. *)
 let helper context (wanted : Runtime.helper) : Js.expr =
   let rec need helper =
@@ -88,6 +80,44 @@ let helper context (wanted : Runtime.helper) : Js.expr =
   in
   need wanted;
   Js.Ident (Runtime.name wanted)
+
+(* In a pure invocation any waiting is confined to a local interpreter.
+   Elsewhere a call can give its answer now or park. Only a caller with
+   something left to do needs a continuation. The JavaScript generator
+   saves the evaluation position, including partially evaluated operands;
+   [$step] drives straight through immediate answers. *)
+let waiting context ~tail call =
+  match context.handlers with
+  | None -> call
+  | Some _ when tail -> call
+  | Some _ ->
+      context.suspends := true;
+      Js.Yield call
+
+let block context compile =
+  let suspends = ref false in
+  let statements = compile { context with suspends } in
+  if !suspends then
+    [
+      Js.Return
+        (Js.Call (helper context Runtime.Step, [ Js.Generator statements ]));
+    ]
+  else statements
+
+(* Each [fun], [fn] and answer has its own handler parameter, never the
+   one in scope when it was made. Omit a parameter the body never reads. *)
+let invocation context ~pure params compile =
+  let used = ref false in
+  let handlers = if pure then None else Some used in
+  let compiled = block { context with handlers } compile in
+  let params = if !used then params @ [ handler_parameter ] else params in
+  (params, compiled)
+
+(* A block for an expression in the middle of another has its own returns
+   but belongs to the enclosing invocation. *)
+let immediate context ~tail params arguments compile =
+  let body = Js.Block (block context compile) in
+  waiting context ~tail (Js.Call (Js.Arrow (params, body), arguments))
 
 (* The name that a module exports [identifier] under. It is the Midnite name,
    except that no JavaScript name holds a [?]: [empty?] is [empty$q]. A [$]
@@ -255,7 +285,17 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     | [ text; other ] -> Js.Call (Js.Member (text, string_method), [ other ])
     | _ -> invalid_arg (Printf.sprintf "Codegen: %s takes two arguments" name)
   in
+  let runtime wanted context arguments =
+    Js.Call (helper context wanted, arguments)
+  in
   [
+    ("Task.together", runtime Together);
+    ("Task.map", runtime Map_jobs);
+    ("Task.race", runtime Race);
+    ("Task.pause", runtime Pause);
+    ("Task.delay", runtime Delay);
+    ("Task.ensure", runtime Ensure);
+    ("Task.schedule", runtime Schedule);
     ( "Int.to_float",
       fun _ arguments ->
         match arguments with
@@ -383,7 +423,7 @@ let implementations files =
         (fun (foreign : Ast.foreign_decl) ->
           let name = key foreign.name.node in
           Hashtbl.replace known name
-            (Foreign (name, List.length foreign.params)))
+            (Foreign (name, List.length foreign.params, foreign.uses <> [])))
         file.foreign;
       List.iter
         (fun (group : Ast.effect_decl) ->
@@ -417,7 +457,7 @@ let implementation context (expr : Ast.expr) =
 
 let foreign_function context expr =
   match implementation context expr with
-  | Foreign (key, arity) -> Some (key, arity)
+  | Foreign (key, arity, general) -> Some (key, arity, general)
   | Pure | Operation _ | General -> None
 
 (* An operation and every handler that answers it must agree on this
@@ -436,11 +476,14 @@ let foreign_call context key arguments : Js.expr =
 (* A foreign function used as a value. It has no JavaScript function of its
    own to refer to, so one is written on the spot around the code that a call
    compiles to. *)
-let foreign_value context (key, arity) : Js.expr =
+let foreign_value context (key, arity, general) : Js.expr =
   let parameters =
     match arity with
     | 1 -> [ "x" ]
     | _ -> List.init arity (fun index -> Printf.sprintf "x%d" (index + 1))
+  in
+  let parameters =
+    if general then parameters @ [ handler_parameter ] else parameters
   in
   Js.Arrow
     ( parameters,
@@ -742,41 +785,44 @@ let rec expression context (expr : Ast.expr) : Js.expr =
               | Positional _ | Named _ ->
                   invalid_arg "Codegen: a change without the name of its field")
             changes )
-  | Call _ | Pipe _ -> (
-      (* An argument with a name is in the place of its field, which the type
-         checker has seen to, and the value before a [|>] comes first. *)
-      match called expr with
-      | Some (callee, arguments) -> (
-          let arguments = List.map (expression context) arguments in
-          match implementation context callee with
-          | Foreign (key, _) -> foreign_call context key arguments
-          | Pure -> Js.Call (expression context callee, arguments)
-          | General | Operation _ ->
-              let args =
-                match handlers context with
-                | None -> arguments
-                | Some parent -> arguments @ [ parent ]
-              in
-              Js.Call (expression context callee, args))
-      | None -> invalid_arg "Codegen: a call that calls nothing")
+  | Call _ | Pipe _ -> call context ~tail:false expr
   | If (condition, then_branch, else_branch) ->
       Js.Conditional
         ( expression context condition,
           expression context then_branch,
           expression context else_branch )
   | Handle { target; state; branches; _ } ->
-      handle context target state branches
+      handle context ~tail:false target state branches
   | Let _ | Match _ ->
       (* Statements standing in for an expression: an arrow function that is
          called on the spot. *)
-      Js.Call (Js.Arrow ([], Js.Block (body context None expr)), [])
+      immediate context ~tail:false [] [] (fun context ->
+          body context None expr)
   | Lambda (params, definition) -> arrow context (parameters params) definition
+
+and call context ~tail expr =
+  let callee, arguments = Option.get (called expr) in
+  let arguments = List.map (expression context) arguments in
+  let general apply =
+    let args =
+      match handlers context with
+      | None -> arguments
+      | Some parent -> arguments @ [ parent ]
+    in
+    waiting context ~tail (apply args)
+  in
+  let direct args = Js.Call (expression context callee, args) in
+  match implementation context callee with
+  | Foreign (key, _, false) -> foreign_call context key arguments
+  | Foreign (key, _, true) -> general (foreign_call context key)
+  | Pure -> direct arguments
+  | General | Operation _ -> general direct
 
 (* A [handle] evaluates its target once with a new frame. Each answer is
    a function in its own right: [$perform] supplies the frame's parent when
    it calls one, not the handlers in place at the operation call. The
    checker has seen to it that every selected group has every slot once. *)
-and handle context target state branches =
+and handle context ~tail target state branches =
   let initial = Option.map (fun (_, seed) -> expression context seed) state in
   let target = arrow context [] target in
   let add groups (branch : Ast.handler_branch) =
@@ -788,7 +834,9 @@ and handle context target state branches =
       match state with
       | None -> arrow context params branch.answer
       | Some ((binding : string Ast.located), _) ->
-          stateful_answer context binding.node params branch.answer
+          Js.Call
+            ( Js.Ident "$turn",
+              [ stateful_answer context binding.node params branch.answer ] )
     in
     Groups.update group
       (fun slots -> Some ((index, answer) :: Option.value slots ~default:[]))
@@ -810,7 +858,7 @@ and handle context target state branches =
   let frame = Js.Object (("groups", Js.Object groups) :: parent) in
   let run = Js.Call (target, [ frame ]) in
   match initial with
-  | None -> run
+  | None -> waiting context ~tail run
   | Some initial ->
       (* The parameter holds the one current value shared by the answers.
          Work out its initial value before installing the frame and read
@@ -820,31 +868,29 @@ and handle context target state branches =
           ( reference context "Pair",
             [ Js.Ident "$result"; Js.Ident state_parameter ] )
       in
-      Js.Call
-        ( Js.Arrow
-            ( [ state_parameter ],
-              Js.Block [ Js.Const ("$result", run); Js.Return final ] ),
-          [ initial ] )
+      immediate context ~tail [ state_parameter ] [ initial ] (fun context ->
+          [
+            Js.Const ("$turn", Js.Call (helper context Runtime.Serial, []));
+            Js.Const ("$result", waiting context ~tail:false run);
+            Js.Return final;
+          ])
 
 (* An escaping function can refer to [binding], so give the answer a
    snapshot, not the variable the next operation will update. Only after
    the entire pair is ready do we advance the state and return its first
    part to the caller. *)
 and stateful_answer context binding params definition =
-  let params, step =
+  let part index = Js.Member (Js.Ident "$pair", field_at index) in
+  let params, statements =
     invocation context ~pure:false params (fun context ->
-        expression context definition)
-  in
-  let part index = Js.Member (Js.Ident "$step", field_at index) in
-  Js.Arrow
-    ( params,
-      Js.Block
         [
           Js.Const (name binding, Js.Ident state_parameter);
-          Js.Const ("$step", step);
+          Js.Const ("$pair", expression context definition);
           Js.Assign (state_parameter, part 1);
           Js.Return (part 0);
-        ] )
+        ])
+  in
+  Js.Arrow (params, Js.Block statements)
 
 and arrow context params definition =
   let params, statements =
@@ -869,6 +915,9 @@ and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
   match (expr.node, loop) with
   | (Call _ | Pipe _), Some loop when Option.is_some (calls loop.callee expr) ->
       turn context loop (Option.get (calls loop.callee expr))
+  | (Call _ | Pipe _), _ -> [ Js.Return (call context ~tail:true expr) ]
+  | Handle { target; state; branches; _ }, _ ->
+      [ Js.Return (handle context ~tail:true target state branches) ]
   | Let (locals, rest), _ ->
       let declared = List.concat_map (local context) locals in
       declared @ body context loop rest
@@ -1065,10 +1114,12 @@ and declaration context (decl : Ast.decl) : Js.stmt =
             invocation context ~pure
               (List.map (fun slot -> slot.variable) slots)
               (fun context ->
-                body context (Some { callee = identifier; slots }) definition)
+                let turn =
+                  body context (Some { callee = identifier; slots }) definition
+                in
+                [ Js.Loop (copies @ turn) ])
           in
-          Js.Function
-            (name identifier, params, [ Js.Loop (copies @ statements) ]))
+          Js.Function (name identifier, params, statements))
 
 (* A constructor that takes arguments is a function that builds the object. One
    that takes none is that object, built once. *)
@@ -1141,6 +1192,7 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
       own = checked.name;
       implementations;
       handlers = None;
+      suspends = ref false;
       used = Hashtbl.create 16;
       temporaries = ref 0;
     }
@@ -1417,8 +1469,25 @@ const program = new Worker(process.argv[2], {
 });
 
 program.on("message", (message) => {
+  if (message === null) {
+    // The managed runner is ready to unwind its root. The command may
+    // forward a signal that the terminal also sent this process directly.
+    process.on("SIGINT", () => {
+      process.exitCode = 130;
+      program.postMessage("cancel");
+    });
+    program.postMessage("ready");
+    return;
+  }
   console.error(message);
   process.exitCode = %d;
+});
+
+program.on("exit", (status) => {
+  if (status && !process.exitCode) {
+    console.error("runtime error: the program stopped before returning an answer");
+    process.exitCode = 1;
+  }
 });
 
 program.on("error", (error) => {
@@ -1652,6 +1721,9 @@ type provider = {
 
 let providers =
   [
+    ("Task.Concurrent", { library = []; answers = [] });
+    ( "Task.Wait",
+      { library = [ "Unit" ]; answers = [ ("sleep", Runtime.Sleep) ] } );
     ( "Console.Read",
       {
         library = [ "Console"; "Result" ];
@@ -1680,7 +1752,8 @@ let provided =
     providers
 
 (* Invoke through the library, not by looking inside its private [Program].
-   The only message back to the launcher is the text of a [Cli.Failure]. *)
+   The runner signals when it can take an interrupt. Only the text of a
+   [Cli.Failure] is sent to the launcher for printing. *)
 let run_main ~entry (action : Type_checker.action) =
   let supply (group, written) =
     match List.assoc_opt group providers with
@@ -1703,7 +1776,13 @@ let run_main ~entry (action : Type_checker.action) =
        |> List.sort_uniq String.compare)
   in
   let imports =
-    (if selected = [] then [] else [ ("$fs", "node:fs") ])
+    let needs group = List.mem_assoc group selected in
+    let input = needs "Console.Read" in
+    (if input || needs "Console.Write" then [ ("$fs", "node:fs") ] else [])
+    @ (if input then [ ("$tty", "node:tty") ] else [])
+    @ (if input || needs "File.Read" || needs "File.Write" then
+         [ ("$net", "node:net") ]
+       else [])
     @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
   in
   let helpers =
@@ -1711,6 +1790,7 @@ let run_main ~entry (action : Type_checker.action) =
       (fun (_, provider) -> List.map snd provider.answers)
       selected
   in
+  let helpers = if selected = [] then helpers else Runtime.Run :: helpers in
   let frame =
     let group (name, provider) =
       let answer (_, helper) =
@@ -1728,6 +1808,15 @@ let run_main ~entry (action : Type_checker.action) =
   in
   let main = Js.Member (Js.Ident entry_namespace, "main") in
   let run = Js.Member (Js.Ident (namespace "Cli"), "run") in
+  let call = Js.Call (run, main :: frame) in
+  let answer =
+    if selected = [] then call
+    else
+      Js.Await
+        (Js.Call
+           ( Js.Ident (Runtime.name Runtime.Run),
+             [ Js.Arrow ([], Js.Expression call) ] ))
+  in
   let exit = Js.Ident "$exit" in
   let port = Js.Member (Js.Ident "$worker", "parentPort") in
   let report = Js.Member (port, "postMessage") in
@@ -1742,7 +1831,7 @@ let run_main ~entry (action : Type_checker.action) =
        ]
       @ helpers_for helpers
       @ [
-          Js.Const ("$exit", Js.Call (run, main :: frame));
+          Js.Const ("$exit", answer);
           Js.If
             ( built_by exit "Failure",
               [

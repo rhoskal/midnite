@@ -6,9 +6,9 @@
     text of a [Float], the test for two values of a declared type or two lists
     being equal, what builds a list, and what counts the characters of a
     [String], which JavaScript holds in units of UTF-16, splits one, trims it or
-    says whether it writes a number. Another helper dispatches an operation to
-    the nearest handler of its group. A module only includes the helpers it
-    uses.
+    says whether it writes a number. Other helpers dispatch operations, save
+    suspended callers and schedule owned jobs with real or simulated time. A
+    module only includes the helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -71,12 +71,26 @@ type helper =
       (** [$perform(handlers, group, operation, ...args)]: call the branch at
           index [operation] of the nearest frame answering [group], with the
           ordinary arguments followed by that frame's parent. *)
-  | Retry_io
-      (** [$retry_io(error)]: whether to try the same input or output again,
-          waiting briefly if the descriptor is not ready. *)
+  | Step
+      (** [$step(frame, value, error)]: drive an invocation to completion or
+          attach it to the operation it is waiting for. *)
+  | Serial
+      (** [$serial()]: make the shared admission queue of one handler with
+          state. *)
+  | Together  (** [$together]: two jobs joined with a combining function. *)
+  | Map_jobs  (** [$map_jobs]: bounded traversal in input order. *)
+  | Race  (** [$race]: first answer, cancelling and joining the other job. *)
+  | Pause  (** [$pause_job]: resume with a value after a turn. *)
+  | Delay  (** [$delay]: resume with a value after a timer. *)
+  | Ensure
+      (** [$ensure]: protect a job with cleanup, including on cancellation. *)
+  | Scheduler  (** [$scheduler]: ready queue, ownership and one-shot wakeups. *)
+  | Schedule  (** [$schedule]: drive a closed computation with virtual time. *)
+  | Sleep  (** [$sleep]: the host answer for [Task.sleep]. *)
+  | Run  (** [$run]: drive the root job with the host event loop. *)
   | Line_reader
       (** [$line_reader()]: make the host answer for [Console.read_line]. Its
-          buffer of bytes after a newline belongs to this handler. *)
+          input buffer belongs to the host, not to any of the waiting jobs. *)
   | Write_line
       (** [$write_line(text)]: the host answer for [Console.write_line]. Only in
           the runner, which imports Node's [fs] and the library modules that
