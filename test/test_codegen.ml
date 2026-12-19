@@ -1311,6 +1311,62 @@ main = Watch(read = now)|});
 fun constant() uses Time : Int = 1
 main = 0|});
         ] );
+      ( "handlers",
+        [
+          test_case "use the defining module and slot order, not branch order"
+            `Quick
+            (generates_module "entry"
+               {|import * as $Device$Clock from "./Device/Clock.mjs";
+
+function fixed(at, job, $handlers) {
+  return (($handlers) => job($handlers))({ groups: { "Device.Clock.Time": [() => at, (class$, _, _$1, $handlers) => $Device$Clock.now($handlers) > class$] }, parent: $handlers });
+}
+
+const main = (($handlers) => fixed(7, $Device$Clock.now, $handlers))({ groups: { "Device.Clock.Time": [() => 0, (_, _$1, _$2) => false] } });
+
+export { fixed, main };
+|}
+               [
+                 ( "Device/Clock.nite",
+                   {|module Device.Clock exposing (Time(..))
+effect Time =
+  fun now() : Int
+  fun check?(n : Int, low : Int, ~high : Int) : Bool
+end|}
+                 );
+                 ( "test.nite",
+                   {|import Device.Clock as C exposing (now)
+fun fixed(at, job) =
+  handle job() with
+  | C.check?(class, _, _) -> C.now() > class
+  | now() -> at
+  end
+main = handle fixed(7, now) with
+  | C.now() -> 0
+  | C.check?(_, _, _) -> False
+  end|}
+                 );
+               ]);
+          test_case "a pure function installs a frame without a parent" `Quick
+            (defines "reading"
+               {|function reading(n) {
+  return (($handlers) => now($handlers))({ groups: { Time: [() => n] } });
+}
+|}
+               {|effect Time = fun now() : Int end
+fun reading(n) = handle now() with | now() -> n end
+main = reading(1)|});
+          test_case "a branch can return an fn with its own handlers" `Quick
+            (defines "later"
+               {|function later(n) {
+  return (($handlers) => get($handlers))({ groups: { Task: [() => ($handlers) => n + now($handlers)] } });
+}
+|}
+               {|effect Time = fun now() : Int end
+effect Task = fun get() : () uses Time -> Int end
+fun later(n) = handle get() with | get() -> fn () -> n + now() end
+main = [later(3)]|});
+        ] );
       ( "parentheses",
         [
           test_case "kept on the right of subtraction" `Quick

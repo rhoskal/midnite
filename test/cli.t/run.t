@@ -2280,6 +2280,16 @@ requirements. The reference says the same thing as `check`.
   $ grep 'fun split' clocks/Clocks.md
   fun split(job : () uses e -> a) uses rest : Pair<a, () uses e -> a> where e fits (C.Time, rest)
 
+The same calls with Midnite handlers. The callback captures 40 but reads
+7 in the answer, whose other reading is also 7. The job returned by
+`split` is called under several clocks, as is the comparison returned by
+`watch`. All four recursive handlers answer, and `Jobs.repeat` still loops.
+
+  $ midnite test invocation/Clocks.nite
+  The 2 examples of invocation/Clocks.nite are `True`
+  $ midnite run invocation/handled.nite
+  Pair(Pair(Pair(54, 11), Pair([7, 10, 3, 7], [False, True, False])), [15, 9, 100000])
+
 Even a handler that calls only `now` has to answer the other operations.
 The message uses the names the import gives them, in declaration order.
 

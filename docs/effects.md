@@ -6,9 +6,9 @@ checks [invocation requirements](language.md#invocation-requirements),
 including effect groups, operation signatures, `uses` and
 [`fits` bounds](language.md#bounds-on-effect-variables) across modules.
 `check` and `docs` [write these contracts](#writing-the-contract) as signatures.
-[Stateless handlers](#handlers) are checked. The JavaScript backend compiles
-operations and passes [the caller's handlers](#calling-convention), but does
-not yet compile `handle`. State, host operations and
+[Stateless handlers](#handlers) are built. The JavaScript backend compiles
+operations and passes [the caller's handlers](#calling-convention).
+State, host operations and
 [managed programs](#managed-programs) are still plans.
 See the [milestones](#implementation-plan).
 
@@ -226,9 +226,9 @@ the providers, and the checker say which ones must be there.
 
 ## Handlers
 
-**[Checked](language.md#handlers), not yet run.** A handler interprets
-operations in one expression. A reusable handler is an ordinary function.
-Here the clock has a single operation:
+A [handler](language.md#handlers) interprets operations in one expression.
+A reusable handler is an ordinary function. Here the clock has a single
+operation:
 
 ```midnite
 fun fixed(run : () uses Clock.Time, e -> a) uses e : a =
@@ -766,9 +766,9 @@ for every instantiation.
      pipeline whose functions are themselves the results of calls.
    - **[Calling convention](#calling-convention) (built).** Pass handlers
      at each invocation, including calls through the standard library.
-   - **[Stateless handlers](language.md#handlers) (checked).** Check
-     coverage, answers and requirements, including explicit forwarding,
-     nesting and escaping functions. Execution is next.
+   - **[Stateless handlers](language.md#handlers) (built).** Check coverage,
+     answers and requirements. Run fully handled programs, including explicit
+     forwarding, nesting and escaping functions.
    - **State (design).** Add state and test escaping functions at different
      handler depths with and without state.
 5. **Real applications.** Introduce `Cli`, `Console`, `File`, host providers
@@ -797,8 +797,9 @@ An operation searches linked frames for its group by the group's full
 name, not its spelling in the caller. Its place in the group selects the
 branch. The first frame that answers runs the branch with **that frame's
 parent**, not with the caller's context. This skips the whole answering
-handler and any handlers installed inside it. For now only the tests
-supply frames. A `handle` expression will add a frame for its target.
+handler and any handlers installed inside it. A `handle` expression adds a
+frame for its target, not for its answers. It cannot turn a recursive call
+in the target into a jump that would discard the new frame.
 
 A reference translation passed dictionaries and state `w` and returned
 `Pair<answer, w>`. Adding a handler changed the hidden type to
@@ -816,7 +817,9 @@ signatures. They supply handlers from JavaScript to [compiled Midnite
 functions](../test/cli.t/invocation/main.nite), including a returned
 function called under two clocks and a loop of 100,000 calls. They also
 compare the output for a higher-order module built on its own and with
-a caller that passes operations.
+a caller that passes operations. [Midnite handlers](../test/cli.t/invocation/handled.nite)
+exercise the same convention, including a callback that captures one
+reading under an inner clock and takes another in an outer answer.
 
 The [type checker tests](../test/test_type_checker.ml)
 compare 320 immediate and latent requirement profiles: five functions from
@@ -832,8 +835,7 @@ including handlers, checking that `check` gives the same signatures. For
 both the original and the annotated module they check 475 client calls for
 the exact requirements now and later, plus calls that must fail. These
 include two different masks on the same call, a bounded callback, a local
-helper using an enclosing
-allowance, `Adapter` and an invariant return type. Names chosen for the
+helper using an enclosing allowance, `Adapter` and an invariant return type. Names chosen for the
 signature must not capture a type or effect variable of a local helper,
 or change which `a` a local annotation means in mutually recursive functions.
 
@@ -860,7 +862,7 @@ expressed the contract without a bound between variables. The tests for
 The evidence below came from separate experiments, not a single compiler.
 The execution probes translated limited source forms to pure Midnite or
 used handwritten JavaScript. The independent inference checker did not
-execute programs. Cases with handlers and host operations are still targets.
+execute programs. Cases with state and host operations are still targets.
 
 - **Sequencing.** Test the pure `pair_results` above with different success
   types, first and second failures, a pure `Option` block inside a `Result`

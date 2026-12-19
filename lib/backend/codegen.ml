@@ -8,7 +8,13 @@ let max_safe_integer = 9007199254740991L
 (* A call to a foreign function is written in place. A known pure call
    needs no handlers. Everything else, including an indirect call, can take
    the caller's handlers after the ordinary arguments. *)
-type implementation = Foreign of string * int | Pure | General
+type implementation =
+  | Foreign of string * int
+  | Operation of string * int  (** The defining group and the slot in it. *)
+  | Pure
+  | General
+
+module Groups = Map.Make (String)
 
 let handler_parameter = "$handlers"
 
@@ -51,6 +57,15 @@ type context = {
       (** How many names have been made up in the declaration being compiled. *)
 }
 
+(* A general call passes the handlers on. A new frame takes them as its
+   parent. In either case the surrounding invocation needs the parameter. *)
+let handlers context =
+  Option.map
+    (fun used ->
+      used := true;
+      Js.Ident handler_parameter)
+    context.handlers
+
 (* Refer to a runtime helper, noting that the module has to include it. *)
 let helper context (wanted : Runtime.helper) : Js.expr =
   let rec need helper =
@@ -79,18 +94,21 @@ let name identifier =
 
 (* The JavaScript names of the parameters of a function. One that is not used
    still needs a name, and JavaScript wants them all to differ. *)
-let parameters (params : Ast.param list) =
+let parameter_names params =
   let _, names =
     List.fold_left
-      (fun (unused, names) (param : Ast.param) ->
-        if param.name.node = Ast.unused then
+      (fun (unused, names) (param : string Ast.located) ->
+        if param.node = Ast.unused then
           ( unused + 1,
             (if unused = 0 then "_" else Printf.sprintf "_$%d" unused) :: names
           )
-        else (unused, name param.name.node :: names))
+        else (unused, name param.node :: names))
       (0, []) params
   in
   List.rev names
+
+let parameters params =
+  parameter_names (List.map (fun (param : Ast.param) -> param.name) params)
 
 (* What a file calls the ES module of [module_name], whatever the Midnite
    file calls the module. Its exports are reached through this one name. A
@@ -353,7 +371,16 @@ let implementations files =
           let name = key foreign.name.node in
           Hashtbl.replace known name
             (Foreign (name, List.length foreign.params)))
-        file.foreign)
+        file.foreign;
+      List.iter
+        (fun (group : Ast.effect_decl) ->
+          let group_name = key group.name.node in
+          List.iteri
+            (fun index (op : Ast.operation) ->
+              Hashtbl.replace known (key op.name.node)
+                (Operation (group_name, index)))
+            group.operations)
+        file.effect_declarations)
     files;
   known
 
@@ -378,7 +405,13 @@ let implementation context (expr : Ast.expr) =
 let foreign_function context expr =
   match implementation context expr with
   | Foreign (key, arity) -> Some (key, arity)
-  | Pure | General -> None
+  | Pure | Operation _ | General -> None
+
+(* An operation and every handler that answers it must agree on this
+   address, regardless of how each import writes the name. *)
+let operation_slot = function
+  | Operation (group, index) -> (group, index)
+  | _ -> invalid_arg "Codegen: an operation without its group"
 
 let foreign_call context key arguments : Js.expr =
   match List.assoc_opt key foreign_calls with
@@ -704,40 +737,66 @@ let rec expression context (expr : Ast.expr) : Js.expr =
           let arguments = List.map (expression context) arguments in
           match implementation context callee with
           | Foreign (key, _) -> foreign_call context key arguments
-          | kind ->
-              let arguments =
-                match (kind, context.handlers) with
-                | General, Some used ->
-                    used := true;
-                    arguments @ [ Js.Ident handler_parameter ]
-                | _ -> arguments
+          | Pure -> Js.Call (expression context callee, arguments)
+          | General | Operation _ ->
+              let args =
+                match handlers context with
+                | None -> arguments
+                | Some parent -> arguments @ [ parent ]
               in
-              Js.Call (expression context callee, arguments))
+              Js.Call (expression context callee, args))
       | None -> invalid_arg "Codegen: a call that calls nothing")
   | If (condition, then_branch, else_branch) ->
       Js.Conditional
         ( expression context condition,
           expression context then_branch,
           expression context else_branch )
-  | Handle { keyword; _ } ->
-      Diagnostics.fail keyword
-        ~hint:
-          "use `midnite check` to check the handler without generating \
-           JavaScript"
-        "the JavaScript backend does not implement `handle` yet"
+  | Handle { target; branches; _ } -> handle context target branches
   | Let _ | Match _ ->
       (* Statements standing in for an expression: an arrow function that is
          called on the spot. *)
       Js.Call (Js.Arrow ([], Js.Block (body context None expr)), [])
-  | Lambda (params, definition) ->
-      let params, statements =
-        invocation context ~pure:false (parameters params) None definition
-      in
-      Js.Arrow
-        ( params,
-          match statements with
-          | [ Js.Return value ] -> Js.Expression value
-          | statements -> Js.Block statements )
+  | Lambda (params, definition) -> arrow context (parameters params) definition
+
+(* A [handle] evaluates its target once with a new frame. Each answer is
+   a function in its own right: [$perform] supplies the frame's parent when
+   it calls one, not the handlers in place at the operation call. The
+   checker has seen to it that every selected group has every slot once. *)
+and handle context target branches =
+  let target = arrow context [] target in
+  let add groups (branch : Ast.handler_branch) =
+    let group, index =
+      operation_slot (implementation context branch.operation)
+    in
+    let answer = arrow context (parameter_names branch.params) branch.answer in
+    Groups.update group
+      (fun slots -> Some ((index, answer) :: Option.value slots ~default:[]))
+      groups
+  in
+  let group (key, slots) =
+    let by_slot (i, _) (j, _) = Int.compare i j in
+    (key, Js.Array (List.map snd (List.sort by_slot slots)))
+  in
+  let groups =
+    List.fold_left add Groups.empty branches
+    |> Groups.bindings |> List.map group
+  in
+  let parent =
+    match handlers context with
+    | None -> []
+    | Some parent -> [ ("parent", parent) ]
+  in
+  Js.Call (target, [ Js.Object (("groups", Js.Object groups) :: parent) ])
+
+and arrow context params definition =
+  let params, statements =
+    invocation context ~pure:false params None definition
+  in
+  Js.Arrow
+    ( params,
+      match statements with
+      | [ Js.Return value ] -> Js.Expression value
+      | statements -> Js.Block statements )
 
 (* Each [fun] and [fn] has its own parameter, never the one in scope when
    it was made. In contrast, a block standing for a [let] or [match] belongs
@@ -985,10 +1044,10 @@ let constructor
    of the context. Only its body looks for an answer, by the group's full
    name and the operation's place in the declaration. *)
 let operations context (group : Ast.effect_decl) =
-  let key = qualified context.own group.name.node in
-  List.mapi
-    (fun index (operation : Ast.operation) ->
+  List.map
+    (fun (operation : Ast.operation) ->
       let identifier = operation.name.node in
+      let key, index = operation_slot (known context context.own identifier) in
       let params = parameters operation.params in
       let arguments =
         Js.Ident handler_parameter :: Js.String key

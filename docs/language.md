@@ -7,8 +7,7 @@ and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library)
 and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. The compiler checks [what a call needs](#invocation-requirements)
-and compiles operations as functions. [Handlers](#handlers) are checked
-but not yet compiled to JavaScript.
+and compiles operations as functions. [Handlers](#handlers) answer them.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -834,11 +833,6 @@ that adapter.
 
 ## Handlers
 
-**What is built so far.** `midnite check` and `midnite docs` check a
-`handle` and infer its requirements. The JavaScript backend does not yet
-compile it. [Stateful handlers](effects.md#state-without-a-reference) are
-still a design.
-
 A `handle` answers operations while one expression is being worked out.
 Its value is the value of that expression. A reusable handler is an
 ordinary function:
@@ -868,6 +862,8 @@ fun fixed(instant : Int, job : () uses Time, e -> a) uses e : a
 fun shifted(offset : Int, job : () uses Time, e -> a) uses Time, e : a
 main : Int
 ```
+
+`midnite run` prints `42`. Here is why:
 
 - **The nearest handler of a group answers.** In `main`, the call of
   `now` in `job()` reaches `shifted`. Its branch calls `now` again. This
@@ -3748,6 +3744,7 @@ ignore it.
 | `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` or a `match` |
 | A function used as a value | The JavaScript function itself |
 | An operation, the first of `Clock.Time` | `function now($handlers) { return $perform($handlers, "Clock.Time", 0); }`. The helper looks up the group by its own module's name, regardless of any `as` |
+| A [handler](#handlers) | An arrow function for the target, called with a new frame. Each group has an array of answers in declaration order. `$perform` calls the answer with the arguments and the parent of that frame |
 | A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
 | A foreign function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
@@ -3854,7 +3851,10 @@ Limits that come from the JavaScript backend, not from the language:
   keeps the parameters as they were in that turn. This is what the backend
   does with such a call, not something the language promises yet; a function
   that calls itself this way for ever runs for ever. Two functions that call
-  each other are not loops.
+  each other are not loops. A loop called under a `handle` keeps the same
+  handlers from one turn to the next. A recursive call that installs a new
+  `handle` around itself is not such a loop: the handler stays in place
+  until the call returns.
 - **Any other recursion is as deep as the JavaScript stack allows.** The
   `length` and the `map` in [Lists](#lists) call themselves once for each
   element and have work left to do afterwards, so the stack bounds the list
