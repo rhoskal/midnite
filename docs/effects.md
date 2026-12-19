@@ -356,7 +356,7 @@ Launching an action like this one is not built:
 ```midnite
 import Cli
 import File
-import Index
+import Indexer as Index
 
 fun start() uses File.Read : Cli.Exit =
   match Index.check() with
@@ -827,8 +827,12 @@ changing which handler answers an operation.
 
 ## Regression cases and evidence
 
-The [CLI tests](../test/cli.t/run.t) cover sequencing and operation
-signatures. They supply handlers from JavaScript to [compiled Midnite
+The [CLI tests](../test/cli.t/run.t) compare
+[twelve traces](../test/cli.t/evaluation.nite) from a recording callback
+to those from a stateful handler. They include
+computed callees, pipelines, short-circuiting searches, callbacks in
+`List`, `Option` and `Result`, failed bindings and a tail call.
+The tests also supply handlers from JavaScript to [compiled Midnite
 functions](../test/cli.t/invocation/main.nite), including a returned
 function called under two clocks and a loop of 100,000 calls. They also
 compare the output for a higher-order module built on its own and with
@@ -838,6 +842,26 @@ reading under an inner clock and takes another in an outer answer. The
 [state tests](../test/cli.t/invocation/state.nite) check initialization,
 forwarding, failure without rollback, escaping snapshots and 100,000
 updates from a loop in another module.
+
+The [indexer](../test/cli.t/index/Indexer.nite) uses a
+[test module](../test/cli.t/index/File.nite) for one directory, not a
+host implementation. Its [handlers](../test/cli.t/index/Memory.nite) keep
+the files in memory. The test supplies the real library sources in reverse
+order and compares the entire Markdown index with the one from
+`midnite docs --library`. Starting with no index,
+[two updates](../test/cli.t/index/Example.nite) give `Ok(Updated)` and
+`Ok(Unchanged)` and count one write. The same
+program checks a stale index, a malformed source, a watcher called under
+the original, draft and restored contents, and a single staged write
+first denied and then accepted. The plan that holds it needs `File.Read`;
+calling the function in the plan needs `File.Write`.
+
+In a separate check, four nested handlers each selected any nonempty
+subset of three groups, with or without state. Initializers called an
+operation, and answers delegated to both their own group and a different
+one. In all 14⁴ = 38,416 configurations, the six answers and the final
+states of the compiled program agreed with a model that composed three
+functions at each level instead of searching a stack.
 
 The [type checker tests](../test/test_type_checker.ml)
 compare 320 immediate and latent requirement profiles: five functions from
@@ -901,19 +925,6 @@ execute programs. Cases with host operations are still targets.
   the promise and the operation or callback that exceeds it. Name the
   missing operation of an incomplete group and the expected next state of
   a stateful answer.
-- **Filesystem.** Make the Markdown index from the sorted `.nite` filenames
-  and each module's `## ` summary. Compare to the generated library index,
-  not a hard-coded byte count. Test absent, stale, unchanged, malformed and
-  denied inputs. A missing target is recoverable by `match`. A draft
-  replaces one read and never writes. With an initially missing index,
-  `check`, two updates under `count_writes` and `check` again gave
-  `Ok(False)`, `[Ok(Updated), Ok(Unchanged)]`, one write and `Ok(True)`.
-  Replaying from the same immutable input gave the same answer.
-- **Escapes.** Call one `watch_in` result under original, edited and restored
-  files, with an extra counter around the middle call. Expect `False`,
-  `True`, `False`. Invoke one staged write first under a denying provider,
-  then a writable one. Only the second destination changes. A handler
-  around creation alone cannot remove the write requirement.
 - **Entry.** Import a writable program from a read-only one. Loading both
   must perform zero operations. Launch just the selected one. Test an
   unsupported group separately from a denied path. Check child-process

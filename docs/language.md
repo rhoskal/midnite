@@ -784,19 +784,21 @@ fun twice(step : () uses e -> Int) uses e : Int where e fits (Time) =
 And `twice` cannot call `now` on its own: its promise must hold even when
 `e` is empty.
 
-What goes in the parentheses can include another variable. Here `ignore`
-accepts a callback that may need `Time` but passes on only the rest of its
-requirements. `split` also returns the callback itself:
+What goes in the parentheses can include another variable. Here a
+[handler](#handlers) answers `now()` during the call of `step`. `split`
+returns both the result of `step()` and `step` itself:
 
 ```
-fun ignore(step : () uses Time, e -> Int) uses e : Int = 0
-fun split(step) = Pair(ignore(step), step)
+fun split(step) =
+  handle Pair(step(), step) with
+  | now() -> 0
+  end
 ```
 
 `midnite check` infers:
 
 ```
-fun split(step : () uses e -> Int) uses rest : Pair<Int, () uses e -> Int>
+fun split(step : () uses e -> a) uses rest : Pair<a, () uses e -> a>
   where e fits (Time, rest)
 ```
 
@@ -959,6 +961,11 @@ can keep `n` just as it can keep an argument. It always sees the `n` of
 **that call**, not the final state. The same holds for a function passed
 on in the state. Any operations it calls still use the handlers in place
 when it is called.
+
+For a larger example, the [indexer](../test/cli.t/index/Indexer.nite)
+reads and writes files. Its [handlers](../test/cli.t/index/Memory.nite)
+store the files in a list, replace a single read with a draft, count
+attempted writes or deny them. None reaches the filesystem.
 
 ## Type declarations
 

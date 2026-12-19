@@ -234,21 +234,23 @@ Functions are values. They can be passed, returned and written in place with
 A call works out the function first, then its arguments from left to right,
 even the ones it does not use. A pipe is the same call. In a chain, the
 last function is chosen first but called last. A `let` can put the input
-first. The callback also shows the order in data, branches and a loop.
+first. A stateful handler and a plain callback must see the same calls,
+including the ones before a failed binding and in a loop.
 
-  $ midnite run evaluation.nite
-  6
+  $ midnite run evaluation.nite > handled.txt
   $ midnite build evaluation.nite -o evaluation/evaluation.mjs
   Compiled evaluation.nite to evaluation/evaluation.mjs
   $ node --input-type=module -e '
   > import * as test from "./evaluation/evaluation.mjs";
-  > const calls = ["direct", "piped", "bound", "chain"];
-  > for (const name of [...calls, "parts", "update", "branches", "callbacks", "searches", "loop"]) {
+  > const calls = ["direct", "piped", "bound", "chain", "parts", "update", "branches"];
+  > for (const name of [...calls, "callbacks", "searches", "options", "results", "loop"]) {
   >   const seen = [];
   >   test[name](value => { seen.push(value); return value; });
   >   console.log(name + ":", seen.join(", "));
   > }
-  > '
+  > ' > callbacks.txt
+  $ cmp callbacks.txt handled.txt
+  $ cat handled.txt
   direct: first, input, extra, call first
   piped: first, input, extra, call first
   bound: input, first, extra, call first
@@ -258,6 +260,8 @@ first. The callback also shows the order in data, branches and a loop.
   branches: 1, 3, 5, 7
   callbacks: 1, 2, 3, 4, 5, 6, 1, 2, 4, 6, 5
   searches: 1, 2, 4, 6, 7
+  options: 1, 2
+  results: 1, 2, 3
   loop: 2, 3, 1, 2, 0, 1
 
 Even without a callback, which expression stops the program tells the order.
@@ -2807,6 +2811,52 @@ The reference of the standard library comes out of the compiler.
   ```
   Pair.second(Pair(1, "one")) == "one"
   ```
+
+An indexer in Midnite. The plan needs only reads; a write is a function
+inside its result. Updating needs both. Handlers supply the answers from
+memory. Starting without an index, two updates write exactly once. The
+examples also try a stale index, a malformed source, a draft, and a single
+staged write under two different permissions.
+
+  $ midnite check index/Indexer.nite | tail -n 4
+  fun render() uses File.Read : Result<String, Problem>
+  fun plan() uses File.Read : Result<Option<() uses File.Write -> Result<Unit, File.Error>>, Problem>
+  fun check() uses File.Read : Result<Bool, Problem>
+  fun update() uses File.Read, File.Write : Result<Change, Problem>
+  $ midnite run index/Example.nite
+  Report(before = Ok(False), updates = [Ok(Index.Updated), Ok(Index.Unchanged)], writes = 1, after = Ok(True))
+  $ midnite docs index/Example.nite -o reference/indexer --format markdown
+  Documented index/Example.nite in reference/indexer
+  $ grep '^fun with_' reference/indexer/Memory.md
+  fun with_sources(files : List<Source>, run : () uses F.Read, e -> a) uses e : a
+  fun with_files(initial : List<Source>, run : () uses F.Read, F.Write, e -> a) uses e : Pair<a, List<Source>>
+  fun with_draft(draft : Source, run : () uses F.Read, e -> a) uses F.Read, e : a
+  $ midnite test index/Example.nite
+  The 5 examples of index/Example.nite are `True`
+
+Give the same handlers the actual library sources in reverse order. Only
+the test reads from disk. Compare the entire index with the one from the
+doc comments above.
+
+  $ midnite build index/Example.nite -o catalog/Example.mjs
+  Compiled index/Example.nite to catalog/Example.mjs
+  $ node --input-type=module -e '
+  > import { readdirSync, readFileSync } from "node:fs";
+  > import { empty, put, with_sources } from "./catalog/Memory.mjs";
+  > import { render } from "./catalog/Indexer.mjs";
+  > const directory = "../../stdlib/";
+  > let files = empty;
+  > for (const path of readdirSync(directory).sort()) {
+  >   if (path.endsWith(".nite")) files = put(files, path, readFileSync(directory + path, "utf8"));
+  > }
+  > const page = with_sources(files, render);
+  > if (page.$ !== "Ok") throw new Error(JSON.stringify(page));
+  > process.stdout.write(page.$0);
+  > ' > rendered.md
+  $ cmp reference/library/index.md rendered.md
+
+The library reference as HTML, too.
+
   $ midnite docs --library -o reference/library
   Documented the standard library in reference/library
   $ grep -c '<section' reference/library/List.html

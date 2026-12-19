@@ -1,4 +1,5 @@
-# The test supplies a function that records its argument and gives it back.
+# Run each job twice: once with a recording function and once with an
+# operation that a Midnite handler answers. Both give the argument back.
 fun choose(note, name) =
   let chosen = note(name) in
   fn (_, _) -> note("call " <> chosen)
@@ -62,6 +63,27 @@ fun searches(note) =
   in
   Pair(found, Pair(any, all))
 
+# The last binding fails. Its earlier calls still count; nothing after it runs.
+fun options(note) =
+  let
+    Some(n) <- Option.map(Some(1), note)
+    Some(m) <- Option.and_then(Some(n + 1), fn (i) -> Some(note(i)))
+    Some(extra) <- Option.map(None, note)
+  in
+  Some(note(extra + m))
+
+type Problem = Stopped(value : Int)
+
+fun results(note) =
+  let
+    Ok(n) <- Result.map(Ok(1), note)
+    Ok(m) <- Result.and_then(Ok(n + 1), fn (i) -> Ok(note(i)))
+    Ok(extra) <-
+      Err(Stopped(value = m + 1))
+      |> Result.map_error(fn (error) -> Stopped(value = note(error.value)))
+  in
+  Ok(note(extra))
+
 fun loop(note) =
   let
     fun count(n, ~total) =
@@ -73,4 +95,36 @@ fun loop(note) =
   in
   count(3, ~total = 0)
 
-main = loop(fn (n) -> n)
+effect Trace =
+  fun note_text(text : String) : String
+  fun note_int(n : Int) : Int
+end
+
+fun trace(job) =
+  let
+    Pair(_, reversed) =
+      handle job() with seen = []
+      | note_text(text) -> Pair(text, text :: seen)
+      | note_int(n) -> Pair(n, Int.to_string(n) :: seen)
+      end
+  in
+  reversed
+  |> List.reverse()
+  |> List.join(~separator = ", ")
+
+main =
+  [
+    "direct: " <> trace(fn () -> direct(note_text)),
+    "piped: " <> trace(fn () -> piped(note_text)),
+    "bound: " <> trace(fn () -> bound(note_text)),
+    "chain: " <> trace(fn () -> chain(note_text)),
+    "parts: " <> trace(fn () -> parts(note_int)),
+    "update: " <> trace(fn () -> update(note_int)),
+    "branches: " <> trace(fn () -> branches(note_int)),
+    "callbacks: " <> trace(fn () -> callbacks(note_int)),
+    "searches: " <> trace(fn () -> searches(note_int)),
+    "options: " <> trace(fn () -> options(note_int)),
+    "results: " <> trace(fn () -> results(note_int)),
+    "loop: " <> trace(fn () -> loop(note_int))
+  ]
+  |> List.join(~separator = "\n")

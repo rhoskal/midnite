@@ -21,4 +21,6 @@
   %{project_root}/docs/library/dune))
 
 (cram
- (deps %{bin:midnite}))
+ (deps
+  %{bin:midnite}
+  (glob_files %{project_root}/stdlib/*.nite)))
