@@ -6,7 +6,9 @@
     text of a [Float], the test for two values of a declared type or two lists
     being equal, what builds a list, and what counts the characters of a
     [String], which JavaScript holds in units of UTF-16, splits one, trims it or
-    says whether it writes a number. A module only includes the helpers it uses.
+    says whether it writes a number. Another helper dispatches an operation to
+    the nearest handler of its group. A module only includes the helpers it
+    uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -65,6 +67,10 @@ type helper =
           zero when it comes after, and zero when the two are equal, for two
           [String]s, by their characters, or for two numbers. With a [NaN] among
           two numbers it is a [NaN]. *)
+  | Perform
+      (** [$perform(handlers, group, operation, ...args)]: call the branch at
+          index [operation] of the nearest frame answering [group], with the
+          ordinary arguments followed by that frame's parent. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

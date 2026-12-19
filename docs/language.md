@@ -6,8 +6,9 @@ a program declares, with pattern matching, inferred types, generic functions
 and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library)
 and [doc comments](#doc-comments) on what a file declares, compiled to
-JavaScript. The compiler also checks [what a call needs](#invocation-requirements),
-but does not yet compile operations to JavaScript.
+JavaScript. The compiler checks [what a call needs](#invocation-requirements)
+and compiles operations as functions. [Handlers](effects.md#handlers) are
+not built yet.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -761,9 +762,11 @@ The `C.Time` here is the same group another file calls `Clock.Time` after
 `import Clock`. A `Time` declared by another module is a different group,
 even if its only operation is also `fun now() : Int`.
 
-**What is built so far.** A program declaring operations can be checked and
-[documented](#generated-documentation) but not built or run.
-[Handlers and host operations](effects.md#handlers) are still plans.
+**What is built so far.** `midnite run` prints `[<function>]` for the
+`main` above. A program can declare operations, store them and pass them
+around. The [JavaScript backend](#javascript-output) compiles calls to them,
+but there is no way yet to supply an answer in Midnite. `midnite run`
+supplies none. See the [design for handlers](effects.md#handlers).
 
 ### Bounds on effect variables
 
@@ -3632,12 +3635,18 @@ on the lines directly above a `header`, `type-decl`, `effect`, `operation`,
 
 ## JavaScript output
 
-The backend does not yet implement [operations](#invocation-requirements).
-A file that declares a group can be checked but not compiled to JavaScript.
+Where a call can need [operations](#invocation-requirements), the caller
+passes its handlers after the ordinary arguments. For example,
+`fun apply(f, x) = f(x)` becomes
+`function apply(f, x, $handlers) { return f(x, $handlers); }`. The same
+function works with `Int.to_string` and with an operation. A function
+does not capture the handlers in place when it was made. A known pure
+call needs no extra argument, and a function that does not use one can
+ignore it.
 
 | Midnite | JavaScript |
 |---|---|
-| File | ES module. A file with no header exports every top-level declaration, and a module what its header exposes: its values, its functions, and the constructors of the types listed with `(..)` |
+| File | ES module. A file with no header exports every top-level declaration, and a module what its header exposes: its values, its functions, and the constructors and operations of the types and groups listed with `(..)` |
 | `import Shape` | `import * as $Shape from "./Shape.mjs";`. The `$` keeps the module apart from a constructor of the same name, since JavaScript has one namespace where Midnite has several |
 | `import Geometry.Shape`, with `as` or without | `import * as $Geometry$Shape from "./Geometry/Shape.mjs";`, and from a module that is itself in a directory, `"../Geometry/Shape.mjs"`. The name that `as` gives is not in the output |
 | A module of the standard library | `import * as $Option from "./midnite/Option.mjs";`, in each file that builds a value with one of its constructors or uses something else it defines in Midnite, and in no other |
@@ -3656,6 +3665,7 @@ A file that declares a group can be checked but not compiled to JavaScript.
 | `Ok(x) <- answer` in a `let` | `if (answer.$ !== "Ok") { return answer; }` then `const x = answer.$0;`. Only the outer constructor is tested. A `None` or an `Err` holds nothing of the success type, so the same object can be returned |
 | `fn (x) -> …` | `(x) => …`, with a block for a body when the body holds a `let` or a `match` |
 | A function used as a value | The JavaScript function itself |
+| An operation, the first of `Clock.Time` | `function now($handlers) { return $perform($handlers, "Clock.Time", 0); }`. The helper looks up the group by its own module's name, regardless of any `as` |
 | A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
 | A foreign function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
@@ -3951,8 +3961,8 @@ What happens to the indentation of the lines is not decided.
 - **Whether today's [run-time failures](#failures-at-run-time) become
   values is not decided.**
 - **[Invocation requirements](#invocation-requirements) are checked.** What
-  is not built is how to answer an operation and how to run a program that
-  needs one.
+  is not built is how to answer an operation in Midnite and how to launch
+  a program that needs the host to answer one.
 - **A `handle` expression answers every operation of each group it handles.**
   The answers run outside that handler. A function returned from one uses
   the handlers in place when it is called, not when it was made.

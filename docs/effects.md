@@ -6,8 +6,10 @@ checks [invocation requirements](language.md#invocation-requirements),
 including effect groups, operation signatures, `uses` and
 [`fits` bounds](language.md#bounds-on-effect-variables) across modules.
 `check` and `docs` [write these contracts](#writing-the-contract) as signatures.
-[Handlers](#handlers), host operations and [managed programs](#managed-programs)
-are designs, not running code. See the [milestones](#implementation-plan).
+The JavaScript backend compiles operations and passes [the caller's
+handlers](#calling-convention). Writing a [handler](#handlers) in Midnite,
+host operations and [managed programs](#managed-programs) are still plans.
+See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
 facts. A caller can supply the filesystem, deal with the failure, do both or
@@ -751,10 +753,15 @@ for every instantiation.
      against the original bodies and their callers.
    - **Library (built).** The callback contracts in `List`, `Option` and
      `Result` pass on what the callback needs. The bodies did not change.
-4. **Handlers.** Settle evaluation order and the calling convention. Start
-   with stateless, exhaustive handlers and explicit forwarding. Add state,
-   nesting, then tests of escaping functions at different handler depths.
-   Fully handled programs should need no external permissions.
+4. **Handlers.** Fully handled programs should need no external permissions.
+   - **[Evaluation order](language.md#evaluation-order) (built).** The
+     [CLI tests](../test/cli.t/evaluation.nite) trace calls, including a
+     pipeline whose functions are themselves the results of calls.
+   - **[Calling convention](#calling-convention) (built).** Pass handlers
+     at each invocation, including calls through the standard library.
+   - **Handlers (design).** Start with stateless, exhaustive handlers,
+     explicit forwarding and nesting. Add state. Test escaping functions
+     at different handler depths with and without state.
 5. **Real applications.** Introduce `Cli`, `Console`, `File`, host providers
    and managed `midnite run`. Settle library names and exports, supported
    groups and how the program type carries the action's requirements.
@@ -763,30 +770,46 @@ for every instantiation.
    resource lifetimes and how child tasks inherit handlers are not settled.
    Neither concurrency nor a type class mechanism is a prerequisite here.
 
-### Two decisions before executing effects
+### Calling convention
 
-- **Order.** The order of a `let` is settled. Specify the order for operands,
-  constructors, list elements, updates, callees and arguments across all
-  backends. Test `Pair(read(), read())`, `[update(), update()]` and
-  `read() |> choose()()`. The [pipe rule](language.md#the-pipe-operator)
-  says the last one means `choose()(read())`. If the callee is evaluated
-  first, `choose()` runs before `read()`. Do not silently assume both
-  textual pipeline order and callee-first equivalence. Effect sets settle
-  neither timing nor order.
-- **Runtime representation.** A reference translation passed dictionaries
-  and state `w` and returned `Pair<answer, w>`. A handler added a frame
-  `Pair<local, w>`. This works until a monomorphic local function value is
-  called on two different stack shapes: its first use fixes the hidden
-  type. Separating captured data from a generic invocation function worked
-  for a limited set of closures. Compare a uniform hidden environment,
-  evidence passing, specialization and hybrids. Do not generalize ordinary
-  values just to fix a backend translation. Keep pure calls inexpensive,
-  avoid process-global handler state and leave room for suspension.
+A function captures its data when it is made. Its caller supplies the
+handlers when it is called, in one hidden argument. The same convention
+works for a pure function, an operation passed as a value and a function
+like `List.map` that must pass the context on to its callback. There is
+no process-wide handler stack.
+
+In [JavaScript](language.md#javascript-output) the argument comes last.
+Omit it at a known pure call, and omit the parameter where the function
+never reads it. A loop keeps it from one turn to the next. A module that
+declares no effects still forwards the argument at a call that can need it,
+even if none of today's callers supplies an operation.
+
+An operation searches linked frames for its group by the group's full
+name, not its spelling in the caller. Its place in the group selects the
+branch. The first frame that answers runs the branch with **that frame's
+parent**, not with the caller's context. This skips the whole answering
+handler and any handlers installed inside it. For now only the tests
+supply frames. A `handle` expression will add a frame for its target.
+
+A reference translation passed dictionaries and state `w` and returned
+`Pair<answer, w>`. Adding a handler changed the hidden type to
+`Pair<local, w>`. A monomorphic function value called at two different
+depths then failed to type check: the first use fixed the type. Keep the
+shape of the context out of Midnite types instead. The frame layout and
+lookup are backend choices. A native backend can pass the context in a
+register, specialize a known call or omit an unused argument without
+changing which handler answers an operation.
 
 ## Regression cases and evidence
 
-The [CLI tests](../test/cli.t/run.t) cover pure sequencing and checking
-operation signatures. The [type checker tests](../test/test_type_checker.ml)
+The [CLI tests](../test/cli.t/run.t) cover sequencing and operation
+signatures. They supply handlers from JavaScript to [compiled Midnite
+functions](../test/cli.t/invocation/main.nite), including a returned
+function called under two clocks and a loop of 100,000 calls. They also
+compare the output for a higher-order module built on its own and with
+a caller that passes operations.
+
+The [type checker tests](../test/test_type_checker.ml)
 compare 320 immediate and latent requirement profiles: five functions from
 another module on every ordered pair of subsets of three client groups.
 They also check the nine library modules a second time with the signatures

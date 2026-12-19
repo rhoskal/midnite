@@ -143,18 +143,6 @@ main : Int =
   factorial(5) + sum_of_squares(3, 4)
 |})
 
-let test_operation_has_no_backend () =
-  let source = "effect Time = fun now() : Int end\nstored = now\nmain = 0" in
-  match
-    Codegen.generate_program (checked_program [ ("test.nite", source) ])
-  with
-  | Ok _ -> fail "a reference to an operation would be an unbound name"
-  | Error diagnostic ->
-      check string "message"
-        "the JavaScript backend does not implement effect operations yet"
-        diagnostic.message;
-      check int "column" 8 diagnostic.location.position.column
-
 let test_integer_too_large_for_javascript () =
   check string "largest exact integer" "9007199254740991"
     (expression "9007199254740991");
@@ -1111,7 +1099,7 @@ export { twice, adder, square, main };
 }
 
 function compose(f, g) {
-  return (x) => f(g(x));
+  return (x, $handlers) => f(g(x, $handlers), $handlers);
 }
 
 function apply(f, x) {
@@ -1249,6 +1237,80 @@ export { widen, main };
                "(true ? ((x) => $round(x)) : ((x) => $int(Math.floor(x))))(2.5)"
                "(if True then Float.round else Float.floor)(2.5)");
         ] );
+      ( "invocation context",
+        [
+          test_case "operations are functions, one slot per group member" `Quick
+            (generates_module "entry"
+               {|function $perform(handlers, group, operation, ...args) {
+  for (let frame = handlers; frame; frame = frame.parent) {
+    if (Object.hasOwn(frame.groups, group)) {
+      const answer = frame.groups[group][operation];
+      return answer(...args, frame.parent);
+    }
+  }
+  throw new Error("no handler for effect group `" + group + "`");
+}
+
+function class$(handlers, new$, $handlers) {
+  return $perform($handlers, "Device.Signal.State", 0, handlers, new$);
+}
+
+function set$q($handlers) {
+  return $perform($handlers, "Device.Signal.State", 1);
+}
+
+function secret($handlers) {
+  return $perform($handlers, "Device.Signal.Hidden", 0);
+}
+
+const saved = class$;
+
+export { class$ as class, set$q, saved };
+|}
+               [
+                 ( "Device/Signal.nite",
+                   {|module Device.Signal exposing (State(..), saved)
+effect State =
+  fun class(handlers : Int, ~new : Int) : Int
+  fun set?() : Bool
+end
+effect Hidden = fun secret() : Int end
+saved = class|}
+                 );
+               ]);
+          test_case "an fn gets its own handlers, a let inside it does not"
+            `Quick
+            (defines "sample"
+               {|function sample($handlers) {
+  const first = now($handlers);
+  return ($handlers) => first + (() => {
+    const current = now($handlers);
+    return current;
+  })();
+}
+|}
+               {|effect Time = fun now() : Int end
+fun sample() =
+  let first = now() in
+  fn () -> first + (let current = now() in current)
+main = 0|});
+          test_case "call through a field beside pure and foreign calls" `Quick
+            (defines "mixed"
+               {|function mixed(watch, $handlers) {
+  return $Pair.Pair(double(watch.$0($handlers)), String(now($handlers)));
+}
+|}
+               {|effect Time = fun now() : Int end
+type Watch = Watch(read : () uses Time -> Int)
+fun double(n) = n + n
+fun mixed(watch) = Pair(double(watch.read()), Int.to_string(now()))
+main = Watch(read = now)|});
+          test_case "an unused allowance needs no parameter" `Quick
+            (defines "constant" "function constant() {\n  return 1;\n}\n"
+               {|effect Time = fun now() : Int end
+fun constant() uses Time : Int = 1
+main = 0|});
+        ] );
       ( "parentheses",
         [
           test_case "kept on the right of subtraction" `Quick
@@ -1332,8 +1394,6 @@ export { widen, main };
           test_case "the largest Float and the smallest above zero" `Quick
             (compiles_to "1.7976931348623157e+308 + 5e-324"
                "1.7976931348623157e308 +. 5.0e-324");
-          test_case "operations are checked but not implemented" `Quick
-            test_operation_has_no_backend;
           test_case "integer too large for JavaScript" `Quick
             test_integer_too_large_for_javascript;
           test_case "integer pattern too large for JavaScript" `Quick
@@ -1384,8 +1444,8 @@ export { main };
   return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
 }
 
-function apply(f, x) {
-  return f(x);
+function apply(f, x, $handlers) {
+  return f(x, $handlers);
 }
 
 const main = apply((x) => String(x), 1) + apply((x) => $float_to_string(x), 2.5);
@@ -1412,8 +1472,8 @@ export { apply, main };
                {|Char.to_string('a') <> "b"|});
           test_case "the two as values" `Quick
             (generates
-               {|function apply(f, x) {
-  return f(x);
+               {|function apply(f, x, $handlers) {
+  return f(x, $handlers);
 }
 
 const main = String(apply((x) => x, 97)) + apply((x) => String.fromCodePoint(x), 98);
@@ -1952,8 +2012,8 @@ main = code(Error(3))|});
 
 const Empty = { $: "Empty" };
 
-function apply(f, x) {
-  return f(x);
+function apply(f, x, $handlers) {
+  return f(x, $handlers);
 }
 
 const main = apply(Full, 1);
@@ -2392,9 +2452,9 @@ fun to_int(id) = let UserId(n) = id in n
 main = to_int(UserId(7))|});
           test_case "Unit bindings work out each answer once, in order" `Quick
             (defines "both"
-               {|function both(f) {
-  f(1);
-  f(2);
+               {|function both(f, $handlers) {
+  f(1, $handlers);
+  f(2, $handlers);
   return 3;
 }
 |}
@@ -2547,17 +2607,17 @@ main = go([], 0)|});
         [
           test_case "each right side once, stopping before the next one" `Quick
             (defines "send"
-               {|function send(read, write, finish) {
-  const $m1 = read();
+               {|function send(read, write, finish, $handlers) {
+  const $m1 = read($handlers);
   if ($m1.$ !== "Ok") {
     return $m1;
   }
   const n = $m1.$0.$0;
-  const $m2 = write(n);
+  const $m2 = write(n, $handlers);
   if ($m2.$ !== "Ok") {
     return $m2;
   }
-  return finish(n);
+  return finish(n, $handlers);
 }
 |}
                {|fun send(read, write, finish) =
@@ -2603,10 +2663,10 @@ export { value, main };
           test_case "a tail call through a pipe and a step that captures n"
             `Quick
             (defines "go"
-               {|function go($next_n, step) {
+               {|function go($next_n, step, $handlers) {
   while (true) {
     const n = $next_n;
-    const $m1 = step(() => n);
+    const $m1 = step(() => n, $handlers);
     if ($m1.$ !== "Ok") {
       return $m1;
     }
@@ -2961,8 +3021,8 @@ main = f(Full(1))|});
 
 const Empty = { $: "Empty" };
 
-function apply(f, x) {
-  return f(x);
+function apply(f, x, $handlers) {
+  return f(x, $handlers);
 }
 
 const main = apply((o) => {
@@ -3297,7 +3357,7 @@ main = inside(3)|});
           test_case "neither is the body of an fn" `Quick
             (defines "later"
                {|function later(n) {
-  return n === 0 ? ((x) => x) : ((x) => later(n - 1)(x) + 1);
+  return n === 0 ? ((x) => x) : ((x, $handlers) => later(n - 1)(x, $handlers) + 1);
 }
 |}
                {|fun later(n) = if n == 0 then fn(x) -> x else fn(x) -> later(n - 1)(x) + 1
@@ -3348,15 +3408,15 @@ main = adders(3, [])|});
 main = delayed(3, [])|});
           test_case "a copied parameter never waits" `Quick
             (defines "through"
-               {|function through($next_n, $next_f) {
+               {|function through($next_n, $next_f, $handlers) {
   while (true) {
     const n = $next_n;
     const f = $next_f;
     if (n === 0) {
-      return f(0);
+      return f(0, $handlers);
     } else {
       $next_n = n - 1;
-      $next_f = (x) => f(x) + n;
+      $next_f = (x, $handlers) => f(x, $handlers) + n;
       continue;
     }
   }
@@ -4240,19 +4300,19 @@ function with_default(option, fallback) {
   }
 }
 
-function map(option, f) {
+function map(option, f, $handlers) {
   if (option.$ === "Some") {
     const value = option.$0;
-    return Some(f(value));
+    return Some(f(value, $handlers));
   } else {
     return None;
   }
 }
 
-function and_then(option, f) {
+function and_then(option, f, $handlers) {
   if (option.$ === "Some") {
     const value = option.$0;
-    return f(value);
+    return f(value, $handlers);
   } else {
     return None;
   }
@@ -4280,33 +4340,33 @@ function with_default(result, fallback) {
   }
 }
 
-function map(result, f) {
+function map(result, f, $handlers) {
   if (result.$ === "Ok") {
     const value = result.$0;
-    return Ok(f(value));
+    return Ok(f(value, $handlers));
   } else {
     const error = result.$0;
     return Err(error);
   }
 }
 
-function and_then(result, f) {
+function and_then(result, f, $handlers) {
   if (result.$ === "Ok") {
     const value = result.$0;
-    return f(value);
+    return f(value, $handlers);
   } else {
     const error = result.$0;
     return Err(error);
   }
 }
 
-function map_error(result, f) {
+function map_error(result, f, $handlers) {
   if (result.$ === "Ok") {
     const value = result.$0;
     return Ok(value);
   } else {
     const error = result.$0;
-    return Err(f(error));
+    return Err(f(error, $handlers));
   }
 }
 
@@ -4328,8 +4388,8 @@ export { main };
             (generates_module "entry"
                {|import * as $Option from "./midnite/Option.mjs";
 
-function apply(f, x) {
-  return f(x);
+function apply(f, x, $handlers) {
+  return f(x, $handlers);
 }
 
 const main = apply($Option.Some, 1);
@@ -4573,8 +4633,8 @@ import * as $Pair from "./Pair.mjs";
           test_case "a function of String that the compiler supplies, passed on"
             `Quick
             (generates_module "entry"
-               {|function both(f) {
-  return f("ab", "a");
+               {|function both(f, $handlers) {
+  return f("ab", "a", $handlers);
 }
 
 const main = both((x1, x2) => x1.startsWith(x2));

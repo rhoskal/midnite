@@ -2211,18 +2211,60 @@ what they need. Storing the operation in a list needs nothing.
   fun twice(step : () uses e -> Int) uses e : Int where e fits (Time)
   main : List<() uses Time -> Int>
 
-The backend does not yet know how to call an operation.
+Loading the module and printing `main` call no operation. Supply clocks to
+its functions from the test. Only `snapshot` remembers the first reading;
+the function from `live` uses the clock of each call.
 
-  $ midnite build library/requirements.nite -o requirements.mjs 2> requirements.txt
-  [123]
-  $ grep . requirements.txt
-  library/requirements.nite:1:8: error: the JavaScript backend does not implement effect operations yet
-   1 | effect Time =
-     |        ^^^^
-  hint: use `midnite check` to check the signatures without generating JavaScript
-  midnite: could not compile library/requirements.nite
-  $ test -e requirements.mjs
-  [1]
+  $ midnite run library/requirements.nite
+  [<function>]
+  $ midnite build library/requirements.nite -o requirements/clock.mjs
+  Compiled library/requirements.nite to requirements/clock.mjs
+  $ node --input-type=module -e '
+  > import { main, snapshot, live, twice } from "./requirements/clock.mjs";
+  > const clock = n => ({ groups: { Time: [() => n] } });
+  > const first = clock(1), second = clock(3);
+  > const fixed = snapshot(first), current = live(first);
+  > console.log(fixed(2, second), current(2, first), current(2, second), current(2, first));
+  > console.log(twice(main.$0, second), twice(() => 4));
+  > try { main.$0(); } catch (error) { console.log(error.message); }
+  > '
+  false false true false
+  6 8
+  no handler for effect group `Time`
+
+`Jobs` is the same module whether it is built on its own or with a caller
+that passes it operations. `Device.Clock.Time` is not the entry's `Time`.
+An answer runs with the parent of the frame that supplied it: the middle
+clock sees 7 and 11, not the innermost 40 or itself. The callback passed
+to `sample` remembers 40 but reads 7 when the answer calls it.
+
+  $ midnite test invocation/main.nite
+  The example of invocation/main.nite is `True`
+  $ midnite build invocation/main.nite -o calls/main.mjs
+  Compiled invocation/main.nite to calls/main.mjs
+  $ midnite build invocation/Jobs.nite -o jobs.mjs
+  Compiled invocation/Jobs.nite to jobs.mjs
+  $ cmp jobs.mjs calls/Jobs.mjs
+  $ node --input-type=module -e '
+  > import * as app from "./calls/main.mjs";
+  > import * as clock from "./calls/Device/Clock.mjs";
+  > const time = (now, step) => [now, (n, limit) => n > limit, n => n + step, () => clock.advance];
+  > const outer = { groups: { Time: [() => 7], "Device.Clock.Time": time(() => 11, 1) } };
+  > const forward = parent => app.now(parent) + clock.now(parent);
+  > const sample = (read, parent) => read(parent);
+  > const middle = { parent: outer, groups: { "Device.Clock.Time": time(forward, 2), Sampling: [sample] } };
+  > const inner = { parent: middle, groups: { Time: [() => 40] } };
+  > const pair = app.readings(inner);
+  > console.log(pair.$0, pair.$1, app.late$q(outer), app.late$q(inner), app.sampled(inner));
+  > const job = app.schedule(inner);
+  > console.log(job(outer), job(inner), job(outer));
+  > console.log(app.main.$0(10, outer), app.main.$0(10, inner), app.returned(10, inner));
+  > console.log(app.mapped(inner), app.repeated(100000, outer), app.wrapped(inner).$0);
+  > '
+  40 18 true false 47
+  41 42 41
+  11 12 12
+  18 100000 3
 
 The library functions are written in Midnite, so a program that calls one
 gets the module it is in, and `List` answers with an `Option` or a `Pair`,
