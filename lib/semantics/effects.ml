@@ -68,21 +68,32 @@ let flow scope ?(except = []) source target =
 let require scope at target groups =
   List.iter (fun group -> add scope (Requires (target, group, at))) groups
 
+(* A handler stops groups on the path to the surrounding invocation, not
+   on the invocation itself: the same callback can be called elsewhere.
+   Against a fixed promise, [source ∖ except ⊆ groups] is just
+   [source ⊆ except ∪ groups]. *)
+let pass scope at source ~except ~inside =
+  match inside with
+  | Row target -> flow scope ~except source (note scope target)
+  | Uses (groups, promise) ->
+      add scope
+        (At_most (source, except @ groups, Option.value promise ~default:at))
+
 let call scope at actual ~inside =
   match (actual, inside) with
   | Uses ([], _), _ -> ()
-  | Row source, Row target -> flow scope (note scope source) (note scope target)
+  | Row source, _ -> pass scope at (note scope source) ~except:[] ~inside
   | Uses (groups, _), Row target -> require scope at (note scope target) groups
-  | _, Uses (groups, promise) ->
-      let source =
-        match actual with
-        | Row source -> note scope source
-        | Uses (needed, _) ->
-            let source = (new_row scope ~level:scope.level).id in
-            require scope at source needed;
-            source
-      in
-      add scope (At_most (source, groups, Option.value promise ~default:at))
+  | Uses (needed, _), Uses _ ->
+      let source = (new_row scope ~level:scope.level).id in
+      require scope at source needed;
+      pass scope at source ~except:[] ~inside
+
+let handling scope at ~groups ~inside =
+  let target = new_row scope ~level:scope.level in
+  let except = List.map (fun name -> Group name) groups in
+  pass scope at target.id ~except ~inside;
+  Row target
 
 (* Do not descend into a shared ordinary type when recording the check. In
    [if flag then x else y] both variables can be solved as functions later.
@@ -437,7 +448,9 @@ let conflict initializing { group; required_at; limited_at } =
   match initializing with
   | Some (name : string Frontend.Ast.located) when name.location = limited_at ->
       Diagnostics.fail required_at
-        ~hint:"store the function here and call it inside a `fun` instead"
+        ~hint:
+          "answer the operations with a `handle`, or store the function here \
+           and call it inside a `fun` instead"
         (Printf.sprintf
            "this needs %s, but computing the top-level value `%s` must be pure"
            needed name.node)

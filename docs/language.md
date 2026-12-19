@@ -7,8 +7,8 @@ and constraints on what they are generic in, in one file or in several
 [modules](#modules), with a small [standard library](#the-standard-library)
 and [doc comments](#doc-comments) on what a file declares, compiled to
 JavaScript. The compiler checks [what a call needs](#invocation-requirements)
-and compiles operations as functions. [Handlers](effects.md#handlers) are
-not built yet.
+and compiles operations as functions. [Handlers](#handlers) are checked
+but not yet compiled to JavaScript.
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -74,8 +74,8 @@ main : Int
 - A name of another [module](#qualified-names) has the module in front of it
   and a dot between the two, as in `Shape.area`.
 - Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
-  `xor` `div` `mod` `type` `match` `with` `end` `where` `module` `import`
-  `exposing` `as`. A `?` after one does not make it a name.
+  `xor` `div` `mod` `type` `match` `handle` `with` `end` `where` `module`
+  `import` `exposing` `as`. A `?` after one does not make it a name.
 
 ## Types and literals
 
@@ -327,6 +327,7 @@ Spellings from other languages are errors that say what to write:
 | Local declarations | `let a = 1 b = a + 1 in a + b` |
 | Anonymous function | `fn (x) -> x * 2` |
 | Match | `match option with \| Some(x) -> x \| None -> 0 end` |
+| [Handler](#handlers) | `handle run() with \| now() -> 42 end` |
 
 An `if` always has an `else`, and both branches must have the same type. It
 means the same as a [`match`](#pattern-matching) on a `Bool`:
@@ -762,11 +763,9 @@ The `C.Time` here is the same group another file calls `Clock.Time` after
 `import Clock`. A `Time` declared by another module is a different group,
 even if its only operation is also `fun now() : Int`.
 
-**What is built so far.** `midnite run` prints `[<function>]` for the
-`main` above. A program can declare operations, store them and pass them
-around. The [JavaScript backend](#javascript-output) compiles calls to them,
-but there is no way yet to supply an answer in Midnite. `midnite run`
-supplies none. See the [design for handlers](effects.md#handlers).
+`midnite run` prints `[<function>]` for the `main` above. A
+[handler](#handlers) says how to answer a call. `midnite run` itself
+supplies no answers.
 
 ### Bounds on effect variables
 
@@ -832,6 +831,85 @@ that adapter.
   and `docs` give the bounds, whether written or inferred. Most functions
   that take a callback, including those of the standard library, need only
   `uses`.
+
+## Handlers
+
+**What is built so far.** `midnite check` and `midnite docs` check a
+`handle` and infer its requirements. The JavaScript backend does not yet
+compile it. [Stateful handlers](effects.md#state-without-a-reference) are
+still a design.
+
+A `handle` answers operations while one expression is being worked out.
+Its value is the value of that expression. A reusable handler is an
+ordinary function:
+
+```
+effect Time =
+  fun now() : Int
+end
+
+fun fixed(instant, job) =
+  handle job() with
+  | now() -> instant
+  end
+
+fun shifted(offset, job) =
+  handle job() with
+  | now() -> now() + offset
+  end
+
+main = fixed(40, fn () -> shifted(2, now))
+```
+
+`midnite check` gives:
+
+```
+fun fixed(instant : Int, job : () uses Time, e -> a) uses e : a
+fun shifted(offset : Int, job : () uses Time, e -> a) uses Time, e : a
+main : Int
+```
+
+- **The nearest handler of a group answers.** In `main`, the call of
+  `now` in `job()` reaches `shifted`. Its branch calls `now` again. This
+  call reaches `fixed`: **the answers run outside the whole answering
+  handler**, with the handlers that surrounded it. This is how to pass a
+  call on. Even a different group answered by the same handler, or by one
+  inside it, is not in place for the answer.
+- **Answer every operation of each selected group exactly once.** Name
+  at least one operation. Each name is the one the `effect` declares,
+  with the [usual rules for imports](#imports), not another name holding
+  the operation as a value. A group can be unused. Groups with no branch
+  pass through. There is no catch-all.
+- **Bind the arguments in declaration order.** For an operation declared
+  `fun after?(instant : Int, ~limit : Int) : Bool`, write a branch such as
+  `| after?(n, bound) -> n > bound`. Each parameter is a new name in that
+  branch alone or `_`. No patterns, annotations or `~` here. A call still
+  takes the `~`, even in `| after?(n, bound) -> after?(n, ~limit = bound)`.
+- **Each answer has the result type of its operation.** It need not have
+  the type of the handled expression or of the other answers. A branch
+  supplies one answer and the caller continues with it.
+- **Only the calls made while working out the expression are handled.**
+  The requirements of that expression, less the selected groups, and the
+  requirements of every answer are what the `handle` needs. So
+  `fixed(40, now)` and `fixed(40, fn () -> 1)` are pure. `shifted(2, now)`
+  still needs `Time`, as does `shifted(2, fn () -> 1)`: even an answer that
+  is never used counts.
+
+A function can outlive a handler. It keeps the **values** in scope when
+it was made and uses the **handlers** in place when it is called:
+
+```
+fun watch() =
+  let original = now() in
+  fn () -> now() /= original
+```
+
+`fixed(7, watch)` handles the first `now()` only. The returned function
+has type `() uses Time -> Bool`. Likewise, `handle now with | now() -> 7 end`
+returns `now` itself, not a function that always gives `7`. To keep an
+interpretation, put the `handle` inside the returned function instead.
+See [bounds on effect variables](#bounds-on-effect-variables) for a
+callback used both now and later.
 
 ## Type declarations
 
@@ -1836,8 +1914,8 @@ group from the left unless noted.
 | call `f(…)`, field `value.field` | | | Bind tightest |
 
 `if`, `let` and `fn` extend as far to the right as they can, so
-`if c then 1 else 2 + 3` adds inside the `else` branch. A `match` ends at its
-`end`, so `match … end + 3` adds to the whole `match`.
+`if c then 1 else 2 + 3` adds inside the `else` branch. A `match` or a
+`handle` ends at its `end`, so `match … end + 3` adds to the whole `match`.
 
 `<>` binds tighter than `::` and `++`, and all three sit between arithmetic and
 the comparisons: `first <> separator :: rest` puts a joined `String` in front
@@ -2071,11 +2149,11 @@ main =
   |> List.map(double)                 # else ([] |> List.map(double))
   ```
 
-  To pipe the whole `if`, put it in parentheses. A `match` ends at its
-  `end`, so `match … end |> f()` pipes the `match`.
-- **`|>` is one token.** In a branch of a `match`, a line that starts with
-  `|>` goes on with the body of the branch, and one that starts with `|` is
-  the next branch.
+  To pipe the whole `if`, put it in parentheses. A `match` or a `handle`
+  ends at its `end`, so `match … end |> f()` pipes the `match`.
+- **`|>` is one token.** In a branch of a `match` or `handle`, a line that
+  starts with `|>` goes on with the body of the branch, and one that starts
+  with `|` is the next branch.
 - **Types are settled in reading order,** as everywhere: the value first,
   then the arguments. The parameter of an `fn` in a later step has its type
   from the value that reaches it, as in
@@ -3546,6 +3624,7 @@ expr        = "if" expr "then" expr "else" expr
             | "let" local { local } "in" expr
             | "fn" "(" [ param { "," param } ] ")" "->" expr
             | "match" expr "with" branch { branch } "end"
+            | "handle" expr "with" answer { answer } "end"
             | prefix-op expr
             | expr binary-op expr
             | expr "|>" expr
@@ -3561,6 +3640,8 @@ local       = declaration | pattern ( "=" | "<-" ) expr ;
 argument    = [ lower "=" ] expr
             | "~" lower [ "=" expr ] ;
 branch      = "|" pattern "->" expr ;
+answer      = "|" [ module-name "." ] lower "(" [ binder { "," binder } ] ")" "->" expr ;
+binder      = lower | "_" ;
 pattern     = pattern "::" pattern
             | [ module-name "." ] upper [ "(" part { "," part } ")" ]
             | "[" [ pattern { "," pattern } ] "]"
@@ -3608,8 +3689,9 @@ parentheses around it. A `lower` is never `_` on its own, which the grammar
 names where it can stand. A `lower` standing for a `type`, before `:` in a
 `constraint` or as a parameter of a `type-decl` is a type variable and
 cannot start with `_`. A `lower` can end in one `?` where it is the name of a `function`
-or of a `foreign` or `operation`, where it stands in an `expr`, and where
-it is an `exposed`, and nowhere else. An `argument` or a `part` has a name
+or of a `foreign` or `operation`, where it names an operation in an `answer`,
+where it stands in an `expr`, and where it is an `exposed`, and nowhere
+else. An `argument` or a `part` has a name
 only where the [constructor names its data](#named-data), and an `argument`
 after a `..` is a name with a value or a name on its own. A `param` has a `~` only in a
 `function`, `operation` or `foreign`, after every `param` that has none, and an
@@ -3960,12 +4042,10 @@ What happens to the indentation of the lines is not decided.
   closed to the program.
 - **Whether today's [run-time failures](#failures-at-run-time) become
   values is not decided.**
-- **[Invocation requirements](#invocation-requirements) are checked.** What
-  is not built is how to answer an operation in Midnite and how to launch
-  a program that needs the host to answer one.
-- **A `handle` expression answers every operation of each group it handles.**
-  The answers run outside that handler. A function returned from one uses
-  the handlers in place when it is called, not when it was made.
+- **A [handler](#handlers) will also be able to keep state.** A state
+  binding after `with` gives the branches a current value. Each answer
+  supplies the next one as well, and the `handle` returns the final state
+  alongside its result.
 - **`main` stays a value.** Computing any top-level value must be pure.
   `main = Cli.program(start)` describes a program; only the host runs
   `start`, which returns a `Cli.Exit`. Ordinary values are still printed.

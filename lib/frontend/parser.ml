@@ -6,8 +6,8 @@ type t = {
   mutable previous_line : int; (* line of the last consumed token *)
   mutable bar_is_read : bool;
       (* whether something that is open reads a [|] that follows an
-         expression: a [match], whose next branch it starts, or a list, which
-         says what to write for one *)
+         expression: a [match] or [handle], whose next branch it starts, or a
+         list, which says what to write for one *)
   mutable pending : Lexer.doc_line list;
       (* the lines of doc comments in front of [current], which no
          declaration has taken yet *)
@@ -935,6 +935,35 @@ let no_local_doc parser =
        one with one `#`"
     "a declaration of a `let` block has no doc comment"
 
+(* A [match] and a [handle] have different heads on their branches, but
+   the same rules for the bars and the closing [end]. *)
+let parse_branches parser (keyword : Token.token) ~shape branch =
+  let rec more parsed =
+    let tok = peek parser in
+    match tok.kind with
+    | Bar ->
+        ignore (advance parser);
+        more (branch () :: parsed)
+    | End when parsed = [] ->
+        Diagnostics.fail tok.location ~hint:shape
+          (Printf.sprintf "this `%s` has no branches" keyword.lexeme)
+    | End -> (List.rev parsed, advance parser)
+    | _ when parsed = [] ->
+        Diagnostics.fail tok.location
+          ~hint:"every branch starts with `|`, the first one too"
+          (Printf.sprintf
+             "expected `|` in front of the first branch, but found %s"
+             (found tok))
+    | _ ->
+        Diagnostics.fail tok.location
+          ~hint:
+            (Printf.sprintf
+               "the `%s` on line %d is still open; a `%s` ends with `end`"
+               keyword.lexeme keyword.location.position.line keyword.lexeme)
+          (Printf.sprintf "expected `|` or `end`, but found %s" (found tok))
+  in
+  more []
+
 let rec parse_expr parser min_power : Ast.expr =
   let left = parse_prefix parser in
   parse_infix parser left min_power ~after_comparison:false
@@ -1154,8 +1183,8 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
             "what stands on the right of a `|>` is a call, and an `fn` is not \
              one"
       | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _
-      | LBracket | LParen | Minus | MinusDot | Not | If | Let | Match | Tilde
-      | Error _ ->
+      | LBracket | LParen | Minus | MinusDot | Not | If | Let | Match | Handle
+      | Tilde | Error _ ->
           ()
       | _ ->
           Diagnostics.fail next.location ~hint:pipes_into_a_call
@@ -1266,6 +1295,7 @@ and parse_prefix parser : Ast.expr =
       not_side_by_side parser name;
       Ast.mk tok.location (Ast.Constructor name)
   | Match -> parse_match parser
+  | Handle -> parse_handle parser
   | LParen ->
       ignore (advance parser);
       let inner =
@@ -1616,67 +1646,131 @@ and parse_match parser : Ast.expr =
   | _ -> ());
   ignore
     (expect parser Token.With ~hint:shape "`with` after the value to match");
-  let rec branches parsed =
+  let branch () =
+    let pattern = parse_pattern parser in
     let tok = peek parser in
-    match tok.kind with
-    | Bar ->
-        ignore (advance parser);
-        let pattern = parse_pattern parser in
-        let tok = peek parser in
-        (match tok.kind with
-        | Arrow -> ignore (advance parser)
-        | If | LowerIdent "when" ->
-            Diagnostics.fail tok.location
-              ~hint:
-                "a branch has no condition of its own; test inside it, as in \
-                 `| n -> if n > 0 then … else …`"
-              (Printf.sprintf "expected `->` after this pattern, but found %s"
-                 (found tok))
-        | Bar ->
-            Diagnostics.fail tok.location
-              ~hint:"a branch has one pattern; write a branch for each"
-              "expected `->` after this pattern, but found `|`"
-        | _ ->
-            Diagnostics.fail tok.location
-              ?hint:
-                (match tok.kind with
-                | Colon ->
-                    (* [first : rest], as Haskell writes it. *)
-                    Some
-                      "the pattern for a first element and the rest of a list \
-                       takes two colons: `first :: rest`"
-                | PlusPlus ->
-                    Some
-                      "a pattern cannot split a list where two were appended; \
-                       match its first element and the rest with `first :: \
-                       rest`"
-                | _ -> None)
-              (Printf.sprintf "expected `->` after this pattern, but found %s"
-                 (found tok)));
-        let body = parse_expr parser 0 in
-        branches ({ Ast.pattern; body } :: parsed)
-    | End when parsed = [] ->
-        Diagnostics.fail tok.location ~hint:shape "this `match` has no branches"
-    | End -> (List.rev parsed, advance parser)
-    | _ when parsed = [] ->
-        Diagnostics.fail tok.location
-          ~hint:"every branch starts with `|`, the first one too"
-          (Printf.sprintf
-             "expected `|` in front of the first branch, but found %s"
-             (found tok))
-    | _ ->
+    (match tok.kind with
+    | Arrow -> ignore (advance parser)
+    | If | LowerIdent "when" ->
         Diagnostics.fail tok.location
           ~hint:
-            (Printf.sprintf
-               "the `match` on line %d is still open; a `match` ends with `end`"
-               match_tok.location.position.line)
-          (Printf.sprintf "expected `|` or `end`, but found %s" (found tok))
+            "a branch has no condition of its own; test inside it, as in `| n \
+             -> if n > 0 then … else …`"
+          (Printf.sprintf "expected `->` after this pattern, but found %s"
+             (found tok))
+    | Bar ->
+        Diagnostics.fail tok.location
+          ~hint:"a branch has one pattern; write a branch for each"
+          "expected `->` after this pattern, but found `|`"
+    | _ ->
+        Diagnostics.fail tok.location
+          ?hint:
+            (match tok.kind with
+            | Colon ->
+                (* [first : rest], as Haskell writes it. *)
+                Some
+                  "the pattern for a first element and the rest of a list \
+                   takes two colons: `first :: rest`"
+            | PlusPlus ->
+                Some
+                  "a pattern cannot split a list where two were appended; \
+                   match its first element and the rest with `first :: rest`"
+            | _ -> None)
+          (Printf.sprintf "expected `->` after this pattern, but found %s"
+             (found tok)));
+    { Ast.pattern; body = parse_expr parser 0 }
   in
-  let branches, end_tok = branches [] in
+  let branches, end_tok = parse_branches parser match_tok ~shape branch in
   parser.bar_is_read <- outside;
   Ast.mk
     (Location.merge match_tok.location end_tok.location)
     (Ast.Match { keyword = match_tok.location; subject; branches })
+
+(* A branch answers one operation for all its arguments. Its head is
+   neither a pattern nor a call: even a named argument binds by position. *)
+and parse_handle parser : Ast.expr =
+  let start = advance parser in
+  let shape =
+    "a handler looks like `handle run() with | Clock.now() -> 42 end`"
+  in
+  let outside = parser.bar_is_read in
+  parser.bar_is_read <- true;
+  let target = parse_expr parser 0 in
+  ignore
+    (expect parser Token.With ~hint:shape
+       "`with` after the expression to handle");
+  let parameter parser =
+    let tok = peek parser in
+    match tok.kind with
+    | LowerIdent name ->
+        no_question_mark tok "a parameter";
+        ignore (advance parser);
+        (match parser.current.kind with
+        | Colon ->
+            Diagnostics.fail parser.current.location
+              ~hint:
+                "the declaration of the operation already gives the type of \
+                 each argument"
+              "a parameter of a handler branch takes no annotation"
+        | _ -> ());
+        Ast.mk tok.location name
+    | Tilde ->
+        Diagnostics.fail tok.location
+          ~hint:
+            "name the arguments in declaration order, without `~`; a call to \
+             the operation still needs the `~`"
+          "a parameter of a handler branch has no `~`"
+    | _ ->
+        Diagnostics.fail tok.location
+          ~hint:
+            "a branch answers every call of its operation; to test an \
+             argument, use a `match` in the answer"
+          (Printf.sprintf "expected a parameter name or `_`, but found %s"
+             (found tok))
+  in
+  let branch () =
+    let tok = peek parser in
+    let operation =
+      match tok.kind with
+      | LowerIdent name when name <> Ast.unused ->
+          ignore (advance parser);
+          Ast.mk tok.location (Ast.Var name)
+      | UpperIdent _ when (peek_second parser).kind = Dot ->
+          ignore (advance parser);
+          let name, upper = qualified_name parser tok in
+          if upper then
+            Diagnostics.fail name.name.location ~hint:shape
+              "the name of an operation starts with a lowercase letter";
+          Ast.mk
+            (Location.merge tok.location name.name.location)
+            (Ast.QualifiedVar name)
+      | LowerIdent _ ->
+          Diagnostics.fail tok.location
+            ~hint:
+              "name each operation; to pass a call on, call the operation in \
+               its answer"
+            "a `handle` has no catch-all branch"
+      | _ ->
+          Diagnostics.fail tok.location ~hint:shape
+            (Printf.sprintf
+               "expected the name of an operation after `|`, but found %s"
+               (found tok))
+    in
+    ignore
+      (expect parser Token.LParen ~hint:shape
+         "`(` after the name of the operation");
+    let params = comma_separated parser parameter in
+    ignore (expect parser Token.RParen "`,` or `)` in this parameter list");
+    ignore
+      (expect parser Token.Arrow ~hint:shape
+         "`->` after the parameters of this operation");
+    { Ast.operation; params; answer = parse_expr parser 0 }
+  in
+  let branches, last = parse_branches parser start ~shape branch in
+  parser.bar_is_read <- outside;
+  Ast.mk
+    (Location.merge start.location last.location)
+    (Ast.Handle { keyword = start.location; target; branches })
 
 (* A pattern. [::] groups from the right, as it does in an expression, so the
    pattern after it is a whole pattern. *)

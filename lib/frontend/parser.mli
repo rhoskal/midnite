@@ -1,9 +1,9 @@
 (** Parser for the language.
 
-    Declarations, types, patterns, [if], [let], [fn] and [match] are parsed by
-    plain recursive descent. Expressions are parsed with a Pratt parser: every
-    operator has a binding power, and one loop decides how far each operand
-    extends.
+    Declarations, types, patterns, [if], [let], [fn], [match] and [handle] are
+    parsed by plain recursive descent. Expressions are parsed with a Pratt
+    parser: every operator has a binding power, and one loop decides how far
+    each operand extends.
 
     Operator precedence, loosest first:
 
@@ -28,9 +28,11 @@
     pattern before [=] names at least one part unless it is [Unit] on its own.
     Before [<-] it is [Some(…)] or [Ok(…)], and can name nothing. The [<] and
     [-] must touch and are read together only here: in an expression [n<-1]
-    still means [n < -1]. A [match] is a list of branches, each starting with
-    [|], and [end] closes it: what follows [end] can be an operator or the
-    arguments of a call, as after a parenthesis.
+    still means [n < -1]. A [match] or [handle] has a list of branches, each
+    starting with [|], and [end] closes it: what follows [end] can be an
+    operator or the arguments of a call, as after a parenthesis. A branch of a
+    [handle] starts with the name of an operation and a parenthesized list of
+    names or [_]. It binds the arguments by position, even the named ones.
 
     A pipe, [value |> f(a)], is a node of its own, with the value, the callee
     and the arguments that are written. What stands on its right is a call, with
@@ -41,12 +43,13 @@
     which marks the place of the value in other languages.
 
     A [|] that follows an expression is reported as an operator that does not
-    exist, unless something that is open reads it: a [match], whose next branch
-    it starts, or a list, which says what to write for [[first | rest]]. Between
-    parentheses and among the arguments of a call nothing reads one, whatever is
-    open around them. Two [>] or two [<] with nothing between them are reported
-    as an operator that does not exist as well. The lexer leaves them apart,
-    because a type written [List<List<Int>>] ends with two.
+    exist, unless something that is open reads it: a [match] or [handle], whose
+    next branch it starts, or a list, which says what to write for
+    [[first | rest]]. Between parentheses and among the arguments of a call
+    nothing reads one, whatever is open around them. Two [>] or two [<] with
+    nothing between them are reported as an operator that does not exist as
+    well. The lexer leaves them apart, because a type written [List<List<Int>>]
+    ends with two.
 
     A list literal is written in brackets, with commas between its elements and
     none after the last. Nothing that follows an expression starts with a

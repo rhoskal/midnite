@@ -2266,6 +2266,36 @@ to `sample` remembers 40 but reads 7 when the answer calls it.
   11 12 12
   18 100000 3
 
+A fixed clock answers every operation. A shifted clock passes calls on,
+so it still needs a clock. The job that `split` returns keeps its original
+requirements. The reference says the same thing as `check`.
+
+  $ midnite check invocation/Clocks.nite
+  fun fixed(instant : Int, job : () uses C.Time, e -> a) uses e : a
+  fun shifted(offset : Int, job : () uses C.Time, e -> a) uses C.Time, e : a
+  fun split(job : () uses e -> a) uses rest : Pair<a, () uses e -> a> where e fits (C.Time, rest)
+  fun watch() uses C.Time : () uses C.Time -> Bool
+  $ midnite docs invocation/Clocks.nite -o clocks --format markdown
+  Documented invocation/Clocks.nite in clocks
+  $ grep 'fun split' clocks/Clocks.md
+  fun split(job : () uses e -> a) uses rest : Pair<a, () uses e -> a> where e fits (C.Time, rest)
+
+Even a handler that calls only `now` has to answer the other operations.
+The message uses the names the import gives them, in declaration order.
+
+  $ cat > invocation/partial.nite << EOF
+  > import Device.Clock as C exposing (now, advance)
+  > main = handle now() with | now() -> 3 end
+  > EOF
+  $ midnite check invocation/partial.nite 2> partial.txt
+  [123]
+  $ grep . partial.txt
+  invocation/partial.nite:2:8: error: this `handle` does not answer `C.after?`, `advance` and `C.next` of `C.Time`
+   2 | main = handle now() with | now() -> 3 end
+     |        ^^^^^^
+  hint: answer every operation of the group once; to pass one on, call it in its own branch
+  midnite: could not compile invocation/partial.nite
+
 The library functions are written in Midnite, so a program that calls one
 gets the module it is in, and `List` answers with an `Option` or a `Pair`,
 so it brings their modules. A search in a `String` is compiled where it is

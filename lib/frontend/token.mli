@@ -34,8 +34,9 @@ type token_kind =
   | Else
   | Type
   | Match
+  | Handle
   | With
-  | End  (** The keyword [end], which closes a [match]. *)
+  | End  (** Closes a [match], a [handle] or an [effect]. *)
   | Where  (** The keyword [where], which starts the constraints of a [fun]. *)
   | Module  (** The keyword [module], which starts the header of a file. *)
   | Import  (** The keyword [import]. *)

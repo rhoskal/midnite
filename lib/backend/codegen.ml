@@ -719,6 +719,12 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         ( expression context condition,
           expression context then_branch,
           expression context else_branch )
+  | Handle { keyword; _ } ->
+      Diagnostics.fail keyword
+        ~hint:
+          "use `midnite check` to check the handler without generating \
+           JavaScript"
+        "the JavaScript backend does not implement `handle` yet"
   | Let _ | Match _ ->
       (* Statements standing in for an expression: an arrow function that is
          called on the spot. *)

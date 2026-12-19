@@ -6,9 +6,10 @@ checks [invocation requirements](language.md#invocation-requirements),
 including effect groups, operation signatures, `uses` and
 [`fits` bounds](language.md#bounds-on-effect-variables) across modules.
 `check` and `docs` [write these contracts](#writing-the-contract) as signatures.
-The JavaScript backend compiles operations and passes [the caller's
-handlers](#calling-convention). Writing a [handler](#handlers) in Midnite,
-host operations and [managed programs](#managed-programs) are still plans.
+[Stateless handlers](#handlers) are checked. The JavaScript backend compiles
+operations and passes [the caller's handlers](#calling-convention), but does
+not yet compile `handle`. State, host operations and
+[managed programs](#managed-programs) are still plans.
 See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
@@ -225,8 +226,9 @@ the providers, and the checker say which ones must be there.
 
 ## Handlers
 
-**Not built.** A handler interprets operations in one expression. A reusable
-handler is an ordinary function. Here the clock has a single operation:
+**[Checked](language.md#handlers), not yet run.** A handler interprets
+operations in one expression. A reusable handler is an ordinary function.
+Here the clock has a single operation:
 
 ```midnite
 fun fixed(run : () uses Clock.Time, e -> a) uses e : a =
@@ -277,6 +279,8 @@ and reads must then say so. Group boundaries are a library decision, as is
 whether removal belongs with writing.
 
 ### State without a reference
+
+**Not built.** A state binding lets the answers share one value.
 
 ```midnite
 fun count_writes(run) =
@@ -383,8 +387,8 @@ main = Cli.program(start)
 Keep [Midnite's ordinary inference](language.md#type-inference). Borrow the
 separation of invocation effects from results from Koka, and use directional
 constraints from work on subeffects. The compiler uses this rank-1 model
-for calls and function values. The handler rule is a proposal. The graph
-argument below is not a soundness or principal-typing proof for the language.
+for calls, function values and stateless handlers. The graph argument
+below is not a soundness or principal-typing proof for the language.
 
 ### Immediate and latent requirements
 
@@ -400,10 +404,13 @@ the spelling, not the identity. A set does not encode stack depth.
   of the callee. Do not charge it for invoking every function inside its
   arguments or answer. A conditional covers its condition and both possible
   branches even though only one runs. Likewise for `match` and `<-`.
-- For a future handler covering groups `M`, with target requirements `T`, initial
-  requirements `I` and branch requirements `Bᵢ`, the immediate requirement
-  is `I ∪ (T ∖ M) ∪ B₁ ∪ … ∪ Bₙ`. Never subtract `M` from a returned
-  function's type, the initializer or the answers.
+- For a handler covering groups `M`, with target requirements `T` and
+  branch requirements `Bᵢ`, the immediate requirement is
+  `(T ∖ M) ∪ B₁ ∪ … ∪ Bₙ`. Give the target a fresh invocation in the same
+  scope, not a generalization boundary. Stop `M` only on its way out to the
+  enclosing invocation. Check the answers in that enclosing invocation.
+  Never subtract `M` from a returned function's type. A state initializer
+  will contribute its own requirements `I` unmasked too.
 - Check actual functions against expected functions **directionally**:
   ordinary shapes agree, parameters reverse direction, results preserve it,
   and actual invocation requirements must fit the expected allowance.
@@ -630,7 +637,7 @@ the printer dropped the clock, a function could fail the visibility check
 yet pass with its printed signature copied onto it.
 
 [Exposing the operations together](language.md#what-a-module-exposes)
-leaves a future handler able to name every operation it must answer.
+lets a handler name every operation it must answer.
 
 ### Writing the contract
 
@@ -759,9 +766,11 @@ for every instantiation.
      pipeline whose functions are themselves the results of calls.
    - **[Calling convention](#calling-convention) (built).** Pass handlers
      at each invocation, including calls through the standard library.
-   - **Handlers (design).** Start with stateless, exhaustive handlers,
-     explicit forwarding and nesting. Add state. Test escaping functions
-     at different handler depths with and without state.
+   - **[Stateless handlers](language.md#handlers) (checked).** Check
+     coverage, answers and requirements, including explicit forwarding,
+     nesting and escaping functions. Execution is next.
+   - **State (design).** Add state and test escaping functions at different
+     handler depths with and without state.
 5. **Real applications.** Introduce `Cli`, `Console`, `File`, host providers
    and managed `midnite run`. Settle library names and exports, supported
    groups and how the program type carries the action's requirements.
@@ -818,11 +827,12 @@ agree, including the 15 higher-order functions, private helpers included.
 The [solver tests](../test/test_requirements.ml) compare 32,768 assignments
 of visible sets across 2,048 graphs against an independent search.
 
-The tests also copy the `docs` entries back onto 18 function bodies,
-checking that `check` gives the same signatures. For both the original and
-the annotated module they check 371 client calls for the exact requirements
-now and later, plus calls that must fail. These include two different masks
-on the same call, a bounded callback, a local helper using an enclosing
+The tests also copy the `docs` entries back onto 24 function bodies,
+including handlers, checking that `check` gives the same signatures. For
+both the original and the annotated module they check 475 client calls for
+the exact requirements now and later, plus calls that must fail. These
+include two different masks on the same call, a bounded callback, a local
+helper using an enclosing
 allowance, `Adapter` and an invariant return type. Names chosen for the
 signature must not capture a type or effect variable of a local helper,
 or change which `a` a local annotation means in mutually recursive functions.

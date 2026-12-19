@@ -390,13 +390,14 @@ let test_keywords () =
       "Mod";
       "Type";
       "Match";
+      "Handle";
       "With";
       "End";
       "Where";
     ]
     (kinds
-       "fun fn let in if then else and or not xor div mod type match with end \
-        where")
+       "fun fn let in if then else and or not xor div mod type match handle \
+        with end where")
 
 let test_keyword_prefixes_are_names () =
   check (list string) "kinds"
@@ -408,6 +409,9 @@ let test_keyword_prefixes_are_names () =
   check (list string) "kinds"
     [ "LowerIdent"; "LowerIdent"; "LowerIdent"; "LowerIdent"; "UpperIdent" ]
     (kinds "types matches without ending End");
+  check (list string) "kinds"
+    [ "LowerIdent"; "LowerIdent"; "UpperIdent" ]
+    (kinds "handles handler Handle");
   check (list string) "kinds"
     [ "LowerIdent"; "LowerIdent"; "UpperIdent" ]
     (kinds "whereas somewhere Where");
