@@ -53,13 +53,14 @@
     bracket, so [list[0]] and [f [1, 2]] are reported as what they were meant to
     be.
 
-    In a type, parentheses hold the parameters of a function type and are always
-    followed by [->], which groups to the right. Angle brackets hold the
-    arguments of the named type in front of them, as in [Option<Int>], and its
-    parameters where it is declared. Nothing that follows a type is a [<], so
-    one after a type always opens such a list, and the [>] that closes it can be
-    the first character of a [>=]: [x : List<Int>= []]. A lowercase name in a
-    type is a type variable.
+    In a type, parentheses hold the parameters of a function type, followed by
+    an optional [uses] and then [->], which groups to the right. Angle brackets
+    hold the arguments of the named type in front of them, as in [Option<Int>],
+    and its parameters where it is declared. Nothing that follows a type is a
+    [<], so one after a type always opens such a list, and the [>] that closes
+    it can be the first character of a [>=]: [x : List<Int>= []]. A lowercase
+    name in a type is a type variable, except in [uses], where it is an effect
+    variable.
 
     A type declaration can only stand at the top level of a file. Its
     constructors are separated by [|]. A type with more than one can have a [|]
@@ -80,9 +81,8 @@
     it stands for a parameter or a part of a pattern that is not used, and it is
     rejected as an expression and as the name of a declaration.
 
-    Type annotations are optional everywhere they can be written: on the
-    parameters of a [fun] or an [fn], after the parameters of a [fun], and on a
-    value.
+    Type annotations on definitions are optional: on the parameters of a [fun]
+    or an [fn], after the parameters of a [fun], and on a value.
 
     A value whose whole definition is an [fn] is rejected here: a function with
     a name is declared with [fun].
@@ -98,6 +98,13 @@
     follows a declaration. Whether the module that an import names exists, and
     whether it has what the list asks for, is not decided here.
 
+    An [effect] declaration gives the signatures of a nonempty group of
+    operations, each with types for the parameters and result and no body. A
+    [uses] clause follows the parameters of a function declaration or a function
+    type, not an operation. A [where] clause can list both type constraints
+    ([a : Eq]) and bounds on effect variables ([e fits (Time, rest)]). [effect],
+    [uses] and [fits] are names elsewhere.
+
     A [foreign fun] is a function that the compiler supplies: a [fun] with no
     body, in which every parameter and the result have their types. [foreign] is
     not a reserved word. It is read as one only where a declaration starts and
@@ -106,11 +113,11 @@
 
     A capitalised name directly in front of a [.] is a module, and the name
     after the dot belongs to it: [Shape.area], [Shape.Circle] in an expression
-    or a pattern, [Shape.Shape] in a type. There is no whitespace around the
-    dot, and the module can have dots of its own, as in [Geometry.Shape.area].
-    The lexer makes a token of every [.] and [..]; the parser reads them where a
-    module's name can stand and in the [(..)] after a type in a list of names,
-    and reports them everywhere else.
+    or a pattern, [Shape.Shape] in a type, [File.Read] in a [uses]. There is no
+    whitespace around the dot, and the module can have dots of its own, as in
+    [Geometry.Shape.area]. The lexer makes a token of every [.] and [..]; the
+    parser reads them where a module's name can stand and in the [(..)] after a
+    type or group in a list of names, and reports them everywhere else.
 
     A prefix [-] written in front of a [Float] literal negates a [Float], so
     [-1.5] means the same as [-.1.5].

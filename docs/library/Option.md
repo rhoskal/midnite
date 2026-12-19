@@ -42,7 +42,7 @@ Option.with_default(None, ~fallback = 0) == 0
 ## `map`
 
 ```midnite
-fun map(option : Option<a>, f : (a) -> b) : Option<b>
+fun map(option : Option<a>, f : (a) uses e -> b) uses e : Option<b>
 ```
 
 What `f` makes of the value that is there. `None` stays `None`.
@@ -55,7 +55,7 @@ Option.map(None, fn (n) -> n + 1) == None
 ## `and_then`
 
 ```midnite
-fun and_then(option : Option<a>, f : (a) -> Option<b>) : Option<b>
+fun and_then(option : Option<a>, f : (a) uses e -> Option<b>) uses e : Option<b>
 ```
 
 What `f` makes of the value that is there, which is an `Option` already: a

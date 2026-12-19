@@ -1,0 +1,94 @@
+(** Directional checks on the arrows of ordinary types. A scope covers one
+    declaration or one group of mutually recursive functions. *)
+
+open Common
+
+type limit = {
+  parameter : Requirements.group;
+  allowance : Requirements.group list;
+  at : Location.t;
+}
+(** A [where e fits (Time, rest)] bound, with the location of the promise. *)
+
+type scope
+
+val assume : scope -> limit list -> unit
+(** Check the definition for every choice satisfying these written bounds. They
+    stay in scope through nested definitions. *)
+
+val create : covariant:(string -> int -> bool) -> scope
+(** The root of a file. [covariant name i] says whether requirements can grow
+    through argument [i] of the named type, counting from zero. *)
+
+val enter : scope -> scope
+(** Start a group. Requirements of captured values still belong to the
+    surrounding scope. *)
+
+val fresh : scope -> Types.invocation
+(** An invocation whose requirements are to be inferred. *)
+
+val expose : scope -> Types.t -> Types.t
+(** {!Types.expose} in this scope. *)
+
+val level : scope -> int
+(** The declaration level. A field read that waited for an enclosing declaration
+    still belongs to the scope of the read. *)
+
+val fits : scope -> Location.t -> actual:Types.t -> expected:Types.t -> unit
+(** After successful ordinary unification, remember which way the value travels.
+    Its type may not yet be known to contain a function. *)
+
+val call :
+  scope -> Location.t -> Types.invocation -> inside:Types.invocation -> unit
+(** Pass the requirements of this invocation to the enclosing body. *)
+
+type scheme
+(** The ordinary type together with the bounds and paths among its arrows. *)
+
+val plain : Types.t -> scheme
+(** A type without generalized requirements. *)
+
+val declared : owner:string -> limits:limit list -> Types.t -> scheme
+(** A complete signature whose written effect variables can already be
+    instantiated at recursive calls. *)
+
+val typ : scheme -> Types.t
+(** The type as checked, before giving names to inferred requirements. *)
+
+val groups : scheme -> string list
+(** The nominal groups in a contract, including those in nested function types,
+    bounds and masks. Used when checking module visibility. *)
+
+val rename : (string -> string) -> scheme -> scheme
+(** Rename types and groups for another file as in {!Types.rename}, including
+    the groups in the projected bounds and paths. *)
+
+val instantiate :
+  scope -> Location.t -> scheme -> Types.t * (Types.t * Types.need) list
+(** Fresh ordinary variables and requirements for one use. A captured variable
+    stays shared between all uses. *)
+
+val close :
+  parent:scope ->
+  scope ->
+  (string Frontend.Ast.located * Types.t) list ->
+  scheme list
+(** Settle the requirements of a group of functions after the ordinary types,
+    including field reads, are known. For a local function, this can be as late
+    as the end of the enclosing top-level declaration. Check even the parts that
+    no caller sees. *)
+
+val initialize :
+  parent:scope -> scope -> string Frontend.Ast.located -> Types.t -> scheme
+(** Check a top-level value. It must have no open requirement parameters and its
+    initialization must be pure. *)
+
+val describe :
+  avoid:(string -> bool) ->
+  show:(Types.t -> string) ->
+  scheme ->
+  Types.t * (string * string list) list
+(** Name invocation requirements and give their [fits] bounds for signatures and
+    documentation. Skip the names of local variables ([avoid]) and those that
+    [show] gives to ordinary type variables. The checker uses the projection
+    itself, never the printed form. *)

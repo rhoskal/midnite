@@ -112,7 +112,7 @@ not List.contains?([1, 2, 3], ~element = 4)
 ## `find`
 
 ```midnite
-fun find(list : List<a>, f : (a) -> Bool) : Option<a>
+fun find(list : List<a>, f : (a) uses e -> Bool) uses e : Option<a>
 ```
 
 The first element that `f` is `True` for, or `None` when there is none.
@@ -125,7 +125,7 @@ List.find([1, 2, 3], fn (n) -> n > 3) == None
 ## `any?`
 
 ```midnite
-fun any?(list : List<a>, f : (a) -> Bool) : Bool
+fun any?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool
 ```
 
 Whether `f` is `True` for an element of the list.
@@ -138,7 +138,7 @@ not List.any?([], fn (n) -> n > 2)
 ## `all?`
 
 ```midnite
-fun all?(list : List<a>, f : (a) -> Bool) : Bool
+fun all?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool
 ```
 
 Whether `f` is `True` for every element of the list.
@@ -151,7 +151,7 @@ List.all?([], fn (n) -> n > 0)
 ## `map`
 
 ```midnite
-fun map(list : List<a>, f : (a) -> b) : List<b>
+fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
 ```
 
 What `f` makes of each element, in the same order.
@@ -164,7 +164,7 @@ List.map([1, 2], Int.to_string) == ["1", "2"]
 ## `filter`
 
 ```midnite
-fun filter(list : List<a>, f : (a) -> Bool) : List<a>
+fun filter(list : List<a>, f : (a) uses e -> Bool) uses e : List<a>
 ```
 
 The elements that `f` is `True` for, in the same order.
@@ -176,7 +176,7 @@ List.filter([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == [2, 4]
 ## `partition`
 
 ```midnite
-fun partition(list : List<a>, f : (a) -> Bool) : Pair<List<a>, List<a>>
+fun partition(list : List<a>, f : (a) uses e -> Bool) uses e : Pair<List<a>, List<a>>
 ```
 
 The elements that `f` is `True` for and the others, as a pair of lists,
@@ -189,7 +189,7 @@ List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
 ## `fold`
 
 ```midnite
-fun fold(list : List<a>, f : (b, a) -> b, ~initial : b) : b
+fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b
 ```
 
 One value made of the whole list. `f` takes the value so far and an

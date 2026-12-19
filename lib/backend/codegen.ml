@@ -927,6 +927,16 @@ let only_constructors (declarations : Type_checker.type_declaration list) =
    from. *)
 let program ~(others : Type_checker.checked list) ~down
     (checked : Type_checker.checked) : Js.stmt list * string list =
+  (* There is not yet a calling convention for operations. Never emit
+     references to unbound JavaScript names in their place. *)
+  (match checked.effect_declarations with
+  | [] -> ()
+  | group :: _ ->
+      Diagnostics.fail group.name.location
+        ~hint:
+          "use `midnite check` to check the signatures without generating \
+           JavaScript"
+        "the JavaScript backend does not implement effect operations yet");
   let context =
     {
       helpers = [];
@@ -1321,7 +1331,7 @@ let shown_types (printed : Type_checker.printed_type list)
   let rec reach (ty : Type_checker.ty) =
     match ty with
     | Int | Float | String | Char | Variable _ -> ()
-    | Function (parameters, result) ->
+    | Function (parameters, _, result) ->
         List.iter reach parameters;
         reach result
     | Named (identifier, arguments) ->

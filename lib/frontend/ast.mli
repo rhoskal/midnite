@@ -61,6 +61,12 @@ type qualified = { qualifier : string located; name : string located }
     written, which is [Geometry.Shape] for a dotted one, and the name after the
     last dot. There is no whitespace in one. *)
 
+(** A name in the [uses] of one invocation or the allowance of a [fits]. *)
+type requirement =
+  | Group of string located  (** [Read] *)
+  | QualifiedGroup of qualified  (** [File.Read] *)
+  | EffectVariable of string located  (** [e] *)
+
 (** A type as written in an annotation. *)
 type type_expr_node =
   | TypeName of string * type_expr list
@@ -72,9 +78,9 @@ type type_expr_node =
   | TypeVariable of string
       (** A type variable such as [a]: a lowercase name that stands for any
           type. *)
-  | TypeFunction of type_expr list * type_expr
-      (** A function type: its parameter types, then its result type, as in
-          [(Int, Float) -> Bool]. *)
+  | TypeFunction of type_expr list * requirement list * type_expr
+      (** Parameters, invocation requirements and result, as in
+          [(Int, Float) uses e -> Bool]. An empty list promises purity. *)
 
 and type_expr = type_expr_node located
 
@@ -218,6 +224,7 @@ and decl_node =
               one. *)
       name : string located;
       params : param list;
+      uses : requirement list;  (** Empty if there is no [uses]. *)
       return_type : type_expr option;
       constraints : constraint_decl list;
       body : expr;
@@ -228,14 +235,16 @@ and decl_node =
 
 and decl = decl_node located
 
-and constraint_decl = {
-  variable : string located;  (** The type variable it is about. *)
-  constraint_name : string located;
-      (** What the variable has to be, such as [Eq]. The parser takes any
-          capitalised name; the type checker knows which constraints there are.
-      *)
-}
-(** One constraint in the [where] clause of a [fun]: [a : Eq]. *)
+(** One constraint in the [where] clause of a [fun]. *)
+and constraint_decl =
+  | TypeConstraint of {
+      variable : string located;
+      constraint_name : string located;
+    }
+      (** [a : Eq]. The parser takes any capitalised name; the type checker
+          knows which constraints there are. *)
+  | Fits of { variable : string located; allowance : requirement list located }
+      (** [e fits (Time, rest)]. The allowance includes its parentheses. *)
 
 and param = {
   name : string located;
@@ -276,14 +285,14 @@ type type_decl = {
 (** A name in the list that follows [exposing], in a header or in an import. *)
 type exposed =
   | ExposedValue of string located
-      (** A lowercase name: a value or a function. *)
-  | ExposedType of {
+      (** A lowercase name: a value, function or operation. *)
+  | ExposedUpper of {
       name : string located;
-      constructors : bool;
-          (** Whether [(..)] follows the name, which brings every constructor of
-              the type along. *)
+      members : bool;
+          (** Whether [(..)] follows the name, bringing every constructor of a
+              type or every operation of an effect group. *)
       location : Location.t;  (** The name with its [(..)]. *)
-    }  (** A capitalised name: a type. *)
+    }  (** A capitalised name. The checker tells a type from an effect group. *)
 
 type header = {
   doc : doc option;
@@ -328,10 +337,29 @@ type foreign_decl = {
     out. Only a file of the standard library can declare one, which {!Loader}
     sees to. *)
 
+type operation = {
+  doc : doc option;
+  name : string located;
+  params : param list;
+  return_type : type_expr;
+  location : Location.t;
+}
+(** A complete signature without a definition. The enclosing group is the
+    requirement of the operation itself. *)
+
+type effect_decl = {
+  doc : doc option;
+  name : string located;
+  operations : operation list;
+  location : Location.t;
+}
+(** [effect Read = fun read(path : String) : String end]. *)
+
 type program = {
   header : header option;
       (** The header, for a file that has one. A file without one is a script:
           nothing can import it. *)
+  effects : effect_decl list;  (** Effect groups, in source order. *)
   imports : import list;  (** The imports, in source order. *)
   types : type_decl list;  (** The type declarations, in source order. *)
   foreign : foreign_decl list;  (** The foreign functions, in source order. *)
@@ -399,6 +427,12 @@ val exposed_name : exposed -> string located
 val exposed_source : exposed -> string
 (** [exposed_source item] is the item as it is written in source, such as
     ["area"] or ["Shape(..)"]. *)
+
+val requirements_source : requirement list -> string
+(** The comma-separated names in a [uses] or a [fits]. *)
+
+val uses_source : requirement list -> string
+(** [uses_source names] writes a [ uses …] clause or nothing. *)
 
 val type_expr_source : type_expr -> string
 (** [type_expr_source ty] is the type as it is written in source, such as

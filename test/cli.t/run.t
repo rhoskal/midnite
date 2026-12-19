@@ -247,8 +247,8 @@ Nothing is compiled.
   $ rm generic.mjs
   $ midnite check generic.nite
   fun identity(x : a) : a
-  fun compose(f : (a) -> b, g : (c) -> a) : (c) -> b
-  fun twice(f : (a) -> a, x : a) : a
+  fun compose(f : (a) uses e -> b, g : (c) uses e -> a) : (c) uses e -> b
+  fun twice(f : (a) uses e -> a, x : a) uses e : a
   fun apply(f : (a) -> b, x : a) : b
   main : Int
   $ test -e generic.mjs
@@ -557,7 +557,7 @@ for a list of anything.
   hello, Ada; hello, stranger; hello, Grace!
   $ midnite check greetings.nite
   fun length(list : List<a>) : Int
-  fun map(list : List<a>, f : (a) -> b) : List<b>
+  fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
   fun contains?(list : List<a>, wanted : a) : Bool where a : Eq
   fun join(words : List<String>, separator : String) : String
   fun greeting(name : String) : String
@@ -2045,7 +2045,7 @@ one constructor.
 last call in the block can still go round a loop.
 
   $ midnite check library/unit.nite
-  fun count_down(n : Int, step : (Int) -> Unit) : Unit
+  fun count_down(n : Int, step : (Int) uses e -> Unit) uses e : Unit
   main : Unit
   $ midnite run library/unit.nite
   Unit
@@ -2092,8 +2092,8 @@ The successes can all be different types. The errors cannot.
     | First
     | Second
   fun pair_results(first : Result<a, b>, second : Result<c, b>) : Result<Pair<a, c>, b>
-  fun divide(read : () -> Result<String, a>, divisor : Int, note : (Option<Int>) -> Unit) : Result<Int, a>
-  fun count_down(n : Int, step : (Int) -> Result<Unit, a>) : Result<Unit, a>
+  fun divide(read : () uses e -> Result<String, a>, divisor : Int, note : (Option<Int>) uses e -> Unit) uses e : Result<Int, a>
+  fun count_down(n : Int, step : (Int) uses e -> Result<Unit, a>) uses e : Result<Unit, a>
   main : Pair<List<Option<Pair<Int, Int>>>, List<Result<Pair<Int, String>, Problem>>>
   $ midnite run library/fallible.nite
   Pair([Some(Pair(3, 4)), None, None], [Ok(Pair(1, "a")), Err(First), Err(Second)])
@@ -2146,6 +2146,35 @@ Where the error type changes, the arrow is where a choice has to be made.
      |              ^^
   hint: `<-` passes the error on unchanged; use `Result.map_error` to change it, or handle it with a `match`
   midnite: could not compile library/different_errors.nite
+
+A function made by `snapshot` needs no clock, but making it does. For
+`live` it is the other way around. Filtering needs what the predicate
+needs. `twice` takes the same callbacks as `timed` and passes on only
+what they need. Storing the operation in a list needs nothing.
+
+  $ midnite check library/requirements.nite
+  effect Time =
+    fun now() : Int
+  end
+  fun snapshot() uses Time : (Int) -> Bool
+  fun live() : (Int) uses Time -> Bool
+  fun overdue(deadlines : List<Int>) uses Time : List<Int>
+  fun timed(step : () uses e -> Int) uses e : Int where e fits (Time)
+  fun twice(step : () uses e -> Int) uses e : Int where e fits (Time)
+  main : List<() uses Time -> Int>
+
+The backend does not yet know how to call an operation.
+
+  $ midnite build library/requirements.nite -o requirements.mjs 2> requirements.txt
+  [123]
+  $ grep . requirements.txt
+  library/requirements.nite:1:8: error: the JavaScript backend does not implement effect operations yet
+   1 | effect Time =
+     |        ^^^^
+  hint: use `midnite check` to check the signatures without generating JavaScript
+  midnite: could not compile library/requirements.nite
+  $ test -e requirements.mjs
+  [1]
 
 The library functions are written in Midnite, so a program that calls one
 gets the module it is in, and `List` answers with an `Option` or a `Pair`,

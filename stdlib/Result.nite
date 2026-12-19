@@ -38,7 +38,9 @@ fun with_default(result : Result<a, error>, ~fallback : a) : a =
 ## List.map([Ok(1), Err("lost")], fn (it) -> Result.map(it, Int.to_string))
 ##   == [Ok("1"), Err("lost")]
 ## ```
-fun map(result : Result<a, error>, f : (a) -> b) : Result<b, error> =
+fun map(
+  result : Result<a, error>, f : (a) uses e -> b
+) uses e : Result<b, error> =
   match result with
   | Ok(value) -> Ok(f(value))
   | Err(error) -> Err(error)
@@ -56,8 +58,8 @@ fun map(result : Result<a, error>, f : (a) -> b) : Result<b, error> =
 ##   == Err("no")
 ## ```
 fun and_then(
-  result : Result<a, error>, f : (a) -> Result<b, error>
-) : Result<b, error> =
+  result : Result<a, error>, f : (a) uses e -> Result<b, error>
+) uses e : Result<b, error> =
   match result with
   | Ok(value) -> f(value)
   | Err(error) -> Err(error)
@@ -69,7 +71,9 @@ fun and_then(
 ## List.map([Ok(1), Err(404)], fn (it) -> Result.map_error(it, Int.to_string))
 ##   == [Ok(1), Err("404")]
 ## ```
-fun map_error(result : Result<value, a>, f : (a) -> b) : Result<value, b> =
+fun map_error(
+  result : Result<value, a>, f : (a) uses e -> b
+) uses e : Result<value, b> =
   match result with
   | Ok(value) -> Ok(value)
   | Err(error) -> Err(f(error))

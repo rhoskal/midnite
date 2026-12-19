@@ -101,10 +101,10 @@ let default_imports ~library path : Ast.import list =
             exposing =
               List.map
                 (fun name ->
-                  Ast.ExposedType
+                  Ast.ExposedUpper
                     {
                       name = Ast.mk nowhere name;
-                      constructors = true;
+                      members = true;
                       location = nowhere;
                     })
                 types;
@@ -579,7 +579,7 @@ let load ~library ~files ~path ~source =
                     (fun (item : Ast.exposed) ->
                       match item with
                       | ExposedValue value -> Some value.node
-                      | ExposedType _ -> None)
+                      | ExposedUpper _ -> None)
                     header.exposing))
         in
         Diagnostics.fail name.location
@@ -596,11 +596,11 @@ let load ~library ~files ~path ~source =
     List.iter
       (fun (item : Ast.exposed) ->
         match item with
-        | ExposedType { name = listed; constructors; location }
+        | ExposedUpper { name = listed; members; location }
           when List.mem listed.node by_default ->
             Diagnostics.fail location
               ~hint:
-                (match (import.exposing, constructors) with
+                (match (import.exposing, members) with
                 | [ _ ], true -> "leave this line out"
                 | [ _ ], false ->
                     Printf.sprintf
@@ -614,7 +614,7 @@ let load ~library ~files ~path ~source =
                        cannot take the constructors of `%s` away"
                       listed.node)
               (every_file (listed.node ^ "(..)"))
-        | ExposedType _ | ExposedValue _ -> ())
+        | ExposedUpper _ | ExposedValue _ -> ())
       import.exposing
   in
   load_file ~entered:[] ~imported_at:None ~standard:false ~stem:entry_name

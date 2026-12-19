@@ -136,6 +136,47 @@ let test_pages () =
     ]
     (List.map shown (pages [ shape; drawing; script ]))
 
+let clock =
+  ( "Clock.nite",
+    {|module Clock exposing (zero, Time(..), sample)
+## The clock.
+effect Time =
+  ## Read the time.
+  ##
+  ## ```
+  ## List.length([Clock.now]) == 1
+  ## ```
+  fun now() : Int
+  ## Compare with a deadline.
+  fun after?(instant : Int, ~limit : Int) : Bool
+end
+fun accept(f : () uses Time -> Int) : Unit = Unit
+## Call a function that needs at most the clock.
+fun sample(f) = let Unit = accept(f) in f()
+zero = 0|}
+  )
+
+let test_effect_page () =
+  check page_list "a group in header order, its operations in declaration order"
+    [
+      ( "Clock",
+        None,
+        [
+          ("zero : Int", None);
+          ( "effect Time =\n\
+            \  fun now() : Int\n\
+            \  fun after?(instant : Int, ~limit : Int) : Bool\n\
+             end",
+            Some "The clock." );
+          ("fun now() uses Time : Int", Some "Read the time.");
+          ( "fun after?(instant : Int, ~limit : Int) uses Time : Bool",
+            Some "Compare with a deadline." );
+          ( "fun sample(f : () uses e -> Int) uses e : Int where e fits (Time)",
+            Some "Call a function that needs at most the clock." );
+        ] );
+    ]
+    (List.map shown (pages [ clock ]))
+
 let test_script_has_no_page () =
   check (list string) "a file without a header exposes nothing" []
     (List.map
@@ -1029,6 +1070,7 @@ let () =
       ( "the reference",
         [
           test_case "a page for each module" `Quick test_pages;
+          test_case "an effect group and its operations" `Quick test_effect_page;
           test_case "a script has none" `Quick test_script_has_no_page;
           test_case "a module with dots in its name" `Quick test_dotted_names;
           test_case "the standard library" `Quick test_library_pages;
@@ -1041,6 +1083,8 @@ let () =
       ( "examples",
         [
           test_case "in the order of the page" `Quick test_examples_in_order;
+          test_case "an example on a public operation" `Quick
+            (examples_pass [ clock ]);
           test_case "come back as a file that can be compiled" `Quick
             test_examples_come_back;
           test_case "a script has none" `Quick test_examples_in_a_script;

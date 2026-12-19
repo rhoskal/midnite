@@ -180,10 +180,10 @@ let rec show_type (annotation : Ast.type_expr) =
       Printf.sprintf "%s<%s>"
         (Ast.qualified_source name)
         (String.concat ", " (List.map show_type arguments))
-  | Ast.TypeFunction (params, result) ->
-      Printf.sprintf "((%s) -> %s)"
+  | Ast.TypeFunction (params, uses, result) ->
+      Printf.sprintf "((%s)%s -> %s)"
         (String.concat ", " (List.map show_type params))
-        (show_type result)
+        (Ast.uses_source uses) (show_type result)
 
 let rec show (expr : Ast.expr) =
   match expr.node with
@@ -254,6 +254,18 @@ and show_params (params : Ast.param list) =
   in
   String.concat ", " (List.map param params)
 
+and show_where constraints =
+  let show_constraint = function
+    | Ast.TypeConstraint { variable; constraint_name } ->
+        Printf.sprintf "%s : %s" variable.node constraint_name.node
+    | Ast.Fits { variable; allowance } ->
+        Printf.sprintf "%s fits (%s)" variable.node
+          (Ast.requirements_source allowance.node)
+  in
+  match constraints with
+  | [] -> ""
+  | _ -> " where " ^ String.concat ", " (List.map show_constraint constraints)
+
 and show_decl (decl : Ast.decl) =
   match decl.node with
   | Ast.Value { name; annotation = None; body; _ } ->
@@ -261,22 +273,13 @@ and show_decl (decl : Ast.decl) =
   | Ast.Value { name; annotation = Some annotation; body; _ } ->
       Printf.sprintf "(%s : %s = %s)" name.node (show_type annotation)
         (show body)
-  | Ast.Function { name; params; return_type; constraints; body; _ } ->
-      Printf.sprintf "(fun %s (%s)%s%s = %s)" name.node (show_params params)
+  | Ast.Function { name; params; uses; return_type; constraints; body; _ } ->
+      Printf.sprintf "(fun %s (%s)%s%s%s = %s)" name.node (show_params params)
+        (Ast.uses_source uses)
         (match return_type with
         | None -> ""
         | Some return_type -> " : " ^ show_type return_type)
-        (match constraints with
-        | [] -> ""
-        | _ ->
-            " where "
-            ^ String.concat ", "
-                (List.map
-                   (fun (constraint_ : Ast.constraint_decl) ->
-                     Printf.sprintf "%s : %s" constraint_.variable.node
-                       constraint_.constraint_name.node)
-                   constraints))
-        (show body)
+        (show_where constraints) (show body)
 
 let parses_as expected source () =
   check string source expected (show (parse source))
@@ -326,18 +329,18 @@ let show_foreign (foreign : Ast.foreign_decl) =
   Printf.sprintf "(foreign %s (%s) : %s%s)" foreign.name.node
     (show_params foreign.params)
     (show_type foreign.return_type)
-    (match foreign.constraints with
-    | [] -> ""
-    | constraints ->
-        " where "
-        ^ String.concat ", "
-            (List.map
-               (fun (constraint_ : Ast.constraint_decl) ->
-                 Printf.sprintf "%s : %s" constraint_.variable.node
-                   constraint_.constraint_name.node)
-               constraints))
+    (show_where foreign.constraints)
 
-(* The header of a file and its imports, then its types, then its foreign
+let show_effect (effect_ : Ast.effect_decl) =
+  let show_operation (operation : Ast.operation) =
+    Printf.sprintf "(%s (%s) : %s)" operation.name.node
+      (show_params operation.params)
+      (show_type operation.return_type)
+  in
+  Printf.sprintf "(effect %s %s)" effect_.name.node
+    (String.concat " " (List.map show_operation effect_.operations))
+
+(* The header of a file and its imports, then its types, effects and foreign
    functions, then its functions and values. *)
 let program source =
   match Parser.parse_program ~filename:"test.nite" source with
@@ -346,6 +349,7 @@ let program source =
         (List.map show_header (Option.to_list program.header)
         @ List.map show_import program.imports
         @ List.map show_type_decl program.types
+        @ List.map show_effect program.effects
         @ List.map show_foreign program.foreign
         @ List.map show_decl program.declarations)
   | Error diagnostic -> fail diagnostic.message
@@ -655,7 +659,7 @@ let test_module_locations () =
       check (pair int int) "its name" (7, 12) (span header.module_name.location);
       (match header.exposing with
       | [
-       (Ast.ExposedType { location; name; constructors = true } as shape);
+       (Ast.ExposedUpper { location; name; members = true } as shape);
        (Ast.ExposedValue area as value);
       ] ->
           check (pair int int) "a type with its constructors" (23, 32)
@@ -4368,6 +4372,37 @@ let () =
         ] );
       ( "where clauses",
         [
+          test_case "bounds and type constraints in one list" `Quick
+            (program_parses_as
+               "(fun go (f : (() uses e -> a)) uses h : a where e fits \
+                (Clock.Time, h), a : Eq, h fits (Log) = (call f))"
+               "fun go(f : () uses e -> a) uses h : a where e fits \
+                (Clock.Time,h), a : Eq, h fits (Log) = f()");
+          test_case "a bound without a return type" `Quick
+            (program_parses_as
+               "(fun go (f : (() uses e -> a)) uses h where e fits (h) = (call \
+                f))"
+               "fun go(f : () uses e -> a) uses h where e fits(h) = f()");
+          test_case "fits is still a name" `Quick
+            (program_parses_as "(fun fits (x) = x) (main = (call fits 1))"
+               "fun fits(x) = x main = fits(1)");
+          test_case "an effect bound is not a type constraint" `Quick
+            (fails_with
+               "1:15: expected an effect variable, but found the name `Time`"
+               "fun f() where Time fits (e) = 0");
+          test_case "a bound has parentheses" `Quick
+            (fails_with
+               "1:22: expected `(` after `fits`, but found the name `Time`"
+               "fun f() where e fits Time = 0");
+          test_case "a bound ends at its parenthesis" `Quick
+            (fails_with
+               "1:28: expected `,` or `)` in this `fits`, but found `=`"
+               "fun f() where e fits (Time = 0");
+          test_case "a bound has no trailing comma" `Quick
+            (fails_with
+               "1:28: expected an effect group or an effect variable, but \
+                found `)`"
+               "fun f() where e fits (Time,) = 0");
           test_case "one constraint" `Quick
             (program_parses_as
                "(fun max (a : t, b : t) : t where t : Comparable = a)"
@@ -4820,6 +4855,15 @@ let () =
             (fails_with
                "1:30: expected `..` after `Shape(`, but found the name `circle`"
                "module Shape exposing (Shape(circle))");
+          test_case "an operation in a group in a header" `Quick
+            (hints
+               "write `Read(..)` to expose the group with all its operations"
+               "module File exposing (Read(read))");
+          test_case "an operation in a group in an import" `Quick
+            (hints
+               "write `Read(..)` for all the operations, or list `read` on its \
+                own"
+               "import File exposing (Read(read))");
           test_case "three dots between the parentheses" `Quick
             (fails_with "1:30: expected `..` after `Shape(`, but found `...`"
                "module Shape exposing (Shape(...))");
@@ -5152,6 +5196,71 @@ let () =
           test_case "nothing after the dot in a pattern" `Quick
             (fails_with "1:30: expected a name after `Shape.`, but found `->`"
                "main = match s with | Shape. -> 1 end");
+        ] );
+      ( "effect declarations and requirements",
+        [
+          test_case "a group after a value and two complete signatures" `Quick
+            (program_parses_as
+               "(effect Trace (enabled? () : Bool) (note (s : String, ~count : \
+                Int) : Unit)) (x = 1) (y = note)"
+               "x = 1 effect Trace = fun enabled?() : Bool fun note(s : \
+                String, ~count : Int) : Unit end y = note");
+          test_case "uses on exactly the arrow it follows" `Quick
+            (program_parses_as
+               "(fun f (x : (() uses e -> a)) uses e, File.Read : (() uses \
+                Log, e -> a) = x)"
+               "fun f(x : () uses e -> a) uses e, File.Read : () uses Log, e \
+                -> a = x");
+          test_case "an allowance without a return type" `Quick
+            (program_parses_as "(fun f () uses Clock.Time = (call Clock.now))"
+               "fun f() uses Clock.Time = Clock.now()");
+          test_case "the two words remain names in expressions" `Quick
+            (program_parses_as
+               "(effect = 1) (fun uses (n) = n) (main = (call uses effect))"
+               "effect = 1 fun uses(n) = n main = uses(effect)");
+          test_case "a lowercase group" `Quick
+            (fails_with
+               "1:8: the name of an effect group starts with an uppercase \
+                letter"
+               "effect time = fun now() : Int end");
+          test_case "a group inside a block" `Quick
+            (fails_with
+               "1:12: an effect group is declared at the top level of a file, \
+                not inside a `let` block"
+               "main = let effect Time = fun now() : Int end in 0");
+          test_case "uses belongs before the result" `Quick
+            (fails_with
+               "1:16: `uses` goes after the parameters, not after the result"
+               "fun go() : Int uses Time = now()");
+          test_case "a qualified operation is not a group" `Quick
+            (fails_with
+               "1:21: the name of an effect group starts with an uppercase \
+                letter"
+               "fun go() uses Clock.now = 0");
+          test_case "no operations" `Quick
+            (fails_with
+               "1:15: the effect group `Time` needs at least one operation"
+               "effect Time = end");
+          test_case "a parameter with no type" `Quick
+            (fails_with
+               "1:23: the parameter `n` of the operation `now` needs its type"
+               "effect Time = fun now(n) : Int end");
+          test_case "no result type" `Quick
+            (fails_with
+               "1:25: expected `:` and what the operation `now` returns, but \
+                found `end`"
+               "effect Time = fun now() end");
+          test_case "no body" `Quick
+            (fails_with "1:31: the operation `now` cannot have a body"
+               "effect Time = fun now() : Int = 0 end");
+          test_case "no allowance of its own" `Quick
+            (fails_with "1:25: an operation has no `uses` of its own"
+               "effect Time = fun now() uses Dice : Int end");
+          test_case "an empty allowance" `Quick
+            (fails_with
+               "1:14: expected an effect group or an effect variable, but \
+                found `:`"
+               "fun f() uses : Int = 1");
         ] );
       ( "foreign functions",
         [

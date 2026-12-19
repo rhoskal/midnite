@@ -298,9 +298,14 @@ let takes_apart parser =
   in
   after_name ()
 
+(* The name [effect] means a group declaration only in front of a name.
+   Recognize a lowercase one too, to report the spelling there. *)
+let group_name = function
+  | Token.UpperIdent _ | LowerIdent _ -> true
+  | _ -> false
+
 (* Whether the lowercase name [name], which is the current token, starts the
-   next declaration: [name =] and [name :] do, and so does [foreign fun], which
-   only a file of the standard library can declare and any file can write. A
+   next declaration: [name =], [name :], [effect Group] or [foreign fun]. A
    name that does not is taken for something written beside what stands before
    it, the way another language writes it. The tokens are read directly:
    [peek] would report invalid input before this. *)
@@ -310,6 +315,7 @@ let starts_a_declaration parser name =
   match next.kind with
   | Equals | Colon -> true
   | Fun -> name = "foreign"
+  | kind when group_name kind -> name = "effect"
   | _ -> starts_left_arrow next lexer (* [x <- …] gets its own error *)
 
 (* The names and numbers written one after another from here on, the way
@@ -541,6 +547,58 @@ let comma_separated ?(closed_by = fun kind -> kind = Token.RParen) parser item =
     in
     loop []
 
+let parse_requirement ~in_bound parser =
+  let tok = peek parser in
+  match tok.kind with
+  | UpperIdent name ->
+      ignore (advance parser);
+      if parser.current.kind <> Dot then Ast.Group (Ast.mk tok.location name)
+      else
+        let qualified, upper = qualified_name parser tok in
+        if not upper then
+          Diagnostics.fail qualified.name.location
+            ~hint:
+              (if in_bound then
+                 "name the group, as in `e fits (File.Read)`, not an operation \
+                  of it"
+               else
+                 "name the group, as in `uses File.Read`, not an operation of \
+                  it")
+            "the name of an effect group starts with an uppercase letter";
+        Ast.QualifiedGroup qualified
+  | LowerIdent name when name.[0] <> '_' ->
+      no_question_mark tok "an effect variable";
+      ignore (advance parser);
+      Ast.EffectVariable (Ast.mk tok.location name)
+  | _ ->
+      Diagnostics.fail tok.location
+        ~hint:
+          (if in_bound then
+             "list what the variable can include, as in `e fits (Time, rest)`"
+           else
+             "write `uses Read` for a group, or `uses e` to pass on what a \
+              callback needs")
+        (Printf.sprintf
+           "expected an effect group or an effect variable, but found %s"
+           (found tok))
+
+(* [uses] has this meaning only after a parameter list, never after a
+   result. The colon, equals sign, [where] or arrow ends the whole list. *)
+let parse_uses parser =
+  let rec loop taken =
+    let item = parse_requirement ~in_bound:false parser in
+    match parser.current.kind with
+    | Comma ->
+        ignore (advance parser);
+        loop (item :: taken)
+    | _ -> List.rev (item :: taken)
+  in
+  match parser.current.kind with
+  | LowerIdent "uses" ->
+      ignore (advance parser);
+      loop []
+  | _ -> []
+
 (* A type. [ends] says that it is the last thing of its declaration, as the
    result of a foreign function is, so that the name which starts the next
    declaration can follow it. Anywhere else a name after a type is an argument
@@ -553,6 +611,12 @@ let rec parse_type ?(ends = false) ?(lenient = false) parser : Ast.type_expr =
   (* [Int -> Int], as Elm and OCaml write it. The token is read directly:
      [peek] would report invalid input after the name before this. *)
   let not_a_parameter_list (ty : Ast.type_expr) =
+    if parser.current.kind = Token.LowerIdent "uses" && not ends then
+      Diagnostics.fail parser.current.location
+        ~hint:
+          "write `fun read() uses Read : Int` for a function or `() uses Read \
+           -> Int` for its type"
+        "`uses` goes after the parameters, not after the result";
     if parser.current.kind = Token.Arrow then
       Diagnostics.fail ty.location
         ~hint:(Printf.sprintf "write `(%s) -> …`" (Ast.type_expr_source ty))
@@ -640,7 +704,7 @@ let rec parse_type ?(ends = false) ?(lenient = false) parser : Ast.type_expr =
             Diagnostics.fail at
               ~hint:(Printf.sprintf "write `%s<%s>`" name arguments)
               "the arguments of a type go in angle brackets"
-        | LowerIdent _ when ends ->
+        | LowerIdent next when ends || next = "uses" ->
             Ast.mk (Location.merge tok.location last) (named [])
         | UpperIdent _ | LowerIdent _ ->
             (* [Option a], as Elm and OCaml apply a type. *)
@@ -671,6 +735,7 @@ let rec parse_type ?(ends = false) ?(lenient = false) parser : Ast.type_expr =
       let close =
         expect parser Token.RParen "`,` or `)` in this list of parameter types"
       in
+      let uses = parse_uses parser in
       match (peek parser).kind with
       | Arrow ->
           ignore (advance parser);
@@ -678,7 +743,10 @@ let rec parse_type ?(ends = false) ?(lenient = false) parser : Ast.type_expr =
           let result = parse_type ~ends ~lenient parser in
           Ast.mk
             (Location.merge tok.location result.location)
-            (Ast.TypeFunction (params, result))
+            (Ast.TypeFunction (params, uses, result))
+      | _ when uses <> [] ->
+          Diagnostics.fail parser.current.location
+            "expected `->` after the `uses` of a function type"
       | _ ->
           Diagnostics.fail
             (Location.merge tok.location close.location)
@@ -1985,6 +2053,13 @@ and parse_let parser : Ast.expr =
     | In ->
         ignore (advance parser);
         List.rev parsed
+    | LowerIdent "effect" when group_name (peek_second parser).kind ->
+        Diagnostics.fail tok.location
+          ~hint:
+            "move it out of the `let` block; its operations can be used \
+             anywhere in the file"
+          "an effect group is declared at the top level of a file, not inside \
+           a `let` block"
     | LowerIdent _ | Fun ->
         no_local_doc parser;
         declarations
@@ -2347,6 +2422,7 @@ and parse_function ~doc parser : Ast.decl =
     | _ -> ()
   in
   not_a_fat_arrow ();
+  let uses = parse_uses parser in
   let return_type =
     match (peek parser).kind with
     | Colon ->
@@ -2373,6 +2449,11 @@ and parse_function ~doc parser : Ast.decl =
              "the return type goes before `where`, as in `fun %s(…) : Int \
               where a : Eq = …`"
              name)
+    | _, _ :: _, LowerIdent _
+      when (peek_second parser).kind = Token.LowerIdent "fits" ->
+        Some
+          "constraints are separated by commas, as in `where a : Eq, e fits \
+           (Time)`"
     | _, _ :: _, LowerIdent _ when (peek_second parser).kind = Token.Colon ->
         Some
           "constraints are separated by commas, as in `where a : Eq, b : \
@@ -2398,6 +2479,7 @@ and parse_function ~doc parser : Ast.decl =
          doc;
          name = Ast.mk name_tok.location name;
          params;
+         uses;
          return_type;
          constraints;
          body;
@@ -2422,6 +2504,26 @@ and parse_constraints parser : Ast.constraint_decl list =
 and parse_constraint parser : Ast.constraint_decl =
   let tok = peek parser in
   match tok.kind with
+  | LowerIdent name
+    when name.[0] <> '_' && (peek_second parser).kind = Token.LowerIdent "fits"
+    ->
+      no_question_mark tok "an effect variable";
+      ignore (advance parser);
+      ignore (advance parser);
+      let first =
+        expect parser Token.LParen "`(` after `fits`"
+          ~hint:
+            (Printf.sprintf
+               "put the allowance in parentheses, as in `%s fits (Time)`" name)
+      in
+      let groups = comma_separated parser (parse_requirement ~in_bound:true) in
+      let last = expect parser Token.RParen "`,` or `)` in this `fits`" in
+      Fits
+        {
+          variable = Ast.mk tok.location name;
+          allowance =
+            Ast.mk (Location.merge first.location last.location) groups;
+        }
   | LowerIdent name when name.[0] <> '_' -> (
       no_type_variable_asks tok;
       ignore (advance parser);
@@ -2445,10 +2547,11 @@ and parse_constraint parser : Ast.constraint_decl =
       match named.kind with
       | UpperIdent constraint_name ->
           ignore (advance parser);
-          {
-            variable = Ast.mk tok.location name;
-            constraint_name = Ast.mk named.location constraint_name;
-          }
+          TypeConstraint
+            {
+              variable = Ast.mk tok.location name;
+              constraint_name = Ast.mk named.location constraint_name;
+            }
       | LowerIdent written ->
           Diagnostics.fail named.location
             ~hint:
@@ -2461,6 +2564,12 @@ and parse_constraint parser : Ast.constraint_decl =
           Diagnostics.fail named.location
             (Printf.sprintf "expected a constraint such as `Eq`, but found %s"
                (found named)))
+  | UpperIdent _ when (peek_second parser).kind = Token.LowerIdent "fits" ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "an effect variable starts with a lowercase letter, as in `e fits \
+           (Time)`"
+        (Printf.sprintf "expected an effect variable, but found %s" (found tok))
   | UpperIdent name ->
       (* [Eq a], as Haskell writes it, [Eq(a)] or [Eq<a>], or [T : Eq], as
          Rust does. The tokens after the name are read from a copy of the
@@ -2993,16 +3102,31 @@ let parse_exposing parser ~in_header ~module_name :
                   expect parser Token.RParen
                     (Printf.sprintf "`)` after `%s(..`" name)
                 in
-                Ast.ExposedType
+                Ast.ExposedUpper
                   {
                     name = Ast.mk tok.location name;
-                    constructors = true;
+                    members = true;
                     location = Location.merge tok.location close.location;
                   }
             | UpperIdent _ | RParen ->
                 (* [Shape(Circle)], one constructor at a time. *)
                 Diagnostics.fail parser.current.location ~hint:all_or_none
                   "a type comes with all of its constructors or with none"
+            | LowerIdent operation ->
+                Diagnostics.fail parser.current.location
+                  ~hint:
+                    (if in_header then
+                       Printf.sprintf
+                         "write `%s(..)` to expose the group with all its \
+                          operations"
+                         name
+                     else
+                       Printf.sprintf
+                         "write `%s(..)` for all the operations, or list `%s` \
+                          on its own"
+                         name operation)
+                  (Printf.sprintf "expected `..` after `%s(`, but found %s" name
+                     (found parser.current))
             | Error _ when parser.current.lexeme = "..." ->
                 (* The lexer's message for three dots is about lists. *)
                 Diagnostics.fail parser.current.location ~hint:all_or_none
@@ -3014,10 +3138,10 @@ let parse_exposing parser ~in_header ~module_name :
                   (Printf.sprintf "expected `..` after `%s(`, but found %s" name
                      (found next)))
         | _ ->
-            Ast.ExposedType
+            Ast.ExposedUpper
               {
                 name = Ast.mk tok.location name;
-                constructors = false;
+                members = false;
                 location = tok.location;
               })
     | _ ->
@@ -3165,13 +3289,14 @@ let parse_import parser : Ast.import =
     location = Location.merge import_tok.location last;
   }
 
-(* [foreign fun name(params) : Type], with a [where] clause where one is
-   written. There is no definition for a type to come from, so the signature
-   leaves nothing out, and there is no body. [doc] is the doc comment above
-   it. *)
-let parse_foreign ~doc parser : Ast.foreign_decl =
-  let foreign_tok = advance parser in
-  ignore (advance parser);
+(* An operation and a foreign function have no definition for a type to
+   come from. The types of all the parameters and the result are required. *)
+let parse_prototype ~operation parser =
+  let keyword = advance parser in
+  let what, start, article =
+    if operation then ("operation", "fun", "an")
+    else ("foreign function", "foreign fun", "a")
+  in
   let name_tok =
     let tok = peek parser in
     match tok.kind with
@@ -3181,9 +3306,8 @@ let parse_foreign ~doc parser : Ast.foreign_decl =
           "function names start with a lowercase letter"
     | _ ->
         Diagnostics.fail tok.location
-          (Printf.sprintf
-             "expected a function name after `foreign fun`, but found %s"
-             (found tok))
+          (Printf.sprintf "expected a function name after `%s`, but found %s"
+             start (found tok))
   in
   let name = name_tok.lexeme in
   ignore
@@ -3197,13 +3321,17 @@ let parse_foreign ~doc parser : Ast.foreign_decl =
         Diagnostics.fail param.name.location
           ~hint:
             (Printf.sprintf
-               "a foreign function has no definition for a type to come from: \
-                write `%s : Type`"
-               param.name.node)
-          (Printf.sprintf
-             "the parameter `%s` of the foreign function `%s` needs its type"
-             param.name.node name))
+               "%s %s has no definition for a type to come from: write `%s : \
+                Type`"
+               article what param.name.node)
+          (Printf.sprintf "the parameter `%s` of the %s `%s` needs its type"
+             param.name.node what name))
     params;
+  if operation && parser.current.kind = LowerIdent "uses" then
+    Diagnostics.fail parser.current.location
+      ~hint:
+        "the enclosing `effect` already says which group this operation needs"
+      "an operation has no `uses` of its own";
   let return_type =
     let tok = peek parser in
     match tok.kind with
@@ -3214,14 +3342,21 @@ let parse_foreign ~doc parser : Ast.foreign_decl =
         Diagnostics.fail tok.location
           ~hint:
             (Printf.sprintf
-               "a foreign function has no definition for a type to come from: \
-                write `foreign fun %s(…) : Type`"
-               name)
+               "%s %s has no definition for a type to come from: write `%s \
+                %s(…) : Type`"
+               article what start name)
           (Printf.sprintf
-             "expected `:` and what the foreign function `%s` returns, but \
-              found %s"
-             name (found tok))
+             "expected `:` and what the %s `%s` returns, but found %s" what name
+             (found tok))
   in
+  (keyword, Ast.mk name_tok.location name, params, return_type)
+
+let parse_foreign ~doc parser : Ast.foreign_decl =
+  let foreign_tok = advance parser in
+  let _, written, params, return_type =
+    parse_prototype ~operation:false parser
+  in
+  let name = written.node in
   let constraints =
     match (peek parser).kind with Where -> parse_constraints parser | _ -> []
   in
@@ -3237,18 +3372,75 @@ let parse_foreign ~doc parser : Ast.foreign_decl =
   | _ -> ());
   let last =
     match List.rev constraints with
-    | (last : Ast.constraint_decl) :: _ -> last.constraint_name.location
+    | Ast.TypeConstraint { constraint_name; _ } :: _ -> constraint_name.location
+    | Ast.Fits { allowance; _ } :: _ -> allowance.location
     | [] -> return_type.location
   in
   {
     Ast.doc;
     keyword = foreign_tok.location;
-    name = Ast.mk name_tok.location name;
+    name = written;
     params;
     return_type;
     constraints;
     location = Location.merge foreign_tok.location last;
   }
+
+let parse_effect ~doc parser : Ast.effect_decl =
+  let keyword = advance parser in
+  let tok = advance parser in
+  (match tok.kind with
+  | LowerIdent _ ->
+      Diagnostics.fail tok.location
+        "the name of an effect group starts with an uppercase letter"
+  | _ -> ());
+  let name = Ast.mk tok.location tok.lexeme in
+  ignore
+    (expect parser Token.Equals
+       (Printf.sprintf "`=` after the effect group `%s`" name.node));
+  let rec operations taken : Ast.effect_decl =
+    let next = peek parser in
+    match next.kind with
+    | Fun ->
+        let doc = take_doc parser in
+        let start, name, params, return_type =
+          parse_prototype ~operation:true parser
+        in
+        let location = Location.merge start.location return_type.location in
+        let operation : Ast.operation =
+          { doc; name; params; return_type; location }
+        in
+        (match parser.current.kind with
+        | Equals ->
+            Diagnostics.fail parser.current.location
+              ~hint:"an `effect` declares only the signatures of its operations"
+              (Printf.sprintf "the operation `%s` cannot have a body" name.node)
+        | Where ->
+            Diagnostics.fail parser.current.location
+              "an operation has a fixed signature, with no `where` clause"
+        | _ -> ());
+        operations (operation :: taken)
+    | End when taken <> [] ->
+        let close = advance parser in
+        {
+          doc;
+          name;
+          operations = List.rev taken;
+          location = Location.merge keyword.location close.location;
+        }
+    | End ->
+        Diagnostics.fail next.location
+          (Printf.sprintf "the effect group `%s` needs at least one operation"
+             name.node)
+    | _ ->
+        Diagnostics.fail next.location
+          ~hint:
+            (Printf.sprintf "write `effect %s = fun read() : Int end`" name.node)
+          (Printf.sprintf "expected %s in the effect group `%s`, but found %s"
+             (if taken = [] then "`fun`" else "`fun` or `end`")
+             name.node (found next))
+  in
+  operations []
 
 let program parser : Ast.program =
   let header =
@@ -3271,7 +3463,7 @@ let program parser : Ast.program =
     | _ -> List.rev parsed
   in
   let imports = imports [] in
-  let rec loop types foreign declarations =
+  let rec loop types effects foreign declarations =
     let tok = peek parser in
     match tok.kind with
     | EOF ->
@@ -3284,21 +3476,28 @@ let program parser : Ast.program =
           Ast.header;
           imports;
           types = List.rev types;
+          effects = List.rev effects;
           foreign = List.rev foreign;
           declarations = List.rev declarations;
           eof = tok.location;
         }
     | Type ->
         let doc = take_doc parser in
-        loop (parse_type_declaration ~doc parser :: types) foreign declarations
+        loop
+          (parse_type_declaration ~doc parser :: types)
+          effects foreign declarations
+    | LowerIdent "effect" when group_name (peek_second parser).kind ->
+        let doc = take_doc parser in
+        loop types (parse_effect ~doc parser :: effects) foreign declarations
     | LowerIdent "foreign" when (peek_second parser).kind = Token.Fun ->
         (* [foreign] is a name everywhere but here, in front of a [fun] at the
            top level of a file. *)
         let doc = take_doc parser in
-        loop types (parse_foreign ~doc parser :: foreign) declarations
+        loop types effects (parse_foreign ~doc parser :: foreign) declarations
     | LowerIdent _ | Fun ->
         let doc = take_doc parser in
-        loop types foreign (parse_declaration ~doc parser :: declarations)
+        loop types effects foreign
+          (parse_declaration ~doc parser :: declarations)
     | Let ->
         Diagnostics.fail tok.location
           ~hint:"write `name = …` or `name : Type = …`"
@@ -3385,7 +3584,7 @@ let program parser : Ast.program =
              Type = …` or `name = …`"
           (Printf.sprintf "expected a declaration, but found %s" (found tok))
   in
-  loop [] [] []
+  loop [] [] [] []
 
 let expression parser : Ast.expr =
   let expr = parse_expr parser 0 in
