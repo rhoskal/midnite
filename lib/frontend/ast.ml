@@ -185,6 +185,7 @@ type foreign_decl = {
   keyword : Location.t;
   name : string located;
   params : param list;
+  uses : requirement list;
   return_type : type_expr;
   constraints : constraint_decl list;
   location : Location.t;

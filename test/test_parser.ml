@@ -343,8 +343,9 @@ let show_import (import : Ast.import) =
     | exposing -> " " ^ show_exposing exposing)
 
 let show_foreign (foreign : Ast.foreign_decl) =
-  Printf.sprintf "(foreign %s (%s) : %s%s)" foreign.name.node
+  Printf.sprintf "(foreign %s (%s)%s : %s%s)" foreign.name.node
     (show_params foreign.params)
+    (Ast.uses_source foreign.uses)
     (show_type foreign.return_type)
     (show_where foreign.constraints)
 
@@ -354,8 +355,11 @@ let show_effect (effect_ : Ast.effect_decl) =
       (show_params operation.params)
       (show_type operation.return_type)
   in
-  Printf.sprintf "(effect %s %s)" effect_.name.node
-    (String.concat " " (List.map show_operation effect_.operations))
+  match effect_.operations with
+  | [] -> Printf.sprintf "(foreign effect %s)" effect_.name.node
+  | ops ->
+      Printf.sprintf "(effect %s %s)" effect_.name.node
+        (String.concat " " (List.map show_operation ops))
 
 (* The header of a file and its imports, then its types, effects and foreign
    functions, then its functions and values. *)
@@ -5447,6 +5451,15 @@ let () =
         ] );
       ( "foreign functions",
         [
+          test_case "a requirement supplied by the runtime" `Quick
+            (program_parses_as
+               "(foreign effect Run) (foreign start (job : (() uses e -> a)) \
+                uses Run, e : a) (x = 1)"
+               "x = 1 foreign effect Run foreign fun start(job : () uses e -> \
+                a) uses Run, e : a");
+          test_case "a foreign effect needs a name" `Quick
+            (fails_with "1:15: expected the name of an effect group"
+               "foreign effect");
           test_case "a foreign function" `Quick
             (program_parses_as "(foreign round (x : Float) : Int)"
                "foreign fun round(x : Float) : Int");

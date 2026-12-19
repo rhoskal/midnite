@@ -41,9 +41,10 @@
       front of the ones it writes, is an import like any other, except that a
       message about a name it brings says that every file has it. A file that
       imports such a module itself as well adds to what the default one lists.
-    - A foreign function has the type its signature states. Only a file of the
-      standard library declares one, and nothing is in scope that no file
-      declares: there are no built-in functions.
+    - A foreign function has the type and invocation requirements its signature
+      states. Only a file of the standard library declares one or a
+      [foreign effect], a requirement without operations. Nothing is in scope
+      that no file declares: there are no built-in functions.
 
     How inference is arranged:
 

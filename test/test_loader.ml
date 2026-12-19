@@ -887,8 +887,14 @@ let () =
                "main.nite"
                [ ("main.nite", "import Option as Maybe\nmain = 1") ]);
         ] );
-      ( "foreign functions",
+      ( "foreign declarations",
         [
+          test_case "a program cannot invent a scheduler requirement" `Quick
+            (fails_with
+               "main.nite:1:1: only the standard library can declare a foreign \
+                effect"
+               "main.nite"
+               [ ("main.nite", "foreign effect Run\nmain = 1") ]);
           test_case "one in a program" `Quick
             (fails_with
                "main.nite:1:1: only the standard library can declare a foreign \
