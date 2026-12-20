@@ -336,33 +336,46 @@ let number lexer =
               write "an exponent takes no underscores"
             else float_of (without_underscores rewritten))
 
-(* A base that a number can say after a [0]: what it is called, the letter
-   that says it, here as in OCaml, and which characters are its digits. *)
-type base = { called : string; letter : char; digit : char -> bool }
+(* The letter after the [0], the digits it allows and how to describe the
+   base in a message. [called] includes the article, as in [an octal digit]. *)
+type base = {
+  letter : char;
+  digit : char -> bool;
+  called : string;
+  digit_names : string;
+  example : string;
+  largest : string;
+}
 
-let hexadecimal = { called = "hexadecimal"; letter = 'x'; digit = is_hex_digit }
+let hexadecimal =
+  {
+    letter = 'x';
+    digit = is_hex_digit;
+    called = "a hexadecimal";
+    digit_names = "`0` to `9` and `a` to `f`, in either case";
+    example = "0x1F";
+    largest = Printf.sprintf "0x%LX" Int64.max_int;
+  }
 
 let binary =
-  { called = "binary"; letter = 'b'; digit = (fun c -> c = '0' || c = '1') }
+  {
+    letter = 'b';
+    digit = (fun c -> c = '0' || c = '1');
+    called = "a binary";
+    digit_names = "`0` and `1`";
+    example = "0b101";
+    largest = "0b" ^ String.make 63 '1';
+  }
 
 let octal =
-  { called = "octal"; letter = 'o'; digit = (fun c -> '0' <= c && c <= '7') }
-
-(* The number that [digits] write in [base], underscores between them or
-   not, if they are digits of it and the number is an [Int]. *)
-let in_base base digits =
-  if
-    well_formed_digits digits
-    && String.for_all (fun c -> base.digit c || c = '_') digits
-  then
-    match
-      Int64.of_string_opt
-        (Printf.sprintf "0%c%s" base.letter (without_underscores digits))
-    with
-    (* OCaml reads the sixty-fourth bit as the sign. *)
-    | Some n when Int64.compare n 0L >= 0 -> Some n
-    | _ -> None
-  else None
+  {
+    letter = 'o';
+    digit = (fun c -> '0' <= c && c <= '7');
+    called = "an octal";
+    digit_names = "`0` to `7`";
+    example = "0o17";
+    largest = Printf.sprintf "0o%Lo" Int64.max_int;
+  }
 
 (* A number that says its base after a [0], with the cursor on the [0].
    [0x1F] is an [Int] in hexadecimal, which is the one base beside ten, and
@@ -393,41 +406,51 @@ let based_number lexer base =
         Token.Error
           (Printf.sprintf "`%s` is not a valid number: %s" lexeme reason)
       in
-      let value = if has_point then None else in_base base digits in
+      let bad_digit =
+        Seq.find (fun c -> not (base.digit c || c = '_')) (String.to_seq digits)
+      in
+      let well_formed = well_formed_digits digits in
+      let value =
+        if has_point || bad_digit <> None || not well_formed then None
+        else
+          (* OCaml takes the same prefixes and skips underscores, but reads
+             the sixty-fourth bit as the sign. *)
+          match Int64.of_string_opt lexeme with
+          | Some n when Int64.compare n 0L >= 0 -> Some n
+          | _ -> None
+      in
       if base != hexadecimal then
         invalid
-          (Printf.sprintf "Midnite has no %s literals yet; write %s" base.called
+          (Printf.sprintf "Midnite has no %s literals yet; write %s"
+             (if base == binary then "binary" else "octal")
              (match value with
              | Some n -> Printf.sprintf "`%Ld`, or `0x%LX` in hexadecimal" n n
              | None -> "the number in decimal, or in hexadecimal as in `0x1F`"))
       else if uppercase then
         invalid
-          (Printf.sprintf
-             "a hexadecimal number starts with `0x`, in lowercase%s"
+          (Printf.sprintf "%s number starts with `0%c`, in lowercase%s"
+             base.called base.letter
              (match value with
-             | Some _ -> Printf.sprintf "; write `0x%s`" digits
+             | Some _ -> Printf.sprintf "; write `0%c%s`" base.letter digits
              | None -> ""))
       else if has_point then
         invalid
-          "a hexadecimal number is an Int and has no point; a Float is written \
-           in decimal"
+          (Printf.sprintf
+             "%s number is an Int and has no point; a Float is written in \
+              decimal"
+             base.called)
       else if digits = "" then
         invalid
-          "a hexadecimal number has at least one digit after its `0x`, as in \
-           `0x1F`"
+          (Printf.sprintf
+             "%s number has at least one digit after its `0%c`, as in `%s`"
+             base.called base.letter base.example)
       else
-        match
-          List.find_opt
-            (fun c -> not (is_hex_digit c || c = '_'))
-            (List.of_seq (String.to_seq digits))
-        with
+        match bad_digit with
         | Some c ->
             invalid
-              (Printf.sprintf
-                 "`%c` is not a hexadecimal digit; those are `0` to `9` and \
-                  `a` to `f`, in either case"
-                 c)
-        | None when not (well_formed_digits digits) ->
+              (Printf.sprintf "`%c` is not %s digit; those are %s" c base.called
+                 base.digit_names)
+        | None when not well_formed ->
             invalid "underscores can only go between digits"
         | None -> (
             match value with
@@ -435,8 +458,8 @@ let based_number lexer base =
             | None ->
                 Token.Error
                   (Printf.sprintf
-                     "the integer `%s` is too large; the largest Int is 0x%LX"
-                     lexeme Int64.max_int)))
+                     "the integer `%s` is too large; the largest Int is %s"
+                     lexeme base.largest)))
 
 (* A name or a keyword. One [?] can end a name, as in [empty?], and it is part
    of the token. What such a name can be the name of is for the parser to say:
