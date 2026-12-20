@@ -9010,6 +9010,14 @@ main = 0|});
                 two values of `Shape`, take them apart with `match` and \
                 compare what is inside"
                (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
+          test_case "an order on an opaque type is not told to match" `Quick
+            (hints
+               "the constructors of `Date` are not in scope here; use a \
+                comparison function or compare keys of type `Int`, `Float`, \
+                `Char` or `String`"
+               "import Date exposing (Date)\n\
+                fun earlier(a : Date, b : Date) = a < b\n\
+                main = 0");
           test_case "an order of a type with a parameter" `Quick
             (rejects
                "1:8: `>=` compares two Ints, two Floats, two Chars or two \

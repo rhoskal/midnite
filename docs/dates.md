@@ -122,9 +122,9 @@ one offset and one width. Even in UTC, sorting the input text put
 `00:00:00.01Z` **before** `00:00:00Z`.
 
 `Map.empty()` checked as `Map<Date, Int>`, but `Map.insert` rejected the
-key. `Set.from_list`, `List.sort` and `<` also rejected dates. The hint
-for `<` suggested a `match` that the hidden constructor forbids. A report
-used `Date.to_string` keys, at the cost of admitting any `String`.
+key. `Set.from_list`, `List.sort` and `<` also rejected dates. A `match`
+can't help because the constructor is private. A report used
+`Date.to_string` keys, at the cost of admitting any `String`.
 
 Treat [ordering for opaque types](decisions.md#open-questions) as a separate
 question. Just relaxing the checker won't work: calling the generated

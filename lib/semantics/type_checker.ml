@@ -2301,6 +2301,13 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
                 "only Ints, Floats, Chars and Strings have an order; to order \
                  two lists, take them apart with `match` and compare what is \
                  inside"
+          | Named (name, _) when (Names.find name env.types).sealed ->
+              Some
+                (Printf.sprintf
+                   "the constructors of `%s` are not in scope here; use a \
+                    comparison function or compare keys of type `Int`, \
+                    `Float`, `Char` or `String`"
+                   name)
           | Named (name, _) when name <> "Bool" ->
               Some
                 (Printf.sprintf
