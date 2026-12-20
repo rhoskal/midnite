@@ -6,6 +6,7 @@ Write `import Timestamp` or `import Timestamp exposing (Timestamp)`.
 An instant has a UTC date and time. No function here reads a clock or
 uses a local time zone. To convert a wall clock reading, import `Clock`
 too and write `Clock.now() |> Timestamp.from_unix_milliseconds()`.
+To see an instant in a named zone, use `TimeZone.to_local`.
 
 - `Timestamp`: An instant in years 1 through 9999 UTC. Every day has 86,400 seconds, with no separate leap second. Two timestamps are equal if they describe the same instant, even with different offsets or trailing zeros. Timestamps are `Comparable`: `List.sort` orders them by instant.
 - `Error`: Why a timestamp couldn't be read or converted.

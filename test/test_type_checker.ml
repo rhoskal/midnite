@@ -1915,6 +1915,64 @@ let () =
                 fun now() = Clock.now() |> Timestamp.from_unix_milliseconds()\n\
                 main = handle now() with | Clock.now() -> -1 end");
         ] );
+      ( "named time zones",
+        [
+          test_case "TimeZone needs an import" `Quick
+            (rejects "1:8: the module `TimeZone` is not imported"
+               "main = TimeZone.Gap");
+          test_case "Tzdb needs its own import" `Quick
+            (rejects "2:8: the module `Tzdb` is not imported"
+               "import TimeZone\nmain = Tzdb.v2026f");
+          test_case "the snapshots and periods of Tzdb" `Quick
+            (library_functions "Tzdb" ~constructors:[ "Period" ]
+               [
+                 ("v2026c", "Tzdb.Snapshot");
+                 ("v2026f", "Tzdb.Snapshot");
+                 ("version", "(Tzdb.Snapshot) -> String");
+                 ( "periods",
+                   "(String, Tzdb.Snapshot) -> Option<List<Tzdb.Period>>" );
+               ]);
+          test_case "pure lookup and both directions of conversion" `Quick
+            (library_functions "TimeZone"
+               ~constructors:
+                 [
+                   "Local";
+                   "Gap";
+                   "Unique";
+                   "Ambiguous";
+                   "UnknownZone";
+                   "OutsideCoverage";
+                   "InvalidRules";
+                 ]
+               [
+                 ( "lookup",
+                   "(String, Tzdb.Snapshot) -> Result<TimeZone.TimeZone, \
+                    TimeZone.Error>" );
+                 ("name", "(TimeZone.TimeZone) -> String");
+                 ("version", "(TimeZone.TimeZone) -> String");
+                 ( "to_local",
+                   "(Timestamp.Timestamp, TimeZone.TimeZone) -> \
+                    Result<TimeZone.Local, TimeZone.Error>" );
+                 ( "resolve",
+                   "(Date.Date, Time.Time, TimeZone.TimeZone) -> \
+                    Result<TimeZone.Resolution, TimeZone.Error>" );
+               ]);
+          test_case "a snapshot cannot be forged" `Quick
+            (rejects
+               "1:23: `Tzdb` exposes the type `Snapshot` without its \
+                constructors"
+               "import Tzdb exposing (Snapshot(..))\nmain = 1");
+          test_case "a zone cannot be forged" `Quick
+            (rejects
+               "1:27: `TimeZone` exposes the type `TimeZone` without its \
+                constructors"
+               "import TimeZone exposing (TimeZone(..))\nmain = 1");
+          test_case "the choice of rules is named" `Quick
+            (hints "write `~rules = …`"
+               "import TimeZone\n\
+                import Tzdb\n\
+                main = TimeZone.lookup(\"UTC\", Tzdb.v2026f)");
+        ] );
       ( "ordered collections",
         [
           test_case "the functions of Set" `Quick

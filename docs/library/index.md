@@ -21,5 +21,7 @@
 - [String](String.md): Text: how long it is, the parts of it, and what it reads as.
 - [Task](Task.md): Run jobs together and wait for them to finish.
 - [Time](Time.md): Time of day without a date or a time zone.
+- [TimeZone](TimeZone.md): Convert between instants and local calendar readings in a named zone.
 - [Timestamp](Timestamp.md): Instants on the UTC timeline, to the nanosecond.
+- [Tzdb](Tzdb.md): Versioned snapshots of the IANA time zone database.
 - [Unit](Unit.md): One value for an answer that carries no data.

@@ -6,11 +6,13 @@
  (targets standard_library.ml)
  (deps
   (:sources
-   (glob_files *.nite)))
+   (glob_files *.nite))
+  (:tables
+   (glob_files *.nite.inc)))
  (action
   (with-stdout-to
    %{targets}
-   (run ./embed.exe %{sources}))))
+   (run ./embed.exe %{sources} %{tables}))))
 
 (library
  (name standard_library)

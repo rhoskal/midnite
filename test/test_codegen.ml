@@ -4957,6 +4957,28 @@ export { wrap };
                ~library:(with_bool "module Bool exposing (one)\none = 1")
                [ "entry" ]
                [ ("main.nite", "import Bool\nmain = 1") ]);
+          test_case "only named zones bring in the rule tables" `Quick
+            (fun () ->
+              let tables source expected =
+                let files = modules [ ("main.nite", source) ] in
+                check bool "Tzdb" expected
+                  (List.mem_assoc "midnite/Tzdb.mjs" files);
+                check bool "zone data" expected
+                  (List.exists
+                     (fun (_, js) -> contains "Pacific/Apia" js)
+                     files)
+              in
+              tables
+                {|import Timestamp
+import TimeZone
+import Tzdb
+main = Timestamp.parse("2000-01-01T00:00:00+05:45")|}
+                false;
+              tables
+                {|import TimeZone
+import Tzdb
+main = TimeZone.lookup("UTC", ~rules = Tzdb.v2026f)|}
+                true);
           test_case "a function of the library that is written in Midnite"
             `Quick
             (generates_module

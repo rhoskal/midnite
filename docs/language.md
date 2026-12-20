@@ -23,7 +23,8 @@ shows the types: `double` takes and returns an `Int`, and `main` is a
   [Fallible bindings](#fallible-bindings) · [Type inference](#type-inference) ·
   [Constraints](#constraints)
 - **Organising a program:** [Modules](#modules) · [Standard library](#the-standard-library) ·
-  [Dates and timestamps](#dates-and-timestamps) · [Doc comments](#doc-comments) ·
+  [Dates and timestamps](#dates-and-timestamps) · [Named time zones](#named-time-zones) ·
+  [Doc comments](#doc-comments) ·
   [Running examples](#running-the-examples)
 - **Effects:** [Invocation requirements](#invocation-requirements) ·
   [Handlers](#handlers) · [Command-line programs](#command-line-programs) ·
@@ -899,6 +900,50 @@ one parsed from `2025-12-31T23:30:00Z`. `Timestamp.to_string` writes UTC
 with nine fractional digits and `Z`. Use `Timestamp.from_utc(date, ~time)`
 when the fields are already UTC. No conversion reads the
 [wall clock](#arguments-environment-and-time) or consults a system time zone.
+
+### Named time zones
+
+An offset like `-04:00` tells you how to read one timestamp. To find out
+which offset applies to an appointment, look up a [`TimeZone`](library/TimeZone.md)
+by its IANA name and choose a [`Tzdb`](library/Tzdb.md) snapshot. Reuse
+that zone for as many conversions as you need.
+
+```midnite
+module Appointments exposing (suggest)
+
+import TimeZone
+import Timestamp
+import Tzdb
+
+fun suggest(date, ~time) =
+  let
+    Ok(zone) <- TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f)
+    Ok(answer) <- TimeZone.resolve(date, ~time, ~zone)
+  in
+  match answer with
+  | TimeZone.Gap -> Ok("Choose another time")
+  | TimeZone.Unique(at) -> Ok(Timestamp.to_string(at))
+  | TimeZone.Ambiguous(first, second) ->
+      Ok(Timestamp.to_string(first) <> " or " <> Timestamp.to_string(second))
+  end
+```
+
+In New York, `02:30` on March 9, 2025 never occurred. `01:30` on November
+2 occurred twice, at `05:30Z` and `06:30Z`. `resolve` reports both, earlier
+first. Neither case is an unknown zone (`Err(TimeZone.UnknownZone(name))`)
+or a date outside the supported local years 1970–2099
+(`Err(TimeZone.OutsideCoverage)`).
+
+Going the other way, `TimeZone.to_local(instant, ~zone)` gives a `Result`
+whose success has `date`, `time` and `offset_seconds` fields. The offset is
+positive east of UTC. This direction covers one extra UTC day at each end
+so every instant from `resolve` can be converted back.
+
+The rules are part of the input. The same local appointment can give
+[different answers in different releases](dates.md#where-a-numeric-offset-stops-working).
+`Tzdb.v2026c` and `Tzdb.v2026f` are both available. No conversion chooses
+a release or reads the host's rules. Using `Date`, `Time` or `Timestamp`
+alone doesn't add the tables to the output.
 
 ### Sets and maps
 

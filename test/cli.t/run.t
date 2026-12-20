@@ -3122,6 +3122,15 @@ but only whole milliseconds in the calendar range convert both ways.
   $ TZ=Asia/Kathmandu midnite run library/timestamps.nite
   [True, True, True, True, True]
 
+Named zones use the selected snapshot, not the host's rules. Gaps and
+repeated readings have different answers, even when the change isn't one
+hour. No conversion rounds to milliseconds.
+
+  $ TZ=UTC midnite run library/zones.nite
+  Ok(Report(names = True, versions = True, spring = True, autumn = True, shifts = True, edges = True))
+  $ TZ=Pacific/Apia midnite run library/zones.nite
+  Ok(Report(names = True, versions = True, spring = True, autumn = True, shifts = True, edges = True))
+
 The opaque calendar types work with comparisons, sorting, sets and maps.
 Two readings that each contain a NaN are not necessarily the same key.
 
@@ -3502,7 +3511,9 @@ The reference of the standard library comes out of the compiler.
   String.md
   Task.md
   Time.md
+  TimeZone.md
   Timestamp.md
+  Tzdb.md
   Unit.md
   index.md
   $ cat reference/library/Pair.md
@@ -3821,7 +3832,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 294 examples of the standard library are `True`
+  The 311 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 
