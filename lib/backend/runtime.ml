@@ -1,4 +1,6 @@
 type helper =
+  | In_range
+  | Checked
   | Div
   | Mod
   | Pow
@@ -43,7 +45,8 @@ type helper =
 
 let all =
   [
-    Div; Mod; Pow; To_int; Round; Float_to_string; Equal; Empty; Cons; List;
+    In_range; Checked; Div; Mod; Pow; To_int; Round; Float_to_string;
+    Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
     Is_int; Is_float; Compare; Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
@@ -54,6 +57,8 @@ let all =
 
 let name helper =
   match helper with
+  | In_range -> "$in_range"
+  | Checked -> "$checked"
   | Div -> "$div"
   | Mod -> "$mod"
   | Pow -> "$pow"
@@ -98,6 +103,8 @@ let name helper =
 
 let requires helper =
   match helper with
+  | Checked | To_int | Is_int -> [ In_range ]
+  | Div | Pow -> [ Checked ]
   | Round -> [ To_int ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
@@ -111,66 +118,81 @@ let requires helper =
   | Write_line -> [ Serial ]
   | File_list -> [ File_request; List ]
   | File_read | File_write -> [ File_request ]
-  | File_request | Div | Mod | Pow | To_int | Float_to_string | Equal | Empty
-  | Cons | Length | Offset | Space | Is_int | Is_float | Compare | Perform
-  | Step | Together | Race | Pause | Delay | Line_reader ->
+  | File_request | In_range | Mod | Float_to_string | Equal | Empty | Cons
+  | Length | Offset | Space | Is_float | Compare | Perform | Step | Together
+  | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
   match helper with
+  | In_range ->
+      (* JavaScript compares a [number] with a [bigint] without rounding the
+         bound. In particular the largest [Int] as a [number] is too big. *)
+      {|function $in_range(value) {
+  return -9223372036854775808n <= value && value <= 9223372036854775807n;
+}
+|}
+  | Checked ->
+      {|function $checked(value) {
+  if (!$in_range(value)) {
+    throw new Error("integer overflow");
+  }
+  return value;
+}
+|}
   | Div ->
-      (* The division is rounded before [Math.floor] sees it, but that never
-         changes the answer: the quotient of two whole numbers that JavaScript
-         holds exactly is either whole or too far from a whole number to be
-         rounded onto one. *)
+      (* A [bigint] division rounds towards zero. For a negative quotient
+         with a fraction, rounding down takes one more step. *)
       {|function $div(a, b) {
-  if (b === 0) {
+  if (b === 0n) {
     throw new Error("division by zero");
   }
-  return Math.floor(a / b);
+  const quotient = a / b;
+  const down = (a < 0n) !== (b < 0n) && a % b !== 0n;
+  return $checked(down ? quotient - 1n : quotient);
 }
 |}
   | Mod ->
-      (* [a - b * $div(a, b)] could leave the range of exact whole numbers
-         along the way. Adjusting JavaScript's remainder, which takes the sign
-         of [a], cannot. *)
+      (* The remainder always fits, even when the quotient does not. Adjust
+         JavaScript's remainder, which takes the sign of [a], to that of [b]. *)
       {|function $mod(a, b) {
-  if (b === 0) {
+  if (b === 0n) {
     throw new Error("mod by zero");
   }
   const remainder = a % b;
-  if (remainder !== 0 && (remainder < 0) !== (b < 0)) {
+  if (remainder !== 0n && (remainder < 0n) !== (b < 0n)) {
     return remainder + b;
   }
   return remainder;
 }
 |}
   | Pow ->
-      (* [base ** exponent] is not required to be exact, even when the result
-         is a whole number. Repeated multiplication is. *)
+      (* Do not build an unbounded power before checking it. Only square a
+         factor that will be needed: [base ^ 1] fits even if its square does
+         not. *)
       {|function $pow(base, exponent) {
-  if (exponent < 0) {
+  if (exponent < 0n) {
     throw new Error("negative exponent");
   }
-  let result = 1;
-  let factor = base;
-  let remaining = exponent;
-  while (remaining > 0) {
-    if (remaining % 2 === 1) {
-      result *= factor;
+  let result = 1n;
+  while (exponent > 0n) {
+    if (exponent % 2n === 1n) {
+      result = $checked(result * base);
     }
-    factor *= factor;
-    remaining = Math.floor(remaining / 2);
+    exponent /= 2n;
+    if (exponent > 0n) {
+      base = $checked(base * base);
+    }
   }
   return result;
 }
 |}
   | To_int ->
       {|function $int(value) {
-  if (!Number.isSafeInteger(value)) {
+  if (!Number.isInteger(value) || !$in_range(value)) {
     throw new Error("cannot convert " + value + " to an Int");
   }
-  return value;
+  return BigInt(value);
 }
 |}
   | Round ->
@@ -265,7 +287,7 @@ let source helper =
   for (const _ of text) {
     count++;
   }
-  return count;
+  return BigInt(count);
 }
 |}
   | Offset ->
@@ -277,7 +299,7 @@ let source helper =
   }
   let offset = 0;
   for (const char of text) {
-    if (count <= 0) {
+    if (count <= 0n) {
       break;
     }
     offset += char.length;
@@ -336,11 +358,10 @@ let source helper =
 }
 |}
   | Is_int ->
-      (* JavaScript's own [Number] reads [""], [" 12 "] and ["0x10"] as numbers,
-         so the text is checked first. A number beyond 2^53 - 1 is not exact,
-         and rounding never brings one back under it. *)
+      (* [BigInt] takes white space and prefixes. Check decimal digits only,
+         at most 19 apart from leading zeros, before asking it to read them. *)
       {|function $is_int(text) {
-  return /^-?[0-9]+$/.test(text) && Number.isSafeInteger(Number(text));
+  return /^-?0*[0-9]{1,19}$/.test(text) && $in_range(BigInt(text));
 }
 |}
   | Is_float ->
@@ -446,7 +467,7 @@ let source helper =
 |}
   | Map_jobs ->
       {|function $map_jobs(list, f, limit, handlers) {
-  return { $wait: "map", list, f, limit: Math.max(1, limit), handlers, finish: $list };
+  return { $wait: "map", list, f, limit: limit < 1n ? 1n : limit, handlers, finish: $list };
 }
 |}
   | Race ->
@@ -691,8 +712,8 @@ let source helper =
   const timers = new Set();
   function timer(ms, wake) {
     // No need to wait for quiescence if the timer is due already.
-    if (ms <= 0) return wake();
-    const item = { at: now + BigInt(ms), wake };
+    if (ms <= 0n) return wake();
+    const item = { at: now + ms, wake };
     timers.add(item);
     return () => timers.delete(item);
   }
@@ -726,12 +747,14 @@ let source helper =
          them to a millisecond. *)
       {|async function $run(job) {
   function timer(ms, wake) {
-    const deadline = performance.now() + ms;
+    const millisecond = 1000000n, maxDelay = 2147483647n;
+    const deadline = process.hrtime.bigint() + ms * millisecond;
     let id;
     function check() {
-      const left = deadline - performance.now();
-      if (left <= 0) wake();
-      else id = setTimeout(check, Math.min(2147483647, Math.ceil(left)));
+      const left = deadline - process.hrtime.bigint();
+      if (left <= 0n) return wake();
+      const delay = (left + millisecond - 1n) / millisecond;
+      id = setTimeout(check, Number(delay > maxDelay ? maxDelay : delay));
     }
     check();
     return () => { clearTimeout(id); return true; };

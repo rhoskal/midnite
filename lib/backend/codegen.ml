@@ -2,9 +2,6 @@ open Common
 open Frontend
 open Semantics
 
-(* The largest integer a JavaScript number represents exactly: 2^53 - 1. *)
-let max_safe_integer = 9007199254740991L
-
 (* A call to a foreign function is written in place. A known pure call
    needs no handlers. Everything else, including an indirect call, can take
    the caller's handlers after the ordinary arguments. *)
@@ -211,20 +208,13 @@ let field_at index = Printf.sprintf "$%d" index
 let built_by target constructor =
   Js.Binary (Js.StrictEqual, Js.Member (target, tag), Js.String constructor)
 
-(* An integer literal. [n] can only be negative in a pattern. *)
-let integer (location : Location.t) n : Js.expr =
-  if Int64.compare (Int64.abs n) max_safe_integer > 0 then
-    Diagnostics.fail location
-      ~hint:
-        (Printf.sprintf
-           "an Int is a JavaScript number for now, which is exact only up to \
-            %Ld"
-           max_safe_integer)
-      (Printf.sprintf "the integer %Ld is too large for the JavaScript backend"
-         n);
-  if Int64.compare n 0L < 0 then
-    Js.Unary (Js.Negate, Js.Number (Int64.to_string (Int64.neg n)))
-  else Js.Number (Int64.to_string n)
+(* Split off the sign in the text: the magnitude of the smallest [Int] does
+   not fit in an [int64]. The printer needs to see the unary operator. *)
+let integer n : Js.expr =
+  let text = Int64.to_string n in
+  if n < 0L then
+    Js.Unary (Js.Negate, Js.BigInt (String.sub text 1 (String.length text - 1)))
+  else Js.BigInt text
 
 (* A [Float] literal. The lexer takes none that is not a number a [Float]
    holds, so [value] is never infinite. *)
@@ -240,37 +230,41 @@ let float_literal value =
     in
     shortest 1
 
-(* A binary operator compiles to a JavaScript operator, or to a call of a
-   runtime helper when JavaScript has no operator with the right meaning: its
-   [/] and [**] leave the integers, and its [%] gives [NaN] for zero. *)
-type compiled_op = Operator of Js.binary_op | Helper of Runtime.helper
+(* A [bigint] can grow beyond the range of an [Int]. Check the result of
+   each operation, including one inside another. *)
+let checked context value = Js.Call (helper context Runtime.Checked, [ value ])
 
-let binary_op (op : Ast.binary_op) : compiled_op =
+let binary context (op : Ast.binary_op) left right =
+  let operator op = Js.Binary (op, left, right) in
+  let call wanted = Js.Call (helper context wanted, [ left; right ]) in
   match op with
-  | Add | AddFloat -> Operator Add
-  | Sub | SubFloat -> Operator Subtract
-  | Mul | MulFloat -> Operator Multiply
-  | DivFloat -> Operator Divide
-  | PowFloat -> Operator Exponent
-  | Div -> Helper Div
-  | Mod -> Helper Mod
-  | Pow -> Helper Pow
-  | Eq -> Operator StrictEqual
-  | NotEq | Xor -> Operator StrictNotEqual
-  | Lt -> Operator Less
-  | LtEq -> Operator LessEqual
-  | Gt -> Operator Greater
-  | GtEq -> Operator GreaterEqual
-  | And -> Operator And
-  | Or -> Operator Or
-  | Concat -> Operator Add
-  | Cons -> Helper Cons
-  | Append -> Helper Append
+  | Add -> checked context (operator Add)
+  | Sub -> checked context (operator Subtract)
+  | Mul -> checked context (operator Multiply)
+  | AddFloat | Concat -> operator Add
+  | SubFloat -> operator Subtract
+  | MulFloat -> operator Multiply
+  | DivFloat -> operator Divide
+  | PowFloat -> operator Exponent
+  | Div -> call Div
+  | Mod -> call Mod
+  | Pow -> call Pow
+  | Eq -> operator StrictEqual
+  | NotEq | Xor -> operator StrictNotEqual
+  | Lt -> operator Less
+  | LtEq -> operator LessEqual
+  | Gt -> operator Greater
+  | GtEq -> operator GreaterEqual
+  | And -> operator And
+  | Or -> operator Or
+  | Cons -> call Cons
+  | Append -> call Append
 
 (* What a call to each foreign function of the standard library compiles to,
    by the module and the name of the function. The code is written in place
    rather than called by name. *)
 let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
+  let convert name _ arguments = Js.Call (Js.Ident name, arguments) in
   let whole math_function context arguments =
     Js.Call
       ( helper context Runtime.To_int,
@@ -296,31 +290,11 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Task.delay", runtime Delay);
     ("Task.ensure", runtime Ensure);
     ("Task.schedule", runtime Schedule);
-    ( "Int.to_float",
-      fun _ arguments ->
-        match arguments with
-        | [ int ] ->
-            (* Every Int is already a JavaScript number. Adding zero only turns
-               the negative zero that Int arithmetic can produce into a plain
-               zero. *)
-            Js.Binary (Js.Add, int, Js.Number "0")
-        | _ -> invalid_arg "Codegen: Int.to_float takes one argument" );
-    ( "Int.to_string",
-      (* The digits of a whole number, and [0] for the negative zero that Int
-         arithmetic can produce. *)
-      fun _ arguments -> Js.Call (Js.Ident "String", arguments) );
-    ( "Int.as_char",
-      fun _ arguments ->
-        match arguments with
-        | [ number ] ->
-            (* A Char is the number of its character already. *)
-            number
-        | _ -> invalid_arg "Codegen: Int.as_char takes one argument" );
-    ( "Char.to_int",
-      fun _ arguments ->
-        match arguments with
-        | [ char ] -> char
-        | _ -> invalid_arg "Codegen: Char.to_int takes one argument" );
+    ("Int.to_float", convert "Number");
+    ("Int.to_string", convert "String");
+    (* [Int.to_char] checks the scalar value before calling [as_char]. *)
+    ("Int.as_char", convert "Number");
+    ("Char.to_int", convert "BigInt");
     ( "Char.to_string",
       fun _ arguments ->
         Js.Call (Js.Member (Js.Ident "String", "fromCodePoint"), arguments) );
@@ -356,22 +330,12 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "String.trim_end",
       fun context arguments ->
         Js.Call (helper context Runtime.Trim_end, arguments) );
-    (* A text is read as a number by JavaScript's own [Number], once it is
-       known to write one: [Number] takes more than Midnite does. *)
-    ( "String.int?",
-      fun context arguments -> Js.Call (helper context Runtime.Is_int, arguments)
-    );
-    ( "String.as_int",
-      fun _ arguments ->
-        (* Adding zero turns the negative zero that ["-0"] reads as into a
-           plain zero. *)
-        Js.Binary (Js.Add, Js.Call (Js.Ident "Number", arguments), Js.Number "0")
-    );
-    ( "String.float?",
-      fun context arguments ->
-        Js.Call (helper context Runtime.Is_float, arguments) );
-    ( "String.as_float",
-      fun _ arguments -> Js.Call (Js.Ident "Number", arguments) );
+    (* Both readers accept more than Midnite does. Check the spelling and
+       range before converting, and never read an [Int] through [Number]. *)
+    ("String.int?", runtime Is_int);
+    ("String.as_int", convert "BigInt");
+    ("String.float?", runtime Is_float);
+    ("String.as_float", convert "Number");
     ( "String.to_list",
       fun context arguments ->
         match arguments with
@@ -585,8 +549,7 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
   match pattern.node with
   | PatternWildcard -> ([], [])
   | PatternName identifier -> ([], [ Js.Const (name identifier, target) ])
-  | PatternInt n ->
-      ([ Js.Binary (Js.StrictEqual, target, integer pattern.location n) ], [])
+  | PatternInt n -> ([ Js.Binary (Js.StrictEqual, target, integer n) ], [])
   | PatternChar character ->
       ( [
           Js.Binary
@@ -668,7 +631,7 @@ and parts context target tests (patterns : Ast.pattern list) =
 
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
-  | Int n -> integer expr.location n
+  | Int n -> integer n
   | Char character ->
       (* A [Char] is the number of its character. *)
       Js.Number (string_of_int (Uchar.to_int character))
@@ -696,7 +659,9 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       (* A function when it takes arguments and a value when it does not, as
          in Midnite. *)
       reference context identifier
-  | Unary ((Negate | NegateFloat), operand) ->
+  | Unary (Negate, operand) ->
+      checked context (Js.Unary (Js.Negate, expression context operand))
+  | Unary (NegateFloat, operand) ->
       Js.Unary (Js.Negate, expression context operand)
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
   | Binary (((Eq | NotEq) as op), left, right)
@@ -710,7 +675,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       if op = Eq then equal else Js.Unary (Js.Not, equal)
   | Binary (((Lt | LtEq | Gt | GtEq) as op), left, right)
     when Hashtbl.mem context.by_characters
-           (expr.location.span.start, expr.location.span.stop) -> (
+           (expr.location.span.start, expr.location.span.stop) ->
       (* JavaScript's own operators order two strings by their UTF-16 units,
          which is not the order of their characters. The helper says which of
          the two comes first, and the operator asks that of its answer. *)
@@ -719,9 +684,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
           ( helper context Runtime.Compare,
             [ expression context left; expression context right ] )
       in
-      match binary_op op with
-      | Operator op -> Js.Binary (op, compared, Js.Number "0")
-      | Helper _ -> invalid_arg "Codegen: a comparison that is a helper")
+      binary context op compared (Js.Number "0")
   | Binary (Concat, _, _) -> (
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
@@ -737,12 +700,10 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (fun text part -> Js.Binary (Js.Add, text, part))
             first rest
       | [] -> invalid_arg "Codegen: nothing to join")
-  | Binary (op, left, right) -> (
+  | Binary (op, left, right) ->
       let left = expression context left in
       let right = expression context right in
-      match binary_op op with
-      | Operator op -> Js.Binary (op, left, right)
-      | Helper wanted -> Js.Call (helper context wanted, [ left; right ]))
+      binary context op left right
   | Access (value, field) -> (
       (* The type of the value says which field this is, and only the type
          checker knows the type. *)
@@ -1503,8 +1464,8 @@ program.on("error", (error) => {
 |}
     stack_megabytes application_failure too_deep
 
-(* Writes a value the way it is written in Midnite. JavaScript cannot tell an
-   [Int] from a [Float] or say what a constructor carries, so the type comes
+(* Writes a value the way it is written in Midnite. JavaScript cannot tell a
+   [Char] from a [Float] or say what a constructor carries, so the type comes
    along, as {!described} puts it, with what every type of the program
    declares: for each constructor, by the name a value carries, the way it is
    written, the types of what it carries and, if that has names, the names.

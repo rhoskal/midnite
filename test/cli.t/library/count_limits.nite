@@ -1,0 +1,39 @@
+high = 9223372036854775807
+low = -high - 1
+
+type Report = Report(
+  ranges : List<List<Int>>,
+  lengths : List<Int>,
+  positions : List<Option<Char>>,
+  cuts : List<String>,
+  pads : List<String>,
+  characters : List<Option<Char>>
+)
+
+main =
+  Report(
+    ranges = [
+      List.range(low, ~through = low),
+      List.range(low, ~through = low + 1),
+      List.range(high, ~through = high),
+      List.range(high, ~through = low)
+    ],
+    lengths = [String.length("😀") + 1, List.length(List.take([1, 2], ~count = high)) + 1],
+    positions = [
+      String.at("😀", ~index = high),
+      String.at("😀", ~index = low),
+      List.at(['a'], ~index = high),
+      List.at(['a'], ~index = low)
+    ],
+    cuts = [
+      String.take("a😀", ~count = high),
+      String.drop("a😀", ~count = high),
+      String.take("a😀", ~count = low),
+      String.drop("a😀", ~count = low)
+    ],
+    pads = [
+      String.pad_start("a", ~width = low, ~fill = '.'),
+      String.pad_end("b", ~width = low, ~fill = '.')
+    ],
+    characters = [Int.to_char(low), Int.to_char(high), Int.to_char(Char.to_int('😀'))]
+  )

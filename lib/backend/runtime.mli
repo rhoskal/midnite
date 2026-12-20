@@ -1,24 +1,32 @@
 (** JavaScript helpers that compiled programs rely on.
 
     A helper exists where JavaScript has no operator with the meaning Midnite
-    needs: [Int] operations that must stay whole numbers and must fail rather
-    than produce [NaN] or [Infinity], conversions from [Float] to [Int], the
-    text of a [Float], the test for two values of a declared type or two lists
-    being equal, what builds a list, and what counts the characters of a
-    [String], which JavaScript holds in units of UTF-16, splits one, trims it or
-    says whether it writes a number. Other helpers dispatch operations, save
+    needs: [Int] arithmetic that must fit in 64 signed bits, division rounded
+    down and its remainder, conversions from [Float] to [Int], the text of a
+    [Float], the test for two values of a declared type or two lists being
+    equal, what builds a list, and what counts the characters of a [String],
+    which JavaScript holds in units of UTF-16, splits one, trims it or says
+    whether it writes a number. Other helpers dispatch operations, save
     suspended callers and schedule owned jobs with real or simulated time. A
     module only includes the helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
 type helper =
-  | Div  (** [$div(a, b)]: [Int] division rounded down; fails on zero. *)
+  | In_range
+      (** [$in_range(value)]: whether a [bigint] or a whole [number] is between
+          the smallest and largest [Int], inclusive. *)
+  | Checked  (** [$checked(value)]: a [bigint] result, failing on overflow. *)
+  | Div
+      (** [$div(a, b)]: [Int] division rounded down; fails on zero or overflow.
+      *)
   | Mod  (** [$mod(a, b)]: the remainder that goes with [Div]. *)
-  | Pow  (** [$pow(base, exponent)]: fails on a negative exponent. *)
+  | Pow
+      (** [$pow(base, exponent)]: fails on a negative exponent or overflow. *)
   | To_int
       (** [$int(value)]: a whole [Float] as an [Int]; fails when it is not one,
-          as for [NaN], an infinity, or a value too large to be exact. *)
+          as for [NaN], an infinity, or a value outside the range of an [Int].
+      *)
   | Round  (** [$round(value)]: the nearest [Int], halves away from zero. *)
   | Float_to_string
       (** [$float_to_string(value)]: a [Float] as text, always with a decimal
@@ -57,7 +65,7 @@ type helper =
       (** [$trim_end(text)]: a [String] without the white space it ends with. *)
   | Is_int
       (** [$is_int(text)]: whether a [String] writes an [Int]: a [-] or none and
-          then digits, for a number that is exact in JavaScript. *)
+          then digits, for a number in the range of an [Int]. *)
   | Is_float
       (** [$is_float(text)]: whether a [String] writes a [Float] that is not
           infinite: what [$is_int] reads, then a point with digits after it or

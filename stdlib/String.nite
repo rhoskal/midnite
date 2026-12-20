@@ -92,9 +92,13 @@ fun pad_end(text : String, ~width : Int, ~fill : Char) : String =
 ## The `fill`s that bring a text to `width` characters, and `""` for a text
 ## that is that long already.
 fun padding(text : String, ~width : Int, ~fill : Char) : String =
-  fill
-  |> Char.to_string()
-  |> repeat(~times = width - length(text))
+  let size = length(text) in
+  if width <= size then
+    ""
+  else
+    fill
+    |> Char.to_string()
+    |> repeat(~times = width - size)
 
 ## The characters, in order.
 ##
