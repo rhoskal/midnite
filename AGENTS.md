@@ -34,6 +34,8 @@ Use `nix develop` or direnv for the development environment.
   `just test` takes the page that it gives.
 - `docs/decisions.md` — the reasoning behind the less obvious choices, and
   the open questions.
+- `docs/integers.md` — the rules for checked arithmetic, the JavaScript
+  boundary and the spelling of the smallest `Int`.
 - `docs/effects.md` — the design and implementation plan for fallible
   bindings and managed effects. It distinguishes plans from what is built.
 
