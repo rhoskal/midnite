@@ -125,21 +125,16 @@ let library_functions ?(constructors = []) module_name expected () =
    function that a module keeps to itself is held to this like one that it
    exposes: [partition_onto(tail, f, ~kept, ~others = head :: others)].
    Functions like [List.zip] and [Set.union] work on two collections alike,
-   and take both by position, as do the helpers that walk the two. *)
+   and take both by position, as do the helpers that walk the two. Building a
+   date from parts has no input date: all three parts are named. *)
 let test_library_names_every_other_value () =
-  let works_on_two =
-    [
-      ("List", "zip");
-      ("List", "zip_onto");
-      ("List", "merge");
-      ("Map", "union");
-      ("Map", "intersection");
-      ("Map", "difference");
-      ("Map", "combine");
-      ("Set", "union");
-      ("Set", "intersection");
-      ("Set", "difference");
-    ]
+  let positional = function
+    | "Date", "from_parts" -> 0
+    | "List", ("zip" | "zip_onto" | "merge")
+    | ("Map" | "Set"), ("union" | "intersection" | "difference")
+    | "Map", "combine" ->
+        2
+    | _ -> 1
   in
   let checked = ref 0 in
   List.iter
@@ -152,11 +147,7 @@ let test_library_names_every_other_value () =
             let expected =
               match param.annotation with
               | Some { node = TypeFunction _; _ } -> false
-              | Some _ ->
-                  let data =
-                    if List.mem (module_name, name) works_on_two then 2 else 1
-                  in
-                  i >= data
+              | Some _ -> i >= positional (module_name, name)
               | None ->
                   failf "%s.%s has a parameter without its type" module_name
                     name
@@ -1803,6 +1794,41 @@ let () =
                "2:21: argument 1 of `Bitwise.bnot` must be an Int, but this is \
                 a Bool"
                "import Bitwise\nmain = Bitwise.bnot(True)");
+        ] );
+      ( "calendar dates",
+        [
+          test_case "Date needs an import" `Quick
+            (rejects "1:8: the module `Date` is not imported"
+               "main = Date.parse(\"1970-01-01\")");
+          test_case "the functions and errors of Date" `Quick
+            (library_functions "Date"
+               ~constructors:
+                 [
+                   "InvalidFormat";
+                   "InvalidYear";
+                   "InvalidMonth";
+                   "InvalidDay";
+                   "OutOfRange";
+                 ]
+               [
+                 ( "from_parts",
+                   "(Int, Int, Int) -> Result<Date.Date, Date.Error>" );
+                 ("parse", "(String) -> Result<Date.Date, Date.Error>");
+                 ("to_string", "(Date.Date) -> String");
+                 ( "add_days",
+                   "(Date.Date, Int) -> Result<Date.Date, Date.Error>" );
+                 ("days_since", "(Date.Date, Date.Date) -> Int");
+                 ("before?", "(Date.Date, Date.Date) -> Bool");
+                 ("from_epoch_day", "(Int) -> Result<Date.Date, Date.Error>");
+                 ("to_epoch_day", "(Date.Date) -> Int");
+               ]);
+          test_case "all three parts are named" `Quick
+            (hints "write `~year = …`"
+               "import Date\nmain = Date.from_parts(2024, ~month = 1, ~day = 1)");
+          test_case "a date cannot be forged" `Quick
+            (rejects
+               "1:23: `Date` exposes the type `Date` without its constructors"
+               "import Date exposing (Date(..))\nmain = 1");
         ] );
       ( "ordered collections",
         [
@@ -8984,6 +9010,14 @@ main = 0|});
                 two values of `Shape`, take them apart with `match` and \
                 compare what is inside"
                (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
+          test_case "an order on an opaque type is not told to match" `Quick
+            (hints
+               "the constructors of `Date` are not in scope here; use a \
+                comparison function or compare keys of type `Int`, `Float`, \
+                `Char` or `String`"
+               "import Date exposing (Date)\n\
+                fun earlier(a : Date, b : Date) = a < b\n\
+                main = 0");
           test_case "an order of a type with a parameter" `Quick
             (rejects
                "1:8: `>=` compares two Ints, two Floats, two Chars or two \

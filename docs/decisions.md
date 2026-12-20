@@ -206,8 +206,9 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   Two balanced trees for the same set could have different shapes. Should a
   type opt out of `Eq`, supply its own comparison, or hide it along with its
   constructors? An `opaque` marker could also catch accidental exposure by a
-  header edit. A first collection with custom keys would put these choices
-  to the test.
+  header edit. A [calendar date](dates.md#equality-is-easier-than-ordering)
+  makes a useful test key: it can have structural equality, but how can the
+  module give it a chronological order without exposing its representation?
 - **Aliases.** `type Names = List<String>` is distinguishable from a wrapper.
   `type Meters = Float` looks like a nullary constructor. How would aliases
   work without making parsing depend on scope or diagnostics pick a spelling?

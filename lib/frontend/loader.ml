@@ -30,6 +30,7 @@ let reserved =
     "Cli";
     "Clock";
     "Console";
+    "Date";
     "Env";
     "File";
     "Function";

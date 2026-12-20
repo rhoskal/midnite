@@ -22,7 +22,8 @@ shows the types: `double` takes and returns an `Int`, and `main` is a
   [Fields](#fields) · [Pattern matching](#pattern-matching) ·
   [Fallible bindings](#fallible-bindings) · [Type inference](#type-inference)
 - **Organising a program:** [Modules](#modules) · [Standard library](#the-standard-library) ·
-  [Doc comments](#doc-comments) · [Running examples](#running-the-examples)
+  [Calendar dates](#calendar-dates) · [Doc comments](#doc-comments) ·
+  [Running examples](#running-the-examples)
 - **Effects:** [Invocation requirements](#invocation-requirements) ·
   [Handlers](#handlers) · [Command-line programs](#command-line-programs) ·
   [Arguments, environment and time](#arguments-environment-and-time) ·
@@ -739,6 +740,32 @@ example, `import Function exposing (identity)` lets you write
 `Some`s. All standard module names and `Bool` are reserved as module names
 and path prefixes, including `List.Extra`. Only the library can declare
 `foreign fun` or `foreign effect`.
+
+### Calendar dates
+
+A [`Date`](library/Date.md) is a Gregorian calendar day in years 1 through
+9999, without a time or time zone. Write `import Date`. Use `Date.parse`
+for `YYYY-MM-DD` text or `Date.from_parts(~year = 2024, ~month = 2, ~day = 28)`
+for numbers. An unquoted `2024-02-28` is subtraction.
+
+```midnite
+import Date
+
+fun due_date(text) =
+  let
+    Ok(invoice) <- Date.parse(text)
+    Ok(due) <- Date.add_days(invoice, ~count = 30)
+  in
+  Ok(Date.to_string(due))
+
+main = due_date("2024-01-30")
+```
+
+This gives `Ok("2024-02-29")`. Both steps can fail with `Date.Error`:
+`due_date("2023-02-29")` gives `Err(Date.InvalidDay)` and
+`due_date("9999-12-31")` gives `Err(Date.OutOfRange)`. Use `==` for
+equality, `Date.before?(a, ~other = b)` for order and
+`List.sort_by(dates, Date.to_epoch_day)` to sort.
 
 ### Sets and maps
 

@@ -1,0 +1,221 @@
+## Calendar dates without a time of day or a time zone.
+##
+## Write `import Date` or `import Date exposing (Date)`. Use `==` for
+## equality and `Date.before?` for order. To put a list in chronological
+## order, write `List.sort_by(dates, Date.to_epoch_day)`.
+module Date exposing
+  ( Date
+  , Error(..)
+  , from_parts
+  , parse
+  , to_string
+  , add_days
+  , days_since
+  , before?
+  , from_epoch_day
+  , to_epoch_day
+  )
+
+import Char
+import Int
+import List
+import Pair exposing (Pair(..))
+import Result exposing (Result(..))
+import String
+
+## A day from `0001-01-01` through `9999-12-31`. Gregorian rules apply
+## even before the calendar was adopted. There is no year zero.
+##
+## ```
+## Date.parse("0001-01-01") == Date.from_epoch_day(-719_162)
+## ```
+type Date = Date(days : Int)
+
+## Why a date couldn't be made.
+##
+## `InvalidFormat` means the text doesn't have the form `YYYY-MM-DD`.
+## `InvalidYear`, `InvalidMonth` and `InvalidDay` name the first part
+## outside its range. `OutOfRange` means a day count would take the
+## date outside years 1 through 9999.
+##
+## ```
+## Date.from_parts(~year = 0, ~month = 0, ~day = 0) == Err(Date.InvalidYear)
+## ```
+type Error =
+  | InvalidFormat
+  | InvalidYear
+  | InvalidMonth
+  | InvalidDay
+  | OutOfRange
+
+fun month_length(month : Int, ~year : Int) : Int =
+  if month == 2 then
+    let leap = year mod 4 == 0 and (year mod 100 /= 0 or year mod 400 == 0) in
+    if leap then
+      29
+    else
+      28
+  else if month == 4 or month == 6 or month == 9 or month == 11 then
+    30
+  else
+    31
+
+# Count from March 1 of year 0 so the leap day comes last. March through
+# July and August through December each have 31, 30, 31, 30, 31 days.
+# See https://howardhinnant.github.io/date_algorithms.html#days_from_civil
+fun days_before_year(year : Int) : Int =
+  365 * year + year div 4 - year div 100 + year div 400
+
+fun days_before_month(month : Int) : Int = (153 * month + 2) div 5
+
+fun day_number(year : Int, ~month : Int, ~day : Int) : Int =
+  let
+    Pair(years, months) =
+      if month <= 2 then
+        Pair(year - 1, month + 9)
+      else
+        Pair(year, month - 3)
+  in
+  days_before_year(years) + days_before_month(months) + day - 1
+
+epoch = day_number(1970, ~month = 1, ~day = 1)
+first = day_number(1, ~month = 1, ~day = 1) - epoch
+last = day_number(9999, ~month = 12, ~day = 31) - epoch
+
+## Make a date from a year, a month (1 through 12) and a day (from 1).
+## A day past the end of the month is an error, not a day in the next month.
+##
+## ```
+## Date.from_parts(~year = 2000, ~month = 2, ~day = 29) == Date.parse("2000-02-29")
+## Date.from_parts(~year = 1900, ~month = 2, ~day = 29) == Err(Date.InvalidDay)
+## ```
+fun from_parts(~year : Int, ~month : Int, ~day : Int) : Result<Date, Error> =
+  if year < 1 or year > 9999 then
+    Err(InvalidYear)
+  else if month < 1 or month > 12 then
+    Err(InvalidMonth)
+  else if day < 1 or day > month_length(month, ~year) then
+    Err(InvalidDay)
+  else
+    Ok(Date(days = day_number(year, ~month, ~day) - epoch))
+
+fun number(digits : List<Char>) : Result<Int, Error> =
+  if List.all?(digits, Char.digit?) then
+    let fun append(n, digit) = n * 10 + Char.to_int(digit) - Char.to_int('0') in
+    Ok(List.fold(digits, append, ~initial = 0))
+  else
+    Err(InvalidFormat)
+
+## Read exactly `YYYY-MM-DD` with ASCII digits and no surrounding space.
+##
+## ```
+## Date.parse("0000-12-31") == Err(Date.InvalidYear)
+## Date.parse("2024-13-01") == Err(Date.InvalidMonth)
+## Date.parse("2024-04-31") == Err(Date.InvalidDay)
+## Date.parse("2024-4-01") == Err(Date.InvalidFormat)
+## ```
+fun parse(text : String) : Result<Date, Error> =
+  let
+    # Look one character past the date to reject trailing text.
+    chars =
+      text
+      |> String.take(~count = 11)
+      |> String.to_list()
+  in
+  match chars with
+  | [y1, y2, y3, y4, '-', m1, m2, '-', d1, d2] ->
+      let
+        Ok(year) <- number([y1, y2, y3, y4])
+        Ok(month) <- number([m1, m2])
+        Ok(day) <- number([d1, d2])
+      in
+      from_parts(~year, ~month, ~day)
+  | _ -> Err(InvalidFormat)
+  end
+
+fun padded(n : Int, ~width : Int) : String =
+  n
+  |> Int.to_string()
+  |> String.pad_start(~width, ~fill = '0')
+
+# Correct for leap days, centuries without one and the last day of a
+# 400-year cycle, which belongs to year 399.
+fun year_in_cycle(day : Int) : Int =
+  (day - day div 1_460 + day div 36_524 - day div 146_096) div 365
+
+## Write the date as `YYYY-MM-DD`, including leading zeros.
+##
+## ```
+## Date.parse("0099-03-07") |> Result.map(Date.to_string) == Ok("0099-03-07")
+## ```
+fun to_string(date : Date) : String =
+  let
+    days = date.days + epoch
+    years = 400 * (days div 146_097) + year_in_cycle(days mod 146_097)
+    since_march = days - days_before_year(years)
+    months = (5 * since_march + 2) div 153
+    day = since_march - days_before_month(months) + 1
+    Pair(year, month) =
+      if months < 10 then
+        Pair(years, months + 3)
+      else
+        Pair(years + 1, months - 9)
+  in
+  padded(year, ~width = 4)
+    <> "-" <> padded(month, ~width = 2)
+    <> "-" <> padded(day, ~width = 2)
+
+## Move forward by `count` calendar days, or back for a negative count.
+##
+## ```
+## Date.parse("2024-03-01")
+##   |> Result.and_then(fn (date) -> Date.add_days(date, ~count = -1))
+##   == Date.parse("2024-02-29")
+## Date.parse("9999-12-31")
+##   |> Result.and_then(fn (date) -> Date.add_days(date, ~count = 1))
+##   == Err(Date.OutOfRange)
+## ```
+fun add_days(date : Date, ~count : Int) : Result<Date, Error> =
+  # Check before adding: count can be either extreme of Int.
+  if count < first - date.days or count > last - date.days then
+    Err(OutOfRange)
+  else
+    Ok(Date(days = date.days + count))
+
+## The number of days from `other` to `date`, negative if `date` is earlier.
+##
+## ```
+## (let
+##    Ok(start) <- Date.parse("2024-02-28")
+##    Ok(finish) <- Date.parse("2024-03-01")
+##  in Ok(Date.days_since(finish, ~other = start))) == Ok(2)
+## ```
+fun days_since(date : Date, ~other : Date) : Int = date.days - other.days
+
+## Whether `date` is earlier than `other`. Equal dates give `False`.
+##
+## ```
+## Date.from_epoch_day(0)
+##   |> Result.map(fn (d) -> Date.before?(d, ~other = d)) == Ok(False)
+## ```
+fun before?(date : Date, ~other : Date) : Bool = date.days < other.days
+
+## Make a date from a count of days since `1970-01-01`. Counts run from
+## `-719_162` through `2_932_896`.
+##
+## ```
+## Date.from_epoch_day(-1) == Date.parse("1969-12-31")
+## Date.from_epoch_day(2_932_897) == Err(Date.OutOfRange)
+## ```
+fun from_epoch_day(days : Int) : Result<Date, Error> =
+  if days < first or days > last then
+    Err(OutOfRange)
+  else
+    Ok(Date(days))
+
+## The signed count of days since `1970-01-01`.
+##
+## ```
+## Date.parse("1970-01-01") |> Result.map(Date.to_epoch_day) == Ok(0)
+## ```
+fun to_epoch_day(date : Date) : Int = date.days
