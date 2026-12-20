@@ -454,9 +454,10 @@ val check_examples :
     An example is checked the way a file that uses the module would have it:
     with what every file has without an import, and with the module itself as a
     plain [import] of it gives it, under its whole name. It sees no other module
-    of the program, and nothing that the module keeps to itself. Each has to be
-    a [Bool]. The first one that is not, or that has a mistake of its own, is
-    the error, at its place in the doc comment.
+    of the program. For the examples of the standard library the client has a
+    plain import of every standard module. Neither client sees private names.
+    Each example has to be a [Bool]. The first one that is not, or that has a
+    mistake of its own, is the error, at its place in the doc comment.
 
     A mistake in an example gets the message that it gets in such a file, but
     for two things that an example does not have. It has no import that its

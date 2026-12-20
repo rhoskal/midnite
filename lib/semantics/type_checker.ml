@@ -533,6 +533,8 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
               name.name.node
         | None -> (
             match modules.example_of with
+            | Some documented when Name_set.mem documented modules.standard ->
+                "a standard library example can use only standard modules"
             | Some documented ->
                 Printf.sprintf
                   "an example sees only the default imports and the module \
@@ -7884,13 +7886,16 @@ type examples = {
   printed : printed_type list;
 }
 
-(* An example is checked as the one declaration of a file that imports the
-   module it documents and nothing else. The file has the default imports,
-   which nobody wrote, and so it has this one. The declaration has a name that
-   no program can write, and a message that names the declaration it is about
-   says "this example" in its place. *)
+(* An example is checked as the one declaration of a client. For a program
+   it imports just the module being documented. For --library the client is
+   the one that imports the whole library, so an example can use two of its
+   modules together, both under their full names. *)
 let check_examples ~library (program : program) ~module_name
     (examples : Ast.expr list) =
+  let client =
+    if List.mem_assoc module_name library then List.map fst library
+    else [ module_name ]
+  in
   let name = "this example" in
   let in_words text =
     let quoted = "`" ^ name ^ "`" in
@@ -7917,24 +7922,19 @@ let check_examples ~library (program : program) ~module_name
     let by_default =
       Loader.default_imports ~library example.location.filename
     in
-    let imports =
-      if
-        List.exists
-          (fun (import : Ast.import) -> import.module_name.node = module_name)
-          by_default
-      then by_default
+    let plain module_name =
+      if List.mem_assoc module_name Loader.defaults then None
       else
-        by_default
-        @ [
-            {
-              Ast.module_name = Ast.mk nowhere module_name;
-              alias = None;
-              exposing = [];
-              by_default = true;
-              location = nowhere;
-            };
-          ]
+        Some
+          {
+            Ast.module_name = Ast.mk nowhere module_name;
+            alias = None;
+            exposing = [];
+            by_default = true;
+            location = nowhere;
+          }
     in
+    let imports = by_default @ List.filter_map plain client in
     let env, _, evidence, _ =
       check_declarations ~example_of:module_name
         ~standard:(Name_set.of_list (List.map fst library))

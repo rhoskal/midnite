@@ -1361,6 +1361,9 @@ code without checking it.
 Write an example as a **client** of the module. It sees the default imports
 and the module itself under its full name, not the module's own imports or
 private names. Only modules and exposed declarations can have examples.
+When checking the standard library itself (`--library`), the client imports
+all standard modules by their full names. A program using one of those
+examples still needs the corresponding imports.
 `check`, `run` and `build` don't type-check or run examples.
 
 ## Generated documentation
