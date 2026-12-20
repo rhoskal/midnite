@@ -21,8 +21,11 @@ and `List.all?` at the first `False`.
 - `all?`: Whether `f` is `True` for every element of the list.
 - `map`: What `f` makes of each element, in the same order.
 - `filter`: The elements that `f` is `True` for, in the same order.
+- `filter_map`: The values inside the `Some`s that `f` gives back, in order. Skip each `None`.
 - `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
 - `fold`: One value made of the whole list. `f` takes the value so far and an element, and gives the next value: it starts with `initial` and the first element, and goes on to the last.
+- `sort`: The elements in ascending order. Equal elements keep their order. For `Float`s, any `NaN`s come last.
+- `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among equal keys, and put any `NaN` keys last.
 - `reverse`: The same elements, from the last to the first.
 - `take`: The first `count` elements, or the whole list when it has no more.
 - `drop`: The list without its first `count` elements, or the empty list when it has no more.
@@ -177,6 +180,20 @@ The elements that `f` is `True` for, in the same order.
 List.filter([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == [2, 4]
 ```
 
+## `filter_map`
+
+```midnite
+fun filter_map(list : List<a>, f : (a) uses e -> Option<b>) uses e : List<b>
+```
+
+The values inside the `Some`s that `f` gives back, in order. Skip
+each `None`.
+
+```
+List.filter_map(["3", "?", "-2"], String.to_int) == [3, -2]
+List.filter_map(["?"], String.to_int) == []
+```
+
 ## `partition`
 
 ```midnite
@@ -204,6 +221,34 @@ element, and goes on to the last.
 List.fold([1, 2, 3], fn (sum, n) -> sum + n, ~initial = 0) == 6
 List.fold(["a", "b"], fn (all, s) -> all <> s, ~initial = ">") == ">ab"
 List.fold([], fn (sum, n) -> sum + n, ~initial = 0) == 0
+```
+
+## `sort`
+
+```midnite
+fun sort(list : List<a>) : List<a> where a : Comparable
+```
+
+The elements in ascending order. Equal elements keep their order.
+For `Float`s, any `NaN`s come last.
+
+```
+List.sort([3, 1, 2, 1]) == [1, 1, 2, 3]
+List.sort(["😀", "a", "\u{FFFF}"]) == ["a", "\u{FFFF}", "😀"]
+```
+
+## `sort_by`
+
+```midnite
+fun sort_by(list : List<a>, f : (a) uses e -> key) uses e : List<a> where key : Comparable
+```
+
+The elements in ascending order of the keys that `f` gives them.
+Call `f` once per element, from first to last. Keep the original order
+among equal keys, and put any `NaN` keys last.
+
+```
+List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]
 ```
 
 ## `reverse`

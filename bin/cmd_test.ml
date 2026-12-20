@@ -1,12 +1,6 @@
 open Cmdliner
 open Semantics
 
-(* The files that the run writes beside the modules of the program. A module
-   is named after a Midnite module, which has no dash in its name, so neither
-   of these can be taken for one, whatever the file system makes of case. *)
-let runner_file = "midnite-runner.mjs"
-let launcher_file = "midnite-launcher.mjs"
-
 (* What the runner says of an example that is not [True]. *)
 type outcome =
   | False of (string * string) option
@@ -56,11 +50,7 @@ let run_examples ~what
   | _, Some message -> Error message
   | _, None -> (
       match
-        Cli.run_node ~capture:true
-          ((runner_file, compiled.runner)
-          :: (launcher_file, Backend.Codegen.launcher)
-          :: compiled.modules)
-          [ launcher_file; runner_file ]
+        Cli.run_node ~capture:true ~runner:compiled.runner compiled.modules
       with
       | Error message -> Error message
       | Ok (status, _) when status <> 0 ->

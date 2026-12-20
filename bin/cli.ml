@@ -141,9 +141,9 @@ let rec wait pid =
   | _, (WSIGNALED _ | WSTOPPED _) -> 1
   | exception Unix.Unix_error (EINTR, _, _) -> wait pid
 
-(* Keep serving file requests, including those of cleanup, after the first
+(* Keep serving requests, including those of cleanup, after the first
    interrupt. A second interrupt need not wait for a job that never yields.
-   Record the child as soon as it starts, before the file host takes over. *)
+   Record the child as soon as it starts, before the host takes over. *)
 let run_child start launch =
   let child = ref None and interrupts = ref 0 in
   let send pid =
@@ -186,14 +186,20 @@ let with_standard_streams run =
   in
   reserve Unix.[ (stdin, O_WRONLY); (stdout, O_RDONLY); (stderr, O_WRONLY) ]
 
-(* The file that takes what Node.js writes. A module is named after a Midnite
-   module, which has no dash in its name, so this is the file of none. *)
+(* A module name has no dash, so these files can't collide with one, even
+   on a file system that ignores case. *)
+let launcher_file = "midnite-launcher.mjs"
+let runner_file = "midnite-runner.mjs"
 let output_file = "midnite-output.txt"
 
-let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = []) files
-    arguments =
+let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = [])
+    ?(allow_env = []) ?(argv = []) ~runner files =
   match
     let directory = Filename.temp_dir "midnite-" "" in
+    let files =
+      (launcher_file, Backend.Codegen.launcher)
+      :: (runner_file, runner) :: files
+    in
     let files = if capture then (output_file, "") :: files else files in
     let path name = Filename.concat directory name in
     (* A module with a dotted name is in directories, and the modules of the
@@ -212,9 +218,13 @@ let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = []) files
       (fun () ->
         List.iter (fun (name, text) -> write_module ~directory name text) files;
         flush stdout;
-        let start extra =
+        (* Reserve the channel slot even without grants. The first program
+           argument, even if it looks like a descriptor, is always data. *)
+        let start fd =
           let command =
-            Array.of_list ("node" :: (List.map path arguments @ extra))
+            Array.of_list
+              ("node" :: path launcher_file :: path runner_file
+             :: string_of_int fd :: argv)
           in
           let spawn output =
             Unix.create_process "node" command Unix.stdin output Unix.stderr
@@ -226,12 +236,11 @@ let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = []) files
         in
         let launch start =
           with_standard_streams (fun () ->
-              if allow_read = [] && allow_write = [] then start []
+              if allow_read = [] && allow_write = [] && allow_env = [] then
+                start (-1)
               else
                 Host.Files.with_grants ~read:allow_read ~write:allow_write
-                  (fun grants ->
-                    File_host.serve grants (fun fd ->
-                        start [ string_of_int fd ])))
+                  (fun grants -> Request_host.serve grants ~env:allow_env start))
         in
         let status =
           if capture then wait (launch start) else run_child start launch

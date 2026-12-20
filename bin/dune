@@ -14,7 +14,7 @@
  (modules
   main
   cli
-  file_host
+  request_host
   cmd_build
   cmd_check
   cmd_docs

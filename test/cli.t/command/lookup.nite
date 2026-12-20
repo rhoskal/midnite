@@ -1,0 +1,26 @@
+import Cli
+import Console
+import Env
+import Task
+
+fun lookup(name) =
+  match Env.get(name) with
+  | Ok(text) -> name <> "=" <> text
+  | Err(Env.Denied(key)) -> "denied: " <> key
+  | Err(Env.Missing(key)) -> "missing: " <> key
+  | Err(Env.InvalidUtf8(key)) -> "invalid: " <> key
+  end
+
+fun start() =
+  let
+    report =
+      Cli.arguments()
+      |> Task.map(lookup, ~limit = 4)
+      |> List.join(~separator = ", ")
+  in
+  match Console.write_line(report) with
+  | Ok(Unit) -> Cli.Success
+  | Err(_) -> Cli.Failure("Cannot write the report.")
+  end
+
+main = Cli.program(start)

@@ -19,8 +19,11 @@ module List exposing
   , all?
   , map
   , filter
+  , filter_map
   , partition
   , fold
+  , sort
+  , sort_by
   , reverse
   , take
   , drop
@@ -33,6 +36,7 @@ module List exposing
   )
 
 import Char
+import Function
 import Option exposing (Option(..))
 import Pair exposing (Pair(..))
 
@@ -202,6 +206,27 @@ fun filter_onto(
         filter_onto(tail, f, ~kept)
   end
 
+## The values inside the `Some`s that `f` gives back, in order. Skip
+## each `None`.
+##
+## ```
+## List.filter_map(["3", "?", "-2"], String.to_int) == [3, -2]
+## List.filter_map(["?"], String.to_int) == []
+## ```
+fun filter_map(
+  list : List<a>, f : (a) uses e -> Option<b>
+) uses e : List<b> =
+  let
+    fun add(kept, element) =
+      match f(element) with
+      | Some(value) -> value :: kept
+      | None -> kept
+      end
+  in
+  list
+  |> fold(add, ~initial = [])
+  |> reverse()
+
 ## The elements that `f` is `True` for and the others, as a pair of lists,
 ## each in the same order.
 ##
@@ -238,6 +263,69 @@ fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
   match list with
   | [] -> initial
   | head :: tail -> fold(tail, f, ~initial = f(initial, head))
+  end
+
+## The elements in ascending order. Equal elements keep their order.
+## For `Float`s, any `NaN`s come last.
+##
+## ```
+## List.sort([3, 1, 2, 1]) == [1, 1, 2, 3]
+## List.sort(["😀", "a", "\u{FFFF}"]) == ["a", "\u{FFFF}", "😀"]
+## ```
+fun sort(list : List<a>) : List<a> where a : Comparable =
+  sort_by(list, Function.identity)
+
+## The elements in ascending order of the keys that `f` gives them.
+## Call `f` once per element, from first to last. Keep the original order
+## among equal keys, and put any `NaN` keys last.
+##
+## ```
+## List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]
+## ```
+fun sort_by(
+  list : List<a>, f : (a) uses e -> key
+) uses e : List<a> where key : Comparable =
+  list
+  |> map(fn (element) -> [Pair(f(element), element)])
+  |> merge_runs()
+  |> map(Pair.second)
+
+# Merge adjacent runs in passes, so neither the length of a run nor the
+# number of runs costs stack. A tie always goes to the earlier run.
+fun merge_runs(
+  runs : List<List<Pair<key, a>>>
+) : List<Pair<key, a>> where key : Comparable =
+  match runs with
+  | [] -> []
+  | [run] -> run
+  | _ ->
+      runs
+      |> merge_pairs(~merged = [])
+      |> merge_runs()
+  end
+
+fun merge_pairs(
+  runs : List<List<Pair<key, a>>>, ~merged : List<List<Pair<key, a>>>
+) : List<List<Pair<key, a>>> where key : Comparable =
+  match runs with
+  | left :: right :: rest ->
+      merge_pairs(rest, ~merged = merge(left, right, ~taken = []) :: merged)
+  | _ -> reverse_onto(merged, ~reversed = runs)
+  end
+
+fun merge(
+  left : List<Pair<key, a>>, right : List<Pair<key, a>>, ~taken : List<Pair<key, a>>
+) : List<Pair<key, a>> where key : Comparable =
+  match Pair(left, right) with
+  | Pair([], _) -> reverse_onto(taken, ~reversed = right)
+  | Pair(_, []) -> reverse_onto(taken, ~reversed = left)
+  | Pair(x :: xs, y :: ys) ->
+      let other = Pair.first(y) in
+      # A NaN on the right comes last, even behind another NaN.
+      if Pair.first(x) <= other or other /= other then
+        merge(xs, right, ~taken = x :: taken)
+      else
+        merge(left, ys, ~taken = y :: taken)
   end
 
 ## The same elements, from the last to the first.

@@ -10,28 +10,35 @@ module Memory exposing
   )
 
 import File as F
+import Map exposing (Map)
 
 type Source = Source(path : String, text : String)
 
-empty : List<Source> = []
+empty : Map<String, String> = Map.empty()
 
-fun put(files, ~path, ~text) =
-  Source(path, text) :: List.filter(files, fn (file) -> file.path /= path)
+fun put(files, ~path, ~text) = Map.insert(files, ~key = path, ~value = text)
 
 # The files of one source directory, and the index elsewhere.
 fun names(files, directory) =
   let
     prefix = directory <> "/"
-    paths =
-      files
-      |> List.filter(fn (file) -> String.starts_with?(file.path, ~prefix))
-      |> List.map(fn (file) -> String.drop(file.path, ~count = String.length(prefix)))
+    count = String.length(prefix)
+    fun relative(path) =
+      if String.starts_with?(path, ~prefix) then
+        Some(String.drop(path, ~count))
+      else
+        None
   in
-  Ok(paths)
+  # Don't give the indexer an already sorted listing.
+  files
+  |> Map.keys()
+  |> List.filter_map(relative)
+  |> List.reverse()
+  |> Ok()
 
 fun lookup(files, path) =
-  match List.find(files, fn (file) -> file.path == path) with
-  | Some(file) -> Ok(file.text)
+  match Map.get(files, ~key = path) with
+  | Some(text) -> Ok(text)
   | None -> Err(F.Missing(path))
   end
 

@@ -10,47 +10,65 @@ let reason = function
   | ReadFailed -> "ReadFailed"
   | WriteFailed -> "WriteFailed"
 
-type request = { id : int; operation : char; path : string; contents : string }
+type operation =
+  | List of string
+  | Read of string
+  | Write of string * string
+  | Getenv of string
+
+type request = { id : int; operation : operation }
 
 (* One reader owns the connection. An identifier and two big-endian byte
    counts surround the operation letter. Only a write has contents. *)
 let request input =
   let id = input_binary_int input in
-  let operation = input_char input in
-  let path_length = input_binary_int input in
+  let code = input_char input in
+  let name_length = input_binary_int input in
   let length = input_binary_int input in
-  if id < 0 || path_length < 0 || length < 0 then raise End_of_file;
-  (match operation with
-  | ('L' | 'R') when length = 0 -> ()
-  | 'W' -> ()
-  | _ -> raise End_of_file);
-  let path = really_input_string input path_length in
-  let contents = really_input_string input length in
-  { id; operation; path; contents }
+  if id < 0 || name_length < 0 || length < 0 then raise End_of_file;
+  let name () = really_input_string input name_length in
+  let operation =
+    match (code, length) with
+    | 'L', 0 -> List (name ())
+    | 'R', 0 -> Read (name ())
+    | 'W', _ ->
+        let path = name () in
+        Write (path, really_input_string input length)
+    | 'E', 0 -> Getenv (name ())
+    | _ -> raise End_of_file
+  in
+  { id; operation }
 
-(* A listing can separate names with NUL: unlike a newline it cannot occur in
-   a name. All lookups still go through the grants of this invocation. *)
-let answer files job =
-  match job.operation with
-  | 'L' -> Result.map (String.concat "\000") (Files.list files job.path)
-  | 'R' -> Files.read files job.path
-  | 'W' ->
-      Result.map
-        (fun () -> "")
-        (Files.write files job.path ~contents:job.contents)
-  | _ -> assert false
+(* Check the exact name before asking whether it is set. Read the original
+   bytes here, before Node can replace malformed UTF-8, and never put the
+   value in generated code or on the launcher's command line. *)
+let environment env name =
+  if not (List.mem name env) then Error "Denied"
+  else
+    match Sys.getenv_opt name with
+    | None -> Error "Missing"
+    | Some text when String.is_valid_utf_8 text -> Ok text
+    | Some _ -> Error "InvalidUtf8"
+
+let answer files ~env operation =
+  let file = Result.map_error reason in
+  match operation with
+  | Getenv name -> environment env name
+  | List path ->
+      (* A listing can separate names with NUL, never part of a name. *)
+      file (Result.map (String.concat "\000") (Files.list files path))
+  | Read path -> file (Files.read files path)
+  | Write (path, contents) ->
+      file (Result.map (fun () -> "") (Files.write files path ~contents))
 
 (* A reply identifies the request, not its place in the queue. A negative
    length means an error name instead of the result. The runner never
    receives the path of a grant or a system error message. *)
 let reply output id result =
-  let failure problem =
-    let name = reason problem in
-    (-String.length name, name)
-  in
+  let failure name = (-String.length name, name) in
   let size, bytes =
     match result with
-    | Ok text when String.length text > 0x7fff_ffff -> failure Files.ReadFailed
+    | Ok text when String.length text > 0x7fff_ffff -> failure "ReadFailed"
     | Ok text -> (String.length text, text)
     | Error problem -> failure problem
   in
@@ -63,7 +81,7 @@ let reply output id result =
    traversal limit. A write is a barrier: finish earlier reads, write on
    the receiving domain, then admit later work. No worker can still be
    using a pinned descriptor when [with_grants] closes it. *)
-let dispatch files input output =
+let dispatch files ~env input output =
   let width = 4 in
   let jobs = Queue.create () and workers = ref [] in
   let pending = ref 0 and closing = ref false in
@@ -75,7 +93,7 @@ let dispatch files input output =
     done
   in
   let send job =
-    let result = answer files job in
+    let result = answer files ~env job.operation in
     Mutex.protect writer (fun () -> reply output job.id result)
   in
   let rec worker () =
@@ -102,24 +120,24 @@ let dispatch files input output =
   Fun.protect ~finally:stop (fun () ->
       while true do
         let job = request input in
-        if job.operation = 'W' then begin
-          Mutex.protect lock (fun () -> wait_while (fun () -> !pending > 0));
-          send job
-        end
-        else
-          Mutex.protect lock (fun () ->
-              wait_while (fun () -> !pending = width);
-              if !pending = List.length !workers then
-                workers := Domain.spawn worker :: !workers;
-              incr pending;
-              Queue.add job jobs;
-              Condition.broadcast changed)
+        match job.operation with
+        | Write _ ->
+            Mutex.protect lock (fun () -> wait_while (fun () -> !pending > 0));
+            send job
+        | List _ | Read _ | Getenv _ ->
+            Mutex.protect lock (fun () ->
+                wait_while (fun () -> !pending = width);
+                if !pending = List.length !workers then
+                  workers := Domain.spawn worker :: !workers;
+                incr pending;
+                Queue.add job jobs;
+                Condition.broadcast changed)
       done)
 
 (* On the POSIX hosts of [Files], a file descriptor is its number. *)
 external number : Unix.file_descr -> int = "%identity"
 
-let serve files start =
+let serve files ~env start =
   let host, child =
     Unix.socketpair ~cloexec:true Unix.PF_UNIX Unix.SOCK_STREAM 0
   in
@@ -141,5 +159,6 @@ let serve files start =
       close_out_noerr output;
       Sys.set_signal Sys.sigpipe previous)
     (fun () ->
-      try dispatch files input output with End_of_file | Sys_error _ -> ());
+      try dispatch files ~env input output
+      with End_of_file | Sys_error _ -> ());
   pid

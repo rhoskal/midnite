@@ -137,14 +137,14 @@ let test_pages () =
     (List.map shown (pages [ shape; drawing; script ]))
 
 let clock =
-  ( "Clock.nite",
-    {|module Clock exposing (zero, Time(..), sample)
+  ( "Watch.nite",
+    {|module Watch exposing (zero, Time(..), sample)
 ## The clock.
 effect Time =
   ## Read the time.
   ##
   ## ```
-  ## List.length([Clock.now]) == 1
+  ## List.length([Watch.now]) == 1
   ## ```
   fun now() : Int
   ## Compare with a deadline.
@@ -159,7 +159,7 @@ zero = 0|}
 let test_effect_page () =
   check page_list "a group in header order, its operations in declaration order"
     [
-      ( "Clock",
+      ( "Watch",
         None,
         [
           ("zero : Int", None);

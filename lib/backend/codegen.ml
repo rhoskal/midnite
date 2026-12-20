@@ -1449,12 +1449,12 @@ let too_deep = "the recursion went too deep for the JavaScript stack"
 
 let launcher =
   Printf.sprintf
-    {|// Runs a program that the Midnite compiler made: node <this file> <program> [file channel]
+    {|// Runs a program that the Midnite compiler made: node <this file> <program> <channel or -1> [args...]
 import process from "node:process";
 import { Worker } from "node:worker_threads";
 
 const program = new Worker(process.argv[2], {
-  workerData: process.argv[3] === undefined ? null : Number(process.argv[3]),
+  workerData: { channel: Number(process.argv[3]), args: process.argv.slice(4) },
   resourceLimits: { stackSizeMb: %d },
 });
 
@@ -1714,6 +1714,9 @@ let providers =
     ("Task.Concurrent", { library = []; answers = [] });
     ( "Task.Wait",
       { library = [ "Unit" ]; answers = [ ("sleep", Runtime.Sleep) ] } );
+    ( "Cli.Arguments",
+      { library = []; answers = [ ("arguments", Runtime.Arguments) ] } );
+    ("Clock.Read", { library = []; answers = [ ("now", Runtime.Now) ] });
     ( "Console.Read",
       {
         library = [ "Console"; "Result" ];
@@ -1724,6 +1727,9 @@ let providers =
         library = [ "Console"; "Result"; "Unit" ];
         answers = [ ("write_line", Runtime.Write_line) ];
       } );
+    ( "Env.Read",
+      { library = [ "Env"; "Result" ]; answers = [ ("get", Runtime.Env_get) ] }
+    );
     ( "File.Read",
       {
         library = [ "File"; "Result" ];
@@ -1770,8 +1776,8 @@ let run_main ~entry (action : Type_checker.action) =
     let input = needs "Console.Read" in
     (if input || needs "Console.Write" then [ ("$fs", "node:fs") ] else [])
     @ (if input then [ ("$tty", "node:tty") ] else [])
-    @ (if input || needs "File.Read" || needs "File.Write" then
-         [ ("$net", "node:net") ]
+    @ (if input || needs "File.Read" || needs "File.Write" || needs "Env.Read"
+       then [ ("$net", "node:net") ]
        else [])
     @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
   in

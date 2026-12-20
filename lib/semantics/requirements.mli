@@ -28,8 +28,8 @@ type 'a condition =
   | Flow of { source : variable; except : group list; target : variable }
       (** Every group needed at [source], apart from [except], is needed at
           [target]. An ordinary call passes on everything. To fit a callback
-          into an allowance [Clock.Time, e], only the groups other than
-          [Clock.Time] have to fit into [e]. *)
+          into an allowance [Clock.Read, e], only the groups other than
+          [Clock.Read] have to fit into [e]. *)
 
 type 'a conflict = { group : group; required_at : 'a; limited_at : 'a }
 (** A required group that a promise rules out. *)
