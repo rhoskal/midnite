@@ -151,3 +151,12 @@ fun simulate(job : () uses Concurrent, Wait -> a) : a =
 
 foreign fun delay(milliseconds : Int, ~answer : a) uses Concurrent : a
 foreign fun schedule(job : () uses Concurrent -> a) : a
+
+test "map overlaps the waits but gives the answers in list order" =
+  let
+    fun after(n) =
+      let Unit = sleep(n) in
+      n
+    fun jobs() = map([3, 2], after, ~limit = 2)
+  in
+  simulate(fn () -> timeout(jobs, ~milliseconds = 4)) == Some([3, 2])

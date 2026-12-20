@@ -238,9 +238,14 @@ type import = {
 }
 (** An import of a file. *)
 
+type test_scope
+(** The completed bindings of a file with tests, including its private names.
+    Only {!check_tests} reads them. *)
+
 type checked = {
   name : string option;
       (** The name of the module, or [None] for a file without a header. *)
+  test_scope : test_scope option;
   standard : bool;  (** Whether it is a file of the standard library. *)
   imports : import list;
       (** One for each module, the ones the file has by default first and then
@@ -352,6 +357,9 @@ type program = {
   modules : checked list;
       (** The files of the program, each after the modules it imports. The entry
           is the last. *)
+  support : checked list;
+      (** Extra modules reached only by test imports. None contributes tests or
+          examples, or is part of the ordinary output. *)
   action : action option;
       (** [Some] only for a [main] of the entry whose type is the standard
           [Cli.Program] of an action returning [Cli.Exit]. A pure action has an
@@ -368,6 +376,7 @@ type program = {
 
 val check_program :
   ?runs:bool ->
+  ?support:Loader.file list ->
   library:(string * string) list ->
   Loader.file list ->
   (program, Diagnostics.t) result
@@ -378,56 +387,68 @@ val check_program :
     are read: a module that it has and a file does not import is reported as not
     imported, and one that it does not have yet as not existing.
 
+    If given, [support] is the additional files from
+    {!Frontend.Loader.load_for_tests}. These are checked only after the whole
+    program has passed.
+
     [runs] says that the program is going to be run, and defaults to [false]. An
     entry with a header then has to define a [main] and list it. An entry
     without a header has to define one either way. For a [main] of type
     [Cli.Program], check the shape of the action. Whether its groups are
     available is for the host to decide. *)
 
-type sides = {
-  left : string;  (** The function of the file that gives the left side. *)
-  right : string;  (** The one that gives the right side. *)
-  compared : ty;  (** The type of the two sides, as the example writes it. *)
+type site = {
+  at : Location.t;
+  comparison : (Ast.binary_op * ty) option;
+      (** For a comparison, its operator and the type of its two sides. *)
 }
-(** The two sides of an example that is an [==]. *)
+(** An expression whose value can decide a case. The last site reached is where
+    to report a false result, with the operands seen there, if any. *)
 
-type example = {
-  written_at : Location.t;  (** Where it is written, in its doc comment. *)
-  runs : string;
-      (** The function of the file that gives what the example says: [True], if
-          the example holds. *)
-  sides : sides option;
-      (** Its two sides, if it is an [==], which is what there is to show of one
-          that is [False]. *)
+type test_case = {
+  label : string;  (** The name of the test or the number of the example. *)
+  written_at : Location.t;
+  body : Ast.expr;  (** A closed, pure [Bool] in its own scope. *)
+  sites : site list;
+  structural_equalities : Location.t list;
+  text_orderings : Location.t list;
+  field_reads : (Location.t * int) list;
 }
-(** An example of a doc comment that passed type checking. *)
+(** One independently checked expression and the same information about its
+    comparisons and field reads as for a whole file. *)
 
-type examples = {
-  of_module : string;  (** The module whose doc comments they are in. *)
-  file : checked;
-      (** The examples as a file of the program, for the backend to compile like
-          any other: a script that nobody wrote, with the imports of an example
-          and with functions that take nothing, the ones that each {!example}
-          names. Such a name has a [$] in it, which no name of a program has. A
-          module with no examples gives a file with nothing in it. *)
-  each : example list;  (** The examples, in the order they were given. *)
+type test_owner =
+  | Examples of string  (** A client of the named module. *)
+  | Tests of checked  (** The file itself, including a script. *)
+
+type suite = {
+  owner : test_owner;
+  imports : import list;
+      (** The imports of the client for examples, or just the additional test
+          imports for named tests. *)
+  each : test_case list;
   printed : printed_type list;
-      (** Every declared type of the program, under the name that an example of
-          this module has for it. *)
+      (** Types under the names that cases of this suite write them with. *)
 }
-(** The examples of the doc comments of a module, once they passed type
-    checking. *)
+(** Cases that share a scope. The owner and the label identify a case
+    independently of which other cases the runner selects. *)
+
+val check_tests : standard:bool -> program -> (suite list, Diagnostics.t) result
+(** Check all named tests, by module name and then in source order, with a
+    script last. [standard] selects library files instead of program files, as
+    for {!Frontend.Loader.load_for_tests}. Each test sees the finished
+    declarations of its own file and only the public names of other files. *)
 
 val check_examples :
   library:(string * string) list ->
   program ->
   module_name:string ->
   Ast.expr list ->
-  (examples, Diagnostics.t) result
+  (suite, Diagnostics.t) result
 (** [check_examples ~library program ~module_name examples] type checks the
     examples of the doc comments of a module of [program], each an expression,
-    in order, and gives them back as a file that can be compiled. [library] is
-    the one that the program was checked with.
+    in order, and gives them back as a suite. [library] is the one that the
+    program was checked with.
 
     An example is checked the way a file that uses the module would have it:
     with what every file has without an import, and with the module itself as a

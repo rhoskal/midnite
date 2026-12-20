@@ -118,4 +118,17 @@ val load :
     entry is at [path] and has the text [source]. [library] is the standard
     library: the name of each of its modules, and its text. A file comes after
     all the modules it imports, so the entry is last. The location of a
-    diagnostic names the file it is about, which is not always the entry. *)
+    diagnostic names the file it is about, which is not always the entry. Test
+    imports are not followed. *)
+
+val load_for_tests :
+  standard:bool ->
+  library:(string * string) list ->
+  files:files ->
+  path:string ->
+  source:string ->
+  (file list * file list, Diagnostics.t) result
+(** The ordinary files as for {!load}, and separately the additional modules
+    their tests import, in dependency order. A test can use a module that
+    imports its own file. Only the ordinary files contribute tests: the standard
+    ones for [~standard:true] and the others otherwise. *)

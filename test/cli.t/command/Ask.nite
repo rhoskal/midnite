@@ -23,3 +23,9 @@ fun start() =
   end
 
 main = Cli.program(start)
+
+test "a failed prompt does not read input" =
+  handle Cli.run(main) with reads = 0
+  | C.write_line(_) -> Pair(Err(C.OutputClosed), reads)
+  | C.read_line() -> Pair(Ok("Ada"), reads + 1)
+  end == Pair(Cli.Failure("The output is closed."), 0)

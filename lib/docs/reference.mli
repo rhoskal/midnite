@@ -37,6 +37,10 @@ val library_program :
     each module and its text, as {!Frontend.Loader.load} takes it. An error is a
     mistake in the library itself. *)
 
+val library_for_tests :
+  library:(string * string) list -> (Type_checker.program, Diagnostics.t) result
+(** As {!library_program}, but also resolve test imports of library files. *)
+
 val examples : page -> (Example.t list, Diagnostics.t) result
 (** [examples page] is the examples of a page, in the order they are on it:
     those of the doc comment of the module, and then those of each name that it
@@ -46,7 +50,7 @@ val check_examples :
   library:(string * string) list ->
   Type_checker.program ->
   page list ->
-  (Type_checker.examples list, Diagnostics.t) result
+  (Type_checker.suite list, Diagnostics.t) result
 (** [check_examples ~library program pages] reads every example of [pages],
     which are pages of [program], and checks its type: see
     {!Semantics.Type_checker.check_examples}. The first mistake is the error, at

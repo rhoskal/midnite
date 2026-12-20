@@ -206,10 +206,14 @@ type effect_decl = {
   location : Location.t;
 }
 
+type test_decl = { title : string located; body : expr; location : Location.t }
+
 type program = {
   header : header option;
   effects : effect_decl list;
   imports : import list;
+  test_imports : import list;
+  tests : test_decl list;
   types : type_decl list;
   foreign : foreign_decl list;
   declarations : decl list;

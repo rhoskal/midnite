@@ -93,3 +93,19 @@ fun run() =
   )
 
 main = T.simulate(run)
+
+test "cancellation joins inner then outer cleanup before returning" =
+  T.simulate(fn () -> record(close)) == Pair(None, [10, 2, 3, 4])
+
+test "a job keeps its slot during cleanup" =
+  let
+    fun job(n) =
+      let
+        fun begin() = let Unit = note(n) in n
+        fun done() = let Unit = T.sleep(n) in note(-n)
+      in
+      T.ensure(begin, done)
+    fun jobs() = T.map([8, 1, 2, 7], job, ~limit = 2)
+  in
+  T.simulate(fn () -> record(jobs)) ==
+    Pair([8, 1, 2, 7], [8, 1, -1, 2, -2, 7, -8, -7])

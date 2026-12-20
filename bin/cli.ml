@@ -60,7 +60,7 @@ let one_file modules =
   in
   first_two (List.map fst modules)
 
-let compile ?runs ?(refuses = fun _ -> None) ~emit path =
+let compile_with ?runs ~testing ?(refuses = fun _ -> None) ~emit path =
   if not (Filename.check_suffix path extension) then
     Error (Printf.sprintf "%s is not a %s file" path extension)
   else
@@ -83,12 +83,35 @@ let compile ?runs ?(refuses = fun _ -> None) ~emit path =
     | Error message -> Error message
     | Ok source -> (
         let library = Standard_library.modules in
-        let loaded = Loader.load ~library ~files:{ read; list } ~path ~source in
+        (* A test may finish after the user has edited a file. Its locations
+           are in the text we checked, just like a compiler error's. *)
+        let report (diagnostic : Common.Diagnostics.t) =
+          let about = diagnostic.location.filename in
+          let source =
+            match Hashtbl.find_opt sources about with
+            | Some source -> source
+            | None ->
+                Option.value
+                  (Loader.standard_source ~library about)
+                  ~default:source
+          in
+          prerr_string (Common.Diagnostics.render ~source diagnostic);
+          prerr_newline ()
+        in
+        let files = { Loader.read; list } in
+        let loaded =
+          if testing then
+            Loader.load_for_tests ~standard:false ~library ~files ~path ~source
+          else
+            Result.map
+              (fun ordinary -> (ordinary, []))
+              (Loader.load ~library ~files ~path ~source)
+        in
         (* The entry is the last of the files. What a command refuses about
            it, it refuses before the program is checked. *)
         let refused =
           match loaded with
-          | Ok files -> refuses (List.nth files (List.length files - 1))
+          | Ok (files, _) -> refuses (List.nth files (List.length files - 1))
           | Error _ -> None
         in
         match refused with
@@ -96,23 +119,19 @@ let compile ?runs ?(refuses = fun _ -> None) ~emit path =
         | None -> (
             match
               Result.bind
-                (Result.bind loaded (Type_checker.check_program ?runs ~library))
+                (Result.bind loaded (fun (files, support) ->
+                     Type_checker.check_program ?runs ~support ~library files))
                 emit
             with
-            | Ok output -> Ok output
+            | Ok output -> Ok (output, report)
             | Error diagnostic ->
-                let about = diagnostic.location.filename in
-                let source =
-                  match Hashtbl.find_opt sources about with
-                  | Some source -> source
-                  | None ->
-                      Option.value
-                        (Loader.standard_source ~library about)
-                        ~default:source
-                in
-                prerr_string (Common.Diagnostics.render ~source diagnostic);
-                prerr_newline ();
+                report diagnostic;
                 Error (Printf.sprintf "could not compile %s" path)))
+
+let compile ?runs ?refuses ~emit path =
+  Result.map fst (compile_with ?runs ?refuses ~testing:false ~emit path)
+
+let compile_tests ~emit path = compile_with ~testing:true ~emit path
 
 let source path =
   match Loader.standard_source ~library:Standard_library.modules path with

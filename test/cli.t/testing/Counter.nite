@@ -1,0 +1,18 @@
+module Counter exposing (Count, zero, value)
+
+test import Fixtures.Start as S
+
+type Count = Count(value : Int)
+
+## Where counting starts.
+##
+## ```
+## Counter.value(Counter.zero) == 0
+## ```
+zero = Count(value = 0)
+
+fun value(count) = count.value
+fun advance(count) = Count(value = value(count) + 1)
+
+test "advance from the fixture" =
+  advance(S.initial) == Count(value = 1)

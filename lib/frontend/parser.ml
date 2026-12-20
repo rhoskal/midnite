@@ -305,10 +305,10 @@ let group_name = function
   | _ -> false
 
 (* Whether the lowercase name [name], which is the current token, starts the
-   next declaration: [name =], [name :], [effect Group], [foreign effect]
-   or [foreign fun]. A name that does not is taken for something written
-   beside what stands before it, the way another language writes it. The
-   tokens are read directly:
+   next declaration: [name =], [name :], [effect Group], [foreign effect],
+   [foreign fun], [test "name"] or a misplaced [test import]. A name that
+   does not is taken for something written beside what stands before it,
+   the way another language writes it. The tokens are read directly:
    [peek] would report invalid input before this. *)
 let starts_a_declaration parser name =
   let lexer = Lexer.copy parser.lexer in
@@ -316,6 +316,7 @@ let starts_a_declaration parser name =
   match next.kind with
   | Equals | Colon -> true
   | Fun -> name = "foreign"
+  | String _ | Import -> name = "test"
   | LowerIdent "effect" when name = "foreign" -> true
   | kind when group_name kind -> name = "effect"
   | _ -> starts_left_arrow next lexer (* [x <- …] gets its own error *)
@@ -2181,6 +2182,12 @@ and parse_let parser : Ast.expr =
     | In ->
         ignore (advance parser);
         List.rev parsed
+    | LowerIdent "test"
+      when match (peek_second parser).kind with
+           | String _ | Import -> true
+           | _ -> false ->
+        Diagnostics.fail tok.location ~hint:"move it out of the `let` block"
+          "a test and its imports belong at the top level of a file"
     | LowerIdent "effect" when group_name (peek_second parser).kind ->
         Diagnostics.fail tok.location
           ~hint:
@@ -3330,9 +3337,10 @@ let parse_header ~doc parser : Ast.header =
     location = Location.merge module_tok.location last;
   }
 
-(* An import. The next token is [import]. *)
-let parse_import parser : Ast.import =
-  let import_tok = advance parser in
+(* The next token is [import], or [test] before [import]. *)
+let parse_import ~testing parser : Ast.import =
+  let start = advance parser in
+  if testing then ignore (advance parser);
   let module_name = parse_module_name parser ~after:"import" in
   let name = module_name.node in
   (* The tokens after the name are read directly, so that the messages here
@@ -3372,6 +3380,12 @@ let parse_import parser : Ast.import =
   in
   let exposing, last =
     match parser.current with
+    | { kind = Exposing | LParen; location; _ } when testing ->
+        Diagnostics.fail location
+          ~hint:
+            (Printf.sprintf "leave out the list and write `%s.name` in the test"
+               written)
+          "a `test import` brings in a module, not unqualified names"
     | { kind = Exposing; _ } ->
         parse_exposing parser ~in_header:false ~module_name:written
     | { kind = LParen; location; _ } ->
@@ -3383,10 +3397,14 @@ let parse_import parser : Ast.import =
       when (peek_second parser).kind = Token.LParen ->
         Diagnostics.fail location
           ~hint:
-            (Printf.sprintf
-               "an import brings in the names it lists and no others: write \
-                `import %s exposing (…)`, or `%s.name` where a name is used"
-               name written)
+            (if testing then
+               Printf.sprintf
+                 "leave out the list and write `%s.name` in the test" written
+             else
+               Printf.sprintf
+                 "an import brings in the names it lists and no others: write \
+                  `import %s exposing (…)`, or `%s.name` where a name is used"
+                 name written)
           "an import cannot leave names out"
     | _ ->
         ( [],
@@ -3395,18 +3413,23 @@ let parse_import parser : Ast.import =
           | None -> module_name.location )
   in
   (match parser.current with
+  | { kind = As; location; _ } when testing ->
+      Diagnostics.fail location
+        ~hint:(Printf.sprintf "write `test import %s as …`" name)
+        "a `test import` gives a module only one name"
   | { kind = As; location; _ } ->
       Diagnostics.fail location
         ~hint:(Printf.sprintf "write `import %s as … exposing (…)`" name)
         "`as` comes before `exposing`"
   | { kind = Comma; location; _ } ->
       (* [import Shape, Palette], as Python lists them. *)
+      let keyword = if testing then "test import" else "import" in
       Diagnostics.fail location
         ~hint:
           (Printf.sprintf
-             "write one `import` for each module, each on a line of its own, \
-              starting with `import %s`"
-             name)
+             "write one `%s` for each module, each on a line of its own, \
+              starting with `%s %s`"
+             keyword keyword name)
         "an `import` names one module"
   | _ -> ());
   {
@@ -3414,7 +3437,7 @@ let parse_import parser : Ast.import =
     alias;
     exposing;
     by_default = false;
-    location = Location.merge import_tok.location last;
+    location = Location.merge start.location last;
   }
 
 (* An operation and a foreign function have no definition for a type to
@@ -3575,6 +3598,49 @@ let parse_effect ~doc parser : Ast.effect_decl =
   in
   operations []
 
+(* A string cannot follow the name of a value at the start of a
+   declaration. Everywhere else [test] stays an ordinary name. *)
+let parse_test parser : Ast.test_decl =
+  no_doc parser ~hint:"write a comment about a test with one `#`"
+    "a test has no doc comment";
+  let start = advance parser in
+  let title = advance parser in
+  let text = match title.kind with String text -> text | _ -> assert false in
+  (* A title goes on one line of a listing, as decoded. Exclude controls
+     and line separators and require a character other than whitespace. *)
+  let rec blank_title index blank =
+    if index = String.length text then blank
+    else begin
+      let decoded = String.get_utf_8_uchar text index in
+      let code = Uchar.to_int (Uchar.utf_decode_uchar decoded) in
+      if
+        code < 0x20
+        || (0x7f <= code && code <= 0x9f)
+        || code = 0x2028 || code = 0x2029
+      then
+        Diagnostics.fail title.location
+          ~hint:"write the name on one line, without control characters"
+          "the name of a test contains a control character or a line break";
+      let space =
+        match code with
+        | 0x20 | 0xa0 | 0x1680 | 0x202f | 0x205f | 0x3000 -> true
+        | _ -> 0x2000 <= code && code <= 0x200a
+      in
+      blank_title (index + Uchar.utf_decode_length decoded) (blank && space)
+    end
+  in
+  if blank_title 0 true then
+    Diagnostics.fail title.location
+      ~hint:"describe what the test checks between the quotes"
+      "a test needs a name";
+  ignore (expect parser Token.Equals "`=` after the name of the test");
+  let body = parse_expr parser 0 in
+  {
+    title = Ast.mk title.location text;
+    body;
+    location = Location.merge start.location body.location;
+  }
+
 let program parser : Ast.program =
   let header =
     match (peek parser).kind with
@@ -3583,8 +3649,12 @@ let program parser : Ast.program =
         Some (parse_header ~doc parser)
     | _ -> None
   in
-  let rec imports parsed =
+  let rec imports parsed testing =
     match (peek parser).kind with
+    | LowerIdent "test" when (peek_second parser).kind = Import ->
+        no_doc parser ~hint:"a comment about an import starts with one `#`"
+          "a `test import` has no doc comment";
+        imports parsed (parse_import ~testing:true parser :: testing)
     | Import ->
         no_doc parser
           ~hint:
@@ -3592,11 +3662,11 @@ let program parser : Ast.program =
              `module … exposing (…)`; a comment about an import starts with \
              one `#`"
           "an `import` has no doc comment";
-        imports (parse_import parser :: parsed)
-    | _ -> List.rev parsed
+        imports (parse_import ~testing:false parser :: parsed) testing
+    | _ -> (List.rev parsed, List.rev testing)
   in
-  let imports = imports [] in
-  let rec loop types effects foreign declarations =
+  let imports, test_imports = imports [] [] in
+  let rec loop tests types effects foreign declarations =
     let tok = peek parser in
     match tok.kind with
     | EOF ->
@@ -3608,6 +3678,8 @@ let program parser : Ast.program =
         {
           Ast.header;
           imports;
+          test_imports;
+          tests = List.rev tests;
           types = List.rev types;
           effects = List.rev effects;
           foreign = List.rev foreign;
@@ -3616,12 +3688,21 @@ let program parser : Ast.program =
         }
     | Type ->
         let doc = take_doc parser in
-        loop
+        loop tests
           (parse_type_declaration ~doc parser :: types)
           effects foreign declarations
+    | LowerIdent "test" when (peek_second parser).kind = Import ->
+        Diagnostics.fail tok.location
+          ~hint:"move the `test import` up with the other imports of the file"
+          "a `test import` comes before the declarations of its file"
+    | LowerIdent "test"
+      when match (peek_second parser).kind with String _ -> true | _ -> false ->
+        loop (parse_test parser :: tests) types effects foreign declarations
     | LowerIdent "effect" when group_name (peek_second parser).kind ->
         let doc = take_doc parser in
-        loop types (parse_effect ~doc parser :: effects) foreign declarations
+        loop tests types
+          (parse_effect ~doc parser :: effects)
+          foreign declarations
     | LowerIdent "foreign" when (peek_second parser).kind = LowerIdent "effect"
       ->
         let doc = take_doc parser in
@@ -3636,13 +3717,15 @@ let program parser : Ast.program =
             location = Location.merge start.location name.location;
           }
         in
-        loop types (group :: effects) foreign declarations
+        loop tests types (group :: effects) foreign declarations
     | LowerIdent "foreign" when (peek_second parser).kind = Token.Fun ->
         let doc = take_doc parser in
-        loop types effects (parse_foreign ~doc parser :: foreign) declarations
+        loop tests types effects
+          (parse_foreign ~doc parser :: foreign)
+          declarations
     | LowerIdent _ | Fun ->
         let doc = take_doc parser in
-        loop types effects foreign
+        loop tests types effects foreign
           (parse_declaration ~doc parser :: declarations)
     | Let ->
         Diagnostics.fail tok.location
@@ -3730,7 +3813,7 @@ let program parser : Ast.program =
              Type = …` or `name = …`"
           (Printf.sprintf "expected a declaration, but found %s" (found tok))
   in
-  loop [] [] [] []
+  loop [] [] [] [] []
 
 let expression parser : Ast.expr =
   let expr = parse_expr parser 0 in

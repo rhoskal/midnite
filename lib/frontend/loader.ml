@@ -118,7 +118,7 @@ let default_imports ~library path : Ast.import list =
       else None)
     defaults
 
-let load ~library ~files ~path ~source =
+let load_graph ~tests ~library ~files ~path ~source =
   Diagnostics.catch @@ fun () ->
   let parse path source =
     match Parser.parse_program ~filename:path source with
@@ -324,7 +324,7 @@ let load ~library ~files ~path ~source =
     ignore
       (List.fold_left
          (fun seen (import : Ast.import) ->
-           follow ~entered seen import;
+           follow ~importer:here ~entered seen import;
            import :: seen)
          [] program.imports);
     in_order :=
@@ -379,10 +379,11 @@ let load ~library ~files ~path ~source =
          one module, or move what both need into a module that both import"
       (Printf.sprintf "this import closes a cycle: %s" (listed (steps path)))
   (* Load the module that [import] names, unless it is loaded. [seen] holds
-     the imports of the same file that come before this one. *)
-  and follow ~entered seen (import : Ast.import) =
+     the earlier imports of the same file. Only a test import starts a new
+     chain, with its importer already loaded. *)
+  and follow ~importer ~entered seen (import : Ast.import) =
+    let test_import = entered = [] in
     let name = import.module_name in
-    let importer = List.hd entered in
     Option.iter
       (fun (alias : string Ast.located) ->
         (* A module that every file has would still be there under its own
@@ -440,11 +441,22 @@ let load ~library ~files ~path ~source =
     | Some earlier ->
         Diagnostics.fail name.location
           ~hint:
-            (Printf.sprintf
-               "`%s` is also imported on line %d, and a file imports a module \
-                once; one `exposing (…)` lists every name to use without `%s.` \
-                in front"
-               name.node earlier.location.position.line name.node)
+            (if test_import then
+               let called =
+                 match earlier.alias with
+                 | Some alias -> alias.node
+                 | None -> name.node
+               in
+               Printf.sprintf
+                 "the import on line %d already gives tests `%s`; leave out \
+                  this `test import`"
+                 earlier.location.position.line called
+             else
+               Printf.sprintf
+                 "`%s` is also imported on line %d, and a file imports a \
+                  module once; one `exposing (…)` lists every name to use \
+                  without `%s.` in front"
+                 name.node earlier.location.position.line name.node)
           (Printf.sprintf "`%s` is already imported" name.node)
     | None -> ());
     let in_library = List.mem_assoc name.node library in
@@ -469,6 +481,10 @@ let load ~library ~files ~path ~source =
              module yet; a module of a program needs another name"
           (Printf.sprintf "the module `%s` does not exist yet" name.node);
       (match List.assoc_opt name.node defaults with
+      | Some _ when test_import ->
+          Diagnostics.fail name.location
+            ~hint:"leave this line out; tests have the imports of their file"
+            (Printf.sprintf "`%s` is imported in every file" name.node)
       | Some by_default -> adds_to_default import by_default
       | None -> ());
       standard_module ~entered import
@@ -635,7 +651,39 @@ let load ~library ~files ~path ~source =
       (* A name with dots is about the directories of the file too. *)
       (if String.contains entry_name '.' then path else entry_stem ^ extension)
     path entry_program;
-  let loaded = List.rev !in_order in
+  let ordinary = List.rev !in_order in
+  (* Tests are clients of an already loaded program, not part of the
+     dependency chain of their file. A fixture can import the module under
+     test, even the entry. Follow only ordinary edges from the fixtures. *)
+  let testing (file : file) = tests = Some file.standard in
+  in_order := [];
+  if Option.is_some entry_program.header then
+    Hashtbl.replace finished (false, entry_name) ();
+  List.iter
+    (fun (file : file) ->
+      if testing file then begin
+        let importer =
+          {
+            stem = Option.value file.name ~default:entry_name;
+            is_script = Option.is_none file.name;
+            is_standard = file.standard;
+          }
+        in
+        let written =
+          List.filter
+            (fun (i : Ast.import) -> not i.by_default)
+            file.program.imports
+        in
+        ignore
+          (List.fold_left
+             (fun seen import ->
+               follow ~importer ~entered:[] seen import;
+               import :: seen)
+             (List.rev written) file.program.test_imports)
+      end)
+    ordinary;
+  let support = List.rev !in_order in
+  let loaded = ordinary @ support in
   (* Another name for a module cannot be the name of a module of the program,
      whether the file imports that one or not: a type of it can reach the file
      through a third module, and would be written under the same name. *)
@@ -647,23 +695,33 @@ let load ~library ~files ~path ~source =
         | Some _ | None -> None)
       loaded
   in
+  let check_aliases imports =
+    List.iter
+      (fun (import : Ast.import) ->
+        match import.alias with
+        | Some alias when List.mem_assoc alias.node named ->
+            Diagnostics.fail alias.location
+              ~hint:
+                (Printf.sprintf
+                   "`%s` is the module in `%s`, and a name stands for one \
+                    module in a file, whether the file imports the other or \
+                    not; choose another name after `as`"
+                   alias.node
+                   (List.assoc alias.node named))
+              (Printf.sprintf "`%s` is the name of a module of this program"
+                 alias.node)
+        | Some _ | None -> ())
+      imports
+  in
   List.iter
     (fun (file : file) ->
-      List.iter
-        (fun (import : Ast.import) ->
-          match import.alias with
-          | Some alias when List.mem_assoc alias.node named ->
-              Diagnostics.fail alias.location
-                ~hint:
-                  (Printf.sprintf
-                     "`%s` is the module in `%s`, and a name stands for one \
-                      module in a file, whether the file imports the other or \
-                      not; choose another name after `as`"
-                     alias.node
-                     (List.assoc alias.node named))
-                (Printf.sprintf "`%s` is the name of a module of this program"
-                   alias.node)
-          | Some _ | None -> ())
-        file.program.imports)
-    loaded;
-  loaded
+      check_aliases file.program.imports;
+      if testing file then check_aliases file.program.test_imports)
+    ordinary;
+  List.iter (fun (file : file) -> check_aliases file.program.imports) support;
+  (ordinary, support)
+
+let load ~library ~files ~path ~source =
+  Result.map fst (load_graph ~tests:None ~library ~files ~path ~source)
+
+let load_for_tests ~standard = load_graph ~tests:(Some standard)

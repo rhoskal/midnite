@@ -6,12 +6,12 @@ open Semantics
    name and its text, the entry is the last, and the standard library is the
    real one unless [library] is another. The loader finds the others from the
    imports, so a file that nothing imports is not part of the program. *)
-let load_files ~library files =
+let load_with load ~library files =
   let entry, source = List.nth files (List.length files - 1) in
-  Loader.load ~library
+  load ~library
     ~files:
       {
-        read =
+        Loader.read =
           (fun path ->
             Option.to_result ~none:"No such file or directory"
               (List.assoc_opt path files));
@@ -33,6 +33,8 @@ let load_files ~library files =
                  files));
       }
     ~path:entry ~source
+
+let load_files = load_with Loader.load
 
 let check_files ?(library = Standard_library.modules) ?runs files =
   Result.bind
@@ -1497,6 +1499,91 @@ let chain_of_types =
          Printf.sprintf "type T%d = A%d | B%d(T%d)\n" index index index
            (index + 1)))
   ^ "type T10000 = A10000 | B10000((Int) -> Int)\nmain = 1"
+
+let named_tests files =
+  let ( let* ) = Result.bind in
+  let library = Standard_library.modules in
+  let* files, support =
+    load_with (Loader.load_for_tests ~standard:false) ~library files
+  in
+  let* program = Type_checker.check_program ~library ~support files in
+  let* suites = Type_checker.check_tests ~standard:false program in
+  Ok (program, suites)
+
+let test_rejected ?hint expected ?(modules = []) source () =
+  match named_tests (modules @ [ ("test.nite", source) ]) with
+  | Ok _ -> fail ("expected an error in: " ^ source)
+  | Error diagnostic ->
+      check string source expected diagnostic.message;
+      Option.iter
+        (fun text -> check (option string) "hint" (Some text) diagnostic.hint)
+        hint
+
+let test_private_scope () =
+  let files =
+    [
+      ( "Clock.nite",
+        {|module Clock exposing (Tick(..), Time(..), Tag(..))
+type Tick = Tick(n : Int)
+type Tag = Tag(value : String)
+effect Time = fun read() : Tick end|}
+      );
+      ( "Client.nite",
+        {|module Client exposing (now) import Clock
+fun now() = Clock.read()|}
+      );
+      ( "Entry.nite",
+        {|module Entry exposing (one)
+import Client
+test import Clock as C
+
+# Even above its private declarations, the test sees their settled types.
+test "private type and operation" =
+  let
+    fun answer() = handle hidden() with | initial() -> 1 end
+  in
+  handle answer() with | C.read() -> C.Tick(n = 2) end == Hidden(value = 3)
+
+type Hidden = Hidden(value : Int)
+effect Start = fun initial() : Int end
+one = 1
+fun hidden() = Hidden(value = initial() + Client.now().n)
+# The fixture's Tag has a field of the same name.
+fun number(record) = record.value
+fun now() = Client.now()
+fun identity(x) = x
+main = Hidden(value = one)
+
+test "consider the newly imported alias" =
+  let tick : C.Tick = handle now() with | C.read() -> C.Tick(n = 2) end in
+  identity(tick) == C.Tick(n = 2)
+
+test "local scopes are independent" =
+  let tick = identity(main) in number(tick) == one and C.Tag(value = "a").value == "a"|}
+      );
+    ]
+  in
+  let original = checked_files files in
+  match named_tests files with
+  | Error diagnostic -> fail diagnostic.message
+  | Ok (program, suites) ->
+      check (list string) "no change of spelling or type in production"
+        (Type_checker.signatures (entry original))
+        (Type_checker.signatures (entry program));
+      check (list string) "only the user's public API" [ "one" ]
+        (Option.get (entry program).exposed);
+      check (list string) "source order"
+        [
+          "private type and operation";
+          "consider the newly imported alias";
+          "local scopes are independent";
+        ]
+        (List.concat_map
+           (fun (suite : Type_checker.suite) ->
+             List.map
+               (fun (case : Type_checker.test_case) -> case.label)
+               suite.each)
+           suites)
 
 let () =
   run "Type checker tests"
@@ -13693,6 +13780,114 @@ main = Cli.Failure("no")|}) ]);
                  ("A.nite", "module A exposing (f)\nf = 1");
                  ("main.nite", "import A\nmain = A.f + True");
                ]);
+        ] );
+      ( "named tests",
+        [
+          test_case
+            "completed private scope and an alias for a transitive type and \
+             group"
+            `Quick test_private_scope;
+          test_case "one decoded title in a file" `Quick
+            (test_rejected {|there is already a test named "same"|}
+               ~hint:
+                 "the test on line 2 has this name; give each test in a file a \
+                  different name"
+               {|main = Unit
+test "same" = True
+test "s\u{61}me" = True|});
+          test_case "the message preserves backticks in a title" `Quick
+            (test_rejected {|there is already a test named "`this test`"|}
+               {|main = Unit test "`this test`" = True test "`this test`" = True|});
+          test_case "a Bool, not an exit" `Quick
+            (test_rejected "a test must give a Bool, but this gives a Cli.Exit"
+               {|test import Cli main = 1 test "exit" = Cli.Success|});
+          test_case "an unhandled read, even when skipped" `Quick
+            (test_rejected "this needs `File.Read`, but a test must be pure"
+               {|test import File main = Unit test "input" = False and File.read("a") == Ok("a")|});
+          test_case "no implicit simulation" `Quick
+            (test_rejected "this needs `T.Concurrent`, but a test must be pure"
+               ~hint:
+                 "use `T.simulate(fn () -> …)` for a pure simulation, with any \
+                  other handlers inside it"
+               {|test import Task as T main = Unit test "jobs" = T.both(fn () -> 1, fn () -> 2) == Pair(1, 2)|});
+          test_case "a transitive requirement needs a test import" `Quick
+            (test_rejected
+               "this needs `Task.Concurrent`, but a test must be pure"
+               ~hint:
+                 "add `test import Task` and use `Task.simulate(fn () -> …)` \
+                  for a pure simulation, with any other handlers inside it"
+               ~modules:
+                 [
+                   ( "Jobs.nite",
+                     "module Jobs exposing (start) import Task fun start() = \
+                      Task.both(fn () -> 1, fn () -> 2)" );
+                 ]
+               {|import Jobs main = Unit test "jobs" = Jobs.start() == Pair(1, 2)|});
+          test_case "an operation has the alias of its test import" `Quick
+            (test_rejected "this needs `C.Write`, but a test must be pure"
+               ~hint:
+                 "answer `C.write_line` with a `handle`; in a simulation put \
+                  the handler inside the simulated job"
+               {|test import Console as C main = Unit test "prompt" = C.write_line("?") == Ok(Unit)|});
+          test_case "simulation is not a file handler" `Quick
+            (test_rejected
+               "this needs `File.Read`, which the signature does not allow"
+               {|test import Task test import File main = Unit test "jobs" = Task.simulate(fn () -> File.read("a")) == Ok("a")|});
+          test_case "no default for an ambiguous equality" `Quick
+            (test_rejected
+               "`==` needs to know the type of what it compares, but nothing \
+                in this test says what `a` is in `Option<a>`"
+               {|main = Unit test "ambiguous" = List.first([]) == None|});
+          test_case "a local declaration keeps its own name in a message" `Quick
+            (test_rejected
+               "nothing in `number` says what `x` is, and no type in scope has \
+                a field named `n`"
+               {|main = Unit test "field" = let fun number(x) = x.n in number(1) == 1|});
+          test_case "no shadowing" `Quick
+            (test_rejected "`main` is already defined"
+               {|main = 0 test "shadow" = let main = 1 in main == 1|});
+          test_case "no binding shared between tests" `Quick
+            (test_rejected "there is no value named `x` in scope"
+               {|main = 0 test "one" = let x = 1 in x == 1 test "two" = x == 1|});
+          test_case "no private names of a fixture" `Quick
+            (test_rejected "`Helper` does not expose `secret`"
+               ~modules:
+                 [
+                   ( "Helper.nite",
+                     "module Helper exposing (ok) ok = True secret = True" );
+                 ]
+               {|test import Helper as H main = 1 test "hidden" = H.secret|});
+          test_case "no main of another file" `Quick
+            (test_rejected
+               "the `main` of a module cannot be used in another module"
+               ~modules:
+                 [ ("App.nite", "module App exposing (main) main = True") ]
+               {|import App main = 1 test "foreign" = App.main|});
+          test_case "a test cannot supply a script's main" `Quick
+            (test_rejected "this file has no `main`" {|test "main" = True|});
+          test_case "a test import cannot supply a production name" `Quick
+            (test_rejected "the module `Task` is not imported"
+               "test import Task main = Task.simulate(fn () -> 0)");
+          test_case "a missing test import" `Quick
+            (test_rejected "the module `Task` is not imported"
+               ~hint:
+                 "to use it only in tests, write `test import Task` with the \
+                  imports of this file"
+               {|main = 1 test "job" = Task.simulate(fn () -> True)|});
+          test_case "a default module needs no test import" `Quick
+            (test_rejected "`List` is imported in every file"
+               ~hint:"leave this line out; tests have the imports of their file"
+               {|test import List main = Unit test "size" = List.length([]) == 0|});
+          test_case "an ordinary import already supplies the test's name" `Quick
+            (test_rejected "`Task` is already imported"
+               ~hint:
+                 "the import on line 1 already gives tests `T`; leave out this \
+                  `test import`"
+               {|import Task as T test import Task main = Unit|});
+          test_case "do not suggest exposing a test import" `Quick
+            (test_rejected "there is no function named `simulate` in scope"
+               ~hint:"`Task` exposes `simulate`: write `T.simulate`"
+               {|test import Task as T main = 1 test "job" = simulate(fn () -> True)|});
         ] );
       ( "doc comments",
         [

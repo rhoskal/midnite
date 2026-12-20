@@ -236,6 +236,10 @@ type imported = {
           with where its type is listed. *)
 }
 
+(* Which imports the author of an expression could change. A test import
+   is always qualified; an example has no import that anyone wrote. *)
+type purpose = Ordinary | Named_test | Example_of of string
+
 (* What a file knows of the modules of its program. *)
 type modules = {
   own : string option;
@@ -246,10 +250,7 @@ type modules = {
       (** The effect groups listed by the imports, each with its module. *)
   standard : Name_set.t;
       (** The modules that the standard library has, imported or not. *)
-  example_of : string option;
-      (** For an example in a doc comment, the module that it documents. An
-          example has imports that nobody wrote and no place to write one, so a
-          hint to it says nothing about an import. *)
+  purpose : purpose;
 }
 
 (* A type variable in scope, and the [fun] whose signature introduced it. *)
@@ -468,7 +469,10 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
     | [ (_, imported) ] ->
         let module_name = imported.interface.module_name in
         Some
-          (if modules.example_of <> None then
+          (if modules.purpose = Named_test then
+             Printf.sprintf "write `%s.%s` for this module in a test"
+               imported.called name.name.node
+           else if modules.purpose <> Ordinary then
              Printf.sprintf
                "an example writes the whole name of a module: write `%s.%s`"
                module_name name.name.node
@@ -514,13 +518,18 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
                `Pair.%s`"
               name.name.node
         | None -> (
-            match modules.example_of with
-            | Some documented ->
+            match modules.purpose with
+            | Example_of documented ->
                 Printf.sprintf
                   "an example sees only the default imports and the module \
                    that it documents, `%s`"
                   documented
-            | None ->
+            | Named_test ->
+                Printf.sprintf
+                  "to use it only in tests, write `test import %s` with the \
+                   imports of this file"
+                  qualifier.node
+            | Ordinary ->
                 Printf.sprintf
                   "a name of another module needs an import: write `import %s` \
                    above the first declaration of this file"
@@ -1003,15 +1012,50 @@ let offering (modules : modules) offers =
 
 (* The scheduler has no operations to answer with a handler. The name in a
    conflict is the one this file uses, including for a listed group. *)
-let initialization_hint modules group =
+let initialization_hint (env : env) group =
+  let modules = env.modules in
   let task = offering modules (fun i -> i.standard && i.module_name = "Task") in
   let called = match task with Some m -> m.called | None -> "Task" in
-  let concurrent =
-    match task with
-    | Some m when Names.mem "Concurrent" m.bare_upper -> "Concurrent"
-    | _ -> called ^ ".Concurrent"
+  let local = modules.own = Some "Task" in
+  let needs name =
+    let written =
+      match task with
+      | Some m when Names.mem name m.bare_upper -> name
+      | None when local -> name
+      | _ -> called ^ "." ^ name
+    in
+    group = Requirements.Group written
   in
-  if group = Requirements.Group concurrent then
+  if modules.purpose <> Ordinary && (needs "Concurrent" || needs "Wait") then
+    match (modules.purpose, task) with
+    | Example_of _, None ->
+        "run a pure simulation in a function the example can call, or write a \
+         named test instead"
+    | _ ->
+        Printf.sprintf
+          "%suse `%ssimulate(fn () -> …)` for a pure simulation, with any \
+           other handlers inside it"
+          (if Option.is_none task && not local then
+             "add `test import Task` and "
+           else "")
+          (if local then "" else called ^ ".")
+  else if modules.purpose <> Ordinary then
+    let operations =
+      Names.bindings env.names
+      |> List.find_map (function
+        | _, { origin = Operation { members; _ }; binding = Value scheme; _ }
+          -> (
+            match Effects.typ scheme with
+            | Function (_, Uses ([ required ], _), _) when required = group ->
+                Some (listed members)
+            | _ -> None)
+        | _ -> None)
+    in
+    Printf.sprintf
+      "answer %s with a `handle`; in a simulation put the handler inside the \
+       simulated job"
+      (Option.value operations ~default:"the operations")
+  else if needs "Concurrent" then
     Printf.sprintf
       "use `%s.simulate(fn () -> …)` for a pure simulation, or run the jobs \
        inside the action of a command-line program"
@@ -1057,7 +1101,7 @@ let value_elsewhere (modules : modules) name =
     |> List.rev
   in
   match (exposing, List.assoc_opt name former_names) with
-  | [ imported ], _ when modules.example_of <> None ->
+  | [ imported ], _ when modules.purpose <> Ordinary ->
       Some
         (Printf.sprintf "`%s` exposes `%s`: write `%s.%s`"
            imported.interface.module_name name imported.called name)
@@ -1090,7 +1134,7 @@ let value_elsewhere (modules : modules) name =
 let upper_elsewhere modules name what offers =
   Option.map
     (fun (imported : imported) ->
-      if modules.example_of <> None then
+      if modules.purpose <> Ordinary then
         Printf.sprintf "`%s` exposes the %s `%s`: write `%s.%s`"
           imported.interface.module_name what name imported.called name
       else
@@ -1112,7 +1156,7 @@ let group_elsewhere modules name =
 let constructor_elsewhere modules name =
   Option.map
     (fun ((imported : imported), type_name) ->
-      if modules.example_of <> None then
+      if modules.purpose <> Ordinary then
         Printf.sprintf "`%s` exposes the constructor `%s`: write `%s.%s`"
           imported.interface.module_name name imported.called name
       else
@@ -2375,14 +2419,30 @@ let with_ints ty =
     (Types.unsolved ty);
   Types.printer [ ty ] ty
 
-(* Fail because nothing in the declaration called [owner] says what the type
+(* Where a comparison or field read was left undecided. A local function
+   still goes by its own name inside a test or example. *)
+let waiting_owner env ~owners ~are_functions (waiting : waiting) =
+  match (env.modules.purpose, are_functions) with
+  | Named_test, false -> "this test"
+  | Example_of _, false -> "this example"
+  | _ ->
+      let name =
+        match
+          List.find_opt (fun name -> List.mem name owners) waiting.written_in
+        with
+        | Some owner -> owner
+        | None -> List.hd owners
+      in
+      Printf.sprintf "`%s`" name
+
+(* Fail because nothing in [owner] says what the type
    variables [unknown] are, each of which [waiting] asks something of. A
    function's type comes from its definition alone, so its callers cannot be
    what settles them. *)
 let unsettled (waiting : waiting) unknown ~owner ~is_function =
   let hint what_to_write =
     if is_function then
-      Printf.sprintf "how `%s` is called does not count; %s" owner what_to_write
+      Printf.sprintf "how %s is called does not count; %s" owner what_to_write
     else what_to_write
   in
   match waiting.asker with
@@ -2405,7 +2465,7 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
         | Ordering ->
             Printf.sprintf
               "`%s` compares two Ints, two Floats, two Chars or two Strings, \
-               but nothing in `%s` says which these are"
+               but nothing in %s says which these are"
               symbol owner
         | (Equality | Fixed _ | In_front | Appended) when partly_known ->
             let unknown =
@@ -2413,14 +2473,14 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
             in
             Printf.sprintf
               "`%s` needs to know the type of what it compares, but nothing in \
-               `%s` says what %s %s in `%s`"
+               %s says what %s %s in `%s`"
               symbol owner (listed unknown)
               (if List.length unknown = 1 then "is" else "are")
               (show compared)
         | Equality | Fixed _ | In_front | Appended ->
             Printf.sprintf
               "`%s` needs to know the type of what it compares, but nothing in \
-               `%s` says what these are"
+               %s says what these are"
               symbol owner
       in
       let example = with_ints compared in
@@ -2450,7 +2510,7 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
       in
       let message =
         Printf.sprintf
-          "`%s` needs to know %s, but nothing in `%s` says what %s %s in `%s`"
+          "`%s` needs to know %s, but nothing in %s says what %s %s in `%s`"
           name.node needs_to_know owner (listed names)
           (if List.length names = 1 then "is" else "are")
           (show used_as)
@@ -2698,13 +2758,7 @@ let settle_reads env ~owners ~are_functions =
   let undecided (waiting : waiting) =
     match waiting.asker with
     | Read { whole; value; field; _ } -> (
-        let owner =
-          match
-            List.find_opt (fun name -> List.mem name owners) waiting.written_in
-          with
-          | Some owner -> owner
-          | None -> List.hd owners
-        in
+        let owner = waiting_owner env ~owners ~are_functions waiting in
         let it =
           match value.node with
           | Var name -> Printf.sprintf "`%s`" name
@@ -2712,7 +2766,7 @@ let settle_reads env ~owners ~are_functions =
         in
         let hint what_to_write =
           if are_functions then
-            Printf.sprintf "how `%s` is called does not count; %s" owner
+            Printf.sprintf "how %s is called does not count; %s" owner
               what_to_write
           else what_to_write
         in
@@ -2738,7 +2792,7 @@ let settle_reads env ~owners ~are_functions =
                        with `(..)`; for any other type, %s"
                       (annotation "Type")))
               (Printf.sprintf
-                 "nothing in `%s` says what %s is, and no type in scope has a \
+                 "nothing in %s says what %s is, and no type in scope has a \
                   field named `%s`"
                  owner it field.node)
         | candidates ->
@@ -2748,7 +2802,7 @@ let settle_reads env ~owners ~are_functions =
                 (hint
                    (annotation ~among:true (Types.printer [ example ] example)))
               (Printf.sprintf
-                 "nothing in `%s` says what %s is, and %s each have a field \
+                 "nothing in %s says what %s is, and %s each have a field \
                   named `%s`"
                  owner it (listed candidates) field.node))
     | Comparison _ | Use _ -> ()
@@ -2889,13 +2943,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
            which says more than this use could. *)
         false
     | _ ->
-        let owner =
-          match
-            List.find_opt (fun name -> List.mem name owners) waiting.written_in
-          with
-          | Some owner -> owner
-          | None -> List.hd owners
-        in
+        let owner = waiting_owner env ~owners ~are_functions waiting in
         unsettled waiting undecided ~owner ~is_function:are_functions
   in
   env.waiting := List.rev (List.filter keeps_waiting (List.rev !(env.waiting)))
@@ -5316,38 +5364,49 @@ let unsettled_value (name : string Ast.located) (body : Ast.expr) ty variables =
            | _ -> ""))
     message
 
+(* An initializer, a test and a doc example are all closed expressions.
+   Settle reads, comparisons and invocation requirements at this boundary,
+   not where the result happens to be used. *)
+let pure_value env (name : string Ast.located) annotation body ~validate
+    ~subject ~hint =
+  let parent = env.effects in
+  let env = { env with effects = Effects.enter parent } in
+  let ty =
+    check_value
+      {
+        env with
+        level = env.level + 1;
+        inside = [ name.node ];
+        invocation = Uses ([], Some name.location);
+      }
+      name annotation body
+  in
+  settle env ~owners:[ name.node ]
+    ~left_open:(fun () -> Types.unsolved ty)
+    ~scopes:[] ~are_functions:false;
+  validate ty;
+  Effects.initialize ~parent ~subject ~hint env.effects name ty
+
 (* Work out the types of one group of top-level declarations and bring them
    into scope. A group is one value, or [fun]s that call each other; a value
    that needs itself was rejected before this. *)
 let check_group env (group : Ast.decl list) : env =
   match group with
   | [ { node = Value { name; annotation; body; _ }; _ } ] ->
-      let parent = env.effects in
-      let env = { env with effects = Effects.enter parent } in
-      let ty =
-        check_value
-          {
-            env with
-            level = env.level + 1;
-            inside = [ name.node ];
-            invocation = Uses ([], Some name.location);
-          }
-          name annotation body
+      let validate ty =
+        if name.node = "main" then
+          main_is_a_value ~declared_with_fun:false name.location ty;
+        match Types.unsolved ty with
+        | [] -> ()
+        | variables -> unsettled_value name body ty variables
       in
-      settle env ~owners:[ name.node ]
-        ~left_open:(fun () -> Types.unsolved ty)
-        ~scopes:[] ~are_functions:false;
-      if name.node = "main" then
-        main_is_a_value ~declared_with_fun:false name.location ty;
-      (match Types.unsolved ty with
-      | [] -> ()
-      | variables -> unsettled_value name body ty variables);
       let scheme =
-        Effects.initialize ~parent
-          ~hint:(initialization_hint env.modules)
-          env.effects name ty
+        pure_value env name annotation body ~validate
+          ~subject:
+            (Printf.sprintf "computing the top-level value `%s`" name.node)
+          ~hint:(initialization_hint env)
       in
-      bind_scheme { env with effects = parent } name scheme Stated
+      bind_scheme env name scheme Stated
   | functions ->
       if List.exists is_value functions then
         invalid_arg "Type_checker: a value in a group of declarations";
@@ -5750,16 +5809,19 @@ let by_module (imports : imported Names.t) : imported Names.t =
    an import lists the type, and otherwise the name with the module in front
    as the file calls it, [Shape.Shape]. A type of a module that the file does
    not import keeps the module's whole name. A built-in type has one name. *)
-let view (modules : imported Names.t) known =
+let view ~own (modules : imported Names.t) known =
   match String.rindex_opt known '.' with
   | None -> known
   | Some dot -> (
       let module_name = String.sub known 0 dot in
       let name = String.sub known (dot + 1) (String.length known - dot - 1) in
-      match Names.find_opt module_name modules with
-      | Some imported when Names.mem name imported.bare_upper -> name
-      | Some imported -> imported.called ^ "." ^ name
-      | None -> known)
+      (* A fixture can return a type of the module whose tests import it. *)
+      if own = Some module_name then name
+      else
+        match Names.find_opt module_name modules with
+        | Some imported when Names.mem name imported.bare_upper -> name
+        | Some imported -> imported.called ^ "." ^ name
+        | None -> known)
 
 (* The other way: the name that the whole program knows a type or group under,
    from the name a file gives it. [own] is the types and groups declared here.
@@ -5804,10 +5866,10 @@ type opened = {
   names : entry Names.t;  (** The values and functions the imports expose. *)
 }
 
-(* Read the imports of [program], given the [interfaces] of the modules that
+(* Read the imports of a file, given the [interfaces] of the modules that
    were checked before it, by name. *)
-let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
-    (program : Ast.program) : opened =
+let open_imports ?(purpose = Ordinary) ~own ~standard
+    ~(interfaces : interface Names.t) (imports : Ast.import list) : opened =
   (* Where each name that an import lists was listed, and for which module:
      two imports cannot bring the same name. *)
   let listed_values = Hashtbl.create 16 in
@@ -6026,7 +6088,7 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
     in
     Names.add called imported imports
   in
-  let imports = List.fold_left import Names.empty program.imports in
+  let imports = List.fold_left import Names.empty imports in
   let bare_groups =
     Names.fold
       (fun _ (imported : imported) groups ->
@@ -6039,7 +6101,7 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
       imports Names.empty
   in
   let by_module = by_module imports in
-  let view = view by_module in
+  let view = view ~own by_module in
   (* The name this file writes a constructor of [interface] with. *)
   let constructor_name (interface : interface) name =
     match Names.find_opt interface.module_name by_module with
@@ -6171,17 +6233,7 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
       imports Names.empty
   in
   {
-    modules =
-      {
-        own =
-          Option.map
-            (fun (header : Ast.header) -> header.module_name.node)
-            program.header;
-        imports;
-        bare_groups;
-        standard;
-        example_of;
-      };
+    modules = { own; imports; bare_groups; standard; purpose };
     types;
     constructors;
     names;
@@ -6463,13 +6515,41 @@ let check_exposed_types (env : env) (program : Ast.program)
             (Names.find name.node env.types).constructors)
     header.exposing
 
+(* Each file, and each test of a file, gets fresh inference state. Only
+   the completed bindings of the file are shared between tests. *)
+let environment (opened : opened) groups =
+  {
+    modules = opened.modules;
+    types = opened.types;
+    constructors = opened.constructors;
+    effects =
+      Effects.create ~covariant:(fun name _ ->
+          Option.is_none (Names.find name opened.types).holds_function);
+    invocation = pure;
+    equalities = ref [];
+    orderings = ref [];
+    reads = ref [];
+    names = opened.names;
+    type_variables = Names.empty;
+    effect_variables = Names.empty;
+    local_variables = ref Names.empty;
+    groups;
+    level = 0;
+    inside = [];
+    waiting = ref [];
+  }
+
 (* Check every declaration of [program]. The result is the top-level scope,
    with the type of each declaration, and the top-level values in the order
    they are computed. [interfaces] is what the modules checked before this
    file offer. *)
-let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
-    =
-  let opened = open_imports ?example_of ~standard ~interfaces program in
+let check_declarations ~standard ~interfaces (program : Ast.program) =
+  let own =
+    Option.map
+      (fun (header : Ast.header) -> header.module_name.node)
+      program.header
+  in
+  let opened = open_imports ~own ~standard ~interfaces program.imports in
   (* Bring every top-level name into scope first, so declarations can refer to
      each other in any order. Only a [fun] whose signature says everything has
      a type at this point. *)
@@ -6505,28 +6585,7 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
         Diagnostics.fail name.location
           (Printf.sprintf "`%s` is already the name of a type" name.node))
     program.effects;
-  let empty =
-    {
-      modules = opened.modules;
-      types;
-      constructors;
-      effects =
-        Effects.create ~covariant:(fun name _ ->
-            Option.is_none (Names.find name types).holds_function);
-      invocation = pure;
-      equalities = ref [];
-      orderings = ref [];
-      reads = ref [];
-      names = opened.names;
-      type_variables = Names.empty;
-      effect_variables = Names.empty;
-      local_variables = ref Names.empty;
-      groups;
-      level = 0;
-      inside = [];
-      waiting = ref [];
-    }
-  in
+  let empty = environment { opened with types; constructors } groups in
   (* A foreign function has no definition, and its signature says all of its
      type. *)
   let with_foreign =
@@ -6688,8 +6747,15 @@ type import = {
   constructors : string list;
 }
 
+type test_scope = {
+  source : Ast.program;
+  bindings : opened;
+  groups : string list Names.t;
+}
+
 type checked = {
   name : string option;
+  test_scope : test_scope option;
   standard : bool;
   imports : import list;
   exposed : string list option;
@@ -6728,6 +6794,7 @@ type action = { main_at : Location.t; requires : (string * string) list }
 
 type program = {
   modules : checked list;
+  support : checked list;
   action : action option;
   printed : printed_type list;
   interfaces : interfaces;
@@ -6837,7 +6904,7 @@ let imported_by (env : env) (imports : Ast.import list) : import list =
 let printed_types ~(interfaces : interface Names.t) (env : env)
     (type_declarations : type_declaration list) : printed_type list =
   let by_module = by_module env.modules.imports in
-  let view = view by_module in
+  let view = view ~own:env.modules.own by_module in
   let of_this_file =
     List.map
       (fun (declaration : type_declaration) ->
@@ -6846,7 +6913,10 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
           type_parameters = declaration.parameters;
           built_by =
             List.map
-              (fun ({ name; fields; arguments } : constructor_declaration) ->
+              (fun ({ name; fields; _ } : constructor_declaration) ->
+                let arguments =
+                  exported_arguments (Names.find name env.constructors)
+                in
                 { carried = name; written = name; fields; arguments })
               declaration.constructors;
         })
@@ -7151,10 +7221,23 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
     (action, printed_types ~interfaces env type_declarations)
   in
   ( {
-      name =
-        Option.map
-          (fun (header : Ast.header) -> header.module_name.node)
-          program.header;
+      name = env.modules.own;
+      test_scope =
+        (match program.tests with
+        | [] -> None
+        | _ ->
+            Some
+              {
+                source = program;
+                groups = env.groups;
+                bindings =
+                  {
+                    modules = env.modules;
+                    types = env.types;
+                    constructors = env.constructors;
+                    names = env.names;
+                  };
+              });
       standard;
       imports;
       exposed;
@@ -7207,7 +7290,6 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
     entry )
 
 let check_files ~runs ~library (files : Loader.file list) : program =
-  let library = Name_set.of_list (List.map fst library) in
   let rec check interfaces checked = function
     | [] -> invalid_arg "Type_checker: a program has at least one file"
     | [ entry ] ->
@@ -7217,6 +7299,7 @@ let check_files ~runs ~library (files : Loader.file list) : program =
         let action, printed = as_entry () in
         {
           modules = List.rev (entry :: checked);
+          support = [];
           action;
           printed;
           interfaces =
@@ -7236,206 +7319,270 @@ let check_files ~runs ~library (files : Loader.file list) : program =
   in
   check Names.empty [] files
 
-let check_program ?(runs = false) ~library files =
-  Diagnostics.catch (fun () -> check_files ~runs ~library files)
+let check_program ?(runs = false) ?(support = []) ~library files =
+  Diagnostics.catch @@ fun () ->
+  let library = Name_set.of_list (List.map fst library) in
+  let program = check_files ~runs ~library files in
+  (* Check the support modules against the ordinary interfaces, including
+     the entry's, without changing which files constitute the program. *)
+  let interfaces, support =
+    List.fold_left_map
+      (fun interfaces file ->
+        let checked, interface, _ = check_file ~library ~interfaces file in
+        let interface = Option.get interface in
+        (Names.add interface.module_name interface interfaces, checked))
+      program.interfaces support
+  in
+  { program with interfaces; support }
 
-type sides = { left : string; right : string; compared : ty }
-type example = { written_at : Location.t; runs : string; sides : sides option }
+type site = { at : Location.t; comparison : (Ast.binary_op * ty) option }
 
-type examples = {
-  of_module : string;
-  file : checked;
-  each : example list;
+type test_case = {
+  label : string;
+  written_at : Location.t;
+  body : Ast.expr;
+  sites : site list;
+  structural_equalities : Location.t list;
+  text_orderings : Location.t list;
+  field_reads : (Location.t * int) list;
+}
+
+type test_owner = Examples of string | Tests of checked
+
+type suite = {
+  owner : test_owner;
+  imports : import list;
+  each : test_case list;
   printed : printed_type list;
 }
 
-(* An example is checked as the one declaration of a file that imports the
-   module it documents and nothing else. The file has the default imports,
-   which nobody wrote, and so it has this one. The declaration has a name that
-   no program can write, and a message that names the declaration it is about
-   says "this example" in its place. *)
+(* The result of one of these expressions decides the case. In particular
+   the last one reached along an [and] or an [or] decides it. Never look
+   inside a helper, a callback or a condition that merely chooses a branch. *)
+let sites (env : env) body =
+  let comparisons = Hashtbl.create 8 in
+  let note (at, ty) = Hashtbl.add comparisons at ty in
+  List.iter note !(env.equalities);
+  List.iter note !(env.orderings);
+  let rec visit (expr : Ast.expr) rest =
+    let at = expr.location in
+    match expr.node with
+    | Let (_, result) -> visit result rest
+    | If (_, yes, no) | Binary ((And | Or), yes, no) ->
+        visit yes (visit no rest)
+    | Match { branches; _ } ->
+        List.fold_right
+          (fun (branch : Ast.branch) -> visit branch.body)
+          branches rest
+    | Binary (((Eq | NotEq | Lt | LtEq | Gt | GtEq) as op), _, _) ->
+        let compared = export (Hashtbl.find comparisons at) in
+        { at; comparison = Some (op, compared) } :: rest
+    | _ -> { at; comparison = None } :: rest
+  in
+  visit body []
+
+(* A case is one closed declaration for inference. Its internal name is
+   not in scope, and [waiting_owner] describes the case in words. *)
+let check_case bindings groups ~label ~written_at (body : Ast.expr) =
+  let env = environment bindings groups in
+  let example =
+    match env.modules.purpose with Example_of _ -> true | _ -> false
+  in
+  let validate ty =
+    match resolve ty with
+    | Named ("Bool", []) -> ()
+    | _ when example ->
+        Diagnostics.fail body.location
+          ~hint:
+            "write what the expression gives after `==`, as in \
+             `List.length([1, 2]) == 2`; a block of code that is not a list of \
+             examples names what it holds, as in ```` ```midnite ````"
+          (Printf.sprintf
+             "an example in a doc comment is `True`, but this is %s"
+             (describing [ ty ] ty))
+    | _ ->
+        Diagnostics.fail body.location
+          ~hint:
+            "compare the answer with `==`, or use a `match` that gives `True` \
+             or `False`"
+          (Printf.sprintf "a test must give a Bool, but this gives %s"
+             (describing [ ty ] ty))
+  in
+  ignore
+    (pure_value env
+       (Ast.mk body.location "$case")
+       None body ~validate
+       ~subject:(if example then "an example" else "a test")
+       ~hint:(initialization_hint env));
+  {
+    label;
+    written_at;
+    body;
+    sites = sites env body;
+    structural_equalities = compared_by_structure env;
+    text_orderings = ordered_as_text env;
+    field_reads = !(env.reads);
+  }
+
+(* The one file that could write these examples imports the module it
+   documents and nothing else besides what every file has. *)
 let check_examples ~library (program : program) ~module_name
     (examples : Ast.expr list) =
-  let name = "this example" in
-  let in_words text =
-    let quoted = "`" ^ name ^ "`" in
-    let length = String.length quoted in
-    let buffer = Buffer.create (String.length text) in
-    let rec from index =
-      if index > String.length text - length then
-        Buffer.add_string buffer
-          (String.sub text index (String.length text - index))
-      else if String.sub text index length = quoted then begin
-        Buffer.add_string buffer name;
-        from (index + length)
-      end
-      else begin
-        Buffer.add_char buffer text.[index];
-        from (index + 1)
-      end
-    in
-    from 0;
-    Buffer.contents buffer
-  in
-  let check (example : Ast.expr) =
-    let nowhere = { example.location with span = { start = 0; stop = 0 } } in
-    let by_default =
-      Loader.default_imports ~library example.location.filename
-    in
-    let imports =
-      if
-        List.exists
-          (fun (import : Ast.import) -> import.module_name.node = module_name)
+  Diagnostics.catch @@ fun () ->
+  let owner = Examples module_name in
+  match examples with
+  | [] -> { owner; imports = []; each = []; printed = [] }
+  | first :: _ ->
+      let nowhere = { first.location with span = { start = 0; stop = 0 } } in
+      let by_default =
+        Loader.default_imports ~library first.location.filename
+      in
+      let imports =
+        if
+          List.exists
+            (fun (i : Ast.import) -> i.module_name.node = module_name)
+            by_default
+        then by_default
+        else
           by_default
-      then by_default
-      else
-        by_default
-        @ [
-            {
-              Ast.module_name = Ast.mk nowhere module_name;
-              alias = None;
-              exposing = [];
-              by_default = true;
-              location = nowhere;
-            };
-          ]
+          @ [
+              {
+                Ast.module_name = Ast.mk nowhere module_name;
+                alias = None;
+                exposing = [];
+                by_default = true;
+                location = nowhere;
+              };
+            ]
+      in
+      let interfaces = program.interfaces in
+      let bindings =
+        open_imports ~purpose:(Example_of module_name) ~own:None
+          ~standard:(Name_set.of_list (List.map fst library))
+          ~interfaces imports
+      in
+      let each =
+        List.mapi
+          (fun index (body : Ast.expr) ->
+            check_case bindings Names.empty
+              ~label:(string_of_int (index + 1))
+              ~written_at:body.location body)
+          examples
+      in
+      let env = environment bindings Names.empty in
+      {
+        owner;
+        imports = imported_by env imports;
+        each;
+        printed = printed_types ~interfaces env [];
+      }
+
+(* Reopen the imports, not the declarations. A type or group that reached
+   this file through a third module, e.g. [Clock.Time], can now have another
+   spelling, [C.Time], because of [test import Clock as C]. Change that
+   spelling in the finished local schemes too. A test import brings no bare
+   names, so none of the file's own bindings can change or be hidden. *)
+let with_fixtures ~interfaces { source; bindings; _ } =
+  if source.test_imports = [] then
+    { bindings with modules = { bindings.modules with purpose = Named_test } }
+  else
+    let { own; standard; _ } = bindings.modules in
+    let opened =
+      open_imports ~purpose:Named_test ~own ~standard ~interfaces
+        (source.imports @ source.test_imports)
     in
-    let env, _ =
-      check_declarations ~example_of:module_name
-        ~standard:(Name_set.of_list (List.map fst library))
-        ~interfaces:program.interfaces
-        {
-          Ast.header = None;
-          imports;
-          types = [];
-          effects = [];
-          foreign = [];
-          declarations =
-            [
-              Ast.mk example.location
-                (Ast.Value
-                   {
-                     doc = None;
-                     name = Ast.mk example.location name;
-                     annotation = None;
-                     body = example;
-                   });
-            ];
-          eof = example.location;
-        }
+    let rename = view ~own (by_module opened.modules.imports) in
+    let constructors =
+      Names.fold
+        (fun name (c : constructor) acc ->
+          if c.from_module <> None then acc
+          else
+            Names.add name { c with scheme = Types.rename rename c.scheme } acc)
+        bindings.constructors opened.constructors
     in
-    (match Names.find_opt name env.names with
-    | Some { binding = Value scheme; _ } -> (
-        let ty = Effects.typ scheme in
-        match resolve ty with
-        | Named ("Bool", []) -> ()
-        | _ ->
-            Diagnostics.fail example.location
-              ~hint:
-                "write what the expression gives after `==`, as in \
-                 `List.length([1, 2]) == 2`; a block of code that is not a \
-                 list of examples names what it holds, as in ```` ```midnite \
-                 ````"
-              (Printf.sprintf
-                 "an example in a doc comment is `True`, but this is %s"
-                 ((describing [ ty ]) ty)))
-    | Some _ | None ->
-        invalid_arg "Type_checker: an example that was not given a type");
-    (example, imports, env)
-  in
-  (* The function that the file of the examples has for an expression. It is
-     never checked: its body has been, as an example or as a part of one. *)
-  let thunk name (body : Ast.expr) : Ast.decl =
-    Ast.mk body.location
-      (Ast.Function
-         {
-           doc = None;
-           name = Ast.mk body.location name;
-           params = [];
-           uses = [];
-           return_type = None;
-           constraints = [];
-           body;
-         })
-  in
-  let file checked =
-    let bool = Named ("Bool", []) in
+    let types =
+      Names.fold
+        (fun name (ty : declared) acc ->
+          if ty.from_module <> None then acc
+          else
+            let readable =
+              match ty.readable with
+              | One (key, _) -> One (key, Names.find key constructors)
+              | other -> other
+            in
+            let holds_function =
+              Option.map
+                (fun (held : holds_function) ->
+                  { held with inside = Option.map rename held.inside })
+                ty.holds_function
+            in
+            Names.add name { ty with readable; holds_function } acc)
+        bindings.types opened.types
+    in
+    let names =
+      Names.fold
+        (fun name (entry : entry) acc ->
+          if entry.imported_from <> None then acc
+          else
+            let binding =
+              match entry.binding with
+              | Value scheme -> Value (Effects.rename rename scheme)
+              | Unresolved ->
+                  invalid_arg "Type_checker: an unfinished binding in a test"
+            in
+            Names.add name { entry with binding } acc)
+        bindings.names opened.names
+    in
+    { opened with constructors; types; names }
+
+let check_tests ~standard (program : program) =
+  Diagnostics.catch @@ fun () ->
+  let check ((file : checked), scope) =
+    (* The file itself is here in full, not as an imported interface. *)
+    let interfaces =
+      match file.name with
+      | Some own -> Names.remove own program.interfaces
+      | None -> program.interfaces
+    in
+    let bindings = with_fixtures ~interfaces scope in
+    let titles = Hashtbl.create 16 in
     let each =
-      List.mapi
-        (fun index ((example : Ast.expr), _, (env : env)) ->
-          let numbered word = Printf.sprintf "%s$%d" word (index + 1) in
-          let runs = numbered "example" in
-          match example.node with
-          | Binary (Eq, left, right) ->
-              let sides =
-                {
-                  left = numbered "left";
-                  right = numbered "right";
-                  compared =
-                    export (List.assoc example.location !(env.equalities));
-                }
-              in
-              ( { written_at = example.location; runs; sides = Some sides },
-                [
-                  (thunk runs example, bool);
-                  (thunk sides.left left, sides.compared);
-                  (thunk sides.right right, sides.compared);
-                ] )
-          | _ ->
-              ( { written_at = example.location; runs; sides = None },
-                [ (thunk runs example, bool) ] ))
-        checked
+      List.map
+        (fun (test : Ast.test_decl) ->
+          let title = test.title in
+          (match Hashtbl.find_opt titles title.node with
+          | None -> Hashtbl.add titles title.node title.location.position.line
+          | Some line ->
+              Diagnostics.fail title.location
+                ~hint:
+                  (Printf.sprintf
+                     "the test on line %d has this name; give each test in a \
+                      file a different name"
+                     line)
+                (Printf.sprintf "there is already a test named %s"
+                   (Token.string_literal title.node)));
+          check_case bindings scope.groups ~label:title.node
+            ~written_at:test.location test.body)
+        scope.source.tests
     in
-    let functions = List.concat_map snd each in
-    let envs = List.map (fun (_, _, env) -> env) checked in
-    let imports, printed =
-      (* Every example of a module has the same imports. *)
-      match checked with
-      | [] -> ([], [])
-      | (_, imports, env) :: _ ->
-          ( imported_by env imports,
-            printed_types ~interfaces:program.interfaces env [] )
-    in
+    let env = environment bindings scope.groups in
     {
-      of_module = module_name;
-      file =
-        {
-          name = None;
-          standard = false;
-          imports;
-          exposed = None;
-          listed = None;
-          module_doc = None;
-          docs = [];
-          type_declarations = [];
-          effect_declarations = [];
-          foreign = [];
-          functions = List.map fst functions;
-          values = [];
-          types =
-            List.map
-              (fun (decl, result) ->
-                ((Ast.decl_name decl).node, Function ([], [], result)))
-              functions;
-          constraints = [];
-          effect_bounds = [];
-          main_type = None;
-          structural_equalities = List.concat_map compared_by_structure envs;
-          text_orderings = List.concat_map ordered_as_text envs;
-          field_reads = List.concat_map (fun (env : env) -> !(env.reads)) envs;
-        };
-      each = List.map fst each;
-      printed;
+      owner = Tests file;
+      imports = imported_by env scope.source.test_imports;
+      each;
+      printed = printed_types ~interfaces env file.type_declarations;
     }
   in
-  Result.map_error
-    (fun (diagnostic : Diagnostics.t) ->
-      {
-        diagnostic with
-        message = in_words diagnostic.message;
-        hint = Option.map in_words diagnostic.hint;
-      })
-    (Diagnostics.catch (fun () -> file (List.map check examples)))
+  let by_name ((a : checked), _) ((b : checked), _) =
+    match (a.name, b.name) with
+    | Some a, Some b -> String.compare a b
+    | _ -> compare b.name a.name (* the entry script last *)
+  in
+  program.modules
+  |> List.filter_map (fun (file : checked) ->
+      if file.standard <> standard then None
+      else Option.map (fun scope -> (file, scope)) file.test_scope)
+  |> List.sort by_name |> List.map check
 
 (* A name applied to what it takes, the way a call is written. *)
 let applied name arguments =

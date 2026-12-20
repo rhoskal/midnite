@@ -2,6 +2,8 @@ module Update exposing (main)
 
 import Cli
 import Indexer as Index
+test import Task
+test import Memory as M
 
 fun start() =
   match Index.update() with
@@ -10,3 +12,12 @@ fun start() =
   end
 
 main = Cli.program(start)
+
+test "a denied write is attempted once and explained" =
+  let
+    fun launch() = Cli.run(main)
+    fun counted() = M.count_writes(launch)
+    fun denied() = M.deny_writes(counted)
+  in
+  Task.simulate(fn () -> M.with_sources([], denied)) ==
+    Pair(Cli.Failure("Cannot write docs/library/index.md: permission denied."), 1)

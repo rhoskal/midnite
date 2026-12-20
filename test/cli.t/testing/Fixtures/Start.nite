@@ -1,0 +1,9 @@
+module Fixtures.Start exposing (initial)
+
+import Counter
+test import Missing
+
+initial = Counter.zero
+
+# Only a test run that reaches this module by an ordinary import sees this.
+test "not part of the client suite" = False

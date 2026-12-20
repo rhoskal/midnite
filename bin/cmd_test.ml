@@ -1,179 +1,327 @@
 open Cmdliner
 open Semantics
+open Type_checker
 
-(* The files that the run writes beside the modules of the program. A module
-   is named after a Midnite module, which has no dash in its name, so neither
-   of these can be taken for one, whatever the file system makes of case. *)
+(* Neither name can be the name of a module, even on a file system that
+   ignores case. *)
 let runner_file = "midnite-runner.mjs"
 let launcher_file = "midnite-launcher.mjs"
+let ( let* ) = Result.bind
 
-(* What the runner says of an example that is not [True]. *)
-type outcome =
-  | False of (string * string) option
-      (** It is [False], with its two sides as they are written if it is an
-          [==]. *)
-  | Stopped of string  (** It stops the program, with why. *)
+type mode = Run | List_cases | Check
+type kind = Example | Test
 
-(* A line of the runner: the number of an example among all of them, and what
-   happened to it. {!Backend.Codegen.generate_examples} says what a line is. *)
-let outcome line =
-  let numbered index outcome =
-    Option.map (fun index -> (index, outcome)) (int_of_string_opt index)
+let kind = function Examples _ -> Example | Tests _ -> Test
+
+(* The listing and the filter use the same name. In particular the number
+   of an example is its number on its page, not in this selection. *)
+let identity owner (case : test_case) =
+  match owner with
+  | Examples name -> Printf.sprintf "example %s #%s" name case.label
+  | Tests file ->
+      let name = Option.value file.name ~default:case.written_at.filename in
+      Printf.sprintf "test %s: %s" name case.label
+
+let contains part text =
+  let length = String.length part in
+  let rec search i =
+    i + length <= String.length text
+    && (String.sub text i length = part || search (i + 1))
   in
-  match String.split_on_char '\t' line with
-  | [ index; "false" ] -> numbered index (False None)
-  | [ index; "false"; left; right ] ->
-      numbered index (False (Some (left, right)))
-  | [ index; "stopped"; message ] -> numbered index (Stopped message)
-  | _ -> None
+  search 0
 
-(* Say that an example is not [True], where it is written. *)
-let report (example : Type_checker.example) outcome =
-  let message, sides =
+let select ~filter ~only suites =
+  let matches =
+    match filter with None -> fun _ -> true | Some part -> contains part
+  in
+  List.filter_map
+    (fun (suite : suite) ->
+      match only with
+      | Some wanted when wanted <> kind suite.owner -> None
+      | _ ->
+          let each =
+            List.filter
+              (fun case -> matches (identity suite.owner case))
+              suite.each
+          in
+          if each = [] then None else Some { suite with each })
+    suites
+
+let cases suites =
+  List.concat_map
+    (fun (suite : suite) ->
+      List.map (fun case -> (suite.owner, case)) suite.each)
+    suites
+
+type evidence = No_sides | Sides of string * string * string | Unavailable
+type outcome = False of evidence | Stopped of string
+
+(* Accept the entire report or none of it. A truncated report, including
+   an empty one, is not a successful run. Check the numbers against the
+   selected cases and their sites, not just against the total. *)
+let failures each said =
+  let exception Invalid in
+  let index text =
+    match int_of_string_opt text with
+    | Some n when n >= 0 && string_of_int n = text -> n
+    | _ -> raise Invalid
+  in
+  let cases = Array.of_list each in
+  let total = Array.length cases in
+  let rec read previous failed = function
+    | [ last; "" ] when last = Printf.sprintf "done\t%d" total ->
+        Ok (List.rev failed)
+    | [] -> raise Invalid
+    | line :: rest -> (
+        match String.split_on_char '\t' line with
+        | number :: status :: where :: details ->
+            let n = index number in
+            if n <= previous || n >= total then raise Invalid;
+            let owner, (case : test_case) = cases.(n) in
+            let location, comparison =
+              if where = "-" && status = "stopped" then
+                (case.body.location, None)
+              else
+                match List.nth_opt case.sites (index where) with
+                | None -> raise Invalid
+                | Some site -> (site.at, site.comparison)
+            in
+            let outcome =
+              match (status, comparison, details) with
+              | "false", None, [] -> False No_sides
+              | "false", Some _, [ "unavailable" ] -> False Unavailable
+              | "false", Some (op, _), [ left; right; difference ]
+                when left <> "" && right <> ""
+                     && (op = Frontend.Ast.Eq || difference = "") ->
+                  False (Sides (left, right, difference))
+              | "stopped", _, [ reason ] when reason <> "" -> Stopped reason
+              | _ -> raise Invalid
+            in
+            read n ((owner, case, location, outcome) :: failed) rest
+        | _ -> raise Invalid)
+  in
+  try read (-1) [] (String.split_on_char '\n' said)
+  with Invalid ->
+    Error "the test runner returned an incomplete or invalid report"
+
+let report ~diagnose ~command (owner, case, location, outcome) =
+  let subject =
+    match owner with
+    | Examples _ -> "this example"
+    | Tests _ -> "test " ^ Frontend.Token.string_literal case.label
+  in
+  let message =
     match outcome with
-    | False sides -> ("this example is `False`", sides)
-    | Stopped message -> ("this example stops the program: " ^ message, None)
+    | False _ -> subject ^ " is `False`"
+    | Stopped reason -> subject ^ " stops the program: " ^ reason
   in
-  Cli.report { location = example.written_at; message; hint = None };
-  Option.iter
-    (fun (left, right) -> Printf.eprintf "left:  %s\nright: %s\n\n" left right)
-    sides
+  diagnose { Common.Diagnostics.location; message; hint = None };
+  (match outcome with
+  | False (Sides (left, right, difference)) ->
+      Printf.eprintf "left:  %s\nright: %s\n" left right;
+      if difference <> "" then Printf.eprintf "%s\n" difference;
+      prerr_newline ()
+  | False Unavailable -> Printf.eprintf "could not display the two sides\n\n"
+  | False No_sides | Stopped _ -> ());
+  match owner with
+  | Examples _ -> ()
+  | Tests _ ->
+      Printf.eprintf "rerun: midnite test %s --filter %s\n\n" command
+        (Filename.quote (identity owner case))
 
-(* Run the examples of [what], which have been checked and compiled, and say
-   which of them is not [True]. *)
-let run_examples ~what
-    ( (examples : Type_checker.examples list),
-      (compiled : Backend.Codegen.examples) ) =
-  let each =
-    List.concat_map
-      (fun (examples : Type_checker.examples) -> examples.each)
-      examples
-  in
-  match (each, Cli.one_file compiled.modules) with
-  | [], _ ->
-      Printf.printf "%s has no examples to run\n" what;
-      Ok ()
-  | _, Some message -> Error message
-  | _, None -> (
-      match
+let execute ~diagnose ~command each (compiled : Backend.Codegen.tests) =
+  match Cli.one_file compiled.modules with
+  | Some message -> Error message
+  | None ->
+      let* status, said =
         Cli.run_node ~capture:true
           ((runner_file, compiled.runner)
           :: (launcher_file, Backend.Codegen.launcher)
           :: compiled.modules)
           [ launcher_file; runner_file ]
-      with
-      | Error message -> Error message
-      | Ok (status, _) when status <> 0 ->
-          Error (Printf.sprintf "the examples exited with code %d" status)
-      | Ok (_, said) -> (
-          let lines =
-            List.filter
-              (fun line -> line <> "")
-              (String.split_on_char '\n' said)
-          in
-          (* Each line with the example that it is about. *)
-          let outcomes =
-            List.map
-              (fun line ->
-                Option.bind (outcome line) (fun (index, outcome) ->
-                    Option.map
-                      (fun example -> (example, outcome))
-                      (List.nth_opt each index)))
-              lines
-          in
-          if List.mem None outcomes then
-            Error "the examples wrote something that is no report of one"
-          else
-            let total = List.length each in
-            let failed = List.filter_map Fun.id outcomes in
-            List.iter (fun (example, outcome) -> report example outcome) failed;
-            match (failed, total) with
-            | [], 1 ->
-                Printf.printf "The example of %s is `True`\n" what;
-                Ok ()
-            | [], _ ->
-                Printf.printf "The %d examples of %s are `True`\n" total what;
-                Ok ()
-            | _, 1 ->
-                Error (Printf.sprintf "the example of %s is not `True`" what)
-            | [ _ ], _ ->
-                Error
-                  (Printf.sprintf "1 of the %d examples of %s is not `True`"
-                     total what)
-            | _ ->
-                Error
-                  (Printf.sprintf "%d of the %d examples of %s are not `True`"
-                     (List.length failed) total what)))
-
-let run file library : (unit, string) result =
-  let ( let* ) = Result.bind in
-  let standard = Standard_library.modules in
-  (* The examples on [pages], which are pages of [program], once each has
-     passed the type checker, and the ES modules that run them. *)
-  let compiled program pages =
-    let* examples =
-      Docs.Reference.check_examples ~library:standard program pages
-    in
-    let* compiled = Backend.Codegen.generate_examples program examples in
-    Ok (examples, compiled)
-  in
-  match (file, library) with
-  | Some _, true ->
-      Error
-        "--library runs the examples of the standard library, and takes no file"
-  | None, false ->
-      Error
-        "name the file of the program whose examples to run, or write \
-         --library for the standard library"
-  | None, true -> (
-      match
-        let* program = Docs.Reference.library_program ~library:standard in
-        compiled program (Docs.Reference.of_library program)
-      with
-      | Ok compiled -> run_examples ~what:"the standard library" compiled
-      | Error diagnostic ->
-          (* A mistake in the library is one in the compiler. *)
-          Cli.report diagnostic;
-          Error "could not compile the standard library")
-  | Some file, false ->
-      let* compiled =
-        Cli.compile
-          ~emit:(fun program ->
-            let* () = Docs.Reference.no_examples_in_a_script program in
-            compiled program (Docs.Reference.of_program program))
-          file
       in
-      run_examples ~what:file compiled
+      if status <> 0 then
+        Error (Printf.sprintf "the test runner exited with code %d" status)
+      else
+        let* failed = failures each said in
+        List.iter (report ~diagnose ~command) failed;
+        Ok (List.length failed)
+
+let counts each =
+  let examples =
+    List.fold_left
+      (fun count (owner, _) ->
+        if kind owner = Example then count + 1 else count)
+      0 each
+  in
+  let describe n word =
+    match n with
+    | 0 -> []
+    | 1 -> [ "1 " ^ word ]
+    | _ -> [ Printf.sprintf "%d %ss" n word ]
+  in
+  String.concat ", "
+    (describe examples "example" @ describe (List.length each - examples) "test")
+
+(* Keep the familiar reports for programs with only doc examples. *)
+let examples_only ~what ~failed total =
+  match (failed, total) with
+  | 0, 1 ->
+      Printf.printf "The example of %s is `True`\n" what;
+      Ok ()
+  | 0, _ ->
+      Printf.printf "The %d examples of %s are `True`\n" total what;
+      Ok ()
+  | _, 1 -> Error (Printf.sprintf "the example of %s is not `True`" what)
+  | 1, _ ->
+      Error
+        (Printf.sprintf "1 of the %d examples of %s is not `True`" total what)
+  | _ ->
+      Error
+        (Printf.sprintf "%d of the %d examples of %s are not `True`" failed
+           total what)
+
+let run file library mode filter only : (unit, string) result =
+  let standard = Standard_library.modules in
+  (* Check every case before selecting any. In particular a filter must not
+     hide a type error. Neither listing nor checking starts Node.js. *)
+  let prepare program =
+    let* () = Docs.Reference.no_examples_in_a_script program in
+    let pages =
+      if library then Docs.Reference.of_library else Docs.Reference.of_program
+    in
+    let* examples =
+      Docs.Reference.check_examples ~library:standard program (pages program)
+    in
+    let* tests = check_tests ~standard:library program in
+    let all = examples @ tests in
+    let selected = select ~filter ~only all in
+    let* compiled =
+      match (mode, selected) with
+      | Run, _ :: _ ->
+          Result.map Option.some
+            (Backend.Codegen.generate_tests program selected)
+      | _ -> Ok None
+    in
+    Ok (List.length (cases all), cases selected, compiled)
+  in
+  let* what, command, (prepared, diagnose) =
+    match (file, library) with
+    | Some _, true ->
+        Error "--library tests the standard library, and takes no file"
+    | None, false ->
+        Error
+          "name the file of the program to test, or write --library for the \
+           standard library"
+    | None, true -> (
+        match
+          Result.bind
+            (Docs.Reference.library_for_tests ~library:standard)
+            prepare
+        with
+        | Ok prepared ->
+            Ok ("the standard library", "--library", (prepared, Cli.report))
+        | Error diagnostic ->
+            Cli.report diagnostic;
+            Error "could not compile the standard library")
+    | Some file, false ->
+        let* prepared = Cli.compile_tests ~emit:prepare file in
+        Ok (file, Filename.quote file, prepared)
+  in
+  let total, each, compiled = prepared in
+  let omitted = total - List.length each in
+  let note =
+    if omitted = 0 then "" else Printf.sprintf "; %d not selected" omitted
+  in
+  match (each, mode, compiled) with
+  | [], _, _ when filter <> None || only <> None ->
+      Error "no tests or examples match; use --list to see their names"
+  | [], _, _ ->
+      Printf.printf "%s has no tests or examples to run\n" what;
+      Ok ()
+  | _, List_cases, _ ->
+      List.iter
+        (fun (owner, case) ->
+          Printf.printf "%s  (%s)\n" (identity owner case)
+            (Common.Location.to_string case.written_at))
+        each;
+      Ok ()
+  | _, Check, _ ->
+      Printf.printf "Checked %s%s\n" (counts each) note;
+      Ok ()
+  | _, Run, Some compiled ->
+      let* failed = execute ~diagnose ~command each compiled in
+      if
+        omitted = 0
+        && List.for_all (fun (owner, _) -> kind owner = Example) each
+      then examples_only ~what ~failed total
+      else if failed = 0 then (
+        Printf.printf "%s passed%s\n" (counts each) note;
+        Ok ())
+      else Error (Printf.sprintf "%d failed (%s%s)" failed (counts each) note)
+  | _, Run, None -> invalid_arg "Cmd_test: no compiled tests"
 
 let cmd =
-  let doc = "Run the examples in the doc comments of a program" in
+  let doc = "Run the tests and doc examples of a program" in
   let man =
     [
       `S Manpage.s_description;
       `P
-        "Runs every example in the doc comments of the module in $(i,FILE) and \
-         of every module of the program that it reaches through its imports, \
-         with Node.js. An example is a line of a code block that says nothing \
-         about what it holds, and it has to be $(b,True). One that is not is \
-         reported where it is written, with its two sides if it is an $(b,==).";
+        "Checks and runs every named test and documentation example in \
+         $(i,FILE) and the modules reached by its ordinary imports. A test \
+         sees the private names of its file. An example sees only the public \
+         interface. Each is a pure expression that must give $(b,True).";
       `P
-        "With $(b,--library) and no $(i,FILE), runs the examples of the \
-         standard library that this compiler has.";
+        "Write $(b,test \"name\" = expression) in a module or script. A \
+         $(b,test import) brings a module into scope only for that file's \
+         named tests.";
+      `P
+        "Reports failures at the expression that decided the result, with both \
+         sides of a comparison. Runs with Node.js, without invoking a command \
+         in main or granting any host operations.";
+      `P
+        "Selection never skips type checking. A selection that matches nothing \
+         is an error.";
     ]
   in
   let info = Cmd.info "test" ~doc ~man in
-
   let file =
-    let doc =
-      "The Midnite source file ($(b,.nite)) of a module or of a script. A \
-       script has no examples of its own, and those of the modules that it \
-       imports are run."
-    in
+    let doc = "The Midnite source file ($(b,.nite)) of a module or script." in
     Arg.(value & pos 0 (some non_dir_file) None & info [] ~docv:"FILE" ~doc)
   in
   let library =
-    let doc = "Run the examples of the standard library instead of a file's." in
+    let doc = "Test the standard library instead of a file." in
     Arg.(value & flag & info [ "library" ] ~doc)
   in
-
-  Cmd.make info Term.(const run $ file $ library)
+  let mode =
+    Arg.(
+      value
+      & vflag Run
+          [
+            ( List_cases,
+              info [ "list" ]
+                ~doc:"List the selected cases without running them." );
+            ( Check,
+              info [ "check" ]
+                ~doc:
+                  "Check the program, its tests and its examples without \
+                   running them." );
+          ])
+  in
+  let filter =
+    let doc =
+      "Select cases whose listed name contains $(i,TEXT), case sensitively."
+    in
+    Arg.(value & opt (some string) None & info [ "filter" ] ~docv:"TEXT" ~doc)
+  in
+  let only =
+    let doc =
+      "Select only named tests ($(b,test)) or documentation examples \
+       ($(b,example))."
+    in
+    Arg.(
+      value
+      & opt (some (enum [ ("example", Example); ("test", Test) ])) None
+      & info [ "kind" ] ~docv:"KIND" ~doc)
+  in
+  Cmd.make info Term.(const run $ file $ library $ mode $ filter $ only)

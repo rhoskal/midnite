@@ -369,10 +369,19 @@ let program source =
       String.concat " "
         (List.map show_header (Option.to_list program.header)
         @ List.map show_import program.imports
+        @ List.map
+            (fun import -> "(test " ^ show_import import ^ ")")
+            program.test_imports
         @ List.map show_type_decl program.types
         @ List.map show_effect program.effects
         @ List.map show_foreign program.foreign
-        @ List.map show_decl program.declarations)
+        @ List.map show_decl program.declarations
+        @ List.map
+            (fun (test : Ast.test_decl) ->
+              Printf.sprintf "(test %s %s)"
+                (Token.string_literal test.title.node)
+                (show test.body))
+            program.tests)
   | Error diagnostic -> fail diagnostic.message
 
 let program_parses_as expected source () =
@@ -4793,6 +4802,65 @@ let () =
           test_case "a body without its equals sign is not told about commas"
             `Quick
             (has_no_hint "fun f(x : a) : Bool where a : Eq x == x");
+        ] );
+      ( "tests",
+        [
+          test_case "imports and tests are separate, regardless of layout"
+            `Quick
+            (program_parses_as
+               {|(import A) (test (import Time.Clock as C)) (test (import Task)) (type Flag = On) (main = On) (test "a" True) (test "b" (== main On))|}
+               {|test import Time.Clock as C import A test import Task type Flag = On test "a" = True test "b" = main == On main = On|});
+          test_case "test is still a name" `Quick
+            (program_parses_as
+               {|(test = 1) (main = test) (test "the value" (== test 1))|}
+               {|test = 1 main = test test "the value" = test == 1|});
+          test_case "a normal expression" `Quick
+            (program_parses_as
+               {|(fun test (n) = n) (test "a call" (and (== (call test 1) 1) True))|}
+               {|fun test(n) = n test "a call" = test(1) == 1 and True|});
+          test_case "empty title" `Quick
+            (fails_with "1:6: a test needs a name" {|test "" = True|});
+          test_case "blank after decoding" `Quick
+            (fails_with "1:6: a test needs a name" {|test " \u{2000}" = True|});
+          test_case "one line in a listing" `Quick
+            (fails_with
+               "1:6: the name of a test contains a control character or a line \
+                break"
+               {|test "one\ntwo" = True|});
+          test_case "a line separator after a printable character" `Quick
+            (fails_with
+               "1:6: the name of a test contains a control character or a line \
+                break"
+               {|test "one\u{2028}two" = True|});
+          test_case "missing equals" `Quick
+            (fails_with
+               "1:10: expected `=` after the name of the test, but found `==`"
+               {|test "a" == True|});
+          test_case "not in a let" `Quick
+            (fails_with
+               "1:12: a test and its imports belong at the top level of a file"
+               {|main = let test "one" = True in 1|});
+          test_case "no doc comment" `Quick
+            (fails_with "1:1: a test has no doc comment"
+               "## The test.\ntest \"one\" = True");
+          test_case "no doc comment on a test import" `Quick
+            (fails_with "1:1: a `test import` has no doc comment"
+               "## The import.\ntest import Task");
+          test_case "a test import has to stay qualified" `Quick
+            (fails_with
+               "1:15: a `test import` brings in a module, not unqualified names"
+               "test import A exposing (a)");
+          test_case "a list without exposing is no better" `Quick
+            (fails_with
+               "1:20: a `test import` brings in a module, not unqualified names"
+               "test import A as M (a)");
+          test_case "only one alias for a test import" `Quick
+            (fails_with "1:20: a `test import` gives a module only one name"
+               "test import A as M as N");
+          test_case "all imports go at the top" `Quick
+            (fails_with
+               "2:1: a `test import` comes before the declarations of its file"
+               "main = Unit\ntest import Task");
         ] );
       ( "modules",
         [

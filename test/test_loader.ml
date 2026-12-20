@@ -383,6 +383,50 @@ let test_other_names_are_kept () =
             geometry;
           ]))
 
+let for_tests ?reads texts =
+  let path = "Entry.nite" in
+  Loader.load_for_tests ~standard:false ~library:[]
+    ~files:(files_in ?reads "." texts)
+    ~path ~source:(List.assoc path texts)
+
+let test_fixture_graph () =
+  let texts =
+    [
+      ( "Entry.nite",
+        "module Entry exposing (n) import A test import Fixtures.F as F n = A.n"
+      );
+      ("A.nite", "module A exposing (n) test import Fixtures.F n = 3");
+      ( "Fixtures/F.nite",
+        "module Fixtures.F exposing (s) import Entry import Shape test import \
+         Missing s = Shape.area + Entry.n" );
+      shape;
+    ]
+  in
+  let reads = ref [] in
+  loads ~library:[] [ "A.nite=A"; "Entry.nite=Entry" ] "Entry.nite" texts ();
+  match for_tests ~reads texts with
+  | Error diagnostic -> fail diagnostic.message
+  | Ok (ordinary, support) ->
+      check (list string) "no test imports in the ordinary graph"
+        [ "A.nite=A"; "Entry.nite=Entry" ]
+        (List.map described ordinary);
+      check (list string)
+        "the fixture can import the entry; its own test imports are ignored"
+        [ "Shape.nite=Shape"; "Fixtures/F.nite=Fixtures.F" ]
+        (List.map described support);
+      check (list string) "one read each, not even a second read of the entry"
+        [ "A.nite"; "Fixtures/F.nite"; "Shape.nite" ]
+        (List.rev !reads)
+
+let rejects_fixture message imports files () =
+  match
+    for_tests
+      (("Entry.nite", "module Entry exposing (n) " ^ imports ^ " n = 1")
+      :: files)
+  with
+  | Error diagnostic -> check string imports message diagnostic.message
+  | Ok _ -> fail ("expected a loader error for " ^ imports)
+
 let () =
   run "Loader tests"
     [
@@ -788,6 +832,37 @@ let () =
             test_standard_source;
           test_case "its modules have the reserved names" `Quick
             test_library_names;
+        ] );
+      ( "test imports",
+        [
+          test_case "a separate graph" `Quick test_fixture_graph;
+          test_case "one name" `Quick
+            (rejects_fixture "`Shape` is already imported"
+               "import Shape test import Shape as S" [ shape ]);
+          test_case "one alias" `Quick
+            (rejects_fixture "`S` is already the name of another module"
+               "import Shape as S test import Geometry.Shape as S"
+               [ shape; geometry ]);
+          test_case "the alias cannot hide a real module" `Quick
+            (rejects_fixture "`Shape` is the name of a module of this program"
+               "test import Geometry.Shape as Shape test import Shape"
+               [ shape; geometry ]);
+          test_case "not the file itself" `Quick
+            (rejects_fixture "a file cannot import itself" "test import Entry"
+               []);
+          test_case "not a script" `Quick
+            (rejects_fixture
+               "`Shape.nite` has no header, so it cannot be imported"
+               "test import Shape"
+               [ ("Shape.nite", "main = 1") ]);
+          test_case "a cycle of ordinary imports is still an error" `Quick
+            (rejects_fixture
+               "this import closes a cycle: `A` imports `B` and `B` imports `A`"
+               "test import A"
+               [
+                 ("A.nite", "module A exposing (x) import B x = B.x");
+                 ("B.nite", "module B exposing (x) import A x = A.x");
+               ]);
         ] );
       ( "imports of a default module",
         [

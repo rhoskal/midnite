@@ -97,6 +97,11 @@
     exposed names. A value, a parameter, a name in a pattern and a type variable
     with such a name are rejected here.
 
+    At the top level [test] followed by a string starts a named test. After its
+    [=] comes an ordinary expression. [test import Shape] is an import for tests
+    only, with an optional [as] but no [exposing]. Anywhere else [test] is a
+    plain name. Tests and their imports are kept separate.
+
     A file can start with a header, [module Shape exposing (…)], and then its
     imports, each of them [import Shape], with [as Name], [exposing (…)] or both
     after it. Nothing but a comment comes before the header, and no import

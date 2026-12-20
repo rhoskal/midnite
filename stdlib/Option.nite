@@ -10,6 +10,8 @@ module Option exposing
   , and_then
   )
 
+test import Task
+
 ## A value that may not be there: `Some` with the value, or `None`.
 ##
 ## ```
@@ -57,3 +59,11 @@ fun and_then(option : Option<a>, f : (a) uses e -> Option<b>) uses e : Option<b>
   | Some(value) -> f(value)
   | None -> None
   end
+
+test "map waits for the callback only on Some" =
+  let
+    fun within(option) =
+      Task.timeout(fn () -> map(option, Task.sleep), ~milliseconds = 1)
+  in
+  Task.simulate(fn () -> within(None)) == Some(None) and
+  Task.simulate(fn () -> within(Some(2))) == None

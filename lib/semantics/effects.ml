@@ -446,12 +446,10 @@ let conflict initializing { group; required_at; limited_at } =
     | Parameter (name, _) -> Printf.sprintf "whatever `%s` includes" name
   in
   match initializing with
-  | Some ((name : string Frontend.Ast.located), hint)
+  | Some ((name : string Frontend.Ast.located), subject, hint)
     when name.location = limited_at ->
       Diagnostics.fail required_at ~hint:(hint group)
-        (Printf.sprintf
-           "this needs %s, but computing the top-level value `%s` must be pure"
-           needed name.node)
+        (Printf.sprintf "this needs %s, but %s must be pure" needed subject)
   | _ ->
       Diagnostics.fail required_at
         ~hint:
@@ -695,7 +693,7 @@ let finish ?initializing ~parent scope declarations =
       in
       match initializing with
       | None -> scheme
-      | Some (name, _) -> specialize name scheme)
+      | Some (name, _, _) -> specialize name scheme)
     names schemes
 
 let close ~parent scope declarations =
@@ -714,5 +712,6 @@ let close ~parent scope declarations =
         { scheme with local = Some (lazy (List.nth (Lazy.force checked) i)) })
       declarations
 
-let initialize ~parent ~hint scope name ty =
-  List.hd (finish ~initializing:(name, hint) ~parent scope [ (name, ty) ])
+let initialize ~parent ~subject ~hint scope name ty =
+  List.hd
+    (finish ~initializing:(name, subject, hint) ~parent scope [ (name, ty) ])

@@ -116,6 +116,8 @@ second write at end of input.
   main : Cli.Program<() uses C.Read, C.Write -> Cli.Exit>
   $ midnite run command/transcript.nite
   [Pair(Ok(Unit), ["What is your name?", "read", "Hello, Ada!"]), Pair(Err(C.EndOfInput), ["What is your name?", "read"]), Pair(Err(C.OutputClosed), ["What is your name?"])]
+  $ midnite test command/Ask.nite </dev/null
+  1 test passed
   $ printf '  Ada  \r\n' | midnite run command/Ask.nite
   What is your name?
   Hello, Ada!
@@ -193,6 +195,8 @@ traversal closes admission. The nested timeout runs both cleanups, not
 the rest of the inner job. A timeout during cleanup waits for it too.
 An ordinary timer handler can answer first.
 
+  $ midnite test tasks/lifetime.nite
+  2 tests passed
   $ midnite run tasks/lifetime.nite
   Runs(window = Pair(Some([8, 1, 2, 7]), [8, 1, -1, 2, -2, 7, -8, -7]), interrupted = Pair(None, [8, 1, -1, 2]), serial = Pair([8, 1, 2, 7], [8, -8, 1, -1, 2, -2, 7, -7]), nested = Pair(None, [10, 2, 3, 4]), finishing = Pair(None, [5]), overridden = Pair(None, [10]), first = Err(1))
 
@@ -281,7 +285,7 @@ A grant for the target says nothing about reading the source.
   Compiled files/Copy.nite to built/Copy.mjs
   $ node built/Copy.mjs
   $ midnite test files/Copy.nite
-  files/Copy.nite has no examples to run
+  files/Copy.nite has no tests or examples to run
   $ midnite run files/Copy.nite >out.txt 2>err.txt
   [1]
   $ test ! -s out.txt
@@ -3248,7 +3252,15 @@ a single staged write under two different permissions and a denied index read.
   fun with_files(initial : List<Source>, run : () uses F.Read, F.Write, e -> a) uses e : Pair<a, List<Source>>
   fun with_draft(draft : Source, run : () uses F.Read, e -> a) uses F.Read, e : a
   $ midnite test index/Example.nite
-  The 5 examples of index/Example.nite are `True`
+  5 examples, 2 tests passed
+  $ midnite test index/Example.nite --kind example
+  5 examples passed; 2 not selected
+  $ midnite test index/Check.nite
+  3 tests passed
+  $ midnite test index/Update.nite
+  3 tests passed
+  $ midnite test index/Update.nite --filter 'denied write'
+  1 test passed; 2 not selected
 
 Run the same indexer against real files in a scratch tree. Check promises
 not to write. Update imports no File itself but needs both file groups.
@@ -3382,7 +3394,7 @@ has none of its own.
   $ midnite test documented/report.nite
   The 2 examples of documented/report.nite are `True`
   $ midnite test documented/Index.nite
-  documented/Index.nite has no examples to run
+  documented/Index.nite has no tests or examples to run
 
 An example that is not `True` is reported where it is written, and the
 others are run all the same. One that is an `==` shows what its two sides
@@ -3396,6 +3408,7 @@ are, and one that stops the program says why.
   
   left:  Sums.Sum(total = 0, count = 0)
   right: Sums.Sum(total = 0, count = 1)
+  first difference: field count: 0 versus 1
   
   documented/Sums.nite:30:4: error: this example stops the program: division by zero
   
@@ -3412,6 +3425,9 @@ are, and one that stops the program says why.
    47 | ## Sums.label(Sums.total([1, 2])) < "4"
       |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   
+  left:  "sum: 3"
+  right: "4"
+  
   documented/Sums.nite:48:4: error: this example is `False`
   
    48 | ## Sums.label(Sums.total([1, 2]))
@@ -3419,6 +3435,7 @@ are, and one that stops the program says why.
   
   left:  "sum: 3"
   right: "the sum\tis 3"
+  first difference: line 1, character 1: 's' versus 't'
   
   midnite: 5 of the 9 examples of documented/Sums.nite are not `True`
   [123]
@@ -3451,19 +3468,181 @@ that nothing could run.
   midnite: could not compile documented/noted.nite
   [123]
 
+A fixture can import the module under test, even the entry. Neither it
+nor its own broken test dependency becomes part of the ordinary program.
+The client example and the named test have different views of Count.
+
+  $ midnite test testing/Counter.nite
+  1 example, 1 test passed
+  $ midnite test testing/main.nite --list
+  example Counter #1  (testing/Counter.nite:10:4)
+  test Counter: advance from the fixture  (testing/Counter.nite:17:1)
+  test testing/main.nite: the script can use its own main  (testing/main.nite:5:1)
+  $ midnite test testing/main.nite
+  1 example, 2 tests passed
+  $ midnite test testing/main.nite --kind test --filter Counter
+  1 test passed; 2 not selected
+  $ midnite test testing/main.nite --filter COUNTER
+  midnite: no tests or examples match; use --list to see their names
+  [123]
+  $ midnite build testing/main.nite -o counter/main.mjs
+  Compiled testing/main.nite to counter/main.mjs
+  $ ls counter
+  Counter.mjs
+  main.mjs
+  $ midnite docs testing/Counter.nite -o counter/ref --format markdown
+  Documented testing/Counter.nite in counter/ref
+  $ ls counter/ref
+  Counter.md
+  index.md
+  $ grep -E 'fixture|Fixtures|\$case' counter/Counter.mjs counter/ref/Counter.md
+  [1]
+  $ grep 'advance' counter/ref/Counter.md
+  [1]
+  $ midnite test testing/Fixtures/Start.nite --check
+  testing/Fixtures/Start.nite:4:13: error: there is no module named `Missing`
+  
+   4 | test import Missing
+     |             ^^^^^^^
+  
+  hint: it would be the file `testing/Missing.nite`: the entry is the module `Fixtures.Start`, so a module is looked for from the directory that holds `Fixtures`
+  
+  midnite: could not compile testing/Fixtures/Start.nite
+  [123]
+
+Checking does not evaluate the tests. Running them reports the comparison
+that decided the result. The right side of `and` never runs, and the stop
+in the next test is not the end of the run.
+
+  $ midnite test testing/failures.nite --check
+  Checked 4 tests
+  $ midnite test testing/failures.nite --filter skipped
+  1 test passed; 3 not selected
+  $ midnite test testing/failures.nite
+  testing/failures.nite:10:7: error: test "the selected branch" is `False`
+  
+   10 |       messages == [Message(text = "🙂\nOk")] and
+      |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  
+  left:  [Message(text = "🙂\nOK")]
+  right: [Message(text = "🙂\nOk")]
+  first difference: element 1, field text, line 2, character 2: 'K' versus 'k'
+  
+  rerun: midnite test 'testing/failures.nite' --filter 'test testing/failures.nite: the selected branch'
+  
+  testing/failures.nite:14:28: error: test "a defect" stops the program: division by zero
+  
+   14 | test "a defect" = False or 1 div 0 == 1
+      |                            ^^^^^^^^^^^^
+  
+  rerun: midnite test 'testing/failures.nite' --filter 'test testing/failures.nite: a defect'
+  
+  testing/failures.nite:18:5: error: test "still running" is `False`
+  
+   18 |     3 < 2
+      |     ^^^^^
+  
+  left:  3
+  right: 2
+  
+  rerun: midnite test 'testing/failures.nite' --filter 'test testing/failures.nite: still running'
+  
+  midnite: 3 failed (4 tests)
+  [123]
+
+A comparison in the continuation of a doc example uses that line of the
+file. Even control characters fit on one line of the report. Long lists
+are abbreviated, and the explanation never decides the comparison.
+
+  $ midnite test testing/Evidence.nite 2>evidence.out
+  [123]
+  $ test "$(wc -c <evidence.out)" -lt 4096
+  $ grep -E '^testing/Evidence.nite:9:|^first difference|^the search|^midnite:' evidence.out
+  testing/Evidence.nite:9:15: error: this example is `False`
+  first difference: line 1, character 1: '\u{85}' versus '\u{2028}'
+  the search for the first difference was cut short
+  first difference: element 1: NaN is not equal to itself
+  first difference: element 1: 3 versus 4
+  midnite: 4 failed (1 example, 4 tests)
+
+A failure initializing the script is a failure of the run, not of a test.
+
+  $ printf 'main = 1 div 0\ntest "not reached" = False\n' > init.nite
+  $ midnite test init.nite --check
+  Checked 1 test
+  $ midnite test init.nite
+  runtime error: division by zero
+  midnite: the test runner exited with code 1
+  [123]
+
+A test is checked only for `test`, but even a filtered-out case has to
+pass before the runner can start.
+
+  $ cat > invalid-test.nite <<'EOF'
+  > test import File
+  > main = 12
+  > test "selected" = 1 div 0 == 1
+  > test "bad read" = File.read("data") == Ok("hello")
+  > EOF
+  $ midnite check invalid-test.nite
+  main : Int
+  $ midnite run invalid-test.nite
+  12
+  $ midnite test invalid-test.nite --filter selected
+  invalid-test.nite:4:19: error: this needs `File.Read`, but a test must be pure
+  
+   4 | test "bad read" = File.read("data") == Ok("hello")
+     |                   ^^^^^^^^^^^^^^^^^
+  
+  hint: answer `File.list` and `File.read` with a `handle`; in a simulation put the handler inside the simulated job
+  
+  midnite: could not compile invalid-test.nite
+  [123]
+
+Neither --list nor --check needs Node. An empty or duplicate report from
+a runner that exited successfully is not a successful test run.
+
+  $ mkdir fake
+  $ printf '#!/bin/sh\nexit 0\n' > fake/node
+  $ chmod +x fake/node
+  $ PATH="$PWD/fake:$PATH" midnite test testing/Counter.nite --check
+  Checked 1 example, 1 test
+  $ PATH="$PWD/fake:$PATH" midnite test testing/Counter.nite --list --kind example
+  example Counter #1  (testing/Counter.nite:10:4)
+  $ PATH="$PWD/fake:$PATH" midnite test testing/Counter.nite
+  midnite: the test runner returned an incomplete or invalid report
+  [123]
+  $ printf '#!/bin/sh\nprintf "0\\tstopped\\t-\\tbad\\n0\\tstopped\\t-\\tbad\\ndone\\t2\\n"\n' > fake/node
+  $ PATH="$PWD/fake:$PATH" midnite test testing/Counter.nite
+  midnite: the test runner returned an incomplete or invalid report
+  [123]
+
+Use the file that was checked, even when it changes during the run.
+
+  $ printf 'main = Unit\ntest "original" = False\n' > edited.nite
+  $ printf '#!/bin/sh\n: > edited.nite\nprintf "0\\tfalse\\t0\\ndone\\t1\\n"\n' > fake/node
+  $ PATH="$PWD/fake:$PATH" midnite test edited.nite 2>report
+  [123]
+  $ test ! -s edited.nite
+  $ grep '2 |' report
+   2 | test "original" = False
+
 The command wants a file or the library.
 
   $ midnite test
-  midnite: name the file of the program whose examples to run, or write --library for the standard library
+  midnite: name the file of the program to test, or write --library for the standard library
   [123]
   $ midnite test documented/Weather.nite --library
-  midnite: --library runs the examples of the standard library, and takes no file
+  midnite: --library tests the standard library, and takes no file
   [123]
 
-The examples of the standard library hold.
+Library tests run inside the actual library files. Option's test imports
+Task, which imports Option. The examples still use a client's scope.
 
   $ midnite test --library
-  The 158 examples of the standard library are `True`
+  158 examples, 2 tests passed
+  $ midnite test --library --kind test
+  2 tests passed; 158 not selected
 
 Every page is written beside the index, so no module can have its name.
 

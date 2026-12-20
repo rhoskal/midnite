@@ -1,0 +1,22 @@
+type Message = Message(text : String)
+
+main = Unit
+
+test "the selected branch" =
+  let reply = Some([Message(text = "🙂\nOK")]) in
+  match reply with
+  | None -> False
+  | Some(messages) ->
+      messages == [Message(text = "🙂\nOk")] and
+      1 div 0 == 0
+  end
+
+test "a defect" = False or 1 div 0 == 1
+
+test "still running" =
+  if 1 == 2 or True then
+    3 < 2
+  else
+    False
+
+test "skipped" = True or 1 div 0 == 1

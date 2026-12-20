@@ -4,6 +4,7 @@ import Cli
 import File
 import Task
 import Indexer as Index
+test import Memory
 
 fun start() uses File.Read, Task.Concurrent : Cli.Exit =
   match Index.check() with
@@ -13,3 +14,7 @@ fun start() uses File.Read, Task.Concurrent : Cli.Exit =
   end
 
 main = Cli.program(start)
+
+test "a missing page is stale" =
+  Task.simulate(fn () -> Memory.with_sources([], fn () -> Cli.run(main))) ==
+    Cli.Failure("The library index is out of date.")

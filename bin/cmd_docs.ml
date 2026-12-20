@@ -29,7 +29,7 @@ let run file library output format : (unit, string) result =
      checker: a reference shows no call that the function no longer takes. *)
   let documented program pages =
     Result.map
-      (fun (_ : Semantics.Type_checker.examples list) -> pages)
+      (fun _ -> pages)
       (Docs.Reference.check_examples ~library:Standard_library.modules program
          pages)
   in

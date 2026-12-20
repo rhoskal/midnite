@@ -90,14 +90,15 @@ val close :
 
 val initialize :
   parent:scope ->
+  subject:string ->
   hint:(Requirements.group -> string) ->
   scope ->
   string Frontend.Ast.located ->
   Types.t ->
   scheme
-(** Check a top-level value. It must have no open requirement parameters and its
-    initialization must be pure. [hint] suggests how to supply a missing group.
-*)
+(** Check a top-level value, test or example. It must have no open requirement
+    parameters and its evaluation must be pure. [subject] names what must be
+    pure and [hint] suggests how to supply a missing group. *)
 
 val describe :
   avoid:(string -> bool) ->

@@ -35,7 +35,7 @@ let pages ~standard (program : Type_checker.program) =
 let of_program = pages ~standard:false
 let of_library = pages ~standard:true
 
-let library_program ~library =
+let library ~testing ~library =
   (* A program that reaches every module of the library: each file has some
      of them without an import, and this one imports the others. *)
   let imports =
@@ -45,15 +45,26 @@ let library_program ~library =
         else Some (Printf.sprintf "import %s\n" name))
       library
   in
-  Loader.load ~library
-    ~files:
-      {
-        read = (fun _ -> Error "No such file or directory");
-        list = (fun _ -> []);
-      }
-    ~path:("library" ^ Loader.extension)
-    ~source:(String.concat "" imports ^ "main = 0")
-  |> Fun.flip Result.bind (Type_checker.check_program ~library)
+  let files =
+    {
+      Loader.read = (fun _ -> Error "No such file or directory");
+      list = (fun _ -> []);
+    }
+  in
+  let path = "library" ^ Loader.extension in
+  let source = String.concat "" imports ^ "main = 0" in
+  if testing then
+    Result.bind
+      (Loader.load_for_tests ~standard:true ~library ~files ~path ~source)
+      (fun (files, support) ->
+        Type_checker.check_program ~support ~library files)
+  else
+    Result.bind
+      (Loader.load ~library ~files ~path ~source)
+      (Type_checker.check_program ~library)
+
+let library_program = library ~testing:false
+let library_for_tests = library ~testing:true
 
 let examples (page : page) =
   let ( let* ) = Result.bind in

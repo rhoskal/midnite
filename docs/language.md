@@ -11,6 +11,8 @@ and compiles operations as functions. [Handlers](#handlers) answer them.
 A [command-line program](#command-line-programs) can use the console,
 read and write [files with permission](#files-and-permissions),
 [run jobs together](#structured-concurrency) and return an exit status.
+[`midnite test`](#tests-and-examples) runs named tests and examples in
+[doc comments](#doc-comments).
 Features that are designed but not built yet, such as a string
 that spans lines and
 [a doc comment on a constructor](#a-doc-comment-on-a-constructor),
@@ -170,6 +172,8 @@ type Name =
 
 The last form declares a type, and has [a section of its own](#type-declarations).
 An [`effect`](#invocation-requirements) declares the operations of one group.
+A [named test](#named-tests) can go among the declarations but introduces
+no name. By convention the tests go at the end of the file.
 
 - Type annotations are optional, each on its own: on any parameter of a
   `fun` with a definition, on its result, and on a value. What is left out
@@ -1180,18 +1184,19 @@ of a pipe has closed. A failed write can have written part of the line.
 A program can handle that failure like any other `Result`. That is quite
 different from a group the host cannot answer: in that case no action runs.
 
-To test the greeting without writing anything, replace `main` with:
+To test the greeting without writing anything, add a [test](#named-tests)
+after `main`:
 
 ```
-main =
-  handle start() with lines = []
+test "the command writes one greeting" =
+  handle Cli.run(main) with lines = []
   | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
-  end
+  end == Pair(Cli.Success, ["Hello, Midnite!"])
 ```
 
-Now `midnite run` prints `Pair(Cli.Success, ["Hello, Midnite!"])`. Even
-without `Cli.program`, this `main` is legal: the handler makes the call
-pure. See also [a handler that forwards](../test/cli.t/command/forward.nite).
+The handler makes the call pure. The test checks both the exit and the
+lines written, here collected in reverse order. See also
+[a handler that forwards](../test/cli.t/command/forward.nite).
 
 `Console.read_line()` reads one line from standard input. It returns
 `Ok(text)` without the final `\n` or `\r\n`. A `\r` on its own is data. So
@@ -2718,7 +2723,8 @@ import Geometry.Point as Point exposing (Point)
   | `import File exposing (Read(..))` | `Read`, `read`, `list` |
 
 - **Imports come first:** after the header and before the first declaration,
-  with one `import` for each module.
+  with one `import` for each module. A [test import](#test-imports) goes
+  here too, and brings a module into scope only in the tests of this file.
 - **A module is imported before its name is used.** `Shape.area` is an error
   in a file that does not import `Shape`, also when a module that the file
   does import imports `Shape` itself. The imports of a file list everything
@@ -3063,8 +3069,8 @@ fun take(list : List<a>, ~count : Int) : List<a> =
   examples.** An example can mention a module that its own module does not
   import, and the files that a program is made of do not depend on its
   comments.
-- **[`midnite test`](#running-the-examples) runs the examples of a
-  program,** and says which of them is not `True`.
+- **[`midnite test`](#running-tests) runs the examples of a program**
+  alongside its named tests, and says which of them is not `True`.
 
 A mistake in an example is the mistake that the same line would be in a file
 that imports the module, and the message is the same, with these
@@ -3152,68 +3158,140 @@ What the command says when it writes nothing:
 | `midnite docs Shape.nite --library -o reference` | `--library writes the reference of the standard library, and takes no file` |
 | `midnite docs Index.nite -o reference` | ``Index.html and index.html would be one file where a file system ignores case, and the second is the list of the modules; give the module `Index` another name`` |
 
-## Running the examples
+## Tests and examples
 
-`midnite test` runs the [examples](#examples-in-a-doc-comment) in the doc
-comments of a program, with Node.js:
+An [example in a doc comment](#examples-in-a-doc-comment) shows what a
+caller can write. A named test checks what the author of the file wants
+to hold, including what no other file can see. Both are expressions that
+must give `True`.
+
+### Named tests
 
 ```
-midnite test report.nite
-midnite test --library
+module Counter exposing (Count, zero, value)
+
+type Count = Count(value : Int)
+zero = Count(value = 0)
+
+fun value(count) = count.value
+fun advance(count) = Count(value = value(count) + 1)
+
+test "advance adds one" = advance(zero) == Count(value = 1)
 ```
 
-- **`midnite test FILE` runs the examples of the module in `FILE`** and of
-  every module of the program that it reaches through its imports. Those
-  are the modules that `midnite docs FILE` writes a page for, and the
-  modules of the standard library are not among them.
-- **`FILE` can be a script.** It exposes nothing, so it has no examples of
-  its own, and those of the modules that it imports are run. The entry of a
-  program is the file to name to run every example of the program.
-- **`midnite test --library` runs the examples of the standard library**
-  that the compiler has.
-- **The program has to compile, and every example has to pass the type
-  checker,** as for `midnite docs`. A mistake in either is reported the
-  same way, and nothing is run.
-- **Every example is run, each on its own.** One that is not `True` stops
-  none of the others, and neither does one that
-  [stops the program](#failures-at-run-time).
-- **An example that is not `True` is reported where it is written.** One
-  that is an `==` shows its two sides, each written the way the example
-  would write the value:
+- **`test "name" = expression` goes at the top level of a module or
+  script.** Put the tests at the end by convention. Their position changes
+  nothing: each sees all the declarations of its file, even later ones.
+  `test` is still an ordinary name in `fun test(n) = …` and `test = 1`.
+- **The name is a string literal**, not blank, with no control character
+  or line break. No two tests in a file have the same name after escapes
+  are read. A test cannot be called, imported, exposed or given a doc
+  comment. Write a comment about it with `#`.
+- **A test sees the private names of its file**, here `advance` and the
+  constructor `Count`. It can use its own `main`, never another module's.
+  A script still needs a `main`. Use a `let` for setup: its names belong
+  to that test alone.
+- **A test must be pure and give a `Bool`.** Compare a result or match on
+  it: `Err` can be the right answer. A test does not decide a declaration's
+  type in the program, and all the usual rules for [inference](#type-inference)
+  apply.
+  For instance, `List.first([]) == None` leaves the element type unknown
+  for `==`. Write `let xs : List<Int> = [] in List.first(xs) == None`.
+- **No host answers operations in a test.** To test a command, call
+  `Cli.run(main)` with [handlers](#handlers) for what the action needs,
+  as in [the greeting](#the-console). For [concurrent jobs](#structured-concurrency),
+  use `Task.simulate(fn () -> …)` with any other handlers **inside** the
+  simulated job. Compare the returned data, including any state or trace.
+  The [lifetime tests](../test/cli.t/tasks/lifetime.nite) check the order
+  of cleanup without waiting for a real clock.
 
-  ```
-  Sums.nite:18:4: error: this example is `False`
+### Test imports
 
-   18 | ## Sums.total([]) == Sums.Sum(total = 0, count = 1)
-      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+A test has the imports of its file. To bring a module into scope **only
+in the tests of this file**, put a `test import` with the imports:
 
-  left:  Sums.Sum(total = 0, count = 0)
-  right: Sums.Sum(total = 0, count = 1)
-  ```
+```
+import Cli
+import Indexer as Index
+test import Task
+test import Memory as M
+```
 
-  Any other example that is `False` says no more than that: a `/=`, a `<`,
-  a call of a function whose name ends in `?`.
-- **The two sides are worked out once more to be shown.** Nothing in a
-  program can tell, since working out a value does nothing else.
-- **An example that stops the program says why,** as in ``this example
-  stops the program: division by zero``.
-- **A value at the top of a module is worked out before the first example
-  runs,** with every other one of the program. One that stops the program
-  there stops the run, and no example is reported.
-- **The command fails if an example is not `True`,** and says how many
-  were not.
+- Use the module's name or the name `as` gives it, as in `M.with_sources`.
+  A test import cannot list names with `exposing`. The usual rules for
+  paths, aliases and one import per module apply.
+- The [update command](../test/cli.t/index/Update.nite) uses the
+  [in-memory file handlers](../test/cli.t/index/Memory.nite) this way.
+  Such a helper is an ordinary module. It can even import the module
+  under test: only the tests depend on the helper, not the module itself.
+  Ordinary imports still cannot form a cycle.
+- **Only `midnite test` follows test imports and checks named tests.**
+  `check`, `build`, `run` and `docs` parse their syntax but do not resolve
+  their names or check their types. No test, or module reached only through
+  a test import, appears in the signatures, documentation or build.
+  An ordinary `import` is still a dependency even if only tests use it.
 
-What the command says at its end, or in place of running anything:
+### Running tests
 
-| Run | What it says |
-|---|---|
-| `midnite test Weather.nite`, where each of the two examples is `True` | ``The 2 examples of Weather.nite are `True` `` |
-| The same with one example | ``The example of Weather.nite is `True` `` |
-| `midnite test Index.nite`, on a program without an example | `Index.nite has no examples to run` |
-| `midnite test Sums.nite`, where five of nine are not `True` | ``5 of the 9 examples of Sums.nite are not `True` ``, after what it says of each, and the command fails |
-| A program with a top-level value that divides by zero | `runtime error: division by zero`, and then `the examples exited with code 1` |
-| `midnite test` | `name the file of the program whose examples to run, or write --library for the standard library` |
-| `midnite test Shape.nite --library` | `--library runs the examples of the standard library, and takes no file` |
+```sh
+midnite test test/cli.t/index/Update.nite
+midnite test test/cli.t/index/Update.nite --list
+midnite test test/cli.t/index/Update.nite --filter 'denied write'
+midnite test test/cli.t/index/Example.nite --kind example
+midnite test --library --check
+```
+
+- **`midnite test FILE`** takes a module or a script and follows ordinary
+  imports. It runs each file's cases once. A script can have tests but no
+  doc examples. Modules reached only by test imports contribute neither
+  tests nor examples, and their own test imports are not followed. Name a
+  helper as the entry to test it. **`midnite test --library`** tests the
+  embedded standard library instead. A program's suite does not include
+  the library's cases.
+- **Every case has to pass the type checker before any is run**, even with
+  a filter. `--check` stops there. `--list` shows names and locations
+  instead of running the cases. Neither needs Node.js.
+- **`--filter TEXT`** selects a case when its listed name contains `TEXT`,
+  case sensitively. Names look like `test Counter: advance adds one` or
+  `example Counter #1`. A script goes by its file name. `--kind test` or
+  `--kind example` restricts the selection further. A selection that
+  matches nothing is an error. With no selection, a program without tests
+  or examples is reported as such and succeeds.
+- Examples run first, by module name and in page order. Named tests follow,
+  by module name and in source order, with a script last. The runner works
+  through them one at a time. A case that gives `False` or
+  [stops the program](#failures-at-run-time) fails the command but does not
+  stop the next case. A failure initializing a loaded module or the script
+  stops the whole run, before any case. The runner never launches `main`.
+
+### When a case fails
+
+A failure points at the expression that decided the result, through `let`,
+the chosen branch of `if` or `match`, and the side of `and` or `or` that
+settled the answer. A comparison shows its two sides:
+
+```
+Sums.nite:18:4: error: this example is `False`
+
+ 18 | ## Sums.total([]) == Sums.Sum(total = 0, count = 1)
+    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+left:  Sums.Sum(total = 0, count = 0)
+right: Sums.Sum(total = 0, count = 1)
+first difference: field count: 0 versus 1
+```
+
+The runner uses the values already computed, in the usual
+[evaluation order](#evaluation-order). It never runs either side again
+or evaluates a skipped expression. A call that gives `False` points to the
+call, not a guess at what went wrong inside it. A runtime error says why
+the case stopped, for instance `division by zero`. A failed named test
+also shows a command to run it again with `--filter`.
+
+As with `midnite run`, the tool can show constructors even of opaque types.
+Large values are abbreviated. For a failed `==` the runner looks for the
+first difference, counting elements, lines and characters from one. This
+search is bounded and explains the result; it never decides it.
 
 ## The standard library
 
@@ -3994,10 +4072,13 @@ foreign fun round(x : Float) : Int
 ## Grammar
 
 ```
-file        = [ header ] { import } { type-decl | effect | declaration | foreign } ;
+file        = [ header ] { import | test-import }
+              { type-decl | effect | declaration | foreign | test-decl } ;
 header      = "module" module-name "exposing" "(" exposed { "," exposed } ")" ;
 import      = "import" module-name [ "as" upper ]
               [ "exposing" "(" exposed { "," exposed } ")" ] ;
+test-import = "test" "import" module-name [ "as" upper ] ;
+test-decl   = "test" string "=" expr ;
 module-name = upper { "." upper } ;
 exposed     = lower | upper [ "(" ".." ")" ] ;
 type-decl   = "type" upper [ "<" lower { "," lower } ">" ]
@@ -4108,7 +4189,8 @@ of such a run but the last belongs to the `module-name`. A `foreign` stands
 only in a file of the
 [standard library](#foreign-functions), every `param` of one has its type,
 and `foreign` is a `lower` everywhere else. Every `param` of an `operation`
-has its type too. `effect`, `uses` and `fits` are names outside those forms.
+has its type too. `effect`, `uses`, `fits` and `test` are names outside
+those forms.
 A `lower` in a `requirement` or before `fits` is an effect variable and
 cannot start with `_`. At most one `requirement` inside the parentheses of
 [a bound](#bounds-on-effect-variables) is an effect variable. An
@@ -4308,15 +4390,15 @@ Limits that come from the JavaScript backend, not from the language:
   a very small one, the way JavaScript does: `1e+21`, `1e-7`. Neither is a
   [literal](#types-and-literals), which writes them `1.0e21` and `1.0e-7`.
 
-`midnite test` writes the modules of the program into a temporary directory
-as well, without the entry if that is a script, which no example can see.
-Beside them goes a module for the [examples](#running-the-examples) of each
-module that has some, as in `Geometry.Shape.examples.mjs`. It imports that
-module as any file would, and holds a function for each example and one for
-each side of an example that is an `==`, under names with a `$` in them. A
-small module calls them one by one and writes which did not give `true`,
-and the script that `midnite run` uses starts it on the thread with the
-larger stack. `midnite build` emits none of this either.
+`midnite test` writes a temporary build with a function for each selected
+[test or example](#tests-and-examples). A test goes in its own file's ES
+module, even for a script. An example goes in a separate module, as in
+`Geometry.Shape.examples.mjs`, that imports the documented module as any
+client would. The runner imports the test helpers and passes them as
+arguments to the test functions, so a helper that imports the module under
+test creates no cycle. The launcher of `midnite run` starts the runner
+with Node.js on the thread with the larger stack, without host handlers.
+`midnite build` emits none of this.
 
 `midnite run` writes the modules of the program into a temporary directory of
 its own, beside a small module that imports the entry, and removes the
@@ -4492,6 +4574,16 @@ type Shape =
   says to put the text into the doc comment of the type, so that none is
   written there and lost.
 
+### Property testing and fuzzing
+
+Both are planned as first-party parts of `midnite test`, maintained with
+the compiler and standard library. Neither is built yet. A property will
+have a stable name like a [named test](#named-tests) and run on generated
+inputs. Selecting fewer cases must not change its inputs. A failure should
+show the input, how to replay it and a smaller counterexample when the
+runner can find one within its budget. The syntax and generator API are
+not settled. See [the design constraints](decisions.md#why-tests-are-this-way).
+
 ### Not designed yet
 
 Type aliases, patterns in place of a parameter, conditions and alternatives
@@ -4511,8 +4603,5 @@ yet: its first rule would ask for the `?` at the end of a
 [doc comment](#doc-comments): tags such as `@since`, a link to a name that
 the compiler checks, an example that sees more than its own module, an
 example of what a module keeps to itself, and a piece of a program that is
-checked as the examples are. [`midnite test`](#running-the-examples) runs
-examples and nothing else: a test that is written in the file of the code,
-and sees what the module keeps to itself, is not designed. The open
-questions for
-some of these are in [decisions.md](decisions.md).
+checked as the examples are. The open questions for some of these are in
+[decisions.md](decisions.md).

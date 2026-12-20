@@ -188,15 +188,18 @@ raise it instead of working around the rule.
   imports the module, so a message is the one that such a file gets. Where
   it would speak of an import or name a declaration, it speaks of the
   example. `Docs.Reference` says which examples a page has.
-- To be run, the examples of a module are a file. The type checker gives
-  them back as one, a script that nobody wrote: it has the imports of an
-  example and a function for each, `example$1`, and for one that is an `==`
-  a function for each side with the type of the two. The backend compiles
-  that file like any other, beside the module, and writes a runner that
-  calls each example on its own and prints a line for each that is not
-  `True`. `midnite test` reads those lines and reports each as a
-  diagnostic, where the example is written. Nothing in a compiled program
-  knows of examples.
+- A named test, `test "name" = expression`, is a pure `Bool` in its file's
+  finished private scope. Tests go at the end of a file by convention.
+  Only `midnite test` follows a `test import` and checks the tests. The
+  loader keeps the additional modules separate: a helper can import the
+  module under test without a cycle. Only ordinary imports lead to more
+  tests and examples.
+- The type checker gives the backend a `suite` of tests or examples with
+  the locations and types of the comparisons that can decide each case.
+  Examples go in a module of their own. Tests go in the module of their
+  file, with their additional imports passed by the runner. Each case is
+  called on its own. A failed comparison shows the values already computed,
+  never a second evaluation. None of this goes into an ordinary build.
 - The lexer never fails; invalid input becomes an error token that the parser
   reports. Expressions are parsed with a Pratt parser.
 - A `<` after the name of a type opens what the type is applied to. Nothing

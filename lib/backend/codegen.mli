@@ -228,36 +228,26 @@ val launcher : string
     with a non-zero exit code: an operation with no answer, a stack that is full
     all the same, or memory that has run out. *)
 
-type examples = {
-  runner : string;
-      (** The source of an ES module for Node.js that runs the examples, for the
-          directory of the output. {!launcher} is what runs it. *)
+type tests = {
+  runner : string;  (** An ES module for Node.js, run by {!launcher}. *)
   modules : (string * string) list;
-      (** Every other module of the output: where its file goes from the
-          directory of the output, and its source. These are the modules of the
-          program, as {!generate_program} writes them, and one for the examples
-          of each module that has some, beside them, as in
-          ["Geometry.Shape.examples.mjs"]. A script is not among them: no
-          example sees one. *)
+      (** Every other ES module, by path relative to the runner. Named tests
+          belong to their defining file. Doc examples have their own modules
+          beside the program, as in ["Geometry.Shape.examples.mjs"]. *)
 }
-(** The examples in the doc comments of a program, as ES modules. *)
+(** A test run, with no host handlers or invocation of [main]. *)
 
-val generate_examples :
+val generate_tests :
   Type_checker.program ->
-  Type_checker.examples list ->
-  (examples, Diagnostics.t) result
-(** [generate_examples program examples] is the ES modules that run [examples],
-    which are examples of the doc comments of [program], as
-    {!Semantics.Type_checker.check_examples} gives them for each module.
+  Type_checker.suite list ->
+  (tests, Diagnostics.t) result
+(** [generate_tests program suites] gives each case a function of its own in a
+    temporary build. The runner passes the additional imports of a test as
+    arguments; the file itself never depends on them.
 
-    The runner calls every example, each on its own, and writes a line for each
-    one that is not [True], with a tab between the parts of the line. The first
-    part is the number of the example among all of [examples], from 0. Then:
-
-    - [false], for an example that is [False]. If the example is an [==], its
-      two sides follow, the left one first, each printed the way the example
-      would write it;
-    - [stopped] and a message, for an example that stops the program, as a
-      division by zero does or a recursion that is too deep.
-
-    It writes nothing when every example is [True]. *)
+    In order, the runner writes a tab-separated line for each failure: the index
+    of the case (from 0), [false] or [stopped], then the index of the site. For
+    [false] at a comparison it adds the left and right values and a difference
+    (possibly empty), or [unavailable] if printing failed. For [stopped] it adds
+    a message; the site can be [-] if none was active. A final line has [done]
+    and the total number of cases. *)

@@ -1,0 +1,27 @@
+module Evidence exposing (echo)
+
+test import Task as T
+
+## Return the text unchanged.
+##
+## ```
+## let got = Evidence.echo("\u{85}") in
+##   False or got == "\u{2028}"
+## ```
+fun echo(text) = text
+
+# A failed comparison must not turn into a failed attempt to print it.
+test "the difference is beyond the search budget" =
+  List.range(1, ~through = 100000) == List.range(1, ~through = 99999)
+
+test "even a shared list can be unequal to itself" =
+  let values = [0.0 /. 0.0] in values == values
+
+test "each side can suspend inside a simulation" =
+  let
+    fun wait(n) = let Unit = T.sleep(n) in [n]
+    fun trial(n) = T.simulate(fn () -> wait(n))
+  in
+  trial(3) == trial(4)
+
+test "ordering still goes by characters" = "🙂" > "\u{FFFF}"

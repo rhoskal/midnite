@@ -10,6 +10,7 @@ module Indexer exposing
 
 import File
 import Task
+test import Memory as M
 
 type Problem =
   | Reading(File.Error)
@@ -134,3 +135,17 @@ fun update() =
   action
   |> Option.map(apply)
   |> Option.with_default(~fallback = Ok(Unchanged))
+
+test "the summary stops at the first blank doc line" =
+  summary(["## Two", "## lines.", "##", "## Details."], ~taken = []) == "Two lines."
+
+test "the second update does not rewrite the page" =
+  let
+    files = M.put(M.empty, ~path = "stdlib/A.nite", ~text = "## First.")
+    fun twice() = [update(), update()]
+    fun counted() = M.count_writes(twice)
+    Pair(changes, final) = Task.simulate(fn () -> M.with_files(files, counted))
+    page = "# The standard library\n\n- [A](A.md): First.\n"
+  in
+  changes == Pair([Ok(Updated), Ok(Unchanged)], 1) and
+  final == M.put(files, ~path = target, ~text = page)

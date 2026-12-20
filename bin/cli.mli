@@ -49,6 +49,14 @@ val compile :
     with the line it is about from the file it is about, and the result is a
     short [Error] saying that compilation failed. *)
 
+val compile_tests :
+  emit:(Semantics.Type_checker.program -> ('a, Common.Diagnostics.t) result) ->
+  string ->
+  ('a * (Common.Diagnostics.t -> unit), string) result
+(** As {!compile}, also loading the dependencies of the tests. The second result
+    reports a failure against the sources that were compiled, without reading
+    any file a second time. *)
+
 val source : string -> string option
 (** [source path] is the text of the file that a diagnostic names as [path]: a
     file of the standard library, which is inside the compiler, or a file that

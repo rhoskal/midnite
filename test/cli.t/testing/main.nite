@@ -1,0 +1,5 @@
+import Counter
+
+main = Counter.zero
+
+test "the script can use its own main" = main == Counter.zero

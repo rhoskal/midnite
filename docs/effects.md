@@ -13,7 +13,8 @@ built. The JavaScript backend compiles operations and passes
 [console input and output](language.md#the-console),
 [file operations](language.md#files-and-permissions), timers and
 [a scheduler](#structured-concurrency). File access is denied by default.
-See the [milestones](#implementation-plan).
+[`midnite test`](language.md#tests-and-examples) runs pure tests of the
+same programs under explicit handlers. See the [milestones](#implementation-plan).
 
 A function can need a filesystem and it can fail. Those are two different
 facts. A caller can supply the filesystem, deal with the failure, do both or
@@ -954,6 +955,13 @@ for every instantiation.
      turns. A race cancels and joins losers, including their cleanup.
    - The console and file host support overlapping waits. The indexer
      reads concurrently but reports the first error in file name order.
+7. **[First-class testing](language.md#tests-and-examples) (built).**
+   - A named test can call `Cli.run(main)` in the command's own file.
+     It must handle all the requirements of the call, just like any other
+     pure expression. The test runner supplies no host or clock.
+   - [Test imports](language.md#test-imports) let a test use shared handlers
+     without making them dependencies of the command. Use `Task.simulate`
+     explicitly for concurrency and virtual time.
 
 ### Calling convention
 
@@ -1008,6 +1016,46 @@ register, specialize a known call or omit an unused argument without
 changing which handler answers an operation.
 
 ## Regression cases and evidence
+
+### Testing an action
+
+The [update command](../test/cli.t/index/Update.nite) imports `Task` and
+[the in-memory filesystem](../test/cli.t/index/Memory.nite) as `M` only
+for its tests. Run `midnite test test/cli.t/index/Update.nite` to exercise
+its real `main` without file permissions:
+
+```midnite
+test "a denied write is attempted once and explained" =
+  let
+    fun launch() = Cli.run(main)
+    fun counted() = M.count_writes(launch)
+    fun denied() = M.deny_writes(counted)
+  in
+  Task.simulate(fn () -> M.with_sources([], denied)) ==
+    Pair(Cli.Failure("Cannot write docs/library/index.md: permission denied."), 1)
+```
+
+The counter forwards the write to the handler that denies it. The test
+checks both the exit and the attempt. The file handlers go **inside**
+`Task.simulate`: its callback can need only `Task.Concurrent` and `Task.Wait`.
+The [interactive greeting](../test/cli.t/command/Ask.nite) needs no scheduler;
+it checks that a failed prompt prevents even an attempt to read.
+
+Take care when tracing concurrent operations. A stateful answer that
+records a read and forwards it keeps its turn while the read waits. Two
+overlapping reads of four and three milliseconds would meet a five-millisecond
+deadline. Through that handler they can take seven. To observe requests
+without serializing the reads, forward from a stateless answer and record
+the request in a separate stateful operation that returns immediately.
+A request is not evidence of completion. To observe cleanup even on
+cancellation, record it in `Task.ensure`.
+
+One simulation checks one deterministic schedule. It cannot establish
+that every schedule works, and a virtual timeout cannot stop a job that
+never yields. Keep host tests for real permissions, streams, interrupts
+and process exit status.
+
+### Compiler and host tests
 
 The [CLI tests](../test/cli.t/run.t) run the greeting once on its own,
 [capture](../test/cli.t/command/capture.nite) the line, and

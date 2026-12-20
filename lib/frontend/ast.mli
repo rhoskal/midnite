@@ -377,12 +377,22 @@ type effect_decl = {
 }
 (** [effect Read = fun read(path : String) : String end]. *)
 
+type test_decl = {
+  title : string located;  (** The literal as decoded, not a name in scope. *)
+  body : expr;
+  location : Location.t;
+}
+(** [test "a name" = expression]. The expression is not an initializer. *)
+
 type program = {
   header : header option;
       (** The header, for a file that has one. A file without one is a script:
           nothing can import it. *)
   effects : effect_decl list;  (** Effect groups, in source order. *)
-  imports : import list;  (** The imports, in source order. *)
+  imports : import list;  (** The ordinary imports, in source order. *)
+  test_imports : import list;
+      (** Qualified imports for this file's tests only. *)
+  tests : test_decl list;  (** Named tests, in source order. *)
   types : type_decl list;  (** The type declarations, in source order. *)
   foreign : foreign_decl list;  (** The foreign functions, in source order. *)
   declarations : decl list;  (** The functions and values, in source order. *)

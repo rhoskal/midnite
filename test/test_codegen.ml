@@ -611,7 +611,17 @@ export { console, process, main };
 let test_runner_shows_declared_types () =
   let script = runner "type Slot<a> = Full(a) | Empty\nmain = Full(1.5)" in
   let suffix =
-    {|function $show(value, type, types) {
+    {|function $fill(type, part) {
+  if (typeof part === "number") {
+    return type[part + 1];
+  }
+  return typeof part === "string" ? part : part.map((each) => $fill(type, each));
+}
+
+function $show(value, type, types, budget) {
+  if (budget) {
+    budget.nodes--;
+  }
   if (type === "Int") {
     return String(value);
   }
@@ -626,7 +636,13 @@ let test_runner_shows_declared_types () =
     const escape = (character) =>
       escapes[character] ??
       "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
-    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
+    let suffix = '"';
+    if (budget && value.length > 256) {
+      const split = value.codePointAt(255) > 0xffff;
+      value = value.slice(0, split ? 255 : 256);
+      suffix += "…";
+    }
+    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + suffix;
   }
   if (type === "Char") {
     const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
@@ -645,22 +661,26 @@ let test_runner_shows_declared_types () =
   if (type[0] === "List") {
     const elements = [];
     for (let rest = value; rest.$ === "::"; rest = rest.$1) {
-      elements.push($show(rest.$0, type[1], types));
+      if (budget && budget.nodes <= 0) {
+        elements.push("…");
+        break;
+      }
+      elements.push($show(rest.$0, type[1], types, budget));
     }
     return "[" + elements.join(", ") + "]";
   }
-  const fill = (part) => {
-    if (typeof part === "number") {
-      return type[part + 1];
-    }
-    return typeof part === "string" ? part : part.map(fill);
-  };
   const [written, parts, names] = types[type[0]][value.$];
-  const carried = parts.map(
-    (part, index) =>
+  const carried = [];
+  for (const [index, part] of parts.entries()) {
+    if (budget && budget.nodes <= 0) {
+      carried.push("…");
+      break;
+    }
+    carried.push(
       (names ? names[index] + " = " : "") +
-      $show(value["$" + index], fill(part), types),
-  );
+      $show(value["$" + index], $fill(type, part), types, budget),
+    );
+  }
   if (carried.length === 0) {
     return written;
   }
@@ -859,6 +879,27 @@ let test_library_functions_are_loops () =
         true (functions > 0))
     [ "List"; "String" ]
 
+(* Test bodies and their dependencies, even invalid ones, contribute no
+   code to a build, including the modules and helpers it needs. *)
+let test_ordinary_output () =
+  let compile imports tests =
+    let program =
+      checked_program
+        [
+          ("A.nite", "module A exposing (n)\n" ^ imports ^ "\nn = 1\n" ^ tests);
+          ("main.nite", "import A\nmain = Some(A.n)\n" ^ tests);
+        ]
+    in
+    match Codegen.generate_run ~entry:"main.mjs" program with
+    | Ok (compiled, runner) -> (compiled.entry, compiled.modules, runner)
+    | Error diagnostic -> fail diagnostic.message
+  in
+  check
+    (triple string (list (pair string string)) string)
+    "byte for byte" (compile "" "")
+    (compile "test import Missing\ntest import Task"
+       {|test "not in the build" = Missing.value == [1 div 0] test "bad" = 42|})
+
 (* A program whose modules have examples: a module in a directory, one that
    imports it, one with no example, and the script that is its entry. *)
 let with_examples =
@@ -906,7 +947,7 @@ let examples files =
     Result.bind
       (Docs.Reference.check_examples ~library program
          (Docs.Reference.of_program program))
-      (Codegen.generate_examples program)
+      (Codegen.generate_tests program)
   with
   | Error diagnostic -> fail diagnostic.message
   | Ok compiled -> compiled
@@ -937,39 +978,23 @@ import * as $Geometry$Shape from "./Geometry/Shape.mjs";
 |}
          )
        of_shape);
-  check bool "an example is a function, and so is each side of an `==`" true
+  check bool "one function per example evaluates each operand just once" true
     (String.ends_with
        ~suffix:
          {|
-function example$1() {
-  return $Geometry$Shape.side($Geometry$Shape.Square(2)) === 2;
+function $case1($at) {
+  return $at(0)($Geometry$Shape.side($Geometry$Shape.Square(2)), 2, ($left, $right) => $left === $right);
 }
 
-function left$1() {
-  return $Geometry$Shape.side($Geometry$Shape.Square(2));
+function $case2($at) {
+  return $at(0)($Geometry$Shape.side($Geometry$Shape.Dot), 1, ($left, $right) => $left < $right);
 }
 
-function right$1() {
-  return 2;
+function $case3($at) {
+  return $at(0)($Geometry$Shape.sides, $list([$Option.Some($Geometry$Shape.Dot)]), ($left, $right) => $equal($left, $right));
 }
 
-function example$2() {
-  return $Geometry$Shape.side($Geometry$Shape.Dot) < 1;
-}
-
-function example$3() {
-  return $equal($Geometry$Shape.sides, $list([$Option.Some($Geometry$Shape.Dot)]));
-}
-
-function left$3() {
-  return $Geometry$Shape.sides;
-}
-
-function right$3() {
-  return $list([$Option.Some($Geometry$Shape.Dot)]);
-}
-
-export { example$1, left$1, right$1, example$2, example$3, left$3, right$3 };
+export { $case1, $case2, $case3 };
 |}
        of_shape)
 
@@ -978,10 +1003,10 @@ let test_examples_runner () =
   check bool "imports the examples of each module" true
     (String.starts_with
        ~prefix:
-         {|// Runs the examples of a program that the Midnite compiler made.
+         {|// Runs the tests and examples of a program that the Midnite compiler made.
 
-import * as $examples1 from "./Geometry.Shape.examples.mjs";
-import * as $examples2 from "./Plain.examples.mjs";
+import * as $suite1 from "./Geometry.Shape.examples.mjs";
+import * as $suite2 from "./Plain.examples.mjs";
 |}
        runner);
   check bool
@@ -993,24 +1018,19 @@ import * as $examples2 from "./Plain.examples.mjs";
 
 const $types2 = {};
 
-const $examples = [[$examples1.example$1, $examples1.left$1, $examples1.right$1, "Int", $types1], [$examples1.example$2], [$examples1.example$3, $examples1.left$3, $examples1.right$3, ["List", ["Option", ["Geometry.Shape.Shape"]]], $types1], [$examples2.example$1, $examples2.left$1, $examples2.right$1, "Int", $types2]];
+const $cases = [[$suite1.$case1, [], [["Int", true]], $types1], [$suite1.$case2, [], [["Int", false]], $types1], [$suite1.$case3, [], [[["List", ["Option", ["Geometry.Shape.Shape"]]], true]], $types1], [$suite2.$case1, [], [["Int", true]], $types2]];
 |}
        runner);
   check bool "calls each on its own, and says which is not True" true
     (contains
        {|  try {
-    if (example()) {
-      continue;
-    }
-    said = left
-      ? ["false", $show(left(), type, types), $show(right(), type, types)]
-      : ["false"];
+    answer = run(at, ...fixtures);
   } catch (error) {|}
        runner);
   check bool "a full stack is said the way the launcher says it" true
     (contains
        {|error instanceof RangeError && /call stack/.test(error.message)
-        ? "the recursion went too deep for the JavaScript stack"|}
+      ? "the recursion went too deep for the JavaScript stack"|}
        runner)
 
 let () =
@@ -5310,6 +5330,8 @@ export { main };
         ] );
       ( "examples",
         [
+          test_case "tests never change ordinary code" `Quick
+            test_ordinary_output;
           test_case "are a module for each module that has some" `Quick
             test_examples_are_modules;
           test_case "are run by a module of their own" `Quick

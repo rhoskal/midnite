@@ -758,53 +758,44 @@ let test_examples_come_back () =
         [
           ( "T",
             [
-              ("T.nite:8:4 example$1", Some "left$1 right$1 Int");
-              ("T.nite:9:4 example$2", None);
-              ( "T.nite:15:4 example$3",
-                Some "left$3 right$3 List<Option<T.Size>>" );
-              ("T.nite:16:4 example$4", None);
+              ("T.nite:8:4 #1", Some "== Int");
+              ("T.nite:9:4 #2", Some "< Int");
+              ("T.nite:15:4 #3", Some "== List<Option<T.Size>>");
+              ("T.nite:16:4 #4", Some "/= List<Option<T.Size>>");
             ] );
         ]
         (List.map
-           (fun (examples : Type_checker.examples) ->
-             ( examples.of_module,
+           (fun (suite : Type_checker.suite) ->
+             let name =
+               match suite.owner with
+               | Examples name -> name
+               | Tests _ -> fail "expected examples"
+             in
+             ( name,
                List.map
-                 (fun (example : Type_checker.example) ->
-                   ( Printf.sprintf "%s:%d:%d %s" example.written_at.filename
-                       example.written_at.position.line
-                       example.written_at.position.column example.runs,
+                 (fun (case : Type_checker.test_case) ->
+                   let site =
+                     match case.sites with
+                     | [ site ] -> site
+                     | _ -> fail "expected one result site"
+                   in
+                   ( Common.Location.to_string site.at ^ " #" ^ case.label,
                      Option.map
-                       (fun (sides : Type_checker.sides) ->
-                         Printf.sprintf "%s %s %s" sides.left sides.right
-                           (Type_checker.string_of_ty sides.compared))
-                       example.sides ))
-                 examples.each ))
-           examples);
-      check (list string)
-        "the file of the examples has a function for each, which takes nothing"
-        [
-          "fun example$1() : Bool";
-          "fun left$1() : Int";
-          "fun right$1() : Int";
-          "fun example$2() : Bool";
-          "fun example$3() : Bool";
-          "fun left$3() : List<Option<T.Size>>";
-          "fun right$3() : List<Option<T.Size>>";
-          "fun example$4() : Bool";
-        ]
-        (List.concat_map
-           (fun (examples : Type_checker.examples) ->
-             Type_checker.signatures examples.file)
+                       (fun (op, ty) ->
+                         Ast.binary_op_symbol op ^ " "
+                         ^ Type_checker.string_of_ty ty)
+                       site.comparison ))
+                 suite.each ))
            examples);
       check
         (list (list string))
         "and the imports of an example: what every file has, and its module"
         [ List.map fst Loader.defaults @ [ "T" ] ]
         (List.map
-           (fun (examples : Type_checker.examples) ->
+           (fun (examples : Type_checker.suite) ->
              List.map
                (fun (import : Type_checker.import) -> import.module_name)
-               examples.file.imports)
+               examples.imports)
            examples)
 
 (* A script exposes nothing, so an example in one of its doc comments is one

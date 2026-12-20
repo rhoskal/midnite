@@ -1451,16 +1451,9 @@ someone will want to reopen.
   refuse the file that reaches everything. Its own doc comments are where
   the rule for what a module keeps to itself applies: no file can import a
   script, so an example there would be a line that looks run and is not.
-- **An example that is `False` shows the two sides of its `==`,** which is
-  what its reader wants to know. Rust needs `assert_eq!` for that, a second
-  form beside `assert!`. Here the form is the `==` that an example most
-  often is already. The sides are worked out a second time, and only then:
-  what runs is the expression as it is compiled, so `True` means what it
-  means in a program, and nothing but the time can differ on the second
-  go.
-- **An example is a function that is called on its own.** As a value of its
-  module, one that stops the program would stop the loading of all of them,
-  and the report would be of the run and not of the example.
+- **An example runs like a [named test](#why-tests-are-this-way).** The
+  difference is what is in scope, not what `True` means or what a failure
+  can show.
 - **An example of what a module keeps to itself is an error.** It cannot be
   written from outside, and the two other answers are worse. Left alone, it
   is a line that looks checked and is not, in the one place of a doc comment
@@ -1519,6 +1512,69 @@ someone will want to reopen.
   views that a module has, from its own file and from a file that uses it,
   and a page has one of each: the declaration is the author's, and the call
   is the reader's.
+
+## Why tests are this way
+
+- **A [test](language.md#named-tests) has a name but is not a binding.**
+  A string can say what should happen, as in Zig, and gives the command
+  something to select. A named function would need a naming convention
+  and an answer to who can call it. Tests share the file's private scope,
+  as in Rust. They need neither a place in the header nor a way to import
+  another module's `main`: test the command in its own file.
+- **`test import` is a dependency of the tests, not of the file.** A
+  helper that builds sample values of `Counter.Count` must import `Counter`.
+  An ordinary import of that helper in `Counter` would close a cycle. Even
+  without a cycle, dropping tests after checking the file is too late:
+  another constructor in scope can change which type a field name picks,
+  and an unused ordinary import still initializes a module. Finish checking
+  the program first. Give the tests the extra modules by name only, so no
+  bare name in the file can change its meaning. Follow ordinary imports for
+  discovery too: using a helper should not bring in its own tests and all
+  the helpers they use.
+- **The answer is a `Bool`, not an assertion effect.** An `Err` or a
+  `Cli.Failure` can be just the answer wanted. An assertion operation
+  would add a requirement to the code under test, need an answer inside
+  `Task.simulate` and raise questions about the order of failures in
+  concurrent jobs. Return the observations as data and compare them after
+  the handlers finish. The same expression works outside a test.
+- **Keep the operands, not a way to run them again.** After `==` gives
+  `False` a function given that `Bool` cannot show the two values or say
+  where they came from. The compiler can. It uses the ordinary comparison
+  and keeps what it compared. A failed comparison of two simulations
+  should cost two simulations, not four. Follow only expressions that can
+  decide the case: a false condition of an `if` is not a failed test.
+- **A case is a separate call.** As a top-level value, a test that stops
+  the program would prevent every other one from running. The compiler
+  knows the cases, their types and their source locations before it makes
+  any JavaScript. A native backend can use the same information and a table
+  of calls. Neither needs to search exports or interpret a stack trace.
+
+### First-party property testing and fuzzing
+
+These are planned parts of Midnite, not work left to a third-party test
+framework. The compiler team will maintain the generators and shrinkers
+with the standard library and the execution and replay support with
+`midnite test`. The [surface syntax](language.md#property-testing-and-fuzzing)
+is still open. The constraints on the design are:
+
+- Use the same case identity, private scope, selection and failure reporting
+  as for one example input. A generated case needs a typed input and a
+  repeatable call, not a list of eagerly computed `Bool`s. A fresh call
+  also gives a simulation or stateful handler a fresh start.
+- Derive an input stream from a seed and the case's identity, not its place
+  in a run. Record the seed, trial, size and generator version for replay.
+  Keep the failing input itself: a seed may not reproduce it after a change
+  to the generator. A fuzz run should be able to replay a saved input
+  directly, without repeating the search.
+- Bound trials, discarded inputs and shrinking. Giving up before enough
+  inputs have been tried is different from passing. Report the original
+  counterexample and the best smaller one found that preserves the failure.
+  Trying a new candidate is another invocation; displaying its failure is
+  not. Turn a useful counterexample into a named regression test.
+- Generating latencies and cancellation points already exercises many
+  outcomes with the same simulated scheduler. Exploring scheduling choices
+  themselves would need a separate record of those choices for replay. A
+  seed must not silently change the meaning of `Task.simulate`.
 
 ## Grammar constraints
 
@@ -1969,10 +2025,6 @@ as chosen parses without conflicts. These are the walls nearby:
   also rewrites, since this rule is a rename that touches every caller; and
   whether what a linter finds is an error for the commands that compile. The
   compiler has no warnings, and that should not change by the back door.
-- **Reading `main` from another module.** It cannot be imported, so a test
-  cannot look at `App.main` and has to test the functions that `main` is
-  built from. Whether that is enough for a [managed program](effects.md)
-  remains to be seen. Allowing the import later breaks no program.
 - **Tags in a doc comment.** Wanted, and not designed. The first would say
   since which version something is there and that it should no longer be
   used, and neither has a reader yet: the version of the library is the
@@ -1993,12 +2045,3 @@ as chosen parses without conflicts. These are the walls nearby:
   comment of a script; and a link to a name that the compiler checks, where
   a name between backticks is code and nothing more. Not on this list,
   because nothing is designed: an example of something that fails.
-- **Tests beside examples.** `midnite test` runs the examples of the doc
-  comments, and an example sees only what a module exposes. Wanted: a test
-  that is written in the file of the code, as Rust has them, and so can
-  check what the module keeps to itself. Open: its syntax, where a `test`
-  with a name in front of an expression is the first idea; whether it is a
-  `Bool` as an example is, which is the stricter start; whether it may
-  import a module that its file does not, which is where imports could
-  form a cycle; that a build leaves it out; and what a test of something
-  with effects is, which waits for effects as much as `main` does.

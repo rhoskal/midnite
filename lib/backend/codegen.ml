@@ -59,6 +59,8 @@ type context = {
       (** The modules whose ES module the file reaches into. *)
   temporaries : int ref;
       (** How many names have been made up in the declaration being compiled. *)
+  sites : (Location.t, int * Type_checker.site) Hashtbl.t option;
+      (** Only in a test or example: the expressions that can decide it. *)
 }
 
 (* A general call passes the handlers on. A new frame takes them as its
@@ -666,7 +668,59 @@ and parts context target tests (patterns : Ast.pattern list) =
     (tests, [])
     (List.mapi (fun index pattern -> (index, pattern)) patterns)
 
+(* Whether or not a test keeps the operands, the operation on the two
+   values is the same, including structural equality and text ordering. *)
+let binary context (at : Location.t) op left right =
+  let span = (at.span.start, at.span.stop) in
+  let apply left right =
+    match binary_op op with
+    | Operator op -> Js.Binary (op, left, right)
+    | Helper wanted -> Js.Call (helper context wanted, [ left; right ])
+  in
+  match op with
+  | (Eq | NotEq) when Hashtbl.mem context.structural span ->
+      let equal = Js.Call (helper context Runtime.Equal, [ left; right ]) in
+      if op = Eq then equal else Js.Unary (Js.Not, equal)
+  | (Lt | LtEq | Gt | GtEq) when Hashtbl.mem context.by_characters span ->
+      (* JavaScript orders two strings by their UTF-16 units, not by
+         characters. Ask the operator about the sign of the answer. *)
+      apply
+        (Js.Call (helper context Runtime.Compare, [ left; right ]))
+        (Js.Number "0")
+  | _ -> apply left right
+
+let site context (expr : Ast.expr) =
+  match context.sites with
+  | None -> None
+  | Some sites -> Hashtbl.find_opt sites expr.location
+
+(* [$at] marks the site before the operands are evaluated. Its result takes
+   the values in their usual order, applies the compiled comparison once,
+   and keeps the values if it is false. A predicate just gives its Bool. *)
 let rec expression context (expr : Ast.expr) : Js.expr =
+  match site context expr with
+  | None -> ordinary context expr
+  | Some (index, site) ->
+      let record =
+        Js.Call (Js.Ident "$at", [ Js.Number (string_of_int index) ])
+      in
+      let arguments =
+        match (site.comparison, expr.node) with
+        | Some (op, _), Binary (_, left, right) ->
+            let compare =
+              binary context expr.location op (Js.Ident "$left")
+                (Js.Ident "$right")
+            in
+            [
+              expression context left;
+              expression context right;
+              Js.Arrow ([ "$left"; "$right" ], Js.Expression compare);
+            ]
+        | _ -> [ ordinary context expr ]
+      in
+      Js.Call (record, arguments)
+
+and ordinary context (expr : Ast.expr) : Js.expr =
   match expr.node with
   | Int n -> integer expr.location n
   | Char character ->
@@ -699,29 +753,6 @@ let rec expression context (expr : Ast.expr) : Js.expr =
   | Unary ((Negate | NegateFloat), operand) ->
       Js.Unary (Js.Negate, expression context operand)
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
-  | Binary (((Eq | NotEq) as op), left, right)
-    when Hashtbl.mem context.structural
-           (expr.location.span.start, expr.location.span.stop) ->
-      let equal =
-        Js.Call
-          ( helper context Runtime.Equal,
-            [ expression context left; expression context right ] )
-      in
-      if op = Eq then equal else Js.Unary (Js.Not, equal)
-  | Binary (((Lt | LtEq | Gt | GtEq) as op), left, right)
-    when Hashtbl.mem context.by_characters
-           (expr.location.span.start, expr.location.span.stop) -> (
-      (* JavaScript's own operators order two strings by their UTF-16 units,
-         which is not the order of their characters. The helper says which of
-         the two comes first, and the operator asks that of its answer. *)
-      let compared =
-        Js.Call
-          ( helper context Runtime.Compare,
-            [ expression context left; expression context right ] )
-      in
-      match binary_op op with
-      | Operator op -> Js.Binary (op, compared, Js.Number "0")
-      | Helper _ -> invalid_arg "Codegen: a comparison that is a helper")
   | Binary (Concat, _, _) -> (
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
@@ -737,12 +768,10 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (fun text part -> Js.Binary (Js.Add, text, part))
             first rest
       | [] -> invalid_arg "Codegen: nothing to join")
-  | Binary (op, left, right) -> (
+  | Binary (op, left, right) ->
       let left = expression context left in
       let right = expression context right in
-      match binary_op op with
-      | Operator op -> Js.Binary (op, left, right)
-      | Helper wanted -> Js.Call (helper context wanted, [ left; right ]))
+      binary context expr.location op left right
   | Access (value, field) -> (
       (* The type of the value says which field this is, and only the type
          checker knows the type. *)
@@ -913,6 +942,8 @@ and arrow context params definition =
    that grows with the square of its length. *)
 and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
   match (expr.node, loop) with
+  | _ when Option.is_some (site context expr) ->
+      [ Js.Return (expression context expr) ]
   | (Call _ | Pipe _), Some loop when Option.is_some (calls loop.callee expr) ->
       turn context loop (Option.get (calls loop.callee expr))
   | (Call _ | Pipe _), _ -> [ Js.Return (call context ~tail:true expr) ]
@@ -1172,13 +1203,9 @@ let only_constructors (declarations : Type_checker.type_declaration list) =
       | _ -> None)
     declarations
 
-(* The ES module for one file, and the modules whose ES modules it imports.
-   [others] is the files of its program, which say how the values it gets from
-   them are built. [down] is how many directories the ES module is written
-   below the one that holds the program, which is where its imports start
-   from. *)
-let program ~(others : Type_checker.checked list) ~implementations ~down
-    (checked : Type_checker.checked) : Js.stmt list * string list =
+(* The context of a file, or of the examples of a module. [others] says
+   how the values that it gets from other modules are built. *)
+let context ~others ~implementations ~own ~imports ~types =
   let context =
     {
       helpers = ref [];
@@ -1189,32 +1216,15 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
       reads = Hashtbl.create 16;
       elsewhere = Hashtbl.create 16;
       called = Hashtbl.create 16;
-      own = checked.name;
+      own;
       implementations;
       handlers = None;
       suspends = ref false;
       used = Hashtbl.create 16;
       temporaries = ref 0;
+      sites = None;
     }
   in
-  List.iter
-    (fun (location : Location.t) ->
-      Hashtbl.replace context.structural
-        (location.span.start, location.span.stop)
-        ())
-    checked.structural_equalities;
-  List.iter
-    (fun (location : Location.t) ->
-      Hashtbl.replace context.by_characters
-        (location.span.start, location.span.stop)
-        ())
-    checked.text_orderings;
-  List.iter
-    (fun ((location : Location.t), index) ->
-      Hashtbl.replace context.reads
-        (location.span.start, location.span.stop)
-        index)
-    checked.field_reads;
   let note_fields prefix (declarations : Type_checker.type_declaration list) =
     List.iter
       (fun (declaration : Type_checker.type_declaration) ->
@@ -1227,7 +1237,7 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
           declaration.constructors)
       declarations
   in
-  note_fields "" checked.type_declarations;
+  note_fields "" types;
   List.iter
     (fun (other : Type_checker.checked) ->
       Option.iter
@@ -1237,7 +1247,7 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
     others;
   List.iter
     (fun only -> Hashtbl.replace context.alone only ())
-    (only_constructors checked.type_declarations);
+    (only_constructors types);
   List.iter
     (fun (other : Type_checker.checked) ->
       Option.iter
@@ -1255,7 +1265,57 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
         (fun identifier ->
           Hashtbl.replace context.elsewhere identifier import.module_name)
         (import.values @ import.constructors))
-    checked.imports;
+    imports;
+  context
+
+let note_locations context ~structural ~text ~fields =
+  let note table (location : Location.t) =
+    Hashtbl.replace table (location.span.start, location.span.stop) ()
+  in
+  List.iter (note context.structural) structural;
+  List.iter (note context.by_characters) text;
+  List.iter
+    (fun ((location : Location.t), index) ->
+      Hashtbl.replace context.reads
+        (location.span.start, location.span.stop)
+        index)
+    fields
+
+(* A name the source cannot use. A case is an invocation, never a value
+   initialized when a module loads. Fixtures come from the runner, not an
+   import of the owner: a fixture can itself depend on the owner. *)
+let hook index = Printf.sprintf "$case%d" (index + 1)
+
+let fixtures (suite : Type_checker.suite) =
+  match suite.owner with
+  | Examples _ -> []
+  | Tests _ ->
+      List.map (fun (i : Type_checker.import) -> i.module_name) suite.imports
+
+let cases context (suite : Type_checker.suite) =
+  List.iter
+    (fun (i : Type_checker.import) ->
+      Hashtbl.replace context.called i.called i.module_name)
+    suite.imports;
+  let params = "$at" :: List.map namespace (fixtures suite) in
+  List.mapi
+    (fun index (case : Type_checker.test_case) ->
+      note_locations context ~structural:case.structural_equalities
+        ~text:case.text_orderings ~fields:case.field_reads;
+      let sites = Hashtbl.create 8 in
+      List.iteri
+        (fun i (site : Type_checker.site) ->
+          Hashtbl.add sites site.at (i, site))
+        case.sites;
+      let context = { context with sites = Some sites; temporaries = ref 0 } in
+      let name = hook index in
+      ((name, name), Js.Function (name, params, body context None case.body)))
+    suite.each
+  |> List.split
+
+let definitions context (checked : Type_checker.checked) =
+  note_locations context ~structural:checked.structural_equalities
+    ~text:checked.text_orderings ~fields:checked.field_reads;
   let constructors =
     List.concat_map
       (fun (declaration : Type_checker.type_declaration) ->
@@ -1272,51 +1332,6 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
         context.temporaries := 0;
         declaration context decl)
       declarations
-  in
-  (* A module of the program is imported whether the file uses it or not: its
-     values are computed either way. No value of the standard library can
-     stop a program, so a module of it is imported where something of it is
-     used. *)
-  let imported =
-    List.filter_map
-      (fun (import : Type_checker.import) ->
-        let other =
-          List.find
-            (fun (other : Type_checker.checked) ->
-              other.name = Some import.module_name)
-            others
-        in
-        if other.standard && not (Hashtbl.mem context.used import.module_name)
-        then None
-        else Some other)
-      checked.imports
-  in
-  let imports =
-    match imported with
-    | [] -> []
-    | imported ->
-        (* The way from this ES module to the directory that holds the
-           program. *)
-        let up =
-          if down = 0 then "./"
-          else String.concat "" (List.init down (fun _ -> "../"))
-        in
-        [
-          Js.Import
-            (List.map
-               (fun (other : Type_checker.checked) ->
-                 let module_name = Option.get other.name in
-                 ( namespace module_name,
-                   (* The modules of the standard library are side by side. *)
-                   if checked.standard then "./" ^ module_name ^ ".mjs"
-                   else up ^ module_file other ))
-               imported);
-        ]
-  in
-  let helpers =
-    Runtime.all
-    |> List.filter (fun helper -> List.mem helper !(context.helpers))
-    |> List.map (fun helper -> Js.Raw (Runtime.source helper))
   in
   (* A module exports what its header exposes, and a file without a header
      everything. *)
@@ -1336,22 +1351,88 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
         if is_exposed identifier then Some (name identifier, exported identifier)
         else None)
       (List.map
-         (fun (constructor : Type_checker.constructor_declaration) ->
-           constructor.name)
+         (fun (c : Type_checker.constructor_declaration) -> c.name)
          constructors
       @ List.map fst operations
       @ List.map (fun decl -> (Ast.decl_name decl).node) declarations)
+  in
+  ( exports,
+    List.map constructor constructors @ List.map snd operations @ compiled )
+
+(* Finish an ES module. [down] counts the directories between it and the
+   directory of the program, which is where its imports start from. *)
+let assemble context ~others ~standard ~down ~imports (exports, compiled) =
+  (* A module of the program is imported whether the file uses it or not: its
+     values are computed either way. No value of the standard library can
+     stop a program, so a module of it is imported where something of it is
+     used. *)
+  let imported =
+    List.filter_map
+      (fun (import : Type_checker.import) ->
+        let other =
+          List.find
+            (fun (other : Type_checker.checked) ->
+              other.name = Some import.module_name)
+            others
+        in
+        if other.standard && not (Hashtbl.mem context.used import.module_name)
+        then None
+        else Some other)
+      imports
+  in
+  let imports =
+    match imported with
+    | [] -> []
+    | imported ->
+        (* The way from this ES module to the directory that holds the
+           program. *)
+        let up =
+          if down = 0 then "./"
+          else String.concat "" (List.init down (fun _ -> "../"))
+        in
+        [
+          Js.Import
+            (List.map
+               (fun (other : Type_checker.checked) ->
+                 let module_name = Option.get other.name in
+                 ( namespace module_name,
+                   (* The modules of the standard library are side by side. *)
+                   if standard then "./" ^ module_name ^ ".mjs"
+                   else up ^ module_file other ))
+               imported);
+        ]
+  in
+  let helpers =
+    Runtime.all
+    |> List.filter (fun helper -> List.mem helper !(context.helpers))
+    |> List.map (fun helper -> Js.Raw (Runtime.source helper))
   in
   let exports =
     match exports with [] -> [] | exports -> [ Js.Export exports ]
   in
   ( [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
-    @ imports @ helpers
-    @ List.map constructor constructors
-    @ List.map snd operations @ compiled @ exports,
+    @ imports @ helpers @ compiled @ exports,
     List.map
       (fun (other : Type_checker.checked) -> Option.get other.name)
       imported )
+
+let program ~others ~implementations ~down ~tests (file : Type_checker.checked)
+    =
+  let context =
+    context ~others ~implementations ~own:file.name ~imports:file.imports
+      ~types:file.type_declarations
+  in
+  let definitions = definitions context file in
+  let compiled =
+    match tests with
+    | None -> definitions
+    | Some suite ->
+        let exports, statements = definitions in
+        let hooks, tests = cases context suite in
+        (exports @ hooks, statements @ tests)
+  in
+  assemble context ~others ~standard:file.standard ~down ~imports:file.imports
+    compiled
 
 type compiled = {
   entry : string;
@@ -1368,14 +1449,22 @@ type compiled = {
    is part of it imports it. [roots] are the modules that the runner itself
    imports. A file comes after the modules it imports, so going from the last
    backwards meets every importer before what it imports. *)
-let sources ~roots ~(others : Type_checker.checked list) ~down
+let sources ?(tests = []) ~roots ~(others : Type_checker.checked list) ~down
     (files : Type_checker.checked list) =
   let implementations = implementations files in
   let sources =
     List.map
       (fun (file : Type_checker.checked) ->
+        let tests =
+          List.find_opt
+            (fun (suite : Type_checker.suite) ->
+              match suite.owner with
+              | Tests owner -> owner.name = file.name
+              | Examples _ -> false)
+            tests
+        in
         let statements, imported =
-          program ~others ~implementations ~down:(down file) file
+          program ~others ~implementations ~down:(down file) ~tests file
         in
         (file, Js.to_string statements, imported))
       files
@@ -1508,15 +1597,26 @@ program.on("error", (error) => {
    along, as {!described} puts it, with what every type of the program
    declares: for each constructor, by the name a value carries, the way it is
    written, the types of what it carries and, if that has names, the names.
-   Those types can mention the parameters of their type by number; [fill] puts
+   Those types can mention the parameters of their type by number; [$fill] puts
    the arguments of [type] in their place.
 
    A string is written as a literal, with its quotes and with the escapes that
    {!Frontend.Token.string_literal} writes, and a [Char], which is the number
    of its character here, as {!Frontend.Token.char_literal} writes it. A list
-   is walked in a loop, so that its length costs no stack. *)
+   is walked in a loop, so that its length costs no stack. Only the test
+   runner gives the printer a budget. *)
 let show =
-  {|function $show(value, type, types) {
+  {|function $fill(type, part) {
+  if (typeof part === "number") {
+    return type[part + 1];
+  }
+  return typeof part === "string" ? part : part.map((each) => $fill(type, each));
+}
+
+function $show(value, type, types, budget) {
+  if (budget) {
+    budget.nodes--;
+  }
   if (type === "Int") {
     return String(value);
   }
@@ -1531,7 +1631,13 @@ let show =
     const escape = (character) =>
       escapes[character] ??
       "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
-    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
+    let suffix = '"';
+    if (budget && value.length > 256) {
+      const split = value.codePointAt(255) > 0xffff;
+      value = value.slice(0, split ? 255 : 256);
+      suffix += "…";
+    }
+    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + suffix;
   }
   if (type === "Char") {
     const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
@@ -1550,22 +1656,26 @@ let show =
   if (type[0] === "List") {
     const elements = [];
     for (let rest = value; rest.$ === "::"; rest = rest.$1) {
-      elements.push($show(rest.$0, type[1], types));
+      if (budget && budget.nodes <= 0) {
+        elements.push("…");
+        break;
+      }
+      elements.push($show(rest.$0, type[1], types, budget));
     }
     return "[" + elements.join(", ") + "]";
   }
-  const fill = (part) => {
-    if (typeof part === "number") {
-      return type[part + 1];
-    }
-    return typeof part === "string" ? part : part.map(fill);
-  };
   const [written, parts, names] = types[type[0]][value.$];
-  const carried = parts.map(
-    (part, index) =>
+  const carried = [];
+  for (const [index, part] of parts.entries()) {
+    if (budget && budget.nodes <= 0) {
+      carried.push("…");
+      break;
+    }
+    carried.push(
       (names ? names[index] + " = " : "") +
-      $show(value["$" + index], fill(part), types),
-  );
+      $show(value["$" + index], $fill(type, part), types, budget),
+    );
+  }
   if (carried.length === 0) {
     return written;
   }
@@ -1849,139 +1959,269 @@ let generate_run ~entry (checked : Type_checker.program) =
       in
       (compile ~entry_in_place:false ~roots checked, runner))
 
-type examples = { runner : string; modules : (string * string) list }
+type tests = { runner : string; modules : (string * string) list }
 
 (* Where the ES module of the examples of [module_name] goes. A module of a
    program is written under a name with no dot in it, [Shape.mjs], so this is
    the file of none. *)
 let examples_file module_name = module_name ^ ".examples.mjs"
 
-(* Calls every example and says which is not [True], one to a line: its
-   number, from 0, then what happened and what there is to show of it, with a
-   tab between each two. [$show] writes no tab and no line break, and neither
-   does a message once its blanks are single spaces.
+let test_file (file : Type_checker.checked) =
+  match file.name with
+  | None -> "midnite-script.mjs"
+  | Some _ -> module_file file
 
-   Each example is called on its own, so that one which stops the program
-   stops nothing but itself. *)
-let run_examples =
-  Printf.sprintf
-    {|for (const [index, [example, left, right, type, types]] of $examples.entries()) {
-  let said;
-  try {
-    if (example()) {
-      continue;
-    }
-    said = left
-      ? ["false", $show(left(), type, types), $show(right(), type, types)]
-      : ["false"];
-  } catch (error) {
-    said = [
-      "stopped",
-      error instanceof RangeError && /call stack/.test(error.message)
-        ? "%s"
-        : String(error instanceof Error ? error.message : error).replace(/\s+/g, " "),
-    ];
+(* A difference explains a failed equality, never decides it. Walk bounded
+   prefixes only, even for two very long lists that differ at the end. *)
+let difference =
+  {|function $preview(value, type, types) {
+  const text = $show(value, type, types, { nodes: 48 });
+  if (text.length <= 512) {
+    return text;
   }
-  console.log([index, ...said].join("\t"));
+  return text.slice(0, text.codePointAt(511) > 0xffff ? 511 : 512) + "…";
 }
+
+function $difference(left, right, type, types) {
+  let remaining = 10000;
+  const truncated = "the search for the first difference was cut short";
+  const first = (a, b, type, path) => {
+    if (--remaining < 0 || path.length > 400) {
+      return truncated;
+    }
+    const next = (part) => path ? path + ", " + part : part;
+    const found = (where, l, r) => "first difference: " + where + ": " + l + " versus " + r;
+    if (type === "String") {
+      let line = 1, column = 1;
+      const show = (c) => c === undefined ? "end of text" : $show(c, "Char", types);
+      for (let i = 0; i < a.length || i < b.length;) {
+        if (--remaining < 0) {
+          return truncated;
+        }
+        const l = a.codePointAt(i), r = b.codePointAt(i);
+        if (l !== r) {
+          return found(next("line " + line + ", character " + column), show(l), show(r));
+        }
+        if (l === 10) {
+          line++;
+          column = 1;
+        } else {
+          column++;
+        }
+        i += l > 0xffff ? 2 : 1;
+      }
+      return "";
+    }
+    if (type === "Float" && Number.isNaN(a) && Number.isNaN(b)) {
+      return (path ? "first difference: " + path + ": " : "") + "NaN is not equal to itself";
+    }
+    if (typeof type === "string" || (a.$ !== b.$ && type[0] !== "List")) {
+      return !path || a === b ? "" : found(path, $preview(a, type, types), $preview(b, type, types));
+    }
+    if (type[0] === "List") {
+      for (let i = 1; a.$ === "::" || b.$ === "::"; i++) {
+        const where = next("element " + i);
+        if (a.$ !== b.$) {
+          const head = (list) => list.$ === "::" ? $preview(list.$0, type[1], types) : "end of list";
+          return found(where, head(a), head(b));
+        }
+        const difference = first(a.$0, b.$0, type[1], where);
+        if (difference) {
+          return difference;
+        }
+        a = a.$1;
+        b = b.$1;
+      }
+      return "";
+    }
+    const [written, parts, names] = types[type[0]][a.$];
+    for (const [i, part] of parts.entries()) {
+      const where = names ? "field " + names[i] : "argument " + (i + 1) + " of " + written;
+      const difference = first(a["$" + i], b["$" + i], $fill(type, part), next(where));
+      if (difference) {
+        return difference;
+      }
+    }
+    return "";
+  };
+  return first(left, right, type, "");
+}
+|}
+
+(* One call and one fresh recorder per case. Only a reached result site
+   can supply evidence. Reset [active] before moving on, so a stop during
+   the setup of a later branch isn't blamed on a previous comparison. *)
+let run_tests =
+  Printf.sprintf
+    {|for (const [index, [run, fixtures, sites, types]] of $cases.entries()) {
+  let active = "-", failure;
+  const at = (site) => {
+    active = site;
+    return (left, right, compare) => {
+      const value = compare ? compare(left, right) : left;
+      active = "-";
+      if (value === false) {
+        failure = [site, left, right];
+      }
+      return value;
+    };
+  };
+  let answer;
+  try {
+    answer = run(at, ...fixtures);
+  } catch (error) {
+    const message = error instanceof RangeError && /call stack/.test(error.message)
+      ? "%s"
+      : String(error instanceof Error ? error.message : error).replace(/\s+/g, " ");
+    console.log([index, "stopped", active, message].join("\t"));
+    continue;
+  }
+  if (answer === true) {
+    continue;
+  }
+  if (answer !== false || !failure) {
+    throw new Error("a test returned no verdict");
+  }
+  const [site, left, right] = failure;
+  const said = [index, "false", site];
+  if (sites[site]) {
+    const [type, equality] = sites[site];
+    try {
+      said.push($preview(left, type, types), $preview(right, type, types),
+        equality ? $difference(left, right, type, types) : "");
+    } catch {
+      said.push("unavailable");
+    }
+  }
+  // $show escapes tabs and newlines. Keep other control characters and
+  // Unicode line separators on the same diagnostic line too.
+  console.log(said.join("\t").replace(/[\x80-\x9f\u2028\u2029]/g,
+    c => "\\u{" + c.charCodeAt(0).toString(16).toUpperCase() + "}"));
+}
+console.log("done\t" + $cases.length);
 |}
     too_deep
 
-let examples_runner (examples : Type_checker.examples list) =
+let test_runner ~others suites =
   let numbered =
     List.mapi
-      (fun index (examples : Type_checker.examples) ->
-        ( Printf.sprintf "$examples%d" (index + 1),
+      (fun index suite ->
+        ( Printf.sprintf "$suite%d" (index + 1),
           Printf.sprintf "$types%d" (index + 1),
-          examples ))
-      examples
+          suite ))
+      suites
   in
-  let compared (examples : Type_checker.examples) =
-    List.filter_map
-      (fun (example : Type_checker.example) ->
-        Option.map
-          (fun (sides : Type_checker.sides) -> sides.compared)
-          example.sides)
-      examples.each
+  let owner (name, _, (suite : Type_checker.suite)) =
+    let path =
+      match suite.owner with
+      | Examples module_name -> examples_file module_name
+      | Tests file -> test_file file
+    in
+    (name, "./" ^ path)
+  in
+  let support =
+    List.concat_map fixtures suites |> List.sort_uniq String.compare
+  in
+  let fixture name =
+    let file =
+      List.find
+        (fun (file : Type_checker.checked) -> file.name = Some name)
+        others
+    in
+    (namespace name, "./" ^ module_file file)
+  in
+  let types (_, name, (suite : Type_checker.suite)) =
+    let compared (case : Type_checker.test_case) =
+      List.filter_map
+        (fun (site : Type_checker.site) -> Option.map snd site.comparison)
+        case.sites
+    in
+    Js.Const
+      (name, shown_types suite.printed (List.concat_map compared suite.each))
+  in
+  let cases (owner, types, (suite : Type_checker.suite)) =
+    let arguments =
+      Js.Array
+        (List.map (fun name -> Js.Ident (namespace name)) (fixtures suite))
+    in
+    let describe (site : Type_checker.site) =
+      match site.comparison with
+      | None -> Js.Bool false
+      | Some (op, ty) ->
+          Js.Array [ described ~parameters:[] ty; Js.Bool (op = Eq) ]
+    in
+    List.mapi
+      (fun index (case : Type_checker.test_case) ->
+        Js.Array
+          [
+            Js.Member (Js.Ident owner, hook index);
+            arguments;
+            Js.Array (List.map describe case.sites);
+            Js.Ident types;
+          ])
+      suite.each
   in
   Js.to_string
     ([
        Js.Comment
-         "Runs the examples of a program that the Midnite compiler made.";
-       Js.Import
-         (List.map
-            (fun (namespace, _, (examples : Type_checker.examples)) ->
-              (namespace, "./" ^ examples_file examples.of_module))
-            numbered);
+         "Runs the tests and examples of a program that the Midnite compiler \
+          made.";
+       Js.Import (List.map owner numbered @ List.map fixture support);
      ]
     @ helpers_for [ Runtime.Float_to_string ]
-    @ [ Js.Raw show ]
-    (* The types that the sides of the examples of a module are made of, by
-       the names that those examples write them with. *)
-    @ List.filter_map
-        (fun (_, types, (examples : Type_checker.examples)) ->
-          match compared examples with
-          | [] -> None
-          | compared ->
-              Some (Js.Const (types, shown_types examples.printed compared)))
-        numbered
+    @ [ Js.Raw show; Js.Raw difference ]
+    @ List.map types numbered
     @ [
-        Js.Const
-          ( "$examples",
-            Js.Array
-              (List.concat_map
-                 (fun (namespace, types, (examples : Type_checker.examples)) ->
-                   let from name = Js.Member (Js.Ident namespace, name) in
-                   List.map
-                     (fun (example : Type_checker.example) ->
-                       Js.Array
-                         (from example.runs
-                         ::
-                         (match example.sides with
-                         | None -> []
-                         | Some { left; right; compared } ->
-                             [
-                               from left;
-                               from right;
-                               described ~parameters:[] compared;
-                               Js.Ident types;
-                             ])))
-                     examples.each)
-                 numbered) );
-        Js.Raw run_examples;
+        Js.Const ("$cases", Js.Array (List.concat_map cases numbered));
+        Js.Raw run_tests;
       ])
 
-let generate_examples (checked : Type_checker.program)
-    (examples : Type_checker.examples list) =
-  Diagnostics.catch (fun () ->
-      (* A script is no part of this: no example sees it. *)
-      let modules =
-        List.filter
-          (fun (file : Type_checker.checked) -> file.name <> None)
-          checked.modules
-      in
-      let down (file : Type_checker.checked) =
-        match file.name with
-        | Some module_name when not file.standard -> directories module_name
-        | Some _ | None -> 0
-      in
-      let files =
-        List.map
-          (fun (examples : Type_checker.examples) -> examples.file)
-          examples
-      in
-      {
-        runner = examples_runner examples;
-        modules =
-          List.map
-            (fun ((file : Type_checker.checked), source) ->
-              match
-                List.find_opt
-                  (fun (examples : Type_checker.examples) ->
-                    examples.file == file)
-                  examples
-              with
-              | Some examples -> (examples_file examples.of_module, source)
-              | None -> (module_file file, source))
-            (sources ~roots:[] ~others:modules ~down (modules @ files));
-      })
+let generate_tests (checked : Type_checker.program) suites =
+  Diagnostics.catch @@ fun () ->
+  (* A script belongs only to its own tests. It cannot be a dependency of
+     an example or put any names in scope there. *)
+  let others =
+    List.filter
+      (fun (file : Type_checker.checked) -> file.name <> None)
+      (checked.modules @ checked.support)
+  in
+  let implementations = implementations others in
+  let examples (suite : Type_checker.suite) =
+    match suite.owner with
+    | Tests _ -> None
+    | Examples name ->
+        let imports = suite.imports in
+        let context =
+          context ~others ~implementations ~own:None ~imports ~types:[]
+        in
+        let statements, imported =
+          assemble context ~others ~standard:false ~down:0 ~imports
+            (cases context suite)
+        in
+        Some ((examples_file name, Js.to_string statements), imported)
+  in
+  let examples, imported = List.split (List.filter_map examples suites) in
+  let tests =
+    List.filter_map
+      (fun (suite : Type_checker.suite) ->
+        match suite.owner with Tests owner -> Some owner | Examples _ -> None)
+      suites
+  in
+  let scripts =
+    List.filter (fun (file : Type_checker.checked) -> file.name = None) tests
+  in
+  let roots =
+    List.concat imported
+    @ List.concat_map fixtures suites
+    @ List.filter_map (fun (file : Type_checker.checked) -> file.name) tests
+  in
+  let down (file : Type_checker.checked) =
+    match file.name with
+    | Some module_name when not file.standard -> directories module_name
+    | Some _ | None -> 0
+  in
+  let modules =
+    sources ~tests:suites ~roots ~others ~down (others @ scripts)
+    |> List.map (fun (file, source) -> (test_file file, source))
+  in
+  { runner = test_runner ~others suites; modules = modules @ examples }

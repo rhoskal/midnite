@@ -18,18 +18,22 @@ fun factorial(n : Int) : Int =
 
 main : Int =
   factorial(5)
+
+test "zero factorial is one" = factorial(0) == 1
 ```
 
 - `just run run factorial.nite` compiles the file and runs it with Node.js,
   printing `main`.
 - `just run build factorial.nite` writes `factorial.mjs`, an ES module.
-- `just run check factorial.nite` type checks the file and prints the type of
-  every declaration.
+- `just run check factorial.nite` checks the program and prints the types
+  of its functions and values.
 - `just run docs Shape.nite -o reference` writes the reference of a module
   from its doc comments, and `just run docs --library -o reference` that of
   the standard library.
-- `just run test Shape.nite` runs the examples in the doc comments of a
-  module and of every module it imports.
+- `just run test factorial.nite` runs [named tests and doc examples](docs/language.md#tests-and-examples)
+  in the file and its ordinary dependencies. A test can use private names;
+  a doc example shows what a caller can write. Neither goes into a build.
+  Add `--check` to check both without running them or starting Node.js.
 
 For a [command-line program](docs/language.md#command-line-programs), try
 `just run run test/cli.t/command/Greeting.nite`. Its `main` is a value too:
@@ -51,6 +55,15 @@ any writes:
 
 ```sh
 just run run test/cli.t/index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md
+```
+
+To test the [update command](test/cli.t/index/Update.nite) without touching
+any files, run its tests. They call `Cli.run(main)` with in-memory file
+handlers and `Task.simulate`:
+
+```sh
+just run test test/cli.t/index/Update.nite --list
+just run test test/cli.t/index/Update.nite --filter 'denied write'
 ```
 
 See [docs/language.md](docs/language.md) for what the language supports so far,
