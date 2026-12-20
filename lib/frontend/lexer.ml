@@ -623,20 +623,25 @@ let triple_quotes lexer offset =
   && peek lexer (offset + 1) = Some '"'
   && peek lexer (offset + 2) = Some '"'
 
-(* Look ahead at line starts so we can skip the indentation before reading
-   escapes. A [\n] in the text doesn't start a source line. If there's no
-   closing delimiter, the scan will report it at the opening quotes. *)
+(* Stop at the first unescaped triple quotes, just as the string scan does.
+   Misplaced closing quotes set no indentation: looking past them could
+   borrow the indentation of a later string and hide the real error. *)
 let string_indentation lexer =
-  let rec seek from =
-    match String.index_from_opt lexer.source from '\n' with
+  let rec seek offset =
+    match peek lexer offset with
     | None -> 0
-    | Some break ->
-        let left = after_newline lexer break - lexer.position in
+    | Some '\n' ->
+        let left =
+          after_newline lexer (lexer.position + offset) - lexer.position
+        in
         let first = past_blanks lexer left in
-        if triple_quotes lexer first then first - left
-        else seek (lexer.position + first)
+        if triple_quotes lexer first then first - left else seek first
+    | Some '"' when triple_quotes lexer offset -> 0
+    | Some '\\' when not (at_line_end ~offset:(offset + 1) lexer) ->
+        seek (offset + 2)
+    | _ -> seek (offset + 1)
   in
-  seek lexer.position
+  seek 0
 
 (* Either spelling of a string is one token. Read to the closing quotes even
    after a mistake, but point the error token at the first mistake alone. *)

@@ -809,6 +809,15 @@ let test_multiline_errors () =
     (2, 4, "\xff")
     (error_message "\"a\xff\"")
 
+let test_multiline_lookahead () =
+  let next = "\n\nmain = first <>\n    \"\"\"\n    world\n    \"\"\"" in
+  let misplaced line =
+    let first = "first =\n  \"\"\"\n  " ^ line in
+    check string line (string_error first) (string_error (first ^ next))
+  in
+  misplaced {|hello"""|};
+  misplaced {|hello\\"""|}
+
 let test_multiline_recovery () =
   match tokens (indented_string "  a\n  é\\q\n  #{x}" ^ ")") with
   | [
@@ -1848,6 +1857,8 @@ let () =
           test_case "multiline locations and comments" `Quick
             test_multiline_locations;
           test_case "multiline errors" `Quick test_multiline_errors;
+          test_case "a later string cannot change a misplaced quote error"
+            `Quick test_multiline_lookahead;
           test_case "after a malformed multiline string" `Quick
             test_multiline_recovery;
           test_case "characters that need an escape" `Quick
