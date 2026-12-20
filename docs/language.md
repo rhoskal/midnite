@@ -340,7 +340,12 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
 complement, `import Bitwise`. [Shifts](library/Bitwise.md) discard outgoing
 bits; `Bitwise.shift_left(1, ~by = 63)` sets the sign bit without overflow.
 `shift_right` fills with the sign bit, `shift_right_logical` with zeros.
-Shift counts must be from `0` through `63`.
+
+`Bitwise.rotate_left` and `Bitwise.rotate_right` wrap outgoing bits around
+to the other end. `Bitwise.rotate_right(1, ~by = 1)` sets the sign bit.
+Rotating the result left by one gives `1` again. Shifts and rotations
+both take `~by` from `0` through `63`. A count outside that range stops
+the program.
 
 `Bitwise.count_ones(n)` and `Bitwise.count_zeros(n)` count ones and zeros
 across all 64 bits, including the sign bit. `Bitwise.leading_zeros(n)`

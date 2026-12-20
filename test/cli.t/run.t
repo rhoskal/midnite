@@ -3760,7 +3760,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 233 examples of the standard library are `True`
+  The 239 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

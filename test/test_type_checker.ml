@@ -1778,6 +1778,8 @@ let () =
                  ("shift_left", "(Int, Int) -> Int");
                  ("shift_right", "(Int, Int) -> Int");
                  ("shift_right_logical", "(Int, Int) -> Int");
+                 ("rotate_left", "(Int, Int) -> Int");
+                 ("rotate_right", "(Int, Int) -> Int");
                  ("count_ones", "(Int) -> Int");
                  ("count_zeros", "(Int) -> Int");
                  ("leading_zeros", "(Int) -> Int");
@@ -1790,6 +1792,9 @@ let () =
           test_case "a shift count is named in a pipe too" `Quick
             (hints "write `~by = …`"
                "import Bitwise\nmain = 1 |> Bitwise.shift_left(2)");
+          test_case "a rotation takes the same named count as a shift" `Quick
+            (hints "write `~by = …`"
+               "import Bitwise\nmain = Bitwise.rotate_right(1, 8)");
           test_case "the other Int in a Hamming distance is named" `Quick
             (hints "write `~other = …`"
                "import Bitwise\nmain = Bitwise.hamming_distance(1, 2)");

@@ -4,9 +4,10 @@
 ## signed integer in two's complement: the leftmost bit is the sign, and
 ## `-1` has every bit set.
 ##
-## A shift discards the bits that pass either end. The count `~by` is from
-## `0` through `63`. Zero leaves the number unchanged. A count outside that
-## range stops the program.
+## A shift discards the bits that pass either end. A rotation brings them
+## back at the other end. Both take a count `~by` from `0` through `63`.
+## Zero leaves the number unchanged. A count outside that range stops the
+## program.
 module Bitwise exposing
   ( band
   , bor
@@ -15,6 +16,8 @@ module Bitwise exposing
   , shift_left
   , shift_right
   , shift_right_logical
+  , rotate_left
+  , rotate_right
   , count_ones
   , count_zeros
   , leading_zeros
@@ -77,6 +80,42 @@ foreign fun shift_right(n : Int, ~by : Int) : Int
 ## Bitwise.shift_right_logical(-1, ~by = 0) == -1
 ## ```
 foreign fun shift_right_logical(n : Int, ~by : Int) : Int
+
+## Rotate the bits of `n` to the left, wrapping the leftmost bits around
+## to the right.
+##
+## ```
+## Bitwise.rotate_left(0x1200_0000_0000_0034, ~by = 8) == 0x3412
+## Bitwise.rotate_left(-0x8000_0000_0000_0000, ~by = 1) == 1
+## Bitwise.rotate_left(42, ~by = 0) == 42
+## ```
+fun rotate_left(n : Int, ~by : Int) : Int =
+  if by == 0 then
+    n
+  else
+    let
+      shifted = shift_left(n, ~by)
+      wrapped = shift_right_logical(n, ~by = 64 - by)
+    in
+    bor(shifted, ~mask = wrapped)
+
+## Rotate the bits of `n` to the right, wrapping the rightmost bits around
+## to the left.
+##
+## ```
+## Bitwise.rotate_right(0x3412, ~by = 8) == 0x1200_0000_0000_0034
+## Bitwise.rotate_right(1, ~by = 1) == -0x8000_0000_0000_0000
+## 11 |> Bitwise.rotate_left(~by = 63) |> Bitwise.rotate_right(~by = 63) == 11
+## ```
+fun rotate_right(n : Int, ~by : Int) : Int =
+  if by == 0 then
+    n
+  else
+    let
+      shifted = shift_right_logical(n, ~by)
+      wrapped = shift_left(n, ~by = 64 - by)
+    in
+    bor(shifted, ~mask = wrapped)
 
 ## The number of bits set in `n` (its Hamming weight). The sign bit counts.
 ##

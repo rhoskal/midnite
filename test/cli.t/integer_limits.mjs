@@ -3,6 +3,7 @@ import {
   high, low, add, subtract, multiply, negate, quotient, remainder, power,
   negated_power, nearest, down, up, whole_part, halved,
   band, bor, bxor, bnot, shift_left, shift_right, shift_right_logical,
+  rotate_left, rotate_right,
   count_ones, count_zeros, leading_zeros, trailing_zeros, hamming_distance,
 } from "./integers.mjs";
 
@@ -65,15 +66,23 @@ for (let by = 0n; by < 64n; by++) {
   assert.equal(shift_left(high, by), by === 0n ? high : -bit);
   assert.equal(shift_right(low, by), -fromTop);
   assert.equal(shift_right_logical(low, by), by === 0n ? low : fromTop);
+  assert.equal(rotate_left(1n, by), signedBit);
+  assert.equal(rotate_right(signedBit, by), 1n);
+  for (const n of [low, low + mask, -1n, 0n, 1n, high]) {
+    assert.equal(rotate_right(rotate_left(n, by), by), n);
+    assert.equal(rotate_left(rotate_right(n, by), by), n);
+  }
   // `-bit` has `by` trailing zeros and every higher bit set.
   assert.equal(count_ones(-bit), 64n - by);
   assert.equal(count_zeros(-bit), by);
   assert.equal(trailing_zeros(-bit), by);
   assert.equal(hamming_distance(-bit, -1n), by);
 }
-for (const shift of [shift_left, shift_right, shift_right_logical]) {
+for (const move of [
+  shift_left, shift_right, shift_right_logical, rotate_left, rotate_right,
+]) {
   for (const by of [low, -1n, 64n, high]) {
-    assert.throws(() => shift(1n, by), {
+    assert.throws(() => move(1n, by), {
       message: "shift count must be between 0 and 63",
     });
   }
