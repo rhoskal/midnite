@@ -198,6 +198,21 @@ type exponent = {
   has_point : bool;
 }
 
+(* Read every base as unsigned: [0u] for decimal, the source prefix for
+   the others. OCaml returns a negative [int64] when the top bit is set.
+   Of those only 2^63 can be used, and only after a prefix minus. *)
+let integer ~largest lexeme value =
+  match value with
+  | Some n when n >= 0L -> Token.Int n
+  | _ ->
+      let message =
+        Printf.sprintf "the integer `%s` is too large; the largest Int is %s"
+          lexeme largest
+      in
+      if value = Some Int64.min_int then Token.MinIntMagnitude message
+      else Token.Error message
+
+let largest_int = Int64.to_string Int64.max_int
 let largest_float = "1.7976931348623157e308"
 let smallest_float = "5.0e-324"
 
@@ -292,20 +307,13 @@ let number lexer =
         invalid "a number cannot be followed directly by letters"
       else
         match exponent with
-        | None -> (
+        | None ->
             if not well_formed then
               invalid "underscores can only go between digits"
+            else if is_float then float_of (without_underscores mantissa)
             else
-              let digits = without_underscores mantissa in
-              if is_float then float_of digits
-              else
-                match Int64.of_string_opt digits with
-                | Some n -> Token.Int n
-                | None ->
-                    Token.Error
-                      (Printf.sprintf
-                         "the integer `%s` is too large; the largest Int is %Ld"
-                         lexeme Int64.max_int))
+              integer ~largest:largest_int lexeme
+                (Int64.of_string_opt ("0u" ^ mantissa))
         | Some { letter; sign; power; has_point } ->
             let digits = without_underscores power in
             (* The number with everything put right that can be: its point,
@@ -410,20 +418,16 @@ let based_number lexer base =
       let well_formed = well_formed_digits digits in
       let value =
         if has_point || Option.is_some bad_digit || not well_formed then None
-        else
-          (* OCaml takes the same prefixes and skips underscores, but reads
-             the sixty-fourth bit as the sign. *)
-          match Int64.of_string_opt lexeme with
-          | Some n when Int64.compare n 0L >= 0 -> Some n
-          | _ -> None
+        else Int64.of_string_opt lexeme
       in
       if uppercase then
         invalid
           (Printf.sprintf "%s number starts with `0%c`, in lowercase%s"
              base.called base.letter
              (match value with
-             | Some _ -> Printf.sprintf "; write `0%c%s`" base.letter digits
-             | None -> ""))
+             | Some n when n >= 0L ->
+                 Printf.sprintf "; write `0%c%s`" base.letter digits
+             | _ -> ""))
       else if has_point then
         invalid
           (Printf.sprintf
@@ -443,14 +447,7 @@ let based_number lexer base =
                  base.digit_names)
         | None when not well_formed ->
             invalid "underscores can only go between digits"
-        | None -> (
-            match value with
-            | Some n -> Token.Int n
-            | None ->
-                Token.Error
-                  (Printf.sprintf
-                     "the integer `%s` is too large; the largest Int is %s"
-                     lexeme base.largest)))
+        | None -> integer ~largest:base.largest lexeme value)
 
 (* A name or a keyword. One [?] can end a name, as in [empty?], and it is part
    of the token. What such a name can be the name of is for the parser to say:

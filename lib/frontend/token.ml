@@ -1,5 +1,6 @@
 type token_kind =
   | Int of int64
+  | MinIntMagnitude of string
   | Float of float
   | String of string
   | Char of Uchar.t
@@ -133,6 +134,7 @@ let char_literal character =
 let name_and_spelling kind =
   match kind with
   | Int _ -> ("Int", None)
+  | MinIntMagnitude _ -> ("MinIntMagnitude", None)
   | Float _ -> ("Float", None)
   | String _ -> ("String", None)
   | Char _ -> ("Char", None)
@@ -199,7 +201,8 @@ let kind_name kind = fst (name_and_spelling kind)
 
 let describe (tok : token) =
   match (tok.kind, name_and_spelling tok.kind) with
-  | (Int _ | Float _), _ -> Printf.sprintf "the number `%s`" tok.lexeme
+  | (Int _ | MinIntMagnitude _ | Float _), _ ->
+      Printf.sprintf "the number `%s`" tok.lexeme
   | String text, _ -> Printf.sprintf "the string `%s`" (string_literal text)
   | Char character, _ ->
       Printf.sprintf "the character `%s`" (char_literal character)

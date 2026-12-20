@@ -1512,6 +1512,11 @@ let () =
             (accepts "Int" "main = 0x1F + -0x10 * 2");
           test_case "all four bases have one type" `Quick
             (accepts "Int" "main = 0b1111_0000 + 0o17 - 0xFF + 1");
+          test_case "the smallest Int in an expression and a pattern" `Quick
+            (accepts "Int"
+               "main = match -9223372036854775808 with | \
+                -0x8000_0000_0000_0000 -> -0o1_000_000_000_000_000_000_000 | _ \
+                -> 0 end");
           test_case "an Int in hexadecimal is not a Float" `Quick
             (rejects "1:8: `+.` needs a Float on each side, but this is an Int"
                "main = 0x10 +. 1.0");
@@ -8027,6 +8032,22 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "an octal pattern covers the same Int in binary" `Quick
             (rejects "1:39: this branch can never be chosen"
                "fun f(n) = match n with | 0o17 -> 1 | 0b1111 -> 2 | _ -> 3 end\n\
+                main = 1");
+          test_case "the same minimum in two bases" `Quick
+            (rejects "3:3: this branch can never be chosen"
+               "fun f(n) = match n with\n\
+                | -0x8000_0000_0000_0000 -> 1\n\
+                | - 9223372036854775808 -> 2\n\
+                | _ -> 0 end\n\
+                main = 1");
+          test_case "the earlier minimum is shown in decimal" `Quick
+            (hints
+               "`-9223372036854775808` on line 2 comes first and already \
+                matches everything this pattern does"
+               "fun f(n) = match n with\n\
+                | -0x8000_0000_0000_0000 -> 1\n\
+                | - 9223372036854775808 -> 2\n\
+                | _ -> 0 end\n\
                 main = 1");
           test_case "a message writes an Int in decimal, however it is written"
             `Quick

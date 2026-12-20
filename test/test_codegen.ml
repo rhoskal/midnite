@@ -1678,6 +1678,11 @@ main = [later(3)]|});
           test_case "the largest Float and the smallest above zero" `Quick
             (compiles_to "1.7976931348623157e+308 + 5e-324"
                "1.7976931348623157e308 +. 5.0e-324");
+          test_case "the smallest Int needs no positive Int" `Quick
+            (compiles_to "-9223372036854775808n" "-0x8000_0000_0000_0000");
+          test_case "negating the smallest Int is still checked" `Quick
+            (compiles_to "$checked(-(-9223372036854775808n))"
+               "-(-9223372036854775808)");
           test_case "largest Int in decimal" `Quick
             (test_integer_limit "9223372036854775807");
           test_case "largest Int in binary" `Quick

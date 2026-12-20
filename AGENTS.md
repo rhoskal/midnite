@@ -200,7 +200,10 @@ raise it instead of working around the rule.
   diagnostic, where the example is written. Nothing in a compiled program
   knows of examples.
 - The lexer never fails; invalid input becomes an error token that the parser
-  reports. Expressions are parsed with a Pratt parser.
+  reports. Expressions are parsed with a Pratt parser. The magnitude of the
+  smallest `Int` has a token of its own. Only as the whole operand of a
+  prefix `-`, or after `-` in a pattern, does it give a value. No positive
+  integer too large for an `Int` reaches the AST.
 - A `<` after the name of a type opens what the type is applied to. Nothing
   else follows a type with one, and no type stands in an expression, so the
   parser tells it from a comparison without looking ahead. The `>` that
