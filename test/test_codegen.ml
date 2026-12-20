@@ -8,6 +8,14 @@ let step = Runtime.source Runtime.Step ^ "\n"
 let in_range = Runtime.source Runtime.In_range ^ "\n"
 let checked = in_range ^ Runtime.source Runtime.Checked ^ "\n"
 
+let primitive_order =
+  Runtime.source Runtime.Compare
+  ^ "\n"
+  ^ Runtime.source Runtime.Order
+  ^ "\n"
+  ^ Runtime.source Runtime.Relation
+  ^ "\n"
+
 (* Check a program of several files, which are held in memory: each is its
    name and its text, the entry is the last, and the standard library is the
    real one unless [library] is another. *)
@@ -928,6 +936,7 @@ let test_examples_are_modules () =
     [
       "midnite/Option.mjs";
       "midnite/Function.mjs";
+      "midnite/Order.mjs";
       "midnite/Pair.mjs";
       "midnite/List.mjs";
       "Geometry/Shape.mjs";
@@ -4006,29 +4015,39 @@ main = same(Circle(1.0), Circle(1.0)) and not differ(Circle(1.0), Circle(1.0)) a
         ] );
       ( "constraints",
         [
+          test_case "two shared prerequisites per layer don't double the code"
+            `Quick (fun () ->
+              let size depth =
+                let source =
+                  {|constraint Left<a> = fun left(x : a) : Int end
+constraint Right<a> = fun right(x : a) : Int end
+implement Left for Int = one
+implement Right for Int = one
+implement Left for List<a> where a : Left, a : Right = both
+implement Right for List<a> where a : Right, a : Left = both
+fun one(_) = 1
+fun both(xs) = match xs with | [] -> 0 | x :: _ -> left(x) + right(x) end
+main = left(|}
+                  ^ String.make depth '[' ^ "1" ^ String.make depth ']' ^ ")"
+                in
+                String.length (javascript source)
+              in
+              check bool "doubling the depth grows at most linearly" true
+                (size 16 < 3 * size 8));
           test_case "an order at a type left open asks which comes first" `Quick
             (generates
-               {|function $compare(a, b) {
-  if (typeof a !== "string") {
-    return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
-  }
-  const length = Math.min(a.length, b.length);
-  for (let index = 0; index < length; index++) {
-    if (a.charCodeAt(index) !== b.charCodeAt(index)) {
-      return a.codePointAt(index) - b.codePointAt(index);
-    }
-  }
-  return a.length - b.length;
+               (primitive_order
+              ^ {|function max($e1, a, b) {
+  return $relation($e1, a, b) > 0 ? a : b;
 }
 
-function max(a, b) {
-  return $compare(a, b) > 0 ? a : b;
-}
+const main = max($order, 3n, 7n);
 
-const main = max(3n, 7n);
+const $js$max = max.bind(null, $order);
 
-export { max, main };
+export { $js$max as max, max as $generic$max, main };
 |}
+               )
                {|fun max(a : t, b : t) : t where t : Comparable = if a > b then a else b
 main = max(3, 7)|});
           test_case "an equality at a type left open is compared part by part"
@@ -4073,27 +4092,18 @@ main = same(1, 1) and differ(True, False)|});
           test_case "what is known beside a constraint is compared with ==="
             `Quick
             (generates
-               {|function $compare(a, b) {
-  if (typeof a !== "string") {
-    return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
-  }
-  const length = Math.min(a.length, b.length);
-  for (let index = 0; index < length; index++) {
-    if (a.charCodeAt(index) !== b.charCodeAt(index)) {
-      return a.codePointAt(index) - b.codePointAt(index);
-    }
-  }
-  return a.length - b.length;
+               (primitive_order
+              ^ {|function f($e1, x, n) {
+  return $relation($e1, x, x) < 0 || n === 0n;
 }
 
-function f(x, n) {
-  return $compare(x, x) < 0 || n === 0n;
-}
+const main = f($order, 1.5, 0n);
 
-const main = f(1.5, 0n);
+const $js$f = f.bind(null, $order);
 
-export { f, main };
+export { $js$f as f, f as $generic$f, main };
 |}
+               )
                {|fun f(x, n) = x < x or n == 0
 main = f(1.5, 0)|});
         ] );
@@ -4996,6 +5006,7 @@ export { main };
                [
                  "midnite/Option.mjs";
                  "midnite/Function.mjs";
+                 "midnite/Order.mjs";
                  "midnite/Pair.mjs";
                  "midnite/List.mjs";
                  "entry";
@@ -5008,6 +5019,7 @@ export { main };
                    ~prefix:
                      {|import * as $Function from "./Function.mjs";
 import * as $Option from "./Option.mjs";
+import * as $Order from "./Order.mjs";
 import * as $Pair from "./Pair.mjs";
 |}
                    (List.assoc "midnite/List.mjs"
@@ -5019,8 +5031,10 @@ import * as $Pair from "./Pair.mjs";
                    ~suffix:
                      "export { empty$q, length, first, last, at, contains$q, \
                       find, any$q, all$q, map, filter, filter_map, partition, \
-                      fold, sort, sort_by, reverse, take, drop, flatten, zip, \
-                      unzip, range, join, to_string };\n"
+                      fold, $js$sort as sort, sort as $generic$sort, \
+                      $js$sort_by as sort_by, sort_by as $generic$sort_by, \
+                      reverse, take, drop, flatten, zip, unzip, range, join, \
+                      to_string };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
@@ -5066,6 +5080,7 @@ export { both, main };
                [
                  "midnite/Option.mjs";
                  "midnite/Function.mjs";
+                 "midnite/Order.mjs";
                  "midnite/Pair.mjs";
                  "midnite/List.mjs";
                  "midnite/String.mjs";

@@ -24,8 +24,8 @@ and `List.all?` at the first `False`.
 - `filter_map`: The values inside the `Some`s that `f` gives back, in order. Skip each `None`.
 - `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
 - `fold`: One value made of the whole list. `f` takes the value so far and an element, and gives the next value: it starts with `initial` and the first element, and goes on to the last.
-- `sort`: The elements in ascending order. Equal elements keep their order. For `Float`s, any `NaN`s come last.
-- `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among equal keys, and put any `NaN` keys last.
+- `sort`: The elements in ascending order. Elements that tie keep their order. For `Float`s, any `NaN`s come last.
+- `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie, and put any `NaN` keys last.
 - `reverse`: The same elements, from the last to the first.
 - `take`: The first `count` elements, or the whole list when it has no more.
 - `drop`: The list without its first `count` elements, or the empty list when it has no more.
@@ -229,7 +229,7 @@ List.fold([], fn (sum, n) -> sum + n, ~initial = 0) == 0
 fun sort(list : List<a>) : List<a> where a : Comparable
 ```
 
-The elements in ascending order. Equal elements keep their order.
+The elements in ascending order. Elements that tie keep their order.
 For `Float`s, any `NaN`s come last.
 
 ```
@@ -245,7 +245,7 @@ fun sort_by(list : List<a>, f : (a) uses e -> key) uses e : List<a> where key : 
 
 The elements in ascending order of the keys that `f` gives them.
 Call `f` once per element, from first to last. Keep the original order
-among equal keys, and put any `NaN` keys last.
+among keys that tie, and put any `NaN` keys last.
 
 ```
 List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]

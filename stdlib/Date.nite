@@ -1,8 +1,8 @@
 ## Calendar dates without a time of day or a time zone.
 ##
-## Write `import Date` or `import Date exposing (Date)`. Use `==` for
-## equality and `Date.before?` for order. To put a list in chronological
-## order, write `List.sort_by(dates, Date.to_epoch_day)`.
+## Write `import Date` or `import Date exposing (Date)`. Dates are
+## `Comparable`: `a < b` means `a` is earlier than `b`, and
+## `List.sort(dates)` puts the days in chronological order.
 module Date exposing
   ( Date
   , Error(..)
@@ -19,6 +19,7 @@ module Date exposing
 import Char
 import Int
 import List
+import Order exposing (Order)
 import Pair exposing (Pair(..))
 import Result exposing (Result(..))
 import String
@@ -28,8 +29,17 @@ import String
 ##
 ## ```
 ## Date.parse("0001-01-01") == Date.from_epoch_day(-719_162)
+## (let
+##    Ok(a) <- Date.parse("2024-02-29")
+##    Ok(b) <- Date.parse("2024-03-01")
+##  in Ok(List.sort([b, a]) == [a, b])) == Ok(True)
 ## ```
 type Date = Date(days : Int)
+
+implement Comparable for Date = compare
+
+fun compare(date : Date, ~other : Date) : Order =
+  Order.compare(date.days, ~other = other.days)
 
 ## Why a date couldn't be made.
 ##
@@ -198,7 +208,7 @@ fun days_since(date : Date, ~other : Date) : Int = date.days - other.days
 ## Date.from_epoch_day(0)
 ##   |> Result.map(fn (d) -> Date.before?(d, ~other = d)) == Ok(False)
 ## ```
-fun before?(date : Date, ~other : Date) : Bool = date.days < other.days
+fun before?(date : Date, ~other : Date) : Bool = date < other
 
 ## Make a date from a count of days since `1970-01-01`. Counts run from
 ## `-719_162` through `2_932_896`.

@@ -20,6 +20,9 @@ let state_parameter = "$state"
 type context = {
   helpers : Runtime.helper list ref;
       (** The runtime helpers the program needs. *)
+  implicit_parameters : (Location.t, string list) Hashtbl.t;
+  implicit_arguments : (Location.t, Evidence.argument list) Hashtbl.t;
+      (** The evidence a generic function takes, and what each use supplies. *)
   structural : (int * int, unit) Hashtbl.t;
       (** Where the [==] and [/=] expressions that compare values of a declared
           type start and stop in the source. *)
@@ -45,6 +48,9 @@ type context = {
       (** The modules that the file imports, by what it calls them: the name
           that an [as] gives one, and otherwise its own. *)
   own : string option;  (** The module that the file is, if it has a header. *)
+  default_orders : (string option * string, int) Hashtbl.t;
+      (** Functions with a primitive-order specialization for JavaScript
+          callers. *)
   implementations : (string, implementation) Hashtbl.t;
       (** Known calls by the name in the defining module, [Float.round]. *)
   handlers : bool ref option;
@@ -180,10 +186,36 @@ let module_file (file : Type_checker.checked) =
 let module_called context qualifier =
   Option.value (Hashtbl.find_opt context.called qualifier) ~default:qualifier
 
+(* JavaScript callers of [max(x, y)] can still give two numbers or strings.
+   Midnite callers use the generic entry, never a default implementation. *)
+let generic identifier = "$generic$" ^ exported identifier
+
+let default_orders files =
+  let table = Hashtbl.create 16 in
+  List.iter
+    (fun (file : Type_checker.checked) ->
+      List.iter
+        (fun (identifier, needs) ->
+          let runtime =
+            List.filter_map
+              (function _, Types.Eq -> None | _, n -> Some n)
+              needs
+          in
+          if runtime <> [] && List.for_all (( = ) Types.Comparable) runtime then
+            Hashtbl.add table (file.name, identifier) (List.length runtime))
+        file.constraints)
+    files;
+  table
+
 (* Something that [module_name] exports, by its Midnite name. *)
 let exported_by context module_name identifier =
   Hashtbl.replace context.used module_name ();
-  Js.Member (Js.Ident (namespace module_name), exported identifier)
+  let key =
+    if Hashtbl.mem context.default_orders (Some module_name, identifier) then
+      generic identifier
+    else exported identifier
+  in
+  Js.Member (Js.Ident (namespace module_name), key)
 
 (* A top-level name of the file or of a module it imports, as the file writes
    it on its own. *)
@@ -191,6 +223,45 @@ let reference context identifier =
   match Hashtbl.find_opt context.elsewhere identifier with
   | Some module_name -> exported_by context module_name identifier
   | None -> Js.Ident (name identifier)
+
+(* Evidence precedes the written parameters. A direct call passes it along
+   with them; a function used as a value closes over it, leaving just the
+   original arity and, where needed, the caller's handlers. *)
+let implicit_name id = Printf.sprintf "$e%d" id
+
+let bind_evidence fn = function
+  | [] -> fn
+  | arguments -> Js.Call (Js.Member (fn, "bind"), Js.Ident "null" :: arguments)
+
+let rec evidence context (arg : Evidence.argument) =
+  match arg with
+  | Bound id -> Js.Ident (implicit_name id)
+  | Let (bindings, result) ->
+      let bind (id, arg) = Js.Const (implicit_name id, evidence context arg) in
+      let body =
+        List.map bind bindings @ [ Js.Return (evidence context result) ]
+      in
+      Js.Call (Js.Arrow ([], Js.Block body), [])
+  | Primitive -> helper context Runtime.Order
+  | Provided { from_module; provider; arguments } ->
+      let fn =
+        match from_module with
+        | None -> Js.Ident (name provider)
+        | Some owner -> exported_by context owner provider
+      in
+      bind_evidence fn (List.map (evidence context) arguments)
+
+let implicit_arguments context location =
+  match Hashtbl.find_opt context.implicit_arguments location with
+  | Some args -> List.map (evidence context) args
+  | None -> []
+
+let implicit context (expr : Ast.expr) =
+  implicit_arguments context expr.location
+
+let implicit_parameters context location =
+  Option.value ~default:[]
+    (Hashtbl.find_opt context.implicit_parameters location)
 
 (* The name of a constructor in {!field-alone}. *)
 let constructor_key context identifier =
@@ -490,6 +561,7 @@ let foreign_value context (key, arity, general) : Js.expr =
 type loop = {
   callee : string;  (** The function, under its Midnite name. *)
   slots : slot list;  (** One for each parameter, in order. *)
+  evidence : string list;  (** The implicit parameters of this function. *)
 }
 
 and slot = {
@@ -668,7 +740,10 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       match foreign_function context expr with
       | Some foreign -> foreign_value context foreign
       | None ->
-          exported_by context (module_called context qualifier.node) name.node)
+          let fn =
+            exported_by context (module_called context qualifier.node) name.node
+          in
+          bind_evidence fn (implicit context expr))
   | QualifiedConstructor { qualifier; name } ->
       exported_by context (module_called context qualifier.node) name.node
   | Float value -> Js.Number (float_literal value)
@@ -681,7 +756,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
   | Var identifier -> (
       match foreign_function context expr with
       | Some foreign -> foreign_value context foreign
-      | None -> reference context identifier)
+      | None ->
+          bind_evidence (reference context identifier) (implicit context expr))
   | Constructor "True" -> Js.Bool true
   | Constructor "False" -> Js.Bool false
   | Constructor identifier ->
@@ -702,18 +778,21 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             [ expression context left; expression context right ] )
       in
       if op = Eq then equal else Js.Unary (Js.Not, equal)
-  | Binary (((Lt | LtEq | Gt | GtEq) as op), left, right)
-    when Hashtbl.mem context.by_characters
-           (expr.location.span.start, expr.location.span.stop) ->
-      (* JavaScript's own operators order two strings by their UTF-16 units,
-         which is not the order of their characters. The helper says which of
-         the two comes first, and the operator asks that of its answer. *)
-      let compared =
-        Js.Call
-          ( helper context Runtime.Compare,
-            [ expression context left; expression context right ] )
+  | Binary (((Lt | LtEq | Gt | GtEq) as op), left, right) -> (
+      let a = expression context left in
+      let b = expression context right in
+      let compare which args =
+        let compared = Js.Call (helper context which, args) in
+        binary context op compared (Js.Number "0")
       in
-      binary context op compared (Js.Number "0")
+      match implicit context expr with
+      | order :: _ -> compare Relation [ order; a; b ]
+      | []
+        when Hashtbl.mem context.by_characters
+               (expr.location.span.start, expr.location.span.stop) ->
+          (* Compare characters, not JavaScript's UTF-16 units. *)
+          compare Compare [ a; b ]
+      | [] -> binary context op a b)
   | Binary (Concat, _, _) -> (
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
@@ -801,7 +880,17 @@ and call context ~tail expr =
     in
     waiting context ~tail (apply args)
   in
-  let direct args = Js.Call (expression context callee, args) in
+  let direct args =
+    let fn, supplied =
+      match callee.node with
+      | Var identifier -> (reference context identifier, implicit context callee)
+      | QualifiedVar { qualifier; name } ->
+          ( exported_by context (module_called context qualifier.node) name.node,
+            implicit context callee )
+      | _ -> (expression context callee, [])
+    in
+    Js.Call (fn, supplied @ args)
+  in
   match implementation context callee with
   | Foreign (key, _, false) -> foreign_call context key arguments
   | Foreign (key, _, true) -> general (foreign_call context key)
@@ -904,7 +993,8 @@ and arrow context params definition =
 and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
   match (expr.node, loop) with
   | (Call _ | Pipe _), Some loop when Option.is_some (calls loop.callee expr) ->
-      turn context loop (Option.get (calls loop.callee expr))
+      let callee, arguments = Option.get (called expr) in
+      turn context loop (implicit context callee) arguments
   | (Call _ | Pipe _), _ -> [ Js.Return (call context ~tail:true expr) ]
   | Handle { target; state; branches; _ }, _ ->
       [ Js.Return (handle context ~tail:true target state branches) ]
@@ -965,7 +1055,8 @@ and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
    value waits under a name of its own until the others are worked out. A
    parameter that is copied every turn is read from its copy, so nothing ever
    has to wait for it. *)
-and turn context (loop : loop) (arguments : Ast.expr list) : Js.stmt list =
+and turn context (loop : loop) supplied (arguments : Ast.expr list) :
+    Js.stmt list =
   let changed =
     List.filter
       (fun ((slot : slot), (argument : Ast.expr)) ->
@@ -994,13 +1085,24 @@ and turn context (loop : loop) (arguments : Ast.expr list) : Js.stmt list =
         else (Js.Assign (slot.variable, value) :: now, later))
       ([], []) changed waits
   in
-  List.rev now @ List.rev later @ [ Js.Continue ]
+  (* A polymorphically recursive call can swap two implementations, or
+     build a new one for a bigger type. All reads use this turn's copies. *)
+  let updates =
+    List.filter_map
+      (fun (parameter, value) ->
+        if value = Js.Ident parameter then None
+        else Some (Js.Assign (next_value parameter, value)))
+      (List.combine loop.evidence supplied)
+  in
+  List.rev now @ List.rev later @ updates @ [ Js.Continue ]
 
 (* A value that a pattern takes apart is looked at many times, so it needs a
    name: its own, or else one that the statements give it. *)
 and taken_apart context (subject : Ast.expr) : Js.expr * Js.stmt list =
   match subject.node with
-  | Var identifier when foreign_function context subject = None ->
+  | Var identifier
+    when foreign_function context subject = None
+         && not (Hashtbl.mem context.implicit_arguments subject.location) ->
       (reference context identifier, [])
   | _ ->
       incr context.temporaries;
@@ -1047,14 +1149,16 @@ and declaration context (decl : Ast.decl) : Js.stmt =
   match decl.node with
   | Value { name = { node = identifier; _ }; body = definition; _ } ->
       Js.Const (name identifier, expression context definition)
-  | Function { name = { node = identifier; _ }; params; body = definition; _ }
+  | Function
+      { name = { node = identifier; location }; params; body = definition; _ }
     -> (
+      let evidence = implicit_parameters context location in
       let variables = parameters params in
       let pure = known context context.own identifier = Pure in
       match tail_calls identifier definition with
       | [] ->
           let params, statements =
-            invocation context ~pure variables (fun context ->
+            invocation context ~pure (evidence @ variables) (fun context ->
                 body context None definition)
           in
           Js.Function (name identifier, params, statements)
@@ -1099,13 +1203,22 @@ and declaration context (decl : Ast.decl) : Js.stmt =
                 else None)
               slots
           in
-          (* A turn changes the ordinary parameters, not the handlers. *)
+          let copies =
+            List.map
+              (fun param -> Js.Const (param, Js.Ident (next_value param)))
+              evidence
+            @ copies
+          in
+          (* A turn can change the evidence and ordinary parameters, but not the handlers. *)
           let params, statements =
             invocation context ~pure
-              (List.map (fun slot -> slot.variable) slots)
+              (List.map next_value evidence
+              @ List.map (fun slot -> slot.variable) slots)
               (fun context ->
                 let turn =
-                  body context (Some { callee = identifier; slots }) definition
+                  body context
+                    (Some { callee = identifier; slots; evidence })
+                    definition
                 in
                 [ Js.Loop (copies @ turn) ])
           in
@@ -1130,6 +1243,36 @@ let constructor
                  (built_by
                  :: List.map (fun field -> (field, Js.Ident field)) fields));
           ] )
+
+(* The function of a constraint delegates to the implementation selected
+   at its use. This is also what makes passing it as a callback ordinary. *)
+let member (decl : Ast.capability) =
+  let params = parameters decl.member.params in
+  let fn = "$implementation" in
+  let identifier = decl.member.name.node in
+  let call =
+    Js.Call (Js.Ident fn, List.map (fun param -> Js.Ident param) params)
+  in
+  (identifier, Js.Function (name identifier, fn :: params, [ Js.Return call ]))
+
+(* Most [implement] declarations are aliases. When the function needs
+   different evidence, adapt it here, not in every module that uses it. *)
+let provider context types (impl : Type_checker.implementation) =
+  let fn = impl.declaration.provider in
+  let params = implicit_parameters context fn.location in
+  let args = implicit_arguments context fn.location in
+  let variable x = Js.Ident x in
+  let callee = Js.Ident (name fn.node) in
+  if List.map variable params = args then Js.Const (impl.binding, callee)
+  else
+    let ordinary =
+      match List.assoc fn.node types with
+      | Type_checker.Function (params, _, _) ->
+          List.mapi (fun index _ -> Printf.sprintf "$a%d" index) params
+      | _ -> assert false
+    in
+    let call = Js.Call (callee, args @ List.map variable ordinary) in
+    Js.Function (impl.binding, params @ ordinary, [ Js.Return call ])
 
 (* An operation is an ordinary function value. Looking it up asks nothing
    of the context. Only its body looks for an answer, by the group's full
@@ -1167,11 +1310,20 @@ let only_constructors (declarations : Type_checker.type_declaration list) =
    them are built. [down] is how many directories the ES module is written
    below the one that holds the program, which is where its imports start
    from. *)
-let program ~(others : Type_checker.checked list) ~implementations ~down
-    (checked : Type_checker.checked) : Js.stmt list * string list =
+let program ~(others : Type_checker.checked list) ~implementations
+    ~default_orders ~down (checked : Type_checker.checked) :
+    Js.stmt list * string list =
   let context =
     {
       helpers = ref [];
+      implicit_parameters =
+        Hashtbl.of_seq
+          (List.to_seq
+             (List.map
+                (fun (location, ids) -> (location, List.map implicit_name ids))
+                checked.evidence.parameters));
+      implicit_arguments =
+        Hashtbl.of_seq (List.to_seq checked.evidence.arguments);
       structural = Hashtbl.create 16;
       by_characters = Hashtbl.create 16;
       alone = Hashtbl.create 16;
@@ -1181,6 +1333,7 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
       called = Hashtbl.create 16;
       own = checked.name;
       implementations;
+      default_orders;
       handlers = None;
       suspends = ref false;
       used = Hashtbl.create 16;
@@ -1255,6 +1408,10 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
   let operations =
     List.concat_map (operations context) checked.effect_declarations
   in
+  let members = List.map member checked.capabilities in
+  let bindings =
+    List.map (provider context checked.types) checked.implementations
+  in
   let declarations = checked.functions @ checked.values in
   let compiled =
     List.map
@@ -1281,6 +1438,23 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
         else Some other)
       checked.imports
   in
+  (* Evidence for an opaque type can come from a module named only in the
+     signature of an import. Such a module is still a dependency here. *)
+  let indirect =
+    List.filter
+      (fun (other : Type_checker.checked) ->
+        match other.name with
+        | Some module_name ->
+            Hashtbl.mem context.used module_name
+            && not
+                 (List.exists
+                    (fun (direct : Type_checker.checked) ->
+                      direct.name = other.name)
+                    imported)
+        | None -> false)
+      others
+  in
+  let imported = imported @ indirect in
   let imports =
     match imported with
     | [] -> []
@@ -1303,11 +1477,6 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
                imported);
         ]
   in
-  let helpers =
-    Runtime.all
-    |> List.filter (fun helper -> List.mem helper !(context.helpers))
-    |> List.map (fun helper -> Js.Raw (Runtime.source helper))
-  in
   (* A module exports what its header exposes, and a file without a header
      everything. *)
   let is_exposed =
@@ -1320,25 +1489,54 @@ let program ~(others : Type_checker.checked list) ~implementations ~down
           exposed;
         Hashtbl.mem listed
   in
+  let defaults = ref [] in
   let exports =
-    List.filter_map
+    List.concat_map
       (fun identifier ->
-        if is_exposed identifier then Some (name identifier, exported identifier)
-        else None)
+        if not (is_exposed identifier) then []
+        else
+          match Hashtbl.find_opt default_orders (checked.name, identifier) with
+          | None -> [ (name identifier, exported identifier) ]
+          | Some count ->
+              let alias = "$js$" ^ exported identifier in
+              let args =
+                List.init count (fun _ -> helper context Runtime.Order)
+              in
+              defaults :=
+                Js.Const (alias, bind_evidence (Js.Ident (name identifier)) args)
+                :: !defaults;
+              [
+                (alias, exported identifier);
+                (name identifier, generic identifier);
+              ])
       (List.map
          (fun (constructor : Type_checker.constructor_declaration) ->
            constructor.name)
          constructors
-      @ List.map fst operations
+      @ List.map fst operations @ List.map fst members
       @ List.map (fun decl -> (Ast.decl_name decl).node) declarations)
   in
+  let providers =
+    List.filter_map
+      (fun (instance : Type_checker.implementation) ->
+        Option.map
+          (fun _ -> (instance.binding, instance.binding))
+          instance.public_on)
+      checked.implementations
+  in
   let exports =
-    match exports with [] -> [] | exports -> [ Js.Export exports ]
+    match exports @ providers with [] -> [] | exports -> [ Js.Export exports ]
+  in
+  let helpers =
+    Runtime.all
+    |> List.filter (fun helper -> List.mem helper !(context.helpers))
+    |> List.map (fun helper -> Js.Raw (Runtime.source helper))
   in
   ( [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
     @ imports @ helpers
     @ List.map constructor constructors
-    @ List.map snd operations @ compiled @ exports,
+    @ List.map snd operations @ List.map snd members @ bindings @ compiled
+    @ List.rev !defaults @ exports,
     List.map
       (fun (other : Type_checker.checked) -> Option.get other.name)
       imported )
@@ -1361,11 +1559,13 @@ type compiled = {
 let sources ~roots ~(others : Type_checker.checked list) ~down
     (files : Type_checker.checked list) =
   let implementations = implementations files in
+  let default_orders = default_orders files in
   let sources =
     List.map
       (fun (file : Type_checker.checked) ->
         let statements, imported =
-          program ~others ~implementations ~down:(down file) file
+          program ~others ~implementations ~default_orders ~down:(down file)
+            file
         in
         (file, Js.to_string statements, imported))
       files

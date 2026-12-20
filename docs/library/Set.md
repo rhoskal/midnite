@@ -2,9 +2,9 @@
 
 Distinct elements, in ascending order.
 
-Write `import Set` or `import Set exposing (Set)`. Elements are `Int`s,
-`String`s, `Char`s or `Float`s. Looking up or changing one element can
-walk the whole set. Prefer `from_list` to a series of `insert`s.
+Write `import Set` or `import Set exposing (Set)`. Elements must be
+`Comparable`. Looking up or changing one element can walk the whole
+set. Prefer `from_list` to a series of `insert`s.
 
 - `Set`: A set has at most one of each element.
 - `empty`: A set with no elements.
@@ -27,9 +27,9 @@ type Set<a>
 
 A set has at most one of each element.
 
-Insertion order doesn't affect equality. As with map keys, all
-`NaN`s count as one element, but a value containing a `NaN` isn't equal
-to itself under `==`.
+Two values that tie under `Order.compare` count as one element. This
+includes all `NaN`s, but as usual a value containing a `NaN` isn't
+equal to itself under `==`.
 
 ```
 Set.from_list([2, 1, 2]) == Set.from_list([1, 2])

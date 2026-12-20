@@ -60,6 +60,11 @@ type qualified = { qualifier : string located; name : string located }
     written, which is [Geometry.Shape] for a dotted one, and the name after the
     last dot. There is no whitespace in one. *)
 
+(** A name in a [where] clause or an [implement] declaration. *)
+type constraint_name =
+  | Constraint of string located  (** [Comparable] *)
+  | QualifiedConstraint of qualified  (** [Json.Encodable] *)
+
 (** A name in the [uses] of one invocation or the allowance of a [fits]. *)
 type requirement =
   | Group of string located  (** [Read] *)
@@ -255,14 +260,14 @@ and decl_node =
 
 and decl = decl_node located
 
-(** One constraint in the [where] clause of a [fun]. *)
+(** One constraint in the [where] clause of a [fun] or [implement]. *)
 and constraint_decl =
   | TypeConstraint of {
       variable : string located;
-      constraint_name : string located;
+      constraint_name : constraint_name;
     }
-      (** [a : Eq]. The parser takes any capitalised name; the type checker
-          knows which constraints there are. *)
+      (** [a : Eq] or [a : Json.Encodable]. The type checker knows which
+          constraints there are. *)
   | Fits of { variable : string located; allowance : requirement list located }
       (** [e fits (Time, rest)]. The allowance includes its parentheses. *)
 
@@ -310,9 +315,12 @@ type exposed =
       name : string located;
       members : bool;
           (** Whether [(..)] follows the name, bringing every constructor of a
-              type or every operation of an effect group. *)
+              type, every operation of an effect group or the function of a
+              constraint. *)
       location : Location.t;  (** The name with its [(..)]. *)
-    }  (** A capitalised name. The checker tells a type from an effect group. *)
+    }
+      (** A capitalised name. The checker tells types, constraints and effect
+          groups apart. *)
 
 type header = {
   doc : doc option;
@@ -365,8 +373,9 @@ type operation = {
   return_type : type_expr;
   location : Location.t;
 }
-(** A complete signature without a definition. The enclosing group is the
-    requirement of the operation itself. *)
+(** A complete signature without a definition. In an effect group, the group is
+    the requirement of the operation itself. In a constraint, the function is
+    pure. *)
 
 type effect_decl = {
   doc : doc option;
@@ -378,11 +387,33 @@ type effect_decl = {
 }
 (** [effect Read = fun read(path : String) : String end]. *)
 
+type capability = {
+  doc : doc option;
+  name : string located;
+  parameter : string located;
+  member : operation;
+  location : Location.t;
+}
+(** A constraint with one type parameter and one pure function, as in
+    [constraint Show<a> = fun show(value : a) : String end]. *)
+
+type implementation = {
+  capability : constraint_name;
+  target : type_expr;
+  constraints : constraint_decl list;
+  provider : string located;
+  location : Location.t;
+}
+(** [implement Show for Box<a> where a : Show = show_box]. The provider is the
+    name of a function declared in this file. *)
+
 type program = {
   header : header option;
       (** The header, for a file that has one. A file without one is a script:
           nothing can import it. *)
   effects : effect_decl list;  (** Effect groups, in source order. *)
+  capabilities : capability list;  (** Constraints, in source order. *)
+  implementations : implementation list;  (** In source order. *)
   imports : import list;  (** The imports, in source order. *)
   types : type_decl list;  (** The type declarations, in source order. *)
   foreign : foreign_decl list;  (** The foreign functions, in source order. *)
@@ -439,6 +470,10 @@ val unused : string
 val is_predicate : string -> bool
 (** [is_predicate name] is whether [name] ends in [?], as in ["empty?"]. Only a
     function can have such a name, and it returns a [Bool]. *)
+
+val constraint_source : constraint_name -> string located
+(** The spelling and location of a constraint name, including its module if
+    qualified. *)
 
 val qualified_source : qualified -> string
 (** [qualified_source name] is the name as it is written in source, such as

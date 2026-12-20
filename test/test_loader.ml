@@ -134,6 +134,7 @@ let test_library_comes_first () =
       "midnite/Float.nite=Float";
       "midnite/Char.nite=Char";
       "midnite/Function.nite=Function";
+      "midnite/Order.nite=Order";
       "midnite/Pair.nite=Pair";
       "midnite/List.nite=List";
       "midnite/String.nite=String";
@@ -145,7 +146,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    [ true; true; true; true; true; true; true; true; true; true; false; false ]
+    (List.init 11 (fun _ -> true) @ [ false; false ])
     (List.map
        (fun (file : Loader.file) -> file.standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -214,7 +215,13 @@ let test_library_files_import_what_they_say () =
         check (list string) file.path
           (match file.name with
           | Some "List" ->
-              [ "Char"; "Function"; "Option (Option(..))"; "Pair (Pair(..))" ]
+              [
+                "Char";
+                "Function";
+                "Option (Option(..))";
+                "Order";
+                "Pair (Pair(..))";
+              ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
           | Some "Int" -> [ "Option (Option(..))" ]
           | _ -> [])

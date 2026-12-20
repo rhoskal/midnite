@@ -24,6 +24,8 @@ type helper =
   | Is_int
   | Is_float
   | Compare
+  | Order
+  | Relation
   | Perform
   | Step
   | Serial
@@ -52,7 +54,8 @@ let all =
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
     Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
-    Is_int; Is_float; Compare; Perform; Step; Serial; Together; Map_jobs;
+    Is_int; Is_float; Compare; Order; Relation;
+    Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
     Host_request; Env_get; File_list; File_read; File_write;
@@ -86,6 +89,8 @@ let name helper =
   | Is_int -> "$is_int"
   | Is_float -> "$is_float"
   | Compare -> "$compare"
+  | Order -> "$order"
+  | Relation -> "$relation"
   | Perform -> "$perform"
   | Step -> "$step"
   | Serial -> "$serial"
@@ -119,6 +124,7 @@ let requires helper =
   | Take | Drop -> [ Offset ]
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
+  | Order -> [ Compare ]
   | Serial | Ensure | Scheduler -> [ Step ]
   | Map_jobs | Arguments -> [ List ]
   | Schedule | Run -> [ Scheduler ]
@@ -128,7 +134,7 @@ let requires helper =
   | Env_get | File_read | File_write -> [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
   | Empty | Cons | Length | Offset | Space | Is_float | Compare | Perform | Step
-  | Together | Race | Pause | Delay | Line_reader ->
+  | Relation | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -408,6 +414,28 @@ let source helper =
     }
   }
   return a.length - b.length;
+}
+|}
+  | Order ->
+      (* The primitive implementation of [Order.compare] puts NaNs last. *)
+      {|const $less = { $: "Less" };
+const $tie = { $: "Equal" };
+const $greater = { $: "Greater" };
+
+function $order(a, b) {
+  if (a !== a) return b !== b ? $tie : $greater;
+  if (b !== b) return $less;
+  const difference = $compare(a, b);
+  return difference < 0 ? $less : difference > 0 ? $greater : $tie;
+}
+|}
+  | Relation ->
+      (* Only a primitive NaN is unordered by the operators. A declared type
+         can give a perfectly good order to values that contain one. *)
+      {|function $relation(compare, a, b) {
+  if (a !== a || b !== b) return NaN;
+  const order = compare(a, b).$;
+  return order === "Less" ? -1 : order === "Greater" ? 1 : 0;
 }
 |}
   | Perform ->

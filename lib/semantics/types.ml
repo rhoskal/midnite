@@ -1,4 +1,4 @@
-type need = Eq | Comparable
+type need = Eq | Comparable | Custom of string
 type row = { id : Requirements.variable; level : int }
 
 type invocation =
@@ -20,15 +20,15 @@ type t =
   | Variable of variable ref
 
 and variable =
-  | Unsolved of int * need option
+  | Unsolved of int * need list
   | Solved of int * t
   | Separate of t
-  | Rigid of binder * int * need option
-  | Quantified of binder option * need option
+  | Rigid of binder * int * need list
+  | Quantified of binder option * need list
 
 let bool = Named ("Bool", [])
 let list element = Named ("List", [ element ])
-let fresh ~level = Variable (ref (Unsolved (level, None)))
+let fresh ~level = Variable (ref (Unsolved (level, [])))
 
 (* Moving an ordinary unknown out to the level of a capture does not move
    this occurrence's future arrows. A local parameter joined with a capture
@@ -37,16 +37,22 @@ let move ~level own need = Solved (own, Variable (ref (Unsolved (level, need))))
 
 let rigid ~level ~owner spelling =
   let name = { spelling; declared_by = Some owner } in
-  Variable (ref (Rigid (name, level, None)))
+  Variable (ref (Rigid (name, level, [])))
 
 let quantified spelling =
   let name = { spelling; declared_by = None } in
-  Variable (ref (Quantified (Some name, None)))
+  Variable (ref (Quantified (Some name, [])))
 
 let covers held need =
-  match (held, need) with
-  | Some Comparable, _ | Some Eq, Eq -> true
-  | Some Eq, Comparable | None, _ -> false
+  List.mem need held || (need = Eq && List.mem Comparable held)
+
+let including held need =
+  if covers held need then held
+  else List.filter (fun other -> not (covers [ need ] other)) held @ [ need ]
+
+let rename_need name = function
+  | Custom n -> Custom (name n)
+  | (Eq | Comparable) as need -> need
 
 let rec resolve ty =
   match ty with
@@ -78,11 +84,13 @@ let expose ~fresh ty =
       | (Int | Float | String | Char) as part -> part)
   | _ -> ty
 
-let rec rename name ty =
+let rec map ~name ~variable ty =
+  let copy = map ~name ~variable in
   match resolve ty with
-  | (Int | Float | String | Char | Variable _) as same -> same
+  | (Int | Float | String | Char) as same -> same
+  | Variable v -> variable v
   | Named (type_name, arguments) ->
-      Named (name type_name, List.map (rename name) arguments)
+      Named (name type_name, List.map copy arguments)
   | Function (params, invocation, result) ->
       let invocation =
         match invocation with
@@ -90,16 +98,85 @@ let rec rename name ty =
             Uses (List.map (Requirements.rename name) groups, at)
         | Row _ -> invocation
       in
-      Function (List.map (rename name) params, invocation, rename name result)
+      Function (List.map copy params, invocation, copy result)
 
-type failure =
-  | Mismatch
-  | Infinite of t * t
-  | Unmet of { need : need; needed_by : t; lacking : t }
+let rename name ty =
+  (* A constraint keeps its position even if the importer gives it a new
+     name. All occurrences must share one variable in the new signature. *)
+  let copies = ref [] in
+  let variable v =
+    match !v with
+    | Quantified (binder, needs)
+      when List.exists (function Custom _ -> true | _ -> false) needs -> (
+        match List.assq_opt v !copies with
+        | Some copy -> copy
+        | None ->
+            let copy =
+              Variable
+                (ref (Quantified (binder, List.map (rename_need name) needs)))
+            in
+            copies := (v, copy) :: !copies;
+            copy)
+    | _ -> Variable v
+  in
+  map ~name ~variable ty
+
+let specialize ty ~at = map ~name:Fun.id ~variable:(fun _ -> at) ty
+
+type unmet = { need : need; needed_by : t; missing : need; lacking : t }
+type failure = Mismatch | Infinite of t * t | Unmet of unmet
 
 exception Failed of failure
 
-let unify ~has_equality expected actual =
+type requirements = need -> t -> (t * need) list option
+
+(* Two constraints can each ask for both again on the same argument, as
+   in [A] and [B] for [List<a>] where [a : A, a : B]. Nested lists must
+   not double the work at every level. Share by the identity of the type
+   node: two different variables with the same contents are not the same. *)
+module Needs = Hashtbl.Make (struct
+  type nonrec t = t * need
+
+  let equal (x, n) (y, m) = x == y && n = m
+  let hash = Hashtbl.hash
+end)
+
+let memoize_needs reduce =
+  let seen = Needs.create 8 in
+  let rec visit (ty, need) =
+    let key = (resolve ty, need) in
+    match Needs.find_opt seen key with
+    | Some result -> result
+    | None ->
+        let result = reduce visit key in
+        Needs.add seen key result;
+        result
+  in
+  visit
+
+(* Reduce a constraint on a known type to the constraints on its arguments.
+   An implementation can ask for different constraints, or none at all. *)
+let outstanding ~requirements need ty =
+  let exception Missing of need * t in
+  let pending = ref [] in
+  let reduce visit (part, need) =
+    let unmet () = raise (Missing (need, part)) in
+    match part with
+    | Variable { contents = Unsolved _ } -> pending := (part, need) :: !pending
+    | Variable { contents = Rigid (_, _, held) | Quantified (_, held) } ->
+        if not (covers held need) then unmet ()
+    | Variable _ -> assert false
+    | _ -> (
+        match requirements need part with
+        | None -> unmet ()
+        | Some children -> List.iter visit children)
+  in
+  try
+    memoize_needs reduce (ty, need);
+    Ok (List.rev !pending)
+  with Missing (need, lacking) -> Error (need, lacking)
+
+let unify ~requirements expected actual =
   (* Every change made so far, most recent first, with what it replaced. *)
   let trail = ref [] in
   let set variable state =
@@ -132,33 +209,24 @@ let unify ~has_equality expected actual =
           | Solved _ | Separate _ | Quantified _ ->
               invalid_arg "Types.unify: a type that was not instantiated")
     in
-    let rec require need part =
-      let part = resolve part in
-      let unmet () =
-        raise
-          (Failed
-             (Unmet { need; needed_by = Variable variable; lacking = part }))
-      in
-      match part with
-      | Int | Float | Char | String -> ()
-      | Function _ -> unmet ()
-      | Named (name, arguments) ->
-          (* A declared type has no order, and neither has a list. It has
-             equality when it holds no function, and then what it is applied
-             to has to have it too. *)
-          if need = Comparable || not (has_equality name) then unmet ();
-          List.iter (require need) arguments
-      | Variable other -> (
-          match !other with
-          | Unsolved (other_level, held) ->
-              if not (covers held need) then
-                set other (Unsolved (other_level, Some need))
-          | Rigid (_, _, stated) -> if not (covers stated need) then unmet ()
-          | Solved _ | Separate _ | Quantified _ ->
-              invalid_arg "Types.unify: a type that was not instantiated")
+    let require need =
+      match outstanding ~requirements need ty with
+      | Error (missing, lacking) ->
+          raise
+            (Failed
+               (Unmet { need; needed_by = Variable variable; missing; lacking }))
+      | Ok pending ->
+          List.iter
+            (function
+              | Variable ({ contents = Unsolved (level, held) } as other), need
+                ->
+                  if not (covers held need) then
+                    set other (Unsolved (level, including held need))
+              | _ -> assert false)
+            pending
     in
     absorb ty;
-    Option.iter (fun need -> require need ty) need;
+    List.iter require need;
     set variable (Solved (level, ty))
   in
   let rec same expected actual =
@@ -236,9 +304,9 @@ let instance ~level =
     in
     let copied = copy ty in
     let needing =
-      List.filter_map
-        (fun (_, (replacement, need)) ->
-          Option.map (fun need -> (replacement, need)) need)
+      List.concat_map
+        (fun (_, (replacement, needs)) ->
+          List.map (fun need -> (replacement, need)) needs)
         (List.rev !replacements)
     in
     (copied, needing)
@@ -263,26 +331,25 @@ let unsolved ty =
       | Unsolved _ -> Some (Variable variable)
       | Solved _ | Separate _ | Rigid _ | Quantified _ -> None)
 
-let needs ty =
+let needs ?above ty =
   variables [] ty |> List.rev
-  |> List.filter_map (fun variable ->
+  |> List.concat_map (fun variable ->
+      let found needs =
+        List.map (fun need -> (Variable variable, need)) needs
+      in
       match !variable with
-      | Unsolved (_, Some need)
-      | Rigid (_, _, Some need)
-      | Quantified (_, Some need) ->
-          Some (Variable variable, need)
-      | Unsolved (_, None)
-      | Rigid (_, _, None)
-      | Quantified (_, None)
-      | Solved _ | Separate _ ->
-          None)
+      | (Unsolved (level, needs) | Rigid (_, level, needs))
+        when Option.fold ~none:true ~some:(fun outer -> level > outer) above ->
+          found needs
+      | Quantified (_, needs) when above = None -> found needs
+      | _ -> [])
 
 let add_need ty need =
   match resolve ty with
   | Variable ({ contents = Unsolved (level, held) } as variable) ->
-      if not (covers held need) then variable := Unsolved (level, Some need)
+      variable := Unsolved (level, including held need)
   | Variable ({ contents = Rigid (name, level, held) } as variable) ->
-      if not (covers held need) then variable := Rigid (name, level, Some need)
+      variable := Rigid (name, level, including held need)
   | _ -> invalid_arg "Types.add_need: neither an unsolved nor a rigid variable"
 
 (* [a] to [z], then [a1] to [z1], and so on. *)

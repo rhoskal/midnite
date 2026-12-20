@@ -90,6 +90,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Order.md generated/Order.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Pair.md generated/Pair.md)))
 
 (rule

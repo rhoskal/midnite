@@ -4,8 +4,10 @@
     file. Every top-level function and operation becomes a JavaScript function,
     every top-level value a [const] and every constructor one or the other. A
     file with no header exports all of them, and a module exports what its
-    header exposes: its values, its functions, and the constructors and
-    operations of the types and groups it lists with [(..)].
+    header exposes: its values, its functions, and the constructors, operations
+    and functions of the types, groups and constraints it lists with [(..)].
+    Public implementations have internal exports, even if the functions used to
+    define them are private.
 
     A declaration keeps its Midnite name, with two exceptions. A name that
     JavaScript reserves gets a [$] after it inside its module, [class$], and is
@@ -33,6 +35,14 @@
     is compiled in place, and one that is used as a value becomes an arrow
     function around the same code. {!implemented} lists the ones this backend
     has code for, which has to be all of them.
+
+    Each [Comparable] or declared constraint on a function's type variables adds
+    a leading argument: the function implementing it. A function passed as a
+    value binds those arguments first. [Eq] is structural and needs no argument.
+    An implementation can use other implementations, even in a module reached
+    only through an imported signature. Exports that need only primitive orders
+    keep their old arity for JavaScript callers; other Midnite modules use a
+    separate generic entry in that case.
 
     A call can pass the caller's handlers after its ordinary arguments. A known
     pure call needs no such argument, and a function that does not read it needs
@@ -113,10 +123,10 @@
     those are. The helper goes along a list in a loop.
 
     [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
-    two [Char]s. On two [String]s, and on a type that a function leaves open,
-    they ask a helper which of the two comes first, by characters: JavaScript
-    orders two strings by their UTF-16 units. The type checker says which
-    comparisons those are as well.
+    two [Char]s. Two [String]s go through a helper that orders by characters,
+    not JavaScript's UTF-16 units. Other comparisons use the supplied three-way
+    comparison once, keeping the left operand first even at [>]. As for known
+    [Float]s, the operators all give [False] when either operand is a [NaN].
 
     A pipe is the call it stands for: [value |> f(a)] compiles to what
     [f(value, a)] does, and it is a call wherever the rest of this says one.
@@ -127,7 +137,9 @@
     its body, the branches of an [if] or a [match] in such a place, what follows
     the [in] of a [let] there, and the right side of an [and] or an [or] there.
     A parameter that a function made in the loop reads is copied at the start of
-    every turn, so that the function finds the value it was made with.
+    every turn, so that the function finds the value it was made with. The same
+    holds for implicit arguments: a recursive call can use its function at
+    another type and so need a different implementation.
 
     Other calls use the JavaScript stack between waits. On a wait the unfinished
     callers are saved and the scheduler resumes them in a loop, so resuming them

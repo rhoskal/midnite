@@ -1,0 +1,7 @@
+import Report
+
+# Neither the constraint nor the opaque type is imported directly.
+fun show(xs) = Report.report(xs)
+
+main =
+  [show(Report.scores), show([3, 1, 4])] ++ Report.values([Report.scores])

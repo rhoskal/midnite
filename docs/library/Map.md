@@ -2,8 +2,8 @@
 
 Look up values by key.
 
-Write `import Map` or `import Map exposing (Map)`. Keys are `Int`s,
-`String`s, `Char`s or `Float`s. The values can be of any one type.
+Write `import Map` or `import Map exposing (Map)`. Keys must be
+`Comparable`. The values can be of any one type.
 
 This implementation keeps a sorted list. A lookup or change can walk
 the whole list. To build a map all at once, prefer `from_list` to
@@ -34,9 +34,9 @@ type Map<k, v>
 
 A map with one value per key.
 
-Insertion order doesn't affect equality. All `NaN`s share one key for
-lookup, but as usual a value containing a `NaN` isn't equal to itself
-under `==`.
+Two keys that tie under `Order.compare` share an entry. In particular,
+all `NaN`s share one key for lookup, but as usual a value containing a
+`NaN` isn't equal to itself under `==`.
 
 ```
 Map.from_list([Pair("b", 2), Pair("a", 1)])

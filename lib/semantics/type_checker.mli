@@ -22,18 +22,22 @@
       compare them with [==], and can match one only with a name or [_].
     - A header exposes a group with all its operations, [Read(..)]. An import
       may list the group alone, the group with its operations, or individual
-      operations. A group has one identity across modules, as a type does.
+      operations. A group has one identity across modules, as a type does. The
+      same rules apply to a constraint and its one function. An implementation
+      is declared in the file of its type or its constraint. Where both are
+      public the implementation is available even through indirect imports,
+      whether or not the implementing function is exposed.
     - Everything that a header exposes has to be usable without the rest of the
       file: no public signature, including an operation or the data of an
-      exposed constructor, mentions a private type or effect group.
+      exposed constructor, mentions a private type, constraint or effect group.
     - A module does not write its own name in front of its names, and a file
       does not use a module it has not imported.
-    - Types, constructors and effect groups are shown the way the file being
-      checked would write them: [Shape] if the file declares it or lists it in
-      an import, and otherwise [Shape.Shape], with the name that the file calls
-      the module. A type or group of a module that the file does not import has
-      the module's own name in front. So what a message shows can be written in
-      that file once the module is imported, and two types never look alike:
+    - Types, constructors, constraints and effect groups are shown the way the
+      file being checked would write them: [Shape] if the file declares it or
+      lists it in an import, and otherwise [Shape.Shape], with the name that the
+      file calls the module. A name of a module that the file does not import
+      has the module's own name in front. So what a message shows can be written
+      in that file once the module is imported, and two types never look alike:
       {!Frontend.Loader} makes sure that no file calls a module what another
       module of the program is named.
     - The [main] of a module belongs to its file: no other module can use it.
@@ -76,9 +80,9 @@
       including the requirements of any functions they hold.
     - A type variable in a signature, such as the [a] in [fun f(x : a) : a], is
       a promise that the function works for every type. The body is checked
-      against it and cannot treat it as any type in particular. Only the
-      signature of a [fun] introduces a type variable; it stays in scope through
-      that function's body.
+      against it and cannot treat it as any type in particular. A [fun]
+      introduces type variables in its signature, not in its body. They stay in
+      scope throughout the body.
     - Top-level declarations can refer to each other in any order. They are
       checked after the declarations they mention, and [fun]s that call each
       other are checked together and become generic together. A [fun] whose
@@ -86,19 +90,21 @@
     - The definition of a top-level value must be pure and settle its whole
       type, including the requirements of any functions it holds. A local value
       can leave part of its type to the rest of the declaration it is in.
-    - A comparison works on two values of one type: an [Int] or a [Float] for
-      [<] and its relatives, and for [==] and [/=] any type that holds no
-      function. Where the type is known by the end of the declaration the
-      comparison is written in, that is all there is to it.
+    - A comparison works on two values of one type: a [Comparable] type for [<]
+      and its relatives, and for [==] and [/=] any type that holds no function.
+      Where the type is known by the end of the declaration the comparison is
+      written in, that is all there is to it.
     - Where a [fun] leaves that type open, the comparison becomes a constraint
       on a type variable of the function, [Eq] or [Comparable], and every use of
-      the function has to give it a type that meets the constraint. A type
-      variable that is written in a signature has only the constraint that the
-      [where] clause of that signature states.
+      the function has to give it a type that meets the constraint. Declared
+      constraints travel the same way. A written variable has only the
+      constraints that the [where] clause of its signature states.
     - A comparison constrains a type variable that the type of the function
       mentions, so each use decides what it stands for. A comparison, or a use
       of a function with a constraint, whose type nothing settles and no
-      function is generic in is an error.
+      function is generic in is an error. {!Evidence} resolves each use to the
+      supplying function after inference. These implicit uses also count in
+      ordering top-level initializers.
 
     Types and matching:
 
@@ -200,6 +206,7 @@ val string_of_ty : ty -> string
 type need = Types.need =
   | Eq  (** Two values of the type can be tested for being equal. *)
   | Comparable  (** The values of the type have an order. *)
+  | Custom of string  (** A constraint declared in Midnite. *)
 
 type constructor_declaration = {
   name : string;
@@ -238,6 +245,14 @@ type import = {
 }
 (** An import of a file. *)
 
+type implementation = {
+  declaration : Ast.implementation;
+  binding : string;  (** Internal name for the specialized function. *)
+  public_on : string option;
+}
+(** A checked implementation. A public one accompanies the type or constraint
+    named by [public_on]; the implementing function can itself be private. *)
+
 type checked = {
   name : string option;
       (** The name of the module, or [None] for a file without a header. *)
@@ -247,27 +262,36 @@ type checked = {
           in the order the file writes them. *)
   exposed : string list option;
       (** The values and functions a header exposes, including the constructors
-          and operations of the types and groups it lists with [(..)]. [None]
-          for a file without a header, of which nothing is hidden. *)
+          and functions of the types, groups and constraints it lists with
+          [(..)]. [None] for a file without a header, of which nothing is
+          hidden. *)
   listed : Ast.exposed list option;
-      (** What the header lists, types and groups included, as it writes it and
-          in its order. [None] for a file without a header. *)
+      (** What the header lists, types, constraints and groups included, as it
+          writes it and in its order. [None] for a file without a header. *)
   module_doc : Ast.doc option;
       (** The doc comment of the module, which stands above its header. A file
           without a header has none. *)
   docs : (string * Ast.doc) list;
       (** The doc comment of every top-level declaration that has one, by the
           name it declares and in source order: types, effect groups,
-          operations, foreign functions, functions and values, exposed or not.
-          No type depends on a doc comment; it is here so that whoever has the
-          program has the doc of every name in it, a name of the standard
-          library included. *)
+          operations, constraints, foreign functions, functions and values,
+          exposed or not. No type depends on a doc comment; it is here so that
+          whoever has the program has the doc of every name in it, a name of the
+          standard library included. *)
   type_declarations : type_declaration list;
       (** The types the file declares, in source order. The built-in [Bool] and
           [List] are not among them. *)
   effect_declarations : Ast.effect_decl list;
       (** The effect groups of this file. Each operation in a group is a
           function with a complete signature, but no implementation. *)
+  capabilities : Ast.capability list;
+      (** The constraints declared by this file. Each member is a function with
+          a constraint on its one type variable. *)
+  implementations : implementation list;
+      (** The implementations declared by this file, in source order. *)
+  evidence : Evidence.t;
+      (** Which implementations to pass to generic functions and use at
+          comparisons. *)
   foreign : Ast.foreign_decl list;
       (** The foreign functions the file declares, in source order. A backend
           supplies every one of them. *)
@@ -299,10 +323,8 @@ type checked = {
           which a backend has to work out. *)
   text_orderings : Location.t list;
       (** The location of every [<], [<=], [>] and [>=] expression that compares
-          two [String]s, or two values of a type that its function leaves open,
-          which can be [String]s when the program runs. Two [String]s are
-          ordered by their characters, which a backend that stores them in other
-          units has to see to. *)
+          two known [String]s, ordered by their characters. Comparisons at an
+          open type take the order passed by the caller instead. *)
   field_reads : (Location.t * int) list;
       (** Every field that the file reads with a dot, by the location of the
           name after the dot, with the place of that field in the data of its
@@ -451,8 +473,9 @@ val signatures : checked -> string list
     ["type Point = Point(x : Float, y : Float)"]. A type with more than one
     constructor takes several lines, one for each constructor below its own, as
     a file is laid out: ["type Option<a> =\n  | Some(a)\n  | None"]. An effect
-    group gives the signature of each operation on its own line. A function that
-    has constraints ends with them:
+    group gives the signature of each operation on its own line. A constraint
+    shows its one member, and an implementation names its provider. A function
+    that has constraints ends with them:
     ["fun max(a : t, b : t) : t where t : Comparable"]. Bounds on effect
     variables come after any constraints on types, as in
     ["where a : Eq, e fits (Time)"]. A foreign function is not among them. *)
@@ -472,7 +495,9 @@ val reference : checked -> documented list option
     declaration is written the way the module's own file writes it. A type that
     is exposed without its constructors is ["type UserId"], with nothing after
     its name. An effect group is followed by its operations in declaration
-    order, each with its own doc comment. A foreign function is the [fun] that
-    it is to whoever calls it, ["fun round(x : Float) : Int"]: where the code of
-    a function comes from is not what a module exposes. [None] for a file
-    without a header, which exposes nothing to another file. *)
+    order, each with its own doc comment. A constraint is followed by its
+    function. Public implementations accompany a type or constraint, without
+    revealing the implementing function. A foreign function is the [fun] that it
+    is to whoever calls it, ["fun round(x : Float) : Int"]: where the code of a
+    function comes from is not what a module exposes. [None] for a file without
+    a header, which exposes nothing to another file. *)

@@ -35,6 +35,7 @@ let reserved =
     "File";
     "Function";
     "Map";
+    "Order";
     "Set";
     "Task";
     "Time";

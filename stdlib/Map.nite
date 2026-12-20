@@ -1,7 +1,7 @@
 ## Look up values by key.
 ##
-## Write `import Map` or `import Map exposing (Map)`. Keys are `Int`s,
-## `String`s, `Char`s or `Float`s. The values can be of any one type.
+## Write `import Map` or `import Map exposing (Map)`. Keys must be
+## `Comparable`. The values can be of any one type.
 ##
 ## This implementation keeps a sorted list. A lookup or change can walk
 ## the whole list. To build a map all at once, prefer `from_list` to
@@ -27,13 +27,14 @@ module Map exposing
 
 import List
 import Option exposing (Option(..))
+import Order exposing (Order(..))
 import Pair exposing (Pair(..))
 
 ## A map with one value per key.
 ##
-## Insertion order doesn't affect equality. All `NaN`s share one key for
-## lookup, but as usual a value containing a `NaN` isn't equal to itself
-## under `==`.
+## Two keys that tie under `Order.compare` share an entry. In particular,
+## all `NaN`s share one key for lookup, but as usual a value containing a
+## `NaN` isn't equal to itself under `==`.
 ##
 ## ```
 ## Map.from_list([Pair("b", 2), Pair("a", 1)])
@@ -62,9 +63,9 @@ fun empty?(map : Map<k, v>) : Bool = List.empty?(map.entries)
 ## ```
 fun size(map : Map<k, v>) : Int = List.length(map.entries)
 
-# The one tie in the order of List.sort_by that == doesn't recognise.
+# A tie in the sort order, including two Float NaNs.
 fun same_key?(key : k, ~other : k) : Bool where k : Comparable =
-  key == other or (key /= key and other /= other)
+  Order.compare(key, ~other) == Equal
 
 ## The value at `key`, or `None` if the key is absent.
 ##
@@ -242,12 +243,11 @@ fun combine(
             a = Pair.first(x)
             b = Pair.first(y)
           in
-          if same_key?(a, ~other = b) then
-            walk(xt, yt, ~taken = keep(x, ~taken, ~when = both))
-          else if a < b or b /= b then
-            walk(xt, ys, ~taken = keep(x, ~taken, ~when = left_only))
-          else
-            walk(xs, yt, ~taken = keep(y, ~taken, ~when = right_only))
+          match Order.compare(a, ~other = b) with
+          | Equal -> walk(xt, yt, ~taken = keep(x, ~taken, ~when = both))
+          | Less -> walk(xt, ys, ~taken = keep(x, ~taken, ~when = left_only))
+          | Greater -> walk(xs, yt, ~taken = keep(y, ~taken, ~when = right_only))
+          end
       end
   in
   Map(entries = walk(left.entries, right.entries, ~taken = []))

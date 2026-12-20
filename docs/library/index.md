@@ -14,6 +14,7 @@
 - [List](List.md): Lists: what is in one, and the lists that are made of one.
 - [Map](Map.md): Look up values by key.
 - [Option](Option.md): A value that may not be there.
+- [Order](Order.md): Compare two values in the order used by `List.sort`, `Set` and `Map`.
 - [Pair](Pair.md): Two values together.
 - [Result](Result.md): What an operation that can fail gives back.
 - [Set](Set.md): Distinct elements, in ascending order.

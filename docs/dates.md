@@ -116,8 +116,9 @@ for either value. Storage precision says nothing about clock accuracy.
 
 ## Equality is easier than ordering
 
-Hiding the constructors preserved `==` and `List.contains?`. For order, use
-`Date.before?(a, ~other = b)` or `List.sort_by(dates, Date.to_epoch_day)`.
+Hiding the constructors preserved `==` and `List.contains?`. In the first
+trial the only way to order dates was to call `Date.before?(a, ~other = b)`
+or compare a key, as in `List.sort_by(dates, Date.to_epoch_day)`.
 `List.sort_by(events, Timestamp.to_string)` worked because the output has
 one offset and one width. Even in UTC, sorting the input text put
 `00:00:00.01Z` **before** `00:00:00Z`.
@@ -127,12 +128,19 @@ key. `Set.from_list`, `List.sort` and `<` also rejected dates. A `match`
 can't help because the constructor is private. A report used
 `Date.to_string` keys, at the cost of admitting any `String`.
 
-Treat [ordering for opaque types](decisions.md#open-questions) as a separate
-question. Just relaxing the checker won't work: calling the generated
+Just relaxing the checker didn't work: calling the original generated
 JavaScript `List.sort` directly on wrapped days `[-1, 0, 1]` produced
-`[1, 0, -1]`. That call deliberately violated `Comparable`; the
-[generic comparison](../lib/backend/runtime.ml) knows no order for those
-objects. Don't infer one from private fields.
+`[1, 0, -1]`. That call deliberately violated `Comparable`; the primitive
+comparison knew no order for those objects.
+
+The [constraint experiment](decisions.md#extending-constraints) keeps the
+representation private. Each calendar module supplies a comparison, as in
+`implement Comparable for Date = compare`. Now `List.sort` and `Map` use
+the chronological order. `Timestamp` asks `Order.compare` about the dates,
+then about the times if the dates tie. Each `before?` just uses `<`.
+Ordering by **just** the date is still useful for a report:
+`List.sort_by(events, Timestamp.date_utc)` puts days in order and preserves
+input order within each day.
 
 ## Turning a clock reading into a timestamp
 
@@ -140,7 +148,7 @@ objects. Don't infer one from private fields.
 import Clock
 import Timestamp
 
-fun expired?(deadline, ~at) = not Timestamp.before?(at, ~other = deadline)
+fun expired?(deadline, ~at) = deadline <= at
 
 fun due(deadlines) =
   let Ok(at) <- Timestamp.from_unix_milliseconds(Clock.now()) in

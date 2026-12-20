@@ -1089,6 +1089,7 @@ let test_what_a_file_imports () =
       Some "Float";
       Some "Char";
       Some "Function";
+      Some "Order";
       Some "Pair";
       Some "List";
       Some "String";
@@ -1189,6 +1190,8 @@ let all_printed files =
 let standard_types =
   [
     "Option = Some as Some(a) | None as None";
+    "Order.Order = Less as Order.Less | Equal as Order.Equal | Greater as \
+     Order.Greater";
     "Pair = Pair as Pair(a, b)";
     "Result = Ok as Ok(value) | Err as Err(error)";
     "Unit = Unit as Unit";
@@ -1345,6 +1348,21 @@ let with_text source = [ text_module; ("main.nite", source) ]
 (* Functions that compare values of a type their definitions leave open. *)
 let generic_max = "fun max(a, b) = if a > b then a else b\n"
 let generic_same = "fun same(a, b) = a == b\n"
+let label_constraint = "constraint Label<a> = fun label(x : a) : String end\n"
+
+let int_label =
+  label_constraint
+  ^ "implement Label for Int = text\nfun text(x) = Int.to_string(x)\n"
+
+let labels_module =
+  ("Labels.nite", "module Labels exposing (Label(..))\n" ^ int_label)
+
+let tagged = "type Tag<a> = Tag(value : a)\n"
+
+let ordered_tag =
+  "import Order as O\n" ^ tagged
+  ^ "implement Comparable for Tag<a> where a : Comparable = compare\n\
+     fun compare(x, y) = O.compare(x.value, ~other = y.value)\n"
 
 let generic_contains =
   "fun contains(tree, value) =\n\
@@ -1393,9 +1411,8 @@ let shapes =
 let compares_structurally expected source () =
   check int source expected (List.length (checked source).structural_equalities)
 
-(* How many of the [<], [<=], [>] and [>=] of [source] compare two [String]s,
-   or values of a type that is left open, which the backend orders by their
-   characters. *)
+(* How many of the [<], [<=], [>] and [>=] of [source] are known to compare
+   two [String]s. *)
 let orders_by_characters expected source () =
   check int source expected (List.length (checked source).text_orderings)
 
@@ -1411,7 +1428,10 @@ let constrains expected source () =
            List.map
              (fun (variable, (need : Type_checker.need)) ->
                Printf.sprintf "%s : %s" variable
-                 (match need with Eq -> "Eq" | Comparable -> "Comparable"))
+                 (match need with
+                 | Eq -> "Eq"
+                 | Comparable -> "Comparable"
+                 | Custom name -> name))
              constraints ))
        (checked source).constraints)
 
@@ -1596,8 +1616,8 @@ let () =
                "main = 1 < 2.0");
           test_case "ordering of bools" `Quick
             (rejects
-               "1:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a Bool"
+               "1:8: `<` needs a type that implements `Comparable`, but this \
+                is a Bool"
                "main = True < False");
           test_case "int division on floats" `Quick
             (rejects "1:8: `div` needs an Int on each side, but this is a Float"
@@ -1958,13 +1978,13 @@ let () =
                "import Map\nmain = Map.from_list([Pair(1, \"a\")]).entries");
           test_case "set elements must be ordered" `Quick
             (hints
-               "`a` has to be `Comparable`, and only `Int`, `Float`, `Char` \
-                and `String` are"
+               "`a` has to be `Comparable`, but there is no implementation of \
+                `Comparable` for `Bool`"
                "import Set\nmain = Set.from_list([True])");
           test_case "a map key must be ordered" `Quick
             (rejects
-               "2:39: the argument `key` of `Map.insert` must be an Int, a \
-                Float, a Char or a String, but this is a List<Int>"
+               "2:39: the argument `key` of `Map.insert` must be a value whose \
+                type implements `Comparable`, but this is a List<Int>"
                "import Map\n\
                 main = Map.insert(Map.empty(), ~key = [1], ~value = True)");
           test_case "a function can be a value but prevents equality" `Quick
@@ -3475,8 +3495,8 @@ let () =
             (accepts "Bool" (apply ^ "main = apply(fn (x) -> x /= x, True)"));
           test_case "ordering that the function is not generic in" `Quick
             (rejects
-               "1:45: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but nothing in `f` says which these are"
+               "1:45: `<` needs `Comparable`, but nothing in `f` says what \
+                type these are"
                "fun f() = let h = if True then fn (a, b) -> a < b else fn (c, \
                 d) -> c > d in 1\n\
                 main = 1");
@@ -3518,8 +3538,8 @@ let () =
                 main = 1");
           test_case "in a value" `Quick
             (rejects
-               "2:37: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but nothing in `main` says which these are"
+               "2:37: `<` needs `Comparable`, but nothing in `main` says what \
+                type these are"
                "main =\n\
                \  let f = if True then fn (a, b) -> a < b else fn (c, d) -> c \
                 > d in 1");
@@ -3530,8 +3550,8 @@ let () =
                 > d in 1");
           test_case "ordering of a type variable" `Quick
             (rejects
-               "1:32: `>` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a value of type `t`"
+               "1:32: `>` needs a type that implements `Comparable`, but this \
+                is a value of type `t`"
                "fun max(a : t, b : t) : t = if a > b then a else b\nmain = 1");
           test_case "ordering of a type variable says what to write" `Quick
             (hints
@@ -3552,19 +3572,19 @@ let () =
                "fun same(a : t, b : t) : Bool = a == b\nmain = 1");
           test_case "a type variable on the right" `Quick
             (rejects
-               "1:30: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a value of type `t`"
+               "1:30: `<` needs a type that implements `Comparable`, but this \
+                is a value of type `t`"
                "fun f(a : t, b) : Bool = b < a\nmain = 1");
           test_case "ordering settled later as something that has no order"
             `Quick
             (rejects
-               "2:24: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a Bool"
+               "2:24: `<` needs a type that implements `Comparable`, but this \
+                is a Bool"
                (apply ^ "main = apply(fn (x) -> x < x, True)"));
           test_case "ordering against something that has no order" `Quick
             (rejects
-               "1:16: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a Bool"
+               "1:16: `<` needs a type that implements `Comparable`, but this \
+                is a Bool"
                "fun f(x) = x < True\nmain = 1");
           test_case "equality settled later as a function" `Quick
             (rejects
@@ -5567,8 +5587,8 @@ main = outer(Box(step = fn () -> 1))|}
                (square ^ "main = square == square"));
           test_case "ordering" `Quick
             (rejects
-               "2:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a function of type `(Int) -> Int`"
+               "2:8: `<` needs a type that implements `Comparable`, but this \
+                is a function of type `(Int) -> Int`"
                (square ^ "main = square < square"));
           test_case "what functions return can be compared" `Quick
             (accepts "Bool" (square ^ "main = square(2) == square(-2)"));
@@ -9066,27 +9086,26 @@ main = 0|});
                "main = Some(1) == Some(1.5)");
           test_case "an order" `Quick
             (rejects
-               "2:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a Shape"
+               "2:8: `<` needs a type that implements `Comparable`, but this \
+                is a Shape"
                (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
-          test_case "an order is told to match" `Quick
+          test_case "an order can be given by the type's module" `Quick
             (hints
-               "only Ints, Floats, Chars and Strings have an order; to order \
-                two values of `Shape`, take them apart with `match` and \
-                compare what is inside"
+               "compare what is inside, or declare `implement Comparable for \
+                Shape = compare` in the module that declares the type"
                (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
           test_case "an order on an opaque type is not told to match" `Quick
             (hints
-               "the constructors of `Date` are not in scope here; use a \
+               "the constructors of `Set` are not in scope here; use a \
                 comparison function or compare keys of type `Int`, `Float`, \
                 `Char` or `String`"
-               "import Date exposing (Date)\n\
-                fun earlier(a : Date, b : Date) = a < b\n\
+               "import Set exposing (Set)\n\
+                fun earlier(a : Set<Int>, b : Set<Int>) = a < b\n\
                 main = 0");
           test_case "an order of a type with a parameter" `Quick
             (rejects
-               "1:8: `>=` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is an Option<Int>"
+               "1:8: `>=` needs a type that implements `Comparable`, but this \
+                is an Option<Int>"
                "main = Some(1) >= None");
           test_case "an order of Bools gets no hint" `Quick
             (has_no_hint "main = True < False");
@@ -9406,9 +9425,8 @@ main = 0|});
                "fun f(x : a) : Bool where a : Foo = True\nmain = 1");
           test_case "an unknown constraint is told which there are" `Quick
             (hints
-               "the constraints are `Eq`, for a type whose values can be \
-                tested for being equal, and `Comparable`, for a type whose \
-                values have an order"
+               "the built-in constraints are `Eq` and `Comparable`; declare \
+                another with `constraint` or import it"
                "fun f(x : a) : Bool where a : Foo = True\nmain = 1");
           test_case "Ord is Comparable" `Quick
             (hints
@@ -9422,33 +9440,29 @@ main = 0|});
                "fun f(x : a) : Bool where a : PartialEq = True\nmain = 1");
           test_case "a built-in type is not a constraint" `Quick
             (hints
-               "`Int` is a type, not a constraint; the constraints are `Eq` \
-                and `Comparable`"
+               "`Int` is a type, not a constraint; the built-in constraints \
+                are `Eq` and `Comparable`"
                "fun f(x : a) : Bool where a : Int = True\nmain = 1");
           test_case "a declared type is not a constraint" `Quick
             (hints
-               "`Shape` is a type, not a constraint; the constraints are `Eq` \
-                and `Comparable`"
+               "`Shape` is a type, not a constraint; the built-in constraints \
+                are `Eq` and `Comparable`"
                (shape_type
               ^ "fun f(x : a) : Bool where a : Shape = True\nmain = 1"));
           test_case "a constraint stated twice" `Quick
-            (rejects "1:35: `a` already has a constraint"
+            (rejects "1:35: `a` already has this constraint"
                "fun f(x : a) : Bool where a : Eq, a : Eq = True\nmain = 1");
           test_case "a constraint stated twice gets a hint" `Quick
             (hints "`a : Eq` is stated twice"
                "fun f(x : a) : Bool where a : Eq, a : Eq = True\nmain = 1");
           test_case "two constraints on one type variable" `Quick
-            (hints
-               "a type variable takes one constraint, and `Comparable` \
-                includes `Eq`; keep `a : Comparable`"
+            (hints "`Comparable` includes `Eq`; keep `a : Comparable`"
                "fun f(x : a) : Bool where a : Eq, a : Comparable = True\n\
                 main = 1");
           test_case
             "two constraints on one type variable, the other way Float.round"
             `Quick
-            (hints
-               "a type variable takes one constraint, and `Comparable` \
-                includes `Eq`; keep `a : Comparable`"
+            (hints "`Comparable` includes `Eq`; keep `a : Comparable`"
                "fun f(x : a) : Bool where a : Comparable, a : Eq = True\n\
                 main = 1");
           test_case "the type variable is looked at before the constraint"
@@ -9482,8 +9496,8 @@ main = 0|});
                 main = 1");
           test_case "an order of a type variable that is only Eq" `Quick
             (rejects
-               "1:43: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a value of type `t`"
+               "1:43: `<` needs a type that implements `Comparable`, but this \
+                is a value of type `t`"
                "fun f(a : t, b : t) : Bool where t : Eq = a < b\nmain = 1");
           test_case "an order of a type variable that is only Eq gets a hint"
             `Quick
@@ -9495,16 +9509,16 @@ main = 0|});
           test_case "an order of a declared type that holds a type variable"
             `Quick
             (rejects
-               "1:59: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is an Option<t>"
+               "1:59: `<` needs a type that implements `Comparable`, but this \
+                is an Option<t>"
                "fun f(a : t, b : Option<t>) : Bool where t : Comparable = \
                 Some(a) < b\n\
                 main = 1");
           test_case "a comparison that is settled later as a type variable"
             `Quick
             (rejects
-               "1:29: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a value of type `t`"
+               "1:29: `<` needs a type that implements `Comparable`, but this \
+                is a value of type `t`"
                "fun f(a : t, b, c) : t = if b < c then a else b\nmain = 1");
           test_case "a comparison that is settled later names the function"
             `Quick
@@ -9534,19 +9548,370 @@ main = 0|});
                "fun f(a : t, b, c) : t where t : Eq = if b < c then a else b\n\
                 main = 1");
         ] );
+      ( "declared constraints",
+        [
+          test_case "a member and the functions that use it" `Quick
+            (signatures
+               [
+                 "constraint Label<a> =\n  fun label(x : a) : String\nend";
+                 "implement Label for Int = text";
+                 "fun text(x : Int) : String";
+                 "fun labels(xs : List<a>) : List<String> where a : Label";
+                 "main : List<String>";
+               ]
+               (int_label
+              ^ "fun labels(xs) = List.map(xs, label)\nmain = labels([1])"));
+          test_case "independent constraints inferred on the same variable"
+            `Quick
+            (has_signature "report"
+               "fun report(x : a) : Pair<String, Bool> where a : Label, a : \
+                Comparable"
+               (int_label
+              ^ "fun report(x) = Pair(label(x), x < x)\nmain = report(1)"));
+          test_case "a comparison constrains a parameter of a declared type"
+            `Quick
+            (has_signature "earlier"
+               "fun earlier(x : a, y : a) : Bool where a : Comparable"
+               (ordered_tag
+              ^ "fun earlier(x, y) = Tag(value=x) < Tag(value=y)\n\
+                 main = earlier(1, 2)"));
+          test_case "a missing prerequisite is reported on the element" `Quick
+            (hints "there is no implementation of `Comparable` for `Bool`"
+               (ordered_tag ^ "main = Tag(value=True) < Tag(value=False)"));
+          test_case "a prerequisite can differ from what it provides" `Quick
+            (has_signature "show"
+               "fun show(x : a) : String where a : Comparable"
+               (label_constraint ^ tagged
+              ^ "implement Label for Tag<a> where a : Comparable = text\n\
+                 fun text(t) = if t.value <= t.value then \"some\" else \"none\"\n\
+                 fun show(x) = label(Tag(value=x))\n\
+                 main = show(1)"));
+          test_case
+            "a nested mismatch distinguishes the constraint from its \
+             prerequisite"
+            `Quick
+            (hints
+               "`a` has to be `Label`; there is no implementation of \
+                `Comparable` for `Bool`"
+               (label_constraint ^ tagged
+              ^ "implement Label for Tag<a> where a : Comparable = text\n\
+                 fun text(t) = \"tag\"\n\
+                 fun all(xs) = List.map(xs, label)\n\
+                 main = all([Tag(value=True)])"));
+          test_case "a constraint can rule out the only type with a field"
+            `Quick
+            (hints "there is no implementation of `Label` for `Tag<a>`"
+               (label_constraint ^ tagged
+              ^ "fun describe(x) = Pair(x.value, label(x))\nmain=1"));
+          test_case "a parameter not needed for resolution can remain unknown"
+            `Quick
+            (accepts "String"
+               (label_constraint
+              ^ "implement Label for List<a> = text\n\
+                 fun text(_) = \"list\"\n\
+                 main = label([])"));
+          test_case "a written variable needs its declared constraint" `Quick
+            (hints "add `a : Label` to the `where` clause of `test`"
+               (label_constraint
+              ^ "fun test(x : a) where a : Eq = label(x)\nmain=1"));
+          test_case "a declared constraint can work without equality" `Quick
+            (accepts "String"
+               (label_constraint
+              ^ "type Source = Source(() -> String)\n\
+                 implement Label for Source = call\n\
+                 fun call(source) = match source with | Source(f) -> f() end\n\
+                 main = label(Source(fn () -> \"hello\"))"));
+          test_case "a declared constraint does not imply equality" `Quick
+            (hints "add `a : Eq` to the `where` clause of `test`"
+               (label_constraint
+              ^ "fun test(x : a) where a : Label = x == x\nmain = 1"));
+          test_case "the same constraint twice, through an alias" `Quick
+            (files_hint "`a : Label` is stated twice"
+               [
+                 labels_module;
+                 ( "main.nite",
+                   "import Labels as L exposing (Label)\n\
+                    fun test(x : a) where a : Label, a : L.Label = L.label(x)\n\
+                    main=1" );
+               ]);
+          test_case "no implicit default even for a single implementation"
+            `Quick
+            (rejects
+               "4:16: `label` needs to know which implementation of `Label` to \
+                use, but nothing in `main` says what `a` is in `(a) -> String`"
+               (int_label ^ "main = let f = label in 1"));
+          test_case
+            "the caller in a recursive group needs a way to select the \
+             implementation"
+            `Quick
+            (rejects "3:11: nothing in `g` says which implementation to use"
+               (label_constraint
+              ^ "fun f(x) = if True then label(x) else g()\n\
+                 fun g() = f([])\n\
+                 implement Label for List<a> where a : Label = items\n\
+                 fun items(xs) = \"hi\"\n\
+                 main=1"));
+          test_case "a result-only constraint needs context too" `Quick
+            (hints
+               "use an annotation to choose a type for `a` that implements \
+                `Default`"
+               "constraint Default<a> = fun default() : a end\n\
+                main = let answer = default() in 1");
+          test_case "empty list with a required type argument" `Quick
+            (hints
+               "use an annotation to choose a type for `a` that implements \
+                `Label`"
+               (label_constraint
+              ^ "implement Label for List<a> where a : Label = text\n\
+                 fun text(xs) = \"hi\"\n\
+                 main = label([])"));
+          test_case "no missing parameter in a member" `Quick
+            (rejects
+               "1:23: the signature of `label` must use `a` and no other \
+                variables"
+               "constraint Label<a> = fun label(x : Int) : String end\nmain=1");
+          test_case "no extra effect variable in a member" `Quick
+            (rejects
+               "1:23: the signature of `label` must use `a` and no other \
+                variables"
+               "constraint Label<a> = fun label(x : () uses e -> a) : String end\n\
+                main=1");
+          test_case "the member is an ordinary name in scope" `Quick
+            (rejects "2:5: `label` is already defined"
+               (label_constraint ^ "fun label(x) = \"\"\nmain=1"));
+          test_case "the built-ins cannot be redefined" `Quick
+            (rejects "1:12: `Eq` is already defined"
+               "constraint Eq<a> = fun equal(x : a) : Bool end\nmain=1");
+        ] );
+      ( "implementations",
+        [
+          test_case "only one for each pair" `Quick
+            (rejects "4:21: `Int` already implements `Label`"
+               (int_label ^ "implement Label for Int = text\nmain=1"));
+          test_case "no blanket implementation" `Quick
+            (rejects "2:21: an implementation is for an entire named type"
+               (label_constraint ^ "implement Label for a = text\nmain=1"));
+          test_case "no specialization at one argument" `Quick
+            (rejects "2:26: an implementation is for an entire named type"
+               (label_constraint
+              ^ "implement Label for List<Int> = text\nmain=1"));
+          test_case "no repeated parameter" `Quick
+            (rejects "2:28: an implementation is for an entire named type"
+               (label_constraint
+              ^ "implement Label for Pair<a,a> = text\nmain=1"));
+          test_case "only parameters of the target can have prerequisites"
+            `Quick
+            (rejects "2:35: `b` is not a parameter of `List<a>`"
+               (label_constraint
+              ^ "implement Label for List<a> where b : Label = items\nmain = 0"
+               ));
+          test_case "an implementation has no effect variable to constrain"
+            `Quick
+            (rejects
+               "2:35: an implementation has type constraints, not effect bounds"
+               (label_constraint
+              ^ "implement Label for List<a> where a fits () = items\nmain = 0"
+               ));
+          test_case "a value is not a declared function" `Quick
+            (rejects "2:27: `text` must be a `fun` declared in this file"
+               (label_constraint
+              ^ "implement Label for Int = text\ntext = Int.to_string\nmain=1"));
+          test_case "the function has to fit the member" `Quick
+            (rejects
+               "2:27: to implement `Label` for `Int`, `text` must have type \
+                `(Int) -> String`, but it has type `(Int) -> Int`"
+               (label_constraint
+              ^ "implement Label for Int = text\nfun text(x) = x + 1\nmain=1"));
+          test_case "the function needs more than was promised" `Quick
+            (hints "add `a : Label` to the implementation's `where` clause"
+               (label_constraint ^ tagged
+              ^ "implement Label for Tag<a> = text\n\
+                 fun text(x) = label(x.value)\n\
+                 main=1"));
+          test_case "the function cannot introduce effects via a callback"
+            `Quick
+            (rejects
+               "3:27: this needs `Clock.Read`, which the signature does not \
+                allow"
+               ("import Clock\n" ^ label_constraint
+              ^ "implement Label for Int = text\n\
+                 fun text(x) = apply(Clock.now)\n\
+                 fun apply(f) = Int.to_string(f())\n\
+                 main=1"));
+          test_case "a comparator is pure too" `Quick
+            (rejects
+               "4:32: this needs `Clock.Read`, which the signature does not \
+                allow"
+               "import Clock\n\
+                import Order\n\
+                type Day = Day(Int)\n\
+                implement Comparable for Day = compare\n\
+                fun compare(x,y) = Order.compare(Clock.now(), ~other = 1)\n\
+                main=0");
+          test_case "an order is a three-way comparison" `Quick
+            (rejects
+               "2:48: to implement `Comparable` for `Tag<a>`, `first?` must \
+                have type `(Tag<a>, Tag<a>) -> Order.Order`, but it has type \
+                `(b, c) -> Bool`"
+               (tagged
+              ^ "implement Comparable for Tag<a> where a : Eq = first?\n\
+                 fun first?(x,y) = False\n\
+                 main = 1"));
+          test_case "Order.Comparable and Comparable name the same constraint"
+            `Quick
+            (hints "`a : Comparable` is stated twice"
+               "import Order as O\n\
+                fun test(x : a) where a : O.Comparable, a : Comparable = x < x\n\
+                main=1");
+          test_case "equality cannot be overridden" `Quick
+            (rejects "2:11: `Eq` is structural and cannot be implemented"
+               (tagged
+              ^ "implement Eq for Tag<a> = same?\nfun same?(x,y) = True\nmain=1"
+               ));
+          test_case "a type holding functions cannot have an order" `Quick
+            (rejects
+               "2:26: `Comparable` includes `Eq`, but `Box` does not have it"
+               "type Box = Box(() -> Int)\n\
+                implement Comparable for Box = first?\n\
+                fun first?(x,y) = False\n\
+                main=1");
+          test_case "a built-in type cannot be given an order by a client"
+            `Quick
+            (rejects "1:26: this file cannot implement `Comparable` for `Bool`"
+               "implement Comparable for Bool = first?\n\
+                fun first?(x, y) = False\n\
+                main = 1");
+          test_case "a generic order still has to imply equality" `Quick
+            (hints "add `a : Eq` to the implementation's `where` clause"
+               (tagged
+              ^ "implement Comparable for Tag<a> = first?\n\
+                 fun first?(x,y) = False\n\
+                 main=1"));
+          test_case "initialization follows implicit references" `Quick
+            (orders [ "title"; "main" ]
+               (label_constraint
+              ^ "implement Label for Int = text\n\
+                 fun text(x) = title\n\
+                 main = label(1)\n\
+                 title = \"one\""));
+          test_case "an implicit reference cannot close a value cycle" `Quick
+            (rejects
+               "4:1: these values are defined in terms of each other: `main`, \
+                `title`"
+               (label_constraint
+              ^ "implement Label for Int = text\n\
+                 fun text(x) = title\n\
+                 main = label(1)\n\
+                 title = main"));
+        ] );
+      ( "constraint visibility",
+        [
+          test_case "no implementation outside either owner's module" `Quick
+            (files_reject
+               "main.nite:2:28: this file cannot implement `Labels.Label` for \
+                `Bool`"
+               [
+                 labels_module;
+                 ( "main.nite",
+                   "import Labels\n\
+                    implement Labels.Label for Bool = text\n\
+                    fun text(x) = \"hi\"\n\
+                    main=1" );
+               ]);
+          test_case "a member cannot be exposed on its own" `Quick
+            (files_reject
+               "Labels.nite:1:25: `label` belongs to `Label` and is not \
+                exposed on its own"
+               [
+                 ("Labels.nite", "module Labels exposing (label)\n" ^ int_label);
+               ]);
+          test_case "nor can the constraint" `Quick
+            (files_reject
+               "Labels.nite:1:25: the constraint `Label` cannot be exposed \
+                without its function"
+               [
+                 ("Labels.nite", "module Labels exposing (Label)\n" ^ int_label);
+               ]);
+          test_case
+            "an inferred public signature cannot mention a private constraint"
+            `Quick
+            (files_reject
+               "Labels.nite:1:25: `text` is exposed, but its type mentions the \
+                private constraint `Label`"
+               [
+                 ( "Labels.nite",
+                   "module Labels exposing (text)\n" ^ label_constraint
+                   ^ "fun text(x) = label(x)" );
+               ]);
+          test_case "a member cannot mention a private type" `Quick
+            (files_reject
+               "Labels.nite:1:25: `label` is exposed, but its type mentions \
+                `Name`, which is private"
+               [
+                 ( "Labels.nite",
+                   "module Labels exposing (Label(..))\n\
+                    type Name = Name(String)\n\
+                    constraint Label<a> = fun label(x : a) : Name end" );
+               ]);
+          test_case "a public implementation cannot need a private constraint"
+            `Quick
+            (files_reject
+               "Labels.nite:5:1: this public implementation requires the \
+                private constraint `Label`"
+               [
+                 ( "Labels.nite",
+                   "module Labels exposing (Tag)\nimport Order\n"
+                   ^ label_constraint ^ tagged
+                   ^ "implement Comparable for Tag<a> where a : Eq, a : Label \
+                      = compare\n\
+                      fun compare(x,y) = Order.compare(label(x.value), ~other \
+                      = label(y.value))" );
+               ]);
+          test_case "a private constraint cannot be used by qualification"
+            `Quick
+            (files_reject "main.nite:2:31: `Labels` does not expose `Label`"
+               [
+                 ( "Labels.nite",
+                   "module Labels exposing (one)\n" ^ int_label
+                   ^ "one = label(1)" );
+                 ( "main.nite",
+                   "import Labels\n\
+                    fun f(x : a) where a : Labels.Label = x\n\
+                    main=1" );
+               ]);
+          test_case
+            "a private type named Comparable cannot hide the built-in \
+             constraint"
+            `Quick
+            (files_have_signatures [ "main : Bool" ]
+               [
+                 ( "Foo.nite",
+                   "module Foo exposing (Token, make)\n\
+                    import Order\n\
+                    type Comparable = Tag\n\
+                    type Token = Token(Int)\n\
+                    implement Comparable for Token = compare\n\
+                    fun compare(x,y) = Order.Equal\n\
+                    fun make(x) = Token(x)" );
+                 ("main.nite", "import Foo\nmain = Foo.make(1) < Foo.make(2)");
+               ]);
+        ] );
       ( "a constraint that a use does not meet",
         [
           test_case "a Bool where an order is needed" `Quick
             (rejects
-               "2:12: argument 1 of `max` must be an Int, a Float, a Char or a \
-                String, but this is a Bool"
+               "2:12: argument 1 of `max` must be a value whose type \
+                implements `Comparable`, but this is a Bool"
                (generic_max ^ "main = max(True, False)"));
-          test_case "a Bool where an order is needed gets no hint" `Quick
-            (has_no_hint (generic_max ^ "main = max(True, False)"));
+          test_case
+            "a Bool where an order is needed names the missing implementation"
+            `Quick
+            (hints "there is no implementation of `Comparable` for `Bool`"
+               (generic_max ^ "main = max(True, False)"));
           test_case "a declared type where an order is needed" `Quick
             (rejects
-               "3:12: argument 1 of `max` must be an Int, a Float, a Char or a \
-                String, but this is a Shape"
+               "3:12: argument 1 of `max` must be a value whose type \
+                implements `Comparable`, but this is a Shape"
                (shape_type ^ generic_max
               ^ "main = max(Circle(1.0), Circle(2.0))"));
           test_case "the two arguments still have to agree" `Quick
@@ -9564,8 +9929,8 @@ main = 0|});
           test_case "a constraint that is written is checked the same way"
             `Quick
             (rejects
-               "2:12: argument 1 of `max` must be an Int, a Float, a Char or a \
-                String, but this is a Bool"
+               "2:12: argument 1 of `max` must be a value whose type \
+                implements `Comparable`, but this is a Bool"
                "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
                 a else b\n\
                 main = max(True, False)");
@@ -9628,8 +9993,8 @@ main = 0|});
           test_case "inside a declared type, an order names the type variable"
             `Quick
             (hints
-               "`a` has to be `Comparable`, and only `Int`, `Float`, `Char` \
-                and `String` are"
+               "`a` has to be `Comparable`, but there is no implementation of \
+                `Comparable` for `Bool`"
                (tree_type
               ^ "fun insert(tree, value) =\n\
                 \  match tree with\n\
@@ -9682,8 +10047,8 @@ main = 0|});
             "a type variable without a constraint where an order is needed"
             `Quick
             (rejects
-               "2:31: argument 1 of `max` must be an Int, a Float, a Char or a \
-                String, but this is a value of type `t`"
+               "2:31: argument 1 of `max` must be a value whose type \
+                implements `Comparable`, but this is a value of type `t`"
                (generic_max ^ "fun f(x : t, y : t) : t = max(x, y)\nmain = 1"));
           test_case
             "a type variable without a constraint where an order is needed \
@@ -9760,8 +10125,8 @@ main = 0|});
           test_case "an annotation that the constraint rules out gets a hint"
             `Quick
             (hints
-               "`a` has to be `Comparable`, and only `Int`, `Float`, `Char` \
-                and `String` are"
+               "`a` has to be `Comparable`, but there is no implementation of \
+                `Comparable` for `Bool`"
                (generic_max
               ^ "pick : (Bool, Bool) -> Bool = max\nmain = pick(True, False)"));
           test_case "an annotation with functions where equality is needed"
@@ -9792,36 +10157,37 @@ main = 0|});
               ^ "fun f(x) = if same(x, x) then x(1) else 0\nmain = 1"));
           test_case "a parameter that was ordered is used as a Bool" `Quick
             (rejects
-               "2:38: `not` needs a Bool, but this is an Int, a Float, a Char \
-                or a String"
+               "2:38: `not` needs a Bool, but this is a value whose type \
+                implements `Comparable`"
                (generic_max
               ^ "fun f(x) = if max(x, x) > x then not x else True\nmain = 1"));
           test_case "a parameter that was ordered is used as a Bool gets a hint"
             `Quick
             (hints
                "`x` has no annotation, so its type comes from how it is used, \
-                and an earlier use made it an Int, a Float, a Char or a String"
+                and an earlier use made it a value whose type implements \
+                `Comparable`"
                (generic_max
               ^ "fun f(x) = if max(x, x) > x then not x else True\nmain = 1"));
           test_case "what was ordered is matched against a constructor" `Quick
             (rejects
                "2:35: `Some` is a constructor of `Option`, but the value \
-                matched here is an Int, a Float, a Char or a String"
+                matched here is a value whose type implements `Comparable`"
                (generic_max
               ^ "fun f(x) = match max(x, x) with | Some(y) -> y | None -> 0 end\n\
                  main = 1"));
           test_case "the branches of an if" `Quick
             (rejects
                "2:40: both branches of an `if` must have the same type, but \
-                the `then` branch is an Int, a Float, a Char or a String and \
-                the `else` branch is a Bool"
+                the `then` branch is a value whose type implements \
+                `Comparable` and the `else` branch is a Bool"
                (generic_max
               ^ "fun f(x) = if True then max(x, x) else True\nmain = 1"));
           test_case "a comparison of something ordered with a Bool" `Quick
             (rejects
                "2:25: `==` compares two values of the same type, but the left \
-                side is an Int, a Float, a Char or a String and the right side \
-                is a Bool"
+                side is a value whose type implements `Comparable` and the \
+                right side is a Bool"
                (generic_max ^ "fun f(x) = max(x, x) == True\nmain = 1"));
           test_case
             "a function with a complete signature that calls itself with a \
@@ -9870,8 +10236,8 @@ main = 0|});
               ^ "fun is_empty(tree) = tree == Leaf\nmain = is_empty(Leaf)"));
           test_case "an order" `Quick
             (rejects
-               "2:42: `max` needs to know whether it compares Ints, Floats or \
-                Chars, but nothing in `f` says what `a` is in `(a, a) -> a`"
+               "2:42: `max` needs to know which order to use, but nothing in \
+                `f` says what `a` is in `(a, a) -> a`"
                (generic_max
               ^ "fun f() = let h = if True then fn (x) -> max(x, x) else fn \
                  (y) -> y in 1\n\
@@ -10092,24 +10458,23 @@ main = twice("a")|});
                 main = insert(insert(Leaf, \"b\"), \"a\")");
           test_case "a list of Strings has no order" `Quick
             (rejects
-               "1:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a List<String>"
+               "1:8: `<` needs a type that implements `Comparable`, but this \
+                is a List<String>"
                {|main = ["a"] < ["b"]|});
           test_case "a list of Strings is told to take the lists apart" `Quick
             (hints
-               "only Ints, Floats, Chars and Strings have an order; to order \
-                two lists, take them apart with `match` and compare what is \
-                inside"
+               "to order two lists, take them apart with `match` and compare \
+                what is inside"
                {|main = ["a"] < ["b"]|});
           test_case "a list of Chars has no order" `Quick
             (rejects
-               "1:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a List<Char>"
+               "1:8: `<` needs a type that implements `Comparable`, but this \
+                is a List<Char>"
                "main = ['a'] < ['b']");
           test_case "an Option of a String has no order" `Quick
             (rejects
-               "1:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is an Option<String>"
+               "1:8: `<` needs a type that implements `Comparable`, but this \
+                is an Option<String>"
                {|main = Some("a") < Some("b")|});
           test_case "an order of Strings is the backend's to see to" `Quick
             (orders_by_characters 1 {|main = "a" < "b"|});
@@ -10124,10 +10489,11 @@ main = twice("a")|});
             (orders_by_characters 0 "main = 'a' < 'b'");
           test_case "an equality of Strings is not" `Quick
             (orders_by_characters 0 {|main = "a" == "b"|});
-          test_case "an order at a type left open can be one of Strings" `Quick
-            (orders_by_characters 1 (generic_max ^ "main = max(1, 2)"));
-          test_case "an order under a constraint that is written" `Quick
-            (orders_by_characters 1
+          test_case "an inferred order gets its comparison from the caller"
+            `Quick
+            (orders_by_characters 0 (generic_max ^ "main = max(1, 2)"));
+          test_case "an order under a written constraint does too" `Quick
+            (orders_by_characters 0
                "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
                 a else b\n\
                 main = max(1, 2)");
@@ -11065,14 +11431,13 @@ main = Team("a", ["b", "c"])|});
                "main = [1] + [2]");
           test_case "an order between lists" `Quick
             (rejects
-               "1:8: `<` compares two Ints, two Floats, two Chars or two \
-                Strings, but this is a List<Int>"
+               "1:8: `<` needs a type that implements `Comparable`, but this \
+                is a List<Int>"
                "main = [1] < [2]");
           test_case "an order between lists is told there is none" `Quick
             (hints
-               "only Ints, Floats, Chars and Strings have an order; to order \
-                two lists, take them apart with `match` and compare what is \
-                inside"
+               "to order two lists, take them apart with `match` and compare \
+                what is inside"
                "main = [1] < [2]");
           test_case "a list that is called" `Quick
             (rejects
@@ -11899,13 +12264,13 @@ main = f('a')|});
                "main = [] == []");
           test_case "a list does not meet Comparable" `Quick
             (rejects
-               "2:12: argument 1 of `max` must be an Int, a Float, a Char or a \
-                String, but this is a List<Int>"
+               "2:12: argument 1 of `max` must be a value whose type \
+                implements `Comparable`, but this is a List<Int>"
                (generic_max ^ "main = max([1], [2])"));
           test_case "a Bool in a list does not meet Comparable" `Quick
             (hints
-               "`a` has to be `Comparable`, and only `Int`, `Float`, `Char` \
-                and `String` are"
+               "`a` has to be `Comparable`, but there is no implementation of \
+                `Comparable` for `Bool`"
                "fun largest(list, least) =\n\
                \  match list with\n\
                \  | [] -> least\n\
@@ -12108,8 +12473,8 @@ main = f('a')|});
                ]);
           test_case "a constraint of another module's function" `Quick
             (files_reject
-               "main.nite:2:18: argument 1 of `A.largest` must be an Int, a \
-                Float, a Char or a String, but this is a Bool"
+               "main.nite:2:18: argument 1 of `A.largest` must be a value \
+                whose type implements `Comparable`, but this is a Bool"
                [
                  ( "A.nite",
                    "module A exposing (largest)\n\

@@ -70,8 +70,8 @@ val groups : scheme -> string list
     bounds and masks. Used when checking module visibility. *)
 
 val rename : (string -> string) -> scheme -> scheme
-(** Rename types and groups for another file as in {!Types.rename}, including
-    the groups in the projected bounds and paths. *)
+(** Rename types, constraints and groups for another file as in {!Types.rename},
+    including the groups in the projected bounds and paths. *)
 
 val instantiate :
   scope -> Location.t -> scheme -> Types.t * (Types.t * Types.need) list

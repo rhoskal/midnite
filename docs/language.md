@@ -20,7 +20,8 @@ shows the types: `double` takes and returns an `Int`, and `main` is a
   [Operators](#operators) · [Pipes](#the-pipe-operator)
 - **Data:** [Types and literals](#types-and-literals) · [Type declarations](#type-declarations) ·
   [Fields](#fields) · [Pattern matching](#pattern-matching) ·
-  [Fallible bindings](#fallible-bindings) · [Type inference](#type-inference)
+  [Fallible bindings](#fallible-bindings) · [Type inference](#type-inference) ·
+  [Constraints](#constraints)
 - **Organising a program:** [Modules](#modules) · [Standard library](#the-standard-library) ·
   [Dates and timestamps](#dates-and-timestamps) · [Doc comments](#doc-comments) ·
   [Running examples](#running-the-examples)
@@ -41,21 +42,21 @@ starts with `##` and belongs directly above a declaration.
 
 Names use ASCII letters, digits and `_`, never a digit first. Values,
 functions, fields and parameters start with a lowercase letter or `_`;
-`snake_case` is conventional. Types, constructors, effect groups and module
-names start with a capital. Type and effect variables start with a lowercase
-letter. A function name can end in [a single `?`](#predicates).
+`snake_case` is conventional. Types, constructors, constraints, effect groups
+and module names start with a capital. Type and effect variables start with a
+lowercase letter. A function name can end in [a single `?`](#predicates).
 
 Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
 `div` `mod` `type` `match` `handle` `with` `end` `where` `module` `import`
-`exposing` `as`. Adding `?` doesn't make one a name. `effect`, `uses`, `fits`
-and `foreign` are names outside their special forms.
+`exposing` `as`. Adding `?` doesn't make one a name. `constraint`, `implement`,
+`for`, `effect`, `uses`, `fits` and `foreign` are names outside their special forms.
 
 ## Declarations
 
 A file has an optional [module header and imports](#modules), then declarations
 in any order, with no separators. Use `fun` for a named function and no
-keyword for a value. A file can also declare [types](#type-declarations) and
-[effects](#invocation-requirements).
+keyword for a value. A file can also declare [types](#type-declarations),
+[constraints and implementations](#constraints) and [effects](#invocation-requirements).
 
 ```midnite
 fun factorial(n : Int) : Int =
@@ -363,9 +364,17 @@ and their parts recursively, including lists in element order. A type that
 can hold a function can't be compared, even if this particular value holds
 none. `NaN` is unequal to itself even inside another value.
 
-Only `Int`, `Float`, `Char` and `String` have an order. Characters compare
-by scalar value. Strings compare at the first different character, with a
-proper prefix first. This isn't dictionary order: `"Z" < "a"` is `True`.
+`<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Float`, `Char` and
+`String` have built-in orders. Characters compare by scalar value. Strings
+compare at the first different character, with a proper prefix first. This
+isn't dictionary order: `"Z" < "a"` is `True`. A declared type can have
+[an order of its own](#giving-a-type-an-order).
+
+All four operators give `False` if either `Float` is `NaN`. For the order
+used by sorting, maps and sets, `import Order` and write
+[`Order.compare(x, ~other = y)`](library/Order.md). The result is
+`Order.Less`, `Order.Equal` or `Order.Greater`. `NaN`s come last and tie
+with one another.
 
 ### The pipe operator
 
@@ -604,11 +613,94 @@ main = Pair(larger(1, 2), same?("a", "b"))
 inferred. If you write the type variable, state its constraint too. A
 constraint can be stronger than the body needs; callers must still meet it.
 
-`where` goes last before `=`. Separate constraints by commas, one per type
-variable introduced by that signature. [Effect bounds](#bounds-on-effect-variables)
-can share the clause. Every comparison must have a known type or constrain
-a variable in the function's signature. `None == None` leaves the element
-type unknown. Annotate one side via a binding, or use `match`.
+`where` goes last before `=`. Separate constraints with commas. Each names
+one variable introduced by that signature. A variable can have several
+constraints, but don't repeat one or state both `Eq` and `Comparable`.
+[Effect bounds](#bounds-on-effect-variables) can share the clause.
+
+#### Giving a type an order
+
+```midnite
+import Order
+
+type Ticket = Ticket(number : Int)
+
+implement Comparable for Ticket = compare
+
+fun compare(ticket, ~other) = Order.compare(ticket.number, ~other = other.number)
+
+main = List.sort([Ticket(number = 2), Ticket(number = 1)])
+```
+
+The implementing function takes two values of the type and returns
+`Order.Less`, `Order.Equal` or `Order.Greater`. For a declared type, `x < y`
+tests for `Less`, `x <= y` for `Less` or `Equal`, and similarly for `>` and
+`>=`. The operands still run once, left to right. `==` stays structural.
+You can't implement `Eq` or give an order to a type without `Eq`.
+
+Choose one consistent order for the **whole value**. Comparing a value
+with itself must give `Equal`. Reversing the arguments swaps `Less` and
+`Greater`. If `x` comes before `y` and `y` before `z`, `x` must come before
+`z`. Values that tie must compare alike against every other value. A tie
+counts as one key in a map or one element in a set, so distinguish different
+values even if a report would sort them together. Use `List.sort_by` for
+that report instead. The compiler checks the types, not these laws.
+
+For a value with several parts, compare the next part only if the previous
+one gave `Order.Equal`. Use `Order.compare` on parts that might be `NaN`:
+testing just `<` and `>` would tie a `NaN` with *every* number.
+
+#### Declaring a constraint
+
+```midnite
+type Json = Number(Int) | Array(List<Json>)
+
+constraint Encodable<a> =
+  fun encode(value : a) : Json
+end
+
+implement Encodable for Int = number
+implement Encodable for List<a> where a : Encodable = array
+
+fun number(n) = Number(n)
+fun array(items) = Array(List.map(items, encode))
+
+fun sorted(items) =
+  items
+  |> List.sort()
+  |> encode()
+
+main = Pair(sorted([3, 1]), encode([[2]]))
+```
+
+This gives `Pair(Array([Number(1), Number(3)]), Array([Array([Number(2)])]))`.
+The compiler infers `fun sorted(items : List<a>) : Json where a : Comparable,
+a : Encodable`. Like any other function, `encode` can be called, piped into
+or passed as a value. Its type is `(a) -> Json` with `a : Encodable`.
+
+A `constraint` declares one pure function. Write all parameter and result
+types. The constraint's one variable must occur in the signature, possibly
+only in the result, as in `fun decode(value : Json) : Result<a, String>`.
+The signature can't introduce other type variables or effect variables.
+
+#### Choosing an implementation
+
+- An `implement` declaration names a `fun` in the same file. It must fit
+  the signature at the chosen type, without requiring any effects. Its own
+  argument labels don't change how callers use the constraint function.
+- Only the module declaring the type or the constraint can implement it.
+  For `Comparable`, that's the type's module. A script can do the same for
+  its own declarations. There's at most one implementation per pair.
+- Implement a whole named type. Use a different variable for each parameter,
+  as in `Pair<a, b>`, not `Pair<a, a>` or `Pair<Int, b>`. A `where` clause
+  can require constraints on those variables. In the example, encoding
+  `List<List<Int>>` uses the list implementation twice, then the one for `Int`.
+- The type at each use selects the implementation, never the contents of a
+  value or the order of imports. A constraint must be settled there or passed
+  on through the signature of a `fun`. Neither `encode([])` in this example
+  nor `None == None` says what the element type is. Give it a type, as in
+  `let empty : List<Int> = [] in encode(empty)`. The compiler won't guess
+  even if only one implementation would fit.
 
 ## Modules
 
@@ -673,6 +765,9 @@ in each file that names it unless it's [in scope by default](#names-in-scope-wit
 - An import can list an effect group, individual operations or both.
   `import File exposing (Read)` adds just `Read`; `exposing (read)` adds
   just `read`; `exposing (Read(..))` adds `Read`, `read` and `list`.
+- The same choices apply to constraints. `import Json exposing (Encodable)`
+  lets you write `where a : Encodable` and `Json.encode(x)`. List
+  `Encodable(..)` to bring in `encode` too, or `encode` for just the function.
 - Unqualified names count as top-level names for clashes and shadowing.
   Qualified names don't. An unused import is allowed.
 
@@ -695,9 +790,13 @@ its own declarations, not imports. There is no wildcard for a whole module.
   `midnite run` can display the representation even when a program can't.
 - Expose an effect group with all its operations, as in `Time(..)`, or keep
   it private. A header can't expose individual operations.
-- Public signatures, including constructor data, callback requirements and
-  `fits` bounds, can mention only public types and groups. This applies to
-  inferred signatures too.
+- Expose a constraint together with its function, as in `Encodable(..)`.
+  An implementation is available wherever its type and constraint are
+  public, even if a client gets the type through another module. Don't list
+  implementations in a header. The implementing `fun` can stay private.
+- Public signatures, including constructor data, callback requirements,
+  implementation prerequisites and `fits` bounds, can mention only public
+  types, constraints and groups. This applies to inferred signatures too.
 
 ### `main` in a module
 
@@ -764,8 +863,9 @@ main = due_date("2024-01-30")
 This gives `Ok("2024-02-29")`. Both steps can fail with `Date.Error`:
 `due_date("2023-02-29")` gives `Err(Date.InvalidDay)` and
 `due_date("9999-12-31")` gives `Err(Date.OutOfRange)`. Use `==` for
-equality, `Date.before?(a, ~other = b)` for order and
-`List.sort_by(dates, Date.to_epoch_day)` to sort.
+equality and `<` for order. `Date`, `Time` and `Timestamp` are all
+`Comparable`: `List.sort(dates)` puts days in chronological order and
+`List.sort_by(events, Timestamp.date_utc)` keeps input order within a day.
 
 A [`Time`](library/Time.md) is a time of day, not a duration. With
 `import Time`, `Time.parse("09:30")` and `Time.parse("09:30:00.000")`
@@ -812,9 +912,10 @@ main =
 ```
 
 This gives `[80, 443]`. Set elements and map keys must be
-[`Comparable`](#constraints). Both collections keep ascending order, so
-`==` doesn't depend on insertion order. In `Map.from_list` the last pair
-for a key wins. All `NaN`s count as one key for lookup or membership;
+[`Comparable`](#constraints). Both collections keep ascending order and
+use [`Order.compare`](library/Order.md) to decide which keys coincide.
+In `Map.from_list` the last pair for a key wins. All `Float` `NaN`s count
+as one key for lookup or membership;
 [as usual](#comparing), `==` is false for a value containing a `NaN`.
 
 Start with `Set.empty()` or `Map.empty()` and use `insert` or `remove` to
@@ -1230,10 +1331,11 @@ See [the `Geometry.Shape` example](#files-and-modules). Each line starts
 with exactly `##` followed by a space or the end of the line. Use `##` for
 an empty line within a comment. `###` starts an ordinary comment.
 
-Put a doc comment directly above a module header, type, effect group,
-operation, top-level function or value, without a blank line or ordinary
-comment in between. Private declarations can have docs too. Imports, local
-declarations, constructors and fields can't. A script has no module doc.
+Put a doc comment directly above a module header, type, constraint,
+constraint function, effect group, operation, top-level function or value,
+without a blank line or ordinary comment in between. Private declarations
+can have docs too. Imports, implementations, local declarations, constructors
+and fields can't. A script has no module doc.
 
 The text is Markdown. The first paragraph is the summary; the first and
 last lines must contain text. Put applied types like `List<a>` in backticks
@@ -1324,6 +1426,12 @@ functions, constructors and operations its header makes public. An exported
 | List | Linked cells tagged `"::"` ending in `"[]"`, not a JavaScript array |
 
 For `fun next(n) = n + 1`, call `next(41n)` and expect `42n`, not `42`.
+For a generic function with only `Eq` and `Comparable` constraints, the
+JavaScript export uses the built-in orders. To use an order on a declared
+type or a programmer-defined constraint, export a Midnite function with
+concrete types, such as `fun sort_dates(xs : List<Date.Date>) = List.sort(xs)`.
+Leave names starting with `$` to the compiler.
+
 Rebuild modules together when changing compiler versions. A call that can
 need operations takes the caller's handlers after the ordinary arguments;
 use `midnite run` to supply the standard command-line host.
