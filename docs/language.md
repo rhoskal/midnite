@@ -22,7 +22,7 @@ shows the types: `double` takes and returns an `Int`, and `main` is a
   [Fields](#fields) · [Pattern matching](#pattern-matching) ·
   [Fallible bindings](#fallible-bindings) · [Type inference](#type-inference)
 - **Organising a program:** [Modules](#modules) · [Standard library](#the-standard-library) ·
-  [Calendar dates](#calendar-dates) · [Doc comments](#doc-comments) ·
+  [Dates and timestamps](#dates-and-timestamps) · [Doc comments](#doc-comments) ·
   [Running examples](#running-the-examples)
 - **Effects:** [Invocation requirements](#invocation-requirements) ·
   [Handlers](#handlers) · [Command-line programs](#command-line-programs) ·
@@ -741,7 +741,7 @@ example, `import Function exposing (identity)` lets you write
 and path prefixes, including `List.Extra`. Only the library can declare
 `foreign fun` or `foreign effect`.
 
-### Calendar dates
+### Dates and timestamps
 
 A [`Date`](library/Date.md) is a Gregorian calendar day in years 1 through
 9999, without a time or time zone. Write `import Date`. Use `Date.parse`
@@ -766,6 +766,32 @@ This gives `Ok("2024-02-29")`. Both steps can fail with `Date.Error`:
 `due_date("9999-12-31")` gives `Err(Date.OutOfRange)`. Use `==` for
 equality, `Date.before?(a, ~other = b)` for order and
 `List.sort_by(dates, Date.to_epoch_day)` to sort.
+
+A [`Time`](library/Time.md) is a time of day, not a duration. With
+`import Time`, `Time.parse("09:30")` and `Time.parse("09:30:00.000")`
+give the same result. Keep a local appointment as a date and a time.
+Neither value implies a time zone.
+
+A [`Timestamp`](library/Timestamp.md) identifies an instant. Its text needs
+seconds and an explicit offset (`Z` or `±hh:mm`). Both `Time` and `Timestamp`
+accept up to nine digits after the decimal point on the seconds. Neither
+accepts leap seconds or rounds away extra digits.
+
+```midnite
+import Date
+import Timestamp
+
+main =
+  Timestamp.parse("2026-01-01T00:30:00+01:00")
+  |> Result.map(Timestamp.date_utc)
+  |> Result.map(Date.to_string)
+```
+
+This gives `Ok("2025-12-31")`. Only the instant is kept: it's equal to
+one parsed from `2025-12-31T23:30:00Z`. `Timestamp.to_string` writes UTC
+with nine fractional digits and `Z`. Use `Timestamp.from_utc(date, ~time)`
+when the fields are already UTC. No conversion reads the
+[wall clock](#arguments-environment-and-time) or consults a system time zone.
 
 ### Sets and maps
 
@@ -1054,6 +1080,11 @@ fun expired?(deadline) = deadline <= Clock.now()
 
 main = handle expired?(1000) with | Clock.now() -> 999 end
 ```
+
+With `import Timestamp`, `Clock.now() |> Timestamp.from_unix_milliseconds()`
+gives [`Ok(timestamp)`](#dates-and-timestamps) or `Err(Timestamp.OutOfRange)`:
+a handler can return any `Int`. Going back, `Timestamp.to_unix_milliseconds`
+gives `Err(Timestamp.InexactMilliseconds)` for a fraction of a millisecond.
 
 ### The console
 

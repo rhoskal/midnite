@@ -1,9 +1,10 @@
 # Dates and timestamps
 
-**Design study.** See the [`Date` reference](library/Date.md) for calendar
-arithmetic, [the wall clock](language.md#arguments-environment-and-time)
-for reading the time and [waiting](language.md#waiting-and-cancellation)
-for delays. `Time` and `Timestamp` below are prototypes.
+**Design study.** For the APIs, see [`Date`](library/Date.md),
+[`Time`](library/Time.md) and [`Timestamp`](library/Timestamp.md). The
+[language reference](language.md#dates-and-timestamps) also covers
+[the wall clock](language.md#arguments-environment-and-time) and
+[waiting](language.md#waiting-and-cancellation).
 
 The trials used ordinary Midnite modules. None needs a primitive type, new
 syntax, a new effect or a JavaScript calendar. Adding even one module
@@ -107,7 +108,7 @@ rather than promising to read ISO 8601 in general:
   value; formatting arbitrary input needn't give the original text.
 
 **Why split the value?** One signed 64-bit count of Unix nanoseconds reaches
-only from 1677 to 2262. Microseconds would fit the entire proposed range,
+only from 1677 to 2262. Microseconds would fit the full calendar range,
 but merge `.000000001` and `.000000002` or require rejecting them. Splitting
 at midnight kept both distinct with ordinary checked `Int` arithmetic.
 `Timestamp.to_unix_milliseconds` gave `Err(Timestamp.InexactMilliseconds)`
@@ -231,11 +232,12 @@ separately from an unknown zone. A zone name alone doesn't freeze
 Obtaining host rules or the system zone is an effect; converting with an
 explicit snapshot of rules can be pure. Don't ship an implicit local zone.
 
-## Checks to carry into an implementation
+## Checking the arithmetic
 
-The trials used `midnite check`, `run`, `test` and `build` on the same
-modules. A Node driver called the built functions with these independent
-expectations, not just round trips:
+The CLI tests cover [dates](../test/cli.t/library/dates.nite), [times of
+day](../test/cli.t/library/times.nite) and [instants](../test/cli.t/library/timestamps.nite).
+For a wider check, a Node driver called the built functions with these
+independent expectations, not just round trips:
 
 - For every `i` from 1 through 3,652,059, Python's
   `date.fromordinal(i).isoformat()` matched formatting epoch day `i - 719163`.
