@@ -112,11 +112,11 @@
     what the values are built from; the type checker says which comparisons
     those are. The helper goes along a list in a loop.
 
-    [<], [<=], [>] and [>=] are JavaScript's own on numbers, which an [Int], a
-    [Float] and a [Char] are. On two [String]s, and on a type that a function
-    leaves open, they ask a helper which of the two comes first, by characters:
-    JavaScript orders two strings by their UTF-16 units. The type checker says
-    which comparisons those are as well.
+    [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
+    two [Char]s. On two [String]s, and on a type that a function leaves open,
+    they ask a helper which of the two comes first, by characters: JavaScript
+    orders two strings by their UTF-16 units. The type checker says which
+    comparisons those are as well.
 
     A pipe is the call it stands for: [value |> f(a)] compiles to what
     [f(value, a)] does, and it is a call wherever the rest of this says one.
@@ -133,14 +133,14 @@
     callers are saved and the scheduler resumes them in a loop, so resuming them
     needs no stack proportional to their number.
 
-    Both [Int] and [Float] are JavaScript numbers for now, so an [Int] is only
-    exact up to 2^53 - 1. Integer literals beyond that are rejected here.
-
-    [div], [mod], [^] and the conversions from [Float] to [Int] have no
-    JavaScript operator with the same meaning. They call the helpers in
-    {!Runtime}, and each module starts with the ones it uses. Nothing compares a
-    value by identity, so two modules with a copy of a helper each agree on
-    every value they exchange. *)
+    An [Int] is a JavaScript [bigint], including in the arguments and results of
+    exported functions. A [Float] is a JavaScript [number]. Every arithmetic
+    operation on [Int]s whose answer might not fit in 64 signed bits checks it
+    before returning. [div] rounds down, unlike JavaScript's division, and [mod]
+    gives the corresponding remainder. These operations and the conversions from
+    [Float] to [Int] call the helpers in {!Runtime}, and each module starts with
+    the ones it uses. Nothing compares a value by identity, so two modules with
+    a copy of a helper each agree on every value they exchange. *)
 
 open Common
 open Semantics
@@ -167,7 +167,7 @@ type compiled = {
           ["Geometry/Shape.mjs"]. A module of the standard library goes one
           directory down, as in ["midnite/Option.mjs"]. *)
 }
-(** A program as ES modules. They run anywhere JavaScript modules do. *)
+(** A program as ES modules, for JavaScript with [BigInt] support. *)
 
 val generate_program :
   ?entry_in_place:bool ->

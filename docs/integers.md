@@ -1,17 +1,15 @@
 # Checked 64-bit integers
 
-**Status.** This is the design. The
-[JavaScript backend](language.md#javascript-output) still uses `Number` for
-`Int`, and the lexer still rejects the digits of the smallest `Int` even
-after a minus. The two changes can be made and tested separately. Neither
-adds a type, operator or library function.
+**Status.** The [JavaScript backend](language.md#javascript-output) and the
+standard library implement checked arithmetic over the full range of an
+`Int`. [Writing the minimum](#writing-the-minimum) is still a design: the
+lexer rejects those digits even after a minus.
 
 ```midnite
 main = 2 ^ 53 + 1 == 2 ^ 53
 ```
 
-This must print `False`. Both numbers fit. Today it prints `True`, even
-though the backend rejects either number written out in decimal.
+This prints `False`. Both numbers fit, and the two differ by one.
 
 ## What a program can observe
 

@@ -1,0 +1,17 @@
+import Task
+
+high = 9223372036854775807
+low = -high - 1
+
+fun run() =
+  let
+    # Neither deadline fits in an Int. The longer wait starts first and
+    # would win a tie if its duration were rounded to a Float.
+    Unit = Task.sleep(high)
+    first = Task.timeout(fn () -> Task.sleep(2 ^ 53), ~milliseconds = 2 ^ 53 + 1)
+    values = [high, low]
+  in
+  Pair(first, Pair(Task.map(values, Int.to_string, ~limit = high),
+                   Task.map(values, Int.to_string, ~limit = low)))
+
+main = Task.simulate(run)

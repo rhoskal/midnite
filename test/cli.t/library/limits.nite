@@ -4,7 +4,10 @@ fun int_back?(n) = String.to_int(Int.to_string(n)) == Some(n)
 # Whether it reads back the `Float` that it writes.
 fun float_back?(x) = String.to_float(Float.to_string(x)) == Some(x)
 
-ints = [0, 1, -1, 42, -1000000, 9007199254740991, -9007199254740991]
+high = 9223372036854775807
+low = -high - 1
+ints = [0, 1, -1, 42, -1000000, 9007199254740993, -9007199254740993, high, low]
+zeros = String.repeat("0", ~times = 10_000)
 
 floats =
   [
@@ -22,9 +25,11 @@ main =
     Pair(List.all?(ints, int_back?), List.all?(floats, float_back?)),
     Pair(
       [
-        String.to_int("9007199254740991"),
-        String.to_int("9007199254740992"),
-        String.to_int("-9007199254740992"),
+        String.to_int(zeros <> "9223372036854775807"),
+        String.to_int("-" <> zeros <> "9223372036854775808"),
+        String.to_int("9223372036854775808"),
+        String.to_int("-9223372036854775809"),
+        String.to_int("1" <> zeros),
         String.to_int("-0")
       ],
       [

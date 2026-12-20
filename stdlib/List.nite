@@ -358,6 +358,8 @@ fun range(from : Int, ~through : Int) : List<Int> =
 fun range_onto(low : Int, ~high : Int, ~numbers : List<Int>) : List<Int> =
   if high < low then
     numbers
+  else if high == low then
+    high :: numbers
   else
     range_onto(low, ~high = high - 1, ~numbers = high :: numbers)
 

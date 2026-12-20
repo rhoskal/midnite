@@ -151,6 +151,17 @@ A function has a [function type](#function-types), such as `(Int) -> Int`.
 The type of a [generic function](#generic-functions) has
 [type variables](#type-variables) in it, as in `(a) -> a`.
 
+### Numbers
+
+An `Int` is a 64-bit signed integer on every backend, from
+`-9223372036854775808` to `9223372036854775807`. Every answer must fit,
+including each step of a longer calculation. `9223372036854775807 + 1 - 1`
+[stops the program](#failures-at-run-time) at the addition. An `Int` never
+wraps round or grows to hold the answer.
+
+`(-2) ^ 63` gives the smallest `Int`. Its digits after a minus are
+[not accepted yet](#writing-the-smallest-int).
+
 ## Declarations
 
 A file is a list of declarations, after its
@@ -2271,13 +2282,16 @@ puts an element in front of a [list](#lists) and `++` appends two lists.
 
 - **Division.** `div` rounds down: `7 div 2` is `3` and `-7 div 2` is `-4`.
   `mod` is the remainder that goes with it, so its sign follows the right
-  operand: `-7 mod 2` is `1`. For any `b` other than zero,
-  `(a div b) * b + a mod b == a`. There is no plain `/`.
+  operand: `-7 mod 2` is `1`. For `b` other than zero,
+  `(a div b) * b + a mod b == a` whenever those steps [fit](#numbers).
+  For the smallest `Int`, `div -1` overflows but `mod -1` is `0`.
+  There is no plain `/`.
 - **Negative literals.** A `-` written in front of a `Float` literal negates a
   `Float`, so `-1.5` needs no dot. Anything else that is a `Float` is negated
   with `-.`: `-.x`, `-.(a +. b)`.
 - **Powers** bind tighter than a minus sign in front of them: `-2 ^ 2` is `-4`
   and `-2.0 ^. 2.0` is `-4.0`. Write `(-2) ^ 2` for `4`. `0 ^ 0` is `1`.
+  `-2 ^ 63` overflows before the minus, unlike `(-2) ^ 63`.
 
 Precedence, loosest binding first. Operators on the same row bind equally and
 group from the left unless noted.
@@ -3354,6 +3368,13 @@ They are functions like any other, so `Float.round` can be passed where a
 [`Char`](#characters), and no one function for all of them, which would be
 [overloading](decisions.md).
 
+`Int.to_float` gives the nearest `Float`, which need not be the same
+number. On JavaScript a tie goes to the one whose last bit is even. The
+largest `Int` rounds up to 2^63. Converting that `Float` back
+[stops the program](#failures-at-run-time): the whole number that
+`Float.round`, `Float.floor`, `Float.ceiling` or `Float.truncate` gives
+must fit an `Int`.
+
 `Float.to_string` writes a `Float` the way `midnite run` prints one. A `Float`
 that is not a number is `"NaN"`, and the infinite ones are `"Infinity"` and
 `"-Infinity"`. A very large or very small one is written with an exponent,
@@ -3853,8 +3874,7 @@ main = [third_number("a, b, 30"), third_number("a, b, c"), third_number("a, b")]
 - **White space is not skipped.** A text that may have some is trimmed
   first: `text |> String.trim() |> String.to_int()`.
 - **A number that is too large is `None`.** For `String.to_int` that is one
-  that does not fit an `Int`, and how large an `Int` can be is
-  [the backend's](#javascript-output) for now. For `String.to_float` it is
+  outside the [range of an `Int`](#numbers). For `String.to_float` it is
   one beyond the largest `Float`, and one too small to tell from zero reads
   as `0.0`, where a [literal](#types-and-literals) that small is an error.
 - **`"NaN"` and `"Infinity"` are `None`,** although `Float.to_string` writes
@@ -3955,9 +3975,8 @@ JavaScript gives:
   backend is free to do better, and no program can rely on that.
 - **The order of two `String`s is the order of their bytes in UTF-8,** so a
   native backend compares bytes. It is not the order of UTF-16 units.
-- **An `Int` is to be [64 bits](#numbers) on every backend.** Until the
-  JavaScript backend holds that, how large one can be is that backend's,
-  and `String.to_int` follows it: a number that does not fit is `None`.
+- **An `Int` is [64 bits](#numbers) on every backend.** `String.to_int`
+  reads the digits exactly or gives `None`. It never rounds a number.
 - **`String.to_float` gives the nearest `Float`,** which is the answer of
   the reader of numbers that every platform has. It reads an exponent with a
   `+` or without, so that whatever a backend's `Float.to_string` writes is
@@ -4125,6 +4144,13 @@ on the lines directly above a `header`, `type-decl`, `effect`, `operation`,
 
 ## JavaScript output
 
+Every `Int` is a JavaScript `bigint`, even in a list, an argument to a
+function or the answer of a callback. For `fun next(n) = n + 1`, call
+`next(41n)` from JavaScript and expect `42n`. Supply a `bigint` in the
+[range of an `Int`](#numbers), not a `number`. Rebuild all modules together
+when changing from a compiler that used `number`. The `n` is JavaScript's
+alone: `midnite run` prints `42`. See [checked integers](integers.md).
+
 Where a call can need [operations](#invocation-requirements), the caller
 passes its handlers after the ordinary arguments. For example,
 `fun apply(f, x) = f(x)` becomes
@@ -4140,10 +4166,10 @@ ignore it.
 | `import Shape` | `import * as $Shape from "./Shape.mjs";`. The `$` keeps the module apart from a constructor of the same name, since JavaScript has one namespace where Midnite has several |
 | `import Geometry.Shape`, with `as` or without | `import * as $Geometry$Shape from "./Geometry/Shape.mjs";`, and from a module that is itself in a directory, `"../Geometry/Shape.mjs"`. The name that `as` gives is not in the output |
 | A module of the standard library | `import * as $Option from "./midnite/Option.mjs";`, in each file that builds a value with one of its constructors or uses something else it defines in Midnite, and in no other |
-| `Some(1)`, `None`, `Ok(1)`, `Pair(1, "one")`, `Unit` | `$Option.Some(1)`, `$Option.None`, `$Result.Ok(1)`, `$Pair.Pair(1, "one")`, `$Unit.Unit` |
+| `Some(1)`, `None`, `Ok(1)`, `Pair(1, "one")`, `Unit` | `$Option.Some(1n)`, `$Option.None`, `$Result.Ok(1n)`, `$Pair.Pair(1n, "one")`, `$Unit.Unit` |
 | A name of another module, written with its module or without | `$Shape.area`, `$Geometry$Shape.area` |
 | `fun f(a, b) = …` | `function f(a, b) { return …; }` |
-| A [named](#named-arguments) parameter and its argument, `~width` and `~width = 3` | The parameter and the argument in their places, `width` and `3`: a name is checked and dropped |
+| A [named](#named-arguments) parameter and its argument, `~width` and `~width = 3` | The parameter and the argument in their places, `width` and `3n`: a name is checked and dropped |
 | A [pipe](#the-pipe-operator), `value \|> f(a, b)` | The call, `f(value, a, b)`. A pipeline is its calls, one inside the next |
 | A `fun` that calls itself as the last thing it does | `function f(a, b) { while (true) { … } }`: such a call assigns the parameters their next values, `a = …; b = …;`, and goes round with `continue` |
 | Type annotations, generic functions, constraints | Nothing: types are checked and dropped, a generic function is one JavaScript function, and nothing is passed for a constraint |
@@ -4162,16 +4188,17 @@ ignore it.
 | A [foreign function](#foreign-functions) | Nothing: a call is compiled where it is written, as the rows for `Int` and `Float` below show |
 | A foreign function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
-| `Int`, `Float` | JavaScript number |
-| An `Int` in binary, octal or hexadecimal, `0b1111_1111`, `0o377` or `0xFF` | The number in decimal, `255` |
+| `Int` | JavaScript `bigint` |
+| An `Int` in binary, octal or hexadecimal, `0b1111_1111`, `0o377` or `0xFF` | The number in decimal, `255n` |
+| `Float` | JavaScript `number` |
 | A `Float` with an exponent, `1.5e3`, `1.0e21` | The number as JavaScript takes it, in the fewest digits: `1500.0`, `1e+21` |
 | `True`, `False` | `true`, `false` |
 | `String` | JavaScript string, with a literal written in double quotes |
-| `Char` | JavaScript number, the number of the character: `'a'` is `97`. `midnite run` tells a `Char` from an `Int` by the types of `main`, as it tells an `Int` from a `Float` |
+| `Char` | JavaScript `number`, the number of the character: `'a'` is `97`. `midnite run` tells a `Char` from a `Float` by the types of `main` |
 | `a <> b` | `a + b` |
 | `[]` | `$empty`, which is `{ $: "[]" }`, built once |
 | `first :: rest` | `$cons(first, rest)`, which is `{ $: "::", $0: first, $1: rest }` |
-| `[1, 2, 3]` | `$list([1, 2, 3])`: a helper that builds the cells from a JavaScript array |
+| `[1, 2, 3]` | `$list([1n, 2n, 3n])`: a helper that builds the cells from a JavaScript array |
 | `left ++ right` | `$append(left, right)`: a helper that copies the cells of `left` in front of `right` |
 | `type` declaration | Nothing but its constructors, which come first in the module and are exported like any other declaration |
 | A constructor that carries data, `Circle(Float)` | `function Circle($0) { return { $: "Circle", $0: $0 }; }` |
@@ -4182,7 +4209,7 @@ ignore it.
 | `match` in a function body | An `if` … `else if` chain that tests `$` and reads `$0`, `$1`, … into `const`s. The last branch is not tested, and neither is the only constructor of a type |
 | `match` on something other than a name | The same, after a `const $m1 = …` that computes it once |
 | `match` inside a larger expression | An arrow function that is called on the spot |
-| An `Int` pattern, `True`, `False` | `n === 0`, `b`, `!b` |
+| An `Int` pattern, `True`, `False` | `n === 0n`, `b`, `!b` |
 | A `String` pattern | `s === "hello"` |
 | A pattern for the start of a `String`, `"http:" <> rest` | `s.startsWith("http:")`, and `const rest = s.slice(5);`: the length of the literal in UTF-16 units, which is known when the program is compiled |
 | A `Char` pattern | `c === 97` |
@@ -4190,25 +4217,26 @@ ignore it.
 | A parameter written `_` | `_`, then `_$1`, `_$2`, … when there are several |
 | `==` `/=` on `Int`, `Float`, `Bool`, `String` and `Char`, and `xor` | `===` `!==` `!==` |
 | `==` `/=` on a list, on any other declared type, and on a type that a function leaves open | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part, and numbers, `Bool`s and `String`s with `===`. It goes along the last part in a loop |
-| `<` `<=` `>` `>=` on `Int`, `Float` and `Char` | The same operators: each of the three is a JavaScript number |
+| `<` `<=` `>` `>=` on `Int`, `Float` and `Char` | The same operators on two `bigint`s or two `number`s |
 | `<` `<=` `>` `>=` on `String`, and on a type that a function leaves open | `$compare(a, b) < 0`, with `<=`, `>` or `>=` in its place: a helper that walks two strings to the first character in which they differ, where JavaScript's own `<` goes by UTF-16 units and puts `"\u{1F600}"` before `"\u{FF5E}"`. For two numbers it says what JavaScript's operators say, a `NaN` included |
 | `and` `or` `not` | `&&` `\|\|` `!`. An `and` or an `or` that is the last thing a function does becomes an `if` statement when its right side holds a `let`, a `match` or a call that goes round the loop |
 | `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
-| `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers that keep the result a whole number and throw where there is no answer |
-| `Int.to_float(n)` | `n + 0` |
+| `a + b`, `a - b`, `-a`, `a * b` | `$checked(a + b)`, `$checked(a - b)`, `$checked(-a)`, `$checked(a * b)`: throw if the answer does not fit an `Int` |
+| `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers for division rounded down, its remainder and checked powers |
+| `Int.to_float(n)` | `Number(n)` |
 | `Float.round(x)` | `$round(x)` |
 | `Float.floor(x)`, `Float.ceiling(x)`, `Float.truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
 | `Int.to_string(n)` | `String(n)` |
-| `Char.to_int(char)`, `Char.to_string(char)` | `char`, `String.fromCodePoint(char)` |
-| `Int.to_char(n)` | `$Int.to_char(n)`: the check of the number is written in Midnite, and what it makes a `Char` of is `n` itself |
+| `Char.to_int(char)`, `Char.to_string(char)` | `BigInt(char)`, `String.fromCodePoint(char)` |
+| `Int.to_char(n)` | `$Int.to_char(n)`: Midnite checks the number before `Number(n)` makes it a `Char` |
 | `Float.to_string(x)` | `$float_to_string(x)`: `String(x)`, with `.0` after a whole number that JavaScript writes without an exponent |
 | `String.contains?(text, ~part)`, `String.starts_with?(text, ~prefix)`, `String.ends_with?(text, ~suffix)` | `text.includes(part)`, `text.startsWith(prefix)`, `text.endsWith(suffix)` |
 | `String.length(text)`, `String.take(text, ~count)`, `String.drop(text, ~count)` | `$length(text)`, `$take(text, count)`, `$drop(text, count)`: helpers that walk the `String` character by character, where JavaScript's own `length` and `slice` count UTF-16 units |
 | `String.to_list(text)` | `$list(Array.from(text, (char) => char.codePointAt(0)))`: `Array.from` goes character by character too |
 | `String.split(text, ~separator)` | `$split(text, separator)`: a list of what JavaScript's own `split` gives, which finds a separator where it would be found by characters. The empty separator is the helper's own: JavaScript cuts between UTF-16 units there and leaves out the two ends |
 | `String.trim_start(text)`, `String.trim_end(text)` | `$trim_start(text)`, `$trim_end(text)`: helpers with the 25 characters. JavaScript's `trim` takes `\u{FEFF}` and leaves `\u{85}` |
-| `String.to_int(text)`, `String.to_float(text)` | `$String.to_int(text)`, `$String.to_float(text)`, which are written in Midnite around `$is_int(text)` and `Number(text) + 0`, and `$is_float(text)` and `Number(text)`. The helpers check the text before `Number` reads it: `Number` reads `""`, `" 12 "`, `"0x10"` and `"Infinity"` as numbers, and rounds an integer that is too large without saying so |
-| A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, ~times = 3)` | `$List.map(list, f)`, `$String.repeat(text, 3)`: a member of its module, as for any other module |
+| `String.to_int(text)`, `String.to_float(text)` | `$String.to_int(text)`, `$String.to_float(text)`, written in Midnite around `$is_int(text)` and `BigInt(text)`, and `$is_float(text)` and `Number(text)`. The helpers check spelling and range. Both JavaScript readers accept `""`, `" 12 "` and `"0x10"` |
+| A function of the library that is written in Midnite, such as `List.map(list, f)` or `String.repeat(text, ~times = 3)` | `$List.map(list, f)`, `$String.repeat(text, 3n)`: a member of its module, as for any other module |
 | A name JavaScript reserves, such as `class` | `class$`, still exported as `class` |
 | A name that ends in `?`, such as `empty?` | `empty$q`, and exported under that name too: no JavaScript name holds a `?`. `List.empty?(list)` is `$List.empty$q(list)` |
 | A constructor with the name of a JavaScript global, such as `Error` | `Error$`, still exported as `Error`, so that the module keeps JavaScript's own |
@@ -4237,13 +4265,6 @@ brings `midnite/List.mjs`, and with it `midnite/Option.mjs` and
 
 Limits that come from the JavaScript backend, not from the language:
 
-- An `Int` is exact only up to 2^53 - 1, or `0x1F_FFFF_FFFF_FFFF`. A larger
-  integer literal is a compile error in any base. Arithmetic that grows past
-  it silently loses precision, which `^` makes easy to reach (`10 ^ 21`
-  prints as `1e+21`).
-- An `Int` pattern follows the same limit as an `Int` literal, and so does
-  [`String.to_int`](#reading-a-number): a text that writes an integer beyond
-  2^53 - 1 reads as `None`.
 - **A function that calls itself as the last thing it does is a loop,** and
   takes no stack however often it goes round. The last thing a function does
   is its body, and from there the branches of an `if` or a `match`, what
@@ -4339,7 +4360,7 @@ from reading or changing the file.
 For an ordinary `main` the module prints its value. For a list or a
 value of a declared type that small module holds a `$show` helper and a
 description of the types that `main` is made of, because JavaScript cannot
-tell an `Int` from a `Float`. A second script starts it on the thread with
+tell a `Char` from a `Float`. A second script starts it on the thread with
 the larger stack and reports a failure in one line. `midnite build` emits
 none of this.
 
@@ -4349,6 +4370,8 @@ A failure such as a closed output is a [value](#failures-and-effects).
 These arithmetic operations with no answer stop the program with a
 one-line error:
 
+- an answer outside the [range of an `Int`](#numbers), including that of
+  unary `-`, with `runtime error: integer overflow`;
 - `div` or `mod` by zero;
 - `^` with a negative exponent;
 - `Float.round`, `Float.floor`, `Float.ceiling` or `Float.truncate` of a
@@ -4358,9 +4381,6 @@ So do a recursion that is too deep for the backend and a `String` that is
 too long for it, which are [limits of the backend](#javascript-output) and
 not of the language, and so does running out of memory:
 `runtime error: the program ran out of memory`.
-
-Arithmetic on `Int`s whose answer does not fit an `Int` is
-[meant to stop the program](#numbers) as well, and does not yet.
 
 `Float` arithmetic never stops the program: `1.0 /. 0.0` is `Infinity` and
 `0.0 /. 0.0` is `NaN`. Neither does a `match`, whose branches
@@ -4388,25 +4408,13 @@ output, and the caller still has a `Result` to deal with.
 The design here goes beyond what the compiler implements today. The points
 still open are in [decisions.md](decisions.md).
 
-### Numbers
+### Writing the smallest `Int`
 
-- **An `Int` is a 64-bit signed integer** on every backend: from -2^63 to
-  2^63 - 1.
-- **Arithmetic whose answer does not fit stops the program,** as `div` by
-  zero does today. The answer does not wrap round to the other end, and an
-  `Int` does not grow to hold it.
-- **The JavaScript backend does not do this yet.** Its `Int` is exact up to
-  2^53 - 1, and arithmetic beyond that
-  [loses precision without saying so](#javascript-output). The plan is to
-  use a `bigint` for every `Int`, including at the boundary of a compiled
-  module, and check each arithmetic result. `Float` and `Char` stay
-  JavaScript numbers. See [checked integers](integers.md) for the boundary
-  and the checks.
-- **The smallest `Int` will be writable in every base**, in an expression
-  or a pattern. Today the lexer rejects the digits of `-9223372036854775808`
-  before the parser sees what the minus negates. The
-  [rule for the minimum](integers.md#writing-the-minimum) keeps `-` a
-  separate token and does not change the precedence of `^`.
+The smallest `Int` will be writable in every base, in an expression or a
+pattern. Today the lexer rejects the digits of `-9223372036854775808`
+before the parser sees what the minus negates. The
+[rule for the minimum](integers.md#writing-the-minimum) keeps `-` a
+separate token and does not change the precedence of `^`.
 
 ### How code is laid out
 

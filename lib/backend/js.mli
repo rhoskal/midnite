@@ -22,7 +22,9 @@ type binary_op =
   | Exponent  (** [**] *)
 
 type expr =
-  | Number of string  (** A non-negative numeric literal, already formatted. *)
+  | Number of string  (** A non-negative [number] literal, already formatted. *)
+  | BigInt of string
+      (** The decimal digits of a [bigint], without sign or [n]. *)
   | Bool of bool
   | String of string
       (** A string literal, given as the text it stands for, in UTF-8. The

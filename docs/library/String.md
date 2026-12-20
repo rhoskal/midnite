@@ -17,7 +17,7 @@ here counts characters, and never what a backend stores a `String` in.
 - `trim`: The text without the white space at its start and at its end. White space is what `Char.whitespace?` says it is.
 - `trim_start`: The text without the white space at its start.
 - `trim_end`: The text without the white space at its end.
-- `to_int`: The `Int` that the text writes, or `None` when it writes none: a `-` or none and then one digit or more, and nothing else.
+- `to_int`: The `Int` that the text writes, or `None` if the number does not fit or the text is not a number. A `-` or none, then one decimal digit or more, and nothing else.
 - `to_float`: The `Float` nearest to the number that the text writes, or `None` when it writes none: what an `Int` is written as, then a point with digits after it or none, then an exponent or none.
 - `contains?`: Whether `part` is somewhere in the text. `""` is in every `String`.
 - `starts_with?`: Whether the text begins with `prefix`.
@@ -191,12 +191,14 @@ String.trim_end("  hi ") == "  hi"
 fun to_int(text : String) : Option<Int>
 ```
 
-The `Int` that the text writes, or `None` when it writes none: a `-` or
-none and then one digit or more, and nothing else.
+The `Int` that the text writes, or `None` if the number does not fit or
+the text is not a number. A `-` or none, then one decimal digit or more,
+and nothing else.
 
 ```
 String.to_int("42") == Some(42)
 String.to_int("-7") == Some(-7)
+String.to_int("9223372036854775808") == None
 String.to_int("4.2") == None
 String.to_int("") == None
 ```

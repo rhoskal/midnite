@@ -55,8 +55,8 @@ raise it instead of working around the rule.
   dotted twin on `Float`s; the two types never mix implicitly.
 - **An `Int` is a 64-bit signed integer, and arithmetic whose answer does
   not fit stops the program.** It neither wraps round nor grows. The
-  JavaScript backend does not hold this yet, which is a limit of that
-  backend.
+  JavaScript backend uses a `bigint` for every `Int`, including in calls
+  from JavaScript. A `Float`, a `Char` and a host index stay `number`s.
 - **Few operators.** A function is the default, and a new operator has to
   earn its place. The aim is a language that does not fill up with symbols,
   as Haskell's libraries do, not one that never gets another. A pipe, `|>`,

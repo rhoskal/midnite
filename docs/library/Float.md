@@ -3,7 +3,8 @@
 A `Float` as a value of another type: an `Int` or a `String`.
 
 The arithmetic of a `Float` is in the operators with a dot: `+.`, `-.`,
-`*.`, `/.` and `^.`.
+`*.`, `/.` and `^.`. Converting a `Float` to an `Int` stops the program
+if it is infinite or not a number, or the answer does not fit an `Int`.
 
 - `round`: The nearest `Int`. Halves go away from zero.
 - `floor`: The nearest `Int` at or below the number.

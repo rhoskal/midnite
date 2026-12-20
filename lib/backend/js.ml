@@ -17,6 +17,7 @@ type binary_op =
 
 type expr =
   | Number of string
+  | BigInt of string
   | Bool of bool
   | String of string
   | Ident of string
@@ -157,8 +158,8 @@ let binary_info op =
 (* How loosely the outermost part of [expression] binds. *)
 let level expression =
   match expression with
-  | Number _ | Bool _ | String _ | Ident _ | Array _ | Object _ | Spread _
-  | Member _ | Call _ | Generator _ | Yield _ ->
+  | Number _ | BigInt _ | Bool _ | String _ | Ident _ | Array _ | Object _
+  | Spread _ | Member _ | Call _ | Generator _ | Yield _ ->
       primary_level
   | Unary _ | Await _ -> unary_level
   | Binary (op, _, _) ->
@@ -181,6 +182,9 @@ let rec expr buffer indent required expression =
   if parenthesized then add "(";
   (match expression with
   | Number literal -> add literal
+  | BigInt digits ->
+      add digits;
+      add "n"
   | Bool value -> add (string_of_bool value)
   | String text -> add (string_literal text)
   | Ident name -> add name
