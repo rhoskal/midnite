@@ -725,6 +725,16 @@ let other_names =
     (("String", "trim_trailing"), ("String", "trim_end"));
     (("String", "trimEnd"), ("String", "trim_end"));
     (("String", "rstrip"), ("String", "trim_end"));
+    (("String", "toUpper"), ("String", "to_upper"));
+    (("String", "toUpperCase"), ("String", "to_upper"));
+    (("String", "to_uppercase"), ("String", "to_upper"));
+    (("String", "uppercase"), ("String", "to_upper"));
+    (("String", "upcase"), ("String", "to_upper"));
+    (("String", "toLower"), ("String", "to_lower"));
+    (("String", "toLowerCase"), ("String", "to_lower"));
+    (("String", "to_lowercase"), ("String", "to_lower"));
+    (("String", "lowercase"), ("String", "to_lower"));
+    (("String", "downcase"), ("String", "to_lower"));
     (("String", "toInt"), ("String", "to_int"));
     (("String", "to_integer"), ("String", "to_int"));
     (("Int", "parse"), ("String", "to_int"));
@@ -777,10 +787,18 @@ let other_names =
 (* What a program may look for in the standard library that is no one function
    there: the module and the name that it may write, and what to say. *)
 let other_ways =
-  let no_case =
-    "nothing says whether a Char is a letter or a capital yet, and nothing \
-     changes its case: that takes Unicode's tables; for the letters `a` to \
-     `z`, compare, as in `'a' <= char and char <= 'z'`"
+  let test_letters =
+    "for ASCII letters, compare with a range, as in `'A' <= char and char <= \
+     'Z'` or `'a' <= char and char <= 'z'`"
+  in
+  let case_of_char name spellings =
+    let hint =
+      Printf.sprintf
+        "changing case can give more than one character; write `char |> \
+         Char.to_string() |> String.%s()`"
+        name
+    in
+    List.map (fun spelling -> (("Char", spelling), hint)) spellings
   in
   let no_slice =
     "there is no slice: drop what comes before the part and take the part, as \
@@ -796,8 +814,12 @@ let other_ways =
     "split the text where a line ends: `String.split(text, ~separator = \
      \"\\n\")`"
   in
-  let no_case_of_text =
-    "nothing changes the case of a String yet: that takes Unicode's tables"
+  let unicode_case name =
+    Printf.sprintf "`String.%s` changes case for all of Unicode, not just ASCII"
+      name
+  in
+  let no_capitalize =
+    "`String.to_upper` changes the whole text, not just the first character"
   in
   [
     (("String", "slice"), no_slice);
@@ -808,27 +830,13 @@ let other_ways =
     (("String", "isEmpty"), no_empty);
     (("String", "empty?"), no_empty);
     (("String", "lines"), no_lines);
+    (("String", "uppercase_ascii"), unicode_case "to_upper");
+    (("String", "lowercase_ascii"), unicode_case "to_lower");
+    (("String", "capitalize"), no_capitalize);
+    (("String", "capitalize_ascii"), no_capitalize);
   ]
   @ List.map
-      (fun name -> (("String", name), no_case_of_text))
-      [
-        "toUpper";
-        "to_upper";
-        "to_uppercase";
-        "uppercase";
-        "uppercase_ascii";
-        "upcase";
-        "toLower";
-        "to_lower";
-        "to_lowercase";
-        "lowercase";
-        "lowercase_ascii";
-        "downcase";
-        "capitalize";
-        "capitalize_ascii";
-      ]
-  @ List.map
-      (fun name -> (("Char", name), no_case))
+      (fun name -> (("Char", name), test_letters))
       [
         "isUpper";
         "is_upper";
@@ -840,17 +848,11 @@ let other_ways =
         "is_alpha";
         "is_alphabetic";
         "is_letter";
-        "toUpper";
-        "to_upper";
-        "to_uppercase";
-        "uppercase_ascii";
-        "upcase";
-        "toLower";
-        "to_lower";
-        "to_lowercase";
-        "lowercase_ascii";
-        "downcase";
       ]
+  @ case_of_char "to_upper"
+      [ "toUpper"; "to_upper"; "to_uppercase"; "uppercase_ascii"; "upcase" ]
+  @ case_of_char "to_lower"
+      [ "toLower"; "to_lower"; "to_lowercase"; "lowercase_ascii"; "downcase" ]
 
 let group_of_operation groups operation =
   List.find_map

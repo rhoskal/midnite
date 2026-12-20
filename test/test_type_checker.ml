@@ -2061,6 +2061,8 @@ let () =
                  ("trim", "(String) -> String");
                  ("trim_start", "(String) -> String");
                  ("trim_end", "(String) -> String");
+                 ("to_upper", "(String) -> String");
+                 ("to_lower", "(String) -> String");
                  ("to_int", "(String) -> Option<Int>");
                  ("to_float", "(String) -> Option<Float>");
                  ("contains?", "(String, String) -> Bool");
@@ -2263,7 +2265,8 @@ let () =
                "`String` exposes `at`, `contains?`, `drop`, `ends_with?`, \
                 `length`, `pad_end`, `pad_start`, `repeat`, `replace`, \
                 `split`, `starts_with?`, `take`, `to_float`, `to_int`, \
-                `to_list`, `trim`, `trim_end` and `trim_start`"
+                `to_list`, `to_lower`, `to_upper`, `trim`, `trim_end` and \
+                `trim_start`"
                "main = String.repeat_onto(\"a\", 1, \"\")");
           test_case "what a module of the library keeps to itself, in an import"
             `Quick
@@ -2358,6 +2361,16 @@ let () =
                   ("String.trim_trailing", "String.trim_end");
                   ("String.trimEnd", "String.trim_end");
                   ("String.rstrip", "String.trim_end");
+                  ("String.toUpper", "String.to_upper");
+                  ("String.toUpperCase", "String.to_upper");
+                  ("String.to_uppercase", "String.to_upper");
+                  ("String.uppercase", "String.to_upper");
+                  ("String.upcase", "String.to_upper");
+                  ("String.toLower", "String.to_lower");
+                  ("String.toLowerCase", "String.to_lower");
+                  ("String.to_lowercase", "String.to_lower");
+                  ("String.lowercase", "String.to_lower");
+                  ("String.downcase", "String.to_lower");
                   ("String.toInt", "String.to_int");
                   ("String.to_integer", "String.to_int");
                   ("Int.parse", "String.to_int");
@@ -10891,33 +10904,32 @@ main = twice("a")|});
                "split the text where a line ends: `String.split(text, \
                 ~separator = \"\\n\")`"
                {|main = String.lines("a")|});
-          test_case
-            "each name that changes the case of a String is told that nothing \
-             does"
-            `Quick (fun () ->
-              List.iter
-                (fun written ->
-                  hints
-                    "nothing changes the case of a String yet: that takes \
-                     Unicode's tables"
-                    (Printf.sprintf "fun it() = String.%s\nmain = 1" written)
-                    ())
-                [
-                  "toUpper";
-                  "to_upper";
-                  "to_uppercase";
-                  "uppercase";
-                  "uppercase_ascii";
-                  "upcase";
-                  "toLower";
-                  "to_lower";
-                  "to_lowercase";
-                  "lowercase";
-                  "lowercase_ascii";
-                  "downcase";
-                  "capitalize";
-                  "capitalize_ascii";
-                ]);
+        ] );
+      ( "changing case",
+        [
+          test_case "piped and passed as a value" `Quick
+            (accepts "List<String>"
+               {|main = List.map(["ß" |> String.to_upper()], String.to_lower)|});
+          test_case "an imported function still takes a String" `Quick
+            (hints "convert this Char with `Char.to_string(…)`"
+               "import String exposing (to_lower)\n\
+                fun f(c : Char) = to_lower(c)\n\
+                main = 1");
+          test_case "uppercase is not limited to ASCII" `Quick
+            (hints
+               "`String.to_upper` changes case for all of Unicode, not just \
+                ASCII"
+               {|main = String.uppercase_ascii("é")|});
+          test_case "lowercase is not limited to ASCII" `Quick
+            (hints
+               "`String.to_lower` changes case for all of Unicode, not just \
+                ASCII"
+               {|main = String.lowercase_ascii("É")|});
+          test_case "uppercase is not capitalisation" `Quick
+            (hints
+               "`String.to_upper` changes the whole text, not just the first \
+                character"
+               {|main = String.capitalize("hello")|});
         ] );
       ( "reading a number",
         [
@@ -11157,15 +11169,12 @@ main = twice("a")|});
             `Quick
             (rejects "1:13: the module `Char` has no value named `toUpper`"
                "main = Char.toUpper('a')");
-          test_case "each such name is told that nothing knows the letters"
-            `Quick (fun () ->
+          test_case "testing for letters by comparison" `Quick (fun () ->
               List.iter
                 (fun written ->
                   hints
-                    "nothing says whether a Char is a letter or a capital yet, \
-                     and nothing changes its case: that takes Unicode's \
-                     tables; for the letters `a` to `z`, compare, as in `'a' \
-                     <= char and char <= 'z'`"
+                    "for ASCII letters, compare with a range, as in `'A' <= \
+                     char and char <= 'Z'` or `'a' <= char and char <= 'z'`"
                     (Printf.sprintf "fun it() = Char.%s\nmain = 1" written)
                     ())
                 [
@@ -11179,11 +11188,31 @@ main = twice("a")|});
                   "is_alpha";
                   "is_alphabetic";
                   "is_letter";
+                ]);
+          test_case "changing the case of a Char may give a longer String"
+            `Quick (fun () ->
+              let check_case name spellings =
+                List.iter
+                  (fun written ->
+                    hints
+                      (Printf.sprintf
+                         "changing case can give more than one character; \
+                          write `char |> Char.to_string() |> String.%s()`"
+                         name)
+                      (Printf.sprintf "fun it() = Char.%s\nmain = 1" written)
+                      ())
+                  spellings
+              in
+              check_case "to_upper"
+                [
                   "toUpper";
                   "to_upper";
                   "to_uppercase";
                   "uppercase_ascii";
                   "upcase";
+                ];
+              check_case "to_lower"
+                [
                   "toLower";
                   "to_lower";
                   "to_lowercase";

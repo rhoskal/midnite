@@ -21,6 +21,9 @@ type helper =
   | Space
   | Trim_start
   | Trim_end
+  | Case_map
+  | To_upper
+  | To_lower
   | Is_int
   | Is_float
   | Compare
@@ -54,7 +57,7 @@ let all =
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
     Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
-    Is_int; Is_float; Compare; Order; Relation;
+    Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
@@ -86,6 +89,9 @@ let name helper =
   | Space -> "$space"
   | Trim_start -> "$trim_start"
   | Trim_end -> "$trim_end"
+  | Case_map -> "$case_map"
+  | To_upper -> "$to_upper"
+  | To_lower -> "$to_lower"
   | Is_int -> "$is_int"
   | Is_float -> "$is_float"
   | Compare -> "$compare"
@@ -124,6 +130,7 @@ let requires helper =
   | Take | Drop -> [ Offset ]
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
+  | To_upper | To_lower -> [ Case_map ]
   | Order -> [ Compare ]
   | Serial | Ensure | Scheduler -> [ Step ]
   | Map_jobs | Arguments -> [ List ]
@@ -133,8 +140,8 @@ let requires helper =
   | File_list -> [ Host_request; List ]
   | Env_get | File_read | File_write -> [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
-  | Empty | Cons | Length | Offset | Space | Is_float | Compare | Perform | Step
-  | Relation | Together | Race | Pause | Delay | Line_reader ->
+  | Empty | Cons | Length | Offset | Space | Case_map | Is_float | Compare
+  | Perform | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -381,6 +388,75 @@ let source helper =
   return text.slice(0, end);
 }
 |}
+  | Case_map ->
+      (* Expand just the requested mappings, once at module initialisation. *)
+      Printf.sprintf
+        {|/*!
+%s*/
+function $case_map(ranges) {
+  const map = new Map();
+  for (const [first, last, step, change] of ranges) {
+    for (let code = first; code <= last; code += step) {
+      const mapped = typeof change === "number" ? String.fromCodePoint(code + change) : change;
+      map.set(String.fromCodePoint(code), mapped);
+    }
+  }
+  return map;
+}
+|}
+        Case_tables.license
+  | To_upper ->
+      Printf.sprintf
+        {|const $upper = $case_map(%s);
+
+function $to_upper(text) {
+  let result = "";
+  for (const char of text) {
+    result += $upper.get(char) ?? char;
+  }
+  return result;
+}
+|}
+        Case_tables.upper
+  | To_lower ->
+      (* Final_Sigma is the only context rule in default casing. Look on both
+         sides in the original text, skipping Case_Ignorable even when also
+         Cased. A lookahead cannot reach past another sigma, so the whole
+         walk is linear. *)
+      Printf.sprintf
+        {|const $lower = $case_map(%s);
+const $cased = %s;
+const $case_ignorable = %s;
+
+function $to_lower(text) {
+  const hasSigma = text.includes("Σ");
+  let afterCased = false;
+  let end = 0;
+  let result = "";
+  for (const char of text) {
+    end += char.length;
+    if (char === "Σ" && afterCased && !beforeCased(end)) {
+      result += "ς";
+    } else {
+      result += $lower.get(char) ?? char;
+    }
+    if (hasSigma && !$case_ignorable.test(char)) {
+      afterCased = $cased.test(char);
+    }
+  }
+  return result;
+
+  function beforeCased(offset) {
+    while (offset < text.length) {
+      const char = String.fromCodePoint(text.codePointAt(offset));
+      if (!$case_ignorable.test(char)) return $cased.test(char);
+      offset += char.length;
+    }
+    return false;
+  }
+}
+|}
+        Case_tables.lower Case_tables.cased Case_tables.case_ignorable
   | Is_int ->
       (* [BigInt] takes white space and prefixes. Check decimal digits only,
          at most 19 apart from leading zeros, before asking it to read them. *)

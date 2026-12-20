@@ -17,6 +17,8 @@ here counts characters, and never what a backend stores a `String` in.
 - `trim`: The text without the white space at its start and at its end. White space is what `Char.whitespace?` says it is.
 - `trim_start`: The text without the white space at its start.
 - `trim_end`: The text without the white space at its end.
+- `to_upper`: The text in uppercase, using the default rules of Unicode 18.0.0, not the machine's language. One character can become several.
+- `to_lower`: The text in lowercase, using the default rules of Unicode 18.0.0, not the machine's language. The letters around a Greek `Σ` decide its form.
 - `to_int`: The `Int` that the text writes, or `None` if the number does not fit or the text is not a number. A `-` or none, then one decimal digit or more, and nothing else.
 - `to_float`: The `Float` nearest to the number that the text writes, or `None` when it writes none: what an `Int` is written as, then a point with digits after it or none, then an exponent or none.
 - `contains?`: Whether `part` is somewhere in the text. `""` is in every `String`.
@@ -183,6 +185,35 @@ The text without the white space at its end.
 
 ```
 String.trim_end("  hi ") == "  hi"
+```
+
+## `to_upper`
+
+```midnite
+fun to_upper(text : String) : String
+```
+
+The text in uppercase, using the default rules of Unicode 18.0.0, not
+the machine's language. One character can become several.
+
+```
+String.to_upper("Hello!") == "HELLO!"
+String.to_upper("Straße") == "STRASSE"
+```
+
+## `to_lower`
+
+```midnite
+fun to_lower(text : String) : String
+```
+
+The text in lowercase, using the default rules of Unicode 18.0.0, not
+the machine's language. The letters around a Greek `Σ` decide its form.
+
+```
+String.to_lower("Hello!") == "hello!"
+String.to_lower("ΟΣ ΟΣΑ") == "ος οσα"
+String.to_lower("İ") == "i\u{307}"
 ```
 
 ## `to_int`

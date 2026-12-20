@@ -245,6 +245,13 @@ convert other types explicitly, as in `"n = " <> Int.to_string(n)`. There is
 no interpolation: `${` and `#{` are errors inside a string. To write a
 literal `${`, use `"\u{24}{"`.
 
+[`String.to_upper` and `String.to_lower`](library/String.md) use the full
+[default case conversions of Unicode 18.0.0](https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-3/#G33992),
+regardless of the machine's language. They can change the length:
+`String.to_upper("Straße")` gives `"STRASSE"`. They work on the whole
+string: `String.to_lower("ΟΣ")` gives `"ος"`, but `String.to_lower("ΟΣΑ")`
+gives `"οσα"`.
+
 An ordinary string starts and ends on the same line. For a **multiline
 string**, put `"""` at the end of one line and at the start of another:
 

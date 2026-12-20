@@ -318,6 +318,8 @@ let test_library_declares_foreign_functions () =
       "split";
       "trim_start";
       "trim_end";
+      "to_upper";
+      "to_lower";
       "int?";
       "as_int";
       "float?";

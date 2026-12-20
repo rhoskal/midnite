@@ -15,6 +15,8 @@ module String exposing
   , trim
   , trim_start
   , trim_end
+  , to_upper
+  , to_lower
   , to_int
   , to_float
   , contains?
@@ -154,6 +156,25 @@ foreign fun trim_start(text : String) : String
 ## String.trim_end("  hi ") == "  hi"
 ## ```
 foreign fun trim_end(text : String) : String
+
+## The text in uppercase, using the default rules of Unicode 18.0.0, not
+## the machine's language. One character can become several.
+##
+## ```
+## String.to_upper("Hello!") == "HELLO!"
+## String.to_upper("Straße") == "STRASSE"
+## ```
+foreign fun to_upper(text : String) : String
+
+## The text in lowercase, using the default rules of Unicode 18.0.0, not
+## the machine's language. The letters around a Greek `Σ` decide its form.
+##
+## ```
+## String.to_lower("Hello!") == "hello!"
+## String.to_lower("ΟΣ ΟΣΑ") == "ος οσα"
+## String.to_lower("İ") == "i\u{307}"
+## ```
+foreign fun to_lower(text : String) : String
 
 ## The `Int` that the text writes, or `None` if the number does not fit or
 ## the text is not a number. A `-` or none, then one decimal digit or more,

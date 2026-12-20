@@ -19,6 +19,7 @@ depends: [
   "alcotest" {with-test}
   "cmarkit"
   "cmdliner"
+  "uucp" {build & = "18.0.0"}
   "odoc" {with-doc}
 ]
 build: [

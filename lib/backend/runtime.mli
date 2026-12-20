@@ -5,10 +5,10 @@
     down and its remainder, checked shift counts, conversions from [Float] to
     [Int], the text of a [Float], the test for two values of a declared type or
     two lists being equal, what builds a list, and what counts the characters of
-    a [String], which JavaScript holds in units of UTF-16, splits one, trims it
-    or says whether it writes a number. Other helpers dispatch operations, save
-    suspended callers and schedule owned jobs with real or simulated time. A
-    module only includes the helpers it uses.
+    a [String], which JavaScript holds in units of UTF-16, splits one, trims it,
+    changes its case or says whether it writes a number. Other helpers dispatch
+    operations, save suspended callers and schedule owned jobs with real or
+    simulated time. A module only includes the helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -66,6 +66,14 @@ type helper =
           with. *)
   | Trim_end
       (** [$trim_end(text)]: a [String] without the white space it ends with. *)
+  | Case_map
+      (** [$case_map(ranges)]: expand runs of Unicode case mappings into a map
+          from each character that changes to its replacement string. *)
+  | To_upper
+      (** [$to_upper(text)]: Unicode default uppercase, including expansions. *)
+  | To_lower
+      (** [$to_lower(text)]: Unicode default lowercase, including final sigma.
+      *)
   | Is_int
       (** [$is_int(text)]: whether a [String] writes an [Int]: a [-] or none and
           then digits, for a number in the range of an [Int]. *)

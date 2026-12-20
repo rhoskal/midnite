@@ -430,6 +430,8 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "String.trim_end",
       fun context arguments ->
         Js.Call (helper context Runtime.Trim_end, arguments) );
+    ("String.to_upper", runtime To_upper);
+    ("String.to_lower", runtime To_lower);
     (* Both readers accept more than Midnite does. Check the spelling and
        range before converting, and never read an [Int] through [Number]. *)
     ("String.int?", runtime Is_int);

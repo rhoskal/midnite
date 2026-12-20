@@ -168,6 +168,12 @@ UTF-8 representation. Grapheme clusters and normalisation would instead put
 a Unicode version into length and equality. Even JavaScript's `trim` takes
 U+FEFF and leaves U+0085, the reverse of Midnite's choice.
 
+**Why change case on a `String` and not a `Char`?** Uppercasing `ß` gives
+`SS` and the lowercase form of `Σ` depends on its neighbours. The
+compiler pins the Unicode data for these explicit conversions, so changing
+browsers doesn't change the result. A program using neither conversion
+needs none of the tables.
+
 **Why does splitting at `""` give empty ends?** The empty string is present
 at both ends as well as between characters. Counting those matches keeps
 one more part than matches, makes joining undo splitting and lets replacement
@@ -270,9 +276,9 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
 - **Library growth.** Adding a module like `Clock` can displace a user's module.
   Should packages or the library have a namespace? And `Option.to_result`
   and `Result.to_option` in their natural homes would create an import cycle.
-- **Text.** Who supplies and versions Unicode data for casing, normalisation
-  and grapheme boundaries? Would interpolation earn a second spelling of `<>`
-  if the expression inside had to be a `String`?
+- **Text.** Should the compiler pin the Unicode version for normalisation
+  and grapheme boundaries too? Would interpolation earn a second spelling
+  of `<>` if the expression inside had to be a `String`?
 - **Call sites.** Is `~` worth keeping beside `=` for the unambiguous `~width`
   shorthand? Are parameters and record patterns where no shadowing costs too
   much? Real pipelines and callbacks are better tests than isolated calls.

@@ -31,7 +31,8 @@
   dune
   (alcotest :with-test)
   cmarkit
-  cmdliner)
+  cmdliner
+  (uucp (and :build (= 18.0.0))))
 
  (tags
   ("compiler" "language" "elm" "elixir" "ocaml" "functional" "type-system")))
