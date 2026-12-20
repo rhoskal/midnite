@@ -5391,6 +5391,28 @@ export { main };
                       (javascript
                          "fun both(f, g) = f(g(\"a,b \"), \",\")\n\
                           main = both(String.split, String.trim_end)"))));
+          test_case "the two case conversions in a pipe" `Quick
+            (compiles_to {|$to_lower($to_upper("ß"))|}
+               {|"ß" |> String.to_upper() |> String.to_lower()|});
+          test_case "only the requested case tables are emitted" `Quick
+            (fun () ->
+              let tables expression ~upper ~lower =
+                let files = modules [ ("main.nite", "main = " ^ expression) ] in
+                let has marker =
+                  List.exists (fun (_, js) -> contains marker js) files
+                in
+                check bool "case map" (upper || lower)
+                  (has "function $case_map(");
+                check bool "uppercase" upper (has "const $upper =");
+                check bool "lowercase" lower (has "const $lower =");
+                check bool "sigma context" lower (has "const $case_ignorable =")
+              in
+              tables {|String.trim(" hi ")|} ~upper:false ~lower:false;
+              tables {|List.map(["x"], String.to_upper)|} ~upper:true
+                ~lower:false;
+              tables {|String.to_lower("A")|} ~upper:false ~lower:true;
+              tables {|String.to_lower(String.to_upper("a"))|} ~upper:true
+                ~lower:true);
           test_case
             "String.to_int and String.to_float are functions of their module"
             `Quick

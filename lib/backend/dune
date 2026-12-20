@@ -1,3 +1,17 @@
+(executable
+ (name make_case_tables)
+ (modules make_case_tables)
+ (libraries uucp))
+
+(rule
+ (targets case_tables.ml)
+ (action
+  (with-stdout-to
+   %{targets}
+   (run ./make_case_tables.exe %{dep:Unicode-3.0.txt}))))
+
 (library
  (name backend)
+ (modules
+  (:standard \ make_case_tables))
  (libraries common frontend semantics))

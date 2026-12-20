@@ -2183,16 +2183,22 @@ error that names it.
   
   midnite: could not compile lines.nite
   [123]
+
+`String.to_upper` and `String.to_lower` use Unicode's default mappings,
+including expansions and the final form of Greek sigma.
+
+  $ midnite run library/casing.nite
+  Cases(upper = ["", "STRASSE", "FFI", "II", "ĀĀĂĂ", "CAFÉ😀"], lower = ["", "i", "āāăă", "σ", "σσς", "a σ", "a'ς!", "aσ'b", "aς😀b"], marks = True, supplementary = True, unicode_18 = True)
   $ cat > shout.nite << EOF
-  > main = String.to_upper("a")
+  > main = String.upcase("a")
   > EOF
   $ midnite run shout.nite
-  shout.nite:1:15: error: the module `String` has no value named `to_upper`
+  shout.nite:1:15: error: the module `String` has no value named `upcase`
   
-   1 | main = String.to_upper("a")
-     |               ^^^^^^^^
+   1 | main = String.upcase("a")
+     |               ^^^^^^
   
-  hint: nothing changes the case of a String yet: that takes Unicode's tables
+  hint: the function is `String.to_upper`
   
   midnite: could not compile shout.nite
   [123]
@@ -3815,7 +3821,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 289 examples of the standard library are `True`
+  The 294 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 
