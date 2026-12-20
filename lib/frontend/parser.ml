@@ -3,7 +3,7 @@ open Common
 type t = {
   lexer : Lexer.t;
   mutable current : Token.token; (* lookahead of 1 *)
-  mutable previous_line : int; (* line of the last consumed token *)
+  mutable previous_line : int; (* where the previous token ended *)
   mutable bar_is_read : bool;
       (* whether something that is open reads a [|] that follows an
          expression: a [match] or [handle], whose next branch it starts, or a
@@ -34,7 +34,7 @@ let read parser =
            with one `#`"
         "this doc comment is not above a declaration"
   | [] -> ());
-  parser.previous_line <- parser.current.location.position.line;
+  parser.previous_line <- Lexer.last_token_line parser.lexer;
   parser.current <- Lexer.next_token parser.lexer;
   let lines = Lexer.take_docs parser.lexer in
   (match
@@ -3778,6 +3778,6 @@ let expression parser : Ast.expr =
 let parse_program ~filename source =
   Diagnostics.catch (fun () -> program (create (Lexer.create source filename)))
 
-let parse_expression ~filename source =
+let parse_expression ?padding ~filename source =
   Diagnostics.catch (fun () ->
-      expression (create (Lexer.create source filename)))
+      expression (create (Lexer.create ?padding source filename)))

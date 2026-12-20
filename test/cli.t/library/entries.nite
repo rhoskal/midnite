@@ -20,7 +20,12 @@ fun show(line) =
   |> Option.with_default(~fallback = "not an entry: " <> line)
 
 main =
-  " Ada : 12\nGrace:7\nnobody\nLin: x"
+  """
+   Ada : 12
+  Grace:7
+  nobody
+  Lin: x
+  """
   |> String.split(~separator = "\n")
   |> List.map(show)
   |> List.join(~separator = "\n")

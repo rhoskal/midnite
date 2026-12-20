@@ -237,10 +237,40 @@ and `"NaN"` give `None`. A very small number in text can round to zero.
 
 ### Strings
 
-A `String` is a sequence of Unicode scalar values. Literals start and end
-on the same line. Join strings with `<>`; convert other types explicitly,
-as in `"n = " <> Int.to_string(n)`. There is no interpolation: `${` and
-`#{` are errors inside a string. To write a literal `${`, use `"\u{24}{"`.
+A `String` is a sequence of Unicode scalar values. Join strings with `<>`;
+convert other types explicitly, as in `"n = " <> Int.to_string(n)`. There is
+no interpolation: `${` and `#{` are errors inside a string. To write a
+literal `${`, use `"\u{24}{"`.
+
+An ordinary string starts and ends on the same line. For a **multiline
+string**, put `"""` at the end of one line and at the start of another:
+
+```midnite
+help =
+  """
+  Usage: greet
+
+  Options:
+    --name    Your name
+  """
+
+main = help == "Usage: greet\n\nOptions:\n  --name    Your name"
+```
+
+Only spaces or tabs can follow the opening quotes or precede the closing
+quotes on their lines. Code can follow the closing quotes. They set the
+left edge of the text: each nonblank line must be indented at least that
+far. That much indentation is removed; extra spaces stay. A space or tab
+counts as one column. Blank lines can have any indentation and contribute
+no spaces.
+
+The lines **between** the delimiters are joined with `\n`, whether the
+file uses LF or CRLF. To include a leading or trailing newline, leave an
+empty line at that end.
+
+The usual escapes work. One or two double quotes need no escape; write
+`\"""` for three. Use `\t` for a tab in the text. A `#` doesn't start a
+comment, and a backslash can't join two lines.
 
 ### Characters
 
@@ -249,11 +279,12 @@ A `Char` is one Unicode scalar value, not a one-character `String` or an
 There is no normalisation. Positions and lengths count characters, not
 bytes, display columns or UTF-16 units. `String.length("😀")` is `1`.
 
-Both literals accept `\n`, `\t`, `\r`, `\\` and `\u{…}` with one to six
-hexadecimal digits. Escape a literal's own quote (`\"` or `\'`), not the
-other one. Escape control characters too. Scalar values range from `0` to
-`0x10FFFF` excluding `0xD800` through `0xDFFF`. [`Int.to_char`](library/Int.md)
-gives `None` outside that set. See [`Char`](library/Char.md) for conversions
+Strings and characters accept `\n`, `\t`, `\r`, `\\` and `\u{…}` with one to
+six hexadecimal digits. Escape a quote as `\"` in an ordinary string or
+`\'` in a character, not the other way round. Escape control characters too.
+Scalar values range from `0` to `0x10FFFF` excluding `0xD800` through
+`0xDFFF`. [`Int.to_char`](library/Int.md) gives `None` outside that set.
+See [`Char`](library/Char.md) for conversions
 and character tests. The [definition of `whitespace?`](../stdlib/Char.nite)
 lists the exact characters that `String.trim` removes at either end.
 
@@ -1069,8 +1100,9 @@ blocks before the end of the comment.
 
 An unlabelled fenced block contains examples. Each is a `Bool` expression
 that should give `True`. Start each on its own line; indent continuations
-relative to the opening fence. Blank lines are ignored. Label the block
-`midnite`, `text` or another language to show code without checking it.
+relative to the opening fence. Blank lines are ignored outside multiline
+strings. Label the block `midnite`, `text` or another language to show
+code without checking it.
 
 Write an example as a **client** of the module. It sees the default imports
 and the module itself under its full name, not the module's own imports or

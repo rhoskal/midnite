@@ -4,8 +4,8 @@
     comment documents: an expression of type [Bool] that is [True]. The examples
     of a doc comment are in the code blocks that say nothing about what they
     hold, one to a line. A line that starts with a blank goes on with the
-    example above it, and an empty line means nothing. A block that says what it
-    holds, as [```midnite] does, has no examples.
+    example above it. Empty lines are ignored except inside multiline strings. A
+    block that says what it holds, as [```midnite] does, has no examples.
 
     The lines of a block are read without the indentation of the line that opens
     it, as Markdown reads them. *)

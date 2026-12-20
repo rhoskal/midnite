@@ -590,6 +590,36 @@ let test_example_locations () =
   | Ok _ -> fail "expected a comparison"
   | Error diagnostic -> fail diagnostic.message
 
+let test_multiline_example () =
+  let source =
+    String.concat "\r\n"
+      [
+        "## A page.";
+        "## ```";
+        {|## """|};
+        "##   Title";
+        "##";
+        "##   First  ";
+        "##   Second";
+        {|##   """ == page|};
+        "## ```";
+        {|page = ""|};
+      ]
+  in
+  match Example.of_doc (only_doc source) with
+  | Ok [ example ] -> (
+      match Example.parse example with
+      | Ok ({ node = Binary (Eq, _, right); _ } as expr) ->
+          check string "padding for omitted bytes isn't part of the string"
+            {|(== "Title\n\nFirst\nSecond" page)|} (show expr);
+          check (pair int int) "after the closing quotes" (8, 13)
+            (right.location.position.line, right.location.position.column);
+          check string "the original byte offset" "page"
+            (String.sub source right.location.span.start 4)
+      | Ok _ -> fail "expected a comparison"
+      | Error diagnostic -> fail diagnostic.message)
+  | _ -> fail "expected one example"
+
 let test_foreign_locations () =
   match
     Parser.parse_program ~filename:"test.nite"
@@ -1155,6 +1185,9 @@ let () =
             (parses_as {|"a\tb\\\"A"|} {|"a\tb\\\"\u{41}"|});
           test_case "a string as an argument" `Quick
             (parses_as {|(call f "a" 1)|} {|f("a", 1)|});
+          test_case "a multiline argument" `Quick
+            (parses_as {|(call f "a\n  b" 1)|}
+               "f(\"\"\"\n  a\n    b\n  \"\"\", 1)");
           test_case "<> joins two strings" `Quick
             (parses_as {|(<> "hello, " name)|} {|"hello, " <> name|});
           test_case "<> groups from the right" `Quick
@@ -1375,9 +1408,15 @@ let () =
         [
           test_case "a string that is not closed" `Quick
             (fails_with
-               "1:8: this string is not closed; a string ends on the line it \
-                starts on, and a line break in it is written `\\n`"
+               "1:8: this string is not closed; close it on this line and \
+                write line breaks as `\\n`, or use `\"\"\"` for a multiline \
+                string"
                "main = \"hello\nother = 1");
+          test_case "a missing operator on the closing line" `Quick
+            (hints
+               "if `name` was meant to continue the expression before it, an \
+                operator or `,` is missing"
+               "main = \"\"\"\n  hello\n  \"\"\" name");
           test_case "single quotes" `Quick
             (fails_with
                "1:8: `'hello'` is not a string in Midnite; write `\"hello\"`, \
@@ -2535,6 +2574,9 @@ let () =
                   check (pair int int) "rest" (23, 27)
                     (rest.location.span.start, rest.location.span.stop)
               | _ -> fail "expected a match of one branch");
+          test_case "a multiline prefix" `Quick
+            (parses_as {|(match x ["a\nb" <> rest -> rest])|}
+               "match x with | \"\"\"\n  a\n  b\n  \"\"\" <> rest -> rest end");
           test_case "a String on its own is still a whole String" `Quick
             (fun () ->
               match (parse {|match x with | "ab" -> 1 end|}).node with
@@ -4648,8 +4690,9 @@ let () =
                {|main = match x with | Some "a" -> 1 end|});
           test_case "a String that is not closed" `Quick
             (fails_with
-               "1:23: this string is not closed; a string ends on the line it \
-                starts on, and a line break in it is written `\\n`"
+               "1:23: this string is not closed; close it on this line and \
+                write line breaks as `\\n`, or use `\"\"\"` for a multiline \
+                string"
                "main = match x with | \"a -> 1 end");
         ] );
       ( "where clauses",
@@ -6031,6 +6074,8 @@ let () =
             (has_examples [ [ "one == 1" ] ]
                "## - One:\n##   ```\n## one == 1\n##   ```\none = 1");
           test_case "where an example is" `Quick test_example_locations;
+          test_case "a multiline string in an example" `Quick
+            test_multiline_example;
           test_case "a line that goes on with nothing" `Quick
             (example_fails_with
                "4:4: this line goes on with an example, and no example is \
