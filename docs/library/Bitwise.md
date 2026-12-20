@@ -18,6 +18,9 @@ range stops the program.
 - `shift_right`: Shift the bits of `n` to the right, filling with copies of the sign bit. A negative number stays negative.
 - `shift_right_logical`: Shift the bits of `n` to the right, filling with zeros even for a negative number.
 - `count_ones`: The number of bits set in `n` (its Hamming weight). The sign bit counts.
+- `count_zeros`: The number of zeros among all 64 bits of `n`.
+- `leading_zeros`: The number of consecutive zeros starting at the sign bit of `n`. A negative `Int` has no leading zeros.
+- `trailing_zeros`: The number of consecutive zeros starting at the rightmost bit of `n`.
 - `hamming_distance`: The number of bit positions where `n` and `other` differ.
 
 ## `band`
@@ -123,6 +126,49 @@ The number of bits set in `n` (its Hamming weight). The sign bit counts.
 Bitwise.count_ones(0b1011) == 3
 Bitwise.count_ones(0) == 0
 Bitwise.count_ones(-1) == 64
+```
+
+## `count_zeros`
+
+```midnite
+fun count_zeros(n : Int) : Int
+```
+
+The number of zeros among all 64 bits of `n`.
+
+```
+Bitwise.count_zeros(0b101100) == 61
+Bitwise.count_zeros(0) == 64
+Bitwise.count_zeros(-1) == 0
+```
+
+## `leading_zeros`
+
+```midnite
+fun leading_zeros(n : Int) : Int
+```
+
+The number of consecutive zeros starting at the sign bit of `n`.
+A negative `Int` has no leading zeros.
+
+```
+Bitwise.leading_zeros(0b101100) == 58
+Bitwise.leading_zeros(0) == 64
+Bitwise.leading_zeros(-1) == 0
+```
+
+## `trailing_zeros`
+
+```midnite
+fun trailing_zeros(n : Int) : Int
+```
+
+The number of consecutive zeros starting at the rightmost bit of `n`.
+
+```
+Bitwise.trailing_zeros(0b101100) == 2
+Bitwise.trailing_zeros(0) == 64
+Bitwise.trailing_zeros(-8) == 3
 ```
 
 ## `hamming_distance`

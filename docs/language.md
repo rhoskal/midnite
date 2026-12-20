@@ -342,10 +342,13 @@ bits; `Bitwise.shift_left(1, ~by = 63)` sets the sign bit without overflow.
 `shift_right` fills with the sign bit, `shift_right_logical` with zeros.
 Shift counts must be from `0` through `63`.
 
-`Bitwise.count_ones(n)` counts the bits set in `n`.
+`Bitwise.count_ones(n)` and `Bitwise.count_zeros(n)` count ones and zeros
+across all 64 bits, including the sign bit. `Bitwise.leading_zeros(n)`
+counts consecutive zeros from the left, `Bitwise.trailing_zeros(n)` from
+the right. Both give `64` for `0`. A negative `Int` has no leading zeros.
+
 `Bitwise.hamming_distance(n, ~other = m)` counts the positions where the
-bits of `n` and `m` differ. Both include the sign bit, so `-1` has 64 bits
-set and differs from `0` in all 64 positions.
+bits of `n` and `m` differ. For example, `-1` and `0` differ in all 64.
 
 ### Comparing
 

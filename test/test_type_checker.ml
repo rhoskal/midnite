@@ -1779,6 +1779,9 @@ let () =
                  ("shift_right", "(Int, Int) -> Int");
                  ("shift_right_logical", "(Int, Int) -> Int");
                  ("count_ones", "(Int) -> Int");
+                 ("count_zeros", "(Int) -> Int");
+                 ("leading_zeros", "(Int) -> Int");
+                 ("trailing_zeros", "(Int) -> Int");
                  ("hamming_distance", "(Int, Int) -> Int");
                ]);
           test_case "a mask is named" `Quick

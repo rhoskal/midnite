@@ -3,7 +3,7 @@ import {
   high, low, add, subtract, multiply, negate, quotient, remainder, power,
   negated_power, nearest, down, up, whole_part, halved,
   band, bor, bxor, bnot, shift_left, shift_right, shift_right_logical,
-  count_ones, hamming_distance,
+  count_ones, count_zeros, leading_zeros, trailing_zeros, hamming_distance,
 } from "./integers.mjs";
 
 assert.equal(low, -(2n ** 63n));
@@ -53,16 +53,22 @@ assert.equal(bxor(low, high), -1n);
 assert.equal(bnot(high), low);
 assert.equal(bnot(low), high);
 assert.equal(count_ones(low + mask), 3n);
+assert.equal(count_zeros(low + mask), 61n);
 assert.equal(hamming_distance(mask, low + mask), 1n);
 for (let by = 0n; by < 64n; by++) {
   const bit = 2n ** by;
+  const signedBit = by === 63n ? low : bit;
   const fromTop = 2n ** (63n - by);
-  assert.equal(shift_left(1n, by), by === 63n ? low : bit);
+  assert.equal(leading_zeros(signedBit), 63n - by);
+  assert.equal(trailing_zeros(signedBit), by);
+  assert.equal(shift_left(1n, by), signedBit);
   assert.equal(shift_left(high, by), by === 0n ? high : -bit);
   assert.equal(shift_right(low, by), -fromTop);
   assert.equal(shift_right_logical(low, by), by === 0n ? low : fromTop);
   // `-bit` has `by` trailing zeros and every higher bit set.
   assert.equal(count_ones(-bit), 64n - by);
+  assert.equal(count_zeros(-bit), by);
+  assert.equal(trailing_zeros(-bit), by);
   assert.equal(hamming_distance(-bit, -1n), by);
 }
 for (const shift of [shift_left, shift_right, shift_right_logical]) {

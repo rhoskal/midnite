@@ -16,6 +16,9 @@ module Bitwise exposing
   , shift_right
   , shift_right_logical
   , count_ones
+  , count_zeros
+  , leading_zeros
+  , trailing_zeros
   , hamming_distance
   )
 
@@ -93,6 +96,58 @@ fun count_ones_from(n : Int, ~count : Int) : Int =
     n
     |> shift_right_logical(~by = 1)
     |> count_ones_from(~count = count + low_bit)
+
+## The number of zeros among all 64 bits of `n`.
+##
+## ```
+## Bitwise.count_zeros(0b101100) == 61
+## Bitwise.count_zeros(0) == 64
+## Bitwise.count_zeros(-1) == 0
+## ```
+fun count_zeros(n : Int) : Int = 64 - count_ones(n)
+
+## The number of consecutive zeros starting at the sign bit of `n`.
+## A negative `Int` has no leading zeros.
+##
+## ```
+## Bitwise.leading_zeros(0b101100) == 58
+## Bitwise.leading_zeros(0) == 64
+## Bitwise.leading_zeros(-1) == 0
+## ```
+fun leading_zeros(n : Int) : Int =
+  if n == 0 then
+    64
+  else
+    leading_zeros_from(n, ~count = 0)
+
+fun leading_zeros_from(n : Int, ~count : Int) : Int =
+  if n < 0 then
+    count
+  else
+    n
+    |> shift_left(~by = 1)
+    |> leading_zeros_from(~count = count + 1)
+
+## The number of consecutive zeros starting at the rightmost bit of `n`.
+##
+## ```
+## Bitwise.trailing_zeros(0b101100) == 2
+## Bitwise.trailing_zeros(0) == 64
+## Bitwise.trailing_zeros(-8) == 3
+## ```
+fun trailing_zeros(n : Int) : Int =
+  if n == 0 then
+    64
+  else
+    trailing_zeros_from(n, ~count = 0)
+
+fun trailing_zeros_from(n : Int, ~count : Int) : Int =
+  if band(n, ~mask = 1) == 1 then
+    count
+  else
+    n
+    |> shift_right_logical(~by = 1)
+    |> trailing_zeros_from(~count = count + 1)
 
 ## The number of bit positions where `n` and `other` differ.
 ##
