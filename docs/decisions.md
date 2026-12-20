@@ -203,6 +203,16 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   fast, and a size that depends on the backend is one program with two
   meanings. Gleam has that, with an `Int` of any size on Erlang and a
   JavaScript number elsewhere.
+- **One representation for `Int` on JavaScript.** A `Number` can make
+  `2 ^ 53 + 1 == 2 ^ 53` true. Stopping there instead would make the answer
+  of `String.to_int` depend on the backend. A `bigint` is exact, and using
+  it even for small numbers means a generic function, a callback and a
+  JavaScript caller all know what they have. Mixing the two representations
+  would need a choice at every operation, even equality. Two halves of
+  32 bits would need our own arithmetic. The cost of `bigint` and the change
+  for JavaScript callers are worth paying for one rule. The
+  [range checks](integers.md) are still necessary: JavaScript lets the
+  number grow, and truncating it to 64 bits would wrap it.
 - **Prefix `-` negates an `Int` and nothing else;** a `Float` that is not a
   literal takes `-.`. Letting `-` negate either was an open question while
   every function was annotated, because allowing it later broke no program.
@@ -1795,19 +1805,8 @@ as chosen parses without conflicts. These are the walls nearby:
   answer. All of it still works if parameters are allowed to shadow, and
   leaving out the import of everything rests on overloading as much as on
   this rule.
-- **A 64-bit `Int` on JavaScript.** An `Int` is designed as 64 bits whose
-  arithmetic stops the program when the answer does not fit, and the
-  JavaScript backend has a number that is exact up to 2^53 - 1 and loses
-  precision beyond it without saying so. Open: how that backend holds the
-  rule. A `BigInt` is exact, is slow, and does not mix with a number, so
-  every `Int` would be one. Two halves of 32 bits are exact as well and
-  cost a call for each operation. Stopping at 2^53 instead keeps the speed
-  and makes the `Int` of that backend smaller but never wrong, at the price
-  of a program that runs natively and stops there. `^` makes this pressing,
-  since `10 ^ 21` is already inexact, and `String.to_int` depends on the
-  answer in a way that a program can see: it is `None` for a number that
-  does not fit an `Int`. Still proposed and not settled: that a `Float` is
-  a 64-bit IEEE double on every backend, which is what it is today.
+- **The size of a `Float`.** Still proposed and not settled: that a `Float`
+  is a 64-bit IEEE double on every backend, which is what it is today.
 - **`~` at the call.** A named argument is written `~width = 3`, with the
   mark that its parameter has in the declaration, as in OCaml. The `=` alone
   would say as much: between the parentheses of a call, `width = 3` can be

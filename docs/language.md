@@ -4385,9 +4385,8 @@ output, and the caller still has a `Result` to deal with.
 
 ## Designed, not implemented yet
 
-The compiler rejects everything in this section today. The design is settled
-enough to write down, so that new work heads the same way. The points still
-open are in [decisions.md](decisions.md).
+The design here goes beyond what the compiler implements today. The points
+still open are in [decisions.md](decisions.md).
 
 ### Numbers
 
@@ -4398,8 +4397,16 @@ open are in [decisions.md](decisions.md).
   `Int` does not grow to hold it.
 - **The JavaScript backend does not do this yet.** Its `Int` is exact up to
   2^53 - 1, and arithmetic beyond that
-  [loses precision without saying so](#javascript-output). How that backend
-  is to hold the rule is [not decided](decisions.md).
+  [loses precision without saying so](#javascript-output). The plan is to
+  use a `bigint` for every `Int`, including at the boundary of a compiled
+  module, and check each arithmetic result. `Float` and `Char` stay
+  JavaScript numbers. See [checked integers](integers.md) for the boundary
+  and the checks.
+- **The smallest `Int` will be writable in every base**, in an expression
+  or a pattern. Today the lexer rejects the digits of `-9223372036854775808`
+  before the parser sees what the minus negates. The
+  [rule for the minimum](integers.md#writing-the-minimum) keeps `-` a
+  separate token and does not change the precedence of `^`.
 
 ### How code is laid out
 
@@ -4502,8 +4509,7 @@ type Shape =
 Type aliases, patterns in place of a parameter, conditions and alternatives
 on a branch of a `match`, an operator that makes one function of two, putting
 a value into a string literal, packages, foreign functions that a program
-declares, how the JavaScript backend holds an `Int` of
-[64 bits](#numbers), and operations on the bits of an `Int`. In the
+declares, and operations on the bits of an `Int`. In the
 library: sorting a list, turning an `Option` into a `Result` or back, and
 what takes Unicode's tables: changing the case of a `String`, saying whether
 a `Char` is a letter, and finding what a reader sees as one character.
