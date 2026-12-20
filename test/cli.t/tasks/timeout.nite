@@ -12,7 +12,13 @@ fun wait() = Task.both(again, Console.read_line)
 
 fun start() =
   match Task.timeout(wait, ~milliseconds = 10) with
-  | None -> Cli.Success
+  | None ->
+      # The host must not pass the whole delay to a 32-bit timer, nor
+      # leave a long timer behind after the shorter wait wins.
+      match Task.timeout(fn () -> Task.sleep(10), ~milliseconds = 9223372036854775807) with
+      | Some(Unit) -> Cli.Success
+      | None -> Cli.Failure("the long timer expired first")
+      end
   | Some(_) -> Cli.Failure("unexpected answer")
   end
 
