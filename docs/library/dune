@@ -45,6 +45,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Date.md generated/Date.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Env.md generated/Env.md)))
 
 (rule

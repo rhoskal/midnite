@@ -3072,6 +3072,13 @@ long lists work on the stack of a built module too.
   > '
   true
 
+Dates agree with Gregorian day numbers in both directions. Invalid text,
+out-of-range parts and day shifts, even by either Int limit, give errors
+without rolling into another month or overflowing.
+
+  $ midnite run library/dates.nite
+  [True, True, True, True, True]
+
 A name that another language has for one of them is told the function, a
 function without its module is told the module, and brackets after a list are
 told `List.at`.
@@ -3429,6 +3436,7 @@ The reference of the standard library comes out of the compiler.
   Cli.md
   Clock.md
   Console.md
+  Date.md
   Env.md
   File.md
   Float.md
@@ -3760,7 +3768,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 239 examples of the standard library are `True`
+  The 255 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

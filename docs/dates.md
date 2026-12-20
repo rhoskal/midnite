@@ -1,15 +1,14 @@
 # Dates and timestamps
 
-**Design study, not a library reference.** The calendar examples below used
-ordinary Midnite modules in a scratch program. The compiler and library are
-unchanged. See [the wall clock](language.md#arguments-environment-and-time)
-and [waiting](language.md#waiting-and-cancellation) for what works today.
+**Design study.** See the [`Date` reference](library/Date.md) for calendar
+arithmetic, [the wall clock](language.md#arguments-environment-and-time)
+for reading the time and [waiting](language.md#waiting-and-cancellation)
+for delays. `Time` and `Timestamp` below are prototypes.
 
-**Start with `Date` as an explicitly imported standard module.** Follow it
-with `Time` and `Timestamp` together. None needs a primitive type, new syntax,
-a new effect or a JavaScript calendar. Adding even one module [reserves its
-name and path prefix](language.md#names-in-scope-without-an-import), so
-there's a cost to naming types we don't yet need.
+The trials used ordinary Midnite modules. None needs a primitive type, new
+syntax, a new effect or a JavaScript calendar. Adding even one module
+[reserves its name and path prefix](language.md#names-in-scope-without-an-import),
+so there's a cost to naming types we don't yet need.
 
 ## Which question is the program answering?
 
