@@ -36,6 +36,14 @@ For a [command-line program](docs/language.md#command-line-programs), try
 `Cli.program(start)` leaves the call to `start` to the host. The
 [interactive greeting](test/cli.t/command/Ask.nite) asks for a name.
 
+Pass [program arguments](docs/language.md#arguments-environment-and-time)
+after `--`. Environment variables are private by default. For example,
+grant the [lookup command](test/cli.t/command/lookup.nite) one name:
+
+```sh
+MODE=dev just run run test/cli.t/command/lookup.nite --allow-env=MODE -- MODE
+```
+
 [File operations](docs/language.md#files-and-permissions) are denied by
 default. Grant reads and writes separately. To copy a text file named
 `original` to `copy.txt`:

@@ -58,6 +58,71 @@ A runtime failure of that call still gets the usual diagnostic.
   midnite: the program exited with code 1
   [123]
 
+Arguments are data, including a number that looks like a descriptor, empty
+strings, and even grant options after `--`. The host gives out only the
+exact environment names granted. A missing variable, an empty value and an
+invalid value are different answers.
+
+  $ midnite check command/lookup.nite
+  fun lookup(name : String) uses Env.Read : String
+  fun start() uses Cli.Arguments, Console.Write, Env.Read, Task.Concurrent : Cli.Exit
+  main : Cli.Program<() uses Cli.Arguments, Console.Write, Env.Read, Task.Concurrent -> Cli.Exit>
+  $ test -z "$(midnite run command/lookup.nite)"
+  $ midnite run command/lookup.nite -- "$(printf '\377')" 2>err.txt
+  [124]
+  $ grep -q 'expected UTF-8 text' err.txt
+  $ MIDNITE_VALUE=hidden midnite run command/lookup.nite -- 3 --allow-env=MIDNITE_VALUE MIDNITE_VALUE --help 'a b' '' '😀'
+  denied: 3, denied: --allow-env=MIDNITE_VALUE, denied: MIDNITE_VALUE, denied: --help, denied: a b, denied: , denied: 😀
+  $ unset MIDNITE_MISSING
+  $ MIDNITE_VALUE='café 😀' MIDNITE_EMPTY= midnite run --allow-env=MIDNITE_VALUE command/lookup.nite --allow-env=MIDNITE_EMPTY --allow-env=MIDNITE_MISSING -- MIDNITE_EMPTY MIDNITE_VALUE MIDNITE_MISSING MIDNITE_VALUE2 MIDNITE_VALUE
+  MIDNITE_EMPTY=, MIDNITE_VALUE=café 😀, missing: MIDNITE_MISSING, denied: MIDNITE_VALUE2, MIDNITE_VALUE=café 😀
+  $ MIDNITE_BAD=$(printf '\377') midnite run command/lookup.nite --allow-env=MIDNITE_BAD MIDNITE_BAD
+  invalid: MIDNITE_BAD
+  $ midnite run command/lookup.nite --allow-env= 2>&1 | grep '^midnite:'
+  midnite: option --allow-env: expected a non-empty UTF-8 name without '='
+  $ midnite run command/lookup.nite --allow-env=X=Y 2>&1 | grep '^midnite:'
+  midnite: option --allow-env: expected a non-empty UTF-8 name without '='
+
+File and environment operations share a channel, not grants or answers.
+
+  $ cat > grants.nite <<'EOF'
+  > import Cli
+  > import File
+  > import Env
+  > import Task
+  > fun start() =
+  >   let
+  >     name = "MIDNITE_VALUE"
+  >     Pair(file, var) = Task.both(fn () -> File.read(name), fn () -> Env.get(name))
+  >   in
+  >   Cli.Failure(Result.with_default(file, ~fallback = "-") <> ":" <>
+  >     Result.with_default(var, ~fallback = "-"))
+  > main = Cli.program(start)
+  > EOF
+  $ printf file > MIDNITE_VALUE
+  $ MIDNITE_VALUE=env midnite run grants.nite --allow-env=MIDNITE_VALUE
+  -:env
+  [1]
+  $ MIDNITE_VALUE=env midnite run grants.nite --allow-read=MIDNITE_VALUE
+  file:-
+  [1]
+  $ MIDNITE_VALUE=env midnite run grants.nite --allow-read=MIDNITE_VALUE --allow-env=MIDNITE_VALUE
+  file:env
+  [1]
+
+The host wall clock reads Unix milliseconds. Check the units and epoch,
+not the time taken to start the program.
+
+  $ cat > wall.nite <<'EOF'
+  > import Cli
+  > import Clock as Wall
+  > fun start() = Cli.Failure(Int.to_string(Wall.now() div 1000))
+  > main = Cli.program(start)
+  > EOF
+  $ midnite run wall.nite 2>timestamp
+  [1]
+  $ node -e 'const seconds = Number(require("node:fs").readFileSync("timestamp")); require("node:assert")(Math.abs(Date.now() / 1000 - seconds) < 86400);'
+
 The host answers Console.Write for a greeting. Loading the same module
 from a script does not write a line. A handler can record the text, and
 a call in an answer can pass it on to the host, even through List.map.
@@ -1978,6 +2043,7 @@ them is a helper that walks the `String`.
   }
   $ find counting -type f | LC_ALL=C sort
   counting/counting.mjs
+  counting/midnite/Function.mjs
   counting/midnite/List.mjs
   counting/midnite/Option.mjs
   counting/midnite/Pair.mjs
@@ -2909,8 +2975,8 @@ The message uses the names the import gives them, in declaration order.
   midnite: could not compile invocation/partial.nite
 
 The library functions are written in Midnite, so a program that calls one
-gets the module it is in, and `List` answers with an `Option` or a `Pair`,
-so it brings their modules. A search in a `String` is compiled where it is
+gets its module. `List` uses `Function.identity`, `Option` and `Pair`, so
+it brings their modules. A search in a `String` is compiled where it is
 called.
 
   $ mkdir lists strings
@@ -2920,9 +2986,11 @@ called.
   Compiled library/strings.nite to strings/strings.mjs
   $ find lists strings -type f | LC_ALL=C sort
   lists/lists.mjs
+  lists/midnite/Function.mjs
   lists/midnite/List.mjs
   lists/midnite/Option.mjs
   lists/midnite/Pair.mjs
+  strings/midnite/Function.mjs
   strings/midnite/List.mjs
   strings/midnite/Option.mjs
   strings/midnite/Pair.mjs
@@ -2930,6 +2998,7 @@ called.
   strings/strings.mjs
   $ grep -e '^import' lists/lists.mjs lists/midnite/List.mjs strings/strings.mjs
   lists/lists.mjs:import * as $List from "./midnite/List.mjs";
+  lists/midnite/List.mjs:import * as $Function from "./Function.mjs";
   lists/midnite/List.mjs:import * as $Option from "./Option.mjs";
   lists/midnite/List.mjs:import * as $Pair from "./Pair.mjs";
   strings/strings.mjs:import * as $String from "./midnite/String.mjs";
@@ -2988,6 +3057,20 @@ and then on the one that Node.js has by default.
   > console.log(total, main.$1.$0);
   > '
   500000500000n true
+
+A sort takes its keys once in input order, even when the callback waits.
+NaNs sort last and share one key. Bulk construction and set operations on
+long lists work on the stack of a built module too.
+
+  $ midnite run library/collections.nite
+  Pair(True, True)
+  $ midnite build library/collections.nite -o ordered/collections.mjs
+  Compiled library/collections.nite to ordered/collections.mjs
+  $ node --input-type=module -e '
+  > import { large$q } from "./ordered/collections.mjs";
+  > console.log(large$q());
+  > '
+  true
 
 A name that another language has for one of them is told the function, a
 function without its module is told the module, and brackets after a list are
@@ -3058,6 +3141,7 @@ directory goes back up for what it imports.
   nested_out/Geometry/Shape.mjs
   nested_out/Geometry/Solid/Cube.mjs
   nested_out/app.mjs
+  nested_out/midnite/Function.mjs
   nested_out/midnite/List.mjs
   nested_out/midnite/Option.mjs
   nested_out/midnite/Pair.mjs
@@ -3343,14 +3427,19 @@ The reference of the standard library comes out of the compiler.
   Bitwise.md
   Char.md
   Cli.md
+  Clock.md
   Console.md
+  Env.md
   File.md
   Float.md
+  Function.md
   Int.md
   List.md
+  Map.md
   Option.md
   Pair.md
   Result.md
+  Set.md
   String.md
   Task.md
   Unit.md
@@ -3422,8 +3511,8 @@ a single staged write under two different permissions and a denied index read.
   $ midnite docs index/Example.nite -o reference/indexer --format markdown
   Documented index/Example.nite in reference/indexer
   $ grep '^fun with_' reference/indexer/Memory.md
-  fun with_sources(files : List<Source>, run : () uses F.Read, e -> a) uses e : a
-  fun with_files(initial : List<Source>, run : () uses F.Read, F.Write, e -> a) uses e : Pair<a, List<Source>>
+  fun with_sources(files : Map<String, String>, run : () uses F.Read, e -> a) uses e : a
+  fun with_files(initial : Map<String, String>, run : () uses F.Read, F.Write, e -> a) uses e : Pair<a, Map<String, String>>
   fun with_draft(draft : Source, run : () uses F.Read, e -> a) uses F.Read, e : a
   $ midnite test index/Example.nite
   The 5 examples of index/Example.nite are `True`
@@ -3488,7 +3577,7 @@ The library reference as HTML, too.
   $ midnite docs --library -o reference/library
   Documented the standard library in reference/library
   $ grep -c '<section' reference/library/List.html
-  22
+  25
 
 A script exposes nothing, so it has no reference. The command wants a file or
 the library, and a place to write to.
@@ -3671,7 +3760,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 171 examples of the standard library are `True`
+  The 239 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

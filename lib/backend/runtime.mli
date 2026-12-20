@@ -99,6 +99,9 @@ type helper =
   | Schedule  (** [$schedule]: drive a closed computation with virtual time. *)
   | Sleep  (** [$sleep]: the host answer for [Task.sleep]. *)
   | Run  (** [$run]: drive the root job with the host event loop. *)
+  | Arguments
+      (** [$arguments()]: the program's arguments, not the launcher's. *)
+  | Now  (** [$now()]: milliseconds since the Unix epoch on the host clock. *)
   | Line_reader
       (** [$line_reader()]: make the host answer for [Console.read_line]. Its
           input buffer belongs to the host, not to any of the waiting jobs. *)
@@ -106,10 +109,11 @@ type helper =
       (** [$write_line(text)]: the host answer for [Console.write_line]. Only in
           the runner, which imports Node's [fs] and the library modules that
           supply the constructors of the answer. *)
-  | File_request
-      (** [$file_request(operation, path, contents, decode)]: request one
-          operation from the command's file host. The runner has no paths of its
-          own to open and no grants to interpret. *)
+  | Host_request
+      (** [$host_request(errors, operation, name, contents, decode)]: request a
+          file or environment operation from the command. [errors] supplies the
+          right constructors. The runner has no grants to interpret. *)
+  | Env_get  (** [$env_get(name)]: the host answer for [Env.get]. *)
   | File_list  (** [$file_list(directory)]: the host answer for [File.list]. *)
   | File_read  (** [$file_read(path)]: the host answer for [File.read]. *)
   | File_write

@@ -35,7 +35,17 @@
 (rule
  (alias runtest)
  (action
+  (diff Clock.md generated/Clock.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Console.md generated/Console.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Env.md generated/Env.md)))
 
 (rule
  (alias runtest)
@@ -50,12 +60,22 @@
 (rule
  (alias runtest)
  (action
+  (diff Function.md generated/Function.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Int.md generated/Int.md)))
 
 (rule
  (alias runtest)
  (action
   (diff List.md generated/List.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Map.md generated/Map.md)))
 
 (rule
  (alias runtest)
@@ -71,6 +91,11 @@
  (alias runtest)
  (action
   (diff Result.md generated/Result.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Set.md generated/Set.md)))
 
 (rule
  (alias runtest)

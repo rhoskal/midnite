@@ -201,15 +201,17 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
 
 ## Open questions
 
-- **Opaque equality and collections.** Structural equality suits `UserId(Int)`
-  but not two different trees for the same set. Should a type opt out of
-  `Eq`, supply its own comparison, or hide it along with its constructors?
-  An `opaque` marker could also catch accidental exposure by a header edit.
-  A first collection with custom keys would put these choices to the test.
+- **Opaque equality and collections.** `Set` and `Map` keep sorted lists so
+  insertion order can't affect structural equality. The cost is linear lookup.
+  Two balanced trees for the same set could have different shapes. Should a
+  type opt out of `Eq`, supply its own comparison, or hide it along with its
+  constructors? An `opaque` marker could also catch accidental exposure by a
+  header edit. A first collection with custom keys would put these choices
+  to the test.
 - **Aliases.** `type Names = List<String>` is distinguishable from a wrapper.
   `type Meters = Float` looks like a nullary constructor. How would aliases
   work without making parsing depend on scope or diagnostics pick a spelling?
-- **Library growth.** A new top-level `Dict` could displace a user's module.
+- **Library growth.** Adding a module like `Clock` can displace a user's module.
   Should packages or the library have a namespace? And `Option.to_result`
   and `Result.to_option` in their natural homes would create an import cycle.
 - **Text.** Who supplies and versions Unicode data for casing, normalisation

@@ -41,16 +41,6 @@ fun describe(problem) =
   | NoSummary(path) -> "No module summary in " <> path <> "."
   end
 
-fun insert(sorted, path) =
-  match sorted with
-  | [] -> [path]
-  | first :: rest ->
-      if path < first then
-        path :: sorted
-      else
-        first :: insert(rest, path)
-  end
-
 fun summary(lines, ~taken) =
   match lines with
   | ("## " <> text) :: rest -> summary(rest, ~taken = text :: taken)
@@ -89,7 +79,7 @@ fun render() =
     sorted =
       names
       |> List.filter(fn (name) -> String.ends_with?(name, ~suffix = ".nite"))
-      |> List.fold(insert, ~initial = [])
+      |> List.sort()
     Ok(lines) <-
       sorted
       |> Task.map(row, ~limit = 4)

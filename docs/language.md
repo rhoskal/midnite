@@ -25,6 +25,7 @@ shows the types: `double` takes and returns an `Int`, and `main` is a
   [Doc comments](#doc-comments) · [Running examples](#running-the-examples)
 - **Effects:** [Invocation requirements](#invocation-requirements) ·
   [Handlers](#handlers) · [Command-line programs](#command-line-programs) ·
+  [Arguments, environment and time](#arguments-environment-and-time) ·
   [File permissions](#files-and-permissions) · [Concurrency](#structured-concurrency)
 - **Execution:** [Run-time failures](#failures-at-run-time) · [JavaScript output](#javascript-output)
 
@@ -296,6 +297,12 @@ copies the left list, so repeatedly appending to a growing list is costly.
 Use [`List.at`](library/List.md) for a zero-based position and `List.range`
 for a range including both ends. There is no indexing syntax.
 
+`List.filter_map(["2", "?", "1"], String.to_int)` gives `[2, 1]`, skipping
+`None`s. `List.sort` puts elements in ascending order and `List.sort_by`
+sorts by a key computed once per element, from first to last. Both keep
+input order on ties and put any `NaN`s last. For distinct elements, use
+a [set](#sets-and-maps).
+
 ## Operators
 
 Loosest binding first. Operators on a row bind equally and group from the
@@ -333,7 +340,20 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
 complement, `import Bitwise`. [Shifts](library/Bitwise.md) discard outgoing
 bits; `Bitwise.shift_left(1, ~by = 63)` sets the sign bit without overflow.
 `shift_right` fills with the sign bit, `shift_right_logical` with zeros.
-Counts must be from `0` through `63`.
+
+`Bitwise.rotate_left` and `Bitwise.rotate_right` wrap outgoing bits around
+to the other end. `Bitwise.rotate_right(1, ~by = 1)` sets the sign bit.
+Rotating the result left by one gives `1` again. Shifts and rotations
+both take `~by` from `0` through `63`. A count outside that range stops
+the program.
+
+`Bitwise.count_ones(n)` and `Bitwise.count_zeros(n)` count ones and zeros
+across all 64 bits, including the sign bit. `Bitwise.leading_zeros(n)`
+counts consecutive zeros from the left, `Bitwise.trailing_zeros(n)` from
+the right. Both give `64` for `0`. A negative `Int` has no leading zeros.
+
+`Bitwise.hamming_distance(n, ~other = m)` counts the positions where the
+bits of `n` and `m` differ. For example, `-1` and `0` differ in all 64.
 
 ### Comparing
 
@@ -713,11 +733,41 @@ the module name unless you explicitly add one, as in `import Float exposing
 (round)`. A default module can't be aliased, and an import adding nothing,
 such as `import Float`, is an error.
 
-Import [`Bitwise`](library/Bitwise.md), [`Cli`](library/Cli.md),
-[`Console`](library/Console.md), [`File`](library/File.md) and
-[`Task`](library/Task.md) explicitly. All standard module names and `Bool`
-are reserved as module names and path prefixes, including `List.Extra`.
-Only the library can declare `foreign fun` or `foreign effect`.
+Import all other [library modules](library/index.md) explicitly. For
+example, `import Function exposing (identity)` lets you write
+`List.filter_map(options, identity)` to keep just the values inside the
+`Some`s. All standard module names and `Bool` are reserved as module names
+and path prefixes, including `List.Extra`. Only the library can declare
+`foreign fun` or `foreign effect`.
+
+### Sets and maps
+
+Use a [`Set`](library/Set.md) for membership and a [`Map`](library/Map.md)
+to look up a value by key. `Map.get` returns an `Option`.
+
+```midnite
+import Map
+import Set
+
+ports = Map.from_list([Pair("http", 80), Pair("https", 443)])
+
+main =
+  ["https", "unknown", "http", "https"]
+  |> List.filter_map(fn (name) -> Map.get(ports, ~key = name))
+  |> Set.from_list()
+  |> Set.to_list()
+```
+
+This gives `[80, 443]`. Set elements and map keys must be
+[`Comparable`](#constraints). Both collections keep ascending order, so
+`==` doesn't depend on insertion order. In `Map.from_list` the last pair
+for a key wins. All `NaN`s count as one key for lookup or membership;
+[as usual](#comparing), `==` is false for a value containing a `NaN`.
+
+Start with `Set.empty()` or `Map.empty()` and use `insert` or `remove` to
+make a new collection. The current implementations use sorted lists: a
+lookup or update can take time proportional to the size of the collection.
+Prefer `from_list` to inserting a long list one element at a time.
 
 ### `Option` and `Result`
 
@@ -942,6 +992,42 @@ supply the required groups, then calls the action once after initialisation.
 - `Ctrl-C` requests cancellation, waits for cleanup and exits with status
   130. A second interrupt can force termination without cleanup.
 
+### Arguments, environment and time
+
+`Cli.arguments()` needs `Cli.Arguments` and gives the command's arguments
+as a `List<String>`, or `[]` when none were passed. The source file and
+options of `midnite run` aren't arguments. Use `--` to pass options through
+to the program. For example:
+
+```sh
+midnite run report.nite --allow-env=MODE -- --check "two words"
+```
+
+The arguments are `["--check", "two words"]`. They must be UTF-8. After
+`--`, even `--allow-env=MODE` would be an argument, not a grant.
+
+**Environment access is denied by default.** [`Env.get("MODE")`](library/Env.md)
+needs `Env.Read`. Repeat `--allow-env=NAME` for each exact name to allow.
+A name must be nonempty UTF-8 without `=`. An ungranted read gives
+`Err(Env.Denied(name))` whether or not the variable is set. A granted name
+can be missing (`Err(Env.Missing(name))`), set to empty text (`Ok("")`)
+or contain invalid UTF-8 (`Err(Env.InvalidUtf8(name))`).
+See the [lookup command](../test/cli.t/command/lookup.nite).
+
+[`Clock.now()`](library/Clock.md) needs `Clock.Read` and gives the number
+of milliseconds since the Unix epoch as an `Int`. It needs no grant. The
+wall clock can move backwards; use `Task.timeout` for a duration. It's
+independent of [simulated time](#simulated-time). To test against a fixed
+instant, handle the read just like any other operation:
+
+```midnite
+import Clock
+
+fun expired?(deadline) = deadline <= Clock.now()
+
+main = handle expired?(1000) with | Clock.now() -> 999 end
+```
+
 ### The console
 
 The host answers [`Console.Read` and `Console.Write`](library/Console.md).
@@ -1003,10 +1089,11 @@ undo a write. The [index checker](../test/cli.t/index/Check.nite)
 needs only read grants; the [updater](../test/cli.t/index/Update.nite)
 needs a write grant only when it actually changes the index.
 
-Grants apply to standard `File` operations under `midnite run`. **They aren't
-a sandbox for untrusted code.** They don't restrict the compiler, Node.js or
-standard streams. Forwarding an operation and starting a job confer no extra
-access. A handler can simulate a denial but isn't a security boundary.
+Grants apply to standard `File` and `Env` operations under `midnite run`.
+**They aren't a sandbox for untrusted code.** They don't restrict the
+compiler, Node.js or standard streams. Forwarding an operation and starting
+a job confer no extra access. A handler can simulate a denial but isn't a
+security boundary.
 
 ## Structured concurrency
 

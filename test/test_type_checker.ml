@@ -124,10 +124,23 @@ let library_functions ?(constructors = []) module_name expected () =
    that a call says what each of them is: [List.take(list, ~count = 3)]. A
    function that a module keeps to itself is held to this like one that it
    exposes: [partition_onto(tail, f, ~kept, ~others = head :: others)].
-   [List.zip] works on two lists alike, and takes both by position, and so
-   does the function that walks the two. *)
+   Functions like [List.zip] and [Set.union] work on two collections alike,
+   and take both by position, as do the helpers that walk the two. *)
 let test_library_names_every_other_value () =
-  let works_on_two = [ ("List", "zip"); ("List", "zip_onto") ] in
+  let works_on_two =
+    [
+      ("List", "zip");
+      ("List", "zip_onto");
+      ("List", "merge");
+      ("Map", "union");
+      ("Map", "intersection");
+      ("Map", "difference");
+      ("Map", "combine");
+      ("Set", "union");
+      ("Set", "intersection");
+      ("Set", "difference");
+    ]
+  in
   let checked = ref 0 in
   List.iter
     (fun (module_name, source) ->
@@ -430,10 +443,10 @@ let using_adapter source =
     device_clock;
     ( "Layer.nite",
       {|module Layer exposing (Adapter(..), preview, cached)
-import Device.Clock as Clock
+import Device.Clock as Watch
 type Adapter<a> = Adapter(wrap : (a) -> a)
 fun preview(adapter, job) = Pair(job(), adapter.wrap(job))
-fun skip_time(task : () uses Clock.Time, e -> Int) uses e : Int = 0
+fun skip_time(task : () uses Watch.Time, e -> Int) uses e : Int = 0
 fun cached(adapter, job) = Pair(job(), adapter.wrap(fn () -> skip_time(job)))|}
     );
     ( "test.nite",
@@ -1084,6 +1097,7 @@ let test_what_a_file_imports () =
       Some "Int";
       Some "Float";
       Some "Char";
+      Some "Function";
       Some "Pair";
       Some "List";
       Some "String";
@@ -1764,6 +1778,13 @@ let () =
                  ("shift_left", "(Int, Int) -> Int");
                  ("shift_right", "(Int, Int) -> Int");
                  ("shift_right_logical", "(Int, Int) -> Int");
+                 ("rotate_left", "(Int, Int) -> Int");
+                 ("rotate_right", "(Int, Int) -> Int");
+                 ("count_ones", "(Int) -> Int");
+                 ("count_zeros", "(Int) -> Int");
+                 ("leading_zeros", "(Int) -> Int");
+                 ("trailing_zeros", "(Int) -> Int");
+                 ("hamming_distance", "(Int, Int) -> Int");
                ]);
           test_case "a mask is named" `Quick
             (hints "write `~mask = …`"
@@ -1771,14 +1792,107 @@ let () =
           test_case "a shift count is named in a pipe too" `Quick
             (hints "write `~by = …`"
                "import Bitwise\nmain = 1 |> Bitwise.shift_left(2)");
+          test_case "a rotation takes the same named count as a shift" `Quick
+            (hints "write `~by = …`"
+               "import Bitwise\nmain = Bitwise.rotate_right(1, 8)");
+          test_case "the other Int in a Hamming distance is named" `Quick
+            (hints "write `~other = …`"
+               "import Bitwise\nmain = Bitwise.hamming_distance(1, 2)");
           test_case "the complement of an Int, not a Bool" `Quick
             (rejects
                "2:21: argument 1 of `Bitwise.bnot` must be an Int, but this is \
                 a Bool"
                "import Bitwise\nmain = Bitwise.bnot(True)");
         ] );
+      ( "ordered collections",
+        [
+          test_case "the functions of Set" `Quick
+            (library_functions "Set"
+               [
+                 ("empty", "() -> Set.Set<a>");
+                 ("empty?", "(Set.Set<a>) -> Bool");
+                 ("size", "(Set.Set<a>) -> Int");
+                 ("contains?", "(Set.Set<a>, a) -> Bool where a : Comparable");
+                 ("insert", "(Set.Set<a>, a) -> Set.Set<a> where a : Comparable");
+                 ("remove", "(Set.Set<a>, a) -> Set.Set<a> where a : Comparable");
+                 ("from_list", "(List<a>) -> Set.Set<a> where a : Comparable");
+                 ("to_list", "(Set.Set<a>) -> List<a>");
+                 ( "union",
+                   "(Set.Set<a>, Set.Set<a>) -> Set.Set<a> where a : Comparable"
+                 );
+                 ( "intersection",
+                   "(Set.Set<a>, Set.Set<a>) -> Set.Set<a> where a : Comparable"
+                 );
+                 ( "difference",
+                   "(Set.Set<a>, Set.Set<a>) -> Set.Set<a> where a : Comparable"
+                 );
+               ]);
+          test_case "the functions of Map" `Quick
+            (library_functions "Map"
+               [
+                 ("empty", "() -> Map.Map<a, b>");
+                 ("empty?", "(Map.Map<a, b>) -> Bool");
+                 ("size", "(Map.Map<a, b>) -> Int");
+                 ("get", "(Map.Map<a, b>, a) -> Option<b> where a : Comparable");
+                 ("contains?", "(Map.Map<a, b>, a) -> Bool where a : Comparable");
+                 ( "insert",
+                   "(Map.Map<a, b>, a, b) -> Map.Map<a, b> where a : Comparable"
+                 );
+                 ( "remove",
+                   "(Map.Map<a, b>, a) -> Map.Map<a, b> where a : Comparable" );
+                 ( "update",
+                   "(Map.Map<a, b>, (Option<b>) uses e -> Option<b>, a) uses e \
+                    -> Map.Map<a, b> where a : Comparable" );
+                 ( "from_list",
+                   "(List<Pair<a, b>>) -> Map.Map<a, b> where a : Comparable" );
+                 ("to_list", "(Map.Map<a, b>) -> List<Pair<a, b>>");
+                 ("keys", "(Map.Map<a, b>) -> List<a>");
+                 ("values", "(Map.Map<a, b>) -> List<b>");
+                 ( "union",
+                   "(Map.Map<a, b>, Map.Map<a, b>) -> Map.Map<a, b> where a : \
+                    Comparable" );
+                 ( "intersection",
+                   "(Map.Map<a, b>, Map.Map<a, b>) -> Map.Map<a, b> where a : \
+                    Comparable" );
+                 ( "difference",
+                   "(Map.Map<a, b>, Map.Map<a, b>) -> Map.Map<a, b> where a : \
+                    Comparable" );
+               ]);
+          test_case "a set's constructors are private" `Quick
+            (rejects
+               "1:22: `Set` exposes the type `Set` without its constructors"
+               "import Set exposing (Set(..))\nmain = 1");
+          test_case "a map's representation is private" `Quick
+            (rejects "2:38: the fields of `Map.Map` are private to `Map`"
+               "import Map\nmain = Map.from_list([Pair(1, \"a\")]).entries");
+          test_case "set elements must be ordered" `Quick
+            (hints
+               "`a` has to be `Comparable`, and only `Int`, `Float`, `Char` \
+                and `String` are"
+               "import Set\nmain = Set.from_list([True])");
+          test_case "a map key must be ordered" `Quick
+            (rejects
+               "2:39: the argument `key` of `Map.insert` must be an Int, a \
+                Float, a Char or a String, but this is a List<Int>"
+               "import Map\n\
+                main = Map.insert(Map.empty(), ~key = [1], ~value = True)");
+          test_case "a function can be a value but prevents equality" `Quick
+            (rejects
+               "3:8: `==` cannot compare functions, but this is a Map.Map<Int, \
+                (Int) -> String>, which holds one"
+               "import Map\n\
+                m = Map.from_list([Pair(1, Int.to_string)])\n\
+                main = m == m");
+        ] );
       ( "the functions of List and String",
         [
+          test_case "identity needs an import" `Quick
+            (rejects "1:8: the module `Function` is not imported"
+               "main = Function.identity(1)");
+          test_case "each use of identity chooses its own type" `Quick
+            (accepts "Pair<Int, String>"
+               "import Function exposing (identity)\n\
+                main = Pair(identity(1), identity(\"one\"))");
           test_case "every function of List has its type" `Quick
             (library_functions "List"
                [
@@ -1793,10 +1907,16 @@ let () =
                  ("all?", "(List<a>, (a) uses e -> Bool) uses e -> Bool");
                  ("map", "(List<a>, (a) uses e -> b) uses e -> List<b>");
                  ("filter", "(List<a>, (a) uses e -> Bool) uses e -> List<a>");
+                 ( "filter_map",
+                   "(List<a>, (a) uses e -> Option<b>) uses e -> List<b>" );
                  ( "partition",
                    "(List<a>, (a) uses e -> Bool) uses e -> Pair<List<a>, \
                     List<a>>" );
                  ("fold", "(List<a>, (b, a) uses e -> b, b) uses e -> b");
+                 ("sort", "(List<a>) -> List<a> where a : Comparable");
+                 ( "sort_by",
+                   "(List<a>, (a) uses e -> b) uses e -> List<a> where b : \
+                    Comparable" );
                  ("reverse", "(List<a>) -> List<a>");
                  ("take", "(List<a>, Int) -> List<a>");
                  ("drop", "(List<a>, Int) -> List<a>");
@@ -3871,8 +3991,8 @@ main = use(Box(job = now))|}
             `Quick
             (files_have_reference (Some [ "fun fixed() : Int" ])
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (fixed)\n" ^ clock
+                 ( "Watch.nite",
+                   "module Watch exposing (fixed)\n" ^ clock
                    ^ "fun fixed() = handle now() with | now() -> 1 end" );
                ]);
           test_case "a qualified and a listed operation select one group" `Quick
@@ -4590,102 +4710,102 @@ end|}
                ]);
           test_case "a group is not exposed without its operations" `Quick
             (files_reject
-               "Clock.nite:1:24: the effect group `Time` cannot be exposed \
+               "Watch.nite:1:24: the effect group `Time` cannot be exposed \
                 without its operations"
-               [ ("Clock.nite", "module Clock exposing (Time)\n" ^ clock) ]);
+               [ ("Watch.nite", "module Watch exposing (Time)\n" ^ clock) ]);
           test_case "an operation is not exposed on its own" `Quick
             (files_reject
-               "Clock.nite:1:24: `now` is an operation of `Time`, and an \
+               "Watch.nite:1:24: `now` is an operation of `Time`, and an \
                 operation is not exposed on its own"
-               [ ("Clock.nite", "module Clock exposing (now)\n" ^ clock) ]);
+               [ ("Watch.nite", "module Watch exposing (now)\n" ^ clock) ]);
           test_case "the header cannot expose an operation twice" `Quick
             (files_hint
                "`Time(..)` already exposes `now`; leave its separate listing \
                 out"
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (Time(..), now)\n" ^ clock );
+                 ( "Watch.nite",
+                   "module Watch exposing (Time(..), now)\n" ^ clock );
                ]);
           test_case "a private operation stays private" `Quick
             (files_hint
-               "the effect group `Time` is private to `Clock`; to expose it \
+               "the effect group `Time` is private to `Watch`; to expose it \
                 and its operations, add `Time(..)` to the list in `module \
-                Clock exposing (…)`"
+                Watch exposing (…)`"
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (one)\n" ^ clock ^ "one = 1" );
-                 ("test.nite", "import Clock\nmain = [Clock.now]");
+                 ( "Watch.nite",
+                   "module Watch exposing (one)\n" ^ clock ^ "one = 1" );
+                 ("test.nite", "import Watch\nmain = [Watch.now]");
                ]);
           test_case "a private group stays private" `Quick
-            (files_reject "test.nite:2:23: `Clock` does not expose `Time`"
+            (files_reject "test.nite:2:23: `Watch` does not expose `Time`"
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (one)\n" ^ clock ^ "one = 1" );
+                 ( "Watch.nite",
+                   "module Watch exposing (one)\n" ^ clock ^ "one = 1" );
                  ( "test.nite",
-                   "import Clock\nfun test() uses Clock.Time = 1\nmain = 0" );
+                   "import Watch\nfun test() uses Watch.Time = 1\nmain = 0" );
                ]);
           test_case "a public operation cannot mention a private type" `Quick
             (files_reject
-               "Clock.nite:1:24: `now` is exposed, but its type mentions \
+               "Watch.nite:1:24: `now` is exposed, but its type mentions \
                 `Tick`, which is private"
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (Time(..))\n\
+                 ( "Watch.nite",
+                   "module Watch exposing (Time(..))\n\
                     effect Time = fun now() : Tick end\n\
                     type Tick = Tick(Int)" );
                ]);
           test_case "a public operation cannot mention a private group" `Quick
             (files_reject
-               "Clock.nite:1:24: `get` is exposed, but its type mentions the \
+               "Watch.nite:1:24: `get` is exposed, but its type mentions the \
                 private effect group `Time`"
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (Source(..))\n" ^ clock
+                 ( "Watch.nite",
+                   "module Watch exposing (Source(..))\n" ^ clock
                    ^ "effect Source = fun get() : () uses Time -> Int end" );
                ]);
           test_case "a public constructor cannot mention a private group" `Quick
             (files_reject
-               "Clock.nite:1:24: `Box` is exposed, but its type mentions the \
+               "Watch.nite:1:24: `Box` is exposed, but its type mentions the \
                 private effect group `Time`"
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (Box(..))\n" ^ clock
+                 ( "Watch.nite",
+                   "module Watch exposing (Box(..))\n" ^ clock
                    ^ "type Box = Box(List<() uses Time -> Int>)" );
                ]);
           test_case "an opaque type can keep a group private" `Quick
             (files_have_reference
                (Some [ "type Box"; "box : Box" ])
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (Box, box)\n" ^ clock
+                 ( "Watch.nite",
+                   "module Watch exposing (Box, box)\n" ^ clock
                    ^ "type Box = Box(() uses Time -> Int)\nbox = Box(now)" );
                ]);
           test_case "a group private only in a cap" `Quick
             (files_reject
-               "Clock.nite:1:24: `cap` is exposed, but its type mentions the \
+               "Watch.nite:1:24: `cap` is exposed, but its type mentions the \
                 private effect group `Time`"
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (cap)\n" ^ clock
+                 ( "Watch.nite",
+                   "module Watch exposing (cap)\n" ^ clock
                    ^ "fun allow(f : () uses Time -> Int) = Unit\n\
                       fun cap(f) = let Unit = allow(f) in f()" );
                ]);
           test_case "a pure callback cannot need the private group" `Quick
             (files_have_reference (Some [ "fun run(f : () -> Int) : Int" ])
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (run)\n" ^ clock
+                 ( "Watch.nite",
+                   "module Watch exposing (run)\n" ^ clock
                    ^ "fun pure(f : () -> Int) : Unit = Unit\n\
                       fun skip(f : () uses Time, e -> Int) uses e : Int = 0\n\
                       fun run(f) = let Unit = pure(f) in skip(f)" );
                ]);
           test_case "a group private only on a masked path" `Quick
             (files_reject
-               "Clock.nite:1:24: `split` is exposed, but its type mentions the \
+               "Watch.nite:1:24: `split` is exposed, but its type mentions the \
                 private effect group `Time`"
                [
-                 ( "Clock.nite",
-                   "module Clock exposing (split)\n" ^ clock
+                 ( "Watch.nite",
+                   "module Watch exposing (split)\n" ^ clock
                    ^ "fun skip(f : () uses Time, e -> Int) uses e : Int = 0\n\
                       fun split(f) = Pair(skip(f), f)" );
                ]);
@@ -13527,6 +13647,21 @@ main = Cli.program(start)|}
           test_case "File needs an import" `Quick
             (rejects "1:8: the module `File` is not imported"
                "main = File.read(\"config\")");
+          test_case "arguments are not an initialization constant" `Quick
+            (rejects
+               "2:8: this needs `Cli.Arguments`, but computing the top-level \
+                value `main` must be pure"
+               "import Cli\nmain = Cli.arguments()");
+          test_case "clock reads need a handler" `Quick
+            (rejects
+               "2:8: this needs `Clock.Read`, but computing the top-level \
+                value `main` must be pure"
+               "import Clock\nmain = Clock.now()");
+          test_case "environment reads need a handler" `Quick
+            (rejects
+               "2:8: this needs `Env.Read`, but computing the top-level value \
+                `main` must be pure"
+               "import Env\nmain = Env.get(\"PATH\")");
           test_case "a read cannot happen in an initializer" `Quick
             (rejects
                "2:8: this needs `File.Read`, but computing the top-level value \

@@ -8,6 +8,8 @@ this module.
 
 - `Program`: A program that keeps its action until it is run.
 - `Exit`: What the command should report when it finishes.
+- `Arguments`: Read the arguments given to a command. A handler can supply them when testing the command with `Cli.run`.
+- `arguments`: The command's arguments in order, without the source file or options of `midnite run`. Use `--` before arguments that begin with `-`: `midnite run greet.nite -- --name Ada` gives `["--name", "Ada"]`.
 - `program`: Make a program without calling `start`.
 - `run`: Call the action with the caller's handlers and return its exit as data.
 
@@ -43,6 +45,37 @@ printed like any other value.
 
 ```
 Cli.Failure("stale") /= Cli.Success
+```
+
+## `Arguments`
+
+```midnite
+effect Arguments =
+  fun arguments() : List<String>
+end
+```
+
+Read the arguments given to a command. A handler can supply them when
+testing the command with `Cli.run`.
+
+```
+handle Cli.arguments() with | Cli.arguments() -> [] end == []
+```
+
+## `arguments`
+
+```midnite
+fun arguments() uses Arguments : List<String>
+```
+
+The command's arguments in order, without the source file or options
+of `midnite run`. Use `--` before arguments that begin with `-`:
+`midnite run greet.nite -- --name Ada` gives `["--name", "Ada"]`.
+
+```
+handle Cli.arguments() with
+  | Cli.arguments() -> ["--name", "Ada"]
+  end == ["--name", "Ada"]
 ```
 
 ## `program`

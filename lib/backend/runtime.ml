@@ -37,9 +37,12 @@ type helper =
   | Schedule
   | Sleep
   | Run
+  | Arguments
+  | Now
   | Line_reader
   | Write_line
-  | File_request
+  | Host_request
+  | Env_get
   | File_list
   | File_read
   | File_write
@@ -51,8 +54,8 @@ let all =
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
     Is_int; Is_float; Compare; Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
-    Line_reader; Write_line;
-    File_request; File_list; File_read; File_write;
+    Arguments; Now; Line_reader; Write_line;
+    Host_request; Env_get; File_list; File_read; File_write;
   ]
 [@@ocamlformat "disable"]
 
@@ -96,9 +99,12 @@ let name helper =
   | Schedule -> "$schedule"
   | Sleep -> "$sleep"
   | Run -> "$run"
+  | Arguments -> "$arguments"
+  | Now -> "$now"
   | Line_reader -> "$line_reader"
   | Write_line -> "$write_line"
-  | File_request -> "$file_request"
+  | Host_request -> "$host_request"
+  | Env_get -> "$env_get"
   | File_list -> "$file_list"
   | File_read -> "$file_read"
   | File_write -> "$file_write"
@@ -114,13 +120,13 @@ let requires helper =
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
   | Serial | Ensure | Scheduler -> [ Step ]
-  | Map_jobs -> [ List ]
+  | Map_jobs | Arguments -> [ List ]
   | Schedule | Run -> [ Scheduler ]
   | Sleep -> [ Delay ]
   | Write_line -> [ Serial ]
-  | File_list -> [ File_request; List ]
-  | File_read | File_write -> [ File_request ]
-  | File_request | In_range | Mod | Shift_count | Float_to_string | Equal
+  | File_list -> [ Host_request; List ]
+  | Env_get | File_read | File_write -> [ Host_request ]
+  | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
   | Empty | Cons | Length | Offset | Space | Is_float | Compare | Perform | Step
   | Together | Race | Pause | Delay | Line_reader ->
       []
@@ -804,6 +810,16 @@ let source helper =
   }
 }
 |}
+  | Arguments ->
+      {|const $argv = $list($worker.workerData.args);
+function $arguments() {
+  return $argv;
+}
+|}
+  | Now -> {|function $now() {
+  return BigInt(Date.now());
+}
+|}
   | Line_reader ->
       (* A worker's process.stdin is not the command's input. Use readiness
          for pipes and terminals: even an asynchronous fs.read can keep a
@@ -916,12 +932,12 @@ let source helper =
   write();
 } }));
 |}
-  | File_request ->
-      (* The grants stay in [File_host]. One private connection, a bounded
+  | Host_request ->
+      (* The grants stay in [Request_host]. One private connection, a bounded
          window of requests with distinct IDs, and one reply per admission.
          A queued request can be withdrawn. Once sent, even a cancelled
          request owns its slot until the host has finished using the grant. *)
-      {|function $file_channel(fd) {
+      {|function $host_channel(fd) {
   const socket = new $net.Socket({ fd, readable: true, writable: true });
   const waiting = new Set(), active = new Map();
   const slots = [0, 1, 2, 3];
@@ -936,12 +952,12 @@ let source helper =
       const header = Buffer.alloc(13);
       header.writeInt32BE(id);
       header[4] = job.operation.charCodeAt(0);
-      header.writeInt32BE(Buffer.byteLength(job.path), 5);
+      header.writeInt32BE(Buffer.byteLength(job.name), 5);
       header.writeInt32BE(Buffer.byteLength(job.contents), 9);
       socket.ref();
       socket.cork();
       socket.write(header);
-      socket.write(job.path);
+      socket.write(job.name);
       socket.write(job.contents);
       socket.uncork();
     }
@@ -950,7 +966,7 @@ let source helper =
 
   function stop() {
     if (failure) return;
-    failure = new Error("the file host stopped responding");
+    failure = new Error("the host stopped responding");
     socket.destroy();
     for (const job of active.values()) job.done(undefined, failure);
     for (const job of waiting) job.done(undefined, failure);
@@ -959,7 +975,7 @@ let source helper =
   }
 
   // Neither the header nor the body need arrive in one piece. A zero
-  // length body is a successful write, empty file or empty listing.
+  // length body is a successful write, empty text or empty listing.
   const header = Buffer.alloc(8);
   let id, length, part = header, offset = 0;
   socket.on("error", stop);
@@ -984,7 +1000,7 @@ let source helper =
       const job = active.get(id);
       active.delete(id);
       slots.push(id);
-      job.done(length < 0 ? $Result.Err($File[text](job.path)) : $Result.Ok(job.decode(text)));
+      job.done(length < 0 ? $Result.Err(job.errors[text](job.name)) : $Result.Ok(job.decode(text)));
       send();
     }
   });
@@ -997,28 +1013,33 @@ let source helper =
 }
 
 let $submit;
-function $file_request(operation, path, contents, decode) {
-  const fd = $worker.workerData;
-  if (!Number.isInteger(fd) || fd < 3) return $Result.Err($File.Denied(path));
+function $host_request(errors, operation, name, contents, decode) {
+  const fd = $worker.workerData.channel;
+  if (!Number.isInteger(fd) || fd < 3) return $Result.Err(errors.Denied(name));
   return { $wait: "io", start(done) {
-    $submit ??= $file_channel(fd);
-    return $submit({ operation, path, contents, decode, done });
+    $submit ??= $host_channel(fd);
+    return $submit({ operation, name, contents, errors, decode, done });
   } };
+}
+|}
+  | Env_get ->
+      {|function $env_get(name) {
+  return $host_request($Env, "E", name, "", text => text);
 }
 |}
   | File_list ->
       {|function $file_list(directory) {
-  return $file_request("L", directory, "", names =>
+  return $host_request($File, "L", directory, "", names =>
     $list(names === "" ? [] : names.split("\0")));
 }
 |}
   | File_read ->
       {|function $file_read(path) {
-  return $file_request("R", path, "", text => text);
+  return $host_request($File, "R", path, "", text => text);
 }
 |}
   | File_write ->
       {|function $file_write(path, contents) {
-  return $file_request("W", path, contents, () => $Unit.Unit);
+  return $host_request($File, "W", path, contents, () => $Unit.Unit);
 }
 |}

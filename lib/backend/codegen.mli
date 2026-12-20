@@ -199,10 +199,11 @@ val generate_run :
     For an action identified by the type checker, the runner calls [Cli.run]
     once with an outermost handler for the required groups. A group that the
     host cannot supply is an error before execution. The answers live only in
-    this runner, never in an ES module from {!generate_program}. File operations
-    use the channel from {!launcher}, or return [File.Denied] without one. For
-    an action with requirements, drive the root job and its children on the host
-    event loop and join them before reporting the exit.
+    this runner, never in an ES module from {!generate_program}. File and
+    environment operations use the channel from {!launcher}, or return
+    [File.Denied] or [Env.Denied] without one. For an action with requirements,
+    drive the root job and its children on the host event loop and join them
+    before reporting the exit.
 
     A [main] that is a [String] is printed as the text it is. Any other value is
     printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
@@ -225,8 +226,9 @@ val application_failure : int
 
 val launcher : string
 (** The source of the Node.js script that runs what {!generate_run} makes, as
-    [node launcher runner]. An optional last argument is the descriptor for file
-    requests to the host. It runs the program on a thread that has
+    [node launcher runner channel args...]. The channel is a descriptor for file
+    and environment requests, or [-1] without grants. Only the remaining
+    arguments reach [Cli.arguments]. It runs the program on a thread that has
     {!stack_megabytes} of stack, and reports a failure as a one-line message
     with a non-zero exit code: an operation with no answer, a stack that is full
     all the same, or memory that has run out. *)

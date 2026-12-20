@@ -505,6 +505,39 @@ main = Cli.program(start)|}
   check bool "a reader needs no writer" false (contains "$write_line" script);
   check bool "a reader needs no Unit" false (contains "$Unit" script)
 
+let test_command_inputs () =
+  let frame read =
+    let source =
+      Printf.sprintf
+        "import Cli\n\
+         import Clock\n\
+         import Env\n\
+         fun start() = let input = %s in Cli.Success\n\
+         main = Cli.program(start)"
+        read
+    in
+    let compiled, script = for_run [ ("test.nite", source) ] in
+    List.iter
+      (fun (name, source) ->
+        List.iter
+          (fun host -> check bool name false (contains host source))
+          [ "node:"; "Date.now"; "process.env"; "workerData" ])
+      (("entry", compiled.entry) :: compiled.modules);
+    script
+  in
+  let args = frame "Cli.arguments()" and clock = frame "Clock.now()" in
+  check bool "only the program arguments" true
+    (contains "$list($worker.workerData.args)" args);
+  check bool "no clock for arguments" false (contains "Date.now" args);
+  check bool "the wall clock gives a Midnite Int" true
+    (contains "BigInt(Date.now())" clock);
+  check bool "no grants for the clock" false (contains "node:net" clock);
+  let env = frame {|Env.get("PORT")|} in
+  check bool "a granted read goes through the host" true
+    (contains {|$host_request($Env, "E"|} env);
+  check bool "no direct environment access" false (contains "process.env" env);
+  check bool "no file helpers" false (contains "$File" env)
+
 let test_task_frames () =
   let run action =
     runner
@@ -717,7 +750,7 @@ let test_launcher_asks_for_a_stack () =
   check bool "the thread gets them" true
     (contains
        {|const program = new Worker(process.argv[2], {
-  workerData: process.argv[3] === undefined ? null : Number(process.argv[3]),
+  workerData: { channel: Number(process.argv[3]), args: process.argv.slice(4) },
   resourceLimits: { stackSizeMb: 256 },
 });|}
        Codegen.launcher)
@@ -894,6 +927,7 @@ let test_examples_are_modules () =
      examples of each module that has some; the script is not among them"
     [
       "midnite/Option.mjs";
+      "midnite/Function.mjs";
       "midnite/Pair.mjs";
       "midnite/List.mjs";
       "Geometry/Shape.mjs";
@@ -4957,24 +4991,23 @@ export { main };
                    "import List exposing (reverse)\n\
                     main = reverse(List.range(1, ~through = 3))" );
                ]);
-          test_case
-            "the module of List comes with the Option and the Pair it answers \
-             with"
-            `Quick
+          test_case "List brings the library modules its functions use" `Quick
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Function.mjs";
                  "midnite/Pair.mjs";
                  "midnite/List.mjs";
                  "entry";
                ]
                [ ("main.nite", "main = List.length([1])") ]);
-          test_case "the module of List imports the two from beside it" `Quick
+          test_case "the module of List imports them from beside it" `Quick
             (fun () ->
               check bool "import" true
                 (String.starts_with
                    ~prefix:
-                     {|import * as $Option from "./Option.mjs";
+                     {|import * as $Function from "./Function.mjs";
+import * as $Option from "./Option.mjs";
 import * as $Pair from "./Pair.mjs";
 |}
                    (List.assoc "midnite/List.mjs"
@@ -4985,9 +5018,9 @@ import * as $Pair from "./Pair.mjs";
                 (String.ends_with
                    ~suffix:
                      "export { empty$q, length, first, last, at, contains$q, \
-                      find, any$q, all$q, map, filter, partition, fold, \
-                      reverse, take, drop, flatten, zip, unzip, range, join, \
-                      to_string };\n"
+                      find, any$q, all$q, map, filter, filter_map, partition, \
+                      fold, sort, sort_by, reverse, take, drop, flatten, zip, \
+                      unzip, range, join, to_string };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
@@ -5032,6 +5065,7 @@ export { both, main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Function.mjs";
                  "midnite/Pair.mjs";
                  "midnite/List.mjs";
                  "midnite/String.mjs";
@@ -5392,6 +5426,8 @@ export { main };
           test_case "the host is the outermost handler" `Quick test_host_frame;
           test_case "a reader without a writer" `Quick test_input_frame;
           test_case "only the required file operations" `Quick test_file_frames;
+          test_case "arguments, the clock and environment are independent"
+            `Quick test_command_inputs;
           test_case "scheduling and time are separate" `Quick test_task_frames;
           test_case "includes the modules the runner needs" `Quick
             test_runner_imports_library;

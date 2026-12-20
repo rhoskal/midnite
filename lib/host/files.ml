@@ -85,29 +85,33 @@ let pin root ~cwd path =
               })
 
 let with_grants ~read ~write run =
-  let cwd = components ~cwd:[] (Sys.getcwd ()) in
-  let files = { cwd; readable = []; writable = [] } in
-  let release () =
-    let all = files.readable @ files.writable in
-    files.readable <- [];
-    files.writable <- [];
-    List.iter (fun grant -> Unix.close grant.directory) all
-  in
-  Fun.protect ~finally:release (fun () ->
-      using
-        (Unix.openfile "/" [ O_RDONLY; O_CLOEXEC ] 0)
-        (fun root ->
-          let grants paths =
-            List.filter_map
-              (fun path ->
-                if not (valid path) then None
-                else
-                  try Some (pin root ~cwd path) with Unix.Unix_error _ -> None)
-              paths
-          in
-          files.readable <- grants read;
-          files.writable <- grants write);
-      run files)
+  (* A connection just for the environment needs no filesystem access. *)
+  if read = [] && write = [] then run { cwd = []; readable = []; writable = [] }
+  else
+    let cwd = components ~cwd:[] (Sys.getcwd ()) in
+    let files = { cwd; readable = []; writable = [] } in
+    let release () =
+      let all = files.readable @ files.writable in
+      files.readable <- [];
+      files.writable <- [];
+      List.iter (fun grant -> Unix.close grant.directory) all
+    in
+    Fun.protect ~finally:release (fun () ->
+        using
+          (Unix.openfile "/" [ O_RDONLY; O_CLOEXEC ] 0)
+          (fun root ->
+            let grants paths =
+              List.filter_map
+                (fun path ->
+                  if not (valid path) then None
+                  else
+                    try Some (pin root ~cwd path)
+                    with Unix.Unix_error _ -> None)
+                paths
+            in
+            files.readable <- grants read;
+            files.writable <- grants write);
+        run files)
 
 (* Compare whole components. No part of the requested path has been looked
    up at this point, not even to tell a missing file from an existing one. *)

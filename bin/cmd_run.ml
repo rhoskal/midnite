@@ -1,39 +1,34 @@
 open Cmdliner
 
-(* The files that the run writes beside the modules of the program. A module
-   is named after a Midnite module, which has no dash in its name, so none of
-   these can be taken for one, whatever the file system makes of case. *)
+(* The dash keeps the entry distinct from every imported module. *)
 let entry_file = "midnite-entry.mjs"
-let runner_file = "midnite-runner.mjs"
-let launcher_file = "midnite-launcher.mjs"
 
-let run file read write : (unit, string) result =
+let run file read write env args : (unit, string) result =
   let ( let* ) = Result.bind in
   let emit program =
     let* compiled, runner =
       Backend.Codegen.generate_run ~entry:entry_file program
     in
-    (* Only open grants for groups the selected action can reach. *)
-    let grants group paths =
-      match program.action with
-      | Some action when List.mem_assoc group action.requires -> paths
-      | _ -> []
+    let required =
+      match program.action with Some action -> action.requires | None -> []
     in
-    Ok (compiled, runner, grants "File.Read" read, grants "File.Write" write)
+    Ok (compiled, runner, required)
   in
-  let* compiled, runner, allow_read, allow_write =
-    Cli.compile ~runs:true ~emit file
+  let* compiled, runner, required = Cli.compile ~runs:true ~emit file in
+  (* Only supply inputs for groups the selected action can reach. *)
+  let inputs group supplied =
+    if List.mem_assoc group required then supplied else []
   in
   match Cli.one_file compiled.modules with
   | Some message -> Error message
   | None -> (
       let* status, _ =
-        Cli.run_node ~allow_read ~allow_write
-          ((entry_file, compiled.entry)
-          :: (runner_file, runner)
-          :: (launcher_file, Backend.Codegen.launcher)
-          :: compiled.modules)
-          [ launcher_file; runner_file ]
+        Cli.run_node ~allow_read:(inputs "File.Read" read)
+          ~allow_write:(inputs "File.Write" write)
+          ~allow_env:(inputs "Env.Read" env)
+          ~argv:(inputs "Cli.Arguments" args)
+          ~runner
+          ((entry_file, compiled.entry) :: compiled.modules)
       in
       match status with
       | 0 -> Ok ()
@@ -59,14 +54,18 @@ let cmd =
     [
       `S Manpage.s_description;
       `P
-        "Run the selected command-line program or print its main value. File \
-         access is denied by default. Paths are relative to the working \
-         directory. A directory grants its tree, a file just its name. No \
-         symbolic links are followed.";
+        "Run the selected command-line program or print its main value. Use \
+         $(b,--) before the program's arguments to pass options to it rather \
+         than to $(b,midnite run).";
       `P
-        "These grants govern the program's $(b,File) operations, not the \
-         compiler, Node.js or standard streams. They are not a sandbox for \
-         untrusted code.";
+        "File and environment access are denied by default. Paths are relative \
+         to the working directory. A directory grants its tree, a file just \
+         its name. No symbolic links are followed. Environment grants are for \
+         exact names.";
+      `P
+        "These grants govern the program's $(b,File) and $(b,Env) operations, \
+         not the compiler, Node.js or standard streams. They are not a sandbox \
+         for untrusted code.";
     ]
   in
   let info = Cmd.info "run" ~doc ~exits ~man in
@@ -89,4 +88,30 @@ let cmd =
       "Allow creating or overwriting a file, or files in a directory tree. \
        Repeat for more paths. Does not allow reads. No paths by default."
   in
-  Cmd.make info Term.(const run $ Cli.source_file $ read $ write)
+  let allow_env =
+    let doc =
+      "Allow reading one environment variable. Repeat for more names."
+    in
+    let parser name =
+      if
+        name = "" || String.contains name '='
+        || not (String.is_valid_utf_8 name)
+      then Error "expected a non-empty UTF-8 name without '='"
+      else Ok name
+    in
+    let name = Arg.Conv.of_conv ~parser Arg.string in
+    Arg.(value & opt_all name [] & info [ "allow-env" ] ~docv:"NAME" ~doc)
+  in
+  let args =
+    let doc =
+      "An argument for the program, available through $(b,Cli.arguments)."
+    in
+    let parser text =
+      if String.is_valid_utf_8 text then Ok text
+      else Error "expected UTF-8 text"
+    in
+    let argument = Arg.Conv.of_conv ~parser Arg.string in
+    Arg.(value & pos_right 0 argument [] & info [] ~docv:"ARG" ~doc)
+  in
+  Cmd.make info
+    Term.(const run $ Cli.source_file $ read $ write $ allow_env $ args)

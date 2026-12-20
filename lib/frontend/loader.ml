@@ -28,8 +28,13 @@ let reserved =
     "Unit";
     "Bitwise";
     "Cli";
+    "Clock";
     "Console";
+    "Env";
     "File";
+    "Function";
+    "Map";
+    "Set";
     "Task";
   ]
 
