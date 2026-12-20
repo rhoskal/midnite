@@ -39,9 +39,13 @@ fun keys?() =
     samples = [Pair(nan, "x"), Pair(1.0, "a"), Pair(nan, "y"), Pair(-1.0, "b")]
     sorted = samples |> List.sort_by(Pair.first) |> List.map(Pair.second)
     table = Map.from_list(samples)
+    empty : Map.Map<Float, String> = Map.empty()
     keys = Set.from_list([nan, -0.0, 0.0, nan]) |> Set.insert(~element = 2.0)
   in
   sorted == ["b", "a", "x", "y"] and Map.get(table, ~key = nan) == Some("y") and
+  Map.get(table, ~key = -2.0) == None and
+  Map.get(table, ~key = 0.0) == None and
+  Map.get(empty, ~key = 0.0) == None and
   Map.values(table) == ["b", "a", "y"] and Set.size(keys) == 3 and
   Set.contains?(keys, ~element = nan) and keys /= keys and
   Set.remove(keys, ~element = nan) == Set.from_list([0.0, 2.0])

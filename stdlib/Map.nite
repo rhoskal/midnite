@@ -74,9 +74,19 @@ fun same_key?(key : k, ~other : k) : Bool where k : Comparable =
 ## Map.get(Map.from_list([Pair("Ada", 3)]), ~key = "Lin") == None
 ## ```
 fun get(map : Map<k, v>, ~key : k) : Option<v> where k : Comparable =
-  map.entries
-  |> List.find(fn (entry) -> same_key?(key, ~other = Pair.first(entry)))
-  |> Option.map(Pair.second)
+  let
+    fun walk(entries) =
+      match entries with
+      | [] -> None
+      | Pair(entry_key, value) :: rest ->
+          match Order.compare(key, ~other = entry_key) with
+          | Less -> None
+          | Equal -> Some(value)
+          | Greater -> walk(rest)
+          end
+      end
+  in
+  walk(map.entries)
 
 ## Whether there is a value at `key`, even if that value is `None`.
 ##
