@@ -3079,6 +3079,17 @@ without rolling into another month or overflowing.
   $ midnite run library/dates.nite
   [True, True, True, True, True]
 
+Every whole second of the day reads back. Reading an instant requires
+an offset, never the host's time zone. A clock handler can supply any Int,
+but only whole milliseconds in the calendar range convert both ways.
+
+  $ midnite run library/times.nite
+  [True, True, True, True, True]
+  $ TZ=America/New_York midnite run library/timestamps.nite
+  [True, True, True, True, True]
+  $ TZ=Asia/Kathmandu midnite run library/timestamps.nite
+  [True, True, True, True, True]
+
 A name that another language has for one of them is told the function, a
 function without its module is told the module, and brackets after a list are
 told `List.at`.
@@ -3450,6 +3461,8 @@ The reference of the standard library comes out of the compiler.
   Set.md
   String.md
   Task.md
+  Time.md
+  Timestamp.md
   Unit.md
   index.md
   $ cat reference/library/Pair.md
@@ -3768,7 +3781,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 255 examples of the standard library are `True`
+  The 283 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

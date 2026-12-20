@@ -19,4 +19,6 @@
 - [Set](Set.md): Distinct elements, in ascending order.
 - [String](String.md): Text: how long it is, the parts of it, and what it reads as.
 - [Task](Task.md): Run jobs together and wait for them to finish.
+- [Time](Time.md): Time of day without a date or a time zone.
+- [Timestamp](Timestamp.md): Instants on the UTC timeline, to the nanosecond.
 - [Unit](Unit.md): One value for an answer that carries no data.

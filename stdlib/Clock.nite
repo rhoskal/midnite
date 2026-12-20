@@ -17,6 +17,10 @@ effect Read =
   ## The wall clock can move backwards. Use `Task.sleep` or `Task.timeout`
   ## to wait for a duration.
   ##
+  ## To get an instant, import `Timestamp` and write
+  ## `Clock.now() |> Timestamp.from_unix_milliseconds()`. A handler can
+  ## supply any `Int`, even one outside the range of `Timestamp`.
+  ##
   ## ```
   ## handle Clock.now() div 1000 with | Clock.now() -> 2500 end == 2
   ## ```

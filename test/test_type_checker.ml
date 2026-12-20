@@ -1830,6 +1830,71 @@ let () =
                "1:23: `Date` exposes the type `Date` without its constructors"
                "import Date exposing (Date(..))\nmain = 1");
         ] );
+      ( "time of day and timestamps",
+        [
+          test_case "Time needs an import" `Quick
+            (rejects "1:8: the module `Time` is not imported"
+               "main = Time.parse(\"09:30\")");
+          test_case "Timestamp needs an import" `Quick
+            (rejects "1:8: the module `Timestamp` is not imported"
+               "main = Timestamp.from_unix_milliseconds(0)");
+          test_case "the functions and errors of Time" `Quick
+            (library_functions "Time"
+               ~constructors:
+                 [ "InvalidFormat"; "InvalidTime"; "UnsupportedPrecision" ]
+               [
+                 ("parse", "(String) -> Result<Time.Time, Time.Error>");
+                 ("to_string", "(Time.Time) -> String");
+                 ("before?", "(Time.Time, Time.Time) -> Bool");
+                 ("from_nanoseconds", "(Int) -> Result<Time.Time, Time.Error>");
+                 ("to_nanoseconds", "(Time.Time) -> Int");
+               ]);
+          test_case "the functions and errors of Timestamp" `Quick
+            (library_functions "Timestamp"
+               ~constructors:
+                 [
+                   "InvalidFormat";
+                   "BadDate";
+                   "BadTime";
+                   "InvalidOffset";
+                   "OutOfRange";
+                   "InexactMilliseconds";
+                 ]
+               [
+                 ("from_utc", "(Date.Date, Time.Time) -> Timestamp.Timestamp");
+                 ("date_utc", "(Timestamp.Timestamp) -> Date.Date");
+                 ("time_utc", "(Timestamp.Timestamp) -> Time.Time");
+                 ( "parse",
+                   "(String) -> Result<Timestamp.Timestamp, Timestamp.Error>" );
+                 ("to_string", "(Timestamp.Timestamp) -> String");
+                 ( "before?",
+                   "(Timestamp.Timestamp, Timestamp.Timestamp) -> Bool" );
+                 ( "from_unix_milliseconds",
+                   "(Int) -> Result<Timestamp.Timestamp, Timestamp.Error>" );
+                 ( "to_unix_milliseconds",
+                   "(Timestamp.Timestamp) -> Result<Int, Timestamp.Error>" );
+               ]);
+          test_case "a time cannot be forged" `Quick
+            (rejects
+               "1:23: `Time` exposes the type `Time` without its constructors"
+               "import Time exposing (Time(..))\nmain = 1");
+          test_case "the constructor of an instant is private" `Quick
+            (rejects
+               "1:28: `Timestamp` exposes the type `Timestamp` without its \
+                constructors"
+               "import Timestamp exposing (Timestamp(..))\nmain = 1");
+          test_case "only reading the clock needs a handler" `Quick
+            (signatures
+               [
+                 "fun now() uses Clock.Read : Result<Timestamp.Timestamp, \
+                  Timestamp.Error>";
+                 "main : Result<Timestamp.Timestamp, Timestamp.Error>";
+               ]
+               "import Clock\n\
+                import Timestamp\n\
+                fun now() = Clock.now() |> Timestamp.from_unix_milliseconds()\n\
+                main = handle now() with | Clock.now() -> -1 end");
+        ] );
       ( "ordered collections",
         [
           test_case "the functions of Set" `Quick

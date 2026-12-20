@@ -37,6 +37,8 @@ let reserved =
     "Map";
     "Set";
     "Task";
+    "Time";
+    "Timestamp";
   ]
 
 let defaults =

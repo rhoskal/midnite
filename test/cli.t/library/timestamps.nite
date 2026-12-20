@@ -1,0 +1,83 @@
+import Clock
+import Date
+import Time
+import Timestamp
+
+fun now() = Clock.now() |> Timestamp.from_unix_milliseconds()
+fun at(ms) = handle now() with | Clock.now() -> ms end
+
+readings =
+  [ Pair(-62_135_596_800_000, "0001-01-01T00:00:00.000000000Z")
+  , Pair(-86_400_001, "1969-12-30T23:59:59.999000000Z")
+  , Pair(-86_400_000, "1969-12-31T00:00:00.000000000Z")
+  , Pair(-1, "1969-12-31T23:59:59.999000000Z")
+  , Pair(0, "1970-01-01T00:00:00.000000000Z")
+  , Pair(1, "1970-01-01T00:00:00.001000000Z")
+  , Pair(253_402_300_799_999, "9999-12-31T23:59:59.999000000Z")
+  ]
+
+fun agrees?(reading) =
+  let Pair(ms, text) = reading in
+  at(ms) |> Result.map(Timestamp.to_string) == Ok(text) and
+  Timestamp.parse(text) |> Result.and_then(Timestamp.to_unix_milliseconds) == Ok(ms)
+
+# The two spellings cross a leap day. Neither is a whole millisecond.
+fun instants() =
+  let
+    Ok(date) <- Date.parse("2000-02-29") |> Result.map_error(Timestamp.BadDate)
+    Ok(time) <- Time.parse("18:30:00.000000001") |> Result.map_error(Timestamp.BadTime)
+    utc = Timestamp.from_utc(date, ~time)
+    Ok(same) <- Timestamp.parse("2000-03-01T00:15:00.000000001+05:45")
+    Ok(next) <- Timestamp.parse("2000-02-29T18:30:00.000000002Z")
+    Ok(tomorrow) <- Timestamp.parse("2000-02-29T23:59:00-00:01")
+  in
+  Ok(
+    same == utc
+      and Timestamp.date_utc(same) == date
+      and Timestamp.time_utc(same) == time
+      and Timestamp.to_unix_milliseconds(same) == Err(Timestamp.InexactMilliseconds)
+      and not Timestamp.before?(same, ~other = utc)
+      and Timestamp.before?(utc, ~other = next)
+      and Timestamp.before?(next, ~other = tomorrow)
+      and not Timestamp.before?(tomorrow, ~other = next)
+      and List.sort_by([tomorrow, next, utc], Timestamp.to_string) == [utc, next, tomorrow]
+      and Timestamp.to_string(tomorrow) == "2000-03-01T00:00:00.000000000Z"
+  )
+
+fun offsets?() =
+  let
+    zero = ["Z", "+00:00", "-00:00"]
+    bad = ["", "z", "Z\n", " 00:00", "+24:00", "-01:60", "+1:00", "+0100", "+00:00:00"]
+    fun parse(suffix) = Timestamp.parse("1970-01-01T00:00:00" <> suffix)
+  in
+  List.all?(zero, fn (suffix) -> parse(suffix) == at(0)) and
+  List.all?(bad, fn (suffix) -> parse(suffix) == Err(Timestamp.InvalidOffset)) and
+  parse("+23:59") == at(-86_340_000) and parse("-23:59") == at(86_340_000)
+
+fun invalid?() =
+  Timestamp.parse("2024-01-01t00:00:00Z") == Err(Timestamp.InvalidFormat) and
+  Timestamp.parse("2024-01-01T00:00Z") == Err(Timestamp.InvalidFormat) and
+  Timestamp.parse("1900-02-29T00:00:00Z") == Err(Timestamp.BadDate(Date.InvalidDay)) and
+  Timestamp.parse("2016-12-31T23:59:60Z") == Err(Timestamp.BadTime(Time.InvalidTime)) and
+  Timestamp.parse("1970-01-01T00:00:00.1234567890+00:00")
+    == Err(Timestamp.BadTime(Time.UnsupportedPrecision)) and
+  Timestamp.parse("1970-01-01T00:00:00." <> String.repeat("0", ~times = 10_000) <> "Z")
+    == Err(Timestamp.BadTime(Time.UnsupportedPrecision)) and
+  Timestamp.parse("1970-01-01T00:00:00.000000000+00:00 ") == Err(Timestamp.InvalidOffset)
+
+fun limits?() =
+  let
+    outside =
+      [-9223372036854775808, -62_135_596_800_001, 253_402_300_800_000, 9223372036854775807]
+  in
+  List.all?(outside, fn (ms) -> at(ms) == Err(Timestamp.OutOfRange)) and
+  Timestamp.parse("0001-01-01T00:00:00+00:01") == Err(Timestamp.OutOfRange) and
+  Timestamp.parse("9999-12-31T23:59:59.999999999-00:01") == Err(Timestamp.OutOfRange)
+
+main =
+  [ List.all?(readings, agrees?)
+  , instants() == Ok(True)
+  , offsets?()
+  , invalid?()
+  , limits?()
+  ]

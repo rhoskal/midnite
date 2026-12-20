@@ -115,4 +115,14 @@
 (rule
  (alias runtest)
  (action
+  (diff Time.md generated/Time.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Timestamp.md generated/Timestamp.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Unit.md generated/Unit.md)))
