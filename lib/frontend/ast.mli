@@ -51,7 +51,6 @@ type binary_op =
   | GtEq  (** [>=] *)
   | And  (** [and] *)
   | Or  (** [or] *)
-  | Xor  (** [xor] *)
   | Concat  (** [<>]: joins two [String]s *)
   | Cons  (** [::]: puts an element in front of a list *)
   | Append  (** [++]: appends two lists *)

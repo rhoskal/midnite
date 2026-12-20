@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   high, low, add, subtract, multiply, negate, quotient, remainder, power,
   negated_power, nearest, down, up, whole_part, halved,
+  band, bor, bxor, bnot, shift_left, shift_right, shift_right_logical,
 } from "./integers.mjs";
 
 assert.equal(low, -(2n ** 63n));
@@ -40,6 +41,30 @@ for (const attempt of [
   negated_power,
 ]) {
   assert.throws(attempt, { message: "integer overflow" });
+}
+
+// A Number would lose the lowest bit of this mask. Set and clear the sign
+// bit without disturbing either of the other two.
+const mask = 2n ** 53n + 1n;
+assert.equal(band(low + mask, high), mask);
+assert.equal(bor(low, mask), low + mask);
+assert.equal(bxor(low, high), -1n);
+assert.equal(bnot(high), low);
+assert.equal(bnot(low), high);
+for (let by = 0n; by < 64n; by++) {
+  const bit = 2n ** by;
+  const fromTop = 2n ** (63n - by);
+  assert.equal(shift_left(1n, by), by === 63n ? low : bit);
+  assert.equal(shift_left(high, by), by === 0n ? high : -bit);
+  assert.equal(shift_right(low, by), -fromTop);
+  assert.equal(shift_right_logical(low, by), by === 0n ? low : fromTop);
+}
+for (const shift of [shift_left, shift_right, shift_right_logical]) {
+  for (const by of [low, -1n, 64n, high]) {
+    assert.throws(() => shift(1n, by), {
+      message: "shift count must be between 0 and 63",
+    });
+  }
 }
 
 // Ties go to the even significand, in either direction.

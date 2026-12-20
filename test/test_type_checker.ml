@@ -91,10 +91,14 @@ let signatures expected source () =
    [expected] and no others, each with its type as a file that passes it
    along sees it. [constructors] are those of the types it exposes. *)
 let library_functions ?(constructors = []) module_name expected () =
+  let import =
+    if List.mem_assoc module_name Loader.defaults then ""
+    else Printf.sprintf "import %s\n" module_name
+  in
   List.iter
     (fun (name, ty) ->
       let source =
-        Printf.sprintf "fun it() = %s.%s\nmain = 1" module_name name
+        Printf.sprintf "%sfun it() = %s.%s\nmain = 1" import module_name name
       in
       check (list string) source
         [ Printf.sprintf "fun it() : %s" ty; "main : Int" ]
@@ -105,7 +109,7 @@ let library_functions ?(constructors = []) module_name expected () =
       (fun (file : Type_checker.checked) ->
         if file.standard && file.name = Some module_name then file.exposed
         else None)
-      (match check_files [ ("test.nite", "main = 1") ] with
+      (match check_files [ ("test.nite", import ^ "main = 1") ] with
       | Ok program -> program.modules
       | Error diagnostic -> fail diagnostic.message)
   in
@@ -1549,7 +1553,9 @@ let () =
           test_case "equality of bools" `Quick
             (accepts "Bool" "main = True /= False");
           test_case "boolean operators" `Quick
-            (accepts "Bool" "main = True and not False or True xor False");
+            (accepts "Bool" "main = True and not False or False");
+          test_case "xor is an ordinary name" `Quick
+            (accepts "Bool" "fun xor(a, b) = a /= b\nmain = xor(True, False)");
           test_case "int operator on a bool" `Quick
             (rejects "1:12: `+` needs an Int on each side, but this is a Bool"
                "main = 1 + True");
@@ -1742,6 +1748,34 @@ let () =
             (accepts "String"
                "fun int_to_string(n) = Int.to_string(n)\n\
                 main = int_to_string(1)");
+        ] );
+      ( "Bitwise",
+        [
+          test_case "Bitwise needs an import" `Quick
+            (rejects "1:8: the module `Bitwise` is not imported"
+               "main = Bitwise.bnot(0)");
+          test_case "every function of Bitwise has its type" `Quick
+            (library_functions "Bitwise"
+               [
+                 ("band", "(Int, Int) -> Int");
+                 ("bor", "(Int, Int) -> Int");
+                 ("bxor", "(Int, Int) -> Int");
+                 ("bnot", "(Int) -> Int");
+                 ("shift_left", "(Int, Int) -> Int");
+                 ("shift_right", "(Int, Int) -> Int");
+                 ("shift_right_logical", "(Int, Int) -> Int");
+               ]);
+          test_case "a mask is named" `Quick
+            (hints "write `~mask = …`"
+               "import Bitwise\nmain = Bitwise.band(1, 2)");
+          test_case "a shift count is named in a pipe too" `Quick
+            (hints "write `~by = …`"
+               "import Bitwise\nmain = 1 |> Bitwise.shift_left(2)");
+          test_case "the complement of an Int, not a Bool" `Quick
+            (rejects
+               "2:21: argument 1 of `Bitwise.bnot` must be an Int, but this is \
+                a Bool"
+               "import Bitwise\nmain = Bitwise.bnot(True)");
         ] );
       ( "the functions of List and String",
         [

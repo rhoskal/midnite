@@ -250,7 +250,7 @@ let binary context (op : Ast.binary_op) left right =
   | Mod -> call Mod
   | Pow -> call Pow
   | Eq -> operator StrictEqual
-  | NotEq | Xor -> operator StrictNotEqual
+  | NotEq -> operator StrictNotEqual
   | Lt -> operator Less
   | LtEq -> operator LessEqual
   | Gt -> operator Greater
@@ -265,6 +265,20 @@ let binary context (op : Ast.binary_op) left right =
    rather than called by name. *)
 let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
   let convert name _ arguments = Js.Call (Js.Ident name, arguments) in
+  (* A [bigint] has as many copies of the sign bit on the left as it needs.
+     Combining two signed 64-bit values or inverting one still fits. *)
+  let bitwise op _ = function
+    | [ n; mask ] -> Js.Binary (op, n, mask)
+    | _ -> invalid_arg "Codegen: a bitwise binary operation takes two arguments"
+  in
+  let shift move context = function
+    | [ n; by ] -> move n (Js.Call (helper context Runtime.Shift_count, [ by ]))
+    | _ -> invalid_arg "Codegen: a shift takes two arguments"
+  in
+  let bits method_name n =
+    Js.Call (Js.Member (Js.Ident "BigInt", method_name), [ Js.Number "64"; n ])
+  in
+  let signed = bits "asIntN" and unsigned = bits "asUintN" in
   let whole math_function context arguments =
     Js.Call
       ( helper context Runtime.To_int,
@@ -290,6 +304,21 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Task.delay", runtime Delay);
     ("Task.ensure", runtime Ensure);
     ("Task.schedule", runtime Schedule);
+    ("Bitwise.band", bitwise BitAnd);
+    ("Bitwise.bor", bitwise BitOr);
+    ("Bitwise.bxor", bitwise BitXor);
+    ( "Bitwise.bnot",
+      fun _ -> function
+        | [ n ] -> Js.Unary (BitNot, n)
+        | _ -> invalid_arg "Codegen: Bitwise.bnot takes one argument" );
+    (* A left shift discards the bits that pass the sign bit. A logical
+       right shift starts with zeros above it and must give a signed [Int]
+       back even when the count is zero. *)
+    ( "Bitwise.shift_left",
+      shift (fun n by -> signed (Js.Binary (ShiftLeft, n, by))) );
+    ("Bitwise.shift_right", shift (fun n by -> Js.Binary (ShiftRight, n, by)));
+    ( "Bitwise.shift_right_logical",
+      shift (fun n by -> signed (Js.Binary (ShiftRight, unsigned n, by))) );
     ("Int.to_float", convert "Number");
     ("Int.to_string", convert "String");
     (* [Int.to_char] checks the scalar value before calling [as_char]. *)

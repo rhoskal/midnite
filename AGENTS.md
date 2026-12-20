@@ -45,7 +45,7 @@ These are settled. Follow them, and when a change seems to need an exception,
 raise it instead of working around the rule.
 
 - **Readable over clever.** Words where they read better than symbols: `and`,
-  `or`, `not`, `xor`, `div`, `mod`.
+  `or`, `not`, `div`, `mod`.
 - **Pure, with managed side effects as in Elm.** `main` is a value, not a
   function.
 - **No currying.** Calls use parentheses, `f(a, b)`, and APIs are data-first.
@@ -57,6 +57,8 @@ raise it instead of working around the rule.
   not fit stops the program.** It neither wraps round nor grows. The
   JavaScript backend uses a `bigint` for every `Int`, including in calls
   from JavaScript. A `Float`, a `Char` and a host index stay `number`s.
+  The functions of `Bitwise` work on the 64 bits in two's complement.
+  Shifts discard outgoing bits and take a count from 0 through 63.
 - **Few operators.** A function is the default, and a new operator has to
   earn its place. The aim is a language that does not fill up with symbols,
   as Haskell's libraries do, not one that never gets another. A pipe, `|>`,

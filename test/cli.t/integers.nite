@@ -1,3 +1,5 @@
+import Bitwise
+
 high = 0x7FFF_FFFF_FFFF_FFFF
 low = -high - 1
 
@@ -16,6 +18,15 @@ fun remainder(a : Int, b : Int) : Int = a mod b
 fun power(base : Int, exponent : Int) : Int = base ^ exponent
 
 fun negated_power() : Int = -2 ^ 63
+
+# Pass the functions themselves to the caller in JavaScript.
+band = Bitwise.band
+bor = Bitwise.bor
+bxor = Bitwise.bxor
+bnot = Bitwise.bnot
+shift_left = Bitwise.shift_left
+shift_right = Bitwise.shift_right
+shift_right_logical = Bitwise.shift_right_logical
 
 fun nearest(x : Float) : Int = Float.round(x)
 

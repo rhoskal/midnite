@@ -2,11 +2,11 @@
 
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] arithmetic that must fit in 64 signed bits, division rounded
-    down and its remainder, conversions from [Float] to [Int], the text of a
-    [Float], the test for two values of a declared type or two lists being
-    equal, what builds a list, and what counts the characters of a [String],
-    which JavaScript holds in units of UTF-16, splits one, trims it or says
-    whether it writes a number. Other helpers dispatch operations, save
+    down and its remainder, checked shift counts, conversions from [Float] to
+    [Int], the text of a [Float], the test for two values of a declared type or
+    two lists being equal, what builds a list, and what counts the characters of
+    a [String], which JavaScript holds in units of UTF-16, splits one, trims it
+    or says whether it writes a number. Other helpers dispatch operations, save
     suspended callers and schedule owned jobs with real or simulated time. A
     module only includes the helpers it uses.
 
@@ -23,6 +23,9 @@ type helper =
   | Mod  (** [$mod(a, b)]: the remainder that goes with [Div]. *)
   | Pow
       (** [$pow(base, exponent)]: fails on a negative exponent or overflow. *)
+  | Shift_count
+      (** [$shift_count(count)]: the count for a shift, failing unless it is
+          between 0 and 63 inclusive. *)
   | To_int
       (** [$int(value)]: a whole [Float] as an [Int]; fails when it is not one,
           as for [NaN], an infinity, or a value outside the range of an [Int].

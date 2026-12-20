@@ -1626,6 +1626,49 @@ main = [later(3)]|});
             (compiles_to "true ? 1n : false ? 2n : 3n"
                "if True then 1 else if False then 2 else 3");
         ] );
+      ( "Bitwise",
+        [
+          test_case "masks and a complement inside a comparison" `Quick
+            (generates
+               {|function set$q(n, mask) {
+  return (~(n | 1n) & (mask ^ 2n)) !== 0n;
+}
+
+const main = set$q(3n, 2n);
+
+export { set$q, main };
+|}
+               {|import Bitwise as B exposing (bnot)
+fun set?(n, mask) =
+  n
+  |> B.bor(~mask = 1)
+  |> bnot()
+  |> B.band(~mask = B.bxor(mask, ~mask = 2))
+  /= 0
+main = set?(3, 2)|});
+          test_case "shifts check the count, arithmetic checks the answer"
+            `Quick
+            (generates_checked
+               (Runtime.source Runtime.Shift_count
+               ^ {|
+function extract(n, by) {
+  return $checked(((n & 240n) >> $shift_count(by)) + 1n);
+}
+
+function top(n) {
+  return BigInt.asIntN(64, n << $shift_count(63n));
+}
+
+const main = BigInt.asIntN(64, BigInt.asUintN(64, top(1n)) >> $shift_count(63n));
+
+export { extract, top, main };
+|}
+               )
+               {|import Bitwise as B
+fun extract(n, by) = B.shift_right(B.band(n, ~mask = 0xF0), ~by) + 1
+fun top(n) = B.shift_left(n, ~by = 63)
+main = B.shift_right_logical(top(1), ~by = 63)|});
+        ] );
       ( "operators and literals",
         [
           test_case "equality is strict" `Quick
@@ -1635,7 +1678,8 @@ main = [later(3)]|});
           test_case "check each Int operation in order" `Quick
             (compiles_to "$checked(1n - $checked(2n * $checked(-3n)))"
                "1 - 2 * -3");
-          test_case "xor" `Quick (compiles_to "true !== false" "True xor False");
+          test_case "inequality on Bools" `Quick
+            (compiles_to "true !== false" "True /= False");
           test_case "int division" `Quick
             (compiles_to "$div($div(7n, 2n), 3n)" "7 div 2 div 3");
           test_case "int power" `Quick

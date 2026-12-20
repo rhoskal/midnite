@@ -228,13 +228,24 @@ question leaves this file. Keep the reasoning only if it is not obvious.
 - **The base belongs to the literal, not to the `Int`.** `0b1111_0000`
   shows which bits are set. In `0o755` each digit gives the permissions of
   a file for the owner, the group or everyone else. `0x1F600` has the same
-  digits as `'\u{1F600}'`. Writing or matching those numbers needs no decision
-  about operations on bits. Those are a design of their own: `and`, `or`
-  and `xor` are words for `Bool`s. Octal needs its `o` because a leading
-  zero must not change the value of a decimal number: `010` is ten.
+  digits as `'\u{1F600}'`. Octal needs its `o` because a leading zero must
+  not change the value of a decimal number: `010` is ten.
   The letter in each prefix is lowercase only: that is the stricter rule,
   and `0x1F` sets the prefix apart from its digits better than `0X1F`.
   Hexadecimal digits are in either case because `\u{…}` takes them so.
+- **Operations on bits are [functions](language.md#bitwise).** `and`, `or`
+  and `not` mean `Bool`, never `Int`. `and` and `or` can skip their right
+  side, which a call cannot do. Exclusive OR on two `Bool`s needs both
+  sides and is already `a /= b`. Operations on bits are too uncommon to
+  give each one a place in the precedence table, and a function can go
+  straight into `List.fold`. Elixir's `band`, `bor`, `bxor` and `bnot` work
+  with or without the module in front: `Bitwise.and` would need an exception
+  for a reserved word in a declaration, in a header and at the call.
+- **A left shift is not multiplication.** Moving a bit into the sign
+  position is how a program can set it. Checking for arithmetic overflow
+  would rule that out. The count is checked instead: `64` does not silently
+  mean `0` as on a machine that reads only the low six bits, and `-1` does
+  not reverse the direction of a shift.
 - **A `Float` literal has an exponent, and keeps its point with it.**
   `Float.to_string` wrote `1e+21` and `String.to_float` read it before a
   program could write such a number at all. `1e3` is an error and `1.0e3`
@@ -1073,8 +1084,7 @@ rest that someone will want to reopen.
   `List<List<Int>>` ends with two, and that type has a message of its own.
   In C and the languages after it the two are shifts, so the hint about
   making one function of two is left out where a number stands on either
-  side. Nothing shifts the bits of an `Int` yet, so there is nothing to say
-  in its place.
+  side. There the hint names the shift functions of `Bitwise` instead.
 
 ## Why characters and the rest of `String` are this way
 

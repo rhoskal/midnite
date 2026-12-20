@@ -51,7 +51,6 @@ type token_kind =
   | And
   | Or
   | Not
-  | Xor
   | Div  (** The keyword [div]. *)
   | Mod
   | Plus

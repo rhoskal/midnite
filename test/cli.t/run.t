@@ -642,6 +642,34 @@ around the whole number put the minus inside a power.
   midnite: the program exited with code 1
   [123]
 
+Combine masks with a function passed to `List.fold`, toggle one bit and
+move the four bits to the top of the Int. Shifting them back copies the
+sign bit or fills with zeros.
+
+  $ cat > flags.nite << EOF
+  > import Bitwise as Bits exposing (bor)
+  > high =
+  >   [0b0011, 0b1000]
+  >   |> List.fold(bor, ~initial = 0)
+  >   |> Bits.bxor(~mask = 0b0010)
+  >   |> Bits.shift_left(~by = 60)
+  > main = Pair(Bits.shift_right(high, ~by = 60), Bits.shift_right_logical(high, ~by = 60))
+  > EOF
+  $ midnite run flags.nite
+  Pair(-7, 9)
+
+Unlike `and`, `band` always evaluates both arguments. The count is checked
+before shifting, even though the mask will not change the answer.
+
+  $ cat > flags.nite << EOF
+  > import Bitwise
+  > main = Bitwise.band(0, ~mask = Bitwise.shift_left(1, ~by = 64))
+  > EOF
+  $ midnite run flags.nite
+  runtime error: shift count must be between 0 and 63
+  midnite: the program exited with code 1
+  [123]
+
 A Float can have an exponent after its digits, and it keeps its point. A
 large Float is still written the way JavaScript writes it, which a literal
 does not take and `String.to_float` reads.
@@ -3312,6 +3340,7 @@ The reference of the standard library comes out of the compiler.
   $ midnite docs --library -o reference/library --format markdown
   Documented the standard library in reference/library
   $ ls reference/library | LC_ALL=C sort
+  Bitwise.md
   Char.md
   Cli.md
   Console.md
@@ -3642,7 +3671,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 159 examples of the standard library are `True`
+  The 171 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

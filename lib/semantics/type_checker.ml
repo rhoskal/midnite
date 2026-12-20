@@ -1810,7 +1810,7 @@ let rule_of (op : Ast.binary_op) =
   match op with
   | Add | Sub | Mul | Div | Mod | Pow -> Fixed (Int, Int)
   | AddFloat | SubFloat | MulFloat | DivFloat | PowFloat -> Fixed (Float, Float)
-  | And | Or | Xor -> Fixed (Types.bool, Types.bool)
+  | And | Or -> Fixed (Types.bool, Types.bool)
   | Concat -> Fixed (String, String)
   | Eq | NotEq -> Equality
   | Lt | LtEq | Gt | GtEq -> Ordering

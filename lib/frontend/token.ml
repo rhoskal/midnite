@@ -26,7 +26,6 @@ type token_kind =
   | And
   | Or
   | Not
-  | Xor
   | Div
   | Mod
   | Plus
@@ -91,7 +90,6 @@ let keywords =
     ("and", And);
     ("or", Or);
     ("not", Not);
-    ("xor", Xor);
     ("div", Div);
     ("mod", Mod);
   ]
@@ -160,7 +158,6 @@ let name_and_spelling kind =
   | And -> ("And", Some "and")
   | Or -> ("Or", Some "or")
   | Not -> ("Not", Some "not")
-  | Xor -> ("Xor", Some "xor")
   | Div -> ("Div", Some "div")
   | Mod -> ("Mod", Some "mod")
   | Plus -> ("Plus", Some "+")

@@ -8,7 +8,6 @@
     Operator precedence, loosest first:
 
     + [or]
-    + [xor]
     + [and]
     + [not] (prefix)
     + [==] [/=] [<] [<=] [>] [>=] (cannot be chained)

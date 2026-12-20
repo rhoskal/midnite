@@ -1,14 +1,19 @@
-type unary_op = Negate | Not
+type unary_op = Negate | Not | BitNot
 
 type binary_op =
   | Or
   | And
+  | BitOr
+  | BitXor
+  | BitAnd
   | StrictEqual
   | StrictNotEqual
   | Less
   | LessEqual
   | Greater
   | GreaterEqual
+  | ShiftLeft
+  | ShiftRight
   | Add
   | Subtract
   | Multiply
@@ -130,8 +135,8 @@ let is_identifier key =
    own level is lower than the level its position requires. *)
 let arrow_level = 0
 let conditional_level = 1
-let unary_level = 9
-let primary_level = 10
+let unary_level = 13
+let primary_level = 14
 
 (* [(symbol, own level, level required on the left, level required on the
    right)]. Requiring one level more on the right makes an operator
@@ -141,19 +146,24 @@ let binary_info op =
   match op with
   | Or -> left_associative "||" 2
   | And -> left_associative "&&" 3
-  | StrictEqual -> left_associative "===" 4
-  | StrictNotEqual -> left_associative "!==" 4
-  | Less -> left_associative "<" 5
-  | LessEqual -> left_associative "<=" 5
-  | Greater -> left_associative ">" 5
-  | GreaterEqual -> left_associative ">=" 5
-  | Add -> left_associative "+" 6
-  | Subtract -> left_associative "-" 6
-  | Multiply -> left_associative "*" 7
-  | Divide -> left_associative "/" 7
+  | BitOr -> left_associative "|" 4
+  | BitXor -> left_associative "^" 5
+  | BitAnd -> left_associative "&" 6
+  | StrictEqual -> left_associative "===" 7
+  | StrictNotEqual -> left_associative "!==" 7
+  | Less -> left_associative "<" 8
+  | LessEqual -> left_associative "<=" 8
+  | Greater -> left_associative ">" 8
+  | GreaterEqual -> left_associative ">=" 8
+  | ShiftLeft -> left_associative "<<" 9
+  | ShiftRight -> left_associative ">>" 9
+  | Add -> left_associative "+" 10
+  | Subtract -> left_associative "-" 10
+  | Multiply -> left_associative "*" 11
+  | Divide -> left_associative "/" 11
   (* [**] is right-associative, and JavaScript rejects a unary operator
      directly on its left: [-a ** b] is a syntax error. *)
-  | Exponent -> ("**", 8, primary_level, 8)
+  | Exponent -> ("**", 12, primary_level, 12)
 
 (* How loosely the outermost part of [expression] binds. *)
 let level expression =
@@ -219,7 +229,7 @@ let rec expr buffer indent required expression =
       add ".";
       add property
   | Unary (op, operand) ->
-      add (match op with Negate -> "-" | Not -> "!");
+      add (match op with Negate -> "-" | Not -> "!" | BitNot -> "~");
       (* [-(-x)] must not be printed as the decrement operator [--x]. *)
       let apart =
         match (op, operand) with
