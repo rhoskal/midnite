@@ -2897,8 +2897,9 @@ helpers; and foreign functions that a program declares.
 
 A comment that starts with `##` is a doc comment. It says what a module or
 a declaration is for, to someone who uses it, and the compiler keeps it
-with what it documents. A `#` comment is for someone who reads the code,
-and is dropped.
+with what it documents. A `#` comment is for someone who reads the code.
+The lexer keeps it as written for [the formatter](#how-code-is-laid-out),
+but the parser ignores it.
 
 ````
 ## Shapes in the plane, and how large they are.

@@ -20,8 +20,8 @@ type doc = {
   location : Location.t;  (** From the first [#] to the end of the last line. *)
 }
 (** A doc comment: the lines above a declaration that each start with [##]. It
-    says what the declaration is for, to someone who uses it, so it is kept with
-    the declaration where a [#] comment is dropped. Its text is Markdown, and
+    says what the declaration is for, to someone who uses it, so unlike a [#]
+    comment it is kept with the declaration. Its text is Markdown, and
     {!Doc_comment} tells its parts. *)
 
 type unary_op =

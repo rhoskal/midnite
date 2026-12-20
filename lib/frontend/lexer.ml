@@ -1,5 +1,6 @@
 open Common
 
+type comment = { text : string; location : Location.t; after_code : bool }
 type doc_line = { text : string; location : Location.t; after_code : bool }
 
 type t = {
@@ -9,9 +10,10 @@ type t = {
   mutable line : int; (* 1-based *)
   mutable column : int; (* 1-based *)
   mutable token_line : int; (* the line of the last token, 0 before the first *)
+  (* Comments since they were last taken, the last one first. Only the
+     formatter needs the text of a plain comment, so [take_comments] copies it. *)
+  mutable comments : (Location.t * bool) list;
   mutable docs : doc_line list;
-      (* the lines of doc comments that were skipped since they were last
-         taken, the last one first *)
 }
 
 (* Where a token started, captured before its characters are consumed. *)
@@ -25,6 +27,7 @@ let create source filename =
     line = 1;
     column = 1;
     token_line = 0;
+    comments = [];
     docs = [];
   }
 
@@ -64,39 +67,50 @@ let advance_while lexer predicate =
   in
   loop ()
 
-(* One line of a doc comment, from its [##] to the end of the line. The text
-   is what follows the [##] and one space, without the blanks at its end, and
-   the location ends where the text does. The line is kept for whoever asks
-   for it with [take_docs]. *)
-let doc_line lexer =
+(* Whether the line ends at the cursor, or the file does. *)
+let at_line_end lexer =
+  match (peek lexer 0, peek lexer 1) with
+  | None, _ | Some '\n', _ | Some '\r', (Some '\n' | None) -> true
+  | _ -> false
+
+(* A plain comment is kept as written. Only a doc comment loses the blanks
+   at its end and the [##] and one space at its start. *)
+let comment lexer ~doc =
   let start = lexer.position and column = lexer.column in
-  advance_while lexer (fun c -> c <> '\n');
+  let rec rest () =
+    if not (at_line_end lexer) then begin
+      advance_character lexer;
+      rest ()
+    end
+  in
+  rest ();
   let is_blank c = c = ' ' || c = '\t' || c = '\r' in
   let rec text_stop index =
     if index > start + 2 && is_blank lexer.source.[index - 1] then
       text_stop (index - 1)
     else index
   in
-  let stop = text_stop lexer.position in
-  let text =
-    if stop <= start + 3 then ""
-    else String.sub lexer.source (start + 3) (stop - start - 3)
-  in
+  let stop = if doc then text_stop lexer.position else lexer.position in
   let location =
     {
       Location.filename = lexer.filename;
-      span = { start; stop = (if text = "" then start + 2 else stop) };
+      span = { start; stop };
       position = { line = lexer.line; column };
     }
   in
-  lexer.docs <-
-    { text; location; after_code = lexer.token_line = lexer.line } :: lexer.docs
+  let after_code = lexer.token_line = lexer.line in
+  if doc then
+    let text =
+      if stop <= start + 3 then ""
+      else String.sub lexer.source (start + 3) (stop - start - 3)
+    in
+    lexer.docs <- { text; location; after_code } :: lexer.docs
+  else lexer.comments <- (location, after_code) :: lexer.comments
 
 (* Blanks and comments. A [#] starts a comment that runs to the end of its
-   line. Exactly two start a line of a doc comment, which is kept, and a
-   space or the end of the line follows them. Where something else does, as
-   in [##text], the cursor stays on the [#], and [next_token] makes an error
-   of the line. *)
+   line. Exactly two start a line of a doc comment, and a space or the end
+   of the line follows them. Where something else does, as in [##text], the
+   cursor stays on the [#], and [next_token] makes an error of the line. *)
 let rec skip_trivia lexer =
   match peek lexer 0 with
   | Some (' ' | '\t' | '\r') ->
@@ -110,13 +124,23 @@ let rec skip_trivia lexer =
   | Some '#' -> (
       match (peek lexer 1, peek lexer 2) with
       | Some '#', (None | Some (' ' | '\n' | '\r')) ->
-          doc_line lexer;
+          comment lexer ~doc:true;
           skip_trivia lexer
       | Some '#', Some c when c <> '#' -> ()
       | _ ->
-          advance_while lexer (fun c -> c <> '\n');
+          comment lexer ~doc:false;
           skip_trivia lexer)
   | _ -> ()
+
+let take_comments lexer =
+  let line ((location : Location.t), after_code) : comment =
+    let { Location.start; stop } = location.span in
+    let text = String.sub lexer.source start (stop - start) in
+    { text; location; after_code }
+  in
+  let comments = List.rev_map line lexer.comments in
+  lexer.comments <- [];
+  comments
 
 let take_docs lexer =
   let docs = List.rev lexer.docs in
@@ -483,12 +507,6 @@ let rec past_blanks lexer offset =
 
 (* What to write for an operator that applies a function, [<|] or [$]. *)
 let applies = "write the call with its parentheses, as in `f(x)`"
-
-(* Whether the line ends at the cursor, or the file does. *)
-let at_line_end lexer =
-  match (peek lexer 0, peek lexer 1) with
-  | None, _ | Some '\n', _ | Some '\r', (Some '\n' | None) -> true
-  | _ -> false
 
 (* The first thing wrong inside a string literal: the text it is about, from
    [from] to the byte offset [upto], and what to say about it. *)
