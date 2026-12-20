@@ -1,7 +1,8 @@
 # Dates and timestamps
 
 **Design study.** For the APIs, see [`Date`](library/Date.md),
-[`Time`](library/Time.md) and [`Timestamp`](library/Timestamp.md). The
+[`Time`](library/Time.md), [`Timestamp`](library/Timestamp.md),
+[`TimeZone`](library/TimeZone.md) and [`Tzdb`](library/Tzdb.md). The
 [language reference](language.md#dates-and-timestamps) also covers
 [the wall clock](language.md#arguments-environment-and-time) and
 [waiting](language.md#waiting-and-cancellation).
@@ -231,19 +232,42 @@ than asking a local constructor to choose one. Node 24.22.3 with tzdata
 | `Pacific/Apia` 2011-12-30 12:00 | None | 0 |
 
 In New York, 24 hours after noon on March 8, 2025 was 13:00, not noon.
-Keep offsets internal to parsing for now. If programs need to apply a fixed
-`UtcOffset`, don't call it a `TimeZone`. A future zone library should
-report a gap or the possible instants, as
-[Elixir](https://hexdocs.pm/elixir/DateTime.html#from_naive/3) does,
-separately from an unknown zone. A zone name alone doesn't freeze
+Keep the date, time and zone for a recurring appointment. Resolving the
+next date is different from adding 24 hours to an instant. Like
+[Elixir](https://hexdocs.pm/elixir/DateTime.html#from_naive/3),
+[`TimeZone.resolve`](library/TimeZone.md#resolve) reports a gap or the
+possible instants separately from an unknown zone. It never picks an
+occurrence or moves the appointment out of a gap.
+
+**Why make the caller choose a release?** A name alone doesn't freeze
 [the rules](https://data.iana.org/time-zones/tzdb/theory.html#accuracy).
-Obtaining host rules or the system zone is an effect; converting with an
-explicit snapshot of rules can be pure. Don't ship an implicit local zone.
+In `America/Havana`, the local reading `2026-11-01 00:30` has **two**
+answers under `Tzdb.v2026c` (04:30Z and 05:30Z) but **one** under
+`Tzdb.v2026f` (04:30Z). Even the number of choices a form should show
+can change. Obtaining the system zone or host rules would be an effect.
+Looking up a name in an [explicit snapshot](../stdlib/tzdb/README.md)
+and converting with it are pure.
+
+**Why seconds?** In 1970 `Africa/Monrovia` was 2,670 seconds behind UTC.
+An offset in whole minutes can't represent that. Split the local fields
+into whole seconds `s` from the epoch and a nanosecond fraction. For each
+distinct offset `o` in the zone, try `s - o`. It's a match exactly when
+that instant's offset is `o`. Trying larger offsets first gives chronological
+order. Restore the fraction unchanged: every transition in these tables
+falls on a whole second.
+
+**Why pad the range?** Midnight on January 1, 1970 in Tokyo was still
+December 31, 1969 in UTC. Truncating both calendars at the same boundary
+would turn that reading into a gap. Store a day of extra UTC rules at each
+end of the local years 1970–2099 and check that every offset is smaller
+than a day in magnitude. An unsupported local year is a range error, not
+evidence that a reading never occurred.
 
 ## Checking the arithmetic
 
 The CLI tests cover [dates](../test/cli.t/library/dates.nite), [times of
-day](../test/cli.t/library/times.nite) and [instants](../test/cli.t/library/timestamps.nite).
+day](../test/cli.t/library/times.nite), [instants](../test/cli.t/library/timestamps.nite)
+and [named zones](../test/cli.t/library/zones.nite).
 For a wider check, a Node driver called the built functions with these
 independent expectations, not just round trips:
 
@@ -261,6 +285,13 @@ independent expectations, not just round trips:
   separately. All 138,288 cases matched, including 17,268 out-of-range
   results, with `TZ` set to each of `UTC`, `America/New_York`,
   `Asia/Kathmandu` and `Pacific/Apia`.
+- For both snapshots, check all 598 names and links at the calendar limits
+  and on either side of offset changes. For the inverse, test both local
+  edges of each jump and a reading inside it. With Python `zoneinfo`, try
+  both `fold` values, keeping only instants that project back to the given
+  reading. The [757,074 projection and resolution cases](../stdlib/tzdb/README.md#check-the-compiled-library)
+  agreed under the same four host zones, including the last nanosecond
+  before a transition.
 - Keep the host out of parsing. On the same Node version `new Date("2025-02-29")`
   rolled into March and `Date.UTC(99, 0, 1)` chose 1999. An offsetless
   `2026-05-27T00:00:00` meant 00:00Z in UTC and 04:00Z in New York.

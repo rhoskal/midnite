@@ -1,0 +1,103 @@
+## Versioned snapshots of the IANA time zone database.
+##
+## Write `import Tzdb` and `import TimeZone`. Pass a snapshot to
+## `TimeZone.lookup`, as in `TimeZone.lookup("Asia/Tokyo", ~rules = Tzdb.v2026f)`.
+## Lookups don't read files or consult the host. Using `Date`, `Time` or
+## `Timestamp` alone doesn't add these tables to the program.
+module Tzdb exposing
+  ( Snapshot
+  , v2026c
+  , v2026f
+  , version
+  , Period(..)
+  , periods
+  )
+
+import List
+import Option exposing (Option(..))
+
+## One release of the rules for local years 1970 through 2099.
+##
+## A later release can revise past offsets as well as predictions of future
+## ones. Keep the version with the zone name to reproduce a conversion.
+##
+## ```
+## Tzdb.v2026c /= Tzdb.v2026f
+## ```
+type Snapshot =
+  | Release2026c
+  | Release2026f
+
+## IANA release 2026c. Under these rules Havana repeats an hour on
+## November 1, 2026.
+##
+## ```
+## Tzdb.version(Tzdb.v2026c) == "2026c"
+## ```
+v2026c = Release2026c
+
+## IANA release 2026f. Under these rules Havana skips the clock change
+## of November 1, 2026.
+##
+## ```
+## Tzdb.periods("America/Havana", ~rules = Tzdb.v2026f)
+##   /= Tzdb.periods("America/Havana", ~rules = Tzdb.v2026c)
+## ```
+v2026f = Release2026f
+
+## The IANA release name.
+##
+## ```
+## Tzdb.version(Tzdb.v2026f) == "2026f"
+## ```
+fun version(rules : Snapshot) : String =
+  match rules with
+  | Release2026c -> "2026c"
+  | Release2026f -> "2026f"
+  end
+
+## A stretch of UTC with one offset.
+##
+## `start` and `stop` are Unix seconds. The offset applies at `start` but
+## not at `stop`. Add `offset_seconds` to UTC to get the local reading.
+## It is positive east of UTC.
+##
+## ```
+## Tzdb.periods("UTC", ~rules = Tzdb.v2026f)
+##   == Some([Tzdb.Period(start = -86_400, stop = 4_102_531_200, offset_seconds = 0)])
+## ```
+type Period = Period(start : Int, stop : Int, offset_seconds : Int)
+
+# Tzdb.nite.inc supplies spans in chronological order, sharing histories
+# between names and releases. Only the requested zone's list is built.
+type Span = Span(Int, Int)
+
+fun expand(
+  remaining : List<Span>, ~start : Int, ~taken : List<Period>
+) : List<Period> =
+  match remaining with
+  | [] -> List.reverse(taken)
+  | Span(length, offset_seconds) :: rest ->
+      let
+        stop = start + length
+        period = Period(start, stop, offset_seconds)
+      in
+      expand(rest, ~start = stop, ~taken = period :: taken)
+  end
+
+## The periods for an exact IANA name or link, earliest first. `None`
+## means the name is unknown. Only offset changes start a new period.
+##
+## The periods cover UTC from the start of 1969-12-31 to the start of
+## 2100-01-02, exclusive. The extra day at each end keeps all possible
+## instants for local years 1970 through 2099. For calendar conversions
+## use `TimeZone.to_local` and `TimeZone.resolve` instead.
+##
+## ```
+## Tzdb.periods("US/Eastern", ~rules = Tzdb.v2026f)
+##   == Tzdb.periods("America/New_York", ~rules = Tzdb.v2026f)
+## Tzdb.periods("+05:45", ~rules = Tzdb.v2026f) == None
+## ```
+fun periods(id : String, ~rules : Snapshot) : Option<List<Period>> =
+  let Some(history) <- spans(id, ~rules) in
+  Some(expand(history, ~start = -86_400, ~taken = []))

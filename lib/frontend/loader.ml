@@ -39,7 +39,9 @@ let reserved =
     "Set";
     "Task";
     "Time";
+    "TimeZone";
     "Timestamp";
+    "Tzdb";
   ]
 
 let defaults =

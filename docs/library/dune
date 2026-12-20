@@ -125,7 +125,17 @@
 (rule
  (alias runtest)
  (action
+  (diff TimeZone.md generated/TimeZone.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Timestamp.md generated/Timestamp.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Tzdb.md generated/Tzdb.md)))
 
 (rule
  (alias runtest)

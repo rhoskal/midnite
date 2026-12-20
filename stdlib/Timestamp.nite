@@ -4,6 +4,7 @@
 ## An instant has a UTC date and time. No function here reads a clock or
 ## uses a local time zone. To convert a wall clock reading, import `Clock`
 ## too and write `Clock.now() |> Timestamp.from_unix_milliseconds()`.
+## To see an instant in a named zone, use `TimeZone.to_local`.
 module Timestamp exposing
   ( Timestamp
   , Error(..)

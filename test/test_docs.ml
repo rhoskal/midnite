@@ -1080,6 +1080,22 @@ let test_library_examples () =
            ## Bool.one == Bool.one\n\
            ## ```\n\
            type Flag = Flag"));
+  (* The client for --library can supply a value from another public API,
+     without a dependency between the modules themselves. *)
+  let library =
+    with_bool
+      {|module Bool exposing (twice)
+## ```
+## Bool.twice(Bitwise.shift_left(1, ~by = 2)) == 8
+## ```
+fun twice(n) = n * 2|}
+  in
+  let program = library_program library in
+  (match
+     Reference.check_examples ~library program (Reference.of_library program)
+   with
+  | Ok _ -> ()
+  | Error diagnostic -> fail diagnostic.message);
   (* A mistake in an example of the library is in a file of the library. *)
   let library =
     with_bool
