@@ -215,19 +215,16 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   token is a `Float` literal means `-.`, so that nobody has to write `-.1.5`.
   Precedence is untouched: `-2.0 ^. 2.0` is `-4.0`, the same shape as `-2 ^ 2`.
   OCaml makes the sign part of the literal and gets `4.` there.
-- **An `Int` has a literal in hexadecimal, and in no other base.**
-  Hexadecimal has a use today: the number of a character is written that way
-  everywhere else, as in `'\u{1F600}'`, while `Int.to_char` and a comparison
-  with `Char.to_int(char)` had to have it in decimal. Binary and octal are
-  for bit masks and for the modes of files, and Midnite has neither
-  operations on bits nor files. `and`, `or` and `xor` are words for `Bool`s,
-  so operations on bits are a design of their own, and the two literals
-  belong with it. Until then `0b101` and `0o17` are errors that give the
-  number in decimal and in hexadecimal. Elm has the same one base beside
-  ten, with the same lowercase `x`. The `x` is lowercase only because that
-  is the stricter rule, and `0X1F` sets the prefix apart from its digits
-  less well. The digits are in either case because `\u{…}` takes them so.
-  `-0x10` is the rule for `-1.5` again and not a kind of literal.
+- **The base belongs to the literal, not to the `Int`.** `0b1111_0000`
+  shows which bits are set. In `0o755` each digit gives the permissions of
+  a file for the owner, the group or everyone else. `0x1F600` has the same
+  digits as `'\u{1F600}'`. Writing or matching those numbers needs no decision
+  about operations on bits. Those are a design of their own: `and`, `or`
+  and `xor` are words for `Bool`s. Octal needs its `o` because a leading
+  zero must not change the value of a decimal number: `010` is ten.
+  The letter in each prefix is lowercase only: that is the stricter rule,
+  and `0x1F` sets the prefix apart from its digits better than `0X1F`.
+  Hexadecimal digits are in either case because `\u{…}` takes them so.
 - **A `Float` literal has an exponent, and keeps its point with it.**
   `Float.to_string` wrote `1e+21` and `String.to_float` read it before a
   program could write such a number at all. `1e3` is an error and `1.0e3`
@@ -1270,10 +1267,10 @@ are the choices in the rest that someone will want to reopen.
   do, so nothing here is "stricter for now". The rule was picked for what is
   being done: a text that is read is being checked. `" 42"`, `"+5"`,
   `"1_000"` and `"0x1F"` are each something that one reader takes and
-  another refuses, and a program that wants one of them says so, with
-  `String.trim` or `String.replace`. An `Int` literal takes underscores and
-  `0x`, and this takes neither: a literal is written by a programmer and a
-  text by anyone.
+  another refuses. A program that wants to skip white space or separators
+  says so with `String.trim` or `String.replace`. An `Int` literal takes
+  underscores and a prefix for its base, and this takes neither: a literal
+  is written by a programmer and a text by anyone.
   The exponent of a `Float` is read because `Float.to_string` writes one for
   a large number, and a language should read what it writes. It is read
   with a `+` or without, and with no point before it, because JavaScript

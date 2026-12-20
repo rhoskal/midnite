@@ -377,11 +377,9 @@ let octal =
     largest = Printf.sprintf "0o%Lo" Int64.max_int;
   }
 
-(* A number that says its base after a [0], with the cursor on the [0].
-   [0x1F] is an [Int] in hexadecimal, which is the one base beside ten, and
-   its [x] is lowercase. [0b101] and [0o17], as other languages write a
-   number in binary and in octal, are one malformed literal each, and so is
-   [0x1.8], as C writes a [Float] in hexadecimal. *)
+(* An [Int] starting with [0b], [0o] or [0x], with the cursor on the [0].
+   Read the whole word before checking its digits, so [0b102] and [0o78]
+   are one malformed literal each. *)
 let based_number lexer base =
   let start = mark lexer in
   let uppercase = peek lexer 1 <> Some base.letter in
@@ -395,7 +393,7 @@ let based_number lexer base =
      digit follows it. *)
   let has_point =
     match (peek lexer 0, peek lexer 1) with
-    | Some '.', Some c when base == hexadecimal && is_digit c ->
+    | Some '.', Some c when is_digit c ->
         advance lexer 1;
         advance_while lexer is_ident_char;
         true
@@ -411,7 +409,7 @@ let based_number lexer base =
       in
       let well_formed = well_formed_digits digits in
       let value =
-        if has_point || bad_digit <> None || not well_formed then None
+        if has_point || Option.is_some bad_digit || not well_formed then None
         else
           (* OCaml takes the same prefixes and skips underscores, but reads
              the sixty-fourth bit as the sign. *)
@@ -419,14 +417,7 @@ let based_number lexer base =
           | Some n when Int64.compare n 0L >= 0 -> Some n
           | _ -> None
       in
-      if base != hexadecimal then
-        invalid
-          (Printf.sprintf "Midnite has no %s literals yet; write %s"
-             (if base == binary then "binary" else "octal")
-             (match value with
-             | Some n -> Printf.sprintf "`%Ld`, or `0x%LX` in hexadecimal" n n
-             | None -> "the number in decimal, or in hexadecimal as in `0x1F`"))
-      else if uppercase then
+      if uppercase then
         invalid
           (Printf.sprintf "%s number starts with `0%c`, in lowercase%s"
              base.called base.letter

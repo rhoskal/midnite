@@ -470,9 +470,30 @@ number that way, and a text in hexadecimal is not read as a number.
     } else if (code === -1) {
   const main = Report(31 + 255 + 255, -16, $Int.to_char(128512), capital$q(81), $List.map($list([10, 32, -1, 128512, 65]), describe), String(255), $String.to_int("0x1F"));
 
-Hexadecimal is the only base beside ten, and its `x` is lowercase. What other
-languages write for a number in another base is an error that says what to
-write.
+A binary or octal pattern matches the same Int in any base. A zero alone
+in front of a number does not make it octal.
+
+  $ cat > bases.nite << EOF
+  > fun label(n) =
+  >   match n with
+  >   | 0b1111_0000 -> "mask"
+  >   | 0o755 -> "mode"
+  >   | _ -> Int.to_string(n)
+  >   end
+  > main = List.map([0xF0, 493, -0b101, 0o17, 010], label)
+  > EOF
+  $ midnite check bases.nite
+  fun label(n : Int) : String
+  main : List<String>
+  $ midnite run bases.nite
+  ["mask", "mode", "-5", "15", "10"]
+  $ midnite build bases.nite
+  Compiled bases.nite to bases.mjs
+  $ grep 'n ===' bases.mjs
+    if (n === 240) {
+    } else if (n === 493) {
+
+The prefix is lowercase, and the digits have to belong to its base.
 
   $ cat > bases.nite << EOF
   > main = 0X1F
@@ -486,23 +507,23 @@ write.
   midnite: could not compile bases.nite
   [123]
   $ cat > bases.nite << EOF
-  > mask = 0b1111_0000
+  > mask = 0B1111_0000
   > EOF
   $ midnite check bases.nite
-  bases.nite:1:8: error: `0b1111_0000` is not a valid number: Midnite has no binary literals yet; write `240`, or `0xF0` in hexadecimal
+  bases.nite:1:8: error: `0B1111_0000` is not a valid number: a binary number starts with `0b`, in lowercase; write `0b1111_0000`
   
-   1 | mask = 0b1111_0000
+   1 | mask = 0B1111_0000
      |        ^^^^^^^^^^^
   
   midnite: could not compile bases.nite
   [123]
   $ cat > bases.nite << EOF
-  > mode = 0o755
+  > mode = 0o758
   > EOF
   $ midnite check bases.nite
-  bases.nite:1:8: error: `0o755` is not a valid number: Midnite has no octal literals yet; write `493`, or `0x1ED` in hexadecimal
+  bases.nite:1:8: error: `0o758` is not a valid number: `8` is not an octal digit; those are `0` to `7`
   
-   1 | mode = 0o755
+   1 | mode = 0o758
      |        ^^^^^
   
   midnite: could not compile bases.nite
@@ -1943,7 +1964,7 @@ is `None` for a text that does not write one: nothing around the number is
 skipped, and nothing but the digits `0` to `9` is a digit.
 
   $ midnite run library/numbers.nite
-  Pair([Some(30), None, None], Pair([Some(42), Some(-7), Some(7), None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None], [Some(42.0), Some(-7.0), Some(7.0), Some(2.5), Some(1000.0), Some(1000.0), None, None, None, None, None, None, None, None, None, None, None, None, None]))
+  Pair([Some(30), None, None], Pair([Some(42), Some(-7), Some(7), None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None], [Some(42.0), Some(-7.0), Some(7.0), Some(2.5), Some(1000.0), Some(1000.0), None, None, None, None, None, None, None, None, None, None, None, None, None, None, None]))
   $ midnite check library/numbers.nite
   fun third_number(line : String) : Option<Int>
   texts : List<String>

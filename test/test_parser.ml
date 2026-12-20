@@ -992,6 +992,8 @@ let () =
             (parses_as "(- (- 16) 16)" "-0x10 - 0x10");
           test_case "the minus still covers a power" `Quick
             (parses_as "(- (^ 16 2))" "-0x10 ^ 2");
+          test_case "binary and octal in an expression" `Quick
+            (parses_as "(+ (- (^ 2 2)) 8)" "-0b10 ^ 2 + 0o1_0");
         ] );
       ("binary operators", [ test_case "1 + 2" `Quick test_addition ]);
       ( "associativity",
@@ -1535,11 +1537,11 @@ let () =
                "1:8: `0X1F` is not a valid number: a hexadecimal number starts \
                 with `0x`, in lowercase; write `0x1F`"
                "main = 0X1F");
-          test_case "a binary number in a pattern" `Quick
+          test_case "a malformed binary number in a pattern" `Quick
             (fails_with
-               "1:23: `0b101` is not a valid number: Midnite has no binary \
-                literals yet; write `5`, or `0x5` in hexadecimal"
-               "main = match x with | 0b101 -> 1 | _ -> 0 end");
+               "1:23: `0b102` is not a valid number: `2` is not a binary \
+                digit; those are `0` and `1`"
+               "main = match x with | 0b102 -> 1 | _ -> 0 end");
           test_case "let without bindings" `Quick
             (fails_with "1:12: this `let` block has no bindings"
                "main = let in 1");
@@ -2292,6 +2294,9 @@ let () =
                "match x with | 0x41 -> 1 | 0xFF_FF -> 2 end");
           test_case "a negative Int in hexadecimal" `Quick
             (parses_as "(match x [-16 -> 1])" "match x with | -0x10 -> 1 end");
+          test_case "binary and octal in patterns" `Quick
+            (parses_as "(match x [10 -> 1] [-15 -> 2])"
+               "match x with | 0b1_010 -> 1 | -0o17 -> 2 end");
           test_case "an Int in hexadecimal inside a constructor and a list"
             `Quick
             (parses_as "(match x [Some([10, _]) -> 1])"

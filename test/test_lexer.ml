@@ -1298,48 +1298,91 @@ let test_hexadecimal_errors () =
      0x7FFFFFFFFFFFFFFF"
     (error_message "0xFFFF_FFFF_FFFF_FFFF_F")
 
-let test_binary_and_octal () =
-  check string "binary"
-    "`0b101` is not a valid number: Midnite has no binary literals yet; write \
-     `5`, or `0x5` in hexadecimal"
-    (error_message "0b101");
+let test_binary_and_octal_literals () =
+  check (list int64) "binary" [ 0L; 5L; 240L ] (ints "0b0 0b00101 0b1111_0000");
+  check (list int64) "octal" [ 0L; 15L; 493L ] (ints "0o0 0o017 0o7_55");
+  check (list int64) "only the prefix changes the base" [ 2L; 8L; 10L; 16L ]
+    (ints "0b10 0o10 010 0x10");
+  check (list string) "the lexemes keep the prefixes and underscores"
+    [ "0b11_00"; "0o7_55" ] (lexemes "0b11_00 0o7_55");
+  check (list string) "next to operators"
+    [ "Minus"; "Int"; "Plus"; "Int" ]
+    (kinds "-0b10+0o17");
+  check (list string) "a dot before a name"
+    [ "Int"; "Dot"; "LowerIdent" ]
+    (kinds "0b1.x");
+  check (list string) "two dots" [ "Int"; "DotDot"; "Int" ] (kinds "0o1..0o7")
+
+let test_binary_and_octal_errors () =
   check string "binary with an uppercase prefix"
-    "`0B101` is not a valid number: Midnite has no binary literals yet; write \
-     `5`, or `0x5` in hexadecimal"
-    (error_message "0B101");
-  check string "binary with underscores"
-    "`0b1111_0000` is not a valid number: Midnite has no binary literals yet; \
-     write `240`, or `0xF0` in hexadecimal"
-    (error_message "0b1111_0000");
-  check string "binary with a digit that is not one"
-    "`0b102` is not a valid number: Midnite has no binary literals yet; write \
-     the number in decimal, or in hexadecimal as in `0x1F`"
-    (error_message "0b102");
-  check string "binary with no digits"
-    "`0b` is not a valid number: Midnite has no binary literals yet; write the \
-     number in decimal, or in hexadecimal as in `0x1F`"
-    (error_message "0b");
-  check string "binary that no Int holds"
-    ("`0b1" ^ String.make 64 '0'
-   ^ "` is not a valid number: Midnite has no binary literals yet; write the \
-      number in decimal, or in hexadecimal as in `0x1F`")
-    (error_message ("0b1" ^ String.make 64 '0'));
-  check string "octal"
-    "`0o17` is not a valid number: Midnite has no octal literals yet; write \
-     `15`, or `0xF` in hexadecimal"
-    (error_message "0o17");
+    "`0B11_00` is not a valid number: a binary number starts with `0b`, in \
+     lowercase; write `0b11_00`"
+    (error_message "0B11_00");
   check string "octal with an uppercase prefix"
-    "`0O17` is not a valid number: Midnite has no octal literals yet; write \
-     `15`, or `0xF` in hexadecimal"
+    "`0O17` is not a valid number: an octal number starts with `0o`, in \
+     lowercase; write `0o17`"
     (error_message "0O17");
-  check string "octal with a digit that is not one"
-    "`0o18` is not a valid number: Midnite has no octal literals yet; write \
-     the number in decimal, or in hexadecimal as in `0x1F`"
-    (error_message "0o18");
+  check string "no suggestion when the lowercase spelling is wrong too"
+    "`0O8` is not a valid number: an octal number starts with `0o`, in \
+     lowercase"
+    (error_message "0O8");
+  check string "binary with no digits"
+    "`0b` is not a valid number: a binary number has at least one digit after \
+     its `0b`, as in `0b101`"
+    (error_message "0b");
   check string "octal with no digits"
-    "`0o` is not a valid number: Midnite has no octal literals yet; write the \
-     number in decimal, or in hexadecimal as in `0x1F`"
-    (error_message "0o")
+    "`0o` is not a valid number: an octal number has at least one digit after \
+     its `0o`, as in `0o17`"
+    (error_message "0o");
+  check string "a digit outside binary"
+    "`0b102` is not a valid number: `2` is not a binary digit; those are `0` \
+     and `1`"
+    (error_message "0b102");
+  check string "a digit outside octal"
+    "`0o18` is not a valid number: `8` is not an octal digit; those are `0` to \
+     `7`"
+    (error_message "0o18");
+  check string "an exponent is not part of a binary number"
+    "`0b1e3` is not a valid number: `e` is not a binary digit; those are `0` \
+     and `1`"
+    (error_message "0b1e3");
+  check (list string) "each error stops at the next token"
+    [ "Error"; "Plus"; "Error"; "RParen" ]
+    (kinds "0b102+0o7ff)");
+  List.iter
+    (fun literal ->
+      check string literal
+        (Printf.sprintf
+           "`%s` is not a valid number: underscores can only go between digits"
+           literal)
+        (error_message literal))
+    [ "0b_1"; "0b1_"; "0b1__0"; "0o_7"; "0o7_"; "0o7__5" ];
+  check string "a point in binary"
+    "`0b1.01` is not a valid number: a binary number is an Int and has no \
+     point; a Float is written in decimal"
+    (error_message "0b1.01");
+  check string "a point in octal"
+    "`0o7.8` is not a valid number: an octal number is an Int and has no \
+     point; a Float is written in decimal"
+    (error_message "0o7.8")
+
+let test_binary_and_octal_limits () =
+  let limits prefix largest_digit length =
+    let largest = prefix ^ String.make length largest_digit in
+    check (list int64) largest [ Int64.max_int ] (ints largest);
+    check (list int64) "leading zeros do not count" [ 1L ]
+      (ints (prefix ^ String.make 64 '0' ^ "1"));
+    let too_large literal =
+      check string literal
+        (Printf.sprintf "the integer `%s` is too large; the largest Int is %s"
+           literal largest)
+        (error_message literal)
+    in
+    too_large (prefix ^ "1" ^ String.make length '0');
+    too_large (largest ^ "_00")
+  in
+  limits "0b" '1' 63;
+  limits "0o" '7' 21
 
 let test_comments () =
   let toks =
@@ -1674,8 +1717,12 @@ let () =
           test_case "hexadecimal literals" `Quick test_hexadecimal_literals;
           test_case "hexadecimal literals that are not ones" `Quick
             test_hexadecimal_errors;
-          test_case "binary and octal, as other languages write them" `Quick
-            test_binary_and_octal;
+          test_case "binary and octal literals" `Quick
+            test_binary_and_octal_literals;
+          test_case "malformed binary and octal literals" `Quick
+            test_binary_and_octal_errors;
+          test_case "the limits of Int in binary and octal" `Quick
+            test_binary_and_octal_limits;
         ] );
       ( "strings",
         [
