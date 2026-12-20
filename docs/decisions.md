@@ -117,6 +117,13 @@ at both ends as well as between characters. Counting those matches keeps
 one more part than matches, makes joining undo splitting and lets replacement
 mean split followed by join. `String.to_list` already gives just the characters.
 
+**Why let the closing quotes set the indentation?** If the least-indented
+line set the margin, adding one line could change every other line of a
+multiline string. The closing `"""` gives the reader a visible left edge.
+Joining lines with `\n` rather than ending each with one avoids an extra
+empty part when splitting on `\n`, or a blank line with `Console.write_line`.
+An empty line before the closing quotes asks for a final newline.
+
 ## Modules and examples
 
 **Imports and compatibility.** With no shadowing, importing everything would
@@ -206,9 +213,8 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   Should packages or the library have a namespace? And `Option.to_result`
   and `Result.to_option` in their natural homes would create an import cycle.
 - **Text.** Who supplies and versions Unicode data for casing, normalisation
-  and grapheme boundaries? For `"""`, how much indentation and which initial
-  newline should be removed? Would interpolation earn a second spelling of
-  `<>` if the expression inside had to be a `String`?
+  and grapheme boundaries? Would interpolation earn a second spelling of `<>`
+  if the expression inside had to be a `String`?
 - **Call sites.** Is `~` worth keeping beside `=` for the unambiguous `~width`
   shorthand? Are parameters and record patterns where no shadowing costs too
   much? Real pipelines and callbacks are better tests than isolated calls.

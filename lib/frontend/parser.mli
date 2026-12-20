@@ -162,6 +162,10 @@ val parse_program :
     are each in source order. *)
 
 val parse_expression :
-  filename:string -> string -> (Ast.expr, Diagnostics.t) result
+  ?padding:Location.span list ->
+  filename:string ->
+  string ->
+  (Ast.expr, Diagnostics.t) result
 (** [parse_expression ~filename source] parses [source] as one complete
-    expression followed by the end of the input. *)
+    expression followed by the end of the input. For an example, [padding]
+    preserves the positions in the original file as in {!Lexer.create}. *)

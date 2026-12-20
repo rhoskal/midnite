@@ -22,10 +22,12 @@
     as the language does not write it, [1e3], [1.0E3], [1.0e+3] and [1.0e], each
     with what to write instead.
 
-    A string literal is one token that holds the text its escapes stand for. A
-    literal with a mistake in it is one error token, located at the mistake: at
-    the escape that is not one, at the [$\{] that tries to put a value into the
-    text, or at the opening quote when the line ends before the string does.
+    A string literal is one token that holds the text its escapes stand for. In
+    a multiline string the lexer removes the indentation of the closing triple
+    quotes and joins the lines between the delimiters with [\n]. A literal with
+    a mistake in it is one error token, located at the mistake: at a bad escape,
+    a line that needs more indentation or the opening quotes of an unclosed
+    string.
 
     One character between single quotes, or one escape, is a [Char] token that
     holds the character. Anything else between single quotes is one error token:
@@ -63,10 +65,13 @@ type t
     This is a mutable cursor over the source input, tracking the current
     position, line, and column. *)
 
-val create : string -> string -> t
+val create : ?padding:Location.span list -> string -> string -> t
 (** [create source filename] initializes a new lexer over [source].
 
-    The [filename] is used for location tracking in generated tokens. *)
+    The [filename] is used for location tracking in generated tokens. When
+    reading an example, [padding] gives spans of blanks immediately after line
+    breaks that preserve byte offsets but precede column one. The lexer skips
+    them even inside a multiline string. *)
 
 val copy : t -> t
 (** [copy lexer] is a second lexer at the same place in the same source.
@@ -108,6 +113,10 @@ val next_token : t -> Token.token
 
     This function is suitable for streaming use, where tokens are consumed
     incrementally by a parser. *)
+
+val last_token_line : t -> int
+(** [last_token_line lexer] is the line where the last token ended, or zero
+    before the first token. A multiline string starts on an earlier line. *)
 
 val take_comments : t -> comment list
 (** [take_comments lexer] returns the plain comments skipped since the last

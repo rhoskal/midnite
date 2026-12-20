@@ -98,29 +98,24 @@ let replaced ~old ~by text =
   Buffer.contents buffer
 
 let parse (example : t) =
-  (* The lines of the example where they are in their file, with blanks and
-     line breaks in place of everything else, so that the parser gives every
-     token the place it has there: as many bytes in front of a line as the
-     file has, as many line breaks, and after the last of those as many
-     characters as stand in front of the text on its line. Those are blanks
-     and the [##], so a character is a byte there. *)
+  (* Keep the line, column and byte offset of each line of the example.
+     The blanks in place of the [##] count towards the column. Extra bytes
+     for omitted lines, trailing blanks and CRLF don't: padding the previous
+     line with them would add spaces to a multiline string. *)
   let source = Buffer.create 256 in
-  let at = ref 0 and on_line = ref 1 in
+  let padding = ref [] and on_line = ref 1 in
   List.iter
     (fun (line : string Ast.located) ->
+      let { Location.line = number; column } = line.location.position in
+      Buffer.add_string source (String.make (number - !on_line) '\n');
+      let here = Buffer.length source in
       let start = line.location.span.start in
-      let breaks = line.location.position.line - !on_line in
-      if breaks = 0 then
-        Buffer.add_string source (String.make (start - !at) ' ')
-      else begin
-        let lead = line.location.position.column - 1 in
-        Buffer.add_string source (String.make (start - !at - breaks - lead) ' ');
-        Buffer.add_string source (String.make breaks '\n');
-        Buffer.add_string source (String.make lead ' ')
-      end;
+      let left = start - (column - 1) in
+      if here < left then
+        padding := { Location.start = here; stop = left } :: !padding;
+      Buffer.add_string source (String.make (start - here) ' ');
       Buffer.add_string source line.node;
-      at := start + String.length line.node;
-      on_line := line.location.position.line)
+      on_line := number)
     example.lines;
   (* The source ends where the example does, and that is what a message says
      of it. *)
@@ -134,5 +129,5 @@ let parse (example : t) =
         message = ends diagnostic.message;
         hint = Option.map ends diagnostic.hint;
       })
-    (Parser.parse_expression ~filename:example.location.filename
-       (Buffer.contents source))
+    (Parser.parse_expression ~padding:!padding
+       ~filename:example.location.filename (Buffer.contents source))

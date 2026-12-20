@@ -1,4 +1,5 @@
 open Common
+module Padding = Map.Make (Int)
 
 type comment = { text : string; location : Location.t; after_code : bool }
 type doc_line = { text : string; location : Location.t; after_code : bool }
@@ -6,10 +7,11 @@ type doc_line = { text : string; location : Location.t; after_code : bool }
 type t = {
   source : string;
   filename : string;
+  padding : int Padding.t; (* bytes before column one in examples *)
   mutable position : int; (* current byte index *)
   mutable line : int; (* 1-based *)
   mutable column : int; (* 1-based *)
-  mutable token_line : int; (* the line of the last token, 0 before the first *)
+  mutable token_line : int; (* where the last token ends, 0 before the first *)
   (* Comments since they were last taken, the last one first. Only the
      formatter needs the text of a plain comment, so [take_comments] copies it. *)
   mutable comments : (Location.t * bool) list;
@@ -17,12 +19,18 @@ type t = {
 }
 
 (* Where a token started, captured before its characters are consumed. *)
-type mark = { offset : int; start_column : int }
+type mark = { offset : int; start_line : int; start_column : int }
 
-let create source filename =
+let create ?(padding = []) source filename =
+  let padding =
+    List.fold_left
+      (fun map { Location.start; stop } -> Padding.add start stop map)
+      Padding.empty padding
+  in
   {
     source;
     filename;
+    padding;
     position = 0;
     line = 1;
     column = 1;
@@ -32,6 +40,7 @@ let create source filename =
   }
 
 let copy lexer = { lexer with position = lexer.position }
+let last_token_line lexer = lexer.token_line
 let is_digit c = '0' <= c && c <= '9'
 let is_letter c = ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
 let is_ident_char c = is_letter c || is_digit c || c = '_'
@@ -44,17 +53,29 @@ let peek lexer offset =
   let index = lexer.position + offset in
   if index < String.length lexer.source then Some lexer.source.[index] else None
 
-(* Tokens never span lines, so advancing only moves the column. [count] is a
-   number of bytes, each of them a character of its own. *)
+(* Move past [count] single-byte characters on the current line. *)
 let advance lexer count =
   lexer.position <- lexer.position + count;
   lexer.column <- lexer.column + count
 
+(* Column one after the [\n] at [offset]. Reading ahead for a closing
+   delimiter must skip the same padding as advancing the cursor does. *)
+let after_newline lexer offset =
+  let start = offset + 1 in
+  Option.value (Padding.find_opt start lexer.padding) ~default:start
+
+let newline lexer =
+  lexer.position <- after_newline lexer lexer.position;
+  lexer.line <- lexer.line + 1;
+  lexer.column <- 1
+
+let character_width lexer =
+  Uchar.utf_decode_length (String.get_utf_8_uchar lexer.source lexer.position)
+
 (* Move past one character, which can be several bytes long. A column is a
    character, so that a diagnostic lines up under text that is not ASCII. *)
 let advance_character lexer =
-  let decoded = String.get_utf_8_uchar lexer.source lexer.position in
-  lexer.position <- lexer.position + Uchar.utf_decode_length decoded;
+  lexer.position <- lexer.position + character_width lexer;
   lexer.column <- lexer.column + 1
 
 let advance_while lexer predicate =
@@ -67,9 +88,9 @@ let advance_while lexer predicate =
   in
   loop ()
 
-(* Whether the line ends at the cursor, or the file does. *)
-let at_line_end lexer =
-  match (peek lexer 0, peek lexer 1) with
+(* Whether the line or file ends [offset] bytes ahead of the cursor. *)
+let at_line_end ?(offset = 0) lexer =
+  match (peek lexer offset, peek lexer (offset + 1)) with
   | None, _ | Some '\n', _ | Some '\r', (Some '\n' | None) -> true
   | _ -> false
 
@@ -117,9 +138,7 @@ let rec skip_trivia lexer =
       advance lexer 1;
       skip_trivia lexer
   | Some '\n' ->
-      lexer.position <- lexer.position + 1;
-      lexer.line <- lexer.line + 1;
-      lexer.column <- 1;
+      newline lexer;
       skip_trivia lexer
   | Some '#' -> (
       match (peek lexer 1, peek lexer 2) with
@@ -147,17 +166,22 @@ let take_docs lexer =
   lexer.docs <- [];
   docs
 
-let mark lexer = { offset = lexer.position; start_column = lexer.column }
+let mark lexer =
+  {
+    offset = lexer.position;
+    start_line = lexer.line;
+    start_column = lexer.column;
+  }
 
-(* Build the token that runs from [start] to the byte offset [stop], on the
-   line the cursor is on. [kind_of] receives the token's text. *)
+(* Build the token that runs from [start] to the byte offset [stop]. Its
+   location starts at the mark, but a comment can follow its last line. *)
 let between lexer start stop kind_of =
   let lexeme = String.sub lexer.source start.offset (stop - start.offset) in
   let location =
     {
       Location.filename = lexer.filename;
       span = { start = start.offset; stop };
-      position = { line = lexer.line; column = start.start_column };
+      position = { line = start.start_line; column = start.start_column };
     }
   in
   lexer.token_line <- lexer.line;
@@ -594,18 +618,48 @@ let character_of_number ~written digits =
 let not_closed_number written =
   Printf.sprintf "`%s` is missing its closing `}`, as in `\\u{1F600}`" written
 
-(* A string literal. It ends on the line it starts on. One literal is one
-   token whatever is wrong inside it: the scan goes on to the closing quote,
-   and the token is then an error about the first flaw, located at that flaw
-   and not at the whole literal. *)
+let triple_quotes lexer offset =
+  peek lexer offset = Some '"'
+  && peek lexer (offset + 1) = Some '"'
+  && peek lexer (offset + 2) = Some '"'
+
+(* Look ahead at line starts so we can skip the indentation before reading
+   escapes. A [\n] in the text doesn't start a source line. If there's no
+   closing delimiter, the scan will report it at the opening quotes. *)
+let string_indentation lexer =
+  let rec seek from =
+    match String.index_from_opt lexer.source from '\n' with
+    | None -> 0
+    | Some break ->
+        let left = after_newline lexer break - lexer.position in
+        let first = past_blanks lexer left in
+        if triple_quotes lexer first then first - left
+        else seek (lexer.position + first)
+  in
+  seek lexer.position
+
+(* Either spelling of a string is one token. Read to the closing quotes even
+   after a mistake, but point the error token at the first mistake alone. *)
 let string lexer =
   let start = mark lexer in
-  advance lexer 1;
+  let multiline = triple_quotes lexer 0 in
+  advance lexer (if multiline then 3 else 1);
   let text = Buffer.create 16 in
   let flaw = ref None in
-  let wrong from message =
-    if Option.is_none !flaw then
-      flaw := Some { from; upto = lexer.position; message }
+  let wrong ?(upto = lexer.position) from message =
+    if Option.is_none !flaw then flaw := Some { from; upto; message }
+  in
+  let indentation =
+    if not multiline then 0
+    else begin
+      advance lexer (past_blanks lexer 0);
+      if at_line_end lexer then string_indentation lexer
+      else begin
+        wrong ~upto:(start.offset + 3) start
+          {|the opening `"""` ends its line; start the text on the next line|};
+        0
+      end
+    end
   in
   (* [\u{…}], with the cursor on the backslash. *)
   let unicode_escape from =
@@ -643,9 +697,10 @@ let string lexer =
     | Some 'u' when peek lexer 2 = Some '{' -> unicode_escape from
     | _ ->
         advance lexer 1;
-        (* A backslash that ends the line leaves a string that is not closed,
-           which is what gets reported. *)
-        if not (at_line_end lexer) then begin
+        if at_line_end lexer then
+          wrong from
+            {|a `\` cannot continue a string on the next line; write `\\` for a backslash|}
+        else begin
           let letter = peek lexer 0 in
           advance_character lexer;
           let digits_from = lexer.position in
@@ -662,11 +717,17 @@ let string lexer =
         end
   in
   let rec closes () =
-    if at_line_end lexer then false
+    if at_line_end lexer then multiline && next_line ()
     else
       match (peek lexer 0, peek lexer 1) with
-      | Some '"', _ ->
+      | Some '"', _ when not multiline ->
           advance lexer 1;
+          true
+      | Some '"', _ when triple_quotes lexer 0 ->
+          let from = mark lexer in
+          advance lexer 3;
+          wrong from
+            {|the closing `"""` starts a line; move it below the text, or write `\"""` for three quotes|};
           true
       | Some '\\', _ ->
           escape ();
@@ -695,21 +756,55 @@ let string lexer =
           let from = mark lexer in
           let decoded = String.get_utf_8_uchar lexer.source lexer.position in
           let length = Uchar.utf_decode_length decoded in
-          Buffer.add_string text (String.sub lexer.source lexer.position length);
+          Buffer.add_substring text lexer.source lexer.position length;
           advance_character lexer;
           if not (Uchar.utf_decode_is_valid decoded) then
             wrong from "this string holds a byte that is not UTF-8 text";
           closes ()
+  and next_line () =
+    if peek lexer 0 = Some '\r' then advance lexer 1;
+    if peek lexer 0 <> Some '\n' then false
+    else begin
+      newline lexer;
+      let blanks = past_blanks lexer 0 in
+      if triple_quotes lexer blanks then begin
+        advance lexer (blanks + 3);
+        true
+      end
+      else begin
+        (* Join the content lines, including empty ones. Neither delimiter
+           contributes a line break. *)
+        if lexer.line > start.start_line + 1 then Buffer.add_char text '\n';
+        if at_line_end ~offset:blanks lexer then advance lexer blanks
+        else if blanks >= indentation then advance lexer indentation
+        else begin
+          advance lexer blanks;
+          wrong
+            ~upto:(lexer.position + character_width lexer)
+            (mark lexer)
+            (Printf.sprintf
+               "this line needs to start in column %d or further right; indent \
+                it or move the closing `\"\"\"` to the left"
+               (indentation + 1))
+        end;
+        closes ()
+      end
+    end
   in
-  if not (closes ()) then
+  let closed = closes () in
+  if (not closed) && not multiline then
     finish lexer start (fun _ ->
         Token.Error
-          "this string is not closed; a string ends on the line it starts on, \
-           and a line break in it is written `\\n`")
+          "this string is not closed; close it on this line and write line \
+           breaks as `\\n`, or use `\"\"\"` for a multiline string")
   else
     match !flaw with
     | Some { from; upto; message } ->
         between lexer from upto (fun _ -> Token.Error message)
+    | None when not closed ->
+        between lexer start (start.offset + 3) (fun _ ->
+            Token.Error
+              {|this multiline string is not closed; start a line with `"""` to close it|})
     | None -> finish lexer start (fun _ -> Token.String (Buffer.contents text))
 
 (* What stands between the quotes of a [Char] literal: a character as it is,
@@ -1010,14 +1105,6 @@ let next_token lexer =
   | Some '0', Some ('o' | 'O') -> based_number lexer octal
   | Some c, _ when is_digit c -> number lexer
   | Some c, _ when is_letter c || c = '_' -> identifier lexer
-  | Some '"', Some '"' when peek lexer 2 = Some '"' ->
-      let start = mark lexer in
-      advance lexer 3;
-      finish lexer start (fun _ ->
-          Token.Error
-            "a string that spans lines, written with `\"\"\"`, is not built \
-             yet; a string ends on the line it starts on, and a line break in \
-             it is written `\\n`")
   | Some '"', _ -> string lexer
   | Some (('\'' | '`') as quote), _ -> quoted lexer quote
   | Some '+', Some '.' -> fixed lexer 2 Token.PlusDot

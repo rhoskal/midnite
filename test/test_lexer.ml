@@ -718,8 +718,8 @@ let test_string_interpolation () =
 
 let test_string_that_is_not_closed () =
   let not_closed =
-    "this string is not closed; a string ends on the line it starts on, and a \
-     line break in it is written `\\n`"
+    "this string is not closed; close it on this line and write line breaks as \
+     `\\n`, or use `\"\"\"` for a multiline string"
   in
   check string "at the end of the file"
     (Printf.sprintf "8: `\"hello`: %s" not_closed)
@@ -731,16 +731,96 @@ let test_string_that_is_not_closed () =
     [ "Error"; "Int" ] (kinds "\"hello\r\n1");
   check string "a backslash at the end of the line"
     (Printf.sprintf "1: `\"hello\\`: %s" not_closed)
-    (string_error "\"hello\\\n");
-  check string "three quotes, for a string that spans lines"
-    "1: `\"\"\"`: a string that spans lines, written with `\"\"\"`, is not \
-     built yet; a string ends on the line it starts on, and a line break in it \
-     is written `\\n`"
-    (match tokens "\"\"\"" with
-    | [ ({ kind = Token.Error message; _ } as tok) ] ->
-        Printf.sprintf "%d: `%s`: %s" tok.location.position.column tok.lexeme
-          message
-    | _ -> fail "expected a single error token")
+    (string_error "\"hello\\\n")
+
+(* A multiline literal with its closing quotes in column three. *)
+let indented_string lines = "\"\"\"\n" ^ lines ^ "\n  \"\"\""
+
+let test_multiline_strings () =
+  check string "no lines" "" (string_value "\"\"\"\n\"\"\"");
+  check string "one line" "text" (string_value (indented_string "  text"));
+  check string "the closing quotes set the indentation, not the shortest line"
+    "  a\n b  "
+    (string_value (indented_string "    a\n   b  "));
+  check string "a blank line at either end adds a newline" "\na\nb\n"
+    (string_value (indented_string "\n  a\n  b\n"));
+  check string "blank lines need no indentation and keep no blanks" "a\n\n\nb"
+    (string_value (indented_string "  a\n \n   \t\n  b"));
+  check string "one or two quotes are text; escape the first of three"
+    "say \"hi\" or \"\"\n\"\"\""
+    (string_value (indented_string "  say \"hi\" or \"\"\n  \\\"\"\""));
+  check string "escapes are read after indentation" "a\nb\t\\\r😀"
+    (string_value (indented_string {|  a\nb\t\\\r\u{1F600}|}))
+
+let test_multiline_locations () =
+  let literal = "\"\"\" \t\r\n\t## café\r\n\t# two\r\n\t\"\"\"" in
+  let lexer = Lexer.create ("  " ^ literal ^ " # after\r\nx") "test.nite" in
+  let tok = Lexer.next_token lexer in
+  (match tok.kind with
+  | String text -> check string "CRLF and hashes" "## café\n# two" text
+  | _ -> fail "expected a string");
+  check string "source as written" literal tok.lexeme;
+  check (pair int int) "opening quotes" (1, 3)
+    (tok.location.position.line, tok.location.position.column);
+  check (pair int int) "span in bytes"
+    (2, 2 + String.length literal)
+    (tok.location.span.start, tok.location.span.stop);
+  let next = Lexer.next_token lexer in
+  check (pair int int) "after the string" (5, 1)
+    (next.location.position.line, next.location.position.column);
+  check int "no doc comment" 0 (List.length (Lexer.take_docs lexer));
+  match Lexer.take_comments lexer with
+  | [ comment ] ->
+      check string "only the comment after the quotes" "# after" comment.text;
+      check bool "after code on the closing line" true comment.after_code
+  | _ -> fail "expected one comment"
+
+let test_multiline_errors () =
+  let error name source where message =
+    match tokens source with
+    | [ { kind = Token.Error actual; lexeme; location } ] ->
+        check (triple int int string) name where
+          (location.position.line, location.position.column, lexeme);
+        check string name message actual
+    | _ -> fail ("expected one error for: " ^ source)
+  in
+  error "text after the opening quotes" {|"""hello"""|} (1, 1, {|"""|})
+    {|the opening `"""` ends its line; start the text on the next line|};
+  error "text before the closing quotes" "\"\"\"\n  hi\"\"\"" (2, 5, {|"""|})
+    {|the closing `"""` starts a line; move it below the text, or write `\"""` for three quotes|};
+  error "missing closing quotes" "\n  \"\"\"\n  one\n  two" (2, 3, {|"""|})
+    {|this multiline string is not closed; start a line with `"""` to close it|};
+  error "not enough indentation"
+    (indented_string "  one\n é")
+    (3, 2, "é")
+    "this line needs to start in column 3 or further right; indent it or move \
+     the closing `\"\"\"` to the left";
+  error "a backslash cannot join lines"
+    (indented_string "  a\\\n  b")
+    (2, 4, "\\")
+    {|a `\` cannot continue a string on the next line; write `\\` for a backslash|};
+  error "no interpolation"
+    (indented_string "  hé ${x}")
+    (2, 6, "${") (error_message {|"${x}"|});
+  error "a tab in the text" (indented_string "  a\tb") (2, 4, "\t")
+    (error_message "\"a\tb\"");
+  error "not UTF-8"
+    (indented_string "  a\xff")
+    (2, 4, "\xff")
+    (error_message "\"a\xff\"")
+
+let test_multiline_recovery () =
+  match tokens (indented_string "  a\n  é\\q\n  #{x}" ^ ")") with
+  | [
+   { kind = Token.Error message; lexeme; location };
+   { kind = RParen; location = after; _ };
+  ] ->
+      check string "first mistake" (error_message {|"\q"|}) message;
+      check (triple int int string) "where it was written" (3, 4, "\\q")
+        (location.position.line, location.position.column, lexeme);
+      check (pair int int) "just after the closing quotes" (5, 6)
+        (after.position.line, after.position.column)
+  | _ -> fail "expected one error and a closing parenthesis"
 
 let test_string_raw_characters () =
   check string "a tab" "3: `\t`: a tab in a string is written `\\t`"
@@ -1764,6 +1844,12 @@ let () =
             test_string_interpolation;
           test_case "a string that is not closed" `Quick
             test_string_that_is_not_closed;
+          test_case "multiline strings" `Quick test_multiline_strings;
+          test_case "multiline locations and comments" `Quick
+            test_multiline_locations;
+          test_case "multiline errors" `Quick test_multiline_errors;
+          test_case "after a malformed multiline string" `Quick
+            test_multiline_recovery;
           test_case "characters that need an escape" `Quick
             test_string_raw_characters;
           test_case "quotes from other languages" `Quick
