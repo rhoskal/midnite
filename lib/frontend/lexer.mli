@@ -10,14 +10,15 @@
     The lexer never fails. Input it cannot make sense of becomes a [Token.Error]
     token carrying a message, and lexing continues after it.
 
-    A number is an [Int] token or a [Float] token that holds its value. [0x1F]
-    is an [Int] written in hexadecimal, and [1.5e-3] a [Float] with an exponent.
-    A number with a mistake in it is one error token: letters right after it, an
-    underscore that is not between two digits, an [Int] that is too large, and a
-    [Float] that is beyond the largest one or too small to tell from zero. So is
-    what other languages write for a number in another base, [0X1F], [0b101],
-    [0o17] and [0x1.8], and an exponent as the language does not write it,
-    [1e3], [1.0E3], [1.0e+3] and [1.0e], each with what to write instead.
+    A number is an [Int] token or a [Float] token that holds its value. [0b101],
+    [0o17] and [0x1F] are [Int]s in binary, octal and hexadecimal, and [1.5e-3]
+    is a [Float] with an exponent. A number with a mistake in it is one error
+    token: a digit outside its base, letters right after it, an underscore that
+    is not between two digits, an [Int] that is too large, or a [Float] that is
+    beyond the largest one or too small to tell from zero. So is a number with
+    an uppercase prefix or a point after a prefix, as in [0B101], [0O17], [0X1F]
+    and [0x1.8], and an exponent as the language does not write it, [1e3],
+    [1.0E3], [1.0e+3] and [1.0e], each with what to write instead.
 
     A string literal is one token that holds the text its escapes stand for. A
     literal with a mistake in it is one error token, located at the mistake: at

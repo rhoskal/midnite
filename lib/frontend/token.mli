@@ -6,7 +6,7 @@
 (** The kind / shape of a token produced by the lexer. *)
 type token_kind =
   | Int of int64
-      (** An integer literal such as [42], [1_000] or, in hexadecimal, [0x1F].
+      (** An integer literal such as [42], [1_000], [0b101], [0o17] or [0x1F].
           The payload is the number, however it is written. *)
   | Float of float
       (** A float literal such as [3.14] or, with an exponent, [1.5e-3]. The

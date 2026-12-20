@@ -1510,6 +1510,8 @@ let () =
           test_case "int power" `Quick (accepts "Int" "main = 2 ^ 10");
           test_case "an Int in hexadecimal" `Quick
             (accepts "Int" "main = 0x1F + -0x10 * 2");
+          test_case "all four bases have one type" `Quick
+            (accepts "Int" "main = 0b1111_0000 + 0o17 - 0xFF + 1");
           test_case "an Int in hexadecimal is not a Float" `Quick
             (rejects "1:8: `+.` needs a Float on each side, but this is an Int"
                "main = 0x10 +. 1.0");
@@ -8021,6 +8023,10 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "an Int in hexadecimal is the number that it writes" `Quick
             (rejects "1:39: this branch can never be chosen"
                "fun f(n) = match n with | 0x41 -> 1 | 65 -> 2 | _ -> 3 end\n\
+                main = 1");
+          test_case "an octal pattern covers the same Int in binary" `Quick
+            (rejects "1:39: this branch can never be chosen"
+               "fun f(n) = match n with | 0o17 -> 1 | 0b1111 -> 2 | _ -> 3 end\n\
                 main = 1");
           test_case "a message writes an Int in decimal, however it is written"
             `Quick

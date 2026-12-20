@@ -83,7 +83,7 @@ main : Int
 
 | Type | Literals | Notes |
 |---|---|---|
-| `Int` | `42`, `1_000_000`, `-7`, `0x1F` | Underscores may sit between digits. `0x` starts a number in hexadecimal. |
+| `Int` | `42`, `1_000_000`, `-7`, `0b101`, `0o17`, `0x1F` | Underscores may sit between digits in any base. |
 | `Float` | `3.14`, `1_000.5`, `-1.5`, `1.0e3` | Needs digits on both sides of the point. An exponent can follow them. |
 | `Bool` | `True`, `False` | Declared as `type Bool = True \| False` before every program. |
 | `String` | `"hello"`, `""`, `"a\nb"` | Text. See [strings](#strings). |
@@ -95,27 +95,29 @@ itself. The functions of [`Int` and `Float`](#int-and-float) convert between
 them. A `Char` is neither a `String` nor an `Int`, and its
 [functions](#characters) convert it.
 
-An `Int` is written in decimal, or in hexadecimal after `0x`: `0x1F` is `31`.
+An `Int` is written in decimal, in binary after `0b`, in octal after `0o`
+or in hexadecimal after `0x`. `255`, `0b1111_1111`, `0o377` and `0xFF` are
+four ways to write the same number.
 
-- **The `x` is lowercase, and the digits are in either case,** as
-  [`\u{…}`](#strings) takes them: `0xff` and `0xFF` are both `255`, and
-  `0XFF` is an error.
-- **Underscores sit between digits there too:** `0xFF_FF`, and neither
-  `0x_FF` nor `0xFF_`.
-- **It is an `Int` like any other.** It is a [pattern](#patterns) wherever a
-  number in decimal is one, the `-` in front of `-0x10` is the
-  [minus](#operators) in front of any other number, and it is as large as an
-  `Int` can be. There is no `Float` in hexadecimal: `0x1.8` is an error.
-- **Only a literal is in hexadecimal.** `midnite run` and `Int.to_string`
+- **The prefix is lowercase and at least one digit follows it.** Binary
+  takes `0` and `1`, octal takes `0` to `7`, and hexadecimal takes `0` to
+  `9` and `a` to `f` in either case, as [`\u{…}`](#strings) does. `0xff`
+  and `0xFF` are both `255`. `0B101`, `0O17` and `0XFF` are errors.
+- **A zero alone does not change the base.** `010` is ten, and `0o10` is
+  eight.
+- **Underscores sit between digits:** `0b1111_0000`, `0o7_55`, `0xFF_FF`,
+  but not `0b_1`, `0o7__5` or `0xFF_`.
+- **It is an `Int` like any other.** A [pattern](#patterns) matches the
+  number however it was written: `0o17` matches `0b1111`. The `-` in
+  `-0b10` is the usual [minus](#operators), and the [limits](#numbers) are
+  the same in every base. A `Float` is always in decimal: `0b1.1`, `0o7.5`
+  and `0x1.8` are errors.
+- **Only a literal takes a prefix.** `midnite run` and `Int.to_string`
   write an `Int` in decimal, and
-  [`String.to_int("0x1F")`](#reading-a-number) is `None`. A message of the
+  [`String.to_int("0o17")`](#reading-a-number) is `None`. A message of the
   compiler that is about the number and not about how it is written, such
   as the one for a branch that can never be chosen, writes it in decimal
   too.
-- **There is no other base.** `0b101` and `0o17`, as other languages write a
-  number in binary and in octal, are errors that give the number in decimal
-  and in hexadecimal: `5` or `0x5`, and `15` or `0xF`. A zero in front of a
-  number in decimal means nothing: `010` is ten.
 
 A `Float` can have an exponent after its digits: `1.0e3` is `1000.0`, and
 `2.5e-3` is `0.0025`.
@@ -1991,7 +1993,7 @@ end
 |---|---|
 | `Circle(radius)`, `Leaf`, `True` | A value built by that constructor, if each pattern in the parentheses matches the part in its place |
 | `Rectangle(width = w, height)`, `Rectangle(width, _)` | The same for a constructor that [names its data](#named-data): each part by the name of its field, in order |
-| `0`, `42`, `-1` | That `Int` |
+| `0`, `42`, `-1`, `0b101`, `0o17`, `0x1F` | That `Int` |
 | `"hello"`, `""` | That `String` |
 | `"http:" <> rest`, `"#" <> _` | A `String` that [starts with those characters](#a-pattern-for-the-start-of-a-string). The name is the rest of it, which may be `""` |
 | `'a'`, `'\n'` | That [`Char`](#characters) |
@@ -3834,15 +3836,15 @@ main = [third_number("a, b, 30"), third_number("a, b, c"), third_number("a, b")]
 | `"1e3"`, `"1E+3"` | `None` | `Some(1000.0)` |
 | `".5"`, `"5."` | `None` | `None` |
 | `""`, `"-"`, `"+5"`, `" 42"`, `"42 "` | `None` | `None` |
-| `"1_000"`, `"1,000"`, `"0x1F"` | `None` | `None` |
+| `"1_000"`, `"1,000"`, `"0b101"`, `"0o17"`, `"0x1F"` | `None` | `None` |
 | `"\u{664}\u{662}"`, which is 42 in Arabic digits | `None` | `None` |
 | `"NaN"`, `"Infinity"` | `None` | `None` |
 
 - **`String.to_int` reads a `-` or none, then one digit or more from `0` to
-  `9`, and nothing else.** No `+`, no space, no `_` between the digits, no
-  `0x`, and no digit of another script, though a
-  [literal](#types-and-literals) takes a `_` and a `0x`. Zeros in front are
-  read, and they never mean another base.
+  `9`, and nothing else.** No `+`, no space and no digit of another script.
+  Unlike a [literal](#types-and-literals), the text takes no `_` between
+  digits and no `0b`, `0o` or `0x`. Zeros in front are read, and they never
+  mean another base.
 - **`String.to_float` reads the same, then a point with digits after it or
   none, then an exponent or none.** A point has a digit on each side, as in
   a literal. An exponent is an `e` or an `E`, a `+`, a `-` or neither, and
@@ -4058,6 +4060,8 @@ pattern     = pattern "::" pattern
 part        = [ lower "=" ] pattern ;
 
 int         = digit { [ "_" ] digit }
+            | "0b" bit { [ "_" ] bit }
+            | "0o" oct { [ "_" ] oct }
             | "0x" hex { [ "_" ] hex } ;
 float       = digit { [ "_" ] digit } "." digit { [ "_" ] digit }
               [ "e" [ "-" ] digit { digit } ] ;
@@ -4078,10 +4082,10 @@ space between the two. The
 [matches every value](#patterns-in-a-let) and is `Unit` or names at least
 one part. Before `<-` it is `Some(pattern)` or `Ok(pattern)`, with or without
 the module in front, and [matches every success](#fallible-bindings).
-A `digit` is one of `0` to `9`, and a `hex` is a `digit` or a
-letter from `a` to `f`, in either case. No
-letter, digit or `_` follows an `int` or a `float` directly, and a `float`
-is a number that a `Float` holds. A
+A `digit` is one of `0` to `9`, a `bit` is `0` or `1`, an `oct` is one of
+`0` to `7`, and a `hex` is a `digit` or a letter from `a` to `f`, in either
+case. No letter, digit or `_` follows an `int` or a `float` directly, and a
+`float` is a number that a `Float` holds. A
 `character` is any character but `\`, a line break and the other control
 characters, and but the quote that would end the literal: a `"` in a
 `string` and a `'` in a `char`. In a `string`, `$` or `#` cannot be followed
@@ -4159,7 +4163,7 @@ ignore it.
 | A foreign function used as a value | An arrow function around what a call compiles to, such as `(x) => $round(x)` |
 | `if` | `? :`, or an `if` statement when a branch holds a `let`, a `match` or a call that goes round the loop |
 | `Int`, `Float` | JavaScript number |
-| An `Int` in hexadecimal, `0x1F` | The number in decimal, `31` |
+| An `Int` in binary, octal or hexadecimal, `0b1111_1111`, `0o377` or `0xFF` | The number in decimal, `255` |
 | A `Float` with an exponent, `1.5e3`, `1.0e21` | The number as JavaScript takes it, in the fewest digits: `1500.0`, `1e+21` |
 | `True`, `False` | `true`, `false` |
 | `String` | JavaScript string, with a literal written in double quotes |
@@ -4233,10 +4237,10 @@ brings `midnite/List.mjs`, and with it `midnite/Option.mjs` and
 
 Limits that come from the JavaScript backend, not from the language:
 
-- An `Int` is exact only up to 2^53 - 1. A larger integer literal is a compile
-  error, in decimal or in hexadecimal, where the largest is
-  `0x1F_FFFF_FFFF_FFFF`; arithmetic that grows past it silently loses
-  precision, which `^` makes easy to reach (`10 ^ 21` prints as `1e+21`).
+- An `Int` is exact only up to 2^53 - 1, or `0x1F_FFFF_FFFF_FFFF`. A larger
+  integer literal is a compile error in any base. Arithmetic that grows past
+  it silently loses precision, which `^` makes easy to reach (`10 ^ 21`
+  prints as `1e+21`).
 - An `Int` pattern follows the same limit as an `Int` literal, and so does
   [`String.to_int`](#reading-a-number): a text that writes an integer beyond
   2^53 - 1 reads as `None`.
@@ -4499,13 +4503,11 @@ Type aliases, patterns in place of a parameter, conditions and alternatives
 on a branch of a `match`, an operator that makes one function of two, putting
 a value into a string literal, packages, foreign functions that a program
 declares, how the JavaScript backend holds an `Int` of
-[64 bits](#numbers), and operations on the bits of an
-`Int`, with the literals in binary and in octal that belong with them. In
-the library: sorting a list, turning an `Option` into a `Result` or back,
-and what takes Unicode's
-tables, which is changing the case of a `String`, saying whether a `Char` is
-a letter, and finding what a reader sees as one character. There are no
-tuples: a [pair](#pair) holds two values, and more belong
+[64 bits](#numbers), and operations on the bits of an `Int`. In the
+library: sorting a list, turning an `Option` into a `Result` or back, and
+what takes Unicode's tables: changing the case of a `String`, saying whether
+a `Char` is a letter, and finding what a reader sees as one character.
+There are no tuples: a [pair](#pair) holds two values, and more belong
 in a type that [names each one](#named-data). `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a
 [function that returns a `Bool`](#predicates). In a

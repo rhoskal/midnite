@@ -144,25 +144,9 @@ main : Int =
   factorial(5) + sum_of_squares(3, 4)
 |})
 
-let test_integer_too_large_for_javascript () =
-  check string "largest exact integer" "9007199254740991"
-    (expression "9007199254740991");
-  match
-    Codegen.generate_program
-      (checked_program [ ("test.nite", "main = 9007199254740992") ])
-  with
-  | Ok _ -> fail "an inexact integer literal was accepted"
-  | Error diagnostic ->
-      check string "message"
-        "the integer 9007199254740992 is too large for the JavaScript backend"
-        diagnostic.message;
-      check int "column" 8 diagnostic.location.position.column
-
-(* A number in hexadecimal has the same limit, and the message says it in
-   decimal, as every other message about an [Int] does. *)
-let test_hexadecimal_too_large_for_javascript () =
-  check string "largest exact integer" "9007199254740991"
-    (expression "0x1F_FFFF_FFFF_FFFF");
+(* Every base has the same limit, and the message gives the number in decimal. *)
+let test_integer_limit largest too_large () =
+  check string "largest exact integer" "9007199254740991" (expression largest);
   let rejected what source column =
     match
       Codegen.generate_program (checked_program [ ("test.nite", source) ])
@@ -174,27 +158,11 @@ let test_hexadecimal_too_large_for_javascript () =
           diagnostic.message;
         check int "column" column diagnostic.location.position.column
   in
-  rejected "a literal" "main = 0x20_0000_0000_0000" 8;
+  rejected "a literal" ("main = " ^ too_large) 8;
   rejected "a pattern"
-    "fun f(n) = match n with | 0x20000000000000 -> 1 | _ -> 2 end\nmain = f(1)"
+    (Printf.sprintf
+       "fun f(n) = match n with | %s -> 1 | _ -> 2 end\nmain = f(1)" too_large)
     27
-
-let test_integer_pattern_too_large_for_javascript () =
-  match
-    Codegen.generate_program
-      (checked_program
-         [
-           ( "test.nite",
-             "fun f(n) = match n with | 9007199254740992 -> 1 | _ -> 2 end\n\
-              main = f(1)" );
-         ])
-  with
-  | Ok _ -> fail "an inexact integer pattern was accepted"
-  | Error diagnostic ->
-      check string "message"
-        "the integer 9007199254740992 is too large for the JavaScript backend"
-        diagnostic.message;
-      check int "column" 27 diagnostic.location.position.column
 
 (* The ES modules of a program without their header comments: each module
    under the name of its file, and the entry under ["entry"]. *)
@@ -1673,6 +1641,8 @@ main = [later(3)]|});
             (compiles_to "1000000" "1_000_000");
           test_case "a number in hexadecimal is written in decimal" `Quick
             (compiles_to "31 + 65535 + -16" "0x1F + 0xFF_FF + -0x10");
+          test_case "binary and octal are written in decimal" `Quick
+            (compiles_to "240 + 493 + -5" "0b1111_0000 + 0o7_55 + -0b101");
           test_case "floats keep their value" `Quick
             (compiles_to "3.14159 + 0.1 + 100.0" "3.14159 +. 0.1 +. 100.0");
           test_case "a Float with an exponent is the number it writes" `Quick
@@ -1683,12 +1653,17 @@ main = [later(3)]|});
           test_case "the largest Float and the smallest above zero" `Quick
             (compiles_to "1.7976931348623157e+308 + 5e-324"
                "1.7976931348623157e308 +. 5.0e-324");
-          test_case "integer too large for JavaScript" `Quick
-            test_integer_too_large_for_javascript;
-          test_case "integer pattern too large for JavaScript" `Quick
-            test_integer_pattern_too_large_for_javascript;
-          test_case "hexadecimal integer too large for JavaScript" `Quick
-            test_hexadecimal_too_large_for_javascript;
+          test_case "JavaScript integer limit in decimal" `Quick
+            (test_integer_limit "9007199254740991" "9007199254740992");
+          test_case "JavaScript integer limit in binary" `Quick
+            (test_integer_limit
+               ("0b" ^ String.make 53 '1')
+               ("0b1" ^ String.make 53 '0'));
+          test_case "JavaScript integer limit in octal" `Quick
+            (test_integer_limit "0o377_777_777_777_777_777"
+               "0o400_000_000_000_000_000");
+          test_case "JavaScript integer limit in hexadecimal" `Quick
+            (test_integer_limit "0x1F_FFFF_FFFF_FFFF" "0x20_0000_0000_0000");
         ] );
       ( "strings",
         [
