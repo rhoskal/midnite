@@ -155,12 +155,14 @@ foreign fun trim_start(text : String) : String
 ## ```
 foreign fun trim_end(text : String) : String
 
-## The `Int` that the text writes, or `None` when it writes none: a `-` or
-## none and then one digit or more, and nothing else.
+## The `Int` that the text writes, or `None` if the number does not fit or
+## the text is not a number. A `-` or none, then one decimal digit or more,
+## and nothing else.
 ##
 ## ```
 ## String.to_int("42") == Some(42)
 ## String.to_int("-7") == Some(-7)
+## String.to_int("9223372036854775808") == None
 ## String.to_int("4.2") == None
 ## String.to_int("") == None
 ## ```

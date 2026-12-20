@@ -63,9 +63,9 @@ question leaves this file. Keep the reasoning only if it is not obvious.
   also the order of the bytes of UTF-8 and so costs a native backend
   nothing. JavaScript's own `<` is not that order. It compares UTF-16 units,
   so it puts `"\u{1F600}"` before `"\u{FF5E}"`, and using it would let the
-  backend's storage show. Getting it right takes a helper and a `Comparable`
-  that is no longer "a JavaScript number" (see "Why characters and the rest
-  of `String` are this way").
+  backend's storage show. Getting it right takes a helper wherever the
+  type is `String` or still open (see "Why characters and the rest of
+  `String` are this way").
 - **`==` on `String`s does not normalise.** An `é` written as one character
   and an `e` with a combining accent look the same and are not equal. Making
   them equal would put a Unicode table, and its version, into `==`. A function
@@ -1163,11 +1163,10 @@ are the choices in the rest that someone will want to reopen.
   a string it would be compared by UTF-16 units, which is the wrong order
   between a character of two units and one from `E000` to `FFFF`, and the
   helper that compares a type left open could not tell a `Char` from a
-  `String`. As a number, `==`, `<` and a pattern are JavaScript's own, and
-  `Comparable` stays "a JavaScript number" until `String` joins it. The cost
-  is in printing, which has to know a `Char` from an `Int`, and `midnite run`
-  carries the types of `main` already, to know an `Int` from a `Float`. A
-  native backend holds a `Char` in 32 bits. Neither can be observed.
+  `String`. As a number, `==`, `<` and a pattern are JavaScript's own.
+  The cost is in printing, which has to know a `Char` from a `Float`, and
+  `midnite run` carries the types of `main` already. A native backend holds
+  a `Char` in 32 bits. Neither can be observed.
 - **`length`, `at`, `take` and `drop` are the four that `List` has, and
   there is no `slice`.** A slice has to say whether its end is included,
   what a negative position means and what happens past the end, and
