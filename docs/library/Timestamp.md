@@ -7,13 +7,13 @@ An instant has a UTC date and time. No function here reads a clock or
 uses a local time zone. To convert a wall clock reading, import `Clock`
 too and write `Clock.now() |> Timestamp.from_unix_milliseconds()`.
 
-- `Timestamp`: An instant in years 1 through 9999 UTC. Every day has 86,400 seconds, with no separate leap second. Two timestamps are equal if they describe the same instant, even with different offsets or trailing zeros.
+- `Timestamp`: An instant in years 1 through 9999 UTC. Every day has 86,400 seconds, with no separate leap second. Two timestamps are equal if they describe the same instant, even with different offsets or trailing zeros. Timestamps are `Comparable`: `List.sort` orders them by instant.
 - `Error`: Why a timestamp couldn't be read or converted.
 - `from_utc`: Interpret a date and time as UTC.
 - `date_utc`: The UTC date. It can differ from the date in the input text.
 - `time_utc`: The UTC time of day.
 - `parse`: Read `YYYY-MM-DDThh:mm:ss` followed by `Z` or a signed offset `±hh:mm`.
-- `to_string`: Write UTC with nine fractional digits and a final `Z`. The result has fixed width, so `List.sort_by(events, Timestamp.to_string)` orders timestamps by instant.
+- `to_string`: Write UTC with nine fractional digits and a final `Z`.
 - `before?`: Whether `timestamp` is strictly earlier than `other`.
 - `from_unix_milliseconds`: Convert milliseconds since `1970-01-01T00:00:00Z`, as returned by `Clock.now()`. The range is `-62_135_596_800_000` through `253_402_300_799_999`.
 - `to_unix_milliseconds`: Milliseconds since `1970-01-01T00:00:00Z`, without rounding.
@@ -22,11 +22,13 @@ too and write `Clock.now() |> Timestamp.from_unix_milliseconds()`.
 
 ```midnite
 type Timestamp
+implement Comparable for Timestamp
 ```
 
 An instant in years 1 through 9999 UTC. Every day has 86,400 seconds,
 with no separate leap second. Two timestamps are equal if they describe
 the same instant, even with different offsets or trailing zeros.
+Timestamps are `Comparable`: `List.sort` orders them by instant.
 
 ```
 Timestamp.parse("2026-01-01T00:30:00+01:00")
@@ -128,9 +130,7 @@ Timestamp.parse("1970-01-01T00:00:00+24:00") == Err(Timestamp.InvalidOffset)
 fun to_string(timestamp : Timestamp) : String
 ```
 
-Write UTC with nine fractional digits and a final `Z`. The result has
-fixed width, so `List.sort_by(events, Timestamp.to_string)` orders
-timestamps by instant.
+Write UTC with nine fractional digits and a final `Z`.
 
 ```
 Timestamp.parse("2026-01-01T00:30:00.1+01:00")

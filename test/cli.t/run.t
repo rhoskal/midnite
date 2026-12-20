@@ -1182,15 +1182,15 @@ them, are an error that says what to write.
   midnite: could not compile names.nite
   [123]
 
-In JavaScript nothing is passed for a constraint. At an open type `<` goes
-through a helper that says which of two values comes first, since they can be
-`String`s, and `==` through the helper that compares part by part.
+At an open type the caller supplies the order. Equality still compares
+part by part. The JavaScript exports keep their ordinary arity for numbers
+and strings.
 
   $ midnite build constraints.nite
   Compiled constraints.nite to constraints.mjs
   $ grep -c "\$equal(here, value)" constraints.mjs
   1
-  $ grep -c "\$compare(a, b) > 0 ? a : b" constraints.mjs
+  $ grep -Fc '$relation($e1, a, b) > 0 ? a : b' constraints.mjs
   1
   $ node --input-type=module -e '
   > import { max, insert, contains, Leaf } from "./constraints.mjs";
@@ -1200,14 +1200,36 @@ through a helper that says which of two values comes first, since they can be
 
 A use that does not meet a constraint is a type error.
 
-  $ midnite run unmet.nite
-  unmet.nite:4:12: error: argument 1 of `max` must be an Int, a Float, a Char or a String, but this is a Bool
-  
+  $ midnite run unmet.nite 2> unmet.txt
+  [123]
+  $ grep . unmet.txt
+  unmet.nite:4:12: error: argument 1 of `max` must be a value whose type implements `Comparable`, but this is a Bool
    4 | main = max(True, False)
      |            ^^^^
-  
+  hint: there is no implementation of `Comparable` for `Bool`
   midnite: could not compile unmet.nite
-  [123]
+
+The entry imports only `Report`. It can still sort opaque ranks, in
+highest-first order, and encode them or whole lists of them. The same
+function orders plain integers from lowest to highest.
+
+  $ midnite check evidence/indirect.nite
+  fun show(xs : List<a>) : Json.Value where a : Json.Encodable, a : Comparable
+  main : List<Json.Value>
+  $ midnite run evidence/indirect.nite
+  [Json.Array([Json.Number(4), Json.Number(3), Json.Number(1)]), Json.Array([Json.Number(1), Json.Number(3), Json.Number(4)]), Json.Array([Json.Number(3), Json.Number(1), Json.Number(4)])]
+  $ midnite test evidence/indirect.nite
+  The example of evidence/indirect.nite is `True`
+
+An implementation can change the order of its prerequisites, supply one
+at a concrete type or leave one unused. Functions passed as values, local
+functions, recursive calls at new types and calls under a handler all use
+implementations selected at the point of use.
+
+  $ midnite run evidence/bindings.nite
+  [True, True, True, True, True]
+  $ midnite run evidence/functions.nite
+  [True, True, True, True, True, True, True, True, True, True, True]
 
 A constructor can have the name of a JavaScript global, such as `Error`. The
 module exports it under its own name, and JavaScript keeps its global.
@@ -2046,6 +2068,7 @@ them is a helper that walks the `String`.
   counting/midnite/Function.mjs
   counting/midnite/List.mjs
   counting/midnite/Option.mjs
+  counting/midnite/Order.mjs
   counting/midnite/Pair.mjs
   counting/midnite/String.mjs
 
@@ -2447,8 +2470,8 @@ helper that goes by characters. On numbers it stays JavaScript's own.
     return a.length - b.length;
   }
   $ grep -A 2 -e '^function first_of' -e '^function small' order/order.mjs
-  function first_of(a, b) {
-    return $compare(a, b) < 0 ? a : b;
+  function first_of($e1, a, b) {
+    return $relation($e1, a, b) < 0 ? a : b;
   }
   --
   function small$q(c) {
@@ -2462,18 +2485,18 @@ two of 57 `String`s.
   $ midnite run library/agree.nite
   Pair(True, 3249)
 
-A list of `String`s has no order, and neither has anything else.
+A list of `String`s has no built-in order.
 
   $ cat > lists_order.nite << EOF
   > main = ["a", "b"] < ["a", "c"]
   > EOF
   $ midnite run lists_order.nite
-  lists_order.nite:1:8: error: `<` compares two Ints, two Floats, two Chars or two Strings, but this is a List<String>
+  lists_order.nite:1:8: error: `<` needs a type that implements `Comparable`, but this is a List<String>
   
    1 | main = ["a", "b"] < ["a", "c"]
      |        ^^^^^^^^^^
   
-  hint: only Ints, Floats, Chars and Strings have an order; to order two lists, take them apart with `match` and compare what is inside
+  hint: to order two lists, take them apart with `match` and compare what is inside
   
   midnite: could not compile lists_order.nite
   [123]
@@ -2989,10 +3012,12 @@ called.
   lists/midnite/Function.mjs
   lists/midnite/List.mjs
   lists/midnite/Option.mjs
+  lists/midnite/Order.mjs
   lists/midnite/Pair.mjs
   strings/midnite/Function.mjs
   strings/midnite/List.mjs
   strings/midnite/Option.mjs
+  strings/midnite/Order.mjs
   strings/midnite/Pair.mjs
   strings/midnite/String.mjs
   strings/strings.mjs
@@ -3000,6 +3025,7 @@ called.
   lists/lists.mjs:import * as $List from "./midnite/List.mjs";
   lists/midnite/List.mjs:import * as $Function from "./Function.mjs";
   lists/midnite/List.mjs:import * as $Option from "./Option.mjs";
+  lists/midnite/List.mjs:import * as $Order from "./Order.mjs";
   lists/midnite/List.mjs:import * as $Pair from "./Pair.mjs";
   strings/strings.mjs:import * as $String from "./midnite/String.mjs";
   strings/strings.mjs:import * as $List from "./midnite/List.mjs";
@@ -3090,6 +3116,12 @@ but only whole milliseconds in the calendar range convert both ways.
   $ TZ=Asia/Kathmandu midnite run library/timestamps.nite
   [True, True, True, True, True]
 
+The opaque calendar types work with comparisons, sorting, sets and maps.
+Two readings that each contain a NaN are not necessarily the same key.
+
+  $ midnite run library/ordering.nite
+  Pair(Ok([True, True, True, True, True, True]), Pair(Ok([True, True, True, True, True]), [True, True, True, True, True, True, True, True, True]))
+
 A name that another language has for one of them is told the function, a
 function without its module is told the module, and brackets after a list are
 told `List.at`.
@@ -3162,6 +3194,7 @@ directory goes back up for what it imports.
   nested_out/midnite/Function.mjs
   nested_out/midnite/List.mjs
   nested_out/midnite/Option.mjs
+  nested_out/midnite/Order.mjs
   nested_out/midnite/Pair.mjs
   $ grep -e '^import' nested_out/app.mjs nested_out/Geometry/Solid/Cube.mjs
   nested_out/app.mjs:import * as $List from "./midnite/List.mjs";
@@ -3456,6 +3489,7 @@ The reference of the standard library comes out of the compiler.
   List.md
   Map.md
   Option.md
+  Order.md
   Pair.md
   Result.md
   Set.md
@@ -3781,7 +3815,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 283 examples of the standard library are `True`
+  The 289 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

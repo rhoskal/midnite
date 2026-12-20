@@ -177,6 +177,45 @@ let test_effect_page () =
     ]
     (List.map shown (pages [ clock ]))
 
+let test_constraint_page () =
+  let labels =
+    ( "Labels.nite",
+      {|module Labels exposing (Label(..), Tag)
+
+## A label for a value.
+constraint Label<a> =
+  ## Read the label.
+  fun label(item : a) : String
+end
+
+implement Label for Int = decimal
+fun decimal(n) = Int.to_string(n)
+
+type Tag<a> = Tag(value : a)
+implement Label for Tag<a> where a : Label = tag_label
+fun tag_label(tag) = label(tag.value)
+
+constraint Private<a> = fun hidden(item : a) : String end
+implement Private for Int = decimal|}
+    )
+  in
+  check page_list "public implementations, not their private functions"
+    [
+      ( "Labels",
+        None,
+        [
+          ( "constraint Label<a> =\n\
+            \  fun label(item : a) : String\n\
+             end\n\
+             implement Label for Int",
+            Some "A label for a value." );
+          ( "fun label(item : a) : String where a : Label",
+            Some "Read the label." );
+          ("type Tag<a>\nimplement Label for Tag<a> where a : Label", None);
+        ] );
+    ]
+    (List.map shown (pages [ labels ]))
+
 let test_script_has_no_page () =
   check (list string) "a file without a header exposes nothing" []
     (List.map
@@ -1071,6 +1110,8 @@ let () =
         [
           test_case "a page for each module" `Quick test_pages;
           test_case "an effect group and its operations" `Quick test_effect_page;
+          test_case "a constraint and its implementations" `Quick
+            test_constraint_page;
           test_case "a script has none" `Quick test_script_has_no_page;
           test_case "a module with dots in its name" `Quick test_dotted_names;
           test_case "the standard library" `Quick test_library_pages;

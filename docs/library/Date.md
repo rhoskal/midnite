@@ -2,9 +2,9 @@
 
 Calendar dates without a time of day or a time zone.
 
-Write `import Date` or `import Date exposing (Date)`. Use `==` for
-equality and `Date.before?` for order. To put a list in chronological
-order, write `List.sort_by(dates, Date.to_epoch_day)`.
+Write `import Date` or `import Date exposing (Date)`. Dates are
+`Comparable`: `a < b` means `a` is earlier than `b`, and
+`List.sort(dates)` puts the days in chronological order.
 
 - `Date`: A day from `0001-01-01` through `9999-12-31`. Gregorian rules apply even before the calendar was adopted. There is no year zero.
 - `Error`: Why a date couldn't be made.
@@ -21,6 +21,7 @@ order, write `List.sort_by(dates, Date.to_epoch_day)`.
 
 ```midnite
 type Date
+implement Comparable for Date
 ```
 
 A day from `0001-01-01` through `9999-12-31`. Gregorian rules apply
@@ -28,6 +29,10 @@ even before the calendar was adopted. There is no year zero.
 
 ```
 Date.parse("0001-01-01") == Date.from_epoch_day(-719_162)
+(let
+   Ok(a) <- Date.parse("2024-02-29")
+   Ok(b) <- Date.parse("2024-03-01")
+ in Ok(List.sort([b, a]) == [a, b])) == Ok(True)
 ```
 
 ## `Error`

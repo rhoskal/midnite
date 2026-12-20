@@ -274,7 +274,8 @@ and show_params (params : Ast.param list) =
 and show_where constraints =
   let show_constraint = function
     | Ast.TypeConstraint { variable; constraint_name } ->
-        Printf.sprintf "%s : %s" variable.node constraint_name.node
+        Printf.sprintf "%s : %s" variable.node
+          (Ast.constraint_source constraint_name).node
     | Ast.Fits { variable; allowance } ->
         Printf.sprintf "%s fits (%s)" variable.node
           (Ast.requirements_source allowance.node)
@@ -361,8 +362,20 @@ let show_effect (effect_ : Ast.effect_decl) =
       Printf.sprintf "(effect %s %s)" effect_.name.node
         (String.concat " " (List.map show_operation ops))
 
-(* The header of a file and its imports, then its types, effects and foreign
-   functions, then its functions and values. *)
+let show_capability (decl : Ast.capability) =
+  let member = decl.member in
+  Printf.sprintf "(constraint %s<%s> (%s (%s) : %s))" decl.name.node
+    decl.parameter.node member.name.node
+    (show_params member.params)
+    (show_type member.return_type)
+
+let show_implementation (decl : Ast.implementation) =
+  Printf.sprintf "(implement %s for %s%s = %s)"
+    (Ast.constraint_source decl.capability).node (show_type decl.target)
+    (show_where decl.constraints)
+    decl.provider.node
+
+(* Declarations grouped by kind, as the parser returns them. *)
 let program source =
   match Parser.parse_program ~filename:"test.nite" source with
   | Ok program ->
@@ -371,6 +384,8 @@ let program source =
         @ List.map show_import program.imports
         @ List.map show_type_decl program.types
         @ List.map show_effect program.effects
+        @ List.map show_capability program.capabilities
+        @ List.map show_implementation program.implementations
         @ List.map show_foreign program.foreign
         @ List.map show_decl program.declarations)
   | Error diagnostic -> fail diagnostic.message
@@ -4695,6 +4710,54 @@ let () =
                 string"
                "main = match x with | \"a -> 1 end");
         ] );
+      ( "declaring and implementing constraints",
+        [
+          test_case "the member has a signature and no body" `Quick
+            (program_parses_as
+               "(constraint Encode<a> (encode (item : a, ~indent : Int) : \
+                String))"
+               "constraint Encode<a> = fun encode(item : a, ~indent : Int) : \
+                String end");
+          test_case "qualified names, with two constraints on one parameter"
+            `Quick
+            (program_parses_as
+               "(implement Data.Json.Encode for Box<a> where a : \
+                Data.Json.Encode, a : Comparable = encode_box)"
+               "implement Data.Json.Encode for Box<a> where a : \
+                Data.Json.Encode, a : Comparable = encode_box");
+          test_case "the new words are still names" `Quick
+            (program_parses_as
+               "(fun constraint (for) = for) (implement = (call constraint 3))"
+               "fun constraint(for) = for implement = constraint(3)");
+          test_case "no member" `Quick
+            (fails_with
+               "1:22: a constraint declares the signature of one pure `fun`"
+               "constraint Show<a> = end");
+          test_case "no second member" `Quick
+            (fails_with
+               "1:47: expected `end` after the single signature of this \
+                constraint, but found `fun`"
+               "constraint Show<a> = fun show(x : a) : String fun see(y : a) : \
+                String end");
+          test_case "no missing annotation" `Quick
+            (fails_with
+               "1:31: the parameter `x` of the constraint function `show` \
+                needs its type"
+               "constraint Show<a> = fun show(x) : String end");
+          test_case "no uses clause" `Quick
+            (fails_with
+               "1:38: a constraint function must be pure, with no `uses`"
+               "constraint Show<a> = fun show(x : a) uses Log : String end");
+          test_case "no local implementations" `Quick
+            (fails_with
+               "1:12: `implement` belongs at the top level of a file, not \
+                inside a `let` block"
+               "main = let implement Show for Int = digits in show(1)");
+          test_case "the provider is a name" `Quick
+            (fails_with
+               "1:26: expected the name of a `fun` declared in this file"
+               "implement Show for Box = 0");
+        ] );
       ( "where clauses",
         [
           test_case "bounds and type constraints in one list" `Quick
@@ -4849,7 +4912,7 @@ let () =
                "fun f(x : a) : Bool where a : Eq + Comparable = True");
           test_case "two constraints joined by a plus get a hint" `Quick
             (hints
-               "a type variable takes one constraint, and `Comparable` \
+               "separate constraints with commas; `Comparable` already \
                 includes `Eq`"
                "fun f(x : a) : Bool where a : Eq + Comparable = True");
           test_case "where before the return type" `Quick

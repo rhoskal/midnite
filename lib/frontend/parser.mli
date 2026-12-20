@@ -106,8 +106,11 @@
     operations, each with types for the parameters and result and no body. A
     [uses] clause follows the parameters of a function declaration or a function
     type, not an operation. A [where] clause can list both type constraints
-    ([a : Eq]) and bounds on effect variables ([e fits (Time, rest)]). [effect],
-    [uses] and [fits] are names elsewhere.
+    ([a : Eq], [a : Json.Encodable]) and bounds on effect variables
+    ([e fits (Time, rest)]). A [constraint] declares the signature of one pure
+    function. An [implement] names the constraint, the type, any constraints on
+    its parameters and the function that supplies the implementation. [effect],
+    [uses], [fits], [constraint], [implement] and [for] are names elsewhere.
 
     A [foreign fun] is a function that the compiler supplies: a [fun] with no
     body, in which every parameter and the result have their types. It can have
@@ -122,7 +125,8 @@
     whitespace around the dot, and the module can have dots of its own, as in
     [Geometry.Shape.area]. The lexer makes a token of every [.] and [..]; the
     parser reads them where a module's name can stand and in the [(..)] after a
-    type or group in a list of names, and reports them everywhere else.
+    type, constraint or group in a list of names, and reports them everywhere
+    else.
 
     A prefix [-] written in front of a [Float] literal negates a [Float], so
     [-1.5] means the same as [-.1.5]. The digits of 2^63 are only allowed as the

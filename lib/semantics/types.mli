@@ -15,10 +15,10 @@
     of the outermost declaration that can see it, and the variables above the
     surrounding level are the ones nothing outside can reach.
 
-    A variable can carry a {e need}: what the function it belongs to does with
-    values of that type, and so what a type must be able to do to stand in for
-    it. The language reference calls a need a constraint, which is a keyword of
-    OCaml. A need travels with its variable. {!generalize} keeps it,
+    A variable can carry several {e needs}: what the function it belongs to does
+    with values of that type, and so what a type must be able to do to stand in
+    for it. The language reference calls a need a constraint, which is a keyword
+    of OCaml. A need travels with its variable. {!generalize} keeps it,
     {!instantiate} hands it to the fresh variable, and {!unify} only solves a
     variable as a type that meets its need.
 
@@ -31,9 +31,8 @@ type need =
       (** Two of its values can be tested for being equal. Every type has this
           except a function type and a type that holds a function. *)
   | Comparable
-      (** Its values have an order. [Int], [Float], [Char] and [String] have
-          one, and nothing else does: not a [Bool], and not a list. A type with
-          an order has [Eq] as well. *)
+      (** Its values have an order. A type with an order has [Eq] as well. *)
+  | Custom of string  (** A constraint declared in Midnite, by name. *)
 
 type row = { id : Requirements.variable; level : int }
 (** A requirement to be inferred. Like an ordinary variable it lives at the
@@ -75,7 +74,7 @@ type t =
 
 (** What is known about a type variable. *)
 and variable =
-  | Unsolved of int * need option
+  | Unsolved of int * need list
       (** Nothing yet, except what it needs to be able to do. The number is its
           level: the depth of the outermost declaration that can see it. *)
   | Solved of int * t
@@ -83,12 +82,12 @@ and variable =
           shape before either is known to contain a function. *)
   | Separate of t
       (** The same shape with this occurrence's own invocation requirements. *)
-  | Rigid of binder * int * need option
+  | Rigid of binder * int * need list
       (** A type variable written in the signature of a [fun] that is still
           being checked, by name, with the level of that [fun] and the need the
           signature states for it. It stands for any type that meets the need,
           so it matches nothing but itself. *)
-  | Quantified of binder option * need option
+  | Quantified of binder option * need list
       (** A variable of a finished generic function, with its name if it was
           written in the signature, and what the function needs of it. It is
           never unified: every use of the function replaces it with a fresh
@@ -113,7 +112,7 @@ val rigid : level:int -> owner:string -> string -> t
 (** [rigid ~level ~owner name] is a new rigid variable called [name] introduced
     by [owner], with no need until {!add_need} states one. *)
 
-val covers : need option -> need -> bool
+val covers : need list -> need -> bool
 (** [covers held need] is whether a type that is known to meet [held] meets
     [need] as well: [Comparable] covers [Eq], and each need covers itself. *)
 
@@ -134,10 +133,19 @@ val expose : fresh:(level:int -> invocation) -> t -> t
 
 val rename : (string -> string) -> t -> t
 (** [rename name ty] is [ty] with each named type and effect group called what
-    [name] makes of its name. Two files can know one type under two names, and
-    this is how a type goes from one to the other. The variables of [ty] are
-    kept as they are, not copied, so the result is generic in the same
-    variables. *)
+    [name] makes of its name. The same applies to declared constraints on
+    quantified variables, preserving sharing and the order of the needs. *)
+
+val rename_need : (string -> string) -> need -> need
+(** Like {!rename}, for a single constraint. *)
+
+val specialize : t -> at:t -> t
+(** Replace the single variable in a constraint's signature by [at]. *)
+
+type unmet = { need : need; needed_by : t; missing : need; lacking : t }
+(** [needed_by] is the variable with the original [need]. [lacking] is the part
+    of the proposed type that cannot supply [missing]. For instance, [Encodable]
+    on [Box<Bool>] may need [Printable] on [Bool]. *)
 
 (** Why two types cannot be the same. *)
 type failure =
@@ -145,24 +153,32 @@ type failure =
   | Infinite of t * t
       (** They could only be the same if the variable, given first, stood for
           the type given second, which contains that variable. *)
-  | Unmet of { need : need; needed_by : t; lacking : t }
-      (** They could only be the same if the variable [needed_by], which has
-          [need], stood for a type that does not meet it. [lacking] is the part
-          of that type which is to blame: a function type, a declared type, or a
-          rigid variable whose signature does not state the need. *)
+  | Unmet of unmet  (** A type does not meet a variable's constraints. *)
 
-val unify : has_equality:(string -> bool) -> t -> t -> (unit, failure) result
-(** [unify ~has_equality expected actual] makes the two types the same by
-    solving the unsolved variables in them. A variable that has a need is only
-    solved as a type that meets it, and what is still unknown in that type takes
-    the need on. [has_equality name] says whether the declared type [name] can
-    be tested for being equal, given that the types it is applied to can. When
-    the two types cannot be made the same, every variable is left as it was
-    before the call, so both types can still be shown as they were. *)
+type requirements = need -> t -> (t * need) list option
+(** For a non-variable, [None] if it cannot meet the need, otherwise the needs
+    on its immediate arguments that would suffice. *)
+
+val memoize_needs : ((t * need -> 'a) -> t * need -> 'a) -> t * need -> 'a
+(** [memoize_needs reduce] visits each pair of a resolved type node and a need
+    at most once. [reduce visit (ty, need)] can use [visit] on the immediate
+    arguments of [ty]. For one traversal without unification. *)
+
+val outstanding :
+  requirements:requirements -> need -> t -> ((t * need) list, need * t) result
+(** The needs remaining on unsolved variables, or the first need and part of the
+    type that cannot meet it. Does not solve any variables. *)
+
+val unify : requirements:requirements -> t -> t -> (unit, failure) result
+(** [unify ~requirements expected actual] makes the two types the same by
+    solving the unsolved variables in them. A variable is only solved as a type
+    that meets all its needs, passing on the outstanding ones. When the two
+    types cannot be made the same, every variable is left as it was before the
+    call, so both types can still be shown as they were. *)
 
 val generalize : level:int -> t -> unit
 (** [generalize ~level ty] turns every unsolved or rigid variable of [ty] that
-    lives deeper than [level] into a quantified one with the same need. [level]
+    lives deeper than [level] into a quantified one with the same needs. [level]
     is the level of the surroundings of the declaration whose type [ty] is. *)
 
 val hold : level:int -> t -> unit
@@ -174,9 +190,9 @@ val hold : level:int -> t -> unit
 
 val instantiate : level:int -> t -> t * (t * need) list
 (** [instantiate ~level ty] is [ty] with each quantified variable replaced by a
-    fresh variable at [level] that has the same need. It comes with the fresh
-    variables that have one, in the order they first appear in [ty]: each is
-    something the use of [ty] asks of a type. *)
+    fresh variable at [level] with the same needs. It comes with each fresh
+    variable paired with each of its needs, in the order the variables first
+    appear in [ty]. *)
 
 val instance :
   level:int -> invocation:(invocation -> invocation) -> t -> t * (t * need) list
@@ -190,9 +206,9 @@ val unsolved : t -> t list
 (** [unsolved ty] is the unsolved variables of [ty], in the order they first
     appear. *)
 
-val needs : t -> (t * need) list
-(** [needs ty] is the variables of [ty] that have a need, each with it, in the
-    order they first appear. *)
+val needs : ?above:int -> t -> (t * need) list
+(** The variables with each of their needs, in the order they first appear. With
+    [above], only variables about to be generalized at that level. *)
 
 val add_need : t -> need -> unit
 (** [add_need variable need] makes sure that [variable] has [need], or a need

@@ -16,16 +16,23 @@ module Time exposing
 import Char
 import Int
 import List
+import Order exposing (Order)
 import Result exposing (Result(..))
 import String
 
 ## A clock reading from `00:00` through `23:59:59.999999999`.
-## Different spellings of the same time give equal values.
+## Times are `Comparable`, from midnight onwards. Different spellings
+## of the same time give equal values.
 ##
 ## ```
 ## Time.parse("09:30") == Time.parse("09:30:00.000")
 ## ```
 type Time = Time(nanoseconds : Int)
+
+implement Comparable for Time = compare
+
+fun compare(time : Time, ~other : Time) : Order =
+  Order.compare(time.nanoseconds, ~other = other.nanoseconds)
 
 ## Why a time couldn't be made.
 ##
@@ -139,8 +146,7 @@ fun to_string(time : Time) : String =
 ##    Ok(noon) <- Time.parse("12:00")
 ##  in Ok(Time.before?(morning, ~other = noon))) == Ok(True)
 ## ```
-fun before?(time : Time, ~other : Time) : Bool =
-  time.nanoseconds < other.nanoseconds
+fun before?(time : Time, ~other : Time) : Bool = time < other
 
 ## Make a time from its number of nanoseconds into the day, from 0 through
 ## `86_399_999_999_999`.

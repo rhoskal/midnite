@@ -78,6 +78,11 @@ type helper =
           zero when it comes after, and zero when the two are equal, for two
           [String]s, by their characters, or for two numbers. With a [NaN] among
           two numbers it is a [NaN]. *)
+  | Order
+      (** [$order(a, b)]: the primitive implementation of [Order.compare]. *)
+  | Relation
+      (** [$relation(compare, a, b)]: the sign to test against zero at a
+          relational operator. With a primitive [NaN] it is a [NaN]. *)
   | Perform
       (** [$perform(handlers, group, operation, ...args)]: call the branch at
           index [operation] of the nearest frame answering [group], with the

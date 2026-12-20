@@ -1,0 +1,66 @@
+module Json exposing (Value(..), Encodable(..), Decodable(..), sorted)
+
+import Date as D
+
+type Value = Number(Int) | Text(String) | Array(List<Value>)
+
+## Encode one value or a whole collection.
+constraint Encodable<a> =
+  ## ```
+  ## Json.encode([1, 2]) == Json.Array([Json.Number(1), Json.Number(2)])
+  ## ```
+  fun encode(value : a) : Value
+end
+
+implement Encodable for Int = number
+implement Encodable for String = text
+implement Encodable for D.Date = day
+implement Encodable for List<a> where a : Encodable = array
+
+# Two public implementations specialize the same function. Its own
+# constraint is private, and clients don't need to supply it.
+constraint Printable<a> = fun print(x : a) : String end
+implement Printable for Char = character
+implement Printable for Float = decimal
+fun character(c) = Char.to_string(c)
+fun decimal(n) = Float.to_string(n)
+
+implement Encodable for Char = printed
+implement Encodable for Float = printed
+fun printed(x) = Text(print(x))
+
+fun number(n) = Number(n)
+fun text(s) = Text(s)
+fun day(date) = Text(D.to_string(date))
+fun array(xs) = Array(List.map(xs, encode))
+
+fun sorted(xs) =
+  xs
+  |> List.sort()
+  |> encode()
+
+constraint Decodable<a> =
+  fun decode(value : Value) : Option<a>
+end
+
+implement Decodable for Int = as_int
+implement Decodable for String = as_string
+implement Decodable for List<a> where a : Decodable = as_list
+
+fun as_int(value) = match value with | Number(n) -> Some(n) | _ -> None end
+fun as_string(value) = match value with | Text(s) -> Some(s) | _ -> None end
+
+fun as_list(value) =
+  let
+    fun items(xs, ~taken) =
+      match xs with
+      | [] -> Some(List.reverse(taken))
+      | x :: rest ->
+          let Some(item) <- decode(x) in
+          items(rest, ~taken = item :: taken)
+      end
+  in
+  match value with
+  | Array(xs) -> items(xs, ~taken = [])
+  | _ -> None
+  end

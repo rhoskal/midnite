@@ -6,7 +6,7 @@ Write `import Time` or `import Time exposing (Time)`. Use a `Time` for
 the hour a shop opens, not for how long it stays open. A `Timestamp`
 identifies an instant instead.
 
-- `Time`: A clock reading from `00:00` through `23:59:59.999999999`. Different spellings of the same time give equal values.
+- `Time`: A clock reading from `00:00` through `23:59:59.999999999`. Times are `Comparable`, from midnight onwards. Different spellings of the same time give equal values.
 - `Error`: Why a time couldn't be made.
 - `parse`: Read `hh:mm` or `hh:mm:ss` with optional fractional seconds.
 - `to_string`: Write the time as `hh:mm:ss.fffffffff`, always with nine fractional digits.
@@ -18,10 +18,12 @@ identifies an instant instead.
 
 ```midnite
 type Time
+implement Comparable for Time
 ```
 
 A clock reading from `00:00` through `23:59:59.999999999`.
-Different spellings of the same time give equal values.
+Times are `Comparable`, from midnight onwards. Different spellings
+of the same time give equal values.
 
 ```
 Time.parse("09:30") == Time.parse("09:30:00.000")

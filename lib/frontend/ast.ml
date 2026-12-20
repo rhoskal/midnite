@@ -30,6 +30,10 @@ type binary_op =
 
 type qualified = { qualifier : string located; name : string located }
 
+type constraint_name =
+  | Constraint of string located
+  | QualifiedConstraint of qualified
+
 type requirement =
   | Group of string located
   | QualifiedGroup of qualified
@@ -135,7 +139,7 @@ and decl = decl_node located
 and constraint_decl =
   | TypeConstraint of {
       variable : string located;
-      constraint_name : string located;
+      constraint_name : constraint_name;
     }
   | Fits of { variable : string located; allowance : requirement list located }
 
@@ -205,9 +209,27 @@ type effect_decl = {
   location : Location.t;
 }
 
+type capability = {
+  doc : doc option;
+  name : string located;
+  parameter : string located;
+  member : operation;
+  location : Location.t;
+}
+
+type implementation = {
+  capability : constraint_name;
+  target : type_expr;
+  constraints : constraint_decl list;
+  provider : string located;
+  location : Location.t;
+}
+
 type program = {
   header : header option;
   effects : effect_decl list;
+  capabilities : capability list;
+  implementations : implementation list;
   imports : import list;
   types : type_decl list;
   foreign : foreign_decl list;
@@ -303,6 +325,13 @@ let is_predicate name = String.ends_with ~suffix:"?" name
 
 let qualified_source (name : qualified) =
   Printf.sprintf "%s.%s" name.qualifier.node name.name.node
+
+let constraint_source = function
+  | Constraint name -> name
+  | QualifiedConstraint name ->
+      mk
+        (Location.merge name.qualifier.location name.name.location)
+        (qualified_source name)
 
 let exposed_name (item : exposed) =
   match item with ExposedValue name | ExposedUpper { name; _ } -> name

@@ -38,6 +38,7 @@ module List exposing
 import Char
 import Function
 import Option exposing (Option(..))
+import Order
 import Pair exposing (Pair(..))
 
 # Every function here that walks a list calls itself as the last thing it
@@ -265,7 +266,7 @@ fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
   | head :: tail -> fold(tail, f, ~initial = f(initial, head))
   end
 
-## The elements in ascending order. Equal elements keep their order.
+## The elements in ascending order. Elements that tie keep their order.
 ## For `Float`s, any `NaN`s come last.
 ##
 ## ```
@@ -277,7 +278,7 @@ fun sort(list : List<a>) : List<a> where a : Comparable =
 
 ## The elements in ascending order of the keys that `f` gives them.
 ## Call `f` once per element, from first to last. Keep the original order
-## among equal keys, and put any `NaN` keys last.
+## among keys that tie, and put any `NaN` keys last.
 ##
 ## ```
 ## List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]
@@ -320,12 +321,11 @@ fun merge(
   | Pair([], _) -> reverse_onto(taken, ~reversed = right)
   | Pair(_, []) -> reverse_onto(taken, ~reversed = left)
   | Pair(x :: xs, y :: ys) ->
-      let other = Pair.first(y) in
-      # A NaN on the right comes last, even behind another NaN.
-      if Pair.first(x) <= other or other /= other then
-        merge(xs, right, ~taken = x :: taken)
-      else
-        merge(left, ys, ~taken = y :: taken)
+      let key = Pair.first(x) in
+      match Order.compare(key, ~other = Pair.first(y)) with
+      | Order.Greater -> merge(left, ys, ~taken = y :: taken)
+      | _ -> merge(xs, right, ~taken = x :: taken)
+      end
   end
 
 ## The same elements, from the last to the first.

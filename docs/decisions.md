@@ -43,6 +43,62 @@ would *break* `fun before?(x, y) = -x < -y`: today the minus settles the
 type. The convenience spelling `-1.5` needs no such choice. Making the sign
 part of the literal instead would change `-2.0 ^. 2.0` from `-4.0` to `4.0`.
 
+## Extending constraints
+
+**What earns a language change?** An explicit key is often enough for a
+sort. A report sorted by due date kept both invoices due on Tuesday. A map
+keyed by that date lost one of them. A stored comparison function also
+made the collection itself ineligible for `==`. Passing a comparison to
+each operation separately let lookup and insertion disagree. A single
+order supplied by the type's module works with existing `Comparable`
+functions and keeps functions out of the data. [Calendar dates](dates.md#equality-is-easier-than-ordering)
+are a case where the representation is private but the order isn't.
+
+**Why not make this an ordering feature?** The second test was going from
+ordinary values to a small JSON data type. `List.map(items, encode)` needs
+the element's encoder; encoding a list of lists needs the list encoder
+again. Decoding can need the *result* type to choose the function. The
+[experiment](language.md#declaring-a-constraint) gives each constraint one
+pure function, independent of the operators. That lets the two directions
+stand alone. It doesn't need general operator overloading, a registry of
+values, inheritance or a syntax for groups of methods. It doesn't decide
+how to parse JSON, or which representation a protocol should choose.
+Different wire formats for the same type still call for explicit functions
+or distinct wrappers.
+
+**Why restrict who can implement one?** An unrelated import mustn't change
+what an existing call means. Only the owners of the type and constraint
+can give the pair an implementation. When they're different modules, at
+most one can import the other. This rules out adding an implementation for
+two independent libraries in a client; a wrapper is the price. Requiring
+one implementation for the whole type, with prerequisites only on its
+immediate arguments, makes selection unambiguous and decreasing in type
+size. Nothing looks through an opaque constructor.
+
+**Why pass functions?** Even JavaScript can't distinguish a `Char` from a
+`Float` by its representation, or find the element type of `[]`. And a
+recursive call can change the type it uses on each turn, as in `deep_same?`
+above. Resolve at each use after inference. A first-class function closes
+over the selected implementations, and a recursive call can pass different
+ones. This also makes an implementation a dependency during initialisation:
+a comparison can read a value the caller never names.
+
+**Why distinguish a tie from `==`?** Ordering a `Float` puts all `NaN`s
+last, despite every relational test on a `NaN` being false. Testing
+`key /= key` used to find those keys. It also identifies *every* reading
+that contains a `NaN`, even readings from different sensors. Sorting and
+collections now share `Order.compare`; equality still compares the parts.
+The compiler can check purity and types, not the order laws.
+
+**Why return `Order` rather than `Bool`?** The first trial reused the
+calendar modules' `before?` functions. To distinguish a tie from a later
+value, `Order.compare` had to ask twice. That isn't just a constant factor:
+a wrapper that delegates to `Order.compare` on its contents doubles the
+work again. Comparing two equal chains that way took about eight times
+as long for every three links added. Returning `Less`, `Equal` or `Greater`
+directly lets each link ask once. The comparison in `Timestamp` can return
+the order of the dates as it stands unless they tie.
+
 ## Calls and data
 
 **Labels without labelled types.** Checking argument names at calls that
@@ -204,11 +260,10 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
 - **Opaque equality and collections.** `Set` and `Map` keep sorted lists so
   insertion order can't affect structural equality. The cost is linear lookup.
   Two balanced trees for the same set could have different shapes. Should a
-  type opt out of `Eq`, supply its own comparison, or hide it along with its
+  type opt out of `Eq`, supply its own equality, or hide it along with its
   constructors? An `opaque` marker could also catch accidental exposure by a
-  header edit. A [calendar date](dates.md#equality-is-easier-than-ordering)
-  makes a useful test key: it can have structural equality, but how can the
-  module give it a chronological order without exposing its representation?
+  header edit. [Declaring an order](#extending-constraints) doesn't solve
+  equality for different representations of the same value.
 - **Aliases.** `type Names = List<String>` is distinguishable from a wrapper.
   `type Meters = Float` looks like a nullary constructor. How would aliases
   work without making parsing depend on scope or diagnostics pick a spelling?

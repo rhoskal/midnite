@@ -1,0 +1,60 @@
+import Date exposing (Date)
+import Json as J exposing (Value(..), Encodable(..), decode)
+
+fun decode_all(items) = List.map(items, decode)
+
+# The order comes from Date, the encoding from Json.
+fun days() =
+  let
+    Ok(a) <- Date.parse("2024-03-01")
+    Ok(b) <- Date.parse("2024-02-29")
+    items : List<Date> = [a, b]
+  in
+  Ok(J.sorted(items))
+
+fun nested(x : a, n : Int) : Value where a : Encodable =
+  if n == 0 then encode(x) else nested([x], n - 1)
+
+# Changing the type arguments changes the evidence too. The closure made
+# on the previous turn must keep its own evidence, just like its value.
+fun swap(x : a, y : b, n : Int, last : () -> Value) : Value
+    where a : Encodable, b : Encodable =
+  if n == 0 then last() else swap(y, x, n - 1, fn () -> encode(x))
+
+fun odd_turn(x, y, n) = if n == 0 then encode(x) else even_turn(x, y, n - 1)
+fun even_turn(x, y, n) = if n == 0 then encode(y) else odd_turn(x, y, n - 1)
+
+fun mix(x, y) =
+  let
+    fun both(z) = Pair(encode(z), encode(x))
+    fun many(xs) = List.map(xs, both)
+  in
+  Pair(many([y]), many([x]))
+
+effect Read = fun read() : String end
+fun after_read(f, x) = Pair(f(), encode(x))
+
+main =
+  let
+    enc : (Int) -> Value = J.encode
+    data = [enc(2), Text("hello")]
+    numbers : List<Option<Int>> = decode_all(data)
+    strings : List<Option<String>> = decode_all(data)
+    arrays = encode([[1, 2], []])
+    ints : Option<List<List<Int>>> = decode(arrays)
+    texts : Option<List<List<String>>> = decode(arrays)
+    effectful = handle after_read(read, 7) with | read() -> "ok" end
+    by_name = match encode with | f -> f(1) end
+  in
+  [ numbers == [Some(2), None]
+  , strings == [None, Some("hello")]
+  , nested(3, 2) == Array([Array([Number(3)])])
+  , swap("x", 7, 100_000, fn () -> Number(0)) == Number(7)
+  , odd_turn(1, "hi", 3) == Text("hi")
+  , mix(1, "x") == Pair([Pair(Text("x"), Number(1))], [Pair(Number(1), Number(1))])
+  , effectful == Pair("ok", Number(7))
+  , days() == Ok(Array([Text("2024-02-29"), Text("2024-03-01")]))
+  , by_name == Number(1)
+  , ints == Some([[1, 2], []])
+  , texts == None
+  ]
