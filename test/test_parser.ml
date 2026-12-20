@@ -892,6 +892,37 @@ let test_update_locations () =
       check (pair int int) "the new value" (24, 25) (span value.location)
   | _ -> fail "expected an update of one field"
 
+(* In every base, only a prefix minus with just these digits for its
+   operand can make the magnitude fit. Errors point at the digits alone. *)
+let test_smallest_int digits largest () =
+  let signed = "-" ^ digits in
+  let expr = parse signed in
+  check string signed "-9223372036854775808" (show expr);
+  check (pair int int) "including the sign"
+    (0, String.length signed)
+    (span expr.location);
+  parses_as "(match n [-9223372036854775808 -> 1])"
+    ("match n with | - " ^ digits ^ " -> 1 end")
+    ();
+  let rejected before after =
+    fails_with
+      (Printf.sprintf
+         "1:%d: the integer `%s` is too large; the largest Int is %s"
+         (String.length before + 1)
+         digits largest)
+      (before ^ digits ^ after)
+      ()
+  in
+  rejected "main = " "";
+  rejected "main = match n with | " " -> 1 end";
+  rejected "main = 0-" "";
+  rejected "main = -(" ")";
+  rejected "main = -." "";
+  rejected "main = -" " ^ 0";
+  rejected "main = -" " ^. 0.0";
+  rejected "main = -" "()";
+  rejected "main = -" ".field"
+
 let test_pattern_locations () =
   let expr = parse "match x with | Some(-1) -> 2 end" in
   match expr.node with
@@ -994,6 +1025,45 @@ let () =
             (parses_as "(- (^ 16 2))" "-0x10 ^ 2");
           test_case "binary and octal in an expression" `Quick
             (parses_as "(+ (- (^ 2 2)) 8)" "-0b10 ^ 2 + 0o1_0");
+        ] );
+      ( "the smallest Int",
+        [
+          test_case "decimal" `Quick
+            (test_smallest_int "9223372036854775808" "9223372036854775807");
+          test_case "binary" `Quick
+            (test_smallest_int
+               ("0b1" ^ String.make 63 '0')
+               ("0b" ^ String.make 63 '1'));
+          test_case "octal" `Quick
+            (test_smallest_int "0o1_000_000_000_000_000_000_000"
+               "0o777777777777777777777");
+          test_case "hexadecimal" `Quick
+            (test_smallest_int "0x8000_0000_0000_0000" "0x7FFFFFFFFFFFFFFF");
+          test_case "a comment, leading zeros and separators" `Quick
+            (parses_as "(+ -9223372036854775808 1)"
+               "- # sign\n  00_9_223_372_036_854_775_808 + 1");
+          test_case "parentheses around the signed base" `Quick
+            (parses_as "(^ -9223372036854775808 0)" "(-9223372036854775808) ^ 0");
+          test_case "a second minus still negates" `Quick
+            (parses_as "(- -9223372036854775808)" "--9223372036854775808");
+          test_case "a minus after a comparison" `Quick
+            (parses_as "(< n -9223372036854775808)" "n<-0x8000000000000000");
+          test_case "a power suggests grouping the signed base" `Quick
+            (hints
+               "a power binds more tightly than `-`; write \
+                `(-0x8000_0000_0000_0000) ^ …` to use the smallest Int as the \
+                base"
+               "main = -0x8000_0000_0000_0000 ^ 0");
+          test_case "one below the minimum" `Quick
+            (fails_with
+               "1:9: the integer `9223372036854775809` is too large; the \
+                largest Int is 9223372036854775807"
+               "main = -9223372036854775809");
+          test_case "a larger magnitude in a negative pattern" `Quick
+            (fails_with
+               "1:24: the integer `0xFFFF_FFFF_FFFF_FFFF` is too large; the \
+                largest Int is 0x7FFFFFFFFFFFFFFF"
+               "main = match n with | -0xFFFF_FFFF_FFFF_FFFF -> 0 end");
         ] );
       ("binary operators", [ test_case "1 + 2" `Quick test_addition ]);
       ( "associativity",

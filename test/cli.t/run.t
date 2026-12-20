@@ -606,6 +606,42 @@ that a Float would round to the same value.
   $ midnite run bases.nite
   Pair(Pair([9007199254740992, 9007199254740993], ["even", "odd"]), Pair(True, False))
 
+The smallest Int is the same in every base, in a pattern too. Parentheses
+around the whole number put the minus inside a power.
+
+  $ cat > minimum.nite << EOF
+  > fun smallest?(n) =
+  >   match n with
+  >   | - 0o1_000_000_000_000_000_000_000 -> True
+  >   | _ -> False
+  >   end
+  > low = -0x8000_0000_0000_0000
+  > bits = -0b10000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000
+  > main = Pair([low, (-9223372036854775808) ^ 0], List.map([low, bits, (-2) ^ 63, low + 1], smallest?))
+  > EOF
+  $ midnite run minimum.nite
+  Pair([-9223372036854775808, 1], [True, True, True, False])
+  $ cat > minimum.nite << EOF
+  > main = -9223372036854775808 ^ 0
+  > EOF
+  $ midnite check minimum.nite
+  minimum.nite:1:9: error: the integer `9223372036854775808` is too large; the largest Int is 9223372036854775807
+  
+   1 | main = -9223372036854775808 ^ 0
+     |         ^^^^^^^^^^^^^^^^^^^
+  
+  hint: a power binds more tightly than `-`; write `(-9223372036854775808) ^ …` to use the smallest Int as the base
+  
+  midnite: could not compile minimum.nite
+  [123]
+  $ cat > minimum.nite << EOF
+  > main = -(-9223372036854775808)
+  > EOF
+  $ midnite run minimum.nite
+  runtime error: integer overflow
+  midnite: the program exited with code 1
+  [123]
+
 A Float can have an exponent after its digits, and it keeps its point. A
 large Float is still written the way JavaScript writes it, which a literal
 does not take and `String.to_float` reads.

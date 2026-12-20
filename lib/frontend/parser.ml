@@ -34,6 +34,7 @@ let read parser =
            with one `#`"
         "this doc comment is not above a declaration"
   | [] -> ());
+  parser.previous_line <- parser.current.location.position.line;
   parser.current <- Lexer.next_token parser.lexer;
   let lines = Lexer.take_docs parser.lexer in
   (match
@@ -174,20 +175,27 @@ let not_a_range =
    the numbers from 1 to 5"
 
 (* The next token, without consuming it. Invalid input found by the lexer is
-   reported as soon as the parser reaches it. So are a [.] and a [..]: each
-   belongs in one place, and the code for that place reads the token directly
-   instead of asking for it here. *)
+   reported as soon as the parser reaches it. So are a [.], a [..] and the
+   magnitude of the smallest [Int]: the code for the places they belong
+   reads the token directly instead of asking for it here. *)
 let peek parser =
   match parser.current.kind with
-  | Token.Error message -> Diagnostics.fail parser.current.location message
+  | Token.Error message | Token.MinIntMagnitude message ->
+      Diagnostics.fail parser.current.location message
   | Token.Dot ->
       Diagnostics.fail parser.current.location "unexpected character `.`"
   | Token.DotDot -> Diagnostics.fail parser.current.location not_a_range
   | _ -> parser.current
 
+(* Only after a prefix minus, in an expression or a pattern, can the
+   digits of 2^63 give an [Int]. *)
+let after_minus parser =
+  match parser.current.kind with
+  | MinIntMagnitude _ -> parser.current
+  | _ -> peek parser
+
 let advance parser =
   let tok = peek parser in
-  parser.previous_line <- tok.location.position.line;
   read parser;
   tok
 
@@ -1186,7 +1194,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
              one"
       | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _
       | LBracket | LParen | Minus | MinusDot | Not | If | Let | Match | Handle
-      | Tilde | Error _ ->
+      | Tilde | MinIntMagnitude _ | Error _ ->
           ()
       | _ ->
           Diagnostics.fail next.location ~hint:pipes_into_a_call
@@ -1320,11 +1328,30 @@ and parse_prefix parser : Ast.expr =
       Ast.mk (Location.merge tok.location close.location) inner.node
   | Minus -> (
       ignore (advance parser);
-      (* A minus sign in front of a Float literal can only negate a Float, so
-         [-1.5] does not have to be spelled [-.1.5]. Only the operator changes:
-         [-2.0 ^. 2.0] still negates the whole power. *)
-      match (peek parser).kind with
-      | Float _ -> prefix Ast.NegateFloat negate_power
+      let next = after_minus parser in
+      match next.kind with
+      | MinIntMagnitude message ->
+          read parser;
+          (* The digits must be the entire operand. A power, call or field
+             would take the positive number before the minus could. *)
+          (match parser.current.kind with
+          | Power ->
+              Diagnostics.fail next.location
+                ~hint:
+                  (Printf.sprintf
+                     "a power binds more tightly than `-`; write `(-%s) ^ …` \
+                      to use the smallest Int as the base"
+                     next.lexeme)
+                message
+          | PowerDot | LParen | Dot -> Diagnostics.fail next.location message
+          | _ -> ());
+          Ast.mk
+            (Location.merge tok.location next.location)
+            (Ast.Int Int64.min_int)
+      | Float _ ->
+          (* Only the operator changes: [-1.5] means [-.1.5], but
+             [-2.0 ^. 2.0] still negates the whole power. *)
+          prefix Ast.NegateFloat negate_power
       | _ -> prefix Ast.Negate negate_power)
   | MinusDot ->
       ignore (advance parser);
@@ -2062,15 +2089,17 @@ and parse_pattern_operand parser : Ast.pattern =
       Ast.mk tok.location (Ast.PatternInt n)
   | Minus -> (
       ignore (advance parser);
-      let number = peek parser in
+      let number = after_minus parser in
+      let location = Location.merge tok.location number.location in
+      let negative n =
+        read parser;
+        no_ranges ("-" ^ number.lexeme) "n";
+        Ast.mk location (Ast.PatternInt n)
+      in
       match number.kind with
-      | Int n ->
-          ignore (advance parser);
-          no_ranges ("-" ^ number.lexeme) "n";
-          Ast.mk
-            (Location.merge tok.location number.location)
-            (Ast.PatternInt (Int64.neg n))
-      | Float _ -> no_floats (Location.merge tok.location number.location)
+      | Int n -> negative (Int64.neg n)
+      | MinIntMagnitude _ -> negative Int64.min_int
+      | Float _ -> no_floats location
       | _ ->
           Diagnostics.fail number.location
             (Printf.sprintf

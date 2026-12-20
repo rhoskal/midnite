@@ -1,9 +1,8 @@
 # Checked 64-bit integers
 
-**Status.** The [JavaScript backend](language.md#javascript-output) and the
-standard library implement checked arithmetic over the full range of an
-`Int`. [Writing the minimum](#writing-the-minimum) is still a design: the
-lexer rejects those digits even after a minus.
+The [JavaScript backend](language.md#javascript-output) and the standard
+library implement checked arithmetic over the full range of an `Int`.
+Every `Int` can be written and matched in any of the four bases.
 
 ```midnite
 main = 2 ^ 53 + 1 == 2 ^ 53
@@ -74,12 +73,12 @@ printed values never have JavaScript's `n` suffix.
 
 ## Writing the minimum
 
-The magnitude 9,223,372,036,854,775,808 is **not** a positive `Int`. Keep it
-available to the parser only to recognize this one case. The `-` stays a
-separate token. When the magnitude immediately follows a **prefix** `-` and
-is its entire operand, the two together give `low`. In a pattern the same
-pair matches `low`. Blanks between tokens make no difference. Use the value
-of the digits, not a particular spelling or length.
+The magnitude 9,223,372,036,854,775,808 is **not** a positive `Int`. The
+lexer gives it a token of its own, by the value of the digits rather than
+their spelling or length. The `-` stays a separate token. When the magnitude
+immediately follows a **prefix** `-` and is its entire operand, the parser
+makes one `Int` of the two: `low`. In a pattern the same pair matches `low`.
+Blanks between tokens make no difference.
 
 | Source | Answer |
 |---|---|
@@ -99,7 +98,7 @@ signed 64-bit host integer produces its positive magnitude.
 ## Acceptance checks
 
 1. **Backend and library.** Use `high = 9223372036854775807` and
-   `low = -high - 1` so these tests do not need the new spelling. Check
+   `low = -high - 1` to test without the minimum literal. Check
    arithmetic at both ends, including `high ^ 1`, `(-1) ^ high`, `2 ^ high`,
    `low * -1`, `low - 1`, `high + 1`, and both signs of `div` and `mod`.
    Run the opening example, match adjacent integers above 2^53, and check

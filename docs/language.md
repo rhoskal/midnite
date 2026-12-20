@@ -159,8 +159,16 @@ including each step of a longer calculation. `9223372036854775807 + 1 - 1`
 [stops the program](#failures-at-run-time) at the addition. An `Int` never
 wraps round or grows to hold the answer.
 
-`(-2) ^ 63` gives the smallest `Int`. Its digits after a minus are
-[not accepted yet](#writing-the-smallest-int).
+The smallest `Int` can be written in every base, in an expression or a
+[pattern](#patterns). `-9223372036854775808`, `- 9_223_372_036_854_775_808`
+and `-0x8000_0000_0000_0000` are the same number.
+
+Its **positive** magnitude does not fit. The digits must come directly
+after a prefix `-` and be its whole operand. `0 - 9223372036854775808`
+and `-(9223372036854775808)` are errors. So is `-9223372036854775808 ^ 0`:
+a [power](#operators) binds more tightly than the minus. Write
+`(-9223372036854775808) ^ 0` for `1`. See
+[writing the minimum](integers.md#writing-the-minimum).
 
 ## Declarations
 
@@ -4103,8 +4111,10 @@ one part. Before `<-` it is `Some(pattern)` or `Ok(pattern)`, with or without
 the module in front, and [matches every success](#fallible-bindings).
 A `digit` is one of `0` to `9`, a `bit` is `0` or `1`, an `oct` is one of
 `0` to `7`, and a `hex` is a `digit` or a letter from `a` to `f`, in either
-case. No letter, digit or `_` follows an `int` or a `float` directly, and a
-`float` is a number that a `Float` holds. A
+case. No letter, digit or `_` follows an `int` or a `float` directly. An
+`int` is at most 2^63 - 1, with [one exception](#numbers): 2^63 as the
+whole operand of a prefix `-` or after `-` in a pattern. A `float` is a
+number that a `Float` holds. A
 `character` is any character but `\`, a line break and the other control
 characters, and but the quote that would end the literal: a `"` in a
 `string` and a `'` in a `char`. In a `string`, `$` or `#` cannot be followed
@@ -4407,14 +4417,6 @@ output, and the caller still has a `Result` to deal with.
 
 The design here goes beyond what the compiler implements today. The points
 still open are in [decisions.md](decisions.md).
-
-### Writing the smallest `Int`
-
-The smallest `Int` will be writable in every base, in an expression or a
-pattern. Today the lexer rejects the digits of `-9223372036854775808`
-before the parser sees what the minus negates. The
-[rule for the minimum](integers.md#writing-the-minimum) keeps `-` a
-separate token and does not change the precedence of `^`.
 
 ### How code is laid out
 

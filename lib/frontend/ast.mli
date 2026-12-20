@@ -126,6 +126,8 @@ and pattern_argument =
 (** Represents the structure of expressions before location annotation. *)
 type expr_node =
   | Int of int64
+      (** An integer literal. Only the smallest [Int] includes its minus sign;
+          every other negation is a [Unary] node. *)
   | Float of float
   | String of string
       (** A string literal, given as the text it stands for, in UTF-8. *)

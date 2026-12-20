@@ -1055,10 +1055,33 @@ let test_underscores_in_fraction () =
 let test_integer_too_large () =
   check (list string) "largest Int is fine" [ "Int" ]
     (kinds "9223372036854775807");
-  check string "one more is not"
-    "the integer `9223372036854775808` is too large; the largest Int is \
+  check string "too large even with a minus"
+    "the integer `9223372036854775809` is too large; the largest Int is \
      9223372036854775807"
-    (error_message "9223372036854775808")
+    (error_message "9223372036854775809");
+  check string "too large even as an unsigned number"
+    "the integer `18446744073709551616` is too large; the largest Int is \
+     9223372036854775807"
+    (error_message "18446744073709551616")
+
+let test_min_int_magnitude () =
+  List.iter
+    (fun digits ->
+      check (list string) "the sign stays separate"
+        [ "Minus"; "MinIntMagnitude" ]
+        (kinds ("-" ^ digits));
+      check (list string) "the spelling is kept" [ "-"; digits ]
+        (lexemes ("- " ^ digits));
+      check (list string) "the lexer does not decide what a minus means"
+        [ "Int"; "Minus"; "MinIntMagnitude" ]
+        (kinds ("0-" ^ digits)))
+    [
+      "9223372036854775808";
+      "000_9_223_372_036_854_775_808";
+      "0b001" ^ String.make 63 '0';
+      "0o01_000_000_000_000_000_000_000";
+      "0x00_8000_0000_0000_0000";
+    ]
 
 (* The [Float]s that the tokens of [source] hold, which must all be
    [Float]s. *)
@@ -1289,10 +1312,14 @@ let test_hexadecimal_errors () =
   check (list string) "a point with no digit after it is a token of its own"
     [ "Int"; "Dot"; "UpperIdent" ]
     (kinds "0x1.F");
-  check string "one more than the largest Int"
-    "the integer `0x8000000000000000` is too large; the largest Int is \
+  check string "the high bit and another bit"
+    "the integer `0x8000000000000001` is too large; the largest Int is \
      0x7FFFFFFFFFFFFFFF"
-    (error_message "0x8000000000000000");
+    (error_message "0x8000000000000001");
+  check string "all bits set is not a spelling of -1"
+    "the integer `0xFFFF_FFFF_FFFF_FFFF` is too large; the largest Int is \
+     0x7FFFFFFFFFFFFFFF"
+    (error_message "0xFFFF_FFFF_FFFF_FFFF");
   check string "more digits than an Int has"
     "the integer `0xFFFF_FFFF_FFFF_FFFF_F` is too large; the largest Int is \
      0x7FFFFFFFFFFFFFFF"
@@ -1378,7 +1405,7 @@ let test_binary_and_octal_limits () =
            literal largest)
         (error_message literal)
     in
-    too_large (prefix ^ "1" ^ String.make length '0');
+    too_large (prefix ^ "1" ^ String.make (length - 1) '0' ^ "1");
     too_large (largest ^ "_00")
   in
   limits "0b" '1' 63;
@@ -1710,6 +1737,8 @@ let () =
           test_case "underscores in the fraction" `Quick
             test_underscores_in_fraction;
           test_case "integer too large" `Quick test_integer_too_large;
+          test_case "the magnitude of the smallest Int" `Quick
+            test_min_int_magnitude;
           test_case "an exponent in a Float" `Quick test_float_exponents;
           test_case "exponents that are not ones" `Quick
             test_float_exponent_errors;
