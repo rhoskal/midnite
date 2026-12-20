@@ -1353,6 +1353,42 @@ let test_comments () =
       check int "column" 3 two.location.position.column
   | _ -> fail "expected two tokens"
 
+let test_kept_comments () =
+  let source = "\"é#\" # café \t\r\n  ###\n## A value.\nvalue" in
+  let lexer = Lexer.create source "test.nite" in
+  check string "a hash in a string" "\"é#\"" (Lexer.next_token lexer).lexeme;
+  check string "the next token" "value" (Lexer.next_token lexer).lexeme;
+  (match Lexer.take_comments lexer with
+  | [ first; second ] ->
+      check string "as written, without the line break" "# café \t" first.text;
+      check bool "after code" true first.after_code;
+      check int "column in characters" 6 first.location.position.column;
+      check (pair int int) "span in bytes" (6, 15)
+        (first.location.span.start, first.location.span.stop);
+      check string "a row of hashes" "###" second.text;
+      check bool "on its own line" false second.after_code;
+      check int "line" 2 second.location.position.line;
+      check int "after the indentation" 3 second.location.position.column
+  | _ -> fail "expected two plain comments");
+  match Lexer.take_docs lexer with
+  | [ line ] -> check string "the doc is still there" "A value." line.text
+  | _ -> fail "expected one line of a doc comment"
+
+let test_comments_and_copies () =
+  let lexer = Lexer.create "#\none#last" "test.nite" in
+  let take lexer =
+    List.map (fun (c : Lexer.comment) -> c.text) (Lexer.take_comments lexer)
+  in
+  ignore (Lexer.next_token lexer);
+  let ahead = Lexer.copy lexer in
+  check string "the copy reads to the end" "EOF"
+    (string_of_kind (Lexer.next_token ahead).kind);
+  check (list string) "both comments in order" [ "#"; "#last" ] (take ahead);
+  check (list string) "only once" [] (take ahead);
+  check (list string) "the original still has the first" [ "#" ] (take lexer);
+  ignore (Lexer.next_token lexer);
+  check (list string) "and reads the last" [ "#last" ] (take lexer)
+
 (* Each token of [source] and its end, with the text of the lines of doc
    comments that stand in front of it. *)
 let docs source =
@@ -1380,7 +1416,7 @@ let test_doc_comments () =
   check with_docs "its lines are in front of the next token"
     [ ("fun", [ "The area."; ""; "  of a shape" ]); ("area", []); ("", []) ]
     (docs source);
-  check with_docs "a `#` comment is dropped as before"
+  check with_docs "a `#` comment is not a doc comment"
     [ ("one", []); ("", []) ]
     (docs "# The area.\none # of a shape");
   check with_docs "at the end of the input"
@@ -1676,6 +1712,8 @@ let () =
       ( "comments and locations",
         [
           test_case "comments" `Quick test_comments;
+          test_case "plain comments as written" `Quick test_kept_comments;
+          test_case "plain comments and copies" `Quick test_comments_and_copies;
           test_case "doc comments" `Quick test_doc_comments;
           test_case "a doc comment has two hashes" `Quick
             test_doc_comments_have_two_hashes;

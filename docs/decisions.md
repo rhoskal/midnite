@@ -1393,8 +1393,8 @@ someone will want to reopen.
   over it, and every "expected …, but found …" would have to know it. Kept
   beside the token that follows it, the declarations ask for it and nothing
   else sees it, and a doc comment that nothing asked for is reported when
-  that token is read. The lexer still fails nowhere, and still drops a `#`
-  comment.
+  that token is read. The lexer keeps `#` comments separately for the
+  formatter, so the parser need not see them.
 - **The text is Markdown, and all of it.** The protocol that editors speak
   with a language server takes the text of a hover as Markdown, so a doc
   goes to an editor as it was written. OCaml has a markup of its own, with
