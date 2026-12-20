@@ -15,6 +15,8 @@ module Bitwise exposing
   , shift_left
   , shift_right
   , shift_right_logical
+  , count_ones
+  , hamming_distance
   )
 
 ## The bits set in both `n` and `mask` (bitwise AND).
@@ -72,3 +74,34 @@ foreign fun shift_right(n : Int, ~by : Int) : Int
 ## Bitwise.shift_right_logical(-1, ~by = 0) == -1
 ## ```
 foreign fun shift_right_logical(n : Int, ~by : Int) : Int
+
+## The number of bits set in `n` (its Hamming weight). The sign bit counts.
+##
+## ```
+## Bitwise.count_ones(0b1011) == 3
+## Bitwise.count_ones(0) == 0
+## Bitwise.count_ones(-1) == 64
+## ```
+fun count_ones(n : Int) : Int =
+  count_ones_from(n, ~count = 0)
+
+fun count_ones_from(n : Int, ~count : Int) : Int =
+  if n == 0 then
+    count
+  else
+    let low_bit = band(n, ~mask = 1) in
+    n
+    |> shift_right_logical(~by = 1)
+    |> count_ones_from(~count = count + low_bit)
+
+## The number of bit positions where `n` and `other` differ.
+##
+## ```
+## Bitwise.hamming_distance(0b1100, ~other = 0b1010) == 2
+## Bitwise.hamming_distance(42, ~other = 42) == 0
+## Bitwise.hamming_distance(0, ~other = -1) == 64
+## ```
+fun hamming_distance(n : Int, ~other : Int) : Int =
+  n
+  |> bxor(~mask = other)
+  |> count_ones()

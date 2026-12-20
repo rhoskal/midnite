@@ -17,6 +17,8 @@ range stops the program.
 - `shift_left`: Shift the bits of `n` to the left, filling with zeros on the right.
 - `shift_right`: Shift the bits of `n` to the right, filling with copies of the sign bit. A negative number stays negative.
 - `shift_right_logical`: Shift the bits of `n` to the right, filling with zeros even for a negative number.
+- `count_ones`: The number of bits set in `n` (its Hamming weight). The sign bit counts.
+- `hamming_distance`: The number of bit positions where `n` and `other` differ.
 
 ## `band`
 
@@ -107,4 +109,32 @@ number.
 ```
 Bitwise.shift_right_logical(-1, ~by = 1) == 0x7FFF_FFFF_FFFF_FFFF
 Bitwise.shift_right_logical(-1, ~by = 0) == -1
+```
+
+## `count_ones`
+
+```midnite
+fun count_ones(n : Int) : Int
+```
+
+The number of bits set in `n` (its Hamming weight). The sign bit counts.
+
+```
+Bitwise.count_ones(0b1011) == 3
+Bitwise.count_ones(0) == 0
+Bitwise.count_ones(-1) == 64
+```
+
+## `hamming_distance`
+
+```midnite
+fun hamming_distance(n : Int, ~other : Int) : Int
+```
+
+The number of bit positions where `n` and `other` differ.
+
+```
+Bitwise.hamming_distance(0b1100, ~other = 0b1010) == 2
+Bitwise.hamming_distance(42, ~other = 42) == 0
+Bitwise.hamming_distance(0, ~other = -1) == 64
 ```

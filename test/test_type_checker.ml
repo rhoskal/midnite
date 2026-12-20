@@ -1778,6 +1778,8 @@ let () =
                  ("shift_left", "(Int, Int) -> Int");
                  ("shift_right", "(Int, Int) -> Int");
                  ("shift_right_logical", "(Int, Int) -> Int");
+                 ("count_ones", "(Int) -> Int");
+                 ("hamming_distance", "(Int, Int) -> Int");
                ]);
           test_case "a mask is named" `Quick
             (hints "write `~mask = …`"
@@ -1785,6 +1787,9 @@ let () =
           test_case "a shift count is named in a pipe too" `Quick
             (hints "write `~by = …`"
                "import Bitwise\nmain = 1 |> Bitwise.shift_left(2)");
+          test_case "the other Int in a Hamming distance is named" `Quick
+            (hints "write `~other = …`"
+               "import Bitwise\nmain = Bitwise.hamming_distance(1, 2)");
           test_case "the complement of an Int, not a Bool" `Quick
             (rejects
                "2:21: argument 1 of `Bitwise.bnot` must be an Int, but this is \
