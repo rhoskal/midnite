@@ -2,5 +2,8 @@
 (^|/)nix/ linguist-vendored
 *.nix     linguist-vendored
 
+# Generated Midnite tables
+stdlib/*.nite.inc linguist-generated
+
 # Misc
 justfile  linguist-vendored
