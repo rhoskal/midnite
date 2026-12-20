@@ -385,7 +385,6 @@ let test_keywords () =
       "And";
       "Or";
       "Not";
-      "Xor";
       "Div";
       "Mod";
       "Type";
@@ -396,8 +395,11 @@ let test_keywords () =
       "Where";
     ]
     (kinds
-       "fun fn let in if then else and or not xor div mod type match handle \
-        with end where")
+       "fun fn let in if then else and or not div mod type match handle with \
+        end where");
+  check (list string) "xor is a name"
+    [ "LowerIdent"; "LowerIdent" ]
+    (kinds "xor xor?")
 
 let test_keyword_prefixes_are_names () =
   check (list string) "kinds"

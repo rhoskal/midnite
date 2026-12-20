@@ -2,7 +2,8 @@
 ##
 ## The arithmetic of an `Int` is in the operators: `+`, `-`, `*`, `div`,
 ## `mod` and `^`. An `Int` is a signed 64-bit integer. An operation whose
-## answer does not fit stops the program.
+## answer does not fit stops the program. For operations on the bits of
+## an `Int`, write `import Bitwise`.
 module Int exposing
   ( to_float
   , to_string

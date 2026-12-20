@@ -471,7 +471,6 @@ let qualified_name parser (first : Token.token) : Ast.qualified * bool =
 let infix_operator (kind : Token.token_kind) =
   match kind with
   | Or -> Some (Ast.Or, 1, 2)
-  | Xor -> Some (Ast.Xor, 3, 4)
   | And -> Some (Ast.And, 5, 6)
   | EqualEqual -> Some (Ast.Eq, 9, 10)
   | NotEqual -> Some (Ast.NotEq, 9, 10)
@@ -808,6 +807,7 @@ let not_side_by_side parser name =
     match parser.current.kind with
     | UpperIdent _ -> not (takes_apart parser)
     | Int _ | Float _ | String _ | Char _ -> true
+    | LowerIdent "xor" -> false (* [True xor False] is for [parse_infix]. *)
     | LowerIdent name -> not (starts_a_declaration parser name)
     | _ -> false
   in
@@ -907,8 +907,8 @@ let hole_in_call parser : (Token.token * bool) option =
 
 (* Fail because of [first] and [second], the two [>] or the two [<] that
    stand together after [left]: [f >> g] and [f << g], as Elm and F# make one
-   function of two. Between numbers they shift the bits of one, as in C, and
-   then there is nothing to say about functions. *)
+   function of two. With a number on either side they are more likely shifts,
+   as in C. *)
 let not_composed parser (left : Ast.expr) (first : Token.token)
     (second : Token.token) =
   let symbol = first.lexeme ^ second.lexeme in
@@ -917,23 +917,26 @@ let not_composed parser (left : Ast.expr) (first : Token.token)
     ignore (Lexer.next_token lexer);
     Lexer.next_token lexer
   in
-  let shifts =
+  let hint =
     match (left.node, after.kind) with
-    | Int _, _ | _, Int _ -> true
-    | _ -> false
+    | Int _, _ | _, Int _ ->
+        if symbol = "<<" then
+          "after `import Bitwise`, write `Bitwise.shift_left(n, ~by = count)`"
+        else
+          "after `import Bitwise`, write `Bitwise.shift_right(n, ~by = count)` \
+           to keep the sign or `Bitwise.shift_right_logical(n, ~by = count)` \
+           to fill with zeros"
+    | _ ->
+        Printf.sprintf
+          "no operator makes one function of two: for `f %s g`, write `fn (x) \
+           -> %s`, or pipe a value through both, `x |> %s`"
+          symbol
+          (if symbol = ">>" then "g(f(x))" else "f(g(x))")
+          (if symbol = ">>" then "f() |> g()" else "g() |> f()")
   in
   Diagnostics.fail
     (Location.merge first.location second.location)
-    ?hint:
-      (if shifts then None
-       else
-         Some
-           (Printf.sprintf
-              "no operator makes one function of two: for `f %s g`, write `fn \
-               (x) -> %s`, or pipe a value through both, `x |> %s`"
-              symbol
-              (if symbol = ">>" then "g(f(x))" else "f(g(x))")
-              (if symbol = ">>" then "f() |> g()" else "g() |> f()")))
+    ~hint
     (Printf.sprintf "`%s` is not an operator in Midnite" symbol)
 
 (* Fail if a doc comment stands in front of the next token, which starts a
@@ -989,6 +992,12 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
   let tok = parser.current in
   match tok.kind with
   | Error _ -> left
+  | LowerIdent "xor" when not (starts_a_declaration parser "xor") ->
+      Diagnostics.fail tok.location
+        ~hint:
+          "write `a /= b` for two Bools, or `Bitwise.bxor(a, ~mask = b)` for \
+           two Ints after `import Bitwise`"
+        "`xor` is not an operator in Midnite"
   | Bar when not parser.bar_is_read ->
       (* [numbers | List.map(f)], as a shell pipes, and [a | b] for [or]. *)
       Diagnostics.fail tok.location

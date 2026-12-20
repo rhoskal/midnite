@@ -4,6 +4,7 @@ type helper =
   | Div
   | Mod
   | Pow
+  | Shift_count
   | To_int
   | Round
   | Float_to_string
@@ -45,7 +46,7 @@ type helper =
 
 let all =
   [
-    In_range; Checked; Div; Mod; Pow; To_int; Round; Float_to_string;
+    In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
     Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
     Is_int; Is_float; Compare; Perform; Step; Serial; Together; Map_jobs;
@@ -62,6 +63,7 @@ let name helper =
   | Div -> "$div"
   | Mod -> "$mod"
   | Pow -> "$pow"
+  | Shift_count -> "$shift_count"
   | To_int -> "$int"
   | Round -> "$round"
   | Float_to_string -> "$float_to_string"
@@ -118,9 +120,9 @@ let requires helper =
   | Write_line -> [ Serial ]
   | File_list -> [ File_request; List ]
   | File_read | File_write -> [ File_request ]
-  | File_request | In_range | Mod | Float_to_string | Equal | Empty | Cons
-  | Length | Offset | Space | Is_float | Compare | Perform | Step | Together
-  | Race | Pause | Delay | Line_reader ->
+  | File_request | In_range | Mod | Shift_count | Float_to_string | Equal
+  | Empty | Cons | Length | Offset | Space | Is_float | Compare | Perform | Step
+  | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -185,6 +187,16 @@ let source helper =
     }
   }
   return result;
+}
+|}
+  | Shift_count ->
+      (* Check before shifting: a negative count reverses a JavaScript shift,
+         and a large left shift would try to build a huge [bigint]. *)
+      {|function $shift_count(count) {
+  if (count < 0n || count > 63n) {
+    throw new Error("shift count must be between 0 and 63");
+  }
+  return count;
 }
 |}
   | To_int ->

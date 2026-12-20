@@ -137,10 +137,13 @@
     exported functions. A [Float] is a JavaScript [number]. Every arithmetic
     operation on [Int]s whose answer might not fit in 64 signed bits checks it
     before returning. [div] rounds down, unlike JavaScript's division, and [mod]
-    gives the corresponding remainder. These operations and the conversions from
-    [Float] to [Int] call the helpers in {!Runtime}, and each module starts with
-    the ones it uses. Nothing compares a value by identity, so two modules with
-    a copy of a helper each agree on every value they exchange. *)
+    gives the corresponding remainder. The functions of [Bitwise] use the
+    operators on [bigint]s. Shifts check the count before moving the bits, and
+    only a shift can discard bits to leave a signed 64-bit result. These checks
+    and the conversions from [Float] to [Int] call the helpers in {!Runtime},
+    and each module starts with the ones it uses. Nothing compares a value by
+    identity, so two modules with a copy of a helper each agree on every value
+    they exchange. *)
 
 open Common
 open Semantics

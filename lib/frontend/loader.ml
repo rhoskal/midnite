@@ -26,6 +26,7 @@ let reserved =
     "Result";
     "Pair";
     "Unit";
+    "Bitwise";
     "Cli";
     "Console";
     "File";

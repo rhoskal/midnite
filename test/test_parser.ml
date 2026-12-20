@@ -1090,7 +1090,7 @@ let () =
       ( "operator precedence",
         [
           test_case "or is loosest" `Quick
-            (parses_as "(or a (xor b (and c d)))" "a or b xor c and d");
+            (parses_as "(or a (and b c))" "a or b and c");
           test_case "not sits between and and comparison" `Quick
             (parses_as "(and (not (== a b)) c)" "not a == b and c");
           test_case "comparison is looser than arithmetic" `Quick
@@ -2963,6 +2963,19 @@ let () =
           test_case "where as a parameter" `Quick
             (fails_with "1:7: expected a parameter name, but found `where`"
                "fun f(where) = 1");
+          test_case "xor is a function name" `Quick
+            (parses_as "(call xor a b)" "xor(a, b)");
+          test_case "xor starts the next binding after a constructor" `Quick
+            (parses_as "(let [(a = True) (xor = False)] (/= a xor))"
+               "let a = True xor = False in a /= xor");
+          test_case "xor is not an operator" `Quick
+            (fails_with "1:13: `xor` is not an operator in Midnite"
+               "main = True xor False");
+          test_case "xor between names suggests inequality or a mask" `Quick
+            (hints
+               "write `a /= b` for two Bools, or `Bitwise.bxor(a, ~mask = b)` \
+                for two Ints after `import Bitwise`"
+               "main = a xor b");
           test_case "case and of are names" `Quick
             (program_parses_as "(fun f (case, of) = (+ case of))"
                "fun f(case, of) = case + of");
@@ -3432,13 +3445,20 @@ let () =
           test_case "a number shifted to the left" `Quick
             (fails_with "1:10: `<<` is not an operator in Midnite"
                "main = 1 << 4");
-          test_case "a number shifted to the left has nothing to suggest" `Quick
-            (has_no_hint "main = 1 << 4");
+          test_case "a number on the left suggests a shift" `Quick
+            (hints
+               "after `import Bitwise`, write `Bitwise.shift_left(n, ~by = \
+                count)`"
+               "main = 1 << count");
           test_case "a value shifted by a number" `Quick
             (fails_with "1:14: `>>` is not an operator in Midnite"
                "main = flags >> 2");
-          test_case "a value shifted by a number has nothing to suggest" `Quick
-            (has_no_hint "main = flags >> 2");
+          test_case "a number on the right suggests both right shifts" `Quick
+            (hints
+               "after `import Bitwise`, write `Bitwise.shift_right(n, ~by = \
+                count)` to keep the sign or `Bitwise.shift_right_logical(n, \
+                ~by = count)` to fill with zeros"
+               "main = flags >> 2");
           test_case "two comparisons with a space between them" `Quick
             (fails_with "1:12: expected an expression, but found `>`"
                "main = a > > b");

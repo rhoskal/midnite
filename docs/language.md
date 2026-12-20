@@ -76,8 +76,8 @@ main : Int
 - A name of another [module](#qualified-names) has the module in front of it
   and a dot between the two, as in `Shape.area`.
 - Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
-  `xor` `div` `mod` `type` `match` `handle` `with` `end` `where` `module`
-  `import` `exposing` `as`. A `?` after one does not make it a name.
+  `div` `mod` `type` `match` `handle` `with` `end` `where` `module` `import`
+  `exposing` `as`. A `?` after one does not make it a name.
 
 ## Types and literals
 
@@ -157,7 +157,8 @@ An `Int` is a 64-bit signed integer on every backend, from
 `-9223372036854775808` to `9223372036854775807`. Every answer must fit,
 including each step of a longer calculation. `9223372036854775807 + 1 - 1`
 [stops the program](#failures-at-run-time) at the addition. An `Int` never
-wraps round or grows to hold the answer.
+wraps round or grows to hold the answer. To work on the 64 bits of the
+number, see [`Bitwise`](#bitwise).
 
 The smallest `Int` can be written in every base, in an expression or a
 [pattern](#patterns). `-9223372036854775808`, `- 9_223_372_036_854_775_808`
@@ -399,7 +400,7 @@ reached, each of its parts is worked out once unless skipped. A
 - **A binary operator other than `|>` works out the left side first,** even
   when it groups from the right: `a() :: b() :: rest()` calls `a`, `b`,
   then `rest`. `and` skips the right side when the left is `False`, and
-  `or` skips it when the left is `True`. `xor` needs both.
+  `or` skips it when the left is `True`.
 - **An `if` works out its condition and a `match` its subject,** then only
   the chosen branch.
 - **A [handler](#handlers) works out its initial state, if any, then
@@ -2300,6 +2301,9 @@ puts an element in front of a [list](#lists) and `++` appends two lists.
 - **Powers** bind tighter than a minus sign in front of them: `-2 ^ 2` is `-4`
   and `-2.0 ^. 2.0` is `-4.0`. Write `(-2) ^ 2` for `4`. `0 ^ 0` is `1`.
   `-2 ^ 63` overflows before the minus, unlike `(-2) ^ 63`.
+- **Logic.** `and`, `or` and `not` work on `Bool`s. For two `Bool`s,
+  `a /= b` is `True` when exactly one of them is `True`. `xor` is a name,
+  not an operator. Operations on bits are [functions](#bitwise).
 
 Precedence, loosest binding first. Operators on the same row bind equally and
 group from the left unless noted.
@@ -2307,7 +2311,6 @@ group from the left unless noted.
 | Operators | Operands | Result | Notes |
 |---|---|---|---|
 | `or` | `Bool` | `Bool` | |
-| `xor` | `Bool` | `Bool` | |
 | `and` | `Bool` | `Bool` | |
 | `not` (prefix) | `Bool` | `Bool` | `not a == b` means `not (a == b)` |
 | `==` `/=` | two values of one type that holds no function | `Bool` | Cannot be chained |
@@ -2604,8 +2607,8 @@ one, is an error that says what to write here:
   function takes: `numbers.take(2)` is told to write
   `List.take(numbers, ~count = …)` or `numbers |> List.take(~count = …)`.
   A chain of methods is told about its first.
-- **`>>` and `<<` between numbers,** where other languages shift the bits of
-  one, are not operators either, and that error has nothing to suggest.
+- **`>>` and `<<` with an integer literal on either side** get a hint about
+  [shifting bits](#bitwise) instead of combining functions.
 - **A `$` is read this way where a space or the end of the line follows
   it.**
 - **A `_` is this error where it is a whole argument of the call on the
@@ -2691,10 +2694,10 @@ main = Float.round(Shape.area(Circle(2.0)))
 - **Only the files that the entry reaches are read.** A broken file that
   nothing imports does not stop a build.
 - **The names of the standard modules are reserved:** `Int`, `Float`,
-  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair`, `Unit`, `Cli`,
-  `Console`, `File` and `Task`. A program cannot have a module with one of these
-  names, or with a name that starts with one of them and a dot, such as
-  `List.Extra`.
+  `String`, `Bool`, `List`, `Char`, `Option`, `Result`, `Pair`, `Unit`,
+  `Bitwise`, `Cli`, `Console`, `File` and `Task`. A program cannot have a
+  module with one of these names, or with a name that starts with one of
+  them and a dot, such as `List.Extra`.
   Only `Bool` has no [module](#the-standard-library) yet.
 
 ### Imports
@@ -3249,9 +3252,9 @@ there is nothing to install and its version is the compiler's.
 [`String`](library/String.md), [`Char`](library/Char.md),
 [`List`](library/List.md), [`Option`](library/Option.md),
 [`Result`](library/Result.md), [`Pair`](library/Pair.md) and
-[`Unit`](library/Unit.md). The other modules, [`Cli`](library/Cli.md),
-[`Console`](library/Console.md), [`File`](library/File.md) and
-[`Task`](library/Task.md), need an
+[`Unit`](library/Unit.md). The other modules, [`Bitwise`](library/Bitwise.md),
+[`Cli`](library/Cli.md), [`Console`](library/Console.md),
+[`File`](library/File.md) and [`Task`](library/Task.md), need an
 [import](#imports). A page has every type, group, operation and function
 that its module exposes: how it is declared, what it gives, and examples
 of it.
@@ -3276,7 +3279,8 @@ imports anything.
   a list of `String`s is `List.join`. `List.range` and `Cli.program` are
   named for what they build instead. An operation belongs with its group:
   `Console.write_line`, not `String.write_line`. The functions that run
-  jobs together are in `Task`, including `Task.map` over a list.
+  jobs together are in `Task`, including `Task.map` over a list. Those
+  that work on the bits of an `Int` are in `Bitwise`.
 - **Every value after the first has a [name](#named-arguments).** What a
   function works on comes first, by position, and so does a function that
   it applies: `List.map(list, f)`. Every other value is given by name, so
@@ -3387,6 +3391,35 @@ must fit an `Int`.
 that is not a number is `"NaN"`, and the infinite ones are `"Infinity"` and
 `"-Infinity"`. A very large or very small one is written with an exponent,
 [as the backend writes it](#javascript-output).
+
+### `Bitwise`
+
+The functions of [`Bitwise`](library/Bitwise.md) work on the 64 bits of
+an `Int` in two's complement. The leftmost bit is the sign bit. `-1` has
+all 64 bits set and the [smallest `Int`](#numbers) has just the sign bit
+set.
+
+```
+import Bitwise
+
+flags = List.fold([0b0010, 0b0100], Bitwise.bor, ~initial = 0)
+main = Bitwise.band(flags, ~mask = 0b0100) /= 0
+```
+
+`midnite run` prints `True`. `bor` sets the bits in either argument,
+`band` keeps the ones in both, `bxor` keeps the ones in exactly one and
+`bnot` inverts all 64. Give the mask by name in a direct call. Passed to
+`List.fold`, `Bitwise.bor` is an `(Int, Int) -> Int` like any other.
+
+- **A shift discards the bits that pass either end.** `shift_left` fills
+  with zeros on the right. `Bitwise.shift_left(1, ~by = 63)` sets the sign
+  bit, giving the smallest `Int`. This is not multiplication: `2 ^ 63`
+  [overflows](#failures-at-run-time).
+- **The two right shifts differ on negative numbers.** `shift_right` fills
+  with copies of the sign bit, `shift_right_logical` with zeros. For `-1`
+  shifted by one, the first gives `-1` and the second `9223372036854775807`.
+- **The count `~by` is from `0` through `63`.** Zero leaves the number
+  unchanged. A count outside that range stops the program.
 
 ### `Option` and `Result`
 
@@ -4225,7 +4258,7 @@ ignore it.
 | A `Char` pattern | `c === 97` |
 | The patterns `[]`, `first :: rest`, `[only]` | Tests of `$` along the cells, as for the constructors of a declared type: `l.$ === "[]"`, `l.$ === "::"`, `l.$ === "::" && l.$1.$ === "[]"` |
 | A parameter written `_` | `_`, then `_$1`, `_$2`, … when there are several |
-| `==` `/=` on `Int`, `Float`, `Bool`, `String` and `Char`, and `xor` | `===` `!==` `!==` |
+| `==` `/=` on `Int`, `Float`, `Bool`, `String` and `Char` | `===` `!==` |
 | `==` `/=` on a list, on any other declared type, and on a type that a function leaves open | `$equal(a, b)`, `!$equal(a, b)`: a helper that compares `$` and then every part, and numbers, `Bool`s and `String`s with `===`. It goes along the last part in a loop |
 | `<` `<=` `>` `>=` on `Int`, `Float` and `Char` | The same operators on two `bigint`s or two `number`s |
 | `<` `<=` `>` `>=` on `String`, and on a type that a function leaves open | `$compare(a, b) < 0`, with `<=`, `>` or `>=` in its place: a helper that walks two strings to the first character in which they differ, where JavaScript's own `<` goes by UTF-16 units and puts `"\u{1F600}"` before `"\u{FF5E}"`. For two numbers it says what JavaScript's operators say, a `NaN` included |
@@ -4233,6 +4266,9 @@ ignore it.
 | `+.` `-.` `*.` `/.` `^.` | `+` `-` `*` `/` `**` |
 | `a + b`, `a - b`, `-a`, `a * b` | `$checked(a + b)`, `$checked(a - b)`, `$checked(-a)`, `$checked(a * b)`: throw if the answer does not fit an `Int` |
 | `a div b`, `a mod b`, `a ^ b` | `$div(a, b)`, `$mod(a, b)`, `$pow(a, b)`: helpers for division rounded down, its remainder and checked powers |
+| `Bitwise.band`, `Bitwise.bor`, `Bitwise.bxor`, `Bitwise.bnot` | `&` `\|` `^` `~` on `bigint`s |
+| `Bitwise.shift_left(n, ~by)`, `Bitwise.shift_right(n, ~by)` | `BigInt.asIntN(64, n << $shift_count(by))`, `n >> $shift_count(by)` |
+| `Bitwise.shift_right_logical(n, ~by)` | `BigInt.asIntN(64, BigInt.asUintN(64, n) >> $shift_count(by))` |
 | `Int.to_float(n)` | `Number(n)` |
 | `Float.round(x)` | `$round(x)` |
 | `Float.floor(x)`, `Float.ceiling(x)`, `Float.truncate(x)` | `$int(Math.floor(x))`, with `Math.ceil` and `Math.trunc` for the others; `$int` throws when the result is not an `Int` |
@@ -4377,13 +4413,14 @@ none of this.
 ## Failures at run time
 
 A failure such as a closed output is a [value](#failures-and-effects).
-These arithmetic operations with no answer stop the program with a
-one-line error:
+These operations with no answer stop the program with a one-line error:
 
 - an answer outside the [range of an `Int`](#numbers), including that of
   unary `-`, with `runtime error: integer overflow`;
 - `div` or `mod` by zero;
 - `^` with a negative exponent;
+- a [shift](#bitwise) by less than `0` or more than `63`, with
+  `runtime error: shift count must be between 0 and 63`;
 - `Float.round`, `Float.floor`, `Float.ceiling` or `Float.truncate` of a
   `Float` that is not a number, is infinite, or is too large for an `Int`.
 
@@ -4518,11 +4555,11 @@ type Shape =
 
 Type aliases, patterns in place of a parameter, conditions and alternatives
 on a branch of a `match`, an operator that makes one function of two, putting
-a value into a string literal, packages, foreign functions that a program
-declares, and operations on the bits of an `Int`. In the
-library: sorting a list, turning an `Option` into a `Result` or back, and
-what takes Unicode's tables: changing the case of a `String`, saying whether
-a `Char` is a letter, and finding what a reader sees as one character.
+a value into a string literal, packages and foreign functions that a program
+declares. In the library: sorting a list, turning an `Option` into a `Result`
+or back, and what takes Unicode's tables: changing the case of a `String`,
+saying whether a `Char` is a letter, and finding what a reader sees as one
+character.
 There are no tuples: a [pair](#pair) holds two values, and more belong
 in a type that [names each one](#named-data). `midnite lint` does nothing
 yet: its first rule would ask for the `?` at the end of a

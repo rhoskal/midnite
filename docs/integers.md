@@ -33,6 +33,12 @@ An `Int` is a whole number from −9,223,372,036,854,775,808 to
   for a negative exponent. Use exponentiation by squaring, checking each
   multiplication. Do not square the last factor after it has been used or
   construct a huge power just to find out it does not fit.
+- **[`Bitwise`](language.md#bitwise) works on exactly 64 bits in two's
+  complement.** A shift discards outgoing bits. A left shift fills with
+  zeros, a right shift with the sign bit or, for `shift_right_logical`,
+  with zeros. Moving `1` left by `63` gives `low`, not the overflow that
+  `2 ^ 63` gives. Check the count before shifting: `0` through `63` are
+  valid. Anything else stops the program.
 - **Reading a number from text is still fallible.** `String.to_int` reads
   decimal only, including leading zeros and `-0`. Check the spelling and
   range before converting, without passing through a `Float` or constructing
@@ -65,6 +71,7 @@ printed values never have JavaScript's `n` suffix.
 |---|---|
 | `Float`, `Char` | Stay `number`s. Convert a character to `bigint` at `Char.to_int` and back only after the scalar check in `Int.to_char`. |
 | Generic comparisons and patterns | Compare exact values, including inside declared types. Do not subtract and narrow to compare. |
+| Bits | Use `&`, `\|`, `^` and `~` directly on `bigint`s. Check the count before any shift. Take `BigInt.asIntN(64, …)` after `<<`. A signed right shift is `>>`. For a logical one use `BigInt.asUintN(64, …)` before `>>` and `BigInt.asIntN(64, …)` after it: a shift by zero must still return a signed `Int`. |
 | Strings | `String.length` returns a `bigint` counting characters. Bound a count by the string before using it as a host index. UTF-16 offsets stay host numbers. |
 | Lists and padding | Stop `List.range` at the inclusive lower endpoint, before subtracting one. Return no padding for a width below the length without subtracting from `low`. |
 | `Task.map` | A limit of one or less still means one. Compare the active count to the limit without rounding the limit. |
@@ -116,7 +123,7 @@ signed 64-bit host integer produces its positive magnitude.
    magnitude in each base. Two spellings of `low` in a `match` must make
    the second branch unreachable. Keep the tests for ordinary negation,
    powers, malformed digits and separator placement.
-
-Operations on bits and shifts need a separate design. No decision here
-changes the Boolean operators, adds base conversions to the library or
-changes file permissions.
+4. **Bits.** Test masks across the sign bit and above 2^53, and invert
+   both endpoints. Move a single bit through every position. Shift `low`
+   both ways to the right by every valid count, including zero. Reject
+   `low`, `-1`, `64` and `high` as counts for all three shifts.

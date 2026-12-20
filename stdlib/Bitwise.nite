@@ -1,0 +1,74 @@
+## Operations on the 64 bits of an `Int`.
+##
+## Write `import Bitwise` to use these functions. The bits are those of a
+## signed integer in two's complement: the leftmost bit is the sign, and
+## `-1` has every bit set.
+##
+## A shift discards the bits that pass either end. The count `~by` is from
+## `0` through `63`. Zero leaves the number unchanged. A count outside that
+## range stops the program.
+module Bitwise exposing
+  ( band
+  , bor
+  , bxor
+  , bnot
+  , shift_left
+  , shift_right
+  , shift_right_logical
+  )
+
+## The bits set in both `n` and `mask` (bitwise AND).
+##
+## ```
+## Bitwise.band(0b1100, ~mask = 0b1010) == 0b1000
+## ```
+foreign fun band(n : Int, ~mask : Int) : Int
+
+## The bits set in `n`, in `mask` or in both (bitwise OR).
+##
+## ```
+## Bitwise.bor(0b1100, ~mask = 0b1010) == 0b1110
+## ```
+foreign fun bor(n : Int, ~mask : Int) : Int
+
+## The bits set in exactly one of `n` and `mask` (bitwise exclusive OR).
+##
+## ```
+## Bitwise.bxor(0b1100, ~mask = 0b1010) == 0b0110
+## ```
+foreign fun bxor(n : Int, ~mask : Int) : Int
+
+## Every bit of `n` inverted, including the sign bit (bitwise NOT).
+##
+## ```
+## Bitwise.bnot(0) == -1
+## Bitwise.bnot(-0x8000_0000_0000_0000) == 0x7FFF_FFFF_FFFF_FFFF
+## ```
+foreign fun bnot(n : Int) : Int
+
+## Shift the bits of `n` to the left, filling with zeros on the right.
+##
+## ```
+## Bitwise.shift_left(0b101, ~by = 2) == 0b10100
+## Bitwise.shift_left(1, ~by = 63) == -0x8000_0000_0000_0000
+## Bitwise.shift_left(-0x8000_0000_0000_0000, ~by = 1) == 0
+## ```
+foreign fun shift_left(n : Int, ~by : Int) : Int
+
+## Shift the bits of `n` to the right, filling with copies of the sign bit.
+## A negative number stays negative.
+##
+## ```
+## Bitwise.shift_right(-3, ~by = 1) == -2
+## Bitwise.shift_right(-1, ~by = 1) == -1
+## ```
+foreign fun shift_right(n : Int, ~by : Int) : Int
+
+## Shift the bits of `n` to the right, filling with zeros even for a negative
+## number.
+##
+## ```
+## Bitwise.shift_right_logical(-1, ~by = 1) == 0x7FFF_FFFF_FFFF_FFFF
+## Bitwise.shift_right_logical(-1, ~by = 0) == -1
+## ```
+foreign fun shift_right_logical(n : Int, ~by : Int) : Int

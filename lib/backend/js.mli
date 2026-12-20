@@ -4,17 +4,22 @@
     that parentheses are decided in one place: the printer adds them exactly
     where JavaScript's precedence rules require them. *)
 
-type unary_op = Negate  (** [-x] *) | Not  (** [!x] *)
+type unary_op = Negate  (** [-x] *) | Not  (** [!x] *) | BitNot  (** [~x] *)
 
 type binary_op =
   | Or  (** [||] *)
   | And  (** [&&] *)
+  | BitOr  (** [|] *)
+  | BitXor  (** [^] *)
+  | BitAnd  (** [&] *)
   | StrictEqual  (** [===] *)
   | StrictNotEqual  (** [!==] *)
   | Less
   | LessEqual
   | Greater
   | GreaterEqual
+  | ShiftLeft  (** [<<] *)
+  | ShiftRight  (** [>>] *)
   | Add
   | Subtract
   | Multiply

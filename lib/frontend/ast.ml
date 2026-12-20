@@ -24,7 +24,6 @@ type binary_op =
   | GtEq
   | And
   | Or
-  | Xor
   | Concat
   | Cons
   | Append
@@ -242,7 +241,6 @@ let binary_op_symbol op =
   | GtEq -> ">="
   | And -> "and"
   | Or -> "or"
-  | Xor -> "xor"
   | Concat -> "<>"
   | Cons -> "::"
   | Append -> "++"

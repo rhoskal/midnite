@@ -4,7 +4,8 @@ An `Int` as a value of another type: a `Float`, a `String` or a `Char`.
 
 The arithmetic of an `Int` is in the operators: `+`, `-`, `*`, `div`,
 `mod` and `^`. An `Int` is a signed 64-bit integer. An operation whose
-answer does not fit stops the program.
+answer does not fit stops the program. For operations on the bits of
+an `Int`, write `import Bitwise`.
 
 - `to_float`: The nearest `Float`. A large `Int` can lose some of its last digits.
 - `to_string`: The decimal digits of the number, with a `-` in front of a negative one.

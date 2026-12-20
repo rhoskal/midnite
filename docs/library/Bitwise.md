@@ -1,0 +1,110 @@
+# Bitwise
+
+Operations on the 64 bits of an `Int`.
+
+Write `import Bitwise` to use these functions. The bits are those of a
+signed integer in two's complement: the leftmost bit is the sign, and
+`-1` has every bit set.
+
+A shift discards the bits that pass either end. The count `~by` is from
+`0` through `63`. Zero leaves the number unchanged. A count outside that
+range stops the program.
+
+- `band`: The bits set in both `n` and `mask` (bitwise AND).
+- `bor`: The bits set in `n`, in `mask` or in both (bitwise OR).
+- `bxor`: The bits set in exactly one of `n` and `mask` (bitwise exclusive OR).
+- `bnot`: Every bit of `n` inverted, including the sign bit (bitwise NOT).
+- `shift_left`: Shift the bits of `n` to the left, filling with zeros on the right.
+- `shift_right`: Shift the bits of `n` to the right, filling with copies of the sign bit. A negative number stays negative.
+- `shift_right_logical`: Shift the bits of `n` to the right, filling with zeros even for a negative number.
+
+## `band`
+
+```midnite
+fun band(n : Int, ~mask : Int) : Int
+```
+
+The bits set in both `n` and `mask` (bitwise AND).
+
+```
+Bitwise.band(0b1100, ~mask = 0b1010) == 0b1000
+```
+
+## `bor`
+
+```midnite
+fun bor(n : Int, ~mask : Int) : Int
+```
+
+The bits set in `n`, in `mask` or in both (bitwise OR).
+
+```
+Bitwise.bor(0b1100, ~mask = 0b1010) == 0b1110
+```
+
+## `bxor`
+
+```midnite
+fun bxor(n : Int, ~mask : Int) : Int
+```
+
+The bits set in exactly one of `n` and `mask` (bitwise exclusive OR).
+
+```
+Bitwise.bxor(0b1100, ~mask = 0b1010) == 0b0110
+```
+
+## `bnot`
+
+```midnite
+fun bnot(n : Int) : Int
+```
+
+Every bit of `n` inverted, including the sign bit (bitwise NOT).
+
+```
+Bitwise.bnot(0) == -1
+Bitwise.bnot(-0x8000_0000_0000_0000) == 0x7FFF_FFFF_FFFF_FFFF
+```
+
+## `shift_left`
+
+```midnite
+fun shift_left(n : Int, ~by : Int) : Int
+```
+
+Shift the bits of `n` to the left, filling with zeros on the right.
+
+```
+Bitwise.shift_left(0b101, ~by = 2) == 0b10100
+Bitwise.shift_left(1, ~by = 63) == -0x8000_0000_0000_0000
+Bitwise.shift_left(-0x8000_0000_0000_0000, ~by = 1) == 0
+```
+
+## `shift_right`
+
+```midnite
+fun shift_right(n : Int, ~by : Int) : Int
+```
+
+Shift the bits of `n` to the right, filling with copies of the sign bit.
+A negative number stays negative.
+
+```
+Bitwise.shift_right(-3, ~by = 1) == -2
+Bitwise.shift_right(-1, ~by = 1) == -1
+```
+
+## `shift_right_logical`
+
+```midnite
+fun shift_right_logical(n : Int, ~by : Int) : Int
+```
+
+Shift the bits of `n` to the right, filling with zeros even for a negative
+number.
+
+```
+Bitwise.shift_right_logical(-1, ~by = 1) == 0x7FFF_FFFF_FFFF_FFFF
+Bitwise.shift_right_logical(-1, ~by = 0) == -1
+```
