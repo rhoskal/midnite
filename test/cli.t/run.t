@@ -3203,14 +3203,11 @@ and then on the one that Node.js has by default.
   > '
   500000500000n true
 
-A sort takes its keys once in input order, even when the callback waits.
-NaNs sort last and share one key. Bulk construction and set operations on
-long lists work on the stack of a built module too.
+Bulk construction, sorting and set operations on long lists work on the
+stack of a built module too.
 
-  $ midnite run library/collections.nite
-  Pair(True, True)
-  $ midnite build library/collections.nite -o ordered/collections.mjs
-  Compiled library/collections.nite to ordered/collections.mjs
+  $ midnite build library/CollectionStack.nite -o ordered/collections.mjs
+  Compiled library/CollectionStack.nite to ordered/collections.mjs
   $ node --input-type=module -e '
   > import { large$q } from "./ordered/collections.mjs";
   > console.log(large$q());
@@ -3246,12 +3243,6 @@ selected snapshot, not the host's rules.
   $ TZ=UTC midnite test ../Library/TimeZoneTest.nite > utc
   $ TZ=Pacific/Apia midnite test ../Library/TimeZoneTest.nite > apia
   $ diff utc apia
-
-The opaque calendar types work with comparisons, sorting, sets and maps.
-Two readings that each contain a NaN are not necessarily the same key.
-
-  $ midnite run library/ordering.nite
-  Pair(Ok([True, True, True, True, True, True]), Pair(Ok([True, True, True, True, True]), [True, True, True, True, True, True, True, True, True]))
 
 A name that another language has for one of them is told the function, a
 function without its module is told the module, and brackets after a list are

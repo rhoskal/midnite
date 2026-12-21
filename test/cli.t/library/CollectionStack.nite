@@ -1,0 +1,17 @@
+module CollectionStack exposing (large?)
+
+import Function exposing (identity)
+import Set
+
+# The CLI test calls this on Node's default stack, without a launcher.
+fun large?() =
+  let
+    numbers = List.range(1, ~through = 50_000)
+    backwards = List.reverse(numbers)
+    evens = numbers |> List.filter(fn (n) -> n mod 2 == 0) |> Set.from_list()
+    all = Set.from_list(backwards ++ numbers)
+    odds = Set.difference(all, evens)
+  in
+  Set.union(odds, evens) == all and Set.empty?(Set.intersection(evens, odds)) and
+  Set.to_list(all) == numbers and List.sort(backwards) == numbers and
+  List.filter_map(List.map(numbers, Some), identity) == numbers

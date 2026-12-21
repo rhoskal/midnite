@@ -1,0 +1,184 @@
+module Library.OrderingTest exposing
+  ( Relations
+  , leap_day_before_march
+  , earlier_date
+  , sort_dates
+  , date_keys
+  , find_leap_day
+  , distinct_instants
+  , stable_by_date
+  , stable_by_time
+  , equal_instants
+  , one_nanosecond_later
+  , unordered_nan
+  , reading_with_nan
+  , sensor_then_value
+  , find_nan_reading
+  , left_values_win
+  , difference_by_key
+  , distinct_sensors
+  , nested_comparison
+  , operand_order
+  )
+
+import Date
+import Map
+import Order
+import Set
+import Test
+import Timestamp
+
+fun earlier(x, y) = if x < y then x else y
+
+fun dates(observe) =
+  let
+    Ok(february) <- Date.parse("2024-02-29")
+    Ok(march) <- Date.parse("2024-03-01")
+  in
+  Ok(observe(february, march))
+
+fun leap_day_before_march() =
+  dates(fn (a, b) -> Pair(a < b, b >= a))
+  |> Test.equal(~expected = Ok(Pair(True, True)))
+
+fun earlier_date() =
+  dates(fn (a, b) -> Date.to_string(earlier(b, a)))
+  |> Test.equal(~expected = Ok("2024-02-29"))
+
+fun sort_dates() =
+  let ordered = ["2024-02-29", "2024-03-01"] in
+  dates(fn (a, b) ->
+    List.map([[b, a], [a, b]], List.sort)
+    |> List.map(fn (days) -> List.map(days, Date.to_string)))
+  |> Test.equal(~expected = Ok([ordered, ordered]))
+
+fun calendar(a, b) =
+  Map.empty()
+  |> Map.insert(~key = b, ~value = 2)
+  |> Map.insert(~key = a, ~value = 1)
+
+fun date_keys() =
+  dates(fn (a, b) -> Map.values(calendar(a, b)))
+  |> Test.equal(~expected = Ok([1, 2]))
+
+fun find_leap_day() =
+  dates(fn (a, b) -> Map.get(calendar(a, b), ~key = a))
+  |> Test.equal(~expected = Ok(Some(1)))
+
+# Name the operators in a failure. For a declared type, <= and >= can
+# both hold even when == doesn't.
+type Relations = Relations(equal : Bool, lt : Bool, le : Bool, gt : Bool, ge : Bool)
+
+fun relations(x, y) =
+  Relations(equal = x == y, lt = x < y, le = x <= y, gt = x > y, ge = x >= y)
+
+first = "2026-01-01T00:00:00.000000001Z"
+next = "2026-01-01T00:00:00.000000002Z"
+tomorrow = "2026-01-02T00:00:00.000000001Z"
+
+fun instants(observe) =
+  let
+    Ok(x) <- Timestamp.parse(first)
+    Ok(y) <- Timestamp.parse(next)
+    Ok(z) <- Timestamp.parse(tomorrow)
+    Ok(same) <- Timestamp.parse("2025-12-31T19:00:00.000000001-05:00")
+  in
+  Ok(observe(x, y, z, same))
+
+fun distinct_instants() =
+  instants(fn (x, y, z, same) ->
+    Set.from_list([z, y, same, x])
+    |> Set.to_list()
+    |> List.map(Timestamp.to_string))
+  |> Test.equal(~expected = Ok([first, next, tomorrow]))
+
+fun sorted_by(key) =
+  instants(fn (x, y, z, _) ->
+    List.sort_by([y, z, x], key)
+    |> List.map(Timestamp.to_string))
+
+fun stable_by_date() =
+  sorted_by(Timestamp.date_utc)
+  |> Test.equal(~expected = Ok([next, first, tomorrow]))
+
+fun stable_by_time() =
+  sorted_by(Timestamp.time_utc)
+  |> Test.equal(~expected = Ok([tomorrow, first, next]))
+
+fun equal_instants() =
+  let expected = Relations(equal = True, lt = False, le = True, gt = False, ge = True) in
+  instants(fn (x, _, _, same) -> relations(same, x))
+  |> Test.equal(~expected = Ok(expected))
+
+fun one_nanosecond_later() =
+  let expected = Relations(equal = False, lt = False, le = False, gt = True, ge = True) in
+  instants(fn (x, y, _, _) -> relations(y, x))
+  |> Test.equal(~expected = Ok(expected))
+
+type Reading = Reading(sensor : Int, value : Float)
+implement Comparable for Reading = compare
+fun compare(x, y) =
+  if x.sensor == y.sensor then
+    Order.compare(x.value, ~other = y.value)
+  else
+    Order.compare(x.sensor, ~other = y.sensor)
+
+nan = 0.0 /. 0.0
+one = Reading(sensor = 1, value = nan)
+two = Reading(sensor = 2, value = nan)
+finite = Reading(sensor = 1, value = 3.0)
+
+fun unordered_nan() =
+  relations(nan, nan)
+  |> Test.equal(~expected = Relations(equal = False, lt = False, le = False, gt = False, ge = False))
+
+fun reading_with_nan() =
+  relations(one, one)
+  |> Test.equal(~expected = Relations(equal = False, lt = False, le = True, gt = False, ge = True))
+
+fun readings() = Map.from_list([Pair(two, 2), Pair(one, 1), Pair(finite, 0)])
+fun more() = Map.from_list([Pair(one, 7), Pair(two, 9)])
+
+fun sensor_then_value() =
+  Map.values(readings())
+  |> Test.equal(~expected = [0, 1, 2])
+
+fun find_nan_reading() =
+  Map.get(readings(), ~key = two)
+  |> Test.equal(~expected = Some(2))
+
+fun left_values_win() =
+  Map.union(more(), readings())
+  |> Map.values()
+  |> Test.equal(~expected = [0, 7, 9])
+
+fun difference_by_key() =
+  Map.difference(readings(), more())
+  |> Map.values()
+  |> Test.equal(~expected = [0])
+
+fun distinct_sensors() =
+  Set.from_list([one, two, one])
+  |> Set.size()
+  |> Test.equal(~expected = 2)
+
+# Comparing equal boxes must ask for the inner order once per layer.
+type Box<a> = Box(item : a)
+implement Comparable for Box<a> where a : Comparable = by_item
+fun by_item(x, y) = Order.compare(x.item, ~other = y.item)
+fun wrapped(x : a, n : Int) : Order.Order where a : Comparable =
+  if n == 0 then Order.compare(x, ~other = x) else wrapped(Box(item = x), n - 1)
+
+fun nested_comparison() = Test.equal(wrapped(two, 32), ~expected = Order.Equal)
+
+# Evaluate left to right even when the operator is >.
+effect Sample = fun take() : Reading end
+
+fun operand_order() =
+  let
+    calls =
+      handle take() > take() with count = 0
+      | take() -> Pair(Reading(sensor = count, value = 1.0), count + 1)
+      end
+  in
+  Test.equal(calls, ~expected = Pair(False, 2))
