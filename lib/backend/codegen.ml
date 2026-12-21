@@ -1703,80 +1703,6 @@ program.on("error", (error) => {
 |}
     stack_megabytes application_failure too_deep
 
-(* Writes a value the way it is written in Midnite. JavaScript cannot tell a
-   [Char] from a [Float] or say what a constructor carries, so the type comes
-   along, as {!described} puts it, with what every type of the program
-   declares: for each constructor, by the name a value carries, the way it is
-   written, the types of what it carries and, if that has names, the names.
-   Those types can mention the parameters of their type by number; [fill] puts
-   the arguments of [type] in their place.
-
-   A string is written as a literal, with its quotes and with the escapes that
-   {!Frontend.Token.string_literal} writes, and a [Char], which is the number
-   of its character here, as {!Frontend.Token.char_literal} writes it. A list
-   is walked in a loop, so that its length costs no stack. *)
-let show =
-  {|function $show(value, type, types) {
-  if (type === "Int") {
-    return String(value);
-  }
-  if (type === "Float") {
-    return $float_to_string(value);
-  }
-  if (type === "Bool") {
-    return value ? "True" : "False";
-  }
-  if (type === "String") {
-    const escapes = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-    const escape = (character) =>
-      escapes[character] ??
-      "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
-    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
-  }
-  if (type === "Char") {
-    const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-    const character = String.fromCodePoint(value);
-    const control = value < 0x20 || value === 0x7f;
-    return (
-      "'" +
-      (escapes[character] ??
-        (control ? "\\u{" + value.toString(16).toUpperCase() + "}" : character)) +
-      "'"
-    );
-  }
-  if (type === "Function") {
-    return "<function>";
-  }
-  if (type[0] === "List") {
-    const elements = [];
-    for (let rest = value; rest.$ === "::"; rest = rest.$1) {
-      elements.push($show(rest.$0, type[1], types));
-    }
-    return "[" + elements.join(", ") + "]";
-  }
-  const fill = (part) => {
-    if (typeof part === "number") {
-      return type[part + 1];
-    }
-    return typeof part === "string" ? part : part.map(fill);
-  };
-  const constructors = types[type[0]];
-  if (typeof constructors === "string") {
-    return constructors;
-  }
-  const [written, parts, names] = constructors[value.$];
-  const carried = parts.map(
-    (part, index) =>
-      (names ? names[index] + " = " : "") +
-      $show(value["$" + index], fill(part), types),
-  );
-  if (carried.length === 0) {
-    return written;
-  }
-  return written + "(" + carried.join(", ") + ")";
-}
-|}
-
 (* A type as [$show] reads it: a string for a type that is built in, a list of
    the name and the arguments for a declared type or for a list, and for a
    parameter of the type being declared, its place among [parameters]. *)
@@ -1890,24 +1816,22 @@ let print_main ~entry (checked : Type_checker.program) =
      string inside it included, and a [Char] on its own as well. Printing a
      [Float], on its own or inside another value, goes through the helper
      that [float_to_string] compiles to. *)
-  let printed, needs, helpers =
+  let printed, needs =
     match main_type with
-    | Int -> (Js.Call (Js.Ident "String", [ main ]), [], [])
+    | Int -> (Js.Call (Js.Ident "String", [ main ]), [])
     | Named ("Bool", []) ->
-        (Js.Conditional (main, Js.String "True", Js.String "False"), [], [])
-    | Float ->
-        (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ], [])
-    | String -> (main, [], [])
+        (Js.Conditional (main, Js.String "True", Js.String "False"), [])
+    | Float -> (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ])
+    | String -> (main, [])
     | (Named _ | Char) as ty ->
         ( Js.Call
-            ( Js.Ident "$show",
+            ( Js.Ident (Runtime.name Runtime.Show),
               [
                 main;
                 described ~parameters:[] ty;
                 shown_types checked.printed [ ty ];
               ] ),
-          [ Runtime.Float_to_string ],
-          [ Js.Raw show ] )
+          [ Runtime.Show ] )
     | Function _ -> invalid_arg "Codegen: main cannot be a function"
     | Variable _ -> invalid_arg "Codegen: the type of main is not known"
   in
@@ -1918,7 +1842,6 @@ let print_main ~entry (checked : Type_checker.program) =
        Js.Import [ (entry_namespace, "./" ^ entry) ];
      ]
     @ helper_sources (helpers_for needs)
-    @ helpers
     @ [
         Js.Evaluate
           (Js.Call (Js.Member (Js.Ident "console", "log"), [ printed ]));
@@ -2090,38 +2013,40 @@ type checks = { runner : string; modules : (string * string) list }
    the file of none. *)
 let examples_file module_name = module_name ^ ".examples.mjs"
 
-(* One call per case, one line per failure: its number from 0, what happened
-   and what there is to show of it, separated by tabs. Use [$show] even for
-   a user-supplied failure message: no tab or newline can start a new field
-   or report. A runtime error stops just this case. *)
-let run_checks ~items ~fields call =
+(* Report even a pass: a missing line must never count as a success. Catch
+   failures of the case, not errors in the runner's own reporting. Render
+   even a test's message as a literal, so no tab or newline can introduce a
+   field or a record. *)
+let run_checks =
   Printf.sprintf
-    {|for (const [index, %s] of %s.entries()) {
-  let said;
-  try {
-%s
-  } catch (error) {
-    said = [
-      "stopped",
-      error instanceof RangeError && /call stack/.test(error.message)
+    {|function $run_checks(cases, evaluate, report) {
+  for (const [index, item] of cases.entries()) {
+    let answer;
+    try {
+      answer = evaluate(item);
+    } catch (error) {
+      const why = error instanceof RangeError && /call stack/.test(error.message)
         ? "%s"
-        : String(error instanceof Error ? error.message : error).replace(/\s+/g, " "),
-    ];
-  }
-  console.log([index, ...said].join("\t"));
-}
-|}
-    fields items call too_deep
-
-let run_tests =
-  run_checks ~items:"$tests" ~fields:"[test, type]"
-    {|    const check = test();
-    if (check.$ === "Pass") {
+        : String(error instanceof Error ? error.message : error).replace(/\s+/g, " ");
+      console.log([index, "stopped", why].join("\t"));
       continue;
     }
-    said = check.$ === "Fail"
-      ? ["fail", $show(check.$0, "String", $types)]
-      : ["different", $show(check.$0, type, $types), $show(check.$1, type, $types)];|}
+    console.log([index, ...report(answer, item)].join("\t"));
+  }
+}
+|}
+    too_deep
+
+let run_tests =
+  {|$run_checks($tests, ([test]) => test(), (check, [, type]) => {
+  switch (check.$) {
+    case "Pass": return ["pass"];
+    case "Fail": return ["fail", $excerpt(check.$0)];
+    case "Different": return ["different", ...$difference(check.$0, check.$1, type, $types)];
+  }
+  throw new Error("invalid Test.Check");
+});
+|}
 
 let generate_tests (checked : Type_checker.program)
     (tests : Type_checker.test list) =
@@ -2144,9 +2069,9 @@ let generate_tests (checked : Type_checker.program)
              Js.Comment "Runs a test suite that the Midnite compiler made.";
              Js.Import [ (entry_namespace, "./" ^ entry) ];
            ]
-          @ helper_sources (helpers_for [ Runtime.Float_to_string ])
+          @ helper_sources (helpers_for [ Runtime.Difference ])
           @ [
-              Js.Raw show;
+              Js.Raw run_checks;
               Js.Const
                 ( "$types",
                   shown_types ~hide_opaque:true checked.printed payloads );
@@ -2157,13 +2082,17 @@ let generate_tests (checked : Type_checker.program)
       { runner; modules = (entry, compiled.entry) :: compiled.modules })
 
 let run_examples =
-  run_checks ~items:"$examples" ~fields:"[example, left, right, type, types]"
-    {|    if (example()) {
-      continue;
-    }
-    said = left
-      ? ["false", $show(left(), type, types), $show(right(), type, types)]
-      : ["false"];|}
+  {|$run_checks($examples, ([first, second]) => {
+  const left = first();
+  if (!second) return left;
+  const right = second();
+  return $equal(left, right) ? true : [left, right];
+}, (answer, [, , type, types]) => {
+  if (answer === true) return ["pass"];
+  if (answer === false) return ["false"];
+  return ["different", ...$difference(answer[0], answer[1], type, types)];
+});
+|}
 
 let examples_runner (examples : Type_checker.examples list) =
   let numbered =
@@ -2177,9 +2106,9 @@ let examples_runner (examples : Type_checker.examples list) =
   let compared (examples : Type_checker.examples) =
     List.filter_map
       (fun (example : Type_checker.example) ->
-        Option.map
-          (fun (sides : Type_checker.sides) -> sides.compared)
-          example.sides)
+        match example.check with
+        | Is_true _ -> None
+        | Are_equal { compared; _ } -> Some compared)
       examples.each
   in
   Js.to_string
@@ -2192,8 +2121,8 @@ let examples_runner (examples : Type_checker.examples list) =
               (namespace, "./" ^ examples_file examples.of_module))
             numbered);
      ]
-    @ helper_sources (helpers_for [ Runtime.Float_to_string ])
-    @ [ Js.Raw show ]
+    @ helper_sources (helpers_for [ Runtime.Equal; Runtime.Difference ])
+    @ [ Js.Raw run_checks ]
     (* The types that the sides of the examples of a module are made of, by
        the names that those examples write them with. *)
     @ List.filter_map
@@ -2201,7 +2130,10 @@ let examples_runner (examples : Type_checker.examples list) =
           match compared examples with
           | [] -> None
           | compared ->
-              Some (Js.Const (types, shown_types examples.printed compared)))
+              Some
+                (Js.Const
+                   ( types,
+                     shown_types ~hide_opaque:true examples.printed compared )))
         numbered
     @ [
         Js.Const
@@ -2212,18 +2144,16 @@ let examples_runner (examples : Type_checker.examples list) =
                    let from name = Js.Member (Js.Ident namespace, name) in
                    List.map
                      (fun (example : Type_checker.example) ->
-                       Js.Array
-                         (from example.runs
-                         ::
-                         (match example.sides with
-                         | None -> []
-                         | Some { left; right; compared } ->
+                       match example.check with
+                       | Is_true name -> Js.Array [ from name ]
+                       | Are_equal { left; right; compared } ->
+                           Js.Array
                              [
                                from left;
                                from right;
                                described ~parameters:[] compared;
                                Js.Ident types;
-                             ])))
+                             ])
                      examples.each)
                  numbered) );
         Js.Raw run_examples;

@@ -255,7 +255,13 @@ type checks = {
       (** Every other module of the output: where its file goes from the
           directory of the output, and its source. *)
 }
-(** A runnable batch of tests or documentation examples. *)
+(** A runnable batch of tests or documentation examples. The runner writes one
+    newline-terminated record per case, in order, with tab-separated fields: its
+    number from zero, then [pass], [stopped] and a runtime error, or a failure
+    as described below. A missing record is a runner error, not a pass. A
+    [different] record includes two values and optionally the path to the
+    differing parts shown. Values use the client's spelling, with opaque types
+    shown by name only. *)
 
 val generate_tests :
   Type_checker.program ->
@@ -263,10 +269,8 @@ val generate_tests :
   (checks, Diagnostics.t) result
 (** [generate_tests program tests] compiles the ordinary modules of [program]
     and a runner that calls the selected [tests] of its entry once each, in
-    order. A failure is a line starting with the test's number from 0, with
-    tab-separated fields: [fail] and a string literal, [different] and the
-    actual and expected values, or [stopped] and a runtime error. Values use the
-    test's spelling, with opaque types shown by name only. *)
+    order. A failed check reports [fail] and a quoted message (shortened if
+    necessary) or [different] and the actual and expected values. *)
 
 val generate_examples :
   Type_checker.program ->
@@ -279,14 +283,6 @@ val generate_examples :
     ["Geometry.Shape.examples.mjs"]. A script is not among them: no example sees
     one.
 
-    The runner calls every example, each on its own, and writes a line for each
-    one that is not [True], with a tab between the parts of the line. The first
-    part is the number of the example among all of [examples], from 0. Then:
-
-    - [false], for an example that is [False]. If the example is an [==], its
-      two sides follow, the left one first, each printed the way the example
-      would write it;
-    - [stopped] and a message, for an example that stops the program, as a
-      division by zero does or a recursion that is too deep.
-
-    It writes nothing when every example is [True]. *)
+    A failed example reports [false] or, for a top-level [==], [different] and
+    the left and right values. The runner evaluates the operands once, in order,
+    and compares them with the same equality as the program. *)

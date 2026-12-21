@@ -1,0 +1,26 @@
+module TraceTest exposing (events, extra, text, shorter, shared, message, ok)
+
+import Test
+import Trace
+
+fun events() =
+  Test.equal(Trace.events('a'), ~expected = Trace.events('b'))
+
+fun extra() =
+  Test.equal(List.range(1, ~through = 10001), ~expected = List.range(1, ~through = 10000))
+
+prefix = String.repeat("🌙", ~times = 10000)
+
+fun text() =
+  Test.equal(Pair(Trace.token(1), prefix <> "🍐\t\n"),
+    ~expected = Pair(Trace.token(2), prefix <> "🍎"))
+
+fun shorter() = Test.equal(prefix, ~expected = prefix <> "done")
+
+# Equality stops at the outer constructor. Don't expand the whole tree to print it.
+fun shared() = Test.equal(Trace.tree(20), ~expected = Trace.Tip)
+
+fun message() =
+  Test.expect(False, ~message = String.repeat("a", ~times = 255) <> "🌙omitted")
+
+fun ok() = Test.equal(2.0, ~expected = 2.0)

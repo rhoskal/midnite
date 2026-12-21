@@ -15,6 +15,8 @@ type helper =
   | Append
   | Length
   | Offset
+  | Show
+  | Difference
   | Take
   | Drop
   | Split
@@ -59,7 +61,7 @@ let all =
   [
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
     Equal; Empty; Cons; List;
-    Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
+    Append; Length; Offset; Show; Difference; Take; Drop; Split; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
@@ -87,6 +89,8 @@ let name helper =
   | Append -> "$append"
   | Length -> "$length"
   | Offset -> "$offset"
+  | Show -> "$show"
+  | Difference -> "$difference"
   | Take -> "$take"
   | Drop -> "$drop"
   | Split -> "$split"
@@ -134,6 +138,8 @@ let requires helper =
   | Round -> [ To_int ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
+  | Show -> [ Float_to_string ]
+  | Difference -> [ Show; Offset ]
   | Take | Drop -> [ Offset ]
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
@@ -345,6 +351,172 @@ let source helper =
     count--;
   }
   return offset;
+}
+|}
+  | Show ->
+      (* The type distinguishes a Char from a Float and tells us how to name
+         each constructor and field. A number in a field type stands for a
+         parameter of its enclosing type. Both printing and looking for a
+         difference substitute the arguments in the same way. Bound the
+         text while building it, not after printing every part of a value
+         that might share a large subtree many times. *)
+      {|function $field_type(part, type) {
+  if (typeof part === "number") {
+    return type[part + 1];
+  }
+  return typeof part === "string" ? part : part.map((p) => $field_type(p, type));
+}
+
+function $literal(value, type) {
+  if (type === "Int") {
+    return String(value);
+  }
+  if (type === "Float") {
+    return $float_to_string(value);
+  }
+  if (type === "Bool") {
+    return value ? "True" : "False";
+  }
+  if (type === "String") {
+    const escapes = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+    const escape = (character) =>
+      escapes[character] ??
+      "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
+    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
+  }
+  if (type === "Char") {
+    const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+    const character = String.fromCodePoint(value);
+    const control = value < 0x20 || value === 0x7f;
+    return (
+      "'" +
+      (escapes[character] ??
+        (control ? "\\u{" + value.toString(16).toUpperCase() + "}" : character)) +
+      "'"
+    );
+  }
+  return "<function>";
+}
+
+function $show(value, type, types, limit = Infinity) {
+  const pieces = [];
+  function write(text) {
+    if (text.length > limit) return false;
+    limit -= text.length;
+    pieces.push(text);
+    return true;
+  }
+  function visit(value, type) {
+    if (typeof type === "string") {
+      // Don't even escape an entire string that cannot fit.
+      if (type === "String" && value.length > limit) return false;
+      return write($literal(value, type));
+    }
+    if (type[0] === "List") {
+      if (!write("[")) return false;
+      for (let rest = value; rest.$ === "::"; rest = rest.$1) {
+        if (rest !== value && !write(", ")) return false;
+        if (!visit(rest.$0, type[1])) return false;
+      }
+      return write("]");
+    }
+    const constructors = types[type[0]];
+    if (typeof constructors === "string") return write(constructors);
+    const [written, parts, names] = constructors[value.$];
+    if (!write(written)) return false;
+    if (!parts.length) return true;
+    for (let i = 0; i < parts.length; i++) {
+      if (!write(i ? ", " : "(")) return false;
+      if (names && !write(names[i] + " = ")) return false;
+      if (!visit(value["$" + i], $field_type(parts[i], type))) return false;
+    }
+    return write(")");
+  }
+  return visit(value, type) ? pieces.join("") : null;
+}
+|}
+  | Difference ->
+      (* Equality has already been decided. For two large values, look for
+         a useful public difference, not a second verdict. Limit the work
+         even for a deliberately constructed Different with two identical,
+         heavily shared values. Neither traversal opens an opaque value. *)
+      {|function $excerpt(text, start = 0, count = 256n) {
+  const rest = text.slice(start);
+  const stop = $offset(rest, count);
+  return (start ? "…" : "") + $literal(rest.slice(0, stop), "String") +
+    (stop < rest.length ? "…" : "");
+}
+
+function $difference(left, right, type, types) {
+  const small = (value, type) => $show(value, type, types, 256);
+  const first = small(left, type);
+  const second = small(right, type);
+  if (first !== null && second !== null) return [first, second];
+
+  function brief(value, type) {
+    const text = small(value, type);
+    if (text !== null) return text;
+    if (type === "String") return $excerpt(value, 0, 48n);
+    if (type[0] === "List") return "[…]";
+    const constructors = types[type[0]];
+    if (typeof constructors === "string") return constructors;
+    return constructors[value.$][0] + "(…)";
+  }
+
+  const path = [];
+  const maxDepth = 24;
+  let remaining = 1_000_000;
+  function find(a, b, type, depth) {
+    if (--remaining < 0 || depth > maxDepth) return null;
+    if (typeof type === "string") {
+      if (a === b || type === "Function") return null;
+      const x = small(a, type);
+      const y = small(b, type);
+      if (x !== null && y !== null) return [x, y];
+      // Only strings can have large literals. Count characters, not UTF-16 units.
+      let index = 0, offset = 0;
+      for (const char of a) {
+        if (!b.startsWith(char, offset)) break;
+        offset += char.length;
+        index++;
+      }
+      path.push("character index " + index);
+      const suffix = (s) => offset === s.length ? "<end of string>" : $excerpt(s, offset, 48n);
+      return [suffix(a), suffix(b)];
+    }
+    if (type[0] === "List") {
+      const head = (xs) => xs.$ === "[]" ? "<end of list>" : brief(xs.$0, type[1]);
+      for (let i = 0; remaining > 0; i++) {
+        if (a.$ === "[]" && b.$ === "[]") return null;
+        const found = a.$ !== b.$
+          ? [head(a), head(b)]
+          : find(a.$0, b.$0, type[1], depth + 1);
+        if (found) {
+          path.push("list index " + i);
+          return found;
+        }
+        a = a.$1;
+        b = b.$1;
+      }
+      return null;
+    }
+    const constructors = types[type[0]];
+    if (typeof constructors === "string") return null;
+    if (a.$ !== b.$) return [brief(a, type), brief(b, type)];
+    const [written, parts, names] = constructors[a.$];
+    for (let i = 0; i < parts.length && remaining > 0; i++) {
+      const found = find(a["$" + i], b["$" + i], $field_type(parts[i], type), depth + 1);
+      if (found) {
+        path.push(names ? "field " + names[i] : written + " argument " + (i + 1));
+        return found;
+      }
+    }
+    return null;
+  }
+  const found = find(left, right, type, 0);
+  if (!found) return [brief(left, type), brief(right, type)];
+  if (path.length) found.push(path.reverse().join(" → "));
+  return found;
 }
 |}
   | Take ->

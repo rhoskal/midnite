@@ -8,7 +8,9 @@
     a [String], which JavaScript holds in units of UTF-16, splits one, trims it,
     changes its case or says whether it writes a number. Other helpers dispatch
     operations, save suspended callers and schedule owned jobs with real or
-    simulated time. A module only includes the helpers it uses.
+    simulated time. Runners use the same value printer for the result of a
+    program and for test diagnostics. A module only includes the helpers it
+    uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -52,6 +54,14 @@ type helper =
           [String] end, in the units that JavaScript counts: 0 when [count] is 0
           or less, and the length of the [String] when it has no more characters
           than that. *)
+  | Show
+      (** [$show(value, type, types, limit)]: a Midnite value, with constructors
+          and fields as described by [types]. The optional limit stops the
+          traversal and returns [null] if the complete text would not fit. *)
+  | Difference
+      (** [$difference(left, right, type, types)]: two short displays of unequal
+          values, with a path when showing just the differing parts. For tests
+          only. Also provides [$excerpt] for a bounded string literal. *)
   | Take  (** [$take(text, count)]: the first [count] characters. *)
   | Drop  (** [$drop(text, count)]: what follows the first [count]. *)
   | Split

@@ -759,10 +759,8 @@ let test_examples_in_order () =
             one = 1" );
        ])
 
-(* What checking the examples gives back for [midnite test] to run: the
-   examples of each module that has some, each with the function that the
-   file of the examples has for it and, if it is an [==], with the functions
-   for its two sides and their type. *)
+(* Only the functions [midnite test] has to call: one for a Boolean, or
+   one for each side of a top-level [==], never both forms. *)
 let test_examples_come_back () =
   let files =
     [
@@ -792,16 +790,15 @@ let test_examples_come_back () =
   | Error diagnostic -> fail diagnostic.message
   | Ok examples ->
       check
-        (list (pair string (list (pair string (option string)))))
+        (list (pair string (list (pair string string))))
         "a module with no example is not among them"
         [
           ( "T",
             [
-              ("T.nite:8:4 example$1", Some "left$1 right$1 Int");
-              ("T.nite:9:4 example$2", None);
-              ( "T.nite:15:4 example$3",
-                Some "left$3 right$3 List<Option<T.Size>>" );
-              ("T.nite:16:4 example$4", None);
+              ("T.nite:8:4", "left$1 right$1 Int");
+              ("T.nite:9:4", "example$2");
+              ("T.nite:15:4", "left$3 right$3 List<Option<T.Size>>");
+              ("T.nite:16:4", "example$4");
             ] );
         ]
         (List.map
@@ -809,24 +806,19 @@ let test_examples_come_back () =
              ( examples.of_module,
                List.map
                  (fun (example : Type_checker.example) ->
-                   ( Printf.sprintf "%s:%d:%d %s" example.written_at.filename
-                       example.written_at.position.line
-                       example.written_at.position.column example.runs,
-                     Option.map
-                       (fun (sides : Type_checker.sides) ->
-                         Printf.sprintf "%s %s %s" sides.left sides.right
-                           (Type_checker.string_of_ty sides.compared))
-                       example.sides ))
+                   ( Common.Location.to_string example.written_at,
+                     match example.check with
+                     | Is_true name -> name
+                     | Are_equal { left; right; compared } ->
+                         Printf.sprintf "%s %s %s" left right
+                           (Type_checker.string_of_ty compared) ))
                  examples.each ))
            examples);
-      check (list string)
-        "the file of the examples has a function for each, which takes nothing"
+      check (list string) "only the operands are compiled for an equality"
         [
-          "fun example$1() : Bool";
           "fun left$1() : Int";
           "fun right$1() : Int";
           "fun example$2() : Bool";
-          "fun example$3() : Bool";
           "fun left$3() : List<Option<T.Size>>";
           "fun right$3() : List<Option<T.Size>>";
           "fun example$4() : Bool";
