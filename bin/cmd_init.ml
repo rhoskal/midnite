@@ -69,6 +69,17 @@ With [Midnite](https://github.com/rhoskal/midnite) and Node.js on your
   For example, `GreetingCards.Template` goes in `src/GreetingCards/Template.nite`.
 - **Scripts without a module header:** `snake_case`, as in `say_hello.nite`.
 - **Values, functions, parameters and fields:** `snake_case`, as in `empty_name`.
+
+## Organising tests
+
+- **Test suites:** Mirror the path under `src/` and add `Test` to the module
+  name. For example, test `src/Greeting.nite` in `test/GreetingTest.nite`.
+- **Private helpers:** If only one suite uses a helper, keep it in that suite.
+- **Shared helpers:** Create `test/Support/` when suites share a helper.
+  For example, import `test/Support/Fixture.nite` with
+  `import Support.Fixture as Fixture`.
+
+Application modules can't import from `test/`.
 |}
 
 let is_readme name =
