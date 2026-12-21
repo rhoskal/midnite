@@ -167,13 +167,19 @@ type origin =
           from a function that is checked with it: it has one type there. The
           list says which of its parameters are annotated. *)
 
+type scope =
+  | Top_level
+  | Imported of { from : string; called : string }
+  | Local
+
 type entry = {
   binding : binding;
   defined_at : Location.t;
       (** For a name of another module, where this file imports it. *)
   origin : origin;
-  imported_from : string option;
-      (** The module that declares it, unless that is this file. *)
+  scope : scope;
+      (** A local can hide a name of the file, including one brought in by an
+          import. It cannot hide another local. *)
   parameters : parameters option;
       (** For a [fun] and a [foreign fun], what a call that names it goes by.
           Anything else that is a function is called by position. *)
@@ -298,7 +304,7 @@ type asker =
 (* An {!asker} that is waiting for the end of the declaration it is in. *)
 type waiting = {
   asker : asker;
-  written_in : string list;  (** The declarations around it, innermost first. *)
+  written_in : Location.t list;  (** The enclosing functions, innermost first. *)
 }
 
 (* A [fun] whose body has not been checked yet. *)
@@ -308,8 +314,8 @@ type unfinished = {
   returns_as_declared : bool;  (** Whether the signature has a return type. *)
   body : Ast.expr;
   type_variables : type_variable Names.t;
-  effect_variables : Requirements.group Names.t;
-      (** The variables in scope in the body. *)
+  effect_variables : string Ast.located Names.t;
+      (** The variables in scope in the body, by their declaring functions. *)
   param_types : Types.t list;
   result : Types.t;
   invocation : Types.invocation;
@@ -332,9 +338,8 @@ type env = {
       (** Every constructor that the file can write, by the name it writes it
           with, as for a type. A constructor belongs to one type. *)
   names : entry Names.t;
-      (** Everything in scope, by name. Shadowing is not allowed, so one flat
-          map is enough. A value of another module is here as [Shape.area], and
-          under its bare name as well if the import lists it. *)
+      (** The visible binding of each name. A local replaces just the bare name
+          in its scope, never a qualified name such as [Shape.area]. *)
   type_variables : type_variable Names.t;
       (** The type variables of the [fun]s around this point. *)
   groups : string list Names.t;
@@ -347,8 +352,8 @@ type env = {
   evidence : Evidence.pending;
   enclosing : Location.t list;
       (** The names of the enclosing functions, by location, innermost first. *)
-  effect_variables : Requirements.group Names.t;
-      (** The effect variables of the [fun]s around this point. *)
+  effect_variables : string Ast.located Names.t;
+      (** The function that introduced each effect variable in scope. *)
   local_variables : Name_set.t Names.t ref;
       (** Variables introduced by local signatures, by top-level declaration.
           Copying an inferred signature must not bind any of them. *)
@@ -358,9 +363,13 @@ type env = {
       (** Directional checks for the group of declarations being inferred. *)
   invocation : Types.invocation;
       (** Calling a function here contributes to this enclosing invocation. *)
-  inside : string list;  (** The declarations around, innermost first. *)
+  inside : string list;
+      (** The enclosing functions and top-level value, innermost first. *)
   waiting : waiting list ref;
       (** What is waiting for a type to be known, most recent first. *)
+  shadowing : Location.t list;
+      (** Local names distinguished from top-level ones when ordering
+          declarations. *)
   equalities : (Location.t * Types.t) list ref;
       (** Every [==] and [/=] of the file, with the type of what it compares.
           The backend compares values of a declared type differently. *)
@@ -1429,6 +1438,9 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
       let key = type_key modules ~types ~owner_of name in
       resolve_type { annotation with node = TypeName (key, arguments) }
 
+let effect_parameter variable (owner : string Ast.located) =
+  Requirements.Parameter (variable, Some owner.location)
+
 (* The type that [annotation] spells where [env] is in scope. *)
 let annotated_type ?(positive = true) ?effect_variable env ~variable annotation
     =
@@ -1438,7 +1450,7 @@ let annotated_type ?(positive = true) ?effect_variable env ~variable annotation
     | None -> (
         fun (name : string Ast.located) ->
           match Names.find_opt name.node env.effect_variables with
-          | Some group -> group
+          | Some owner -> effect_parameter name.node owner
           | None -> unknown_effect_variable name)
   in
   resolve_type ~modules:env.modules ~types:env.types ~groups:env.groups
@@ -1603,12 +1615,11 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
   in
   let effect_variable (written : string Ast.located) =
     match Names.find_opt written.node !effects with
-    | Some group -> group
+    | Some owner -> effect_parameter written.node owner
     | None ->
         introduce written;
-        let group = Requirements.Parameter (written.node, name.node) in
-        effects := Names.add written.node group !effects;
-        group
+        effects := Names.add written.node name !effects;
+        effect_parameter written.node name
   in
   let variable (written : string Ast.located) =
     match Names.find_opt written.node !scope with
@@ -1663,7 +1674,7 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
      misspelling in [fits] never introduces an unconstrained allowance. *)
   let bound_variable (written : string Ast.located) =
     match Names.find_opt written.node !effects with
-    | Some group -> group
+    | Some owner -> effect_parameter written.node owner
     | None ->
         Diagnostics.fail written.location
           ~hint:
@@ -1677,20 +1688,24 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
              "there is no effect variable named `%s` in the signature of `%s`"
              written.node name.node)
   in
+  let enclosing owner =
+    if owner = name.node then Printf.sprintf "the outer `%s`" owner
+    else Printf.sprintf "`%s`" owner
+  in
   let limits = ref [] in
   let check_bound (written : string Ast.located) allowance =
     let parameter = bound_variable written in
-    (match parameter with
-    | Requirements.Parameter (_, owner) when owner <> name.node ->
+    (match Names.find_opt written.node env.effect_variables with
+    | Some owner ->
         Diagnostics.fail written.location
           ~hint:
-            (Printf.sprintf "state the bound in the `where` clause of `%s`"
-               owner)
+            (Printf.sprintf "state the bound in the `where` clause of %s"
+               (enclosing owner.node))
           (Printf.sprintf
-             "`%s` is an effect variable of `%s`, so `%s` cannot state a bound \
+             "`%s` is an effect variable of %s, so `%s` cannot state a bound \
               for it"
-             written.node owner name.node)
-    | _ -> ());
+             written.node (enclosing owner.node) name.node)
+    | None -> ());
     let allowance =
       resolve_requirements ~modules:env.modules ~types:env.types
         ~owner_of:(owner_in env) ~groups:env.groups
@@ -1716,7 +1731,9 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
          | Ast.TypeConstraint { variable = written; constraint_name = named } ->
              let variable =
                match Names.find_opt written.node !scope with
-               | Some { variable; owner; _ } when owner = name.node -> variable
+               | Some { variable; _ }
+                 when not (Names.mem written.node env.type_variables) ->
+                   variable
                | Some { owner; _ } ->
                    (* It is a promise that the enclosing function made to its own
                   callers, and nothing here can add to it. *)
@@ -1728,9 +1745,9 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
                           (where_advice env written.node
                              (resolve_constraint env named)))
                      (Printf.sprintf
-                        "`%s` is a type variable of `%s`, so `%s` cannot state \
-                         a constraint for it"
-                        written.node owner name.node)
+                        "`%s` is a type variable of %s, so `%s` cannot state a \
+                         constraint for it"
+                        written.node (enclosing owner) name.node)
                | None ->
                    Diagnostics.fail written.location
                      ~hint:
@@ -1786,7 +1803,7 @@ let declared_type ?invocation env (name : string Ast.located) params uses
       Types.generalize ~level:env.level ty;
       Some
         (match invocation with
-        | Uses _ -> Effects.declared ~owner:name.node ~limits ty
+        | Uses _ -> Effects.declared ~owner:name.location ~limits ty
         | Row _ -> Effects.plain ty)
   | _ -> None
 
@@ -1796,51 +1813,52 @@ let lookup (env : env) name : binding option =
     (fun (entry : entry) -> entry.binding)
     (Names.find_opt name env.names)
 
-(* Fail if [name] is already in scope. A name in a pattern gets a hint of its
-   own: in some languages it would compare with the value in scope. So does
-   one that a pattern takes from a field, [as_field]: the part can be called
-   something else. *)
+(* Fail if [name] would hide a local or repeat a top-level name. A pattern
+   gets a hint of its own: in some languages it would compare with the value
+   in scope. A field on its own, [as_field], can be given another name. *)
 let ensure_new ?(in_pattern = false) ?(in_binding = false) ?(as_field = false)
-    (env : env) (name : string Ast.located) =
+    scope (env : env) (name : string Ast.located) =
+  let reject hint =
+    Diagnostics.fail name.location ~hint
+      (Printf.sprintf "`%s` is already defined" name.node)
+  in
   match Names.find_opt name.node env.names with
   | None -> ()
+  | Some existing when scope = Local && existing.scope <> Local -> ()
+  | Some { scope = Imported { from; called }; defined_at; _ } ->
+      reject
+        (Printf.sprintf
+           "`%s` is imported from `%s` on line %d; leave it out of `exposing` \
+            and write `%s.%s` instead"
+           name.node from defined_at.position.line called name.node)
   | Some existing ->
       let other =
-        match existing.imported_from with
-        | Some module_name ->
-            Printf.sprintf "`%s` is imported from `%s` on line %d" name.node
-              module_name existing.defined_at.position.line
-        | None ->
-            Printf.sprintf "`%s` is also defined on line %d" name.node
-              existing.defined_at.position.line
+        Printf.sprintf "`%s` is also defined on line %d" name.node
+          existing.defined_at.position.line
       in
-      Diagnostics.fail name.location
-        ~hint:
-          (if as_field then
-             Printf.sprintf
-               "%s, and a field on its own gives its value the name of the \
-                field; give it another name here, as in `%s = other`"
-               other name.node
-           else if in_binding then
-             Printf.sprintf
-               "%s, and a name in a pattern always introduces a new value; \
-                give this part another name"
-               other
-           else if in_pattern then
-             Printf.sprintf
-               "%s, and a name in a pattern always introduces a new value; to \
-                test for being equal to `%s`, match another name and compare \
-                the two in the branch"
-               other name.node
-           else
-             Printf.sprintf
-               "%s, and a name cannot be redefined while another definition of \
-                it is in scope"
-               other)
-        (Printf.sprintf "`%s` is already defined" name.node)
+      reject
+        (if as_field then
+           Printf.sprintf
+             "%s, and a field on its own gives its value the name of the \
+              field; give it another name here, as in `%s = other`"
+             other name.node
+         else if in_binding then
+           Printf.sprintf
+             "%s, and a name in a pattern always introduces a new value; give \
+              this part another name"
+             other
+         else if in_pattern then
+           Printf.sprintf
+             "%s, and a name in a pattern always introduces a new value; to \
+              test for being equal to `%s`, match another name and compare the \
+              two in the branch"
+             other name.node
+         else if scope = Local then other ^ "; choose a different name here"
+         else other ^ "; top-level names must be unique")
 
 (* Bring [name] into scope with a type. *)
-let bind_scheme ?parameters (env : env) (name : string Ast.located) ty origin =
+let bind_scheme ?parameters scope (env : env) (name : string Ast.located) ty
+    origin =
   {
     env with
     names =
@@ -1849,20 +1867,20 @@ let bind_scheme ?parameters (env : env) (name : string Ast.located) ty origin =
           binding = Value ty;
           defined_at = name.location;
           origin;
-          imported_from = None;
+          scope;
           parameters;
         }
         env.names;
   }
 
-let bind ?parameters env name ty origin =
-  bind_scheme ?parameters env name (Effects.plain ty) origin
+let bind ?parameters scope env name ty origin =
+  bind_scheme ?parameters scope env name (Effects.plain ty) origin
 
 let bind_parameter env (name : string Ast.located) ty origin =
   if name.node = Ast.unused then env
   else begin
-    ensure_new env name;
-    bind env name ty origin
+    ensure_new Local env name;
+    bind Local env name ty origin
   end
 
 let bind_params env params types =
@@ -2798,6 +2816,19 @@ let applied_to_unknowns env ~level name =
         (fun _ -> Types.fresh ~level)
         (Names.find name env.types).parameters )
 
+(* A local declaration can have the name of a different member of a
+   recursive group. Identify the enclosing function by its declaration, not
+   its spelling. A top-level value is alone in its group. *)
+let waiting_owner owners waiting =
+  match
+    List.find_opt
+      (fun (name : string Ast.located) ->
+        List.mem name.location waiting.written_in)
+      owners
+  with
+  | Some name -> name.node
+  | None -> (List.hd owners).node
+
 (* Look again at the fields that were read from a value whose type was not
    known at the dot, now that the declarations called [owners] have been
    checked.
@@ -2845,13 +2876,7 @@ let settle_reads env ~owners ~are_functions =
   let undecided (waiting : waiting) =
     match waiting.asker with
     | Read { whole; value; field; _ } -> (
-        let owner =
-          match
-            List.find_opt (fun name -> List.mem name owners) waiting.written_in
-          with
-          | Some owner -> owner
-          | None -> List.hd owners
-        in
+        let owner = waiting_owner owners waiting in
         let it =
           match value.node with
           | Var name -> Printf.sprintf "`%s`" name
@@ -2997,7 +3022,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
           let type_variables =
             Option.value
               (List.find_map
-                 (fun name -> List.assoc_opt name scopes)
+                 (fun location -> List.assoc_opt location scopes)
                  waiting.written_in)
               ~default:env.type_variables
           in
@@ -3042,13 +3067,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
            which says more than this use could. *)
         false
     | _ ->
-        let owner =
-          match
-            List.find_opt (fun name -> List.mem name owners) waiting.written_in
-          with
-          | Some owner -> owner
-          | None -> List.hd owners
-        in
+        let owner = waiting_owner owners waiting in
         unsettled waiting undecided ~owner ~is_function:are_functions
   in
   env.waiting := List.rev (List.filter keeps_waiting (List.rev !(env.waiting)))
@@ -3547,10 +3566,10 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
       invalid_arg "Type_checker: a pattern that kept its module"
   | PatternName name ->
       let name = Ast.mk pattern.location name in
-      ensure_new ~in_pattern:true ~in_binding env name;
+      ensure_new ~in_pattern:true ~in_binding Local env name;
       (* A type that the pattern states is as good as an annotation. One that
          it leaves open is settled by how the name is used. *)
-      bind env name matched
+      bind Local env name matched
         (match resolve matched with
         | Variable { contents = Unsolved _ } -> Parameter
         | _ -> Stated)
@@ -3705,7 +3724,7 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
                  | PatternPositional { node = PatternWildcard; _ } -> Blank
                  | PatternPositional { node = PatternName field; location }
                    when List.mem field fields ->
-                     ensure_new ~as_field:true env (Ast.mk location field);
+                     ensure_new ~as_field:true Local env (Ast.mk location field);
                      Names (Ast.mk location field, field)
                  | PatternPositional part ->
                      Unnamed
@@ -3934,7 +3953,7 @@ let pass_failure env arrow (family, errors) answer =
    heads before the target so we know exactly which groups to stop. Each
    operation has a fixed signature, including any functions it takes or
    returns; there is nothing to instantiate and the head is not a call. *)
-let handler_branches env keyword branches =
+let handler_branches env ~answers keyword branches =
   let answered = Hashtbl.create 8 in
   let selected = ref [] in
   let branch (branch : Ast.handler_branch) =
@@ -3989,7 +4008,7 @@ let handler_branches env keyword branches =
     let env =
       List.fold_left2
         (fun env name ty -> bind_parameter env name ty Stated)
-        env branch.params params
+        answers branch.params params
     in
     (env, written, branch.answer, result)
   in
@@ -4131,7 +4150,7 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
               {
                 asker =
                   Use { name = Ast.mk expr.location name; used_as = ty; asked };
-                written_in = env.inside;
+                written_in = env.enclosing;
               }
               :: !(env.waiting);
           ty
@@ -4189,7 +4208,7 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
                     value_type;
                     result;
                   };
-              written_in = env.inside;
+              written_in = env.enclosing;
             }
             :: !(env.waiting);
           result
@@ -4304,7 +4323,7 @@ and infer_handle ?expected env keyword target state branches =
     match state with
     | None -> (env, None, expected)
     | Some (name, initial) ->
-        ensure_new env name;
+        ensure_new Local env name;
         require_pair env name.location;
         let result, seed =
           match Option.map resolve expected with
@@ -4319,14 +4338,17 @@ and infer_handle ?expected env keyword target state branches =
         let origin =
           if Types.unsolved current = [] then Stated else Open_value
         in
-        (bind env name current origin, Some (name.node, current), result)
+        (bind Local env name current origin, Some (name.node, current), result)
   in
   let with_state ty =
     match state with
     | None -> ty
     | Some (_, current) -> Named ("Pair", [ ty; current ])
   in
-  let groups, answers = handler_branches branch_env keyword branches in
+  (* The state is in scope in each answer, not in the operation heads. *)
+  let groups, answers =
+    handler_branches env ~answers:branch_env keyword branches
+  in
   let invocation =
     Effects.handling env.effects keyword ~groups ~inside:env.invocation
   in
@@ -4355,7 +4377,7 @@ and infer_lambda ?expected env (lambda : Ast.expr) (params : Ast.param list)
     List.fold_left2
       (fun (env, types) (param : Ast.param) expected_param ->
         let is_used = param.name.node <> Ast.unused in
-        if is_used then ensure_new env param.name;
+        if is_used then ensure_new Local env param.name;
         let ty, origin =
           match (param.annotation, expected_param, expected) with
           | Some annotation, _, _ ->
@@ -4387,7 +4409,8 @@ and infer_lambda ?expected env (lambda : Ast.expr) (params : Ast.param list)
                 (Printf.sprintf "this is a function, but %s is expected here"
                    (a expected))
         in
-        ((if is_used then bind env param.name ty origin else env), ty :: types))
+        ( (if is_used then bind Local env param.name ty origin else env),
+          ty :: types ))
       (env, []) params expected_params
   in
   let invocation = Effects.fresh env.effects in
@@ -4548,7 +4571,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
         env.waiting :=
           {
             asker = Comparison { op; left; right; compared = left_type };
-            written_in = env.inside;
+            written_in = env.enclosing;
           }
           :: !(env.waiting);
       if rule = Equality then
@@ -4764,7 +4787,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
     match callee.node with
     | Var written -> (
         match Names.find_opt written env.names with
-        | Some { imported_from = Some from; _ } ->
+        | Some { scope = Imported { from; _ }; _ } ->
             Some
               ( from,
                 (match String.rindex_opt written '.' with
@@ -5035,7 +5058,7 @@ and check_value env (name : string Ast.located) annotation (body : Ast.expr) :
    definition leaves open, and it becomes so only here, once all the bodies
    have been checked: among themselves, functions that are not fully annotated
    have one type each. The names are already known to be new. *)
-and check_functions env (declarations : Ast.decl list) : env =
+and check_functions scope env (declarations : Ast.decl list) : env =
   let level = env.level + 1 in
   let parent = env.effects in
   let env = { env with effects = Effects.enter parent } in
@@ -5098,7 +5121,7 @@ and check_functions env (declarations : Ast.decl list) : env =
   let with_functions =
     List.fold_left
       (fun env (fn : unfinished) ->
-        bind_scheme env fn.name fn.own_scheme fn.own_origin
+        bind_scheme scope env fn.name fn.own_scheme fn.own_origin
           ~parameters:(parameters_of fn.params))
       env functions
   in
@@ -5158,14 +5181,14 @@ and check_functions env (declarations : Ast.decl list) : env =
   (* What a comparison asks of a type that a function leaves open goes into
      the type of that function, so this comes before the types are closed. *)
   settle env
-    ~owners:(List.map (fun (fn : unfinished) -> fn.name.node) functions)
+    ~owners:(List.map (fun (fn : unfinished) -> fn.name) functions)
     ~left_open:(fun () ->
       List.concat_map
         (fun (fn : unfinished) -> Types.unsolved (Effects.typ fn.own_scheme))
         functions)
     ~scopes:
       (List.map
-         (fun (fn : unfinished) -> (fn.name.node, fn.type_variables))
+         (fun (fn : unfinished) -> (fn.name.location, fn.type_variables))
          functions)
     ~are_functions:true;
   (* A complete signature has a separate scheme for callers. Its body
@@ -5187,7 +5210,7 @@ and check_functions env (declarations : Ast.decl list) : env =
   List.fold_left2
     (fun env (fn : unfinished) scheme ->
       Types.generalize ~level:env.level (Effects.typ scheme);
-      bind_scheme env fn.name scheme Stated
+      bind_scheme scope env fn.name scheme Stated
         ~parameters:(parameters_of fn.params))
     { env with effects = parent }
     functions schemes
@@ -5218,47 +5241,110 @@ and infer_let ?expected env (locals : Ast.local list) body =
 and check_declared env (decl : Ast.decl) : env =
   match decl.node with
   | Value { name; annotation; body; _ } ->
-      ensure_new env name;
-      let ty =
-        check_value
-          { env with inside = name.node :: env.inside }
-          name annotation body
-      in
+      ensure_new Local env name;
+      let ty = check_value env name annotation body in
       (* A value is never generic: what its definition leaves open is settled
          by the rest of the declaration it is in. *)
       let origin =
         if Option.is_none annotation && Types.unsolved ty <> [] then Open_value
         else Stated
       in
-      bind env name ty origin
+      bind Local env name ty origin
   | Function { name; _ } ->
-      ensure_new env name;
-      check_functions env [ decl ]
+      ensure_new Local env name;
+      check_functions Local env [ decl ]
 
-(* The top-level names an expression mentions, in any position. Shadowing is
-   not allowed, so a name that exists at the top level always means that
-   declaration. *)
-let rec references (top_level : entry Names.t) (expr : Ast.expr) found =
-  match expr.node with
-  | Var name when Names.mem name top_level -> Name_set.add name found
-  | _ ->
-      List.fold_left
-        (fun found child -> references top_level child found)
-        found (Ast.children expr)
-
-(* Whether [expr] mentions [name] in the body of an [fn]. *)
-let mentions_inside_fn name (expr : Ast.expr) =
-  let rec anywhere (expr : Ast.expr) =
-    match expr.node with
-    | Var other -> other = name
-    | _ -> List.exists anywhere (Ast.children expr)
+(* Resolve unqualified references before ordering declarations. Only names
+   with a binding at file scope need tracking: for each such local, mark both
+   its definition and its uses for the backend. Even an unused local can hide
+   an earlier reference if a backend brings it into scope too soon. *)
+let references ~top_level ~declared_here declarations =
+  let shadowing = ref [] and self_in_fn = ref Name_set.empty in
+  let mark at = shadowing := at :: !shadowing in
+  let bind hidden (name : string Ast.located) =
+    if Names.mem name.node top_level then begin
+      mark name.location;
+      Name_set.add name.node hidden
+    end
+    else hidden
   in
-  let rec inside_fn (expr : Ast.expr) =
-    match expr.node with
-    | Lambda (_, body) -> anywhere body
-    | _ -> List.exists inside_fn (Ast.children expr)
+  let parameters =
+    List.fold_left (fun hidden (param : Ast.param) -> bind hidden param.name)
   in
-  inside_fn expr
+  let rec pattern hidden (part : Ast.pattern) =
+    match part.node with
+    | PatternName name -> bind hidden (Ast.mk part.location name)
+    | PatternPrefix (_, rest) -> pattern hidden rest
+    | PatternCons (head, tail) -> pattern (pattern hidden head) tail
+    | PatternList items -> List.fold_left pattern hidden items
+    | PatternConstructor (_, args) | PatternQualified (_, args) ->
+        List.fold_left
+          (fun hidden arg -> pattern hidden (Ast.pattern_argument_value arg))
+          hidden args
+    | PatternWildcard | PatternInt _ | PatternString _ | PatternChar _ -> hidden
+  in
+  let declaration mentions (decl : Ast.decl) =
+    let owner = (Ast.decl_name decl).node in
+    let found = ref Name_set.empty in
+    let rec visit ~in_fn hidden (expr : Ast.expr) =
+      let walk = visit ~in_fn in
+      match expr.node with
+      | Var name ->
+          if Name_set.mem name hidden then mark expr.location
+          else if Names.mem name declared_here then begin
+            found := Name_set.add name !found;
+            if in_fn && name = owner then
+              self_in_fn := Name_set.add name !self_in_fn
+          end
+      | Lambda (params, body) ->
+          visit ~in_fn:true (parameters hidden params) body
+      | Let (locals, body) ->
+          (* Only a local [fun] is in scope in its own definition. *)
+          let local hidden = function
+            | Ast.Declared { node = Function { name; params; body; _ }; _ } ->
+                let hidden = bind hidden name in
+                walk (parameters hidden params) body;
+                hidden
+            | Declared { node = Value { name; body; _ }; _ } ->
+                walk hidden body;
+                bind hidden name
+            | TakenApart { pattern = pat; body }
+            | Fallible { pattern = pat; body; _ } ->
+                walk hidden body;
+                pattern hidden pat
+          in
+          walk (List.fold_left local hidden locals) body
+      | Match { subject; branches; _ } ->
+          walk hidden subject;
+          List.iter
+            (fun (branch : Ast.branch) ->
+              walk (pattern hidden branch.pattern) branch.body)
+            branches
+      | Handle { target; state; branches; _ } ->
+          walk hidden target;
+          let answers =
+            match state with
+            | None -> hidden
+            | Some (name, initial) ->
+                walk hidden initial;
+                bind hidden name
+          in
+          List.iter
+            (fun (branch : Ast.handler_branch) ->
+              walk (List.fold_left bind answers branch.params) branch.answer)
+            branches
+      | _ -> List.iter (walk hidden) (Ast.children expr)
+    in
+    let hidden =
+      match decl.node with
+      | Value _ -> Name_set.empty
+      | Function { params; _ } -> parameters Name_set.empty params
+    in
+    visit ~in_fn:false hidden (Ast.decl_body decl);
+    Names.add owner !found mentions
+  in
+  let mentions = List.fold_left declaration Names.empty declarations in
+  (mentions, !self_in_fn, !shadowing)
 
 let is_value (decl : Ast.decl) =
   match decl.node with Value _ -> true | Function _ -> false
@@ -5295,7 +5381,7 @@ let in_source_order places names =
    that mentions it, or that mentions the value or the [fn] it came from. The
    price is that a function which is only passed along, and not called until
    later, still has to come after everything it mentions. *)
-let initialization_order ~mentions (declarations : Ast.decl list) =
+let initialization_order ~mentions ~self_in_fn (declarations : Ast.decl list) =
   (* As well as the written functions, [mentions] can include the
      implementation bindings through which a value reaches a function. *)
   let values = List.filter is_value declarations in
@@ -5341,7 +5427,7 @@ let initialization_order ~mentions (declarations : Ast.decl list) =
         | [ _ ] | [] ->
             Diagnostics.fail name.location
               ~hint:
-                (if mentions_inside_fn name.node (Ast.decl_body decl) then
+                (if Name_set.mem name.node self_in_fn then
                    Printf.sprintf
                      "`%s` is used inside an `fn`, and that counts as using it \
                       straight away; a function that calls itself is declared \
@@ -5511,7 +5597,7 @@ let check_group env (group : Ast.decl list) : env =
           }
           name annotation body
       in
-      settle env ~owners:[ name.node ]
+      settle env ~owners:[ name ]
         ~left_open:(fun () -> Types.unsolved ty)
         ~scopes:[] ~are_functions:false;
       if name.node = "main" then
@@ -5524,11 +5610,11 @@ let check_group env (group : Ast.decl list) : env =
           ~hint:(initialization_hint env.modules)
           env.effects name ty
       in
-      bind_scheme { env with effects = parent } name scheme Stated
+      bind_scheme Top_level { env with effects = parent } name scheme Stated
   | functions ->
       if List.exists is_value functions then
         invalid_arg "Type_checker: a value in a group of declarations";
-      check_functions env functions
+      check_functions Top_level env functions
 
 (* Which of the declared types carry a function, directly or through one
    another, and so have no [==]. A type is added once one of its constructors
@@ -6353,6 +6439,9 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
   let names =
     Names.fold
       (fun called (imported : imported) names ->
+        let scope =
+          Imported { from = imported.interface.module_name; called }
+        in
         let operations =
           operation_origins imported.interface.exposed_groups
             ~write:(fun name ->
@@ -6367,7 +6456,7 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
                 defined_at;
                 origin =
                   Option.value ~default:Stated (Names.find_opt name operations);
-                imported_from = Some imported.interface.module_name;
+                scope;
                 parameters = Names.find_opt name imported.interface.parameters;
               }
             in
@@ -6405,7 +6494,7 @@ let check_exposed_names (env : env) (program : Ast.program)
     (header : Ast.header) =
   let declares_value name =
     match Names.find_opt name env.names with
-    | Some { imported_from = None; _ } -> true
+    | Some { scope = Top_level; _ } -> true
     | _ -> false
   in
   let declares_type name =
@@ -6474,7 +6563,7 @@ let check_exposed_names (env : env) (program : Ast.program)
                Diagnostics.fail name.location
                  ~hint:
                    (match Names.find_opt name.node env.names with
-                   | Some { imported_from = Some from; _ } ->
+                   | Some { scope = Imported { from; _ }; _ } ->
                        only_what_it_declares from
                    | _ ->
                        Printf.sprintf
@@ -6749,7 +6838,7 @@ let declare_capability (env : env) (decl : Ast.capability) =
   if member.name.node = "main" then
     Diagnostics.fail member.name.location
       "`main` must be a value, not a constraint function";
-  ensure_new env member.name;
+  ensure_new Top_level env member.name;
   let variables, effects, params, _, result, _ =
     signature env ~level:1 member.name member.params []
       (Some member.return_type) []
@@ -6773,7 +6862,8 @@ let declare_capability (env : env) (decl : Ast.capability) =
   in
   Types.generalize ~level:0 ty;
   let env =
-    bind env member.name ty Stated ~parameters:(parameters_of member.params)
+    bind Top_level env member.name ty Stated
+      ~parameters:(parameters_of member.params)
   in
   {
     env with
@@ -7015,6 +7105,7 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       equalities = ref [];
       orderings = ref [];
       reads = ref [];
+      shadowing = [];
       names = opened.names;
       type_variables = Names.empty;
       effect_variables = Names.empty;
@@ -7035,25 +7126,14 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
   let with_foreign =
     List.fold_left
       (fun env (foreign : Ast.foreign_decl) ->
-        ensure_new env foreign.name;
+        ensure_new Top_level env foreign.name;
         match
           declared_type env foreign.name foreign.params foreign.uses
             (Some foreign.return_type) foreign.constraints
         with
         | Some ty ->
-            {
-              env with
-              names =
-                Names.add foreign.name.node
-                  {
-                    binding = Value ty;
-                    defined_at = foreign.name.location;
-                    origin = Stated;
-                    imported_from = None;
-                    parameters = Some (parameters_of foreign.params);
-                  }
-                  env.names;
-            }
+            bind_scheme Top_level env foreign.name ty Stated
+              ~parameters:(parameters_of foreign.params)
         | None ->
             invalid_arg
               "Type_checker: a foreign function without its whole signature")
@@ -7082,8 +7162,8 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
     let origins = operation_origins groups ~write:Fun.id in
     List.fold_left
       (fun env ((op : Ast.operation), params, invocation, result) ->
-        ensure_new env op.name;
-        bind env op.name
+        ensure_new Top_level env op.name;
+        bind Top_level env op.name
           (Function (params, invocation, result))
           (Names.find op.name.node origins)
           ~parameters:(parameters_of op.params))
@@ -7093,7 +7173,7 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
     List.fold_left
       (fun env (decl : Ast.decl) ->
         let name = Ast.decl_name decl in
-        ensure_new env name;
+        ensure_new Top_level env name;
         let binding, parameters =
           match decl.node with
           | Value _ -> (Unresolved, None)
@@ -7113,7 +7193,7 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
                 binding;
                 defined_at = name.location;
                 origin = Stated;
-                imported_from = None;
+                scope = Top_level;
                 parameters;
               }
               env.names;
@@ -7143,17 +7223,14 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       (fun name _ -> not (Names.mem name with_operations.names))
       top_level.names
   in
-  let mentions =
-    List.fold_left
-      (fun map (decl : Ast.decl) ->
-        Names.add (Ast.decl_name decl).node
-          (references declared_here (Ast.decl_body decl) Name_set.empty)
-          map)
-      Names.empty program.declarations
+  let mentions, self_in_fn, shadowing =
+    references ~top_level:top_level.names ~declared_here program.declarations
   in
   (* This also rejects a value that is defined in terms of itself, so from
      here on a declaration that needs itself is a [fun]. *)
-  let values = initialization_order ~mentions program.declarations in
+  let values =
+    initialization_order ~mentions ~self_in_fn program.declarations
+  in
   (* The type of a declaration depends on the types of the declarations it
      mentions, except for the ones that are known already. *)
   let needs name =
@@ -7165,7 +7242,7 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       (Names.find name mentions)
   in
   let groups = dependency_groups ~needs program.declarations in
-  let env = List.fold_left check_group top_level groups in
+  let env = List.fold_left check_group { top_level with shadowing } groups in
   List.iter (check_instance env program) implementations;
   Option.iter (check_exposed_types env program) program.header;
   let mentions =
@@ -7186,7 +7263,9 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
   let evidence = Evidence.resolve env.evidence env.instances ~mention in
   let values =
     if !dependencies == mentions then values
-    else initialization_order ~mentions:!dependencies program.declarations
+    else
+      initialization_order ~mentions:!dependencies ~self_in_fn
+        program.declarations
   in
   let local =
     List.map (fun (decl, instance, _) -> (decl, instance)) implementations
@@ -7252,6 +7331,7 @@ type checked = {
   constraints : (string * (string * need) list) list;
   effect_bounds : (string * (string * string list) list) list;
   main_type : ty option;
+  shadowing : Location.t list;
   pure_locals : Location.t list;
   structural_equalities : Location.t list;
   text_orderings : Location.t list;
@@ -7459,7 +7539,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
   in
   let type_of (name : string) =
     match Names.find_opt name env.names with
-    | Some { binding = Value scheme; defined_at; imported_from = None; _ } ->
+    | Some { binding = Value scheme; defined_at; scope = Top_level; _ } ->
         Some (scheme, defined_at)
     | Some _ | None -> None
   in
@@ -7837,6 +7917,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       constraints;
       effect_bounds;
       main_type;
+      shadowing = env.shadowing;
       pure_locals = Effects.pure_locals env.effects;
       structural_equalities;
       text_orderings;
@@ -8069,6 +8150,7 @@ let check_examples ~library (program : program) ~module_name
           constraints = [];
           effect_bounds = [];
           main_type = None;
+          shadowing = List.concat_map (fun (env : env) -> env.shadowing) envs;
           pure_locals =
             List.concat_map
               (fun (env : env) -> Effects.pure_locals env.effects)

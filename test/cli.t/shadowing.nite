@@ -1,0 +1,67 @@
+import Float exposing (round)
+import List exposing (map)
+
+type User = User(name : String, active : Bool)
+
+fun name(user) = user.name
+fun rename(user, ~name) = User(..user, name)
+
+# The earlier closure sees the original function even after the local fun.
+price = 5
+fun total() = price
+fun prices() =
+  let
+    fun before() = total()
+    price = price + 1
+    fun total(n) = if n == 0 then price else total(n - 1)
+  in
+  Pair(before(), total(100_000))
+
+# The local function needs handlers even though the top-level one is pure.
+effect Counter = fun add(n : Int) : Int end
+fun count() =
+  let fun total() = add(3) in
+  handle total() with add = 10
+  | add(price) -> Pair(add, add + price)
+  end
+
+# Only the second call is recursive. The closure keeps the previous price.
+fun countdown(price, done) =
+  if price == 0 then
+    let countdown = done in countdown()
+  else
+    countdown(price - 1, fn () -> price)
+
+# A pattern binds a fresh value; it doesn't test against the price above.
+fun quote(override) =
+  match override with
+  | Some(price) -> price
+  | None -> price
+  end
+
+# A foreign function is still available by qualification.
+fun rounded(round) = Pair(round(3), Float.round(2.7))
+
+items = Some(Pair(4, 8))
+fun unpack() =
+  let
+    Some(items) <- items
+    Pair(first, map) = items
+  in
+  Some(first + map)
+
+main =
+  let
+    user = User(name = "Ada", active = True) |> rename(~name = "Lin")
+    label = name(user)
+    User(name, active) = user
+  in
+  [ label == name and name == "Lin" and active
+  , prices() == Pair(5, 6)
+  , count() == Pair(10, 13)
+  , countdown(100_000, total) == 1
+  , quote(Some(7)) == 7 and quote(None) == 5
+  , rounded(fn (price) -> price + 1) == Pair(4, 3)
+  , unpack() == Some(12)
+  , map([2.4], round) == [2]
+  ]

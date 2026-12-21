@@ -5,9 +5,10 @@
 
 type group =
   | Group of string  (** A nominal group, under the name this file uses. *)
-  | Parameter of string * string
-      (** The name of a rigid effect variable and the function that introduced
-          it. It stands for any set satisfying that function's [fits] bounds. *)
+  | Parameter of string * Common.Location.t option
+      (** The name of an effect variable and the declaration that introduced it.
+          A local function can have its enclosing function's name. Only names
+          invented for printing have no declaration. *)
 
 val name : group -> string
 (** The spelling of a group or parameter in a signature. *)

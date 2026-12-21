@@ -12,7 +12,7 @@
     - [import Shape] makes what [Shape] exposes available as [Shape.area],
       [Shape.Circle] and [Shape.Shape]. A name that the import lists after
       [exposing] is in scope on its own as well, and counts as a top-level name
-      of the file: nothing in the file can define it again.
+      of the file: it can be hidden by a local but not redeclared at top level.
     - A module is written under one name in a file. That is the name the import
       gives it with [as], and otherwise its own, with every dot: after
       [import Geometry.Shape as Shape] the file writes [Shape.area], and neither
@@ -168,9 +168,9 @@
 
     - Inside a [let] block, each declaration can use the ones above it, and a
       [fun] can call itself.
-    - A name cannot be redefined while an earlier definition of it is still in
-      scope (no shadowing). That includes the parameters of an [fn] and the
-      names in a pattern. A parameter written [_] names nothing.
+    - A local can hide a top-level name, but never another local in scope.
+      Parameters, local declarations, names in patterns and handler state are
+      all local. A parameter written [_] names nothing.
     - A function is a value: a [fun], an [fn], an operation or a foreign
       function can be passed, returned and bound, and anything of a function
       type can be called.
@@ -315,6 +315,10 @@ type checked = {
       (** The type of [main], which is never a function type and has no
           variables. A file with a header can do without a [main]; a file
           without one cannot. *)
+  shadowing : Location.t list;
+      (** The definitions and uses of locals that hide a top-level name,
+          including an unqualified import. All other names can be resolved by
+          spelling alone. *)
   pure_locals : Location.t list;
       (** The name locations of local [fun]s whose invocation is known to be
           pure. A function returned by one can still have requirements. *)

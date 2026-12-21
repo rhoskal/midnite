@@ -1344,6 +1344,13 @@ implementations selected at the point of use.
   $ midnite run evidence/functions.nite
   [True, True, True, True, True, True, True, True, True, True, True]
 
+A local can hide a top-level name or an unqualified import. Earlier uses
+still refer to the original, even in a function called later. A call through
+such a local isn't a recursive call to the top-level function.
+
+  $ midnite run shadowing.nite
+  [True, True, True, True, True, True, True, True]
+
 A constructor can have the name of a JavaScript global, such as `Error`. The
 module exports it under its own name, and JavaScript keeps its global.
 

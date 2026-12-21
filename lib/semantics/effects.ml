@@ -131,7 +131,7 @@ let settle scope =
    inputs supply requirements and outputs pass them on. *)
 type scheme = {
   ty : Types.t;
-  owners : string list;
+  owners : Location.t list;
   limits : limit list;
   parameters : (int * group) list;
   inputs : int list;
@@ -157,8 +157,8 @@ let plain ty =
 let declared ~owner ~limits ty = { (plain ty) with owners = [ owner ]; limits }
 
 let introduced owners = function
-  | Group _ -> false
-  | Parameter (_, owner) -> List.mem owner owners
+  | Group _ | Parameter (_, None) -> false
+  | Parameter (_, Some owner) -> List.mem owner owners
 
 let typ scheme = scheme.ty
 
@@ -424,7 +424,7 @@ let describe ~avoid ~show scheme =
       if avoid candidate || List.mem candidate !reserved then free (n + 1)
       else (
         reserved := candidate :: !reserved;
-        Parameter (candidate, ""))
+        Parameter (candidate, None))
     in
     free 0
   in
@@ -637,7 +637,9 @@ let finish ?initializing ~parent scope declarations =
   let owners =
     match initializing with
     | None ->
-        List.map (fun (name : string Frontend.Ast.located) -> name.node) names
+        List.map
+          (fun (name : string Frontend.Ast.located) -> name.location)
+          names
     | Some _ -> []
   in
   settle scope;
@@ -725,7 +727,7 @@ let finish ?initializing ~parent scope declarations =
       in
       let limits =
         List.filter
-          (fun limit -> introduced [ name.node ] limit.parameter)
+          (fun limit -> introduced [ name.location ] limit.parameter)
           scope.given
       in
       let scheme =

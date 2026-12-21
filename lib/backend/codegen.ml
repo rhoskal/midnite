@@ -53,6 +53,9 @@ type context = {
           callers. *)
   implementations : (string, implementation) Hashtbl.t;
       (** Known calls by the name in the defining module, [Float.round]. *)
+  shadowing : (Location.t, unit) Hashtbl.t;
+      (** Definitions and references that name a local rather than a binding of
+          the file with the same spelling. *)
   pure_locals : (Location.t, unit) Hashtbl.t;
       (** Local functions in disjoint scopes can have the same name. *)
   handlers : bool ref option;
@@ -139,9 +142,19 @@ let exported identifier =
 let name identifier =
   if Js.reserved identifier then identifier ^ "$" else exported identifier
 
+(* JavaScript puts a declaration in scope from the start of its block. In
+   [let x = x + 1 in x] the first use must still read the top-level [x].
+   Locals never hide other locals, so one distinct spelling is enough. *)
+let resolved context at identifier =
+  if Hashtbl.mem context.shadowing at then "$local$" ^ identifier
+  else identifier
+
+let binding context (written : string Ast.located) =
+  resolved context written.location written.node
+
 (* The JavaScript names of the parameters of a function. One that is not used
    still needs a name, and JavaScript wants them all to differ. *)
-let parameter_names params =
+let parameter_names context params =
   let _, names =
     List.fold_left
       (fun (unused, names) (param : string Ast.located) ->
@@ -149,13 +162,14 @@ let parameter_names params =
           ( unused + 1,
             (if unused = 0 then "_" else Printf.sprintf "_$%d" unused) :: names
           )
-        else (unused, name param.node :: names))
+        else (unused, name (binding context param) :: names))
       (0, []) params
   in
   List.rev names
 
-let parameters params =
-  parameter_names (List.map (fun (param : Ast.param) -> param.name) params)
+let parameters context params =
+  parameter_names context
+    (List.map (fun (param : Ast.param) -> param.name) params)
 
 (* What a file calls the ES module of [module_name], whatever the Midnite
    file calls the module. Its exports are reached through this one name. A
@@ -219,8 +233,7 @@ let exported_by context module_name identifier =
   in
   Js.Member (Js.Ident (namespace module_name), key)
 
-(* A top-level name of the file or of a module it imports, as the file writes
-   it on its own. *)
+(* An unqualified name, after resolving any shadowing. *)
 let reference context identifier =
   match Hashtbl.find_opt context.elsewhere identifier with
   | Some module_name -> exported_by context module_name identifier
@@ -515,6 +528,7 @@ let implementation context (expr : Ast.expr) =
   | QualifiedVar { qualifier; name } ->
       known context (Some (module_called context qualifier.node)) name.node
   | Var identifier ->
+      let identifier = resolved context expr.location identifier in
       let owner =
         match Hashtbl.find_opt context.elsewhere identifier with
         | Some _ as imported -> imported
@@ -563,13 +577,13 @@ let foreign_value context (key, arity, general) : Js.expr =
    loop: the call gives the parameters their next values and starts the next
    turn, so the recursion takes no stack however long it goes on. *)
 type loop = {
-  callee : string;  (** The function, under its Midnite name. *)
+  callee : string;  (** The function, under its resolved name. *)
   slots : slot list;  (** One for each parameter, in order. *)
   evidence : string list;  (** The implicit parameters of this function. *)
 }
 
 and slot = {
-  parameter : string;  (** The Midnite name of the parameter. *)
+  parameter : string;  (** The resolved name of the parameter. *)
   variable : string;
       (** The JavaScript variable that a call assigns the next value to. *)
   copied : bool;
@@ -593,12 +607,12 @@ let called (expr : Ast.expr) : (Ast.expr * Ast.expr list) option =
       Some (callee, value :: List.map Ast.argument_value arguments)
   | _ -> None
 
-(* The arguments of the call that [expr] makes to the function [callee] under
-   its own name, if it is such a call. Shadowing is not allowed, so the name
-   can only mean the function. *)
-let calls callee (expr : Ast.expr) : Ast.expr list option =
+(* Only calls to this binding are recursive, not calls to a local that
+   happens to have the function's name. *)
+let calls context callee (expr : Ast.expr) : Ast.expr list option =
   match called expr with
-  | Some ({ node = Var identifier; _ }, arguments) when identifier = callee ->
+  | Some ({ node = Var identifier; location }, arguments)
+    when resolved context location identifier = callee ->
       Some arguments
   | _ -> None
 
@@ -606,38 +620,40 @@ let calls callee (expr : Ast.expr) : Ast.expr list option =
    [callee] as the last thing it does. The right side of [and] and of [or] is
    such a place too: once it is reached, its value is the value of the
    whole. *)
-let rec tail_calls callee (expr : Ast.expr) : Ast.expr list list =
-  match (calls callee expr, expr.node) with
+let rec tail_calls context callee (expr : Ast.expr) : Ast.expr list list =
+  let tail_calls = tail_calls context callee in
+  match (calls context callee expr, expr.node) with
   | Some arguments, _ -> [ arguments ]
   | None, If (_, then_branch, else_branch) ->
-      tail_calls callee then_branch @ tail_calls callee else_branch
-  | None, Let (_, rest) -> tail_calls callee rest
+      tail_calls then_branch @ tail_calls else_branch
+  | None, Let (_, rest) -> tail_calls rest
   | None, Match { branches; _ } ->
       List.concat_map
-        (fun (branch : Ast.branch) -> tail_calls callee branch.body)
+        (fun (branch : Ast.branch) -> tail_calls branch.body)
         branches
-  | None, Binary ((And | Or), _, right) -> tail_calls callee right
+  | None, Binary ((And | Or), _, right) -> tail_calls right
   | None, _ -> []
 
 (* Add every name that [expr] mentions to [names]. *)
-let rec note_names names (expr : Ast.expr) =
+let rec note_names context names (expr : Ast.expr) =
   match expr.node with
-  | Var identifier -> Hashtbl.replace names identifier ()
-  | _ -> List.iter (note_names names) (Ast.children expr)
+  | Var identifier ->
+      Hashtbl.replace names (resolved context expr.location identifier) ()
+  | _ -> List.iter (note_names context names) (Ast.children expr)
 
 (* The names that [expr] mentions inside an [fn] or a local [fun]: what a
    function made while [expr] is worked out can still read afterwards. *)
-let captured (expr : Ast.expr) =
+let captured context (expr : Ast.expr) =
   let names = Hashtbl.create 16 in
+  let note_names = note_names context names in
   let rec outside (expr : Ast.expr) =
     match expr.node with
-    | Lambda (_, definition) -> note_names names definition
+    | Lambda (_, definition) -> note_names definition
     | Let (locals, rest) ->
         List.iter
           (fun (local : Ast.local) ->
             match local with
-            | Declared { node = Function { body; _ }; _ } ->
-                note_names names body
+            | Declared { node = Function { body; _ }; _ } -> note_names body
             | _ -> outside (Ast.local_body local))
           locals;
         outside rest
@@ -653,7 +669,9 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
     Js.expr list * Js.stmt list =
   match pattern.node with
   | PatternWildcard -> ([], [])
-  | PatternName identifier -> ([], [ Js.Const (name identifier, target) ])
+  | PatternName identifier ->
+      let identifier = resolved context pattern.location identifier in
+      ([], [ Js.Const (name identifier, target) ])
   | PatternInt n -> ([ Js.Binary (Js.StrictEqual, target, integer n) ], [])
   | PatternChar character ->
       ( [
@@ -761,6 +779,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       match foreign_function context expr with
       | Some foreign -> foreign_value context foreign
       | None ->
+          let identifier = resolved context expr.location identifier in
           bind_evidence (reference context identifier) (implicit context expr))
   | Constructor "True" -> Js.Bool true
   | Constructor "False" -> Js.Bool false
@@ -871,7 +890,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
          called on the spot. *)
       immediate context ~tail:false [] [] (fun context ->
           body context None expr)
-  | Lambda (params, definition) -> arrow context (parameters params) definition
+  | Lambda (params, definition) ->
+      arrow context (parameters context params) definition
 
 and call context ~tail expr =
   let callee, arguments = Option.get (called expr) in
@@ -887,7 +907,9 @@ and call context ~tail expr =
   let direct args =
     let fn, supplied =
       match callee.node with
-      | Var identifier -> (reference context identifier, implicit context callee)
+      | Var identifier ->
+          let identifier = resolved context callee.location identifier in
+          (reference context identifier, implicit context callee)
       | QualifiedVar { qualifier; name } ->
           ( exported_by context (module_called context qualifier.node) name.node,
             implicit context callee )
@@ -912,14 +934,17 @@ and handle context ~tail target state branches =
     let group, index =
       operation_slot (implementation context branch.operation)
     in
-    let params = parameter_names branch.params in
+    let params = parameter_names context branch.params in
     let answer =
       match state with
       | None -> arrow context params branch.answer
-      | Some ((binding : string Ast.located), _) ->
+      | Some (state, _) ->
           Js.Call
             ( Js.Ident "$turn",
-              [ stateful_answer context binding.node params branch.answer ] )
+              [
+                stateful_answer context (binding context state) params
+                  branch.answer;
+              ] )
     in
     Groups.update group
       (fun slots -> Some ((index, answer) :: Option.value slots ~default:[]))
@@ -996,7 +1021,8 @@ and arrow context params definition =
    that grows with the square of its length. *)
 and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
   match (expr.node, loop) with
-  | (Call _ | Pipe _), Some loop when Option.is_some (calls loop.callee expr) ->
+  | (Call _ | Pipe _), Some loop
+    when Option.is_some (calls context loop.callee expr) ->
       let callee, arguments = Option.get (called expr) in
       turn context loop (implicit context callee) arguments
   | (Call _ | Pipe _), _ -> [ Js.Return (call context ~tail:true expr) ]
@@ -1065,7 +1091,8 @@ and turn context (loop : loop) supplied (arguments : Ast.expr list) :
     List.filter
       (fun ((slot : slot), (argument : Ast.expr)) ->
         match argument.node with
-        | Var identifier -> identifier <> slot.parameter
+        | Var identifier ->
+            resolved context argument.location identifier <> slot.parameter
         | _ -> true)
       (List.combine loop.slots arguments)
   in
@@ -1074,7 +1101,7 @@ and turn context (loop : loop) supplied (arguments : Ast.expr list) :
     List.fold_right
       (fun ((slot : slot), argument) waits ->
         let wait = (not slot.copied) && Hashtbl.mem read_later slot.parameter in
-        note_names read_later argument;
+        note_names context read_later argument;
         wait :: waits)
       changed []
   in
@@ -1107,7 +1134,7 @@ and taken_apart context (subject : Ast.expr) : Js.expr * Js.stmt list =
   | Var identifier
     when foreign_function context subject = None
          && not (Hashtbl.mem context.implicit_arguments subject.location) ->
-      (reference context identifier, [])
+      (reference context (resolved context subject.location identifier), [])
   | _ ->
       incr context.temporaries;
       let temporary = Printf.sprintf "$m%d" !(context.temporaries) in
@@ -1151,18 +1178,18 @@ and local context (local : Ast.local) : Js.stmt list =
 
 and declaration context (decl : Ast.decl) : Js.stmt =
   match decl.node with
-  | Value { name = { node = identifier; _ }; body = definition; _ } ->
-      Js.Const (name identifier, expression context definition)
-  | Function
-      { name = { node = identifier; location }; params; body = definition; _ }
-    -> (
+  | Value { name = written; body = definition; _ } ->
+      Js.Const (name (binding context written), expression context definition)
+  | Function { name = written; params; body = definition; _ } -> (
+      let location = written.location in
+      let identifier = binding context written in
       let evidence = implicit_parameters context location in
-      let variables = parameters params in
+      let variables = parameters context params in
       let pure =
         known context context.own identifier = Pure
         || Hashtbl.mem context.pure_locals location
       in
-      match tail_calls identifier definition with
+      match tail_calls context identifier definition with
       | [] ->
           let params, statements =
             invocation context ~pure (evidence @ variables) (fun context ->
@@ -1178,7 +1205,10 @@ and declaration context (decl : Ast.decl) : Js.stmt =
               List.iteri
                 (fun index ((param : Ast.param), (argument : Ast.expr)) ->
                   match argument.node with
-                  | Var identifier when identifier = param.name.node -> ()
+                  | Var identifier
+                    when resolved context argument.location identifier
+                         = binding context param.name ->
+                      ()
                   | _ -> changes.(index) <- true)
                 (List.combine params arguments))
             calls;
@@ -1187,11 +1217,11 @@ and declaration context (decl : Ast.decl) : Js.stmt =
              parameter that changes and that such a function reads is copied
              at the start of every turn, and the copy is what the turn reads:
              JavaScript makes a new constant each time round a loop. *)
-          let captured = captured definition in
+          let captured = captured context definition in
           let slots =
             List.mapi
               (fun index ((param : Ast.param), variable) ->
-                let parameter = param.name.node in
+                let parameter = binding context param.name in
                 let copied =
                   changes.(index) && Hashtbl.mem captured parameter
                 in
@@ -1253,8 +1283,8 @@ let constructor
 
 (* The function of a constraint delegates to the implementation selected
    at its use. This is also what makes passing it as a callback ordinary. *)
-let member (decl : Ast.capability) =
-  let params = parameters decl.member.params in
+let member context (decl : Ast.capability) =
+  let params = parameters context decl.member.params in
   let fn = "$implementation" in
   let identifier = decl.member.name.node in
   let call =
@@ -1289,7 +1319,7 @@ let operations context (group : Ast.effect_decl) =
     (fun (operation : Ast.operation) ->
       let identifier = operation.name.node in
       let key, index = operation_slot (known context context.own identifier) in
-      let params = parameters operation.params in
+      let params = parameters context operation.params in
       let arguments =
         Js.Ident handler_parameter :: Js.String key
         :: Js.Number (string_of_int index)
@@ -1340,6 +1370,9 @@ let program ~(others : Type_checker.checked list) ~implementations
       called = Hashtbl.create 16;
       own = checked.name;
       implementations;
+      shadowing =
+        Hashtbl.of_seq
+          (List.to_seq checked.shadowing |> Seq.map (fun at -> (at, ())));
       pure_locals =
         Hashtbl.of_seq
           (List.to_seq checked.pure_locals |> Seq.map (fun at -> (at, ())));
@@ -1418,7 +1451,7 @@ let program ~(others : Type_checker.checked list) ~implementations
   let operations =
     List.concat_map (operations context) checked.effect_declarations
   in
-  let members = List.map member checked.capabilities in
+  let members = List.map (member context) checked.capabilities in
   let bindings =
     List.map (provider context checked.types) checked.implementations
   in

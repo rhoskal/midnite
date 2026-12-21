@@ -1,4 +1,4 @@
-type group = Group of string | Parameter of string * string
+type group = Group of string | Parameter of string * Common.Location.t option
 
 let name = function Group name | Parameter (name, _) -> name
 
