@@ -315,6 +315,9 @@ type checked = {
       (** The type of [main], which is never a function type and has no
           variables. A file with a header can do without a [main]; a file
           without one cannot. *)
+  pure_locals : Location.t list;
+      (** The name locations of local [fun]s whose invocation is known to be
+          pure. A function returned by one can still have requirements. *)
   structural_equalities : Location.t list;
       (** The location of every [==] and [/=] expression that compares two
           values of a declared type other than [Bool], two lists, or two values

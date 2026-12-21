@@ -1017,6 +1017,25 @@ export { example$1, left$1, right$1, example$2, example$3, left$3, right$3 };
 |}
        of_shape)
 
+let test_example_locals () =
+  let compiled =
+    examples
+      [
+        ( "Steps.nite",
+          {|## ```
+## let fun next(f : (Int) -> Int) = f(1) + 1 in next(Steps.inc) == 3
+## let fun next(f) : Int = f(2) + 1 in next(Steps.inc) == 4
+## ```
+module Steps exposing (inc)
+fun inc(x) = x + 1|}
+        );
+      ]
+  in
+  let js = List.assoc "Steps.examples.mjs" compiled.modules in
+  check bool "first example" true (contains "f(1n)" js);
+  check bool "second example" true (contains "f(2n)" js);
+  check bool "no continuation in either" false (contains "function*" js)
+
 let test_examples_runner () =
   let runner = (examples with_examples).runner in
   check bool "imports the examples of each module" true
@@ -1504,6 +1523,71 @@ effect Hidden = fun secret() : Int end
 saved = class|}
                  );
                ]);
+          test_case "a local loop calls a captured pure step directly" `Quick
+            (generates_checked
+               {|function repeat(step, n) {
+  function loop(left, acc) {
+    while (true) {
+      if (left === 0n) {
+        return acc;
+      } else {
+        left = $checked(left - 1n);
+        acc = step(acc);
+        continue;
+      }
+    }
+  }
+  return loop(n, 0n);
+}
+
+const main = repeat((x) => $checked(x + 1n), 3n);
+
+export { repeat, main };
+|}
+               {|fun repeat(step : (Int) -> Int, n) =
+  let
+    fun loop(left, acc) =
+      if left == 0 then acc else loop(left - 1, step(acc))
+  in
+  loop(n, 0)
+main = repeat(fn (x) -> x + 1, 3)|});
+          test_case "the use of a local helper can constrain its capture" `Quick
+            (defines "outer"
+               {|function outer(step) {
+  function advance(n) {
+    return $checked(step(n) + 1n);
+  }
+  function twice(n) {
+    return advance(advance(n));
+  }
+  return run(twice);
+}
+|}
+               {|fun run(f : (Int) -> Int) = f(0)
+fun outer(step) =
+  let
+    fun advance(n) = step(n) + 1
+    fun twice(n) = advance(advance(n))
+  in
+  run(twice)
+main = outer(fn (x) -> x)|});
+          test_case "a same-named local can capture a different effect row"
+            `Quick
+            (defines "general"
+               {|function general(step, $handlers) {
+  function advance(n, $handlers) {
+    return $step((function* () {
+      return $checked((yield step(n, $handlers)) + 1n);
+    })());
+  }
+  return advance(1n, $handlers);
+}
+|}
+               {|fun direct(step : (Int) -> Int) =
+  let fun advance(n) = step(n) + 1 in advance(1)
+fun general(step : (Int) uses e -> Int) uses e : Int =
+  let fun advance(n) = step(n) + 1 in advance(1)
+main = general(fn (x) -> x)|});
           test_case "an fn gets its own handlers, a let inside it does not"
             `Quick
             (defines "sample"
@@ -5499,6 +5583,8 @@ export { main };
         [
           test_case "are a module for each module that has some" `Quick
             test_examples_are_modules;
+          test_case "keep the pure locals of each example" `Quick
+            test_example_locals;
           test_case "are run by a module of their own" `Quick
             test_examples_runner;
         ] );

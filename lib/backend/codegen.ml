@@ -53,6 +53,8 @@ type context = {
           callers. *)
   implementations : (string, implementation) Hashtbl.t;
       (** Known calls by the name in the defining module, [Float.round]. *)
+  pure_locals : (Location.t, unit) Hashtbl.t;
+      (** Local functions in disjoint scopes can have the same name. *)
   handlers : bool ref option;
       (** [None] at top level and in a known pure invocation. Otherwise the flag
           says whether this body has used its handler parameter. *)
@@ -1156,7 +1158,10 @@ and declaration context (decl : Ast.decl) : Js.stmt =
     -> (
       let evidence = implicit_parameters context location in
       let variables = parameters params in
-      let pure = known context context.own identifier = Pure in
+      let pure =
+        known context context.own identifier = Pure
+        || Hashtbl.mem context.pure_locals location
+      in
       match tail_calls identifier definition with
       | [] ->
           let params, statements =
@@ -1335,6 +1340,9 @@ let program ~(others : Type_checker.checked list) ~implementations
       called = Hashtbl.create 16;
       own = checked.name;
       implementations;
+      pure_locals =
+        Hashtbl.of_seq
+          (List.to_seq checked.pure_locals |> Seq.map (fun at -> (at, ())));
       default_orders;
       handlers = None;
       suspends = ref false;

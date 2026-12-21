@@ -1416,6 +1416,14 @@ let compares_structurally expected source () =
 let orders_by_characters expected source () =
   check int source expected (List.length (checked source).text_orderings)
 
+(* Which local functions can be called without supplying any groups. *)
+let pure_locals expected source () =
+  let name (at : Common.Location.t) =
+    String.sub source at.span.start (at.span.stop - at.span.start)
+  in
+  let names = List.map name (checked source).pure_locals in
+  check (list string) source expected (List.sort String.compare names)
+
 (* What the functions of [source] ask of their type variables, written the
    way a [where] clause is. *)
 let constrains expected source () =
@@ -5477,6 +5485,32 @@ main = 0|});
             (has_signature "outer" "fun outer(f : () uses e -> a) uses e : a"
                "fun outer(f) = let fun get() = f fun use() = get()() in use()\n\
                 main = 0");
+          test_case "returning a captured callback is not calling it" `Quick
+            (pure_locals [ "get" ]
+               {|fun outer(f) =
+  let
+    fun get() = f
+    fun use() = get()()
+  in
+  use
+main = 0|});
+          test_case "every capture reaching the call must be pure" `Quick
+            (pure_locals [ "first" ]
+               (clock
+              ^ {|fun outer(f, g) : Int =
+  let
+    fun first() = f()
+    fun both() = f() + g()
+    fun fixed() = now() + 1
+  in
+  first() + (handle both() + fixed() with | now() -> 5 end)
+main = outer(fn () -> 0, now)|}
+               ));
+          test_case "one pure use does not specialize a local function" `Quick
+            (pure_locals []
+               {|fun outer() : Int =
+  let fun apply(f) = f(1) + 1 in apply(fn (x) -> x)
+main = outer()|});
           test_case "a capture first called after a local join" `Quick
             (has_signature "outer"
                "fun outer(f : () uses e -> Int) uses e : Pair<() uses Time, e \

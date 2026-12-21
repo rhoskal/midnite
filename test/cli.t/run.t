@@ -253,6 +253,13 @@ use the handlers of the new caller.
   $ midnite run tasks/state.nite
   Runs(shared = Pair(Pair(10, Err(11)), 12), interrupted = Pair(Pair(None, Err(10)), 11), escaped = Pair(3, Pair(Pair(111, 113), 12)))
 
+A handler can make a call pure without making its local helper pure.
+The same local `twice` can run an immediate callback, then suspend and
+resume twice under the caller's stateful handler.
+
+  $ midnite run tasks/callbacks.nite
+  Pair(42, Pair(Pair(3, 24), 12))
+
 Simulated time distinguishes a sliding window from a batch. Stopping a
 traversal closes admission. The nested timeout runs both cleanups, not
 the rest of the inner job. A timeout during cleanup waits for it too.

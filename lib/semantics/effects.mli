@@ -99,6 +99,10 @@ val initialize :
     initialization must be pure. [hint] suggests how to supply a missing group.
 *)
 
+val pure_locals : scope -> Location.t list
+(** After closing all declarations in a file, the name locations of local
+    functions whose own invocation is known to need no groups at any use. *)
+
 val describe :
   avoid:(string -> bool) ->
   show:(Types.t -> string) ->
