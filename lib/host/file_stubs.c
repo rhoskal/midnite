@@ -5,8 +5,13 @@
 #include <fcntl.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <stdio.h>
 #include <unistd.h>
+#if defined(__APPLE__) || defined(__linux__)
+#include <sys/xattr.h>
+#endif
 #ifdef __APPLE__
+#include <sys/acl.h>
 #include <sys/clonefile.h>
 #endif
 
@@ -71,7 +76,7 @@ CAMLprim value midnite_directory_at(value parent, value name)
     return open_directory(parent, String_val(name), name);
 }
 
-/* Only the compiler's destination walk can step up, never a file grant. */
+/* Only the compiler's path walks can step up, never a file grant. */
 CAMLprim value midnite_parent_directory(value directory)
 {
     return open_directory(directory, "..", Nothing);
@@ -125,6 +130,83 @@ CAMLprim value midnite_file_at(value parent, value name, value mode)
     int fd = openat(Int_val(parent), String_val(name), flags, 0600);
     if (fd == -1) caml_uerror("openat", name);
     return Val_int(fd);
+}
+
+/* Only the compiler edits sources. Check actual write access to the existing
+   file, without ever opening with O_CREAT or O_TRUNC. */
+CAMLprim value midnite_edit_at(value parent, value name)
+{
+    if (inspect(parent, name, 0) != REGULAR)
+        caml_unix_error(EISDIR, "edit", name);
+    int flags = O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK | O_NOCTTY;
+    int fd = openat(Int_val(parent), String_val(name), flags);
+    if (fd == -1) caml_uerror("openat", name);
+    return Val_int(fd);
+}
+
+#ifdef __APPLE__
+static int plain_file(int fd)
+{
+    struct stat st;
+    if (fstat(fd, &st) || st.st_flags != 0) return 0;
+    acl_t acl = acl_get_fd_np(fd, ACL_TYPE_EXTENDED);
+    if (acl == NULL) return errno == ENOENT;
+    acl_free(acl);
+    return 0;
+}
+#define list_attrs(fd, buf, n) flistxattr(fd, buf, n, 0)
+#define get_attr(fd, name, buf) fgetxattr(fd, name, buf, sizeof(buf), 0, 0)
+#elif defined(__linux__)
+#define list_attrs(fd, buf, n) flistxattr(fd, buf, n)
+#define get_attr(fd, name, buf) fgetxattr(fd, name, buf, sizeof(buf))
+#endif
+
+/* Don't copy arbitrary security attributes. Require all visible attributes
+   to be present on the sibling with exactly the same values. This allows
+   automatic labels and provenance. Fail closed on ACLs, large attributes,
+   unsupported platforms or an error inspecting either file. */
+CAMLprim value midnite_same_attributes(value original, value staged)
+{
+#if defined(__APPLE__) || defined(__linux__)
+    int a = Int_val(original), b = Int_val(staged);
+#ifdef __APPLE__
+    if (!plain_file(a) || !plain_file(b)) return Val_false;
+#endif
+    char names[4096], left[4096], right[4096];
+    ssize_t n = list_attrs(a, names, sizeof(names));
+    if (n < 0 || list_attrs(b, NULL, 0) != n) return Val_false;
+    for (char *key = names; key < names + n; key += strlen(key) + 1) {
+        if (!strcmp(key, "system.posix_acl_access")) return Val_false;
+        ssize_t len = get_attr(a, key, left);
+        if (len < 0 || get_attr(b, key, right) != len ||
+            memcmp(left, right, len) != 0) return Val_false;
+    }
+    return Val_true;
+#else
+    return Val_false;
+#endif
+}
+
+static int still_named(int dir, const char *part, int fd)
+{
+    struct stat opened, now;
+    return fstat(fd, &opened) == 0 &&
+           fstatat(dir, part, &now, AT_SYMLINK_NOFOLLOW) == 0 &&
+           S_ISREG(now.st_mode) && now.st_nlink == 1 &&
+           now.st_dev == opened.st_dev && now.st_ino == opened.st_ino;
+}
+
+/* Atomic visibility for one file, not a compare-and-swap. Neither side of
+   the rename can traverse a symlink, even if a name changes after the check. */
+CAMLprim value midnite_replace_at(value parent, value name, value original,
+                                 value temporary, value staged)
+{
+    int dir = Int_val(parent);
+    const char *to = component(name), *from = component(temporary);
+    if (!still_named(dir, from, Int_val(staged)) ||
+        !still_named(dir, to, Int_val(original))) return Val_false;
+    if (renameat(dir, from, dir, to) == -1) caml_uerror("renameat", name);
+    return Val_true;
 }
 
 CAMLprim value midnite_vacant(value parent, value name)

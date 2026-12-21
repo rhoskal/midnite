@@ -185,18 +185,8 @@ let file files path mode f =
 
 let read files path =
   file files path Read (fun fd ->
-      let buffer = Bytes.create 8192 and text = Buffer.create 8192 in
-      let rec loop () =
-        match Unix.read fd buffer 0 (Bytes.length buffer) with
-        | 0 ->
-            let contents = Buffer.contents text in
-            if String.is_valid_utf_8 contents then Ok contents
-            else Error InvalidUtf8
-        | count ->
-            Buffer.add_subbytes text buffer 0 count;
-            loop ()
-      in
-      loop ())
+      let contents = read_all fd in
+      if String.is_valid_utf_8 contents then Ok contents else Error InvalidUtf8)
 
 let write_contents contents fd =
   write_all fd contents;
