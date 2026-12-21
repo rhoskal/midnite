@@ -63,7 +63,7 @@ type qualified = { qualifier : string located; name : string located }
 (** A name in a [where] clause or an [implement] declaration. *)
 type constraint_name =
   | Constraint of string located  (** [Comparable] *)
-  | QualifiedConstraint of qualified  (** [Json.Encodable] *)
+  | QualifiedConstraint of qualified  (** [Codec.Encodable] *)
 
 (** A name in the [uses] of one invocation or the allowance of a [fits]. *)
 type requirement =
@@ -266,7 +266,7 @@ and constraint_decl =
       variable : string located;
       constraint_name : constraint_name;
     }
-      (** [a : Eq] or [a : Json.Encodable]. The type checker knows which
+      (** [a : Eq] or [a : Codec.Encodable]. The type checker knows which
           constraints there are. *)
   | Fits of { variable : string located; allowance : requirement list located }
       (** [e fits (Time, rest)]. The allowance includes its parentheses. *)

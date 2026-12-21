@@ -1,10 +1,10 @@
-import Json exposing (Value(..), Encodable(..))
+import Codec exposing (Value(..), Encodable(..))
 
 # The implementing function infers Comparable before Encodable, while
 # the implementation supplies them in the opposite order.
 type Board<a> = Board(scores : List<a>)
 implement Encodable for Board<a> where a : Encodable, a : Comparable = by_score
-fun by_score(board) = Json.sorted(board.scores)
+fun by_score(board) = Codec.sorted(board.scores)
 
 # A different constraint can ask for both of those at one concrete type.
 constraint Report<a> =

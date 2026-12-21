@@ -1327,10 +1327,10 @@ highest-first order, and encode them or whole lists of them. The same
 function orders plain integers from lowest to highest.
 
   $ midnite check evidence/indirect.nite
-  fun show(xs : List<a>) : Json.Value where a : Json.Encodable, a : Comparable
-  main : List<Json.Value>
+  fun show(xs : List<a>) : Codec.Value where a : Codec.Encodable, a : Comparable
+  main : List<Codec.Value>
   $ midnite run evidence/indirect.nite
-  [Json.Array([Json.Number(4), Json.Number(3), Json.Number(1)]), Json.Array([Json.Number(1), Json.Number(3), Json.Number(4)]), Json.Array([Json.Number(3), Json.Number(1), Json.Number(4)])]
+  [Codec.Array([Codec.Number(4), Codec.Number(3), Codec.Number(1)]), Codec.Array([Codec.Number(1), Codec.Number(3), Codec.Number(4)]), Codec.Array([Codec.Number(3), Codec.Number(1), Codec.Number(4)])]
   $ midnite test evidence/indirect.nite
   The example of evidence/indirect.nite is `True`
 
@@ -3217,6 +3217,30 @@ long lists work on the stack of a built module too.
   > '
   true
 
+JSON keeps the spelling of numbers and the order of all object members.
+Positions count source characters, even across escapes and CRLF. Readers
+run only after syntax checking, and only once a requested key is unique.
+
+  $ midnite run library/json.nite
+  Report(numbers = True, strings = True, layout = True, rejected = True, positions = True, depth = True)
+  $ midnite run library/decode.nite
+  [True, True, True, True]
+
+The dotted module and its dependency are both in the library. Long strings
+and arrays work on the stack of a built module too.
+
+  $ midnite build library/decode.nite -o json/client.mjs
+  Compiled library/decode.nite to json/client.mjs
+  $ node --input-type=module -e '
+  > import * as Json from "./json/midnite/Json.mjs";
+  > import * as Decode from "./json/midnite/Json.Decode.mjs";
+  > import { length } from "./json/midnite/List.mjs";
+  > const numbers = Decode.parse("[" + "0,".repeat(50000) + "1]", v => Decode.array(v, Decode.int));
+  > const text = "\"" + "🌙".repeat(100000) + "\"";
+  > console.log(length(numbers.$0), Json.to_string(Json.parse(text).$0) === text);
+  > '
+  50001n true
+
 Dates agree with Gregorian day numbers in both directions. Invalid text,
 out-of-range parts and day shifts, even by either Int limit, give errors
 without rolling into another month or overflowing.
@@ -3614,6 +3638,8 @@ The reference of the standard library comes out of the compiler.
   Float.md
   Function.md
   Int.md
+  Json.Decode.md
+  Json.md
   List.md
   Map.md
   Option.md
@@ -3945,7 +3971,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 328 examples of the standard library are `True`
+  The 365 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

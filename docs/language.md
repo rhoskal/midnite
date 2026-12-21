@@ -24,8 +24,7 @@ shows the types: `double` takes and returns an `Int`, and `main` is a
   [Constraints](#constraints)
 - **Organising a program:** [Modules](#modules) · [Standard library](#the-standard-library) ·
   [Dates and timestamps](#dates-and-timestamps) · [Named time zones](#named-time-zones) ·
-  [Doc comments](#doc-comments) ·
-  [Running examples](#running-the-examples)
+  [JSON](#json) · [Doc comments](#doc-comments) · [Running examples](#running-the-examples)
 - **Effects:** [Invocation requirements](#invocation-requirements) ·
   [Handlers](#handlers) · [Command-line programs](#command-line-programs) ·
   [Arguments, environment and time](#arguments-environment-and-time) ·
@@ -661,10 +660,10 @@ testing just `<` and `>` would tie a `NaN` with *every* number.
 #### Declaring a constraint
 
 ```midnite
-type Json = Number(Int) | Array(List<Json>)
+type Value = Number(Int) | Array(List<Value>)
 
 constraint Encodable<a> =
-  fun encode(value : a) : Json
+  fun encode(value : a) : Value
 end
 
 implement Encodable for Int = number
@@ -682,13 +681,13 @@ main = Pair(sorted([3, 1]), encode([[2]]))
 ```
 
 This gives `Pair(Array([Number(1), Number(3)]), Array([Array([Number(2)])]))`.
-The compiler infers `fun sorted(items : List<a>) : Json where a : Comparable,
+The compiler infers `fun sorted(items : List<a>) : Value where a : Comparable,
 a : Encodable`. Like any other function, `encode` can be called, piped into
-or passed as a value. Its type is `(a) -> Json` with `a : Encodable`.
+or passed as a value. Its type is `(a) -> Value` with `a : Encodable`.
 
 A `constraint` declares one pure function. Write all parameter and result
 types. The constraint's one variable must occur in the signature, possibly
-only in the result, as in `fun decode(value : Json) : Result<a, String>`.
+only in the result, as in `fun decode(value : Value) : Result<a, String>`.
 The signature can't introduce other type variables or effect variables.
 
 #### Choosing an implementation
@@ -773,8 +772,8 @@ in each file that names it unless it's [in scope by default](#names-in-scope-wit
 - An import can list an effect group, individual operations or both.
   `import File exposing (Read)` adds just `Read`; `exposing (read)` adds
   just `read`; `exposing (Read(..))` adds `Read`, `read` and `list`.
-- The same choices apply to constraints. `import Json exposing (Encodable)`
-  lets you write `where a : Encodable` and `Json.encode(x)`. List
+- The same choices apply to constraints. `import Codec exposing (Encodable)`
+  lets you write `where a : Encodable` and `Codec.encode(x)`. List
   `Encodable(..)` to bring in `encode` too, or `encode` for just the function.
 - Unqualified names count as top-level names for clashes and shadowing.
   Qualified names don't. An unused import is allowed.
@@ -944,6 +943,49 @@ The rules are part of the input. The same local appointment can give
 `Tzdb.v2026c` and `Tzdb.v2026f` are both available. No conversion chooses
 a release or reads the host's rules. Using `Date`, `Time` or `Timestamp`
 alone doesn't add the tables to the output.
+
+### JSON
+
+[`Json`](library/Json.md) and [`Json.Decode`](library/Json.Decode.md) are
+**experimental**. For a document of unknown shape, write `import Json`.
+`Json.parse(text)` gives a `Result<Json.Value, Json.Error>`. Objects keep
+member order and repeated names. Numbers keep their exact spelling, even
+outside the range of `Int` or `Float`. Write compact JSON with `Json.to_string`
+or indent it with `Json.pretty(value, ~indent = 2)`.
+
+For a known shape, pass a reader to `Json.Decode.parse`. A reader is a
+pure function that takes a `Json.Value` and returns a `Result`. If you
+already have the value, call the reader directly.
+
+```midnite
+import Json.Decode as Decode
+
+type User = User(id : Int, name : String, email : Option<String>)
+
+fun user(value) =
+  let
+    Ok(fields) <- Decode.fields(value)
+    Ok(id) <- Decode.required(fields, "id", Decode.int)
+    Ok(name) <- Decode.required(fields, "name", Decode.text)
+    Ok(email) <- Decode.optional(fields, "email", Decode.text)
+  in
+  Ok(User(id, name, email))
+
+fun users(value) = Decode.array(value, user)
+
+main = Decode.parse("[{\"id\":1,\"name\":\"Sam\"}]", users)
+```
+
+This gives `Ok([User(id = 1, name = "Sam", email = None)])`. Only absence
+makes `optional` give `None` or `defaulted` use its `~fallback`. A present
+`null` goes to the reader; use `nullable` to accept it. Repeating a requested
+key is an error. Unrequested keys are ignored after syntax checking.
+
+`Decode.parse` calls `Json.parse` first. It builds the whole tree, with at
+most 256 nested arrays and objects. Syntax errors take precedence and give
+a line and column. Then readers check values in the order you call them.
+For `[{"id":1,"name":0}]`, `Decode.describe` gives
+`$[0].name: expected a string`.
 
 ### Sets and maps
 

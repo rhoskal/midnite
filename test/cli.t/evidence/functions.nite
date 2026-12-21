@@ -1,16 +1,16 @@
 import Date exposing (Date)
-import Json as J exposing (Value(..), Encodable(..), decode)
+import Codec as C exposing (Value(..), Encodable(..), decode)
 
 fun decode_all(items) = List.map(items, decode)
 
-# The order comes from Date, the encoding from Json.
+# The order comes from Date, the encoding from Codec.
 fun days() =
   let
     Ok(a) <- Date.parse("2024-03-01")
     Ok(b) <- Date.parse("2024-02-29")
     items : List<Date> = [a, b]
   in
-  Ok(J.sorted(items))
+  Ok(C.sorted(items))
 
 fun nested(x : a, n : Int) : Value where a : Encodable =
   if n == 0 then encode(x) else nested([x], n - 1)
@@ -36,7 +36,7 @@ fun after_read(f, x) = Pair(f(), encode(x))
 
 main =
   let
-    enc : (Int) -> Value = J.encode
+    enc : (Int) -> Value = C.encode
     data = [enc(2), Text("hello")]
     numbers : List<Option<Int>> = decode_all(data)
     strings : List<Option<String>> = decode_all(data)
