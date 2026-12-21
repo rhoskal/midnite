@@ -9,10 +9,12 @@
     Public implementations have internal exports, even if the functions used to
     define them are private.
 
-    A declaration keeps its Midnite name, with two exceptions. A name that
-    JavaScript reserves gets a [$] after it inside its module, [class$], and is
-    still exported as [class]. A name that ends in [?] cannot be a JavaScript
-    name at all, so [empty?] is [empty$q], inside its module and as an export.
+    A declaration usually keeps its Midnite name. A name that JavaScript
+    reserves gets a [$] after it inside its module, [class$], and is still
+    exported as [class]. A name that ends in [?] cannot be a JavaScript name at
+    all, so [empty?] is [empty$q], inside its module and as an export. A local
+    hiding a top-level name gets a [$local$] prefix, so that even references
+    earlier in the same JavaScript block keep their meaning.
 
     A file imports each module it names as a namespace, [$Shape] for [Shape],
     from the file of that name. A module with dots in its name is

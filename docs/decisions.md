@@ -188,11 +188,17 @@ An empty line before the closing quotes asks for a final newline.
 
 ## Modules and examples
 
-**Imports and compatibility.** With no shadowing, importing everything would
-let a library break a client by adding a function with the name of a local
-parameter. With shadowing it could silently change what a name means. This
-is also why default imports bring no unqualified functions. A vocabulary
-like HTML tags might yet justify a different trade-off.
+**Why can a local hide a top-level name?** Adding `year` to `Date` shouldn't
+force a change to `from_parts(~year, ~month, ~day)` or to every caller.
+Inside a function the trade-off is different: in `Some(expected)` it's easy
+to mistake a binding for a comparison with a parameter named `expected`.
+Forbidding one local to hide another catches that mistake. It doesn't catch
+it if `expected` is a top-level value.
+
+**Imports and compatibility.** Importing everything would let a library
+break a client by adding a function with the name of a top-level declaration
+or another import. This is also why default imports bring no unqualified
+functions. A vocabulary like HTML tags might yet justify a different trade-off.
 
 **Why can't an alias name a module the file doesn't import?** A third
 module can return a value of that module's type. A diagnostic saying
@@ -280,8 +286,7 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   and grapheme boundaries too? Would interpolation earn a second spelling
   of `<>` if the expression inside had to be a `String`?
 - **Call sites.** Is `~` worth keeping beside `=` for the unambiguous `~width`
-  shorthand? Are parameters and record patterns where no shadowing costs too
-  much? Real pipelines and callbacks are better tests than isolated calls.
+  shorthand? Real pipelines and callbacks are better tests than isolated calls.
 - **Portability.** Which tail calls should be guaranteed to run in constant
   stack space? Is binary64 part of the language? Should any arithmetic traps
   become values? The original aim was to emit native code directly rather

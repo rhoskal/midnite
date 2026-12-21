@@ -134,9 +134,18 @@ main = sum_of_squares(3, 4)
 ```
 
 Unlike top-level declarations, local declarations can use only earlier
-bindings in the block. A local `fun` can also call itself. **No shadowing:**
-a parameter, local declaration or pattern can't reuse a name already in
-scope, including top-level names and unqualified imports.
+bindings in the block. A local `fun` can also call itself.
+
+### Shadowing
+
+A local name can hide a top-level name, but **never another local still in
+scope**. Parameters, `let` bindings, names in patterns and handler state
+are local. Top-level values and functions, including unqualified imports,
+can't share a name.
+
+For example, if `count` is a top-level value, `let count = count + 1 in count`
+reads it on the right of `=` and returns the local `count` after `in`. If
+`count` is a parameter instead, the same `let` is an error.
 
 ### Underscore
 
@@ -447,15 +456,16 @@ and named fields is a record.
 type User = User(name : String, active : Bool)
 type Company = Company(name : String)
 
-fun label(user : User) = user.name
+fun name(user : User) = user.name
 fun rename(user, ~name) = User(..user, name)
 
 main =
   User(name = "Ada", active = True)
   |> rename(~name = "Grace")
-  |> label()
+  |> name()
 ```
 
+Inside `rename`, `name` is the parameter, not the top-level function.
 Build and match by name, giving every field in order without `~`.
 `User(name, active)` is shorthand for `User(name = name, active = active)`.
 In a pattern this introduces new names. Use `User(name = other, active = _)`
@@ -480,7 +490,8 @@ declaration can settle it. A known type needs no separate import to read
 its public fields. Otherwise a field can identify a record only if just
 one record in scope has it (declared here or imported with `(..)`). Each
 field is considered separately. If that still leaves a choice, annotate the
-value as in `label`. Calls to `label` won't decide its parameter type.
+value as in `fun name(user : User)`. Calls to `name` won't decide its
+parameter type.
 
 ## Pattern matching
 
@@ -498,8 +509,10 @@ main = first_flag(["--help", "topic"])
 
 `match` takes one subject. Each branch starts with `|` and gives a pattern,
 `->` and an expression. Names bind new values in that branch only, never
-compare with an existing name. Use `_` to ignore a part. Patterns nest and
-parentheses group them.
+compare with an existing name. Even if `limit` is a top-level value,
+`Some(limit)` matches **any** `Some`. To compare, match `Some(n)` and
+write `n == limit` in the branch. Use `_` to ignore a part. Patterns nest
+and parentheses group them.
 
 | Pattern | Matches |
 |---|---|
@@ -776,8 +789,8 @@ in each file that names it unless it's [in scope by default](#names-in-scope-wit
 - The same choices apply to constraints. `import Json exposing (Encodable)`
   lets you write `where a : Encodable` and `Json.encode(x)`. List
   `Encodable(..)` to bring in `encode` too, or `encode` for just the function.
-- Unqualified names count as top-level names for clashes and shadowing.
-  Qualified names don't. An unused import is allowed.
+- An unqualified import counts as a top-level name. If a local hides
+  `area`, `S.area` still works. An unused import is allowed.
 
 ### Qualified names
 

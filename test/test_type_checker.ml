@@ -4164,6 +4164,15 @@ fun use(box) =
   Pair(go(), box.job)
 main = use(Box(job = now))|}
                ));
+          test_case "a branch parameter can hide another operation" `Quick
+            (accepts "Int"
+               (files_effect
+              ^ {|main = handle read(1) with
+  | read(put) -> put
+  | put(_, _) -> Unit
+  | all() -> ""
+  end|}
+               ));
           test_case "a handler in a recursive definition" `Quick
             (has_signature "go"
                "fun go(n : Int, job : () uses Time, e -> a) uses e : a"
@@ -4258,6 +4267,11 @@ main = later()|}
   end
 main = 0|}
                ));
+          test_case "state hides an operation only in the answers" `Quick
+            (accepts "Pair<Int, Int>"
+               (clock
+              ^ "main = handle now() with now = 0 | now() -> Pair(now, now + \
+                 1) end"));
           test_case "a local function can close over the current state" `Quick
             (has_signature "store"
                "fun store(job : () uses e -> Int) : Pair<Int, () uses e -> Int>"
@@ -4352,9 +4366,11 @@ main = handle now() with n = 1 | now() -> step(n) end|}
             (rejects "2:1: the value `main` is defined in terms of itself"
                (clock
               ^ "main = handle 1 with n = main | now() -> Pair(0, n) end"));
-          test_case "state cannot shadow an operation" `Quick
-            (rejects "2:22: `now` is already defined"
-               (clock ^ "main = handle 1 with now = 0 | now() -> Pair(0, 1) end"));
+          test_case "state cannot hide a parameter" `Quick
+            (rejects "2:30: `n` is already defined"
+               (clock
+              ^ "fun f(n) = handle now() with n = 0 | now() -> Pair(0, n) end\n\
+                 main = 0"));
           test_case "a branch parameter cannot shadow state" `Quick
             (rejects "3:34: `n` is already defined"
                (clock
@@ -4502,9 +4518,13 @@ main = handle 1 with n = 0 | now() -> Pair(n, n) end|}
           test_case "a parameter cannot be bound twice" `Quick
             (rejects "2:31: `n` is already defined"
                (files_effect ^ "main = handle 2 with | put(n, n) -> Unit end"));
-          test_case "a parameter cannot shadow a declaration" `Quick
-            (rejects "2:29: `put` is already defined"
-               (files_effect ^ "main = handle 2 with | read(put) -> 2 end"));
+          test_case "a branch parameter cannot hide an enclosing parameter"
+            `Quick
+            (rejects "2:33: `n` is already defined"
+               (files_effect
+              ^ {|fun f(n) = handle 2 with | read(n) -> n | put(_, _) -> Unit | all() -> "" end
+main = 0|}
+               ));
           test_case "no binding in the target" `Quick
             (rejects "2:15: there is no value named `n` in scope"
                (files_effect
@@ -5145,6 +5165,13 @@ main = 0|});
 fun test() = outer(now, roll)
 main = 0|}
                ));
+          test_case
+            "a same-named local does not generalize an enclosing allowance"
+            `Quick
+            (has_signature "run" "fun run(step : () uses e -> Int) uses e : Int"
+               {|fun run(step : () uses e -> Int) =
+  let fun run() uses e : Int = step() in run()
+main = 0|});
           test_case "a capture can cover a local variable's finite maximum"
             `Quick
             (has_signature "test"
@@ -5209,6 +5236,16 @@ main = 0|}
                (clock
               ^ "fun outer() uses e = let fun inner() uses e where e fits \
                  (Time) = 0 in inner()\n\
+                 main = 0"));
+          test_case
+            "hiding a function does not give ownership of its effect variable"
+            `Quick
+            (rejects
+               "2:47: `e` is an effect variable of the outer `run`, so `run` \
+                cannot state a bound for it"
+               (clock
+              ^ "fun run() uses e = let fun run() uses e where e fits (Time) = \
+                 0 in run()\n\
                  main = 0"));
           test_case "the empty choice must work too" `Quick
             (rejects
@@ -5739,7 +5776,7 @@ main = outer(Box(step = fn () -> 1))|}
             (rejects "1:27: there is no value named `x` in scope"
                "main = (let x = 1 in x) + x");
         ] );
-      ( "no shadowing",
+      ( "shadowing",
         [
           test_case "two top-level definitions" `Quick
             (rejects "2:1: `a` is already defined" "a = 1\na = 2\nmain = a");
@@ -5750,8 +5787,16 @@ main = outer(Box(step = fn () -> 1))|}
             (rejects "1:16: `a` is already defined"
                "fun f(a : Int, a : Int) : Int = a\nmain = 1");
           test_case "parameter named like a top-level value" `Quick
-            (rejects "2:7: `x` is already defined"
-               "x = 1\nfun f(x : Int) : Int = x\nmain = f(x)");
+            (accepts "Pair<Int, Bool>"
+               "x = True\nfun f(x : Int) : Int = x\nmain = Pair(f(1), x)");
+          test_case "a parameter can hide the top-level function itself" `Quick
+            (has_signature "map"
+               "fun map(map : List<a>, f : (a) uses e -> b) uses e : List<b>"
+               "fun map(map, f) = List.map(map, f)\n\
+                main = map([1], fn (x) -> x + 1)");
+          test_case "a parameter cannot hide a local function" `Quick
+            (rejects "1:22: `f` is already defined"
+               "fun f(x) = let fun f(f) = f in f(x)\nmain = f(1)");
           test_case "binding named like a parameter" `Quick
             (rejects "1:28: `x` is already defined"
                "fun f(x : Int) : Int = let x = 1 in x\nmain = f(1)");
@@ -5762,11 +5807,9 @@ main = outer(Box(step = fn () -> 1))|}
             (rejects "1:29: `x` is already defined"
                "fun f(x : Int) : Int = (fn (x : Int) -> x)(x)\nmain = f(1)");
           test_case "fn parameter named like a top-level value" `Quick
-            (rejects "3:18: `y` is already defined"
-               (twice ^ "y = 1\nmain = twice(fn (y) -> y, 2)"));
+            (accepts "Int" (twice ^ "y = True\nmain = twice(fn (y) -> y, 2)"));
           test_case "unannotated parameter named like a top-level value" `Quick
-            (rejects "2:7: `x` is already defined"
-               "x = 1\nfun f(x) = x\nmain = f(x)");
+            (has_type "f" "(a) -> a" "x = 1\nfun f(x) = x\nmain = f(x)");
           test_case "repeated fn parameter" `Quick
             (rejects "1:22: `a` is already defined"
                "main = (fn (a : Int, a : Int) -> a)(1, 2)");
@@ -5778,7 +5821,7 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "fn parameter named like a function of the library" `Quick
             (accepts "Int" (twice ^ "main = twice(fn (round) -> round, 2)"));
           test_case "fn parameter named like a function that is imported" `Quick
-            (rejects "3:18: `round` is already defined"
+            (accepts "Int"
                ("import Float exposing (round)\n" ^ twice
               ^ "main = twice(fn (round) -> round, 2)"));
           test_case "sibling fns can reuse a name" `Quick
@@ -5787,14 +5830,39 @@ main = outer(Box(step = fn () -> 1))|}
               ^ "main = twice(fn (x) -> x + 1, 1) + twice(fn (x) -> x * 2, 5)"));
           test_case "says where the other definition is" `Quick
             (hints
-               "`a` is also defined on line 1, and a name cannot be redefined \
-                while another definition of it is in scope"
+               "`a` is also defined on line 1; top-level names must be unique"
                "a = 1\na = 2\nmain = a");
         ] );
       ( "top-level values",
         [
           test_case "are ordered by what they need" `Quick
             test_initialization_order;
+          test_case "a parameter is not a dependency on its namesake" `Quick
+            (orders [ "epoch"; "main" ]
+               {|epoch = day_number(~year = 1970)
+fun day_number(~year) = year * 365
+fun year(date) = (date + epoch) div 365
+main = year(0)|});
+          test_case "a local value can read the name it hides" `Quick
+            (orders [ "base"; "main" ]
+               "main = let base = base + 1 in base\nbase = 5");
+          test_case "a local fun can recurse without reading a top-level value"
+            `Quick
+            (accepts "Int"
+               {|total =
+  let fun total(n) = if n == 0 then 0 else total(n - 1) + n in
+  total(3)
+main = total|});
+          test_case "a lambda parameter is not a use of the value being defined"
+            `Quick
+            (accepts "Int" "total = (fn (total) -> total + 1)(0)\nmain = total");
+          test_case "a pattern hides a top-level name only in its branch" `Quick
+            (orders [ "limit"; "main" ]
+               {|main = match Some(1) with | Some(limit) -> limit | None -> limit end
+limit = 0|});
+          test_case "a binding is not in scope on its own right side" `Quick
+            (rejects "1:1: the value `x` is defined in terms of itself"
+               "x = let x = x + 1 in x\nmain = x");
           test_case "functions may be mutually recursive" `Quick
             (accepts "Int" "fun f() : Int = g()\nfun g() : Int = f()\nmain = 1");
           test_case "value defined with itself" `Quick
@@ -6569,22 +6637,21 @@ main = outer(Box(step = fn () -> 1))|}
             (hints "write the pattern on its own"
                "fun f(it) = match it with | Some(value = v) -> v | None -> 0 end\n\
                 main = 1");
-          test_case "a field on its own cannot take a name that is in scope"
-            `Quick
-            (rejects "3:41: `x` is already defined"
+          test_case "a field on its own can hide a top-level function" `Quick
+            (has_type "f" "(Point) -> Float"
                (point_type
-              ^ "x = 1.0\n\
-                 fun f(point) = match point with | Point(x, y) -> y end\n\
+              ^ "fun x(point) = point.x\n\
+                 fun f(point) = match point with | Point(x, y) -> x +. y end\n\
                  main = 1"));
-          test_case "a field on its own that is in scope can get another name"
+          test_case
+            "a field on its own that would hide a local can get another name"
             `Quick
             (hints
                "`x` is also defined on line 2, and a field on its own gives \
                 its value the name of the field; give it another name here, as \
                 in `x = other`"
                (point_type
-              ^ "x = 1.0\n\
-                 fun f(point) = match point with | Point(x, y) -> y end\n\
+              ^ "fun f(point, x) = match point with | Point(x, y) -> y end\n\
                  main = 1"));
           test_case "a field with another name does not clash" `Quick
             (has_type "f" "(Point) -> Float"
@@ -8255,7 +8322,7 @@ main = outer(Box(step = fn () -> 1))|}
                 -> 2 end\n\
                 main = 1");
         ] );
-      ( "no shadowing in patterns",
+      ( "shadowing in patterns",
         [
           test_case "a parameter" `Quick
             (rejects "1:35: `x` is already defined"
@@ -8268,32 +8335,30 @@ main = outer(Box(step = fn () -> 1))|}
                 another name and compare the two in the branch"
                "fun f(x, o) = match o with | Some(x) -> x | None -> 0 end\n\
                 main = 1");
-          test_case "a top-level value" `Quick
-            (rejects "2:27: `limit` is already defined"
-               "limit = 3\nfun f(n) = match n with | limit -> 1 end\nmain = 1");
-          test_case "a top-level value is told where" `Quick
+          test_case
+            "a pattern binds rather than comparing with a top-level value"
+            `Quick
+            (has_type "f" "(Option<Int>) -> Int"
+               {|limit = True
+fun f(n) = match n with | Some(limit) -> limit + 1 | None -> 0 end
+main = 1|});
+          test_case "a clash points to the parameter, not the hidden value"
+            `Quick
             (hints
-               "`limit` is also defined on line 1, and a name in a pattern \
+               "`limit` is also defined on line 2, and a name in a pattern \
                 always introduces a new value; to test for being equal to \
                 `limit`, match another name and compare the two in the branch"
-               "limit = 3\nfun f(n) = match n with | limit -> 1 end\nmain = 1");
+               "limit = 3\n\
+                fun f(n, limit) = match n with | limit -> 1 end\n\
+                main = 1");
           test_case "the function itself" `Quick
-            (rejects "1:27: `f` is already defined"
-               "fun f(n) = match n with | f -> 1 end\nmain = 1");
+            (has_type "f" "(a) -> a"
+               "fun f(n) = match n with | f -> f end\nmain = 1");
           test_case "a function that an import lists" `Quick
-            (rejects "2:27: `round` is already defined"
+            (accepts "Int"
                "import Float exposing (round)\n\
-                fun f(n) = match n with | round -> 1 end\n\
-                main = 1");
-          test_case "a function that an import lists is told where" `Quick
-            (hints
-               "`round` is imported from `Float` on line 1, and a name in a \
-                pattern always introduces a new value; to test for being equal \
-                to `round`, match another name and compare the two in the \
-                branch"
-               "import Float exposing (round)\n\
-                fun f(n) = match n with | round -> 1 end\n\
-                main = 1");
+                fun f(n) = match n with | round -> round + 1 end\n\
+                main = f(0)");
           test_case "a name with its module is not a pattern" `Quick
             (rejects
                "1:33: `Float.round` is not a constructor, so it cannot be a \
@@ -8936,7 +9001,7 @@ main = 0|});
                 in n + count\n\
                 main = 1");
         ] );
-      ( "no shadowing in a pattern in a let",
+      ( "shadowing in a pattern in a let",
         [
           test_case "a name twice in one pattern" `Quick
             (rejects "1:27: `a` is already defined"
@@ -8960,13 +9025,11 @@ main = 0|});
             (rejects "1:37: `a` is already defined"
                "fun f(pair) = let Pair(a, b) = pair a = 1 in a\nmain = 1");
           test_case "a binding below gets the hint of a binding" `Quick
-            (hints
-               "`a` is also defined on line 1, and a name cannot be redefined \
-                while another definition of it is in scope"
+            (hints "`a` is also defined on line 1; choose a different name here"
                "fun f(pair) = let Pair(a, b) = pair a = 1 in a\nmain = 1");
           test_case "the name of a top-level value" `Quick
-            (rejects "2:24: `total` is already defined"
-               "total = 1\n\
+            (has_type "f" "(Pair<Int, Int>) -> Int"
+               "total = True\n\
                 fun f(pair) = let Pair(total, b) = pair in total + b\n\
                 main = 1");
           test_case "a field on its own that a parameter is named after" `Quick
@@ -9506,6 +9569,15 @@ main = 0|});
                 state a constraint for it"
                "fun outer(x : a) : Bool = let fun inner(y : a) : Bool where a \
                 : Eq = y == x in inner(x)\n\
+                main = 1");
+          test_case
+            "hiding a function does not give ownership of its type variable"
+            `Quick
+            (rejects
+               "1:53: `a` is a type variable of the outer `f`, so `f` cannot \
+                state a constraint for it"
+               "fun f(x : a) : Bool = let fun f(y : a) : Bool where a : Eq = y \
+                == x in f(x)\n\
                 main = 1");
           test_case
             "a type variable of the function around is told where to state it"
@@ -12908,41 +12980,31 @@ main = f('a')|});
                   "import Shape exposing (area)\nfun area(x) = x\nmain = 1"));
           test_case "a declaration gets a hint" `Quick
             (files_hint
-               "`area` is imported from `Shape` on line 1, and a name cannot \
-                be redefined while another definition of it is in scope"
+               "`area` is imported from `Shape` on line 1; leave it out of \
+                `exposing` and write `S.area` instead"
                (with_shape
-                  "import Shape exposing (area)\nfun area(x) = x\nmain = 1"));
+                  "import Shape as S exposing (area)\nfun area(x) = x\nmain = 1"));
           test_case "a value" `Quick
             (files_reject "main.nite:2:1: `unit` is already defined"
                (with_shape "import Shape exposing (unit)\nunit = 1\nmain = 1"));
-          test_case "a parameter" `Quick
-            (files_reject "main.nite:2:7: `area` is already defined"
+          test_case "a parameter hides just the unqualified function" `Quick
+            (files_have_signatures
+               [ "fun f(area : Float) : Float"; "main : Float" ]
                (with_shape
-                  "import Shape exposing (area)\nfun f(area) = area\nmain = 1"));
-          test_case "a parameter of an fn" `Quick
-            (files_reject "main.nite:2:14: `area` is already defined"
+                  {|import Shape as S exposing (area)
+fun f(area) = area +. S.area(S.unit)
+main = f(area(S.unit))|}));
+          test_case "a local value hides an import after its definition" `Quick
+            (files_have_signatures [ "main : Float" ]
                (with_shape
-                  "import Shape exposing (area)\n\
-                   main = f(fn (area) -> area)\n\
-                   fun f(g) = 1"));
-          test_case "a local value" `Quick
-            (files_reject "main.nite:2:12: `area` is already defined"
-               (with_shape
-                  "import Shape exposing (area)\nmain = let area = 1 in area"));
-          test_case "a name in a pattern" `Quick
-            (files_reject "main.nite:2:23: `area` is already defined"
+                  "import Shape exposing (unit)\n\
+                   main = let unit = Shape.area(unit) in unit"));
+          test_case "a hidden import does not allow a second local" `Quick
+            (files_reject "main.nite:2:30: `area` is already defined"
                (with_shape
                   "import Shape exposing (area)\n\
-                   main = match 1 with | area -> area end"));
-          test_case "a name in a pattern gets a hint" `Quick
-            (files_hint
-               "`area` is imported from `Shape` on line 1, and a name in a \
-                pattern always introduces a new value; to test for being equal \
-                to `area`, match another name and compare the two in the \
-                branch"
-               (with_shape
-                  "import Shape exposing (area)\n\
-                   main = match 1 with | area -> area end"));
+                   fun f(area) = match 1 with | area -> area end\n\
+                   main = 0"));
           test_case "a type" `Quick
             (files_reject "main.nite:2:6: the type `Shape` is already defined"
                (with_shape

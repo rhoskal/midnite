@@ -190,8 +190,8 @@ let legal has (parameter, allowance) =
   (not (has parameter)) || List.exists has allowance
 
 let promises () =
-  let e = Parameter ("e", "run") and h = Parameter ("h", "run") in
-  let rest = Parameter ("rest", "run") in
+  let e = Parameter ("e", None) and h = Parameter ("h", None) in
+  let rest = Parameter ("rest", None) in
   let assignments = subsets [ e; h; rest ] in
   let declarations =
     subsets
@@ -263,9 +263,7 @@ let written_contracts () =
           let outputs = invariant @ results in
           let parameters = ref [] in
           let fresh ~rest:_ =
-            let p =
-              Parameter (string_of_int (List.length !parameters), "run")
-            in
+            let p = Parameter (string_of_int (List.length !parameters), None) in
             parameters := p :: !parameters;
             p
           in

@@ -58,7 +58,7 @@ type scheme
 val plain : Types.t -> scheme
 (** A type without generalized requirements. *)
 
-val declared : owner:string -> limits:limit list -> Types.t -> scheme
+val declared : owner:Location.t -> limits:limit list -> Types.t -> scheme
 (** A complete signature whose written effect variables can already be
     instantiated at recursive calls. *)
 
