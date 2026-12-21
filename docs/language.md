@@ -1484,9 +1484,17 @@ fun rectangle() =
 
 Run `midnite test` from the directory containing `test/`. No manifest or
 `main` is needed. Each `*Test.nite` module under `test/` is a suite. List
-its tests in the header. Each must be a pure `fun` taking no arguments and
-returning a [`Test.Check`](library/Test.md) of a known type. A private
-function with that shape is an error, to catch accidentally omitted tests.
+at least one test in its header. Each value listed directly must be a test:
+a pure `fun` taking no arguments and returning a [`Test.Check`](library/Test.md)
+of a known type. A private function with that shape is an error, to catch
+accidentally omitted tests.
+
+The [usual rules for public signatures](#what-a-module-exposes) apply. For
+example, if `reads` returns `Test.Check<Result<Edit, String>>` and the suite
+declares `Edit`, write `module EditTest exposing (Edit, reads)`. Only `reads`
+runs. The suite can see the fields of `Edit` in its failure reports while
+other modules see an opaque type. Types, effect groups, constraints and
+members exposed with `(..)` don't register tests.
 
 - `Test.equal(actual, ~expected)` uses `==` and keeps both values on failure.
   The runner shows them without evaluating the test again.
@@ -1515,7 +1523,7 @@ Constructor arguments are numbered from one. `…` marks omitted text or
 parts of a value. The search is bounded, so a very large or deep value
 may show only its outer shape. Long failure messages are shortened too.
 
-Opaque values appear by type, not by their private constructors. To see
+Values opaque to the test appear by type, not by constructor. To see
 why two durations differ, for instance, compare their public millisecond
 counts. Even without opaque types, two values can look alike and still
 [compare unequal](#comparing) if they contain `NaN`.

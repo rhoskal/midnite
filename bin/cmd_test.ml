@@ -264,10 +264,12 @@ let cmd =
          application modules are in $(b,src/) if that directory exists, \
          otherwise in the project directory.";
       `P
-        "Each $(b,*Test.nite) module in the test tree exposes its tests: pure \
-         functions taking no arguments and returning a $(b,Test.Check) of a \
-         concrete type. Tests can import application modules and test helpers, \
-         but application modules cannot import test helpers.";
+        "Each $(b,*Test.nite) module in the test tree lists at least one test \
+         in its header. Each value listed directly must be a test: a pure \
+         function taking no arguments and returning a $(b,Test.Check) of a \
+         concrete type. A suite can also expose its own types. Tests can \
+         import application modules and test helpers, but application modules \
+         cannot import test helpers.";
       `P
         "Select a suite, a subtree or a project by path. A source file also \
          selects the companion suites of the modules it reaches. A name filter \

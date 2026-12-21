@@ -18,10 +18,11 @@ test by name nor listing a matching subset needs those imports.
   > fun second() = Test.equal(V.one + 1, ~expected = 2)
   > EOF
   $ cat > test/MainTest.nite <<'EOF'
-  > # first and second are not listed here.
-  > module MainTest exposing (unfinished)
+  > # First is a type, not a test. The helper first isn't listed either.
+  > module MainTest exposing (First(..), unfinished)
   > import Missing
   > import Test
+  > type First = First
   > fun first(n) = n
   > fun unfinished() = Test.equal(Missing.one, ~expected = first(1))
   > EOF

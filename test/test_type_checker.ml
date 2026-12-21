@@ -373,10 +373,12 @@ let checked_files ?library ?runs files =
   | Ok program -> program
   | Error diagnostic -> fail diagnostic.message
 
-let test_entry body =
-  [
-    ("test/SizeTest.nite", "module SizeTest exposing (it)\nimport Test\n" ^ body);
-  ]
+let test_entry ?(exposing = "it") body =
+  let source =
+    Printf.sprintf "module SizeTest exposing (%s)\nimport Test\n%s" exposing
+      body
+  in
+  [ ("test/SizeTest.nite", source) ]
 
 let test_suite () =
   let source =
@@ -415,6 +417,27 @@ fun second() : Check<Unit> = Pass|}
     "only the entry registers tests, even with an indirect Check"
     [ "OtherTest.third" ]
     (List.map Type_checker.test_id client.tests)
+
+let test_suite_interface () =
+  let program =
+    checked_files
+      (test_entry ~exposing:"second, Size, Count(..), first, Show(..)"
+         {|type Size = Size(Int)
+effect Count = fun count() : Int end
+constraint Show<a> = fun show(value : a) : String end
+fun first() = Test.equal(Size(1), ~expected = Size(1))
+fun second() =
+  let n = handle count() with | count() -> 2 end in
+  Test.equal(n, ~expected = 2)|})
+  in
+  check
+    (list (pair string string))
+    "only directly listed values are tests"
+    [ ("SizeTest.second", "Int"); ("SizeTest.first", "Size") ]
+    (List.map
+       (fun test ->
+         (Type_checker.test_id test, Type_checker.string_of_ty test.payload))
+       program.tests)
 
 let clock = "effect Time = fun now() : Int end\n"
 let clock_and_dice = clock ^ "effect Dice = fun roll() : Int end\n"
@@ -12764,6 +12787,27 @@ main = f('a')|});
         [
           test_case "register tests by the identity of Test.Check" `Quick
             test_suite;
+          test_case "types, groups and constraints in a suite" `Quick
+            test_suite_interface;
+          test_case "a suite still needs a test" `Quick
+            (files_reject
+               "test/SizeTest.nite:1:8: the test suite `SizeTest` does not \
+                list any tests"
+               (test_entry ~exposing:"Size(..)" "type Size = Size(Int)"));
+          test_case "an omitted test when only the type is listed" `Quick
+            (files_reject
+               "test/SizeTest.nite:4:5: this looks like a test, but `it` is \
+                not listed in the header"
+               (test_entry ~exposing:"Size"
+                  "type Size = Size(Int)\n\
+                   fun it() = Test.equal(Size(1), ~expected = Size(1))"));
+          test_case "a test signature cannot mention a private type" `Quick
+            (files_reject
+               "test/SizeTest.nite:1:27: `it` is exposed, but its type \
+                mentions `Size`, which is private"
+               (test_entry
+                  "type Size = Size(Int)\n\
+                   fun it() = Test.equal(Size(1), ~expected = Size(1))"));
           test_case "parameters" `Quick
             (files_reject
                "test/SizeTest.nite:3:5: the test `it` must take no arguments"

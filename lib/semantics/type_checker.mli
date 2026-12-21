@@ -385,6 +385,11 @@ type test = {
 (** A checked test function. Like a documentation example it is pure; unlike an
     example it belongs to an ordinary module with its own imports. *)
 
+val test_names : Ast.header -> string Ast.located list
+(** The test names to check in a suite, in header order. Only values listed
+    directly count, not types, effect groups, constraints or their members.
+    Discovery uses the same names to narrow a search before checking. *)
+
 val test_id : test -> string
 (** The fully qualified Midnite name, for selection and diagnostics. *)
 
@@ -427,10 +432,10 @@ val check_program :
     [Cli.Program], check the shape of the action. Whether its groups are
     available is for the host to decide.
 
-    For a test suite entry, check that each name in the header is a pure [fun]
-    taking no arguments and returning the standard [Test.Check] of a concrete
-    type. This follows ordinary inference and does not change what any import
-    exposes. *)
+    For a test suite entry, require at least one name from {!test_names}. Each
+    must name a pure [fun] taking no arguments and returning the standard
+    [Test.Check] of a concrete type. This follows ordinary inference and does
+    not change what any import exposes. *)
 
 type example_check =
   | Is_true of string  (** Call the named function and check its [Bool]. *)
