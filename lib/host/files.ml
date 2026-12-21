@@ -1,3 +1,5 @@
+open Directory
+
 type error =
   | Denied
   | Missing
@@ -9,20 +11,6 @@ type error =
 
 type create_error = AlreadyExists | CannotCreate of error
 type kind = Regular | Directory
-type mode = Read | Write | Create
-
-(* Each name is one component, never a path. None of these operations follows
-   a symbolic link. A file is opened without truncating it. *)
-external is_directory_at : Unix.file_descr -> string -> bool
-  = "midnite_is_directory_at"
-
-external directory_at : Unix.file_descr -> string -> Unix.file_descr
-  = "midnite_directory_at"
-
-external file_at : Unix.file_descr -> string -> mode -> Unix.file_descr
-  = "midnite_file_at"
-
-external entries : Unix.file_descr -> Unix.dir_handle = "midnite_entries"
 
 type grant = {
   prefix : string list;
@@ -56,15 +44,6 @@ let valid path =
   path <> ""
   && (not (String.contains path '\000'))
   && String.is_valid_utf_8 path
-
-let using fd f =
-  match f fd with
-  | result ->
-      Unix.close fd;
-      result
-  | exception problem ->
-      Unix.close fd;
-      raise problem
 
 (* Only the directory reached is left open, regardless of depth. *)
 let descend directory parts =
@@ -168,15 +147,9 @@ let kind files path =
 let list files path =
   access files files.readable path ~listing:true ~failure:ReadFailed
     (fun directory rest ->
-      let handle = using (descend directory rest) entries in
-      let rec names found =
-        match Unix.readdir handle with
-        | exception End_of_file -> Ok (List.rev found)
-        | "." | ".." -> names found
-        | name when String.is_valid_utf_8 name -> names (name :: found)
-        | _ -> Error InvalidUtf8
-      in
-      Fun.protect ~finally:(fun () -> Unix.closedir handle) (fun () -> names []))
+      let entries = using (descend directory rest) names in
+      if List.for_all String.is_valid_utf_8 entries then Ok entries
+      else Error InvalidUtf8)
 
 let target files grants path ~failure f =
   access files grants path ~listing:false ~failure (fun directory rest ->
@@ -226,15 +199,8 @@ let read files path =
       loop ())
 
 let write_contents contents fd =
-  let rec loop offset =
-    let left = String.length contents - offset in
-    if left = 0 then Ok ()
-    else
-      match Unix.write_substring fd contents offset left with
-      | 0 -> Error WriteFailed
-      | count -> loop (offset + count)
-  in
-  loop 0
+  write_all fd contents;
+  Ok ()
 
 let write files path ~contents =
   file files path Write (fun fd ->
