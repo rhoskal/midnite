@@ -42,6 +42,10 @@
   (glob_files %{project_root}/stdlib/*.nite)))
 
 (cram
+ (applies_to getting-started)
+ (deps %{project_root}/docs/getting-started.md))
+
+(cram
  (applies_to cli)
  (deps
   Library/TimestampTest.nite

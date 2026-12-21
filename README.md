@@ -4,6 +4,9 @@ Midnite is a strongly typed, pure functional language inspired by Elm, OCaml
 and Elixir. It's built on a simple idea: the code that's easiest to read
 should also be the easiest to change and test.
 
+**[Getting started](docs/getting-started.md)** — Create a project with
+`midnite init`, make a test fail and use the report to fix the bug.
+
 ## Why Midnite?
 
 - **Model your domain directly.** [Algebraic data types](docs/language.md#type-declarations)
@@ -33,11 +36,12 @@ The compiler is written in OCaml. It currently generates JavaScript modules
 and runs programs with Node.js.
 
 1. Enter the Nix shell with `nix develop`, or let `direnv` do it automatically.
-2. Update the package index with `opam update`.
-3. Install the project's dependencies with `just install`.
-4. Build the compiler with `just build` and run the tests with `just test`.
+   The shell sets up a local opam switch and installs the dependencies.
+2. Build the compiler with `just build` and run the tests with `just test`.
 
-From the repository root, use `just run` in place of `midnite`. See the
+To refresh dependencies, run `opam update` followed by `just install`.
+The shell puts the built `midnite` on your `PATH`. From the repository
+root, use `just run` in place of `midnite` to rebuild as needed. See the
 language reference for [command-line programs](docs/language.md#command-line-programs)
 and [file permissions](docs/language.md#files-and-permissions).
 

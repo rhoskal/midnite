@@ -711,6 +711,23 @@ The signature can't introduce other type variables or effect variables.
 
 ## Modules
 
+### Starting a project
+
+`midnite init` creates `src/Main.nite`, `src/Greeting.nite` and
+`test/GreetingTest.nite` in the current directory. `midnite init DIR` uses
+`DIR` instead, creating it if its parent exists. These are ordinary modules.
+There's no manifest, dependency installation or Git setup. See
+[Getting started](getting-started.md) for a walkthrough.
+
+`DIR` is a path, not a module name. Spaces and Unicode are fine. Use a
+physical path: `init` doesn't follow symbolic links. It never prompts or
+overwrites files.
+
+Start in a new or empty directory. Hidden entries such as `.git` and
+ordinary files such as a README can stay. `init` refuses existing `src` or
+`test` entries, visible `.nite` files and other visible subdirectories.
+Adding `src/` could hide existing modules from [test discovery](#test-imports-and-effects).
+
 ### Files and modules
 
 A module is one file with a header. Save this as `Geometry/Shape.nite`:
