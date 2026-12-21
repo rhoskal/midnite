@@ -351,6 +351,30 @@ let replacement () =
         (write files "in/swap" ~contents:"no");
       cannot_create files "in/swap" Denied)
 
+let rollback () =
+  let open Host.Directory in
+  let start () =
+    with_destination "project" @@ fun root ->
+    with_new_directory root "src" @@ fun src ->
+    with_new_file src "first" "ours" @@ fun () ->
+    with_new_file src "second" "ours" @@ fun () ->
+    (* A replacement for a file, and a link in place of its parent, while
+       both are still open. Neither further writes nor cleanup may follow it. *)
+    Unix.rename "project/src" "moved";
+    Unix.symlink "../in" "project/src";
+    Unix.unlink "moved/second";
+    put "moved/second" "theirs";
+    with_new_file src "one" "new" @@ fun () ->
+    check string "created in the original directory" "new" (get "moved/one");
+    raise Exit
+  in
+  check_raises "interrupted" Exit start;
+  check (array string) "only the replacement remains" [| "second" |]
+    (Sys.readdir "moved");
+  check string "replacement unchanged" "theirs" (get "moved/second");
+  check string "link unchanged" "../in" (Unix.readlink "project/src");
+  check string "link target unchanged" "first" (get "in/one")
+
 let lifetime () =
   let old = with_grants ~read:[ "in" ] ~write:[ "in" ] Fun.id in
   (* Even if a later invocation reuses the descriptor numbers. *)
@@ -416,6 +440,7 @@ let () =
           case "whole components from the working directory" paths;
           case "links and special files" links;
           case "a grant holds its directory" replacement;
+          case "rollback leaves replacements alone" rollback;
           case "grants end with their invocation" lifetime;
           case "operational failures" failures;
           case "UTF-8 contents and names" utf8;

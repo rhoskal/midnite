@@ -19,18 +19,24 @@
    could have side effects on a device, or block on a pipe. */
 enum entry { ABSENT, REGULAR, DIRECTORY };
 
-static enum entry inspect(value parent, value name, int creating)
+static const char *component(value name)
 {
-    struct stat st;
     caml_unix_check_path(name, "openat");
     const char *part = String_val(name);
     if (!*part || strchr(part, '/') || !strcmp(part, "..") || !strcmp(part, "."))
         caml_unix_error(EACCES, "openat", name);
-    if (fstatat(Int_val(parent), part, &st, AT_SYMLINK_NOFOLLOW) == -1) {
+    return part;
+}
+
+static enum entry inspect(value parent, value name, int creating)
+{
+    struct stat st;
+    if (fstatat(Int_val(parent), component(name), &st, AT_SYMLINK_NOFOLLOW) == -1) {
         if (creating && errno == ENOENT) return ABSENT;
         caml_uerror("fstatat", name);
     }
     if (S_ISDIR(st.st_mode)) return DIRECTORY;
+    if (S_ISLNK(st.st_mode)) caml_unix_error(ELOOP, "openat", name);
     if (!S_ISREG(st.st_mode) || st.st_nlink != 1)
         caml_unix_error(EACCES, "openat", name);
     return REGULAR;
@@ -42,10 +48,8 @@ CAMLprim value midnite_is_directory_at(value parent, value name)
     return Val_bool(inspect(parent, name, 0) == DIRECTORY);
 }
 
-CAMLprim value midnite_directory_at(value parent, value name)
+static value open_directory(value parent, const char *part, value name)
 {
-    if (inspect(parent, name, 0) != DIRECTORY)
-        caml_unix_error(ENOTDIR, "openat", name);
     /* Traversal is not listing. Only the latter needs read access. */
     int flags = O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
 #if defined(O_PATH)
@@ -55,12 +59,54 @@ CAMLprim value midnite_directory_at(value parent, value name)
 #else
     flags |= O_RDONLY;
 #endif
-    int fd = openat(Int_val(parent), String_val(name), flags);
+    int fd = openat(Int_val(parent), part, flags);
     if (fd == -1) caml_uerror("openat", name);
     return Val_int(fd);
 }
 
-/* In the order of Files.mode. */
+CAMLprim value midnite_directory_at(value parent, value name)
+{
+    if (inspect(parent, name, 0) != DIRECTORY)
+        caml_unix_error(ENOTDIR, "openat", name);
+    return open_directory(parent, String_val(name), name);
+}
+
+/* Only the compiler's destination walk can step up, never a file grant. */
+CAMLprim value midnite_parent_directory(value directory)
+{
+    return open_directory(directory, "..", Nothing);
+}
+
+CAMLprim value midnite_mkdir_at(value parent, value name)
+{
+    const char *part = component(name);
+    if (mkdirat(Int_val(parent), part, 0777) == -1)
+        caml_uerror("mkdirat", name);
+    /* We need a readable directory, not just traversal. A restrictive umask
+       or a descriptor limit can prevent even the first open. */
+    int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+    int fd = openat(Int_val(parent), part, flags);
+    if (fd == -1) {
+        int error = errno;
+        unlinkat(Int_val(parent), part, AT_REMOVEDIR);
+        caml_unix_error(error, "openat", name);
+    }
+    return Val_int(fd);
+}
+
+/* Best-effort rollback. Leave a replaced name or a nonempty directory alone. */
+CAMLprim value midnite_discard_at(value parent, value name, value opened)
+{
+    struct stat made, now;
+    const char *part = component(name);
+    if (fstat(Int_val(opened), &made) == 0 &&
+        fstatat(Int_val(parent), part, &now, AT_SYMLINK_NOFOLLOW) == 0 &&
+        made.st_dev == now.st_dev && made.st_ino == now.st_ino)
+        unlinkat(Int_val(parent), part, S_ISDIR(made.st_mode) ? AT_REMOVEDIR : 0);
+    return Val_unit;
+}
+
+/* In the order of Directory.mode. */
 enum file_mode { READ_FILE, WRITE_FILE, CREATE_FILE };
 
 CAMLprim value midnite_file_at(value parent, value name, value mode)
