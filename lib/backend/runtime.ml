@@ -52,6 +52,7 @@ type helper =
   | File_read
   | File_write
   | File_create
+  | File_publish
 
 let all =
   [
@@ -62,7 +63,7 @@ let all =
     Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
-    Host_request; Env_get; File_list; File_read; File_write; File_create;
+    Host_request; Env_get; File_list; File_read; File_write; File_create; File_publish;
   ]
 [@@ocamlformat "disable"]
 
@@ -121,6 +122,7 @@ let name helper =
   | File_read -> "$file_read"
   | File_write -> "$file_write"
   | File_create -> "$file_create"
+  | File_publish -> "$file_publish"
 
 let requires helper =
   match helper with
@@ -140,7 +142,8 @@ let requires helper =
   | Sleep -> [ Delay ]
   | Write_line -> [ Serial ]
   | File_list -> [ Host_request; List ]
-  | Env_get | File_read | File_write | File_create -> [ Host_request ]
+  | Env_get | File_read | File_write | File_create | File_publish ->
+      [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
   | Empty | Cons | Length | Offset | Space | Case_map | Is_float | Compare
   | Perform | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
@@ -1149,9 +1152,12 @@ function $host_request(operation, name, contents, decode, error) {
   return $host_request("W", path, contents, () => $Unit.Unit, reason => $File[reason](path));
 }
 |}
-  | File_create ->
-      {|function $file_create(path, contents) {
-  return $host_request("C", path, contents, () => $Unit.Unit, reason =>
+  | File_create | File_publish ->
+      Printf.sprintf
+        {|function %s(path, contents) {
+  return $host_request("%s", path, contents, () => $Unit.Unit, reason =>
     reason === "AlreadyExists" ? $File.AlreadyExists(path) : $File.CannotCreate($File[reason](path)));
 }
 |}
+        (name helper)
+        (if helper = File_create then "C" else "P")

@@ -18,14 +18,17 @@ type error =
 (** Exclusive creation reports an occupied name separately. *)
 type create_error = AlreadyExists | CannotCreate of error
 
-val with_grants : read:string list -> write:string list -> (t -> 'a) -> 'a
+val with_grants :
+  ?workspace:string -> read:string list -> write:string list -> (t -> 'a) -> 'a
 (** [with_grants ~read ~write run] supplies [run] with separate grants to list
     and read, and to write. An existing directory grants its tree. A file name,
     even of a file yet to be made, grants only that name in its directory.
     Relative paths are from the working directory at invocation. Both grants and
     requests use absolute components after reducing [.] and [..]. An
     inaccessible grant gives no access. No lookup follows symbolic links. The
-    host holds the directories open until [run] finishes. *)
+    host holds the directories open until [run] finishes. [workspace] is the
+    command's private directory for this invocation, not a program grant. Hosts
+    that need it cannot publish without it. *)
 
 val list : t -> string -> (string list, error) result
 (** [list files directory] gives the immediate names in [directory], without [.]
@@ -44,3 +47,9 @@ val create : t -> string -> contents:string -> (unit, create_error) result
 (** [create files path ~contents] needs a write grant but no read grant. It
     creates a new file in an existing directory, never replacing a file. The
     name is claimed before writing, so a failure may leave a partial file. *)
+
+val publish : t -> string -> contents:string -> (unit, create_error) result
+(** [publish files path ~contents] needs the same grant as {!create} but makes
+    the complete file visible in one step, never replacing a file. Unsupported
+    publication gives [CannotCreate WriteFailed]. The name is not guaranteed to
+    survive a system crash. *)

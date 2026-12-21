@@ -1,0 +1,16 @@
+module Publish exposing (start, main)
+
+import Cli
+import File
+
+fun start() =
+  let contents = "x" <> String.repeat("😀", ~times = 262144) in
+  match File.publish("./report", ~contents) with
+  | Ok(Unit) -> Cli.Success
+  | Err(File.AlreadyExists(path)) -> Cli.Failure("Already exists: " <> path)
+  | Err(File.CannotCreate(File.Denied(path))) -> Cli.Failure("Denied: " <> path)
+  | Err(File.CannotCreate(File.WriteFailed(path))) -> Cli.Failure("Write failed: " <> path)
+  | Err(File.CannotCreate(_)) -> Cli.Failure("Could not publish the file.")
+  end
+
+main = Cli.program(start)

@@ -134,6 +134,8 @@ type helper =
       (** [$file_write(path, contents)]: the host answer for [File.write]. *)
   | File_create
       (** [$file_create(path, contents)]: the host answer for [File.create]. *)
+  | File_publish
+      (** [$file_publish(path, contents)]: the answer for [File.publish]. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

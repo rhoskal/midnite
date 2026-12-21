@@ -1,0 +1,7 @@
+import File
+import Publish
+
+main =
+  handle Publish.start() with saved = None
+  | File.publish(path, _) -> Pair(Ok(Unit), Some(path))
+  end

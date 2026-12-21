@@ -25,6 +25,12 @@ let creates =
   in
   check (result unit (testable show ( = )))
 
+let cannot_create files path error =
+  List.iter
+    (fun save ->
+      creates path (Error (CannotCreate error)) (save files path ~contents:"no"))
+    [ create; publish ]
+
 let put path text =
   Out_channel.with_open_bin path (fun channel ->
       Out_channel.output_string channel text)
@@ -63,9 +69,7 @@ let denied () =
       writes "no overwrite" (Error Denied) (write files "in/one" ~contents:"");
       writes "no creation" (Error Denied) (write files "new" ~contents:"");
       List.iter
-        (fun path ->
-          creates path (Error (CannotCreate Denied))
-            (create files path ~contents:""))
+        (fun path -> cannot_create files path Denied)
         [ "in/one"; "new" ]);
   check string "not truncated" "first" (get "in/one");
   check bool "not created" false (Sys.file_exists "new")
@@ -99,19 +103,20 @@ let exact () =
       reads "no widening" (Error Denied) (read files "another name/one");
       writes "no widening" (Error Denied)
         (write files "another name/two" ~contents:"");
-      creates "no widening" (Error (CannotCreate Denied))
-        (create files "another name/two" ~contents:""))
+      cannot_create files "another name/two" Denied)
 
-let exclusive () =
+let exclusive save () =
   let contents = "\xef\xbb\xbf😀\000\r\nlast" in
-  with_grants ~read:[] ~write:[ "in/new"; "in/taken" ] (fun files ->
+  Unix.mkdir "work" 0o700;
+  with_grants ~workspace:"work" ~read:[] ~write:[ "in/new"; "in/taken" ]
+    (fun files ->
       creates "exact name" (Error (CannotCreate Denied))
-        (create files "in/news" ~contents);
-      creates "write only" (Ok ()) (create files "in/new" ~contents);
+        (save files "in/news" ~contents);
+      creates "write only" (Ok ()) (save files "in/new" ~contents);
       reads "no read grant" (Error Denied) (read files "in/new");
       check int "private file" 0 ((Unix.stat "in/new").st_perm land 0o077);
       creates "same name" (Error AlreadyExists)
-        (create files "./in/new" ~contents:"replacement");
+        (save files "./in/new" ~contents:"replacement");
       check string "original bytes" contents (get "in/new");
       writes "write can still replace" (Ok ())
         (write files "in/new" ~contents:"x");
@@ -120,21 +125,22 @@ let exclusive () =
       put "in/taken" "\xff";
       Unix.chmod "in/taken" 0;
       creates "no access to the contents needed" (Error AlreadyExists)
-        (create files "in/taken" ~contents);
+        (save files "in/taken" ~contents);
       Unix.chmod "in/taken" 0o600;
       check string "other writer" "\xff" (get "in/taken"))
 
-let competing_creators () =
+let competing_creators save () =
   let path = "in/race" in
   let left, right = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
   let attempt mine other contents =
     Unix.close other;
-    with_grants ~read:[] ~write:[ path ] (fun files ->
+    let workspace = Filename.temp_dir ~temp_dir:"." "work-" "" in
+    with_grants ~workspace ~read:[] ~write:[ path ] (fun files ->
         (* Each process sees EOF once the other has pinned the parent too. *)
         Unix.shutdown mine Unix.SHUTDOWN_SEND;
         ignore (Unix.read mine (Bytes.create 1) 0 1);
         Unix.close mine;
-        create files path ~contents)
+        save files path ~contents)
   in
   match Unix.fork () with
   | 0 ->
@@ -153,6 +159,85 @@ let competing_creators () =
       in
       check string "winner's bytes" winner (get path)
 
+(* Hold publication between the initial kind check and the committing system
+   call, without relying on the relative speed of a reader and a writer. *)
+let with_stage test =
+  Unix.mkdir "work" 0o700;
+  let parent = Unix.openfile "in" [ O_RDONLY; O_CLOEXEC ] 0 in
+  Fun.protect ~finally:(fun () -> Unix.close parent) @@ fun () ->
+  Host.Publication.with_workspace (Some "work") @@ fun workspace ->
+  test (Host.Publication.at workspace ~parent ~name:"new")
+
+let staging () =
+  with_stage @@ fun save ->
+  let hidden () =
+    check (array string) "no sibling or final name" [| "one" |]
+      (Sys.readdir "in");
+    check (array string) "no temporary name" [||] (Sys.readdir "work")
+  in
+  let prefix fd =
+    check int "prefix" 3 (Unix.write_substring fd "abc" 0 3);
+    check int "unnamed" 0 (Unix.fstat fd).st_nlink;
+    hidden ()
+  in
+  writes "failed after three bytes" (Error WriteFailed)
+    (save (fun fd ->
+         prefix fd;
+         Error WriteFailed));
+  hidden ();
+  check_raises "interrupted" Exit (fun () ->
+      ignore
+        (save (fun fd ->
+             prefix fd;
+             raise Exit)));
+  hidden ();
+  writes "retry" (Ok ())
+    (save (fun fd ->
+         prefix fd;
+         check int "suffix" 3 (Unix.write_substring fd "def" 0 3);
+         hidden ();
+         Ok ()));
+  check int "only link" 1 (Unix.stat "in/new").st_nlink;
+  check string "all bytes" "abcdef" (get "in/new")
+
+let late_names () =
+  with_stage @@ fun save ->
+  let insert change fd =
+    check int "staged" 4 (Unix.write_substring fd "ours" 0 4);
+    change ();
+    Ok ()
+  in
+  check_raises "competing writer" Host.Publication.Occupied (fun () ->
+      ignore (save (insert (fun () -> put "in/new" "theirs"))));
+  check string "winner unchanged" "theirs" (get "in/new");
+  List.iter
+    (fun path ->
+      Unix.unlink "in/new";
+      (match save (insert (fun () -> Unix.symlink path "in/new")) with
+      | (exception Host.Publication.Occupied)
+      | (exception Unix.Unix_error (ELOOP, _, _)) ->
+          ()
+      | _ -> fail "the commit must refuse a late symbolic link");
+      check string "link unchanged" path (Unix.readlink "in/new");
+      check bool "no redirection" false
+        (Sys.file_exists (Filename.concat "in" path)))
+    [ "sibling"; "../ungranted" ]
+
+let workspace () =
+  (* Hosts that don't need the command's workspace can still publish. A host
+     that needs it must not mistake a private collision for the target. *)
+  Unix.mkdir "work" 0o700;
+  put "work/.stage" "unrelated";
+  with_grants ~workspace:"work" ~read:[] ~write:[ "in/new" ] (fun files ->
+      match publish files "in/new" ~contents:"complete" with
+      | Ok () -> check string "no workspace needed" "complete" (get "in/new")
+      | Error (CannotCreate WriteFailed) ->
+          check bool "no fallback" false (Sys.file_exists "in/new");
+          creates "explicit creation" (Ok ())
+            (create files "in/new" ~contents:"")
+      | _ -> fail "a staging failure must be a write failure");
+  check string "not removed" "unrelated" (get "work/.stage")
+
 let paths () =
   Unix.mkdir "in/sub" 0o700;
   Unix.mkdir "inside" 0o700;
@@ -168,8 +253,7 @@ let paths () =
           reads path (Error Denied) (read files path);
           lists path (Error Denied) (list files path);
           writes path (Error Denied) (write files path ~contents:"no");
-          creates path (Error (CannotCreate Denied))
-            (create files path ~contents:"no"))
+          cannot_create files path Denied)
         [
           "";
           "in/one\000suffix";
@@ -189,8 +273,7 @@ let links () =
       (fun path ->
         reads path (Error Denied) (read files path);
         writes path (Error Denied) (write files path ~contents:"no");
-        creates path (Error (CannotCreate Denied))
-          (create files path ~contents:"no"))
+        cannot_create files path Denied)
       paths
   in
   let paths =
@@ -204,7 +287,9 @@ let links () =
 
 let replacement () =
   let grants = [ "in" ] in
-  with_grants ~read:grants ~write:grants (fun files ->
+  Unix.mkdir "work" 0o700;
+  with_grants ~workspace:"work" ~read:grants ~write:grants (fun files ->
+      Unix.rename "work" "relocated";
       Unix.rename "in" "moved";
       Unix.mkdir "in" 0o700;
       put "in/one" "different";
@@ -216,11 +301,14 @@ let replacement () =
       creates "original directory" (Ok ()) (create files "in/new" ~contents:"");
       check string "created there" "" (get "moved/new");
       check bool "not in replacement" false (Sys.file_exists "in/new");
+      creates "pinned parent and workspace" (Ok ())
+        (publish files "in/ready" ~contents:"");
+      check string "published there" "" (get "moved/ready");
+      check bool "not in replacement" false (Sys.file_exists "in/ready");
       Unix.symlink "../outside" "moved/swap";
       writes "link after grant" (Error Denied)
         (write files "in/swap" ~contents:"no");
-      creates "link after grant" (Error (CannotCreate Denied))
-        (create files "in/swap" ~contents:"no"))
+      cannot_create files "in/swap" Denied)
 
 let lifetime () =
   let old = with_grants ~read:[ "in" ] ~write:[ "in" ] Fun.id in
@@ -229,8 +317,7 @@ let lifetime () =
       reads "released read" (Error Denied) (read old "in/outside");
       writes "released write" (Error Denied)
         (write old "in/outside" ~contents:"no");
-      creates "released create" (Error (CannotCreate Denied))
-        (create old "in/outside" ~contents:"no"))
+      cannot_create old "in/outside" Denied)
 
 let failures () =
   with_grants ~read:[ "in" ] ~write:[ "in" ] (fun files ->
@@ -245,9 +332,7 @@ let failures () =
       writes "not a file name" (Error NotDirectory)
         (write files "in/one/" ~contents:"");
       List.iter
-        (fun (path, error) ->
-          creates path (Error (CannotCreate error))
-            (create files path ~contents:""))
+        (fun (path, error) -> cannot_create files path error)
         [
           ("in", IsDirectory);
           ("in/sub", IsDirectory);
@@ -278,8 +363,13 @@ let () =
           case "denied by default" denied;
           case "independent read and write" separate;
           case "exact files, including new ones" exact;
-          case "create without reading or replacing" exclusive;
-          case "competing creators" competing_creators;
+          case "create without reading or replacing" (exclusive create);
+          case "competing creators" (competing_creators create);
+          case "publish without reading or replacing" (exclusive publish);
+          case "competing publishers" (competing_creators publish);
+          case "private until complete" staging;
+          case "a name taken during staging" late_names;
+          case "a private staging collision" workspace;
           case "whole components from the working directory" paths;
           case "links and special files" links;
           case "a grant holds its directory" replacement;
