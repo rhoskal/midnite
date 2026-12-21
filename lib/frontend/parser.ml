@@ -3346,7 +3346,7 @@ let parse_exposing parser ~in_header ~module_name :
 
 (* The header of a file, with the doc comment above it, which is the doc of
    the module. The next token is [module]. *)
-let parse_header ~doc parser : Ast.header =
+let module_header ~doc parser : Ast.header =
   let module_tok = advance parser in
   let module_name = parse_module_name parser ~after:"module" in
   let name = module_name.node in
@@ -3706,14 +3706,15 @@ let parse_implementation parser : Ast.implementation =
     location = Location.merge keyword.location token.location;
   }
 
+let header parser =
+  match (peek parser).kind with
+  | Module ->
+      let doc = take_doc parser in
+      Some (module_header ~doc parser)
+  | _ -> None
+
 let program parser : Ast.program =
-  let header =
-    match (peek parser).kind with
-    | Module ->
-        let doc = take_doc parser in
-        Some (parse_header ~doc parser)
-    | _ -> None
-  in
+  let header = header parser in
   let rec imports parsed =
     match (peek parser).kind with
     | Import ->
@@ -3883,6 +3884,9 @@ let expression parser : Ast.expr =
   let expr = parse_expr parser 0 in
   ignore (expect parser Token.EOF "the end of the expression");
   expr
+
+let parse_header ~filename source =
+  Diagnostics.catch (fun () -> header (create (Lexer.create source filename)))
 
 let parse_program ~filename source =
   Diagnostics.catch (fun () -> program (create (Lexer.create source filename)))

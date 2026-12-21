@@ -155,6 +155,31 @@ let default_imports ~library path : Ast.import list =
       else None)
     defaults
 
+(* The names that differ from [name] only in case. *)
+let spelled_otherwise names name =
+  let lowercase = String.lowercase_ascii name in
+  List.filter
+    (fun candidate ->
+      candidate <> name && String.lowercase_ascii candidate = lowercase)
+    names
+
+(* An entry path typed on the command line may have been accepted under
+   another spelling on a file system that ignores case. *)
+let listed_as list path =
+  let typed = Filename.basename path and names = list (Filename.dirname path) in
+  if List.mem typed names then typed
+  else match spelled_otherwise names typed with [ only ] -> only | _ -> typed
+
+let directory_names ~list ~root directory =
+  let rec relative directory names =
+    if directory = root then names
+    else
+      let parent = Filename.dirname directory in
+      if parent = directory then invalid_arg "directory_names";
+      relative parent (listed_as list directory :: names)
+  in
+  relative directory []
+
 let load ~library ~files ~path ~source =
   Diagnostics.catch @@ fun () ->
   let parse path source =
@@ -172,24 +197,6 @@ let load ~library ~files ~path ~source =
         Hashtbl.replace listings directory names;
         names
   in
-  (* The names in [directory] that are [name] to a file system that ignores
-     case, and are not [name]. *)
-  let spelled_otherwise ~directory name =
-    let lowercase = String.lowercase_ascii name in
-    List.filter
-      (fun candidate ->
-        candidate <> name && String.lowercase_ascii candidate = lowercase)
-      (listing directory)
-  in
-  (* The name that [directory] lists [typed] under, which can differ in case
-     from the one typed where the file system ignores case. *)
-  let listed_as ~directory typed =
-    if List.mem typed (listing directory) then typed
-    else
-      match spelled_otherwise ~directory typed with
-      | [ only ] -> only
-      | _ -> typed
-  in
   (* The entry is parsed before anything else: its header says where the
      program is. A module with dots in its name is as many directories down
      from the directory that holds the program, and every other module is
@@ -197,9 +204,7 @@ let load ~library ~files ~path ~source =
   let entry_program = parse path source in
   let entry_directory = Filename.dirname path in
   let entry_stem =
-    let actual =
-      listed_as ~directory:entry_directory (Filename.basename path)
-    in
+    let actual = listed_as listing path in
     if Filename.check_suffix actual extension then
       Filename.chop_suffix actual extension
     else Filename.remove_extension actual
@@ -212,16 +217,9 @@ let load ~library ~files ~path ~source =
     | Some root, _ ->
         (* A test entry has a known root even if its header leaves out a
            directory. A suite must be a module, not a runnable script. *)
-        let rec relative directory names =
-          if directory = root then names
-          else
-            let parent = Filename.dirname directory in
-            let name =
-              listed_as ~directory:parent (Filename.basename directory)
-            in
-            relative parent (name :: names)
+        let names =
+          directory_names ~list:listing ~root entry_directory @ [ entry_stem ]
         in
-        let names = relative entry_directory [ entry_stem ] in
         let stem = String.concat "." names in
         (match entry_program.header with
         | None when Filename.check_suffix path suite_suffix ->
@@ -267,12 +265,8 @@ let load ~library ~files ~path ~source =
         let rec above directory = function
           | [] -> directory
           | innermost :: outer ->
-              let parent = Filename.dirname directory in
-              if
-                listed_as ~directory:parent (Filename.basename directory)
-                <> innermost
-              then misplaced ()
-              else above parent outer
+              if listed_as listing directory <> innermost then misplaced ()
+              else above (Filename.dirname directory) outer
         in
         match List.rev (parts name.node) with
         | last :: directories ->
@@ -347,7 +341,7 @@ let load ~library ~files ~path ~source =
             find (under inside wanted) rest
           else
             Error
-              (match spelled_otherwise ~directory:inside wanted with
+              (match spelled_otherwise (listing inside) wanted with
               | [] -> None
               | other :: _ ->
                   let found = under inside other in

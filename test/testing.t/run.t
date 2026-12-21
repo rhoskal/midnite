@@ -43,7 +43,7 @@ same examples. No test helper or fixture is an entry, and nothing runs main.
   midnite: no test name contains `Deadline`
   [123]
   $ midnite test --exact at_deadline
-  midnite: there is no test named `at_deadline`
+  midnite: there is no test named `at_deadline`; use --list to see full test names
   [123]
 
 A production entry selects the companion suites of the modules it reaches,

@@ -538,6 +538,16 @@ let () =
                  ("test/run.nite", "import Shape\nmain = 1");
                  ("src/shape.nite", snd shape);
                ]);
+          test_case "a test directory under the spelling its parent lists"
+            `Quick
+            (loads
+               [ "test/GEOMETRY/ShapeTest.nite=Geometry.ShapeTest" ]
+               ~typed:"test/GEOMETRY/ShapeTest.nite"
+               "test/Geometry/ShapeTest.nite"
+               [
+                 ( "test/Geometry/ShapeTest.nite",
+                   "module Geometry.ShapeTest exposing (area)\narea = 1" );
+               ]);
           test_case "the test directory fixes the root of the suite" `Quick
             (fails_with
                "test/Geometry/ShapeTest.nite:1:8: this header names the module \

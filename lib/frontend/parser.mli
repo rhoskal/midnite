@@ -158,6 +158,11 @@
 
 open Common
 
+val parse_header :
+  filename:string -> string -> (Ast.header option, Diagnostics.t) result
+(** The same optional header as {!parse_program}, without parsing the imports or
+    declarations. [None] means the file does not start with [module]. *)
+
 val parse_program :
   filename:string -> string -> (Ast.program, Diagnostics.t) result
 (** [parse_program ~filename source] parses a whole source file: a header if
