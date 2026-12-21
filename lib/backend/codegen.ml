@@ -245,6 +245,16 @@ let rec evidence context (arg : Evidence.argument) =
       in
       Js.Call (Js.Arrow ([], Js.Block body), [])
   | Primitive -> helper context Runtime.Order
+  | Inspect literal ->
+      Js.String
+        (match literal with
+        | Integer -> "Int"
+        | Real -> "Float"
+        | Text -> "String"
+        | Character -> "Char"
+        | Boolean -> "Bool"
+        | Closure -> "Function")
+  | Elements part -> Js.Array [ evidence context part ]
   | Provided { from_module; provider; arguments } ->
       let fn =
         match from_module with
@@ -1253,12 +1263,15 @@ let constructor
 
 (* The function of a constraint delegates to the implementation selected
    at its use. This is also what makes passing it as a callback ordinary. *)
-let member (decl : Ast.capability) =
+let member context ~standard (decl : Ast.capability) =
   let params = parameters decl.member.params in
   let fn = "$implementation" in
   let identifier = decl.member.name.node in
   let call =
-    Js.Call (Js.Ident fn, List.map (fun param -> Js.Ident param) params)
+    let args = List.map (fun param -> Js.Ident param) params in
+    if standard && context.own = Some "Debug" && decl.name.node = "Inspectable"
+    then Js.Call (helper context Runtime.Inspect, Js.Ident fn :: args)
+    else Js.Call (Js.Ident fn, args)
   in
   (identifier, Js.Function (name identifier, fn :: params, [ Js.Return call ]))
 
@@ -1312,12 +1325,92 @@ let only_constructors (declarations : Type_checker.type_declaration list) =
       | _ -> None)
     declarations
 
+(* Follow evidence from actual uses, not from type declarations. Visit each
+   generated printer once, even if a recursive type uses itself at a different
+   type argument. Only a reference from another file needs an export. *)
+let needed_printers files =
+  let available = Hashtbl.create 32 and used = Hashtbl.create 16 in
+  List.iter
+    (fun (file : Type_checker.checked) ->
+      List.iter
+        (fun (p : Inspection.t) ->
+          Hashtbl.add available (file.name, p.instance.provider) p.view)
+        file.inspections)
+    files;
+  let rec visit owner (arg : Evidence.argument) =
+    let more = visit owner in
+    match arg with
+    | Inspect _ | Bound _ | Primitive -> ()
+    | Elements part -> more part
+    | Let (locals, arg) ->
+        List.iter (fun (_, arg) -> more arg) locals;
+        more arg
+    | Provided { from_module; provider; arguments } -> (
+        List.iter more arguments;
+        let source = if from_module = None then owner else from_module in
+        let key = (source, provider) in
+        match Hashtbl.find_opt available key with
+        | None -> ()
+        | Some view -> (
+            let first = not (Hashtbl.mem used key) in
+            if first || source <> owner then
+              Hashtbl.replace used key (source <> owner);
+            if first then
+              match view with
+              | Opaque _ -> ()
+              | Structural { branches; _ } ->
+                  List.iter
+                    (fun (b : Inspection.branch) ->
+                      List.iter (visit source) b.parts)
+                    branches))
+  in
+  List.iter
+    (fun (file : Type_checker.checked) ->
+      List.iter
+        (fun (_, args) -> List.iter (visit file.name) args)
+        file.evidence.arguments)
+    files;
+  fun owner (p : Inspection.t) ->
+    Hashtbl.find_opt used (owner, p.instance.provider)
+
+(* Describe a single node. Defer all children to the renderer so that recursive
+   data does not consume the JavaScript call stack. *)
+let inspector context (p : Inspection.t) =
+  let value = "$value" in
+  let describe (b : Inspection.branch) =
+    match b.parts with
+    | [] -> Js.Return (Js.String b.tag)
+    | parts ->
+        let printers = Js.Array (List.map (evidence context) parts) in
+        let labels =
+          match b.labels with
+          | [] -> []
+          | labels ->
+              [ Js.Array (List.map (fun field -> Js.String field) labels) ]
+        in
+        Js.Return (Js.Array (printers :: labels))
+  in
+  let rec cases = function
+    | [] -> assert false
+    | [ only ] -> [ describe only ]
+    | (b : Inspection.branch) :: rest ->
+        Js.If (built_by (Js.Ident value) b.tag, [ describe b ], [])
+        :: cases rest
+  in
+  let params, body =
+    match p.view with
+    | Opaque name -> ([], [ Js.Return (Js.String ("<" ^ name ^ ">")) ])
+    | Structural { parameters; branches } ->
+        (List.map implicit_name parameters @ [ value ], cases branches)
+  in
+  Js.Function (p.instance.provider, params, body)
+
 (* The ES module for one file, and the modules whose ES modules it imports.
    [others] is the files of its program, which say how the values it gets from
    them are built. [down] is how many directories the ES module is written
    below the one that holds the program, which is where its imports start
    from. *)
-let program ~(others : Type_checker.checked list) ~implementations
+let program ~(others : Type_checker.checked list) ~implementations ~needed
     ~default_orders ~down (checked : Type_checker.checked) :
     Js.stmt list * string list =
   let context =
@@ -1418,7 +1511,20 @@ let program ~(others : Type_checker.checked list) ~implementations
   let operations =
     List.concat_map (operations context) checked.effect_declarations
   in
-  let members = List.map member checked.capabilities in
+  let members =
+    List.map (member context ~standard:checked.standard) checked.capabilities
+  in
+  let printers, printer_exports =
+    List.fold_right
+      (fun (p : Inspection.t) (printers, exports) ->
+        match needed checked.name p with
+        | None -> (printers, exports)
+        | Some export ->
+            let id = p.instance.provider in
+            ( inspector context p :: printers,
+              if export then (id, id) :: exports else exports ))
+      checked.inspections ([], [])
+  in
   let bindings =
     List.map (provider context checked.types) checked.implementations
   in
@@ -1535,7 +1641,9 @@ let program ~(others : Type_checker.checked list) ~implementations
       checked.implementations
   in
   let exports =
-    match exports @ providers with [] -> [] | exports -> [ Js.Export exports ]
+    match exports @ providers @ printer_exports with
+    | [] -> []
+    | exports -> [ Js.Export exports ]
   in
   let helpers =
     Runtime.all
@@ -1545,8 +1653,8 @@ let program ~(others : Type_checker.checked list) ~implementations
   ( [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
     @ imports @ helpers
     @ List.map constructor constructors
-    @ List.map snd operations @ List.map snd members @ bindings @ compiled
-    @ List.rev !defaults @ exports,
+    @ List.map snd operations @ List.map snd members @ printers @ bindings
+    @ compiled @ List.rev !defaults @ exports,
     List.map
       (fun (other : Type_checker.checked) -> Option.get other.name)
       imported )
@@ -1570,12 +1678,13 @@ let sources ~roots ~(others : Type_checker.checked list) ~down
     (files : Type_checker.checked list) =
   let implementations = implementations files in
   let default_orders = default_orders files in
+  let needed = needed_printers files in
   let sources =
     List.map
       (fun (file : Type_checker.checked) ->
         let statements, imported =
-          program ~others ~implementations ~default_orders ~down:(down file)
-            file
+          program ~others ~implementations ~needed ~default_orders
+            ~down:(down file) file
         in
         (file, Js.to_string statements, imported))
       files
@@ -1717,35 +1826,8 @@ program.on("error", (error) => {
    is walked in a loop, so that its length costs no stack. *)
 let show =
   {|function $show(value, type, types) {
-  if (type === "Int") {
-    return String(value);
-  }
-  if (type === "Float") {
-    return $float_to_string(value);
-  }
-  if (type === "Bool") {
-    return value ? "True" : "False";
-  }
-  if (type === "String") {
-    const escapes = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-    const escape = (character) =>
-      escapes[character] ??
-      "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
-    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
-  }
-  if (type === "Char") {
-    const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-    const character = String.fromCodePoint(value);
-    const control = value < 0x20 || value === 0x7f;
-    return (
-      "'" +
-      (escapes[character] ??
-        (control ? "\\u{" + value.toString(16).toUpperCase() + "}" : character)) +
-      "'"
-    );
-  }
-  if (type === "Function") {
-    return "<function>";
+  if (typeof type === "string") {
+    return $show_literal(value, type);
   }
   if (type[0] === "List") {
     const elements = [];
@@ -1896,7 +1978,7 @@ let print_main ~entry (checked : Type_checker.program) =
                 described ~parameters:[] ty;
                 shown_types checked.printed [ ty ];
               ] ),
-          [ Runtime.Float_to_string ],
+          [ Runtime.Show_literal ],
           [ Js.Raw show ] )
     | Function _ -> invalid_arg "Codegen: main cannot be a function"
     | Variable _ -> invalid_arg "Codegen: the type of main is not known"
@@ -2138,7 +2220,7 @@ let examples_runner (examples : Type_checker.examples list) =
               (namespace, "./" ^ examples_file examples.of_module))
             numbered);
      ]
-    @ helper_sources (helpers_for [ Runtime.Float_to_string ])
+    @ helper_sources (helpers_for [ Runtime.Show_literal ])
     @ [ Js.Raw show ]
     (* The types that the sides of the examples of a module are made of, by
        the names that those examples write them with. *)

@@ -21,7 +21,7 @@ shows the types: `double` takes and returns an `Int`, and `main` is a
 - **Data:** [Types and literals](#types-and-literals) · [Type declarations](#type-declarations) ·
   [Fields](#fields) · [Pattern matching](#pattern-matching) ·
   [Fallible bindings](#fallible-bindings) · [Type inference](#type-inference) ·
-  [Constraints](#constraints)
+  [Constraints](#constraints) · [Inspecting values](#inspecting-values)
 - **Organising a program:** [Modules](#modules) · [Standard library](#the-standard-library) ·
   [Dates and timestamps](#dates-and-timestamps) · [Named time zones](#named-time-zones) ·
   [JSON](#json) · [Doc comments](#doc-comments) · [Running examples](#running-the-examples)
@@ -794,7 +794,8 @@ its own declarations, not imports. There is no wildcard for a whole module.
 - `Shape(..)` exposes a type and all constructors. `Shape` alone makes the
   type opaque. Clients can pass values around but can't construct, inspect
   or update them. Equality is still available if the type supports it.
-  `midnite run` can display the representation even when a program can't.
+  [`Debug.to_string`](#inspecting-values) respects this boundary. The
+  `midnite run` printer for a script's `main` can show the representation.
 - Expose an effect group with all its operations, as in `Time(..)`, or keep
   it private. A header can't expose individual operations.
 - Expose a constraint together with its function, as in `Encodable(..)`.
@@ -846,6 +847,55 @@ example, `import Function exposing (identity)` lets you write
 `Some`s. All standard module names and `Bool` are reserved as module names
 and path prefixes, including `List.Extra`. Only the library can declare
 `foreign fun` or `foreign effect`.
+
+### Inspecting values
+
+Use [`Debug.to_string`](library/Debug.md) to see what's inside a value
+while developing a program. It returns a `String` without writing anything.
+
+```midnite
+import Debug
+
+type Box<a> = Box(value : a)
+
+fun render(x) = Debug.to_string(x)
+
+main = render(Box(value = [Some("ready"), None]))
+```
+
+This gives `Box(value = [Some("ready"), None])`. Constructors use their short
+names. Strings and characters are quoted, even at the top level. A function
+shows as `<function>` without being called. Long descriptions stop after
+16,384 characters and end in `…`. The text can change and may contain
+sensitive data. Don't use it as a file format or a message for users.
+
+The compiler infers `fun render(x : a) : String where a : Debug.Inspectable`.
+As with other [constraints](#constraints), write the `where` clause if you
+write `x : a`. A list needs an element type even when empty: write
+`let xs : List<Int> = [] in render(xs)`. You can also pass the function
+itself, as in `List.map(xs, Debug.to_string)`.
+
+Ordinary types get a description automatically. An [opaque type](#what-a-module-exposes)
+shows only its name, like `<Vault.Key>`, even in the module that declares it.
+Only that module can choose to show more:
+
+```midnite
+module Vault exposing (Key, make)
+
+import Debug
+
+type Key = Key(id : Int, secret : String)
+
+fun make(id, ~secret) = Key(id, secret)
+
+implement Debug.Inspectable for Key = describe
+fun describe(key) = "Key #" <> Int.to_string(key.id)
+```
+
+`Debug.to_string(Vault.make(7, ~secret = "hidden"))` now gives `Key #7`.
+The implementation must be pure. It can require `Debug.Inspectable` on
+its type parameters, but no other constraints. The output limit doesn't
+limit the work done by `describe` itself.
 
 ### Dates and timestamps
 
@@ -1568,8 +1618,9 @@ functions, constructors and operations its header makes public. An exported
 For `fun next(n) = n + 1`, call `next(41n)` and expect `42n`, not `42`.
 For a generic function with only `Eq` and `Comparable` constraints, the
 JavaScript export uses the built-in orders. To use an order on a declared
-type or a programmer-defined constraint, export a Midnite function with
-concrete types, such as `fun sort_dates(xs : List<Date.Date>) = List.sort(xs)`.
+type, `Debug.Inspectable` or a programmer-defined constraint, export a
+Midnite function with concrete types, such as
+`fun sort_dates(xs : List<Date.Date>) = List.sort(xs)`.
 Leave names starting with `$` to the compiler.
 
 Rebuild modules together when changing compiler versions. A call that can

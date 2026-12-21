@@ -206,7 +206,8 @@ type interface = {
   private_capabilities : string Names.t;
       (** The others, for a diagnostic about a private name. *)
   instances : Evidence.instance list;
-      (** Implementations declared by this module, under program-wide names. *)
+      (** Public implementations, including automatic ones, under program-wide
+          names. *)
   types : declared Names.t;
       (** Every type it declares, exposed or not, by its own name. A type that
           the importing file cannot name can still reach it, inside a type that
@@ -342,7 +343,7 @@ type env = {
           operations. *)
   capabilities : string Names.t;
       (** Each constraint in scope with its function, as this file names it. *)
-  instances : Evidence.instance list;
+  instances : Evidence.instances;
       (** All implementations that types in this file can have. *)
   evidence : Evidence.pending;
   enclosing : Location.t list;
@@ -2482,11 +2483,15 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
               symbol (a ty) name)
   | _ -> ()
 
-(* Unlike the two built-in constraints, a declared one need not hold for
-   [Int]. Do not invent an annotation for an unknown with such a constraint. *)
-let custom_requirement needs =
+(* [Int] supports inspection as well as both comparisons. Other declared
+   constraints need not hold for it, so do not invent an annotation for them. *)
+let custom_requirement env needs =
   List.find_map
-    (function ty, Types.Custom name -> Some (ty, name) | _ -> None)
+    (function
+      | ty, (Types.Custom name as need)
+        when need <> Evidence.inspectable env.instances ->
+          Some (ty, name)
+      | _ -> None)
     needs
 
 (* [ty] with [Int] for everything it leaves open. The variables are solved
@@ -2502,7 +2507,7 @@ let with_ints ty =
    variables [unknown] are, each of which [waiting] asks something of. A
    function's type comes from its definition alone, so its callers cannot be
    what settles them. *)
-let unsettled (waiting : waiting) unknown ~owner ~is_function =
+let unsettled env (waiting : waiting) unknown ~owner ~is_function =
   let hint what_to_write =
     if is_function then
       Printf.sprintf "how `%s` is called does not count; %s" owner what_to_write
@@ -2556,7 +2561,7 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
                      implements `%s`"
                     (show variable) (show compared) need))
             message)
-        (custom_requirement unknown);
+        (custom_requirement env unknown);
       let example = with_ints compared in
       let what_to_write =
         match operand_name with
@@ -2585,6 +2590,8 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
       in
       let needs_to_know =
         match unknown with
+        | (_, need) :: _ when need = Evidence.inspectable env.instances ->
+            "how to display the value"
         | (_, (Comparable : Types.need)) :: _ -> "which order to use"
         | (_, Custom name) :: _ ->
             Printf.sprintf "which implementation of `%s` to use" name
@@ -2612,7 +2619,7 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
         | ty -> ty
       in
       let advice =
-        match custom_requirement unknown with
+        match custom_requirement env unknown with
         | Some (variable, need) ->
             Printf.sprintf
               "use an annotation to choose a type for `%s` that implements `%s`"
@@ -3049,7 +3056,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
           | Some owner -> owner
           | None -> List.hd owners
         in
-        unsettled waiting undecided ~owner ~is_function:are_functions
+        unsettled env waiting undecided ~owner ~is_function:are_functions
   in
   env.waiting := List.rev (List.filter keeps_waiting (List.rev !(env.waiting)))
 
@@ -5451,7 +5458,8 @@ let main_is_a_value ~declared_with_fun (defined_at : Location.t) ty =
 (* Fail because the definition of the top-level value [name] leaves
    [variables] in its type, [ty]. A value is never generic, and nothing but
    its definition decides its type. *)
-let unsettled_value (name : string Ast.located) (body : Ast.expr) ty variables =
+let unsettled_value env (name : string Ast.located) (body : Ast.expr) ty
+    variables =
   let show = Types.printer [ ty ] in
   let quoted = List.map (fun ty -> Printf.sprintf "`%s`" (show ty)) variables in
   let what =
@@ -5473,7 +5481,7 @@ let unsettled_value (name : string Ast.located) (body : Ast.expr) ty variables =
               that implements `%s`"
              name.node (show variable) need)
         message)
-    (custom_requirement (Types.needs ty));
+    (custom_requirement env (Types.needs ty));
   let is_function = match resolve ty with Function _ -> true | _ -> false in
   let example = with_ints ty in
   Diagnostics.fail name.location
@@ -5518,7 +5526,7 @@ let check_group env (group : Ast.decl list) : env =
         main_is_a_value ~declared_with_fun:false name.location ty;
       (match Types.unsolved ty with
       | [] -> ()
-      | variables -> unsettled_value name body ty variables);
+      | variables -> unsettled_value env name body ty variables);
       let scheme =
         Effects.initialize ~parent
           ~hint:(initialization_hint env.modules)
@@ -5980,7 +5988,7 @@ type opened = {
       (** The built-in constructors and the ones the imports expose. *)
   names : entry Names.t;  (** The values and functions the imports expose. *)
   capabilities : string Names.t;
-  instances : Evidence.instance list;
+  instances : Evidence.instances;
 }
 
 (* Read the imports of [program], given the [interfaces] of the modules that
@@ -6245,10 +6253,14 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
   (* An implementation belongs to its type and constraint, not an import
      list. Either may reach this file through another module's signature. *)
   let instances =
+    let inspectable = Types.Custom (view "Debug.Inspectable") in
     Names.fold
       (fun _ (interface : interface) all ->
-        List.map (Evidence.rename view) interface.instances @ all)
-      interfaces []
+        List.fold_left
+          (fun all i -> Evidence.add all (Evidence.rename view i))
+          all interface.instances)
+      interfaces
+      (Evidence.empty ~inspectable)
   in
   (* The name this file writes a constructor of [interface] with. *)
   let constructor_name (interface : interface) name =
@@ -6784,7 +6796,7 @@ let declare_capability (env : env) (decl : Ast.capability) =
    constraint have different owners, at most one can import the other:
    imports are acyclic. Never select by the order of imports or by which
    specializations happen to be visible. *)
-let declare_instance (program : Ast.program) (env : env)
+let declare_instance ~opaque (program : Ast.program) (env : env)
     (index, (decl : Ast.implementation)) =
   let need = resolve_constraint env decl.capability in
   let capability = Ast.constraint_source decl.capability in
@@ -6841,16 +6853,47 @@ let declare_instance (program : Ast.program) (env : env)
       (fun (c : Ast.capability) -> Custom c.name.node = need)
       program.capabilities
   in
+  let inspecting = need = Evidence.inspectable env.instances in
   if not (owns_type || owns_need) then
     Diagnostics.fail decl.target.location
       ~hint:
         (if need = Comparable then
            "only the module that declares a type can give it an order"
+         else if inspecting then
+           "only the module that declares an opaque type can choose its debug \
+            description"
          else
            "put this implementation in the module that declares the type or \
             the constraint")
       (Printf.sprintf "this file cannot implement `%s` for `%s`" capability.node
          head);
+  if inspecting then begin
+    if Option.is_none (opaque head) then
+      Diagnostics.fail decl.target.location
+        ~hint:
+          "the compiler shows ordinary data automatically; use a named \
+           function for different text"
+        (Printf.sprintf
+           "only a type exposed without its constructors can implement `%s`"
+           capability.node);
+    (* Every structural printer must work with just the printers of its
+       parameters. A stronger prerequisite on an opaque field would break that. *)
+    List.iter
+      (function
+        | Ast.TypeConstraint { variable; constraint_name; _ }
+          when resolve_constraint env constraint_name <> need ->
+            let other = Ast.constraint_source constraint_name in
+            Diagnostics.fail other.location
+              ~hint:
+                (Printf.sprintf
+                   "remove `%s : %s`; the description must work for any `%s` \
+                    that can be inspected"
+                   variable.node other.node variable.node)
+              (Printf.sprintf "an implementation of `%s` can require only `%s`"
+                 capability.node capability.node)
+        | _ -> ())
+      decl.constraints
+  end;
   if Evidence.find env.instances need head <> None then
     Diagnostics.fail decl.target.location
       (Printf.sprintf "`%s` already implements `%s`" head capability.node);
@@ -6881,7 +6924,8 @@ let declare_instance (program : Ast.program) (env : env)
       from_module = None;
     }
   in
-  ({ env with instances = instance :: env.instances }, (decl, instance, target))
+  ( { env with instances = Evidence.add env.instances instance },
+    (decl, instance, target) )
 
 (* [implement ... = f] defines a binding with the stated prerequisites. Its
    right side is a use of [f] at a particular type, just like a use in a
@@ -6954,8 +6998,8 @@ let check_instance (env : env) (program : Ast.program)
    with the type of each declaration, and the top-level values in the order
    they are computed. [interfaces] is what the modules checked before this
    file offer. *)
-let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
-    =
+let check_declarations ?example_of ?(derive = false) ~standard ~interfaces
+    (program : Ast.program) =
   let opened = open_imports ?example_of ~standard ~interfaces program in
   (* Bring every top-level name into scope first, so declarations can refer to
      each other in any order. Only a [fun] whose signature says everything has
@@ -7026,10 +7070,36 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
     }
   in
   let empty = List.fold_left declare_capability empty program.capabilities in
+  (* Opacity belongs to the defining header, not to the client's import
+     list. Even a call inside the defining module uses the same view. *)
+  let opaque =
+    let names =
+      match program.header with
+      | None -> Names.empty
+      | Some header ->
+          List.fold_left
+            (fun names -> function
+              | Ast.ExposedUpper { name; members = false; _ } ->
+                  Names.add name.node
+                    (header.module_name.node ^ "." ^ name.node)
+                    names
+              | _ -> names)
+            Names.empty header.exposing
+    in
+    fun name -> Names.find_opt name names
+  in
   let empty, implementations =
-    List.fold_left_map (declare_instance program) empty
+    List.fold_left_map
+      (declare_instance ~opaque program)
+      empty
       (List.mapi (fun i x -> (i, x)) program.implementations)
   in
+  let instances, printers =
+    Inspection.declare empty.instances ~opaque
+      ~scheme:(fun name -> (Names.find name constructors).scheme)
+      (if derive then program.types else [])
+  in
+  let empty = { empty with instances } in
   (* A foreign function has no definition, and its signature says all of its
      type. *)
   let with_foreign =
@@ -7177,6 +7247,12 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
           mentions)
       mentions implementations
   in
+  let mentions =
+    List.fold_left
+      (fun all name -> Names.add name Name_set.empty all)
+      mentions
+      (Inspection.bindings printers)
+  in
   let dependencies = ref mentions in
   let mention owner provider =
     let previous = Names.find owner !dependencies in
@@ -7184,6 +7260,7 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       Names.add owner (Name_set.add provider previous) !dependencies
   in
   let evidence = Evidence.resolve env.evidence env.instances ~mention in
+  let inspections = Inspection.resolve printers env.instances ~mention in
   let values =
     if !dependencies == mentions then values
     else initialization_order ~mentions:!dependencies program.declarations
@@ -7191,7 +7268,7 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
   let local =
     List.map (fun (decl, instance, _) -> (decl, instance)) implementations
   in
-  (env, values, evidence, local)
+  (env, values, evidence, local, inspections)
 
 (* What the rest of the compiler sees. *)
 
@@ -7244,6 +7321,7 @@ type checked = {
   effect_declarations : Ast.effect_decl list;
   capabilities : Ast.capability list;
   implementations : implementation list;
+  inspections : Inspection.t list;
   evidence : Evidence.t;
   foreign : Ast.foreign_decl list;
   functions : Ast.decl list;
@@ -7448,11 +7526,11 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
    before it offer, by name. The result comes with what this file offers in
    turn, if it is a module. Only for the entry do we ask how to run [main]
    and how to write every declared type of the program. *)
-let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
-    ({ standard; program; _ } : Loader.file) :
+let check_file ?(runs = false) ~derive ~library
+    ~(interfaces : interface Names.t) ({ standard; program; _ } : Loader.file) :
     checked * interface option * (unit -> action option * printed_type list) =
-  let env, values, evidence, local =
-    check_declarations ~standard:library ~interfaces program
+  let env, values, evidence, local, inspections =
+    check_declarations ~derive ~standard:library ~interfaces program
   in
   let functions =
     List.filter (fun decl -> not (is_value decl)) program.declarations
@@ -7672,6 +7750,10 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
         let exposed_types =
           Names.filter (fun name _ -> Name_set.mem name own_types) upper
         in
+        let exported (instance : Evidence.instance) =
+          Evidence.rename known_as
+            { instance with from_module = Some header.module_name.node }
+        in
         let exposed_names = Name_set.of_list exposed in
         let declared_values = Name_set.of_list declared in
         let exposed_values = Name_set.inter declared_values exposed_names in
@@ -7702,16 +7784,15 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
               private_capabilities;
               instances =
                 List.filter_map
-                  (fun ((_, (instance : Evidence.instance)), impl) ->
-                    Option.map
-                      (fun _ ->
-                        Evidence.rename known_as
-                          {
-                            instance with
-                            from_module = Some header.module_name.node;
-                          })
-                      impl.public_on)
-                  (List.combine local implementations);
+                  (fun (p : Inspection.t) ->
+                    if Names.mem p.instance.head exposed_types then
+                      Some (exported p.instance)
+                    else None)
+                  inspections
+                @ List.filter_map
+                    (fun ((_, instance), impl) ->
+                      Option.map (fun _ -> exported instance) impl.public_on)
+                    (List.combine local implementations);
               types =
                 Name_set.fold
                   (fun name types ->
@@ -7829,6 +7910,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       effect_declarations = program.effects;
       capabilities = program.capabilities;
       implementations;
+      inspections;
       evidence;
       foreign = program.foreign;
       functions;
@@ -7846,12 +7928,19 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
     entry )
 
 let check_files ~runs ~library (files : Loader.file list) : program =
+  (* A client may inspect a type from a module checked before Debug itself.
+     Skip derivation entirely when Debug is absent from the import graph. *)
+  let derive =
+    List.exists
+      (fun (file : Loader.file) -> file.standard && file.name = Some "Debug")
+      files
+  in
   let library = Name_set.of_list (List.map fst library) in
   let rec check interfaces checked = function
     | [] -> invalid_arg "Type_checker: a program has at least one file"
     | [ entry ] ->
         let entry, interface, as_entry =
-          check_file ~runs ~library ~interfaces entry
+          check_file ~runs ~derive ~library ~interfaces entry
         in
         let action, printed = as_entry () in
         {
@@ -7865,7 +7954,7 @@ let check_files ~runs ~library (files : Loader.file list) : program =
             | None -> interfaces);
         }
     | file :: rest ->
-        let file, interface, _ = check_file ~library ~interfaces file in
+        let file, interface, _ = check_file ~derive ~library ~interfaces file in
         check
           (match interface with
           | Some interface ->
@@ -7937,7 +8026,7 @@ let check_examples ~library (program : program) ~module_name
           }
     in
     let imports = by_default @ List.filter_map plain client in
-    let env, _, evidence, _ =
+    let env, _, evidence, _, _ =
       check_declarations ~example_of:module_name
         ~standard:(Name_set.of_list (List.map fst library))
         ~interfaces:program.interfaces
@@ -8051,6 +8140,7 @@ let check_examples ~library (program : program) ~module_name
           effect_declarations = [];
           capabilities = [];
           implementations = [];
+          inspections = [];
           evidence =
             {
               parameters =

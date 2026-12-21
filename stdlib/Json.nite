@@ -19,6 +19,7 @@ module Json exposing
   )
 
 import Char
+import Debug
 import Int
 import List
 import Option exposing (Option(..))
@@ -49,6 +50,8 @@ type Value =
 ## Json.parse("1E+400") |> Result.map(Json.to_string) == Ok("1E+400")
 ## ```
 type Decimal = Decimal(String)
+
+implement Debug.Inspectable for Decimal = spelling
 
 ## The original number, including the sign, trailing zeros and exponent.
 ##

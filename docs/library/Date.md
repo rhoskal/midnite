@@ -22,6 +22,7 @@ Write `import Date` or `import Date exposing (Date)`. Dates are
 ```midnite
 type Date
 implement Comparable for Date
+implement Debug.Inspectable for Date
 ```
 
 A day from `0001-01-01` through `9999-12-31`. Gregorian rules apply

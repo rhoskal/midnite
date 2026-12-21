@@ -1093,6 +1093,42 @@ inside it is not written out.
   $ midnite run show.nite
   Report(Some(Rectangle(2.0, 3.5)), -2, True, <function>)
 
+A program can inspect values itself. Rendering the button doesn't invoke
+its callback. Only the explicit write reaches the handler.
+
+  $ midnite run debug/values.nite
+  Deeper(Deeper(Here([['A']])))
+  Row([Group(Row([Item(True)]))])
+  None
+  "\"\n\t\r\\\u{1F}🌙"
+  ['\'', '\\', '\n', '\u{7F}', '🌙']
+  Ok(Array([Number(-0.10E+400), Null]))
+  Pair('A', 65.0)
+  Pair('A', 'A')
+  1
+  2
+  Button(label = "read", click = <function>)
+
+Only Vault chooses what to reveal about its two opaque types. It gets
+the same text as a caller that imports neither Vault nor Debug.
+
+  $ midnite run debug/indirect.nite
+  Note(key = <Vault.Key>, pass = #'Z')
+  Note(key = <Vault.Key>, pass = #'Z')
+  [Some(Note(key = <Vault.Key>, pass = #'Z'))]
+  <Vault.Key>
+  #'Z'
+  'A'
+  A
+
+The limit counts whole characters and applies across the entire value.
+Run on Node's ordinary stack, without the launcher's extra space.
+
+  $ midnite build debug/limits.nite
+  Compiled debug/limits.nite to debug/limits.mjs
+  $ node --input-type=module -e 'import { main } from "./debug/limits.mjs"; console.log(main);'
+  [True, True, True, True, True]
+
 The data of a constructor can have names. A value is then built and matched
 by name, in the order the type declares the names, and a variable with the
 name of a field stands for both. It is printed with the names.
@@ -3633,6 +3669,7 @@ The reference of the standard library comes out of the compiler.
   Clock.md
   Console.md
   Date.md
+  Debug.md
   Env.md
   File.md
   Float.md
@@ -3971,7 +4008,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 365 examples of the standard library are `True`
+  The 372 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

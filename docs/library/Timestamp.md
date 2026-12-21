@@ -24,6 +24,7 @@ To see an instant in a named zone, use `TimeZone.to_local`.
 ```midnite
 type Timestamp
 implement Comparable for Timestamp
+implement Debug.Inspectable for Timestamp
 ```
 
 An instant in years 1 through 9999 UTC. Every day has 86,400 seconds,

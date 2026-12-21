@@ -34,6 +34,12 @@ type helper =
   | Float_to_string
       (** [$float_to_string(value)]: a [Float] as text, always with a decimal
           point or an exponent. *)
+  | Show_literal
+      (** [$show_literal(value, type)]: the runner's spelling of a primitive
+          value, including quotes for text and a placeholder for functions. *)
+  | Inspect
+      (** [$inspect(printer, value)]: a bounded debug description using the
+          printers selected by the type checker. *)
   | Equal
       (** [$equal(a, b)]: whether two values of one type are built the same way,
           all the way down. The type checker only allows it where nothing inside

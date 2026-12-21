@@ -20,6 +20,7 @@ module Timestamp exposing
 
 import Char
 import Date exposing (Date)
+import Debug
 import List
 import Option exposing (Option(..))
 import Order exposing (Order)
@@ -39,6 +40,7 @@ import Time exposing (Time)
 type Timestamp = Timestamp(date : Date, time : Time)
 
 implement Comparable for Timestamp = compare
+implement Debug.Inspectable for Timestamp = to_string
 
 fun compare(timestamp : Timestamp, ~other : Timestamp) : Order =
   match Order.compare(timestamp.date, ~other = other.date) with

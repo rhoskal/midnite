@@ -654,35 +654,8 @@ let test_runner_shows_declared_types () =
   let script = runner "type Slot<a> = Full(a) | Empty\nmain = Full(1.5)" in
   let suffix =
     {|function $show(value, type, types) {
-  if (type === "Int") {
-    return String(value);
-  }
-  if (type === "Float") {
-    return $float_to_string(value);
-  }
-  if (type === "Bool") {
-    return value ? "True" : "False";
-  }
-  if (type === "String") {
-    const escapes = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-    const escape = (character) =>
-      escapes[character] ??
-      "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
-    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
-  }
-  if (type === "Char") {
-    const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-    const character = String.fromCodePoint(value);
-    const control = value < 0x20 || value === 0x7f;
-    return (
-      "'" +
-      (escapes[character] ??
-        (control ? "\\u{" + value.toString(16).toUpperCase() + "}" : character)) +
-      "'"
-    );
-  }
-  if (type === "Function") {
-    return "<function>";
+  if (typeof type === "string") {
+    return $show_literal(value, type);
   }
   if (type[0] === "List") {
     const elements = [];
@@ -729,6 +702,27 @@ let shown source =
   String.trim (find 0)
 
 let shows expected source () = check string source expected (shown source)
+
+let test_debug_printers () =
+  let data =
+    "type Box = Box(Inner)\ntype Inner = Inner(Int)\ntype Other = Other\n"
+  in
+  let without = data ^ "main = Box(Inner(1))" in
+  let outputs source = modules [ ("test.nite", source) ] in
+  check
+    (list (pair string string))
+    "an unused import generates nothing" (outputs without)
+    (outputs ("import Debug\n" ^ without));
+  let used =
+    javascript
+      ("import Debug\n" ^ data ^ "main = Debug.to_string(Box(Inner(1)))")
+  in
+  check bool "the outer type" true (contains "function $inspect$Box(" used);
+  check bool "a field" true (contains "function $inspect$Inner(" used);
+  check bool "an unrelated type" false (contains "$inspect$Other" used);
+  check bool "ordinary JSON users don't need the debug runtime" false
+    (List.mem_assoc "midnite/Debug.mjs"
+       (outputs "import Json\nmain = Json.to_string(Json.int(1))"))
 
 let test_module_has_no_show () =
   check bool "the module does not print" false
@@ -5607,6 +5601,8 @@ export { main };
             test_runner_leaves_node_names_to_the_program;
           test_case "writes a declared type the way Midnite does" `Quick
             test_runner_shows_declared_types;
+          test_case "Debug only emits printers reachable from a use" `Quick
+            test_debug_printers;
           test_case "the helper for that is only in runners that need it" `Quick
             test_module_has_no_show;
           test_case "prints a String as it is and a list the way it is written"

@@ -19,6 +19,7 @@ identifies an instant instead.
 ```midnite
 type Time
 implement Comparable for Time
+implement Debug.Inspectable for Time
 ```
 
 A clock reading from `00:00` through `23:59:59.999999999`.

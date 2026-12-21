@@ -1,7 +1,7 @@
-(** Resolving a constraint to a pure function. Each type constructor has at most
-    one implementation of a given constraint. Looking up an implementation can
-    only ask about immediate type arguments, so resolution terminates even for a
-    recursive type. *)
+(** Resolving a constraint to an implementation. Each type constructor has at
+    most one implementation of a given constraint. Looking up an implementation
+    can only ask about immediate type arguments, so resolution terminates even
+    for a recursive type. *)
 
 open Common
 
@@ -25,15 +25,32 @@ val head : Types.t -> string * Types.t list
 (** The name and arguments of a resolved named or primitive type, used as the
     implementation key both at a declaration and at a use. *)
 
-val find : instance list -> Types.need -> string -> instance option
+type instances
+(** The implementations available in one file, indexed by type constructor. *)
+
+val empty : inspectable:Types.need -> instances
+(** Start a file with its spelling of the standard [Debug.Inspectable]. *)
+
+val inspectable : instances -> Types.need
+(** The standard constraint, not a same-named user constraint. *)
+
+val add : instances -> instance -> instances
+(** Register an imported, explicit or automatic implementation. *)
+
+val find : instances -> Types.need -> string -> instance option
 (** The implementation for a constraint and type constructor, if declared. *)
 
 val requirements :
-  has_equality:(string -> bool) -> instance list -> Types.requirements
+  has_equality:(string -> bool) -> instances -> Types.requirements
 (** The requirements used both in ordinary unification and at comparisons. *)
+
+(** How to display an indivisible value. A closure is never called. *)
+type literal = Integer | Real | Text | Character | Boolean | Closure
 
 type argument =
   | Primitive  (** The built-in ordering of numbers, characters and strings. *)
+  | Inspect of literal  (** Display a value of a built-in type. *)
+  | Elements of argument  (** Display a list with this element printer. *)
   | Bound of int
       (** A parameter of an enclosing function or a local binding. *)
   | Let of (int * argument) list * argument
@@ -43,7 +60,7 @@ type argument =
       from_module : string option;
       provider : string;
       arguments : argument list;
-    }  (** A declared implementation, with evidence for its own constraints. *)
+    }  (** A named implementation, with evidence for its own constraints. *)
 
 type t = {
   parameters : (Location.t * int list) list;
@@ -82,7 +99,6 @@ val ask :
 (** Remember a use, the function scopes in which it can find evidence, and the
     names of the enclosing declarations, innermost first. *)
 
-val resolve :
-  pending -> instance list -> mention:(string -> string -> unit) -> t
+val resolve : pending -> instances -> mention:(string -> string -> unit) -> t
 (** Supply all implicit arguments. [mention owner provider] records the same
     initialization dependency as an explicit use of [provider] by [owner]. *)

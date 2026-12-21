@@ -8,6 +8,8 @@ type helper =
   | To_int
   | Round
   | Float_to_string
+  | Show_literal
+  | Inspect
   | Equal
   | Empty
   | Cons
@@ -58,7 +60,7 @@ type helper =
 let all =
   [
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
-    Equal; Empty; Cons; List;
+    Show_literal; Inspect; Equal; Empty; Cons; List;
     Append; Length; Offset; Take; Drop; Split; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
@@ -80,6 +82,8 @@ let name helper =
   | To_int -> "$int"
   | Round -> "$round"
   | Float_to_string -> "$float_to_string"
+  | Show_literal -> "$show_literal"
+  | Inspect -> "$inspect"
   | Equal -> "$equal"
   | Empty -> "$empty"
   | Cons -> "$cons"
@@ -132,6 +136,8 @@ let requires helper =
   | Checked | To_int | Is_int -> [ In_range ]
   | Div | Pow -> [ Checked ]
   | Round -> [ To_int ]
+  | Show_literal -> [ Float_to_string ]
+  | Inspect -> [ Show_literal ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
   | Take | Drop -> [ Offset ]
@@ -247,6 +253,95 @@ let source helper =
       {|function $float_to_string(value) {
   const text = String(value);
   return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
+}
+|}
+  | Show_literal ->
+      (* The runner and Debug agree on the spellings of leaves, not on
+         visibility or how to traverse a declared type. *)
+      {|function $show_literal(value, type) {
+  if (type === "Int") {
+    return String(value);
+  }
+  if (type === "Float") {
+    return $float_to_string(value);
+  }
+  if (type === "Bool") {
+    return value ? "True" : "False";
+  }
+  if (type === "String") {
+    const escapes = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+    const escape = (character) =>
+      escapes[character] ??
+      "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
+    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
+  }
+  if (type === "Char") {
+    const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
+    const character = String.fromCodePoint(value);
+    const control = value < 0x20 || value === 0x7f;
+    return (
+      "'" +
+      (escapes[character] ??
+        (control ? "\\u{" + value.toString(16).toUpperCase() + "}" : character)) +
+      "'"
+    );
+  }
+  return "<function>";
+}
+|}
+  | Inspect ->
+      (* A printer is a literal type, a singleton array of the element
+         printer, or a function describing just one constructor. A view
+         supplied by a module returns text instead. Test the evidence, not
+         the representation of the value. Keep one budget across all parts
+         and a work stack rather than the host's call stack. *)
+      {|function $inspect(printer, value) {
+  const pending = [[printer, value]];
+  let left = 16384;
+  let output = "";
+  while (pending.length !== 0) {
+    if (left === 0) return output + "…";
+    const step = pending.pop();
+    let text;
+    if (typeof step === "string") {
+      text = step;
+    } else {
+      const [format, item, tail] = step;
+      if (typeof format === "string") {
+        // At most two UTF-16 units per remaining scalar. Don't escape a
+        // whole large string just to take a prefix of its spelling.
+        const part = format === "String" ? item.slice(0, 2 * left) : item;
+        text = $show_literal(part, format);
+      } else if (Array.isArray(format)) {
+        if (item.$ === "[]") {
+          text = tail ? "]" : "[]";
+        } else {
+          text = tail ? ", " : "[";
+          pending.push([format, item.$1, true], [format[0], item.$0]);
+        }
+      } else {
+        const view = format(item);
+        if (typeof view === "string") {
+          text = view;
+        } else {
+          const [parts, names] = view;
+          text = item.$ + "(";
+          pending.push(")");
+          for (let i = parts.length - 1; i >= 0; i--) {
+            pending.push([parts[i], item["$" + i]]);
+            if (names) pending.push(names[i] + " = ");
+            if (i > 0) pending.push(", ");
+          }
+        }
+      }
+    }
+    for (const character of text) {
+      if (left === 0) return output + "…";
+      output += character;
+      left--;
+    }
+  }
+  return output;
 }
 |}
   | Equal ->

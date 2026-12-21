@@ -1,0 +1,16 @@
+module Vault exposing (Key, Ticket, Note(..), sample, inside)
+
+import Debug as D exposing (Inspectable)
+
+type Key = Key(raw : String)
+type Ticket<a> = Ticket(id : a, key : Key)
+type Note = Note(key : Key, pass : Ticket<Char>)
+
+implement Inspectable for Ticket<a> where a : Inspectable = describe
+
+# Computing inside needs prefix, through both a generated and a custom view.
+inside = D.to_string(sample)
+key = Key(raw = "secret")
+sample = Note(key, pass = Ticket(id = 'Z', key))
+fun describe(ticket) = prefix <> D.to_string(ticket.id)
+prefix = "#"

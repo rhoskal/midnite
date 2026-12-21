@@ -1826,6 +1826,112 @@ let () =
                 a Bool"
                "import Bitwise\nmain = Bitwise.bnot(True)");
         ] );
+      ( "debug descriptions",
+        [
+          test_case "Debug needs an import" `Quick
+            (rejects "1:8: the module `Debug` is not imported"
+               "main = Debug.to_string(42)");
+          test_case "to_string is a constrained function" `Quick
+            (library_functions "Debug"
+               [ ("to_string", "(a) -> String where a : Debug.Inspectable") ]);
+          test_case "data needs its parts, functions need no printer for theirs"
+            `Quick
+            (signatures
+               [
+                 "fun show(x : a) : String where a : Debug.Inspectable";
+                 "fun show_fn(f : (a) -> b) : String";
+                 "main : String";
+               ]
+               "import Debug\n\
+                fun show(x) = Debug.to_string(Some([x]))\n\
+                fun show_fn(f : (a) -> b) = Debug.to_string(f)\n\
+                main = show(1)");
+          test_case "a written variable needs a constraint" `Quick
+            (hints
+               "add `where a : Debug.Inspectable` to the signature of `show`"
+               "import Debug\nfun show(x : a) = Debug.to_string(x)\nmain=1");
+          test_case "None needs a type" `Quick
+            (hints "an annotation has to say, as in `x : Option<Int>`"
+               "import Debug\nmain = Debug.to_string(None)");
+          test_case "an empty list needs a type, even through an alias" `Quick
+            (hints "an annotation has to say, as in `x : List<Int>`"
+               "import Debug as D\nmain = D.to_string([])");
+          test_case "Ok alone does not choose an error type" `Quick
+            (hints "an annotation has to say, as in `x : Result<Int, Int>`"
+               "import Debug\nmain = Debug.to_string(Ok(3))");
+          test_case "no override for ordinary data" `Quick
+            (rejects
+               "3:33: only a type exposed without its constructors can \
+                implement `Debug.Inspectable`"
+               "import Debug\n\
+                type Box = Box(Int)\n\
+                implement Debug.Inspectable for Box = text\n\
+                fun text(x) = \"box\"\n\
+                main=0");
+          test_case "only the owner can supply a view" `Quick
+            (files_hint
+               "only the module that declares an opaque type can choose its \
+                debug description"
+               [
+                 ("Box.nite", "module Box exposing (Box)\ntype Box = Hidden");
+                 ( "main.nite",
+                   "import Box\n\
+                    import Debug\n\
+                    implement Debug.Inspectable for Box.Box = describe\n\
+                    fun describe(_) = \"override\"\n\
+                    main = 1" );
+               ]);
+          test_case "an opaque type needs no printer for hidden data" `Quick
+            (files_have_signatures
+               [ "type Box<a> = Box(a)"; "fun show(b : Box<a>) : String" ]
+               [
+                 ( "Box.nite",
+                   "module Box exposing (Box)\n\
+                    import Debug\n\
+                    type Box<a> = Box(a)\n\
+                    fun show(b : Box<a>) = Debug.to_string(b)" );
+               ]);
+          test_case "a custom view cannot require more than inspection" `Quick
+            (files_reject
+               "Box.nite:4:46: an implementation of `D.Inspectable` can \
+                require only `D.Inspectable`"
+               [
+                 ( "Box.nite",
+                   "module Box exposing (Box)\n\
+                    import Debug as D\n\
+                    type Box<a> = Box(a)\n\
+                    implement D.Inspectable for Box<a> where a : Eq = text\n\
+                    fun text(x) = \"box\"" );
+               ]);
+          test_case "a custom view must be pure" `Quick
+            (files_reject
+               "Box.nite:5:39: this needs `Clock.Read`, which the signature \
+                does not allow"
+               [
+                 ( "Box.nite",
+                   "module Box exposing (Box)\n\
+                    import Debug\n\
+                    import Clock\n\
+                    type Box = Box\n\
+                    implement Debug.Inspectable for Box = text\n\
+                    fun text(_) = Int.to_string(Clock.now())" );
+               ]);
+          test_case "a generated view can close an initialization cycle" `Quick
+            (files_reject
+               "Box.nite:7:1: these values are defined in terms of each other: \
+                `main`, `title`"
+               [
+                 ( "Box.nite",
+                   "module Box exposing (Box, main)\n\
+                    import Debug\n\
+                    type Box = Box\n\
+                    type Outer = Outer(Box)\n\
+                    implement Debug.Inspectable for Box = text\n\
+                    fun text(_) = title\n\
+                    main = Debug.to_string(Outer(Box))\n\
+                    title = main" );
+               ]);
+        ] );
       ( "calendar dates",
         [
           test_case "Date needs an import" `Quick

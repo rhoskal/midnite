@@ -1,0 +1,8 @@
+module Report exposing (sample, inside, show)
+
+import Vault as V
+import Debug
+
+sample = V.sample
+inside = V.inside
+fun show(value) = Debug.to_string(value)
