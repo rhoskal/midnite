@@ -14,15 +14,18 @@ fun same?() =
   List.map(["empty", "missing", "blocked", "small"], File.read) ==
     [Ok(""), Err(File.Missing("missing")), Err(File.Denied("blocked")), Ok("small")]
 
-# Issue both reads and the create without waiting for any reply. The create
-# must run after the first read has finished and before the next starts.
+# The create must wait for earlier inspections and reads. Later ones
+# must see the new file, even with more jobs than channel slots.
 fun ordered?() =
   let
+    fun absent() = File.kind("out") == Err(File.Missing("out"))
     fun before() = File.read("out") == Err(File.Missing("out"))
     fun make() = File.create("out", ~contents = "new") == Ok(Unit)
+    fun present() = File.kind("out") == Ok(File.Regular)
     fun after() = File.read("out") == Ok("new")
+    steps = [absent, before, make, present, after]
   in
-  Task.map([before, make, after], fn (step) -> step(), ~limit = 3) == [True, True, True]
+  Task.map(steps, fn (step) -> step(), ~limit = 5) == [True, True, True, True, True]
 
 # Fill all four slots in the file channel before the other job wins.
 # The first four writes must finish in order, the fifth must not start.

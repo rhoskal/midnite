@@ -13,6 +13,13 @@ let problem =
   in
   testable (fun out error -> Format.pp_print_string out (name error)) ( = )
 
+let kinds =
+  let show out = function
+    | Regular -> Format.pp_print_string out "Regular"
+    | Directory -> Format.pp_print_string out "Directory"
+  in
+  check (result (testable show ( = )) problem)
+
 let reads = check (result string problem)
 let lists = check (result (Alcotest.list string) problem)
 let writes = check (result unit problem)
@@ -84,6 +91,7 @@ let separate () =
       writes "read only" (Error Denied) (write files "in/one" ~contents:"");
       writes "write" (Ok ()) (write files "out/result" ~contents:"x");
       reads "write only" (Error Denied) (read files "out/result");
+      kinds "write only" (Error Denied) (kind files "out/result");
       lists "no listing either" (Error Denied) (list files "out"));
   check string "old suffix removed" "x" (get "out/result")
 
@@ -92,6 +100,10 @@ let exact () =
   with_grants ~read:all ~write:all (fun files ->
       reads "one" (Ok "first") (read files "in/one");
       lists "not the directory" (Error Denied) (list files "in");
+      kinds "not the parent" (Error Denied) (kind files "in");
+      kinds "exact name" (Ok Regular) (kind files "./in/one");
+      kinds "new" (Error Missing) (kind files "in/new");
+      kinds "not a sibling" (Error Denied) (kind files "in/news");
       reads "new" (Error Missing) (read files "in/new");
       writes "only one name" (Error Denied) (write files "in/news" ~contents:"");
       writes "new" (Ok ()) (write files "in/new" ~contents:"");
@@ -99,11 +111,37 @@ let exact () =
       check int "private file" 0 ((Unix.stat "in/new").st_perm land 0o077);
       Unix.mkdir "another name" 0o700;
       put "another name/one" "no";
+      kinds "still the same name" (Ok Directory) (kind files "another name");
+      kinds "no widening" (Error Denied) (kind files "another name/one");
       lists "no widening" (Error Denied) (list files "another name");
       reads "no widening" (Error Denied) (read files "another name/one");
       writes "no widening" (Error Denied)
         (write files "another name/two" ~contents:"");
       cannot_create files "another name/two" Denied)
+
+let inspection () =
+  put "in/image" "\xff";
+  Unix.mkdir "in/sub" 0o700;
+  with_grants ~read:[ "in" ] ~write:[] (fun files ->
+      List.iter
+        (fun path -> kinds path (Ok Directory) (kind files path))
+        [ "in"; "in/sub"; "in/sub/"; "in/sub/.." ];
+      List.iter
+        (fun path -> kinds path (Error NotDirectory) (kind files path))
+        [ "in/one/"; "in/one/."; "in/one/child" ];
+      kinds "missing parent" (Error Missing) (kind files "in/no/child");
+      kinds "binary" (Ok Regular) (kind files "in/image");
+      reads "not text" (Error InvalidUtf8) (read files "in/image");
+      Unix.chmod "in/image" 0;
+      kinds "no content permission needed" (Ok Regular) (kind files "in/image");
+      Unix.unlink "in/image";
+      kinds "disappeared" (Error Missing) (kind files "in/image");
+      Unix.symlink "../outside" "in/image";
+      kinds "now a link" (Error Denied) (kind files "in/image");
+      reads "inspect did not grant access" (Error Denied)
+        (read files "in/image"));
+  with_grants ~read:[ "in/no/child" ] ~write:[] (fun files ->
+      kinds "cannot pin parent" (Error Denied) (kind files "in/no/child"))
 
 let exclusive save () =
   let contents = "\xef\xbb\xbf😀\000\r\nlast" in
@@ -250,6 +288,7 @@ let paths () =
       reads "within" (Ok "first") (read files "in/sub/../one");
       List.iter
         (fun path ->
+          kinds path (Error Denied) (kind files path);
           reads path (Error Denied) (read files path);
           lists path (Error Denied) (list files path);
           writes path (Error Denied) (write files path ~contents:"no");
@@ -271,6 +310,7 @@ let links () =
   let check_paths files paths =
     List.iter
       (fun path ->
+        kinds path (Error Denied) (kind files path);
         reads path (Error Denied) (read files path);
         writes path (Error Denied) (write files path ~contents:"no");
         cannot_create files path Denied)
@@ -300,6 +340,7 @@ let replacement () =
       check string "not replaced" "different" (get "in/one");
       creates "original directory" (Ok ()) (create files "in/new" ~contents:"");
       check string "created there" "" (get "moved/new");
+      kinds "pinned directory" (Ok Regular) (kind files "in/new");
       check bool "not in replacement" false (Sys.file_exists "in/new");
       creates "pinned parent and workspace" (Ok ())
         (publish files "in/ready" ~contents:"");
@@ -314,6 +355,7 @@ let lifetime () =
   let old = with_grants ~read:[ "in" ] ~write:[ "in" ] Fun.id in
   (* Even if a later invocation reuses the descriptor numbers. *)
   with_grants ~read:[ "." ] ~write:[ "." ] (fun _ ->
+      kinds "released inspection" (Error Denied) (kind old "in");
       reads "released read" (Error Denied) (read old "in/outside");
       writes "released write" (Error Denied)
         (write old "in/outside" ~contents:"no");
@@ -363,6 +405,7 @@ let () =
           case "denied by default" denied;
           case "independent read and write" separate;
           case "exact files, including new ones" exact;
+          case "inspect without opening the file" inspection;
           case "create without reading or replacing" (exclusive create);
           case "competing creators" (competing_creators create);
           case "publish without reading or replacing" (exclusive publish);

@@ -128,6 +128,7 @@ type helper =
           reply text, [error] the reason for failure, including denial without a
           channel. The runner has no grants to interpret. *)
   | Env_get  (** [$env_get(name)]: the host answer for [Env.get]. *)
+  | File_kind  (** [$file_kind(path)]: the host answer for [File.kind]. *)
   | File_list  (** [$file_list(directory)]: the host answer for [File.list]. *)
   | File_read  (** [$file_read(path)]: the host answer for [File.read]. *)
   | File_write

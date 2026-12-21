@@ -36,6 +36,12 @@ static enum entry inspect(value parent, value name, int creating)
     return REGULAR;
 }
 
+/* A missing name raises ENOENT. Only a regular file gives false. */
+CAMLprim value midnite_is_directory_at(value parent, value name)
+{
+    return Val_bool(inspect(parent, name, 0) == DIRECTORY);
+}
+
 CAMLprim value midnite_directory_at(value parent, value name)
 {
     if (inspect(parent, name, 0) != DIRECTORY)

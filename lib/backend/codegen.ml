@@ -1843,17 +1843,18 @@ let shown_types (printed : Type_checker.printed_type list)
                     printed.built_by) ))
        printed)
 
-(* The source of the helpers [needs] and of the ones that they require. *)
-let helpers_for (needs : Runtime.helper list) : Js.stmt list =
+(* The requested helpers and their dependencies, in definition order. *)
+let helpers_for needs =
   let rec with_required needed helper =
     if List.mem helper needed then needed
     else
       List.fold_left with_required (helper :: needed) (Runtime.requires helper)
   in
   let needed = List.fold_left with_required [] needs in
-  Runtime.all
-  |> List.filter (fun helper -> List.mem helper needed)
-  |> List.map (fun helper -> Js.Raw (Runtime.source helper))
+  List.filter (fun helper -> List.mem helper needed) Runtime.all
+
+let helper_sources helpers =
+  List.map (fun helper -> Js.Raw (Runtime.source helper)) helpers
 
 (* What the runner calls the ES module of the entry. *)
 let entry_namespace = "$entry"
@@ -1898,7 +1899,8 @@ let print_main ~entry (checked : Type_checker.program) =
          "Prints the `main` of a program that the Midnite compiler made.";
        Js.Import [ (entry_namespace, "./" ^ entry) ];
      ]
-    @ helpers_for needs @ helpers
+    @ helper_sources (helpers_for needs)
+    @ helpers
     @ [
         Js.Evaluate
           (Js.Call (Js.Member (Js.Ident "console", "log"), [ printed ]));
@@ -1932,6 +1934,11 @@ let providers =
     ( "Env.Read",
       { library = [ "Env"; "Result" ]; answers = [ ("get", Runtime.Env_get) ] }
     );
+    ( "File.Inspect",
+      {
+        library = [ "File"; "Result" ];
+        answers = [ ("kind", Runtime.File_kind) ];
+      } );
     ( "File.Read",
       {
         library = [ "File"; "Result" ];
@@ -1983,24 +1990,23 @@ let run_main ~entry (action : Type_checker.action) =
     :: (List.concat_map (fun (_, provider) -> provider.library) selected
        |> List.sort_uniq String.compare)
   in
+  let helpers =
+    let answers =
+      List.concat_map
+        (fun (_, provider) -> List.map snd provider.answers)
+        selected
+    in
+    if selected = [] then [] else helpers_for (Runtime.Run :: answers)
+  in
   let imports =
-    let needs group = List.mem_assoc group selected in
-    let input = needs "Console.Read" in
-    (if input || needs "Console.Write" then [ ("$fs", "node:fs") ] else [])
+    let needs helper = List.mem helper helpers in
+    let input = needs Runtime.Line_reader in
+    (if input || needs Runtime.Write_line then [ ("$fs", "node:fs") ] else [])
     @ (if input then [ ("$tty", "node:tty") ] else [])
-    @ (if
-         input || needs "File.Read" || needs "File.Write" || needs "File.Create"
-         || needs "File.Publish" || needs "Env.Read"
-       then [ ("$net", "node:net") ]
+    @ (if input || needs Runtime.Host_request then [ ("$net", "node:net") ]
        else [])
     @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
   in
-  let helpers =
-    List.concat_map
-      (fun (_, provider) -> List.map snd provider.answers)
-      selected
-  in
-  let helpers = if selected = [] then helpers else Runtime.Run :: helpers in
   let frame =
     let group (name, provider) =
       let answer (_, helper) =
@@ -2039,7 +2045,7 @@ let run_main ~entry (action : Type_checker.action) =
            :: ("$worker", "node:worker_threads")
            :: imports);
        ]
-      @ helpers_for helpers
+      @ helper_sources helpers
       @ [
           Js.Const ("$exit", answer);
           Js.If
@@ -2124,7 +2130,7 @@ let examples_runner (examples : Type_checker.examples list) =
               (namespace, "./" ^ examples_file examples.of_module))
             numbered);
      ]
-    @ helpers_for [ Runtime.Float_to_string ]
+    @ helper_sources (helpers_for [ Runtime.Float_to_string ])
     @ [ Js.Raw show ]
     (* The types that the sides of the examples of a module are made of, by
        the names that those examples write them with. *)

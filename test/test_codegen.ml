@@ -578,7 +578,7 @@ let test_file_frames () =
   let frame group =
     let source =
       Printf.sprintf
-        "import File as Disk exposing (Read, Write, Create, Publish)\n\
+        "import File as Disk exposing (Inspect, Read, Write, Create, Publish)\n\
          import Cli\n\
          fun start() uses %s : Cli.Exit = Cli.Success\n\
          main = Cli.program(start)"
@@ -594,10 +594,17 @@ let test_file_frames () =
       (contains "$worker.workerData" script);
     script
   in
-  let read = frame "Read"
+  let inspect = frame "Inspect"
+  and read = frame "Read"
   and write = frame "Write"
   and create = frame "Create"
   and publish = frame "Publish" in
+  check bool "inspect group" true
+    (contains {|"File.Inspect": [$file_kind]|} inspect);
+  check bool "inspect sends just a path" true
+    (contains {|$host_request("K", path, ""|} inspect);
+  check bool "no listing" false (contains "$file_list" inspect);
+  check bool "no inspection" false (contains "$file_kind" read);
   check bool "both operations, in declaration order" true
     (contains {|"File.Read": [$file_list, $file_read]|} read);
   check bool "a listing makes a list" true (contains "function $list(" read);
@@ -621,7 +628,7 @@ let test_file_frames () =
       check bool "a channel" true (contains "node:net" script);
       check bool "no reader" false (contains "$file_read" script);
       check bool "no replacement" false (contains "$file_write" script))
-    [ create; publish ]
+    [ inspect; create; publish ]
 
 (* The runner is a module of its own, so it shares no name with the program:
    whatever the program defines, the runner reaches [console] all the same. *)

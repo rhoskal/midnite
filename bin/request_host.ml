@@ -10,9 +10,12 @@ let reason = function
   | ReadFailed -> "ReadFailed"
   | WriteFailed -> "WriteFailed"
 
+let kind = function Files.Regular -> "Regular" | Directory -> "Directory"
+
 type change = Write | Create | Publish
 
 type operation =
+  | Kind of string
   | List of string
   | Read of string
   | Change of change * string * string
@@ -35,6 +38,7 @@ let request input =
   in
   let operation =
     match (code, length) with
+    | 'K', 0 -> Kind (name ())
     | 'L', 0 -> List (name ())
     | 'R', 0 -> Read (name ())
     | 'W', _ -> change Write
@@ -65,6 +69,7 @@ let answer files ~env operation =
   in
   match operation with
   | Getenv name -> environment env name
+  | Kind path -> file (Result.map kind (Files.kind files path))
   | List path ->
       (* A listing can separate names with NUL, never part of a name. *)
       file (Result.map (String.concat "\000") (Files.list files path))
@@ -139,7 +144,7 @@ let dispatch files ~env input output =
         | Change _ ->
             Mutex.protect lock (fun () -> wait_while (fun () -> !pending > 0));
             send job
-        | List _ | Read _ | Getenv _ ->
+        | Kind _ | List _ | Read _ | Getenv _ ->
             Mutex.protect lock (fun () ->
                 wait_while (fun () -> !pending = width);
                 if !pending = List.length !workers then
