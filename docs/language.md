@@ -1571,12 +1571,16 @@ one so the output has a directory of its own. Production commands never
 discover tests.
 
 All selected entries must compile before execution. Tests run sequentially
-with Node.js, by module name and then in header order. A failed check or
-runtime error in one test doesn't prevent later tests from running. A
-failure during module initialisation stops the run. The exit status is `0`
-on success, `1` for failed tests or examples, `123` for a compilation,
-discovery or runner error, `124` for a command-line parsing error and `130`
-on interrupt. A missing or incomplete report is a runner error, not a pass.
+with Node.js, by module name and then in header order. Each suite has its
+own modules: even when two suites run in the same process, each initialises
+its own copy of a shared fixture. A failed check or runtime error in one
+test doesn't prevent later tests from running. A failure during module
+initialisation stops the run.
+
+The exit status is `0` on success, `1` for failed tests or examples, `123`
+for a compilation, discovery or runner error, `124` for a command-line
+parsing error and `130` on interrupt. A missing or incomplete report is a
+runner error, not a pass.
 An empty project or unmatched filter is an error. An explicit file with
 nothing to run still succeeds.
 

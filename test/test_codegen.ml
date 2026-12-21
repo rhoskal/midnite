@@ -728,12 +728,17 @@ let test_runner_brings_the_float_helper () =
    turns what goes wrong there into one line. *)
 let test_launcher_asks_for_a_stack () =
   check int "megabytes" 256 Codegen.stack_megabytes;
+  check bool "the program gets the channel and its own arguments" true
+    (contains
+       "launch({ channel: Number(process.argv[3]), args: process.argv.slice(4) \
+        })"
+       Codegen.launcher);
   check bool "the thread gets them" true
     (contains
        {|const program = new Worker(process.argv[2], {
-  workerData: { channel: Number(process.argv[3]), args: process.argv.slice(4) },
-  resourceLimits: { stackSizeMb: 256 },
-});|}
+    workerData,
+    resourceLimits: { stackSizeMb: 256 },
+  });|}
        Codegen.launcher)
 
 let test_launcher_reports_failures () =
@@ -977,6 +982,26 @@ fun inc(x) = x + 1|}
   check bool "first example" true (contains "f(1n)" js);
   check bool "second example" true (contains "f(2n)" js);
   check bool "no continuation in either" false (contains "function*" js)
+
+let test_check_sequence () =
+  let batch label : Codegen.checks =
+    { runner = "run " ^ label; modules = [ ("Data/Point.mjs", label) ] }
+  in
+  let combined = Codegen.sequence [ batch "one"; batch "two" ] in
+  check bool "the test launcher supplies no host arguments" false
+    (contains "process.argv[3]" combined.launcher);
+  check
+    (list (pair string string))
+    "identical names have distinct module URLs"
+    [
+      ("0/midnite-checks.mjs", "run one");
+      ("0/Data/Point.mjs", "one");
+      ("1/midnite-checks.mjs", "run two");
+      ("1/Data/Point.mjs", "two");
+    ]
+    combined.files;
+  check bool "each entry finishes before the next loads" true
+    (contains {|await import(`./${index}/midnite-checks.mjs`);|} combined.worker)
 
 let test_examples_runner () =
   let runner = (examples with_examples).runner in
@@ -5530,6 +5555,8 @@ export { main };
         ] );
       ( "runner",
         [
+          test_case "runs independent test entries in order" `Quick
+            test_check_sequence;
           test_case "prints main according to its type" `Quick
             test_runner_prints_main;
           test_case "runs a command through Cli" `Quick test_run_command;

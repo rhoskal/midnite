@@ -24,7 +24,7 @@ let run file read write env args : (unit, string) result =
   match Cli.one_file compiled.modules with
   | Some message -> Error message
   | None -> (
-      let* status, _ =
+      let* status =
         Cli.run_node
           ~allow_read:(inputs [ "File.Inspect"; "File.Read" ] read)
           ~allow_write:

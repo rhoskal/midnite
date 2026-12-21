@@ -37,23 +37,24 @@ let outcome kind = function
 
 (* A successful exit alone doesn't say that a single case ran. Require a
    complete, ordered report before attributing any result to a source line. *)
-let failures ~kind cases output =
-  let rec read index failed = function
-    | [ "" ] when index = Array.length cases -> Some (List.rev failed)
-    | line :: rest when index < Array.length cases -> (
+let failures ~kind cases input =
+  let rec read index failed =
+    match In_channel.input_line input with
+    | Some "" when index = Array.length cases -> Some (List.rev failed)
+    | Some line when index < Array.length cases -> (
         match String.split_on_char '\t' line with
         | number :: fields
           when number = string_of_int index && not (List.mem "" fields) -> (
             let case = cases.(index) in
             match outcome (kind case) fields with
-            | Some Passed -> read (index + 1) failed rest
+            | Some Passed -> read (index + 1) failed
             | Some (Failed failure) ->
-                read (index + 1) ((case, failure) :: failed) rest
+                read (index + 1) ((case, failure) :: failed)
             | None -> None)
         | _ -> None)
     | _ -> None
   in
-  read 0 [] (String.split_on_char '\n' output)
+  read 0 []
 
 let report location { message; details } =
   Cli.report { location; message; hint = None };
@@ -68,31 +69,74 @@ let report_test (test : Type_checker.test) failure =
 
 let report_example (example : Type_checker.example) = report example.written_at
 
-let run_batch ~kind ~what report { cases; compiled } =
-  let* status, output =
-    Cli.run_node ~capture:true ~runner:compiled.runner compiled.modules
-  in
-  if status = 130 then exit 130
-  else if status <> 0 then
-    Error (Printf.sprintf "could not run %s (exit code %d)" what status)
-  else
-    match failures ~kind cases output with
-    | None -> Error ("incomplete or invalid report from the runner for " ^ what)
-    | Some failed ->
+(* A suite and a batch of examples have different kinds of cases. Keep the
+   reader that knows those cases with the code that will report them. *)
+type job = {
+  what : string;
+  checks : Backend.Codegen.checks;
+  read : In_channel.t -> (unit -> unit) option;
+}
+
+let job ~kind ~what ~report ~finish { cases; compiled } =
+  let read input =
+    Option.map
+      (fun failed () ->
         List.iter (fun (case, failure) -> report case failure) failed;
         flush stderr;
-        Ok (List.length failed)
+        finish (Array.length cases) (List.length failed))
+      (failures ~kind cases input)
+  in
+  { what; checks = compiled; read }
+
+(* Release a complete report as soon as it arrives, except for the last:
+   that one also needs a clean end of output and a successful exit. *)
+let read_group jobs input =
+  let invalid job =
+    (* Drain the pipe rather than breaking it while the child is writing. *)
+    In_channel.fold_lines (fun () _ -> ()) () input;
+    (job.what, None)
+  in
+  let rec next index = function
+    | [] -> assert false
+    | job :: rest -> (
+        if In_channel.input_line input <> Some ("batch\t" ^ string_of_int index)
+        then invalid job
+        else
+          match job.read input with
+          | None -> invalid job
+          | Some report when rest = [] ->
+              if In_channel.input_line input = None then (job.what, Some report)
+              else invalid job
+          | Some report ->
+              report ();
+              next (index + 1) rest)
+  in
+  next 0 jobs
+
+let run_group jobs =
+  let checks = List.map (fun job -> job.checks) jobs in
+  let* status, (what, report) = Cli.run_checks checks (read_group jobs) in
+  match (status, report) with
+  | 130, _ -> exit 130
+  | 0, Some report -> Ok (report ())
+  | 0, None -> Error ("incomplete or invalid report from the runner for " ^ what)
+  | status, _ ->
+      Error (Printf.sprintf "could not run %s (exit code %d)" what status)
+
+let run_all jobs =
+  (* Bound how many independent module graphs we write to disk at once. *)
+  let limit = 16 in
+  let rec groups = function
+    | [] -> Ok ()
+    | remaining ->
+        let* () = run_group (List.take limit remaining) in
+        groups (List.drop limit remaining)
+  in
+  match List.find_map (fun job -> Cli.one_file job.checks.modules) jobs with
+  | Some message -> Error message
+  | None -> groups jobs
 
 let count n item = Printf.sprintf "%d %s%s" n item (if n = 1 then "" else "s")
-
-let run_all run batches =
-  let rec loop total failed = function
-    | [] -> Ok (total, failed)
-    | batch :: rest ->
-        let* errors = run batch in
-        loop (total + Array.length batch.cases) (failed + errors) rest
-  in
-  loop 0 0 batches
 
 (* Keep the familiar report for [test FILE] without a suite and [--library]. *)
 let examples_only what (total, failed) =
@@ -107,15 +151,21 @@ let examples_only what (total, failed) =
         (if failed = 1 then "is" else "are")
 
 let execute ~verbose plan =
+  let tests = ref (0, 0) and docs = ref (0, 0) in
+  let add counts cases failures =
+    let total, failed = !counts in
+    counts := (total + cases, failed + failures)
+  in
   let suite (batch : Type_checker.test batch) =
     let what = batch.cases.(0).suite in
-    let* failed = run_batch ~kind:(fun _ -> Test) ~what report_test batch in
-    if verbose then
-      Printf.printf "%s  %s  %s\n%!"
-        (if failed = 0 then "PASS" else "FAIL")
-        what
-        (count (Array.length batch.cases) "test");
-    Ok failed
+    let finish cases failed =
+      add tests cases failed;
+      if verbose then
+        Printf.printf "%s  %s  %s\n%!"
+          (if failed = 0 then "PASS" else "FAIL")
+          what (count cases "test")
+    in
+    job ~kind:(fun _ -> Test) ~what ~report:report_test ~finish batch
   in
   let examples =
     let kind (example : Type_checker.example) =
@@ -123,19 +173,13 @@ let execute ~verbose plan =
       | Is_true _ -> Predicate
       | Are_equal _ -> Equality
     in
-    run_batch ~kind ~what:"the documentation examples" report_example
+    job ~kind ~what:"the documentation examples" ~report:report_example
+      ~finish:(add docs)
   in
-  let rec check_files = function
-    | [] -> Ok ()
-    | batch :: rest -> (
-        match Cli.one_file batch.compiled.modules with
-        | None -> check_files rest
-        | Some message -> Error message)
+  let* () =
+    run_all (List.map suite plan.suites @ List.map examples plan.examples)
   in
-  let* () = check_files plan.suites in
-  let* () = check_files plan.examples in
-  let* tests = run_all suite plan.suites in
-  let* docs = run_all examples plan.examples in
+  let tests = !tests and docs = !docs in
   let summary item (total, failed) =
     if total > 0 then Printf.printf "%s passed\n" (count (total - failed) item);
     if failed > 0 then Printf.printf "%s failed\n" (count failed item)
