@@ -56,7 +56,9 @@
     Where there is more to do after it, a generator saves the caller's place,
     including already evaluated operands. [$step] runs through immediate answers
     without a scheduler. In a tail position the request itself can be returned,
-    without a suspended caller.
+    without a suspended caller. A local [fun] whose own invocation is known to
+    be pure needs no such continuation even for an indirect call. Neither a pure
+    enclosing function nor a single pure use establishes this.
 
     A [handle] calls an arrow function for the target with a fresh frame. The
     frame has the enclosing handlers as its parent, and one array of answers for

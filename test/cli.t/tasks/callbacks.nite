@@ -1,0 +1,24 @@
+import Task
+
+effect Counter = fun add(n : Int) : Int end
+
+# Only the enclosing call is pure. The local still needs Counter.
+fun masked(step) : Int =
+  let fun advance(n) = step(n) + 1 in
+  handle advance(1) with | add(n) -> n + 40 end
+
+# The caller, not the function that made advance, supplies the handler.
+fun saved(step) =
+  let fun advance(n) = step(n) + 1 in advance
+
+fun run() =
+  let
+    next = saved(add)
+    fun twice(f) = f(f(1))
+    first = twice(fn (n) -> n + 1)
+  in
+  handle Pair(first, twice(next)) with offset = 10
+  | add(n) -> let Unit = Task.yield() in Pair(n + offset, offset + 1)
+  end
+
+main = Pair(masked(add), Task.simulate(run))

@@ -7252,6 +7252,7 @@ type checked = {
   constraints : (string * (string * need) list) list;
   effect_bounds : (string * (string * string list) list) list;
   main_type : ty option;
+  pure_locals : Location.t list;
   structural_equalities : Location.t list;
   text_orderings : Location.t list;
   field_reads : (Location.t * int) list;
@@ -7836,6 +7837,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       constraints;
       effect_bounds;
       main_type;
+      pure_locals = Effects.pure_locals env.effects;
       structural_equalities;
       text_orderings;
       field_reads = !(env.reads);
@@ -8067,6 +8069,10 @@ let check_examples ~library (program : program) ~module_name
           constraints = [];
           effect_bounds = [];
           main_type = None;
+          pure_locals =
+            List.concat_map
+              (fun (env : env) -> Effects.pure_locals env.effects)
+              envs;
           structural_equalities = List.concat_map compared_by_structure envs;
           text_orderings = List.concat_map ordered_as_text envs;
           field_reads = List.concat_map (fun (env : env) -> !(env.reads)) envs;

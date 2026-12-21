@@ -8,6 +8,8 @@ type scope = {
   mutable given : limit list;
   level : int;
   next : int ref;
+  empty_rows : (variable, unit) Hashtbl.t;
+  local_sources : (Location.t * variable list) list ref;
   covariant : string -> int -> bool;
   mutable locals : (unit -> unit) list;
   mutable pending : (Location.t * Types.t * Types.t) list;
@@ -20,6 +22,8 @@ let create ~covariant =
     level = 0;
     given = [];
     next = ref 0;
+    empty_rows = Hashtbl.create 16;
+    local_sources = ref [];
     covariant;
     locals = [];
     pending = [];
@@ -599,6 +603,35 @@ let contract scope ~parent ~owners ~captures ~inputs conditions =
   in
   (List.map (fun (p, id) -> (id, p)) !parameters, limits @ body)
 
+(* A local function with no fixed requirements can still receive groups
+   from a callback, a written parameter or a capture. Count even sources on
+   masked paths. Projection omits the path from an input to itself. *)
+let note_local scope projection at scheme =
+  let record sources =
+    scope.local_sources := (at, sources) :: !(scope.local_sources)
+  in
+  match scheme.ty with
+  | Function (_, Uses ([], _), _) -> record []
+  | Function (_, Row { id; _ }, _) ->
+      let call = List.assoc id projection in
+      if call.required = [] && not (List.mem id scheme.inputs) then
+        let source (other, bounds) =
+          if List.mem_assoc id bounds.passes_to then Some other else None
+        in
+        record (List.filter_map source projection)
+  | _ -> ()
+
+(* A capture can get its final upper bound as late as the close of its
+   enclosing declaration. Captures share their row with the owner; each use
+   of a generalized arrow gets a fresh row, so a pure use cannot specialize
+   its definition. *)
+let pure_locals scope =
+  List.filter_map
+    (fun (at, sources) ->
+      if List.for_all (Hashtbl.mem scope.empty_rows) sources then Some at
+      else None)
+    !(scope.local_sources)
+
 let finish ?initializing ~parent scope declarations =
   let names, types = List.split declarations in
   let owners =
@@ -639,6 +672,10 @@ let finish ?initializing ~parent scope declarations =
     |> List.sort_uniq Int.compare
   in
   let projection = solve initializing ~keep conditions in
+  List.iter
+    (fun (id, bounds) ->
+      if bounds.allowed = Some [] then Hashtbl.replace scope.empty_rows id ())
+    projection;
   (* A local function has to type-check even if no one calls it. In
      particular the restrictions it places on its captures still hold. *)
   if captures <> [] then begin
@@ -663,6 +700,7 @@ let finish ?initializing ~parent scope declarations =
   List.iter (fun row -> ignore (note parent row)) captured;
   List.map2
     (fun (name : string Frontend.Ast.located) scheme ->
+      if parent.level > 0 then note_local scope projection name.location scheme;
       let written = mentioned scheme.ty in
       let parameters =
         if visible scheme = [] then []
