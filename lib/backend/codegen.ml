@@ -1947,6 +1947,11 @@ let providers =
         library = [ "File"; "Result"; "Unit" ];
         answers = [ ("create", Runtime.File_create) ];
       } );
+    ( "File.Publish",
+      {
+        library = [ "File"; "Result"; "Unit" ];
+        answers = [ ("publish", Runtime.File_publish) ];
+      } );
   ]
 
 let provided =
@@ -1985,7 +1990,7 @@ let run_main ~entry (action : Type_checker.action) =
     @ (if input then [ ("$tty", "node:tty") ] else [])
     @ (if
          input || needs "File.Read" || needs "File.Write" || needs "File.Create"
-         || needs "Env.Read"
+         || needs "File.Publish" || needs "Env.Read"
        then [ ("$net", "node:net") ]
        else [])
     @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots

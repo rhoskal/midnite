@@ -1,0 +1,24 @@
+import Cli
+import File
+import Task
+
+fun ordered?() =
+  let
+    fun before() = File.read("out") == Err(File.Missing("out"))
+    fun send() = File.publish("out", ~contents = "complete") == Ok(Unit)
+    fun after() = File.read("out") == Ok("complete")
+  in
+  Task.map([before, send, after], fn (step) -> step(), ~limit = 3) == [True, True, True]
+
+# Only four requests fit in the channel. Cancellation must drain those
+# and withdraw the fifth before it takes a name.
+fun start() =
+  let
+    fun send(path) = File.publish(path, ~contents = "whole " <> path)
+    fun all() = Task.map(["a", "b", "c", "d", "e"], send, ~limit = 5)
+    fun stop() = let Unit = Task.yield() in []
+  in
+  if ordered?() and Task.race(all, stop) == [] then Cli.Success
+  else Cli.Failure("unexpected publication order")
+
+main = Cli.program(start)

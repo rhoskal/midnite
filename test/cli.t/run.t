@@ -458,6 +458,41 @@ The command reports the collision and leaves every byte intact.
   [1]
   $ cd ..
 
+Publication has a separate handler but the same write grant. Force a
+write failure partway through a large UTF-8 text. The exact name must
+remain free for a retry and nothing else should appear in the directory.
+
+  $ midnite check files/Publish.nite
+  fun start() uses File.Publish : Cli.Exit
+  main : Cli.Program<() uses File.Publish -> Cli.Exit>
+  $ mkdir publication
+  $ cd publication
+  $ midnite run ../files/record_publish.nite
+  Pair(Cli.Success, Some("./report"))
+  $ midnite run ../files/Publish.nite
+  Denied: ./report
+  [1]
+  $ (trap '' XFSZ; ulimit -f 512; midnite run ../files/Publish.nite --allow-write=report)
+  Write failed: ./report
+  [1]
+  $ test -z "$(ls -A)"
+  $ midnite run ../files/Publish.nite --allow-write=report
+  $ midnite run ../files/Publish.nite --allow-write=other
+  Denied: ./report
+  [1]
+  $ (trap '' XFSZ; ulimit -f 512; midnite run ../files/Publish.nite --allow-write=report)
+  Already exists: ./report
+  [1]
+  $ node -e 'process.stdout.write("x" + "😀".repeat(262144))' | cmp - report
+
+Publication orders reads just like other writes. A cancelled job can
+leave complete files from requests already sent, but not from queued ones.
+
+  $ midnite run ../tasks/publish.nite --allow-read=out --allow-write=.
+  $ (for name in a b c d; do printf 'whole %s' "$name" | cmp - "$name" || exit 1; done)
+  $ test ! -e e
+  $ cd ..
+
 Only a directory grant allows listing. Grants can be repeated. Read and
 write stay separate even on a file just created.
 
@@ -3873,7 +3908,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 314 examples of the standard library are `True`
+  The 316 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

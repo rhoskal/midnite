@@ -28,6 +28,7 @@ type grant = {
 
 type t = {
   cwd : string list;
+  workspace : Publication.workspace;
   mutable readable : grant list;
   mutable writable : grant list;
 }
@@ -87,12 +88,15 @@ let pin root ~cwd path =
                 only = Some name;
               })
 
-let with_grants ~read ~write run =
+let with_grants ?workspace ~read ~write run =
+  Publication.with_workspace (if write = [] then None else workspace)
+  @@ fun workspace ->
   (* A connection just for the environment needs no filesystem access. *)
-  if read = [] && write = [] then run { cwd = []; readable = []; writable = [] }
+  if read = [] && write = [] then
+    run { cwd = []; workspace; readable = []; writable = [] }
   else
     let cwd = components ~cwd:[] (Sys.getcwd ()) in
-    let files = { cwd; readable = []; writable = [] } in
+    let files = { cwd; workspace; readable = []; writable = [] } in
     let release () =
       let all = files.readable @ files.writable in
       files.readable <- [];
@@ -157,9 +161,18 @@ let list files path =
       in
       Fun.protect ~finally:(fun () -> Unix.closedir handle) (fun () -> names []))
 
-(* Only EEXIST from the exclusive open is a collision. Keep it distinct
-   from the ordinary file errors handled by [access]. *)
-exception Occupied
+let target files grants path ~failure f =
+  access files grants path ~listing:false ~failure (fun directory rest ->
+      match List.rev rest with
+      | [] -> Error IsDirectory
+      | _ when names_directory path ->
+          using (descend directory rest) (fun _ -> Error IsDirectory)
+      | name :: parents ->
+          let parent = descend directory (List.rev parents) in
+          Fun.protect
+            ~finally:(fun () ->
+              try Unix.close parent with Unix.Unix_error _ -> ())
+            (fun () -> f parent name))
 
 let file files path mode f =
   let grants, failure =
@@ -167,26 +180,18 @@ let file files path mode f =
     | Read -> (files.readable, ReadFailed)
     | Write | Create -> (files.writable, WriteFailed)
   in
-  access files grants path ~listing:false ~failure (fun directory rest ->
-      match List.rev rest with
-      | [] -> Error IsDirectory
-      | _ when names_directory path ->
-          using (descend directory rest) (fun _ -> Error IsDirectory)
-      | name :: parents ->
-          let opened =
-            using
-              (descend directory (List.rev parents))
-              (fun parent ->
-                try file_at parent name mode
-                with Unix.Unix_error (EEXIST, _, _) when mode = Create ->
-                  raise Occupied)
-          in
-          using opened (fun fd ->
-              (* Check the opened file before even truncating it. A hard link
-                 could otherwise change a file outside the granted tree. *)
-              let stat = Unix.fstat fd in
-              if stat.st_kind <> S_REG || stat.st_nlink <> 1 then Error Denied
-              else f fd))
+  target files grants path ~failure (fun parent name ->
+      let opened =
+        try file_at parent name mode
+        with Unix.Unix_error (EEXIST, _, _) when mode = Create ->
+          raise Publication.Occupied
+      in
+      using opened (fun fd ->
+          (* Check the opened file before even truncating it. A hard link
+             could otherwise change a file outside the granted tree. *)
+          let stat = Unix.fstat fd in
+          if stat.st_kind <> S_REG || stat.st_nlink <> 1 then Error Denied
+          else f fd))
 
 let read files path =
   file files path Read (fun fd ->
@@ -219,8 +224,17 @@ let write files path ~contents =
       Unix.ftruncate fd 0;
       write_contents contents fd)
 
-let create files path ~contents =
-  match file files path Create (write_contents contents) with
+let exclusive save =
+  match save () with
   | Ok () -> Ok ()
   | Error error -> Error (CannotCreate error)
-  | exception Occupied -> Error AlreadyExists
+  | exception Publication.Occupied -> Error AlreadyExists
+  | exception Publication.Unavailable -> Error (CannotCreate WriteFailed)
+
+let create files path ~contents =
+  exclusive (fun () -> file files path Create (write_contents contents))
+
+let publish files path ~contents =
+  exclusive @@ fun () ->
+  target files files.writable path ~failure:WriteFailed (fun parent name ->
+      Publication.at files.workspace ~parent ~name (write_contents contents))

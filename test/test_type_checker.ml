@@ -14227,6 +14227,19 @@ main = Cli.program(start)|}
                "2:31: the argument `contents` of `File.create` is passed by \
                 name"
                "import File\nfun save() = File.create(\"a\", \"b\")\nmain = 1");
+          test_case "a file publication names the contents" `Quick
+            (rejects
+               "2:32: the argument `contents` of `File.publish` is passed by \
+                name"
+               "import File\nfun save() = File.publish(\"a\", \"b\")\nmain = 1");
+          test_case "a publish-only signature excludes ordinary creation" `Quick
+            (rejects
+               "3:3: this needs `File.Create`, which the signature does not \
+                allow"
+               "import File\n\
+                fun save() uses File.Publish : Result<Unit, File.CreateError> =\n\
+               \  File.create(\"a\", ~contents = \"b\")\n\
+                main = 1");
           test_case "a create-only signature excludes replacement" `Quick
             (rejects
                "3:3: this needs `File.Write`, which the signature does not \

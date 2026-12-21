@@ -578,7 +578,7 @@ let test_file_frames () =
   let frame group =
     let source =
       Printf.sprintf
-        "import File as Disk exposing (Read, Write, Create)\n\
+        "import File as Disk exposing (Read, Write, Create, Publish)\n\
          import Cli\n\
          fun start() uses %s : Cli.Exit = Cli.Success\n\
          main = Cli.program(start)"
@@ -596,7 +596,8 @@ let test_file_frames () =
   in
   let read = frame "Read"
   and write = frame "Write"
-  and create = frame "Create" in
+  and create = frame "Create"
+  and publish = frame "Publish" in
   check bool "both operations, in declaration order" true
     (contains {|"File.Read": [$file_list, $file_read]|} read);
   check bool "a listing makes a list" true (contains "function $list(" read);
@@ -609,9 +610,18 @@ let test_file_frames () =
   check bool "no creator" false (contains "$file_create" write);
   check bool "create group" true
     (contains {|"File.Create": [$file_create]|} create);
-  check bool "a create has a channel" true (contains "node:net" create);
-  check bool "no reader" false (contains "$file_read" create);
-  check bool "no replacement" false (contains "$file_write" create)
+  check bool "publish group" true
+    (contains {|"File.Publish": [$file_publish]|} publish);
+  check bool "distinct publish request" true
+    (contains {|$host_request("P", path, contents|} publish);
+  check bool "no publisher" false (contains "$file_publish" create);
+  check bool "no creator" false (contains "$file_create" publish);
+  List.iter
+    (fun script ->
+      check bool "a channel" true (contains "node:net" script);
+      check bool "no reader" false (contains "$file_read" script);
+      check bool "no replacement" false (contains "$file_write" script))
+    [ create; publish ]
 
 (* The runner is a module of its own, so it shares no name with the program:
    whatever the program defines, the runner reaches [console] all the same. *)

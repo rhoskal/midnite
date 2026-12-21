@@ -10,17 +10,18 @@ let reason = function
   | ReadFailed -> "ReadFailed"
   | WriteFailed -> "WriteFailed"
 
+type change = Write | Create | Publish
+
 type operation =
   | List of string
   | Read of string
-  | Write of string * string
-  | Create of string * string
+  | Change of change * string * string
   | Getenv of string
 
 type request = { id : int; operation : operation }
 
 (* One reader owns the connection. An identifier and two big-endian byte
-   counts surround the operation letter. Writes and creations carry contents. *)
+   counts surround the operation letter. Only file changes carry contents. *)
 let request input =
   let id = input_binary_int input in
   let code = input_char input in
@@ -28,14 +29,17 @@ let request input =
   let length = input_binary_int input in
   if id < 0 || name_length < 0 || length < 0 then raise End_of_file;
   let name () = really_input_string input name_length in
+  let change kind =
+    let path = name () in
+    Change (kind, path, really_input_string input length)
+  in
   let operation =
     match (code, length) with
     | 'L', 0 -> List (name ())
     | 'R', 0 -> Read (name ())
-    | ('W' | 'C'), _ ->
-        let path = name () in
-        let contents = really_input_string input length in
-        if code = 'W' then Write (path, contents) else Create (path, contents)
+    | 'W', _ -> change Write
+    | 'C', _ -> change Create
+    | 'P', _ -> change Publish
     | 'E', 0 -> Getenv (name ())
     | _ -> raise End_of_file
   in
@@ -54,19 +58,23 @@ let environment env name =
 
 let answer files ~env operation =
   let file = Result.map_error reason in
+  let creation = function
+    | Ok () -> Ok ""
+    | Error Files.AlreadyExists -> Error "AlreadyExists"
+    | Error (Files.CannotCreate error) -> Error (reason error)
+  in
   match operation with
   | Getenv name -> environment env name
   | List path ->
       (* A listing can separate names with NUL, never part of a name. *)
       file (Result.map (String.concat "\000") (Files.list files path))
   | Read path -> file (Files.read files path)
-  | Write (path, contents) ->
+  | Change (Write, path, contents) ->
       file (Result.map (fun () -> "") (Files.write files path ~contents))
-  | Create (path, contents) -> (
-      match Files.create files path ~contents with
-      | Ok () -> Ok ""
-      | Error AlreadyExists -> Error "AlreadyExists"
-      | Error (CannotCreate error) -> Error (reason error))
+  | Change (Create, path, contents) ->
+      creation (Files.create files path ~contents)
+  | Change (Publish, path, contents) ->
+      creation (Files.publish files path ~contents)
 
 (* A reply identifies the request, not its place in the queue. A negative
    length means an error name instead of the result. The runner never
@@ -85,7 +93,7 @@ let reply output id result =
   flush output
 
 (* Bound the number of outstanding reads independently of the program's
-   traversal limit. A write or create is a barrier: finish earlier reads,
+   traversal limit. A file change is a barrier: finish earlier reads,
    run it on the receiving domain, then admit later work. No worker can be
    using a pinned descriptor when [with_grants] closes it. *)
 let dispatch files ~env input output =
@@ -128,7 +136,7 @@ let dispatch files ~env input output =
       while true do
         let job = request input in
         match job.operation with
-        | Write _ | Create _ ->
+        | Change _ ->
             Mutex.protect lock (fun () -> wait_while (fun () -> !pending > 0));
             send job
         | List _ | Read _ | Getenv _ ->

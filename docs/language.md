@@ -1288,14 +1288,14 @@ midnite run test/cli.t/files/Copy.nite --allow-read=original --allow-write=copy.
   require regular files with a single hard link. An unusable grant gives
   no access.
 - A refusal gives `Err(File.Denied(path))` with the supplied path, without
-  revealing whether it exists. For `File.create` the same refusal is
+  revealing whether it exists. For `File.create` and `File.publish` it is
   `Err(File.CannotCreate(File.Denied(path)))`. A permitted lookup of a
   missing file gives `Err(File.Missing(path))`. This differs from an
   unsupported effect group, which prevents the action from starting.
 
-[`File`](library/File.md) reads and writes whole UTF-8 texts. There are two
-ways to save a file. Both need an existing directory and a write grant.
-Neither needs a read grant.
+[`File`](library/File.md) reads and writes whole UTF-8 texts. All three ways
+to save a file need an existing directory and a write grant. None needs a
+read grant.
 
 - `File.write(path, ~contents)` needs `File.Write`. It creates the file
   or replaces its contents.
@@ -1305,11 +1305,23 @@ Neither needs a read grant.
   `Err(File.CannotCreate(error))` with the usual `File.Error`. Checking
   first and then calling `File.write` would leave time for another writer
   to create the file in between.
+- `File.publish(path, ~contents)` needs `File.Publish`. It never replaces a
+  file either, and gives the same errors as `File.create`. It writes the
+  text privately before taking the name. Readers see either no file from
+  this call or the complete file, never a prefix. With `write` and `create`,
+  readers can see a partial file, even after a failure.
 
-Within one `midnite run`, reads can overlap; either kind of write waits
-for earlier reads and runs alone. Other programs can see a file before
-the write finishes. Failure or cancellation doesn't undo a write. Success
-doesn't guarantee that the data will survive a system crash.
+`midnite run` needs file system support for publication. On Linux it needs
+an unnamed temporary file that it can link into the destination directory.
+On macOS it needs a file system that can clone a file without following
+links, with the command's temporary directory on the same volume. If the
+host can't publish this way, it returns `Err(File.CannotCreate(File.WriteFailed(path)))`
+rather than falling back to `create` or `write`.
+
+Within one `midnite run`, reads can overlap. Each file change waits for
+earlier reads and runs alone. Cancellation doesn't undo a change: even a
+cancelled job may have published a complete file. Success doesn't guarantee
+that the data will survive a system crash.
 
 The [index checker](../test/cli.t/index/Check.nite) needs only read grants;
 the [updater](../test/cli.t/index/Update.nite) needs a write grant only

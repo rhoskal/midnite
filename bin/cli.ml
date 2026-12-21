@@ -239,8 +239,9 @@ let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = [])
               if allow_read = [] && allow_write = [] && allow_env = [] then
                 start (-1)
               else
-                Host.Files.with_grants ~read:allow_read ~write:allow_write
-                  (fun grants -> Request_host.serve grants ~env:allow_env start))
+                Host.Files.with_grants ~workspace:directory ~read:allow_read
+                  ~write:allow_write (fun grants ->
+                    Request_host.serve grants ~env:allow_env start))
         in
         let status =
           if capture then wait (launch start) else run_child start launch

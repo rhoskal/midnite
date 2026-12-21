@@ -27,7 +27,8 @@ let run file read write env args : (unit, string) result =
       let* status, _ =
         Cli.run_node
           ~allow_read:(inputs [ "File.Read" ] read)
-          ~allow_write:(inputs [ "File.Write"; "File.Create" ] write)
+          ~allow_write:
+            (inputs [ "File.Write"; "File.Create"; "File.Publish" ] write)
           ~allow_env:(inputs [ "Env.Read" ] env)
           ~argv:(inputs [ "Cli.Arguments" ] args)
           ~runner
@@ -88,8 +89,9 @@ let cmd =
        for more paths. Does not allow writes. No paths by default."
   and write =
     grant "allow-write"
-      "Allow creating or overwriting a file, or files in a directory tree. \
-       Repeat for more paths. Does not allow reads. No paths by default."
+      "Allow creating, publishing or overwriting a file, or files in a \
+       directory tree. Repeat for more paths. Does not allow reads. No paths \
+       by default."
   in
   let allow_env =
     let doc =
