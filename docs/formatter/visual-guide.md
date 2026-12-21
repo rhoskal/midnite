@@ -1,6 +1,6 @@
 # What should a page of Midnite look like?
 
-Design review, **not formatter output**. These are hand layouts for the language at `2fa391d` (#94). [Current proposal and CLI](design.md) · [Research on eight formatters](research.md) · [Earlier comparisons](#first-study)
+These comparisons started as hand layouts at `2fa391d` (#94). [Formatter design and CLI](design.md) · [Research on eight formatters](research.md) · [Earlier comparisons](#first-study)
 
 ## Reading in paragraphs
 
@@ -8,7 +8,7 @@ The first study changed indentation, punctuation, answer placement **and** blank
 
 Here's the agreed layout. Four spaces show nesting. Blank lines separate things a reader might want to find independently. Look for the three outcomes in `row`, then follow the recursive call in `walk`. The two `Row` values stay together for comparison.
 
-I checked all 11 examples in this revision with the current parser and type checker, using copies of the original modules for borrowed functions. The `Greeting` example also runs and passes.
+All 11 examples in this section were parsed and type-checked in context, using copies of the original modules for borrowed functions. The chosen layouts are now [formatter tests](../../test/test_formatter.ml). The `Greeting` example also runs in the [starter walkthrough](../../test/getting-started.t/run.t).
 
 ```midnite
 module Support.Table exposing
@@ -208,7 +208,7 @@ limits =
 
 Fit a list from scratch on every edit. If the last two rows of `limits` are deleted, the first two fit together on one line with `limits =`. A handwritten line break alone doesn't keep a short list vertical. A comment between rows does. [Compare the editing trade-offs](#editing).
 
-Elm doesn't have `f(x, y)` calls. Here's [check_lists](../../test/Library/CollectionsTest.nite#L125) twice, with the types from `midnite check` added to make **both** the definition and the call break.
+Elm doesn't have `f(x, y)` calls. Here's [check_lists](../../test/Library/CollectionsTest.nite) twice, with the types from `midnite check` added to make **both** the definition and the call break.
 
 **Option 1 · Leading commas.** Treat the parameter and argument lists like the module exports:
 
@@ -415,7 +415,7 @@ fun each(inputs, check) =
 
 ## The project you get from init
 
-The hardest counterexample to C isn't deeply nested code. It's the first program a beginner edits. This is **exactly** `src/Greeting.nite` from `midnite init`:
+The hardest counterexample to C isn't deeply nested code. It's the first program a beginner edits. This was `src/Greeting.nite` from `midnite init` at #94:
 
 ````midnite
 module Greeting exposing (hello)
@@ -511,11 +511,11 @@ I measured byte spans from the parser and token positions from the lexer at #94,
 | Multiline pipeline, counting a chain once | 49/49 | 133/137 | 26/124 |
 | Multiline `match` | 90/90 | 14/14 | 313/320 |
 
-These aren't independent votes. [The library test](../../test/test_docs.ml#L895) **enforces** a line per pipe, breaks at `then` and `else`, a leading-comma header and a `|` per alternative in a sum type. See also the rationale in commits `1598603` (#50) and `5bfdaff` (#53). None of those says how to set a callback in a call. And [`.editorconfig`](../../.editorconfig) actually asks editors for **four** spaces in `.nite` files.
+These aren't independent votes. [The old library test](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/test/test_docs.ml#L895) **enforced** a line per pipe, breaks at `then` and `else`, a leading-comma header and a `|` per alternative in a sum type. See also the rationale in commits `1598603` (#50) and `5bfdaff` (#53). None of those says how to set a callback in a call. And [`.editorconfig`](../../.editorconfig) actually asks editors for **four** spaces in `.nite` files.
 
 ### Hold width still and change the step
 
-The search inside [Fuzz.check_and_shrink](../../test/Support/Fuzz.nite#L51), **four spaces**, aiming for 88. Even giving the broken branches just four spaces from the bar, `let candidate … in` takes 92 columns. Removing `let` and `in` and nesting the binding still takes 89, so the call drops another line.
+The search inside [Fuzz.check_and_shrink](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/test/Support/Fuzz.nite#L51), **four spaces**, aiming for 88. Even giving the broken branches just four spaces from the bar, `let candidate … in` takes 92 columns. Removing `let` and `in` and nesting the binding still takes 89, so the call drops another line.
 
 ```midnite
 fun check_and_shrink(generate, property, ~smaller : (a) -> List<a>, ~seed, ~count) =
@@ -584,7 +584,7 @@ Count source characters to the last token on each existing code line, including 
 | Library tests + support, 1,382 | 104 | 61 | 29 | 7 | 1 |
 | Joined library signatures, 200 | 56 | 43 | 25 | 18 | 16 |
 
-**80** would break the 82-character header of [Option.and_then](../../stdlib/Option.nite#L55). Compare the cost against the actual work of the function:
+**80** would break the 82-character header of [Option.and_then](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/stdlib/Option.nite#L55). Compare the cost against the actual work of the function:
 
 ```midnite
 fun and_then(
@@ -607,7 +607,7 @@ fun and_then(option : Option<a>, f : (a) uses e -> Option<b>) uses e : Option<b>
   end
 ```
 
-**96** also keeps this 92-character header in [List](../../stdlib/List.nite#L286) intact. Read across the two `uses` and the `where`. How easy is it to pick out the result type?
+**96** also keeps this 92-character header in [List](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/stdlib/List.nite#L286) intact. Read across the two `uses` and the `where`. How easy is it to pick out the result type?
 
 ```midnite
 fun sort_by(list : List<a>, f : (a) uses e -> key) uses e : List<a> where key : Comparable =
@@ -634,7 +634,7 @@ There isn't a magic column. At 80 we would split 18 more joined signatures than 
 
 ## Signatures
 
-Three ways to arrange **the same** [Map.update](../../stdlib/Map.nite#L133). The current packed row saves height but all three parameters move together:
+Three ways to arrange **the same** [Map.update](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/stdlib/Map.nite#L133). The current packed row saves height but all three parameters move together:
 
 ```midnite
 fun update(
@@ -779,7 +779,7 @@ C used the last. The [revised proposal](#give-even-one-binding-a-frame) uses the
 
 ## Calls and callbacks
 
-A real call from [CollectionsTest](../../test/Library/CollectionsTest.nite#L125). Three ways to break it. The first carries over the public-header punctuation; the second hangs from the first argument; the third keeps the call attached without depending on the length of the function name.
+A real call from [CollectionsTest](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/test/Library/CollectionsTest.nite#L125). Three ways to break it. The first carries over the public-header punctuation; the second hangs from the first argument; the third keeps the call attached without depending on the length of the function name.
 
 ```midnite
 fun check_lists(property, ~seed) =
@@ -814,7 +814,7 @@ fun check_lists(property, ~seed) =
 
 ### A last callback with a body
 
-A tempting special case, from [TimeZoneTest](../../test/Library/TimeZoneTest.nite#L89). Very little vertical cost, but count the parentheses on the last line.
+A tempting special case, from [TimeZoneTest](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/test/Library/TimeZoneTest.nite#L89). Very little vertical cost, but count the parentheses on the last line.
 
 ```midnite
 fun unknown_names() =
@@ -857,7 +857,7 @@ fun project(id, text, ~expected) =
 
 ## Data and separators
 
-A list can be an argument, but it isn't an argument *list*. Compare the boundary tests in [DateTest](../../test/Library/DateTest.nite#L128), here named so they stand alone. The packed version preserves a useful grouping by **reason**:
+A list can be an argument, but it isn't an argument *list*. Compare the boundary tests in [DateTest](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/test/Library/DateTest.nite#L128), here named so they stand alone. The packed version preserves a useful grouping by **reason**:
 
 ```midnite
 limits =
@@ -1040,7 +1040,7 @@ It runs to `Pair("9 to 11", 13)`. The extra line under `fun decimal` is an inten
 
 ## Operators and literals
 
-A long condition can look like part of the success path. Compare these tests adapted from [Timestamp](../../stdlib/Timestamp.nite#L179):
+A long condition can look like part of the success path. Compare these tests adapted from [Timestamp](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/stdlib/Timestamp.nite#L179):
 
 ```midnite
 fun separators?(text, clock) =
@@ -1088,7 +1088,7 @@ fun describe(error : Error) : String =
     <> error.message
 ```
 
-I like the middle one most for [this message](../../stdlib/Json.nite#L89). It groups punctuation by meaning. I would still ship the last: no guessing that a string is a separator. Break at the loosest operator first; keep each tighter expression together when it fits. A continuation is one step in, unlike a pipeline. Don't reassociate the tree to get a prettier line.
+I like the middle one most for [this message](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/stdlib/Json.nite#L89). It groups punctuation by meaning. I would still ship the last: no guessing that a string is a separator. Break at the loosest operator first; keep each tighter expression together when it fits. A continuation is one step in, unlike a pipeline. Don't reassociate the tree to get a prettier line.
 
 ### A spacing test you can run
 
@@ -1213,7 +1213,7 @@ Three defensible answers:
 
 **C: fixed shapes for decisions and steps, fit the data inside them.** The first study tried two-space steps and an 88-character target. Headers, alternatives, pipelines and choices have an outline even in a tiny file. Calls still look like calls. Use the same style in the starter, applications, library and tests.
 
-One last test of the combination: [Json.collection](../../stdlib/Json.nite#L209), including its local recursive parser. Can you see where an empty collection is accepted, where a comma forces another item, and where parsing can fail? There are no special rules for `Result`, `Json` or parser code.
+One last test of the combination: [Json.collection](https://github.com/rhoskal/midnite/blob/2fa391d2e115b3118aee4d51258423108fcdc967/stdlib/Json.nite#L209), including its local recursive parser. Can you see where an empty collection is accepted, where a comma forces another item, and where parsing can fail? There are no special rules for `Result`, `Json` or parser code.
 
 ```midnite
 # Only the initial position admits a closing delimiter instead of an item.

@@ -47,6 +47,10 @@
   (glob_files %{project_root}/stdlib/*.nite)))
 
 (cram
+ (applies_to formatter)
+ (deps %{project_root}/docs/language.md))
+
+(cram
  (applies_to getting-started)
  (deps %{project_root}/docs/getting-started.md))
 

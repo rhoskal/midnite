@@ -17,6 +17,7 @@ here, not shell code from Markdown.
   $ diff -u ../main src/Main.nite
   $ diff -u ../greeting src/Greeting.nite
   $ diff -u ../tests test/GreetingTest.nite
+  $ midnite fmt --check
   $ demo 'midnite run src/Main.nite -- Alice'
   $ demo 'midnite run src/Main.nite'
   $ demo 'midnite check src/Greeting.nite'
@@ -27,6 +28,7 @@ working greeting, and only the named test fails.
 
   $ awk '/^fun hello/ {exit} {print}' ../greeting > src/Greeting.nite
   $ cat ../shorter >> src/Greeting.nite
+  $ midnite fmt --check
   $ demo 'midnite run src/Main.nite -- Alice'
   $ demo 'midnite test'
   [1]
@@ -45,6 +47,7 @@ Make the new test fail before changing the implementation and the examples.
   $ grep -E '^(expected|actual):' failure >values
   $ diff -u ../values values
   $ cp ../trimmed src/Greeting.nite
+  $ midnite fmt --check
   $ demo 'midnite test'
   $ demo "midnite run src/Main.nite -- '  Sam Lee  '"
   $ demo 'midnite check src/Main.nite'

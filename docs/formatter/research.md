@@ -1,6 +1,6 @@
 # What to borrow from other formatters
 
-Design study for `midnite fmt` · [Read the Midnite layouts first](visual-guide.md) · [Compiler and CLI proposal](design.md)
+Design study for `midnite fmt` · [Read the Midnite layouts first](visual-guide.md) · [Compiler and CLI design](design.md)
 
 **A common style, a unique layout for each syntax tree, and a line limit are three different promises.** Go mostly makes the first, Elm gives you a way to conduct the rhythm of a page, and Prettier actively tries to undo much of that direction. All three save a great deal of work. We get to choose which decisions Midnite should take away.
 

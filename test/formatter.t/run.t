@@ -146,3 +146,12 @@ An executable example whose meaning depends on the indentation before ##.
   Formatted Margin.nite
   $ midnite test --examples Margin.nite
   The example of Margin.nite is `True`
+
+Each Midnite block in the reference is a separate source. They should all
+use the same layout as an editor, even when imports are not available.
+
+  $ mkdir reference
+  $ awk '/^```+midnite$/ { out = "reference/" ++n ".nite"; next }
+  >      /^```+$/ { out = ""; next }
+  >      out { print > out }' ../../docs/language.md
+  $ midnite fmt --check reference

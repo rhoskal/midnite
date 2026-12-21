@@ -45,6 +45,9 @@ root, use `just run` in place of `midnite` to rebuild as needed. See the
 language reference for [command-line programs](docs/language.md#command-line-programs)
 and [file permissions](docs/language.md#files-and-permissions).
 
+- `just run fmt --check stdlib test/Library test/Support` checks the
+  [layout of Midnite sources](docs/language.md#formatting-source-files).
+  Drop `--check` to format them in place. `just fmt` formats the OCaml compiler.
 - `just run test` runs the Midnite suites in `test/Library/` and `test/Support/`.
   These also run as part of `just test`. To run one [JSON decoder test](test/Library/Json/DecodeTest.nite),
   try `just run test --exact Library.Json.DecodeTest.explicit_null`.

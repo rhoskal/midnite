@@ -31,7 +31,11 @@ Check the commands in the project's quick reference against the actual CLI.
   midnite run src/Main.nite -- Alice
   midnite check src/Main.nite
   midnite check src/Greeting.nite
+  midnite fmt
+  midnite fmt --check
   midnite test
+  $ PATH=/nowhere "$compiler" fmt --check
+  $ PATH=/nowhere "$compiler" fmt
   $ midnite run src/Main.nite
   Hello, world!
   $ midnite run src/Main.nite -- Alice
