@@ -3217,29 +3217,24 @@ long lists work on the stack of a built module too.
   > '
   true
 
-JSON keeps the spelling of numbers and the order of all object members.
-Positions count source characters, even across escapes and CRLF. Readers
-run only after syntax checking, and only once a requested key is unique.
+The dotted JSON module and its dependency are both in the library. An Int
+beyond the precision of a JavaScript Number reaches the client intact. Long
+strings and arrays work on the stack of a built module too.
 
-  $ midnite run library/json.nite
-  Report(numbers = True, strings = True, layout = True, rejected = True, positions = True, depth = True)
   $ midnite run library/decode.nite
-  [True, True, True, True]
-
-The dotted module and its dependency are both in the library. Long strings
-and arrays work on the stack of a built module too.
-
+  Ok(9007199254740993)
   $ midnite build library/decode.nite -o json/client.mjs
   Compiled library/decode.nite to json/client.mjs
   $ node --input-type=module -e '
+  > import { main } from "./json/client.mjs";
   > import * as Json from "./json/midnite/Json.mjs";
   > import * as Decode from "./json/midnite/Json.Decode.mjs";
   > import { length } from "./json/midnite/List.mjs";
   > const numbers = Decode.parse("[" + "0,".repeat(50000) + "1]", v => Decode.array(v, Decode.int));
   > const text = "\"" + "🌙".repeat(100000) + "\"";
-  > console.log(length(numbers.$0), Json.to_string(Json.parse(text).$0) === text);
+  > console.log(main.$0, length(numbers.$0), Json.to_string(Json.parse(text).$0) === text);
   > '
-  50001n true
+  9007199254740993n 50001n true
 
 Dates agree with Gregorian day numbers in both directions. Invalid text,
 out-of-range parts and day shifts, even by either Int limit, give errors

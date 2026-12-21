@@ -39,5 +39,10 @@ and runs programs with Node.js.
 
 From the repository root, use `just run` in place of `midnite`. See the
 language reference for [command-line programs](docs/language.md#command-line-programs)
-and [file permissions](docs/language.md#files-and-permissions). Try
-`just run test test/testing.t --verbose` to run the [sample timer's tests](test/testing.t/test/Integration/CommandTest.nite).
+and [file permissions](docs/language.md#files-and-permissions).
+
+- `just run test` runs the Midnite suites in `test/Library/`. These also run
+  as part of `just test`. Try `just run test --exact Library.Json.DecodeTest.explicit_null`
+  to run one [JSON decoder test](test/Library/Json/DecodeTest.nite).
+- `just run test --library` runs the examples in the standard library's docs.
+- `just run test test/testing.t --verbose` runs the [sample timer's tests](test/testing.t/test/Integration/CommandTest.nite).
