@@ -1,5 +1,11 @@
 open Common
 
+type written = {
+  token : Token.token;
+  comments : Lexer.comment list;
+  docs : Lexer.doc_line list;
+}
+
 type t = {
   lexer : Lexer.t;
   mutable current : Token.token; (* lookahead of 1 *)
@@ -8,15 +14,27 @@ type t = {
       (* whether something that is open reads a [|] that follows an
          expression: a [match] or [handle], whose next branch it starts, or a
          list, which says what to write for one *)
+  written : written list ref option;
   mutable pending : Lexer.doc_line list;
       (* the lines of doc comments in front of [current], which no
          declaration has taken yet *)
 }
 
-let create lexer =
+let create ?written lexer =
   let current = Lexer.next_token lexer in
   let pending = Lexer.take_docs lexer in
-  { lexer; current; previous_line = 0; bar_is_read = false; pending }
+  { lexer; current; previous_line = 0; bar_is_read = false; written; pending }
+
+(* Only the formatter retains tokens. Record the parser's current token, never
+   the ones it looks ahead at on copies of the lexer. A doc may be taken by
+   the declaration before [read] is called again. *)
+let remember parser =
+  match parser.written with
+  | None -> ()
+  | Some previous ->
+      let token = parser.current and docs = parser.pending in
+      let comments = Lexer.take_comments parser.lexer in
+      previous := { token; comments; docs } :: !previous
 
 (* Make the next token of the lexer the current one, with the lines of doc
    comments that stand in front of it. A doc comment belongs to the
@@ -47,7 +65,8 @@ let read parser =
            one `#` for a comment after code"
         "a doc comment stands on lines of its own"
   | None -> ());
-  parser.pending <- lines
+  parser.pending <- lines;
+  remember parser
 
 (* Fail with [message] if a doc comment stands in front of the next token,
    which is the start of something that has none. *)
@@ -538,7 +557,18 @@ let close_angle parser expected : Token.token =
       parser.previous_line <- location.position.line;
       parser.current <-
         { kind = Equals; lexeme = "="; location = one_character 1 };
-      { kind = Greater; lexeme = ">"; location = one_character 0 }
+      let angle : Token.token =
+        { kind = Greater; lexeme = ">"; location = one_character 0 }
+      in
+      (match parser.written with
+      | None -> ()
+      | Some written ->
+          (* The comments before [>=] belong to [>], not to [=]. *)
+          (match !written with
+          | whole :: rest -> written := { whole with token = angle } :: rest
+          | [] -> assert false);
+          remember parser);
+      angle
   | _ -> expect parser Token.Greater expected
 
 (* The [item]s of a list, separated by commas. The token that opens the list
@@ -3890,6 +3920,14 @@ let parse_header ~filename source =
 
 let parse_program ~filename source =
   Diagnostics.catch (fun () -> program (create (Lexer.create source filename)))
+
+let parse_written ~filename source =
+  Diagnostics.catch (fun () ->
+      let written = ref [] in
+      let parser = create ~written (Lexer.create source filename) in
+      remember parser;
+      let program = program parser in
+      (program, List.rev !written))
 
 let parse_expression ?padding ~filename source =
   Diagnostics.catch (fun () ->

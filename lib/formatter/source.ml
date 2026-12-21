@@ -1,0 +1,146 @@
+open Common
+open Frontend
+
+type note = { blank : bool; doc : bool; text : string }
+
+type item = {
+  token : Token.token;
+  leading : note list;
+  separated : bool;
+  trailing : string option;
+}
+
+type t = {
+  program : Ast.program;
+  items : item array;
+  newline : string;
+  inserted_bar : bool;
+}
+
+let newline source =
+  let rec loop start =
+    match String.index_from_opt source start '\n' with
+    | Some i when i > 0 && source.[i - 1] = '\r' -> loop (i + 1)
+    | None when start > 0 -> "\r\n"
+    | _ -> "\n"
+  in
+  loop 0
+
+let utf8 ~filename source =
+  let rec loop i line column =
+    if i < String.length source then
+      let decoded = String.get_utf_8_uchar source i in
+      if not (Uchar.utf_decode_is_valid decoded) then
+        Diagnostics.fail
+          {
+            filename;
+            span = { start = i; stop = i + 1 };
+            position = { line; column };
+          }
+          ~hint:"save this file as UTF-8" "source is not valid UTF-8"
+      else if source.[i] = '\n' then loop (i + 1) (line + 1) 1
+      else loop (i + Uchar.utf_decode_length decoded) line (column + 1)
+  in
+  if not (String.is_valid_utf_8 source) then loop 0 1 1
+
+(* The column of a ## inside a multiline example is significant. The lexer
+   supplies the extent of each line's text, not its leading or trailing
+   blanks. Keep the entire block, including interior line endings. *)
+let doc_block source (first : Lexer.doc_line) (last : Lexer.doc_line) =
+  let start =
+    match String.rindex_from_opt source first.location.span.start '\n' with
+    | None -> 0
+    | Some i -> i + 1
+  in
+  let finish =
+    match String.index_from_opt source last.location.span.stop '\n' with
+    | Some i -> i
+    | None -> String.length source
+  in
+  let finish =
+    if finish > start && source.[finish - 1] = '\r' then finish - 1 else finish
+  in
+  String.sub source start (finish - start)
+
+let split (written : Parser.written) =
+  match written.comments with
+  | comment :: rest when comment.after_code -> (Some comment.text, rest)
+  | comments -> (None, comments)
+
+let item source previous (written : Parser.written) trailing =
+  let _, leading = split written in
+  let note previous (comment : Lexer.comment) =
+    let line = comment.location.position.line in
+    (line, { blank = line > previous + 1; doc = false; text = comment.text })
+  in
+  let previous, leading = List.fold_left_map note previous leading in
+  let previous, leading =
+    match written.docs with
+    | [] -> (previous, leading)
+    | first :: rest ->
+        let last = List.fold_left (fun _ line -> line) first rest in
+        let blank = first.location.position.line > previous + 1 in
+        let doc = { blank; doc = true; text = doc_block source first last } in
+        (last.location.position.line, leading @ [ doc ])
+  in
+  let token = written.token in
+  let separated = token.location.position.line > previous + 1 in
+  { token; leading; separated; trailing }
+
+let collect source (program : Ast.program) tokens =
+  let sums = Hashtbl.create 8 in
+  List.iter
+    (fun (ty : Ast.type_decl) ->
+      match ty.constructors with
+      | first :: _ :: _ -> Hashtbl.add sums first.name.location.span.start ()
+      | _ -> ())
+    program.types;
+  let inserted = ref false in
+  let rec loop rev previous = function
+    | [] -> Array.of_list (List.rev rev)
+    | written :: rest ->
+        let trailing =
+          match rest with [] -> None | next :: _ -> fst (split next)
+        in
+        let current = item source previous written trailing in
+        let { Token.location; lexeme; _ } = current.token in
+        let line = location.position.line in
+        let last =
+          String.fold_left
+            (fun n c -> if c = '\n' then n + 1 else n)
+            line lexeme
+        in
+        let rev =
+          match rev with
+          | prior :: _
+            when prior.token.kind <> Token.Bar
+                 && Hashtbl.mem sums location.span.start ->
+              inserted := true;
+              let token = { Token.kind = Bar; lexeme = "|"; location } in
+              { current with leading = []; separated = false }
+              :: { current with token; trailing = None }
+              :: rev
+          | _ -> current :: rev
+        in
+        loop rev last rest
+  in
+  let items = loop [] 0 tokens in
+  { program; items; newline = newline source; inserted_bar = !inserted }
+
+let parse ~filename source =
+  let ( let* ) = Result.bind in
+  let* () = Diagnostics.catch (fun () -> utf8 ~filename source) in
+  let* program, tokens = Parser.parse_written ~filename source in
+  Ok (collect source program tokens)
+
+let same_spelling original candidate =
+  let same_note a b = a.doc = b.doc && a.text = b.text in
+  let same_item a b =
+    a.token.kind = b.token.kind
+    && a.token.lexeme = b.token.lexeme
+    && a.trailing = b.trailing
+    && List.equal same_note a.leading b.leading
+  in
+  (not candidate.inserted_bar)
+  && Array.length original.items = Array.length candidate.items
+  && Array.for_all2 same_item original.items candidate.items

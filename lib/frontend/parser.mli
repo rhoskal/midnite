@@ -170,6 +170,22 @@ val parse_program :
     the input. Its types, its foreign functions, and its functions and values
     are each in source order. *)
 
+type written = {
+  token : Token.token;
+  comments : Lexer.comment list;
+  docs : Lexer.doc_line list;
+}
+(** One token as consumed, with the plain comments and documentation before it,
+    in source order. *)
+
+val parse_written :
+  filename:string ->
+  string ->
+  (Ast.program * written list, Diagnostics.t) result
+(** Like {!parse_program}, retaining the source tokens for formatting, through
+    [EOF]. A closing angle followed by an equals sign is two tokens even when
+    written [>=]; a comparison is one. *)
+
 val parse_expression :
   ?padding:Location.span list ->
   filename:string ->

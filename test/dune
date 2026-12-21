@@ -21,6 +21,11 @@
   %{project_root}/docs/library/dune))
 
 (test
+ (name test_formatter)
+ (modules test_formatter)
+ (libraries common frontend formatter standard_library alcotest))
+
+(test
  (name test_files)
  (modules test_files)
  (libraries unix host alcotest))
