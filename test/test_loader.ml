@@ -81,7 +81,7 @@ let loads expected ?directory ?typed ?library entry texts () =
       check (list string) entry expected
         (List.filter_map
            (fun (file : Loader.file) ->
-             if file.standard then None else Some (described file))
+             if file.origin = Standard then None else Some (described file))
            loaded)
 
 (* The diagnostic for a program: "file:line:column: message". *)
@@ -148,7 +148,7 @@ let test_library_comes_first () =
   check (list bool) "which are the library's"
     (List.init 11 (fun _ -> true) @ [ false; false ])
     (List.map
-       (fun (file : Loader.file) -> file.standard)
+       (fun (file : Loader.file) -> file.origin = Standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
 
 (* An import as the tests write it: the module, the other name it is given,
@@ -211,7 +211,7 @@ let test_library_files_import_what_they_say () =
   let files = loaded "main.nite" [ ("main.nite", "main = 1") ] in
   List.iter
     (fun (file : Loader.file) ->
-      if file.standard then
+      if file.origin = Standard then
         check (list string) file.path
           (match file.name with
           | Some "List" ->
@@ -295,7 +295,8 @@ let test_library_declares_foreign_functions () =
   let foreign name =
     let file =
       List.find
-        (fun (file : Loader.file) -> file.standard && file.name = Some name)
+        (fun (file : Loader.file) ->
+          file.origin = Standard && file.name = Some name)
         (loaded "main.nite" [ ("main.nite", "main = 1") ])
     in
     List.map
@@ -352,7 +353,7 @@ let test_only_what_is_reached_is_read () =
 let test_programs_are_kept () =
   match
     Result.map
-      (List.filter (fun (file : Loader.file) -> not file.standard))
+      (List.filter (fun (file : Loader.file) -> file.origin <> Standard))
       (load "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ])
   with
   | Ok [ shape; main ] ->
@@ -469,6 +470,95 @@ let () =
           test_case "only what is reached is read" `Quick
             test_only_what_is_reached_is_read;
           test_case "the parsed files are kept" `Quick test_programs_are_kept;
+        ] );
+      ( "test clients",
+        [
+          test_case "a test, a shared fixture and the application" `Quick
+            (loads ~directory:"app"
+               [
+                 "app/src/Geometry/Shape.nite=Geometry.Shape";
+                 "app/test/Support/Squares.nite=Support.Squares";
+                 "app/test/Geometry/ShapeTest.nite=Geometry.ShapeTest";
+               ]
+               "test/Geometry/ShapeTest.nite"
+               [
+                 ( "test/Geometry/ShapeTest.nite",
+                   "module Geometry.ShapeTest exposing (area)\n\
+                    import Support.Squares\n\
+                    import Geometry.Shape\n\
+                    area = 1" );
+                 ( "test/Support/Squares.nite",
+                   "module Support.Squares exposing (small)\n\
+                    import Geometry.Shape\n\
+                    small = 1" );
+                 ("src/Geometry/Shape.nite", snd geometry);
+               ]);
+          test_case "a single-file application with a test driver" `Quick
+            (loads
+               [ "Shape.nite=Shape"; "test/run.nite" ]
+               "test/run.nite"
+               [ ("test/run.nite", "import Shape\nmain = Shape.area"); shape ]);
+          test_case "a script under test is not a module" `Quick
+            (fails_with
+               "test/ShapeTest.nite:2:8: `src/Shape.nite` has no header, so it \
+                cannot be imported"
+               "test/ShapeTest.nite"
+               [
+                 ( "test/ShapeTest.nite",
+                   "module ShapeTest exposing (area)\nimport Shape\narea = 1" );
+                 ("src/Shape.nite", "main = 1");
+               ]);
+          test_case "test fixtures are unavailable even after loading" `Quick
+            (fails_with "src/Shape.nite:2:8: there is no module named `Fixture`"
+               "test/ShapeTest.nite"
+               [
+                 ( "test/ShapeTest.nite",
+                   "module ShapeTest exposing (area)\n\
+                    import Fixture\n\
+                    import Shape\n\
+                    area = 1" );
+                 ("test/Fixture.nite", "module Fixture exposing (a)\na = 1");
+                 ( "src/Shape.nite",
+                   "module Shape exposing (area)\nimport Fixture\narea = 1" );
+               ]);
+          test_case "two exact matches do not shadow one another" `Quick
+            (fails_with "test/run.nite:1:8: two files name the module `Shape`"
+               "test/run.nite"
+               [
+                 ("test/run.nite", "import Shape\nmain = 1");
+                 ("test/Shape.nite", snd shape);
+                 ("src/Shape.nite", snd shape);
+               ]);
+          test_case "a misspelt application path still gets a hint" `Quick
+            (hints
+               "there is a file `src/shape.nite`, but a module has the name of \
+                its file letter for letter: rename the file to `Shape.nite`"
+               "test/run.nite"
+               [
+                 ("test/run.nite", "import Shape\nmain = 1");
+                 ("src/shape.nite", snd shape);
+               ]);
+          test_case "the test directory fixes the root of the suite" `Quick
+            (fails_with
+               "test/Geometry/ShapeTest.nite:1:8: this header names the module \
+                `ShapeTest`, but the file is `test/Geometry/ShapeTest.nite`"
+               "test/Geometry/ShapeTest.nite"
+               [
+                 ( "test/Geometry/ShapeTest.nite",
+                   "module ShapeTest exposing (area)\narea = 1" );
+               ]);
+          test_case "cycles through a test helper" `Quick
+            (fails_with
+               "test/Helper.nite:2:8: this import closes a cycle: `ShapeTest` \
+                imports `Helper` and `Helper` imports `ShapeTest`"
+               "test/ShapeTest.nite"
+               [
+                 ( "test/ShapeTest.nite",
+                   "module ShapeTest exposing (area)\nimport Helper\narea = 1"
+                 );
+                 ( "test/Helper.nite",
+                   "module Helper exposing (a)\nimport ShapeTest\na = 1" );
+               ]);
         ] );
       ( "modules that are not found",
         [

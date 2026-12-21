@@ -3649,6 +3649,7 @@ The reference of the standard library comes out of the compiler.
   Set.md
   String.md
   Task.md
+  Test.md
   Time.md
   TimeZone.md
   Timestamp.md
@@ -3899,7 +3900,7 @@ are, and one that stops the program says why.
   right: "the sum\tis 3"
   
   midnite: 5 of the 9 examples of documented/Sums.nite are not `True`
-  [123]
+  [1]
 
 An example that overflows stops only itself. The next example shows the
 exact decimal values on both sides of the comparison.
@@ -3929,7 +3930,7 @@ exact decimal values on both sides of the comparison.
   right: 9007199254740992
   
   midnite: 2 of the 2 examples of Limits.nite are not `True`
-  [123]
+  [1]
 
 The examples have to pass the type checker first, as they do for
 `midnite docs`, and then none is run.
@@ -3959,10 +3960,11 @@ that nothing could run.
   midnite: could not compile documented/noted.nite
   [123]
 
-The command wants a file or the library.
+An empty project isn't a passing test run. The library is selected alone.
 
-  $ midnite test
-  midnite: name the file of the program whose examples to run, or write --library for the standard library
+  $ mkdir empty-project
+  $ (cd empty-project && midnite test)
+  midnite: no tests or documentation examples found; put a module such as `CounterTest` in `test/CounterTest.nite`
   [123]
   $ midnite test documented/Weather.nite --library
   midnite: --library runs the examples of the standard library, and takes no file
@@ -3971,7 +3973,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 365 examples of the standard library are `True`
+  The 369 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

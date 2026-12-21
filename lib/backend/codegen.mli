@@ -247,27 +247,37 @@ val launcher : string
     with a non-zero exit code: an operation with no answer, a stack that is full
     all the same, or memory that has run out. *)
 
-type examples = {
+type checks = {
   runner : string;
-      (** The source of an ES module for Node.js that runs the examples, for the
-          directory of the output. {!launcher} is what runs it. *)
+      (** The source of an ES module for Node.js, for the directory of the
+          output. {!launcher} is what runs it. *)
   modules : (string * string) list;
       (** Every other module of the output: where its file goes from the
-          directory of the output, and its source. These are the modules of the
-          program, as {!generate_program} writes them, and one for the examples
-          of each module that has some, beside them, as in
-          ["Geometry.Shape.examples.mjs"]. A script is not among them: no
-          example sees one. *)
+          directory of the output, and its source. *)
 }
-(** The examples in the doc comments of a program, as ES modules. *)
+(** A runnable batch of tests or documentation examples. *)
+
+val generate_tests :
+  Type_checker.program ->
+  Type_checker.test list ->
+  (checks, Diagnostics.t) result
+(** [generate_tests program tests] compiles the ordinary modules of [program]
+    and a runner that calls the selected [tests] of its entry once each, in
+    order. A failure is a line starting with the test's number from 0, with
+    tab-separated fields: [fail] and a string literal, [different] and the
+    actual and expected values, or [stopped] and a runtime error. Values use the
+    test's spelling, with opaque types shown by name only. *)
 
 val generate_examples :
   Type_checker.program ->
   Type_checker.examples list ->
-  (examples, Diagnostics.t) result
+  (checks, Diagnostics.t) result
 (** [generate_examples program examples] is the ES modules that run [examples],
     which are examples of the doc comments of [program], as
-    {!Semantics.Type_checker.check_examples} gives them for each module.
+    {!Semantics.Type_checker.check_examples} gives them for each module. Each
+    module with examples gets a file beside the modules of the program, as in
+    ["Geometry.Shape.examples.mjs"]. A script is not among them: no example sees
+    one.
 
     The runner calls every example, each on its own, and writes a line for each
     one that is not [True], with a tab between the parts of the line. The first

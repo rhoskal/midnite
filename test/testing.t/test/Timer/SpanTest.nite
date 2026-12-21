@@ -1,0 +1,18 @@
+module Timer.SpanTest exposing (one_second, rejects_negative, from_json)
+
+import Json.Decode as Decode
+import Support.Fixture as Fixture
+import Test as T
+import Timer.Span as Span
+
+fun duration(text) = Span.parse(text) |> Option.map(Span.milliseconds)
+
+fun rejects_negative() =
+  T.expect(Span.parse("-1") == None, ~message = "accepted a negative duration")
+
+fun one_second() = Fixture.check(duration(Fixture.work), Some(1000))
+
+fun from_json() =
+  Decode.parse("\"3\"", Decode.text)
+  |> Result.map(duration)
+  |> T.equal(~expected = Ok(Some(3000)))

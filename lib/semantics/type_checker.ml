@@ -7267,6 +7267,7 @@ type printed_constructor = {
 
 type printed_type = {
   written : string;
+  opaque : bool;
   type_parameters : string list;
   built_by : printed_constructor list;
 }
@@ -7274,8 +7275,18 @@ type printed_type = {
 type interfaces = interface Names.t
 type action = { main_at : Location.t; requires : (string * string) list }
 
+type test = {
+  suite : string;
+  runs : string;
+  written_at : Location.t;
+  payload : ty;
+}
+
+let test_id test = test.suite ^ "." ^ test.runs
+
 type program = {
   modules : checked list;
+  tests : test list;
   action : action option;
   printed : printed_type list;
   interfaces : interfaces;
@@ -7390,6 +7401,7 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
       (fun (declaration : type_declaration) ->
         {
           written = declaration.name;
+          opaque = false;
           type_parameters = declaration.parameters;
           built_by =
             List.map
@@ -7407,6 +7419,7 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
           (fun (name, (declared : declared)) ->
             {
               written = view (module_name ^ "." ^ name);
+              opaque = Names.find_opt name interface.exposed_types <> Some true;
               type_parameters = declared.parameters;
               built_by =
                 List.map
@@ -7444,13 +7457,135 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
   in
   of_this_file @ of_the_modules
 
+(* A test is called without a caller to settle any of its variables. Keep
+   the concrete type of a mismatch, in the spelling of the test, so a backend
+   can render both values without evaluating either side again. *)
+let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
+    (header : Ast.header) =
+  let signatures = Names.of_list signatures in
+  let declared =
+    List.fold_left
+      (fun names decl -> Names.add (Ast.decl_name decl).node decl names)
+      Names.empty functions
+  in
+  let rec concrete ty =
+    match Types.resolve ty with
+    | Int | Float | String | Char -> true
+    | Variable _ | Function (_, Row _, _) -> false
+    | Named (_, args) -> List.for_all concrete args
+    | Function (params, Uses (groups, _), result) ->
+        List.for_all concrete params
+        && concrete result
+        && List.for_all
+             (function Requirements.Group _ -> true | Parameter _ -> false)
+             groups
+  in
+  let payload ty =
+    match Types.resolve ty with
+    | Named (name, [ arg ]) when known_as name = "Test.Check" -> Some arg
+    | _ -> None
+  in
+  let suite = header.module_name.node in
+  let rec returned (body : Ast.expr) =
+    match body.node with
+    | Let (_, result) -> returned result
+    | _ -> body.location
+  in
+  let register item =
+    let listed = Ast.exposed_name item in
+    let runs = listed.node in
+    match Names.find_opt runs declared with
+    | Some { node = Function { name; body; _ }; _ } -> (
+        let ty, show = Names.find runs signatures in
+        match Types.resolve ty with
+        | Function (_ :: _, _, _) ->
+            Diagnostics.fail name.location
+              ~hint:
+                "keep helpers with parameters out of the header and call them \
+                 from a test"
+              (Printf.sprintf "the test `%s` must take no arguments" runs)
+        | Function ([], Uses (group :: _, _), _) ->
+            let hint =
+              match group with
+              | Parameter _ ->
+                  "leave `uses` out of the test signature and handle any \
+                   effects inside the test"
+              | Group group
+                when List.mem (known_as group)
+                       [ "Task.Concurrent"; "Task.Wait" ] ->
+                  Printf.sprintf "run the job with `%s` inside the test"
+                    (view (by_module modules.imports) "Task.simulate")
+              | Group _ ->
+                  "a test must be pure; supply a handler for this group inside \
+                   the test"
+            in
+            Diagnostics.fail name.location ~hint
+              (Printf.sprintf "the test `%s` needs `%s`" runs
+                 (Requirements.name group))
+        | Function ([], Uses ([], _), result) -> (
+            match payload result with
+            | None ->
+                Diagnostics.fail body.location
+                  ~hint:
+                    "import `Test` and return a check such as \
+                     `Test.equal(actual, ~expected = 42)`"
+                  (Printf.sprintf
+                     "a test must return a `Test.Check`, but `%s` returns `%s`"
+                     runs (show result))
+            | Some arg when not (concrete arg) ->
+                Diagnostics.fail name.location
+                  ~hint:
+                    "give the test a concrete result type, such as \
+                     `Test.Check<Unit>` for a `Pass` or `Fail`"
+                  (Printf.sprintf
+                     "the result of the test `%s` is still generic: `%s`" runs
+                     (show result))
+            | Some arg ->
+                {
+                  suite;
+                  runs;
+                  written_at = returned body;
+                  payload = export arg;
+                })
+        | _ -> assert false)
+    | _ ->
+        Diagnostics.fail listed.location
+          ~hint:
+            "list only tests in the header: declare each with `fun name() = …` \
+             and put shared helpers in another module"
+          (Printf.sprintf "`%s` is not a test function" runs)
+  in
+  let tests = List.map register header.exposing in
+  let listed = Name_set.of_list (List.map (fun test -> test.runs) tests) in
+  List.iter
+    (fun decl ->
+      let name = Ast.decl_name decl in
+      let ty, _ = Names.find name.node signatures in
+      match Types.resolve ty with
+      | Function ([], Uses ([], _), result)
+        when Option.is_some (payload result)
+             && not (Name_set.mem name.node listed) ->
+          Diagnostics.fail name.location
+            ~hint:
+              (Printf.sprintf "add `%s` to the list in `module %s exposing (…)`"
+                 name.node suite)
+            (Printf.sprintf
+               "this looks like a test, but `%s` is not listed in the header"
+               name.node)
+      | _ -> ())
+    functions;
+  tests
+
 (* Check one file of a program. [interfaces] is what the modules checked
    before it offer, by name. The result comes with what this file offers in
    turn, if it is a module. Only for the entry do we ask how to run [main]
-   and how to write every declared type of the program. *)
+   or its tests and how to write every declared type of the program. *)
 let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
-    ({ standard; program; _ } : Loader.file) :
-    checked * interface option * (unit -> action option * printed_type list) =
+    (file : Loader.file) :
+    checked
+    * interface option
+    * (unit -> action option * printed_type list * test list) =
+  let standard = file.origin = Standard and program = file.program in
   let env, values, evidence, local =
     check_declarations ~standard:library ~interfaces program
   in
@@ -7527,7 +7662,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
     |> List.sort (fun (first, _) (second, _) -> compare first second)
     |> List.map snd
   in
-  let types, constraints, effect_bounds =
+  let signatures, constraints, effect_bounds =
     let include_if_any name parts rest =
       match parts with [] -> rest | _ -> (name, parts) :: rest
     in
@@ -7540,10 +7675,13 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
             (fun (variable, need) -> (show variable, need))
             (Types.needs ty)
         in
-        ( (name, export_as show ty) :: types,
+        ( (name, (ty, show)) :: types,
           include_if_any name constraints needs,
           include_if_any name limits bounds ))
       declared ([], [], [])
+  in
+  let types =
+    List.map (fun (name, (ty, show)) -> (name, export_as show ty)) signatures
   in
   let type_declarations =
     List.map
@@ -7774,7 +7912,13 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
           | _ -> None)
       | _ -> None
     in
-    (action, printed_types ~interfaces env type_declarations)
+    let tests =
+      if Loader.is_suite file then
+        suite_tests ~modules:env.modules ~known_as ~functions ~signatures
+          (Option.get program.header)
+      else []
+    in
+    (action, printed_types ~interfaces env type_declarations, tests)
   in
   ( {
       name =
@@ -7853,9 +7997,10 @@ let check_files ~runs ~library (files : Loader.file list) : program =
         let entry, interface, as_entry =
           check_file ~runs ~library ~interfaces entry
         in
-        let action, printed = as_entry () in
+        let action, printed, tests = as_entry () in
         {
           modules = List.rev (entry :: checked);
+          tests;
           action;
           printed;
           interfaces =
@@ -7873,7 +8018,13 @@ let check_files ~runs ~library (files : Loader.file list) : program =
           | None -> interfaces)
           (file :: checked) rest
   in
-  check Names.empty [] files
+  (* No test-only interface, including its constraint implementations, may
+     enter the environment used to check production code. The loader forbids
+     imports in that direction, so this is still dependency order. *)
+  let other, clients =
+    List.partition (fun (file : Loader.file) -> file.origin <> Test) files
+  in
+  check Names.empty [] (other @ clients)
 
 let check_program ?(runs = false) ~library files =
   Diagnostics.catch (fun () -> check_files ~runs ~library files)

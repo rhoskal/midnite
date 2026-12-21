@@ -1,0 +1,28 @@
+module Timer.Command exposing (program)
+
+import Cli
+import Console
+import Task
+import Timer.Span as Span
+
+fun wait(span) =
+  let
+    answer = Task.timeout(Console.read_line, ~milliseconds = Span.milliseconds(span))
+    text =
+      match answer with
+      | Some(Ok("s")) -> "skipped"
+      | _ -> "complete"
+      end
+  in
+  match Console.write_line(text) with
+  | Ok(Unit) -> Cli.Success
+  | Err(_) -> Cli.Failure("could not write the result")
+  end
+
+fun start() =
+  match List.first(Cli.arguments()) |> Option.and_then(Span.parse) with
+  | Some(span) -> wait(span)
+  | None -> Cli.Failure("expected a duration")
+  end
+
+program = Cli.program(start)

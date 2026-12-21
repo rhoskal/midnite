@@ -31,6 +31,10 @@ val one_file : (string * 'a) list -> string option
     ignores case. That is the module [Midnite.Option] of a program and the
     [Option] of the standard library, which goes to ["midnite/Option.mjs"]. *)
 
+val tree_path : testing:bool -> string -> string
+(** When running inside [test/], give the loader the path through that root.
+    [testing] also keeps [src/] in paths for companion suite discovery. *)
+
 val compile :
   ?runs:bool ->
   ?refuses:(Frontend.Loader.file -> string option) ->
@@ -74,6 +78,6 @@ val run_node :
     independent grants, empty by default. Only a run with grants gets a request
     channel. The result is the exit code of [node], and with [~capture:true]
     what it wrote to standard output, which is otherwise the empty text and goes
-    where the output of the command goes. Without [capture], an interrupt is
-    forwarded to the child, which can finish cleanup before exiting. An [Error]
-    is a file that could not be written, or [node] itself not being there. *)
+    where the output of the command goes. An interrupt is forwarded to the
+    child, which can finish cleanup before exiting. An [Error] is a file that
+    could not be written, or [node] itself not being there. *)

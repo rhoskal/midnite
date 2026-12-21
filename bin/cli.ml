@@ -60,7 +60,35 @@ let one_file modules =
   in
   first_two (List.map fst modules)
 
+(* Don't lose the tree (or the leading directories of a module name) when
+   called from inside it, or when given a path like [test/./Timer]. Resolve
+   [..] through the file system but keep linked sources under their own names. *)
+let tree_path ~testing path =
+  let start =
+    if not (Filename.is_relative path) then Filename.dir_sep
+    else
+      let cwd = Sys.getcwd () in
+      match Loader.tree cwd with
+      | Some (Test, _) -> cwd
+      | Some (Application, _) when testing -> cwd
+      | _ -> "."
+  in
+  let step dir = function
+    | "" | "." -> dir
+    | ".." -> (
+        let up = Filename.concat dir ".." in
+        try Unix.realpath up with Unix.Unix_error _ -> up)
+    | name -> if dir = "." then name else Filename.concat dir name
+  in
+  let clean = List.fold_left step start (String.split_on_char '/' path) in
+  if testing then clean
+  else
+    match Loader.tree (Filename.dirname clean) with
+    | Some (Test, _) -> clean
+    | _ -> path
+
 let compile ?runs ?(refuses = fun _ -> None) ~emit path =
+  let path = tree_path ~testing:false path in
   if not (Filename.check_suffix path extension) then
     Error (Printf.sprintf "%s is not a %s file" path extension)
   else
@@ -243,9 +271,7 @@ let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = [])
                   ~write:allow_write (fun grants ->
                     Request_host.serve grants ~env:allow_env start))
         in
-        let status =
-          if capture then wait (launch start) else run_child start launch
-        in
+        let status = run_child start launch in
         ( status,
           if capture then
             In_channel.with_open_bin (path output_file) In_channel.input_all

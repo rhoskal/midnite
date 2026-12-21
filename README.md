@@ -21,6 +21,8 @@ should also be the easiest to change and test.
   [Effect handlers](docs/language.md#handlers) let you run the same command
   with scripted input and in-memory files, then check what it tried to write.
   You can even test deadlines with [simulated time](docs/language.md#simulated-time).
+  `midnite test` runs [test modules](docs/language.md#tests) in `test/` and
+  the examples in your documentation.
 
 [Language reference](docs/language.md) · [Standard library](docs/library/index.md) ·
 [Design notes](docs/decisions.md)
@@ -37,4 +39,5 @@ and runs programs with Node.js.
 
 From the repository root, use `just run` in place of `midnite`. See the
 language reference for [command-line programs](docs/language.md#command-line-programs)
-and [file permissions](docs/language.md#files-and-permissions).
+and [file permissions](docs/language.md#files-and-permissions). Try
+`just run test test/testing.t --verbose` to run the [sample timer's tests](test/testing.t/test/Integration/CommandTest.nite).

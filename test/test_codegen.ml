@@ -697,7 +697,11 @@ let test_runner_shows_declared_types () =
     }
     return typeof part === "string" ? part : part.map(fill);
   };
-  const [written, parts, names] = types[type[0]][value.$];
+  const constructors = types[type[0]];
+  if (typeof constructors === "string") {
+    return constructors;
+  }
+  const [written, parts, names] = constructors[value.$];
   const carried = parts.map(
     (part, index) =>
       (names ? names[index] + " = " : "") +

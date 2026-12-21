@@ -22,6 +22,7 @@
 - [Set](Set.md): Distinct elements, in ascending order.
 - [String](String.md): Text: how long it is, the parts of it, and what it reads as.
 - [Task](Task.md): Run jobs together and wait for them to finish.
+- [Test](Test.md): Check the result of a test.
 - [Time](Time.md): Time of day without a date or a time zone.
 - [TimeZone](TimeZone.md): Convert between instants and local calendar readings in a named zone.
 - [Timestamp](Timestamp.md): Instants on the UTC timeline, to the nanosecond.
