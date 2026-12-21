@@ -432,21 +432,16 @@ val check_program :
     type. This follows ordinary inference and does not change what any import
     exposes. *)
 
-type sides = {
-  left : string;  (** The function of the file that gives the left side. *)
-  right : string;  (** The one that gives the right side. *)
-  compared : ty;  (** The type of the two sides, as the example writes it. *)
-}
-(** The two sides of an example that is an [==]. *)
+type example_check =
+  | Is_true of string  (** Call the named function and check its [Bool]. *)
+  | Are_equal of { left : string; right : string; compared : ty }
+      (** For a top-level [==], call these functions once, left to right.
+          Compare their results with Midnite equality. [compared] is their
+          common type, as the example writes it. *)
 
 type example = {
   written_at : Location.t;  (** Where it is written, in its doc comment. *)
-  runs : string;
-      (** The function of the file that gives what the example says: [True], if
-          the example holds. *)
-  sides : sides option;
-      (** Its two sides, if it is an [==], which is what there is to show of one
-          that is [False]. *)
+  check : example_check;  (** What to evaluate in the file of examples. *)
 }
 (** An example of a doc comment that passed type checking. *)
 

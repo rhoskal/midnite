@@ -4,25 +4,58 @@ open Test_plan
 
 let ( let* ) = Result.bind
 
-(* Each failure is one line with the case number first. The backend escapes
-   strings, including a message supplied by a test, as Midnite literals. *)
-let failure kind = function
+type kind = Test | Predicate | Equality
+type failure = { message : string; details : string }
+type outcome = Passed | Failed of failure
+
+let failed ?(details = "") message = Some (Failed { message; details })
+
+let difference kind first second where =
+  match kind with
+  | Test ->
+      failed "the values differ"
+        ~details:
+          (Printf.sprintf "%sexpected: %s\nactual:   %s\n\n" where second first)
+  | Equality ->
+      failed "this example is `False`"
+        ~details:
+          (Printf.sprintf "%sleft:  %s\nright: %s\n\n" where first second)
+  | Predicate -> None
+
+let outcome kind = function
+  | [ "pass" ] -> Some Passed
   | [ "stopped"; why ] ->
-      Some ("this " ^ kind ^ " stops the program: " ^ why, "")
-  | [ "fail"; message ] when kind = "test" ->
-      Some ("this test failed: " ^ message, "")
-  | [ "different"; actual; expected ] when kind = "test" ->
-      Some
-        ( "the values differ",
-          Printf.sprintf "expected: %s\nactual:   %s\n\n" expected actual )
-  | [ "false" ] when kind = "example" -> Some ("this example is `False`", "")
-  | [ "false"; left; right ] when kind = "example" ->
-      Some
-        ( "this example is `False`",
-          Printf.sprintf "left:  %s\nright: %s\n\n" left right )
+      let which = match kind with Test -> "test" | _ -> "example" in
+      failed ("this " ^ which ^ " stops the program: " ^ why)
+  | [ "fail"; message ] when kind = Test ->
+      failed ("this test failed: " ^ message)
+  | [ "false" ] when kind = Predicate -> failed "this example is `False`"
+  | [ "different"; first; second ] -> difference kind first second ""
+  | [ "different"; first; second; path ] ->
+      difference kind first second ("difference at " ^ path ^ "\n")
   | _ -> None
 
-let report location (message, details) =
+(* A successful exit alone doesn't say that a single case ran. Require a
+   complete, ordered report before attributing any result to a source line. *)
+let failures ~kind cases output =
+  let rec read index failed = function
+    | [ "" ] when index = Array.length cases -> Some (List.rev failed)
+    | line :: rest when index < Array.length cases -> (
+        match String.split_on_char '\t' line with
+        | number :: fields
+          when number = string_of_int index && not (List.mem "" fields) -> (
+            let case = cases.(index) in
+            match outcome (kind case) fields with
+            | Some Passed -> read (index + 1) failed rest
+            | Some (Failed failure) ->
+                read (index + 1) ((case, failure) :: failed) rest
+            | None -> None)
+        | _ -> None)
+    | _ -> None
+  in
+  read 0 [] (String.split_on_char '\n' output)
+
+let report location { message; details } =
   Cli.report { location; message; hint = None };
   prerr_string details
 
@@ -43,23 +76,12 @@ let run_batch ~kind ~what report { cases; compiled } =
   else if status <> 0 then
     Error (Printf.sprintf "could not run %s (exit code %d)" what status)
   else
-    let invalid = Error ("invalid " ^ kind ^ " report from the runner") in
-    let rec read previous count = function
-      | [] | [ "" ] ->
-          flush stderr;
-          Ok count
-      | line :: rest -> (
-          match String.split_on_char '\t' line with
-          | [] -> invalid
-          | number :: parts -> (
-              match (int_of_string_opt number, failure kind parts) with
-              | Some index, Some outcome
-                when index > previous && index < Array.length cases ->
-                  report cases.(index) outcome;
-                  read index (count + 1) rest
-              | _ -> invalid))
-    in
-    read (-1) 0 (String.split_on_char '\n' output)
+    match failures ~kind cases output with
+    | None -> Error ("incomplete or invalid report from the runner for " ^ what)
+    | Some failed ->
+        List.iter (fun (case, failure) -> report case failure) failed;
+        flush stderr;
+        Ok (List.length failed)
 
 let count n item = Printf.sprintf "%d %s%s" n item (if n = 1 then "" else "s")
 
@@ -87,7 +109,7 @@ let examples_only what (total, failed) =
 let execute ~verbose plan =
   let suite (batch : Type_checker.test batch) =
     let what = batch.cases.(0).suite in
-    let* failed = run_batch ~kind:"test" ~what report_test batch in
+    let* failed = run_batch ~kind:(fun _ -> Test) ~what report_test batch in
     if verbose then
       Printf.printf "%s  %s  %s\n%!"
         (if failed = 0 then "PASS" else "FAIL")
@@ -96,7 +118,12 @@ let execute ~verbose plan =
     Ok failed
   in
   let examples =
-    run_batch ~kind:"example" ~what:"the documentation examples" report_example
+    let kind (example : Type_checker.example) =
+      match example.check with
+      | Is_true _ -> Predicate
+      | Are_equal _ -> Equality
+    in
+    run_batch ~kind ~what:"the documentation examples" report_example
   in
   let rec check_files = function
     | [] -> Ok ()

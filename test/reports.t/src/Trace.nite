@@ -1,0 +1,28 @@
+## ```
+## Trace.token(1) == Trace.token(2)
+## Trace.events(9007199254740993) == Trace.events(9007199254740992)
+## Trace.samples == Trace.samples
+## (1 div 0) == (9223372036854775807 + 1)
+## True or (1 div 0 == 0)
+## ```
+module Trace exposing (Token, token, Event(..), events, samples, Tree(..), tree)
+
+type Token = Hidden(String)
+
+fun token(n) = Hidden("private text " <> Int.to_string(n))
+
+type Event<a> = Event(at : Int, payload : Option<a>)
+
+fun events(last) =
+  let
+    fun event(i) = Event(at = i, payload = if i == 10000 then Some(last) else None)
+  in
+  List.range(1, ~through = 10000) |> List.map(event)
+
+samples = [0.0 /. 0.0]
+
+type Tree = Tip | Branch(Tree, Tree)
+
+fun tree(depth) =
+  if depth == 0 then Tip
+  else let child = tree(depth - 1) in Branch(child, child)

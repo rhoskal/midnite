@@ -1489,8 +1489,7 @@ returning a [`Test.Check`](library/Test.md) of a known type. A private
 function with that shape is an error, to catch accidentally omitted tests.
 
 - `Test.equal(actual, ~expected)` uses `==` and keeps both values on failure.
-  The runner shows them without evaluating the test again. It shows opaque
-  values by type, so compare public observations for more detail.
+  The runner shows them without evaluating the test again.
 - `Test.expect(condition, ~message = "…")` reports the message if the
   condition is false. A branch can also return `Test.Pass` or
   `Test.Fail("…")` directly. If nothing settles the type of the check,
@@ -1498,6 +1497,28 @@ function with that shape is an error, to catch accidentally omitted tests.
 - Keep helpers private or share them through modules such as
   `test/Support/Fixture.nite` (`import Support.Fixture as Fixture`).
   A helper module doesn't need a `Test` suffix or any registration.
+
+### Reading failures
+
+For small values, the runner shows both values in full. For a long list,
+string or nested value it looks for a visible difference. For example, if
+only the last event in a long transcript differs, you might see:
+
+```text
+difference at list index 9999 → field message
+expected: "complete"
+actual:   "skipped"
+```
+
+List and character indices start at zero, as in `List.at` and `String.at`.
+Constructor arguments are numbered from one. `…` marks omitted text or
+parts of a value. The search is bounded, so a very large or deep value
+may show only its outer shape. Long failure messages are shortened too.
+
+Opaque values appear by type, not by their private constructors. To see
+why two durations differ, for instance, compare their public millisecond
+counts. Even without opaque types, two values can look alike and still
+[compare unequal](#comparing) if they contain `NaN`.
 
 ### Test imports and effects
 
@@ -1555,8 +1576,9 @@ runtime error in one test doesn't prevent later tests from running. A
 failure during module initialisation stops the run. The exit status is `0`
 on success, `1` for failed tests or examples, `123` for a compilation,
 discovery or runner error, `124` for a command-line parsing error and `130`
-on interrupt. An empty project or unmatched filter is an error. An explicit
-file with nothing to run still succeeds.
+on interrupt. A missing or incomplete report is a runner error, not a pass.
+An empty project or unmatched filter is an error. An explicit file with
+nothing to run still succeeds.
 
 ## Doc comments
 
@@ -1624,9 +1646,11 @@ command-line action is launched.
 
 An example that returns `False` or stops with a runtime error fails the
 command but doesn't prevent later examples from running. Diagnostics point
-into the doc comment. For a failed `==`, both sides are evaluated again
-and displayed. Failure during top-level initialisation stops the run before
-any examples.
+into the doc comment. When the example itself is an `==`, the runner
+evaluates the operands once, left to right. On failure it shows those
+values as `left` and `right`, with the same [limits on what it shows](#reading-failures)
+as for `Test.equal`. Failure during top-level initialisation stops the run
+before any examples.
 
 ## Failures at run time
 

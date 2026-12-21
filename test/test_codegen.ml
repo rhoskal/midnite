@@ -653,71 +653,15 @@ export { console, process, main };
 let test_runner_shows_declared_types () =
   let script = runner "type Slot<a> = Full(a) | Empty\nmain = Full(1.5)" in
   let suffix =
-    {|function $show(value, type, types) {
-  if (type === "Int") {
-    return String(value);
-  }
-  if (type === "Float") {
-    return $float_to_string(value);
-  }
-  if (type === "Bool") {
-    return value ? "True" : "False";
-  }
-  if (type === "String") {
-    const escapes = { '"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-    const escape = (character) =>
-      escapes[character] ??
-      "\\u{" + character.charCodeAt(0).toString(16).toUpperCase() + "}";
-    return '"' + value.replace(/["\\\x00-\x1f\x7f]/g, escape) + '"';
-  }
-  if (type === "Char") {
-    const escapes = { "'": "\\'", "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r" };
-    const character = String.fromCodePoint(value);
-    const control = value < 0x20 || value === 0x7f;
-    return (
-      "'" +
-      (escapes[character] ??
-        (control ? "\\u{" + value.toString(16).toUpperCase() + "}" : character)) +
-      "'"
-    );
-  }
-  if (type === "Function") {
-    return "<function>";
-  }
-  if (type[0] === "List") {
-    const elements = [];
-    for (let rest = value; rest.$ === "::"; rest = rest.$1) {
-      elements.push($show(rest.$0, type[1], types));
-    }
-    return "[" + elements.join(", ") + "]";
-  }
-  const fill = (part) => {
-    if (typeof part === "number") {
-      return type[part + 1];
-    }
-    return typeof part === "string" ? part : part.map(fill);
-  };
-  const constructors = types[type[0]];
-  if (typeof constructors === "string") {
-    return constructors;
-  }
-  const [written, parts, names] = constructors[value.$];
-  const carried = parts.map(
-    (part, index) =>
-      (names ? names[index] + " = " : "") +
-      $show(value["$" + index], fill(part), types),
-  );
-  if (carried.length === 0) {
-    return written;
-  }
-  return written + "(" + carried.join(", ") + ")";
-}
-
+    Runtime.source Runtime.Show
+    ^ {|
 console.log($show($entry.main, ["Slot", "Float"], { Slot: { Full: ["Full", [0]], Empty: ["Empty", []] } }));
 |}
   in
   check bool "ends with the helper and the call" true
-    (String.ends_with ~suffix script)
+    (String.ends_with ~suffix script);
+  check bool "test comparisons aren't part of a run" false
+    (contains "$difference" script)
 
 (* What the runner passes to [$show] for the [main] of [source]. *)
 let shown source =
@@ -985,14 +929,12 @@ import * as $Geometry$Shape from "./Geometry/Shape.mjs";
 |}
          )
        of_shape);
-  check bool "an example is a function, and so is each side of an `==`" true
+  check bool "no second copy of the equality" false
+    (contains "example$1" of_shape);
+  check bool "an example is a function or a pair of operand functions" true
     (String.ends_with
        ~suffix:
          {|
-function example$1() {
-  return $Geometry$Shape.side($Geometry$Shape.Square(2n)) === 2n;
-}
-
 function left$1() {
   return $Geometry$Shape.side($Geometry$Shape.Square(2n));
 }
@@ -1005,10 +947,6 @@ function example$2() {
   return $Geometry$Shape.side($Geometry$Shape.Dot) < 1n;
 }
 
-function example$3() {
-  return $equal($Geometry$Shape.sides, $list([$Option.Some($Geometry$Shape.Dot)]));
-}
-
 function left$3() {
   return $Geometry$Shape.sides;
 }
@@ -1017,7 +955,7 @@ function right$3() {
   return $list([$Option.Some($Geometry$Shape.Dot)]);
 }
 
-export { example$1, left$1, right$1, example$2, example$3, left$3, right$3 };
+export { left$1, right$1, example$2, left$3, right$3 };
 |}
        of_shape)
 
@@ -1060,19 +998,17 @@ import * as $examples2 from "./Plain.examples.mjs";
 
 const $types2 = {};
 
-const $examples = [[$examples1.example$1, $examples1.left$1, $examples1.right$1, "Int", $types1], [$examples1.example$2], [$examples1.example$3, $examples1.left$3, $examples1.right$3, ["List", ["Option", ["Geometry.Shape.Shape"]]], $types1], [$examples2.example$1, $examples2.left$1, $examples2.right$1, "Int", $types2]];
+const $examples = [[$examples1.left$1, $examples1.right$1, "Int", $types1], [$examples1.example$2], [$examples1.left$3, $examples1.right$3, ["List", ["Option", ["Geometry.Shape.Shape"]]], $types1], [$examples2.left$1, $examples2.right$1, "Int", $types2]];
 |}
        runner);
-  check bool "calls each on its own, and says which is not True" true
+  check bool "uses the program's equality" true
+    (contains (Runtime.source Runtime.Equal) runner);
+  check bool "only the values already compared reach the reporter" true
     (contains
-       {|  try {
-    if (example()) {
-      continue;
-    }
-    said = left
-      ? ["false", $show(left(), type, types), $show(right(), type, types)]
-      : ["false"];
-  } catch (error) {|}
+       {|  const left = first();
+  if (!second) return left;
+  const right = second();
+  return $equal(left, right) ? true : [left, right];|}
        runner);
   check bool "a full stack is said the way the launcher says it" true
     (contains

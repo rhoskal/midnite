@@ -8029,8 +8029,11 @@ let check_files ~runs ~library (files : Loader.file list) : program =
 let check_program ?(runs = false) ~library files =
   Diagnostics.catch (fun () -> check_files ~runs ~library files)
 
-type sides = { left : string; right : string; compared : ty }
-type example = { written_at : Location.t; runs : string; sides : sides option }
+type example_check =
+  | Is_true of string
+  | Are_equal of { left : string; right : string; compared : ty }
+
+type example = { written_at : Location.t; check : example_check }
 
 type examples = {
   of_module : string;
@@ -8154,26 +8157,20 @@ let check_examples ~library (program : program) ~module_name
       List.mapi
         (fun index ((example : Ast.expr), _, (env : env), _) ->
           let numbered word = Printf.sprintf "%s$%d" word (index + 1) in
-          let runs = numbered "example" in
+          let written_at = example.location in
           match example.node with
-          | Binary (Eq, left, right) ->
-              let sides =
-                {
-                  left = numbered "left";
-                  right = numbered "right";
-                  compared =
-                    export (List.assoc example.location !(env.equalities));
-                }
-              in
-              ( { written_at = example.location; runs; sides = Some sides },
-                [
-                  (thunk runs example, bool);
-                  (thunk sides.left left, sides.compared);
-                  (thunk sides.right right, sides.compared);
-                ] )
+          | Binary (Eq, first, second) ->
+              (* Check the whole expression together, but give the runner just
+                 the operands. It compares the same values it can display. *)
+              let left = numbered "left" and right = numbered "right" in
+              let compared = export (List.assoc written_at !(env.equalities)) in
+              ( { written_at; check = Are_equal { left; right; compared } },
+                [ (thunk left first, compared); (thunk right second, compared) ]
+              )
           | _ ->
-              ( { written_at = example.location; runs; sides = None },
-                [ (thunk runs example, bool) ] ))
+              let name = numbered "example" in
+              ( { written_at; check = Is_true name },
+                [ (thunk name example, bool) ] ))
         checked
     in
     let functions = List.concat_map snd each in

@@ -47,6 +47,9 @@ fun equal(actual : a, ~expected : a) : Check<a> where a : Eq
 
 Check that `actual` equals `expected`, with the same comparison as `==`.
 
+For large values, the runner looks for a differing part to show. It
+shows opaque values by type, so compare public observations for more detail.
+
 ```
 Test.equal(Some(2), ~expected = Some(2)) == Test.Pass
 ```
@@ -58,6 +61,8 @@ fun expect(condition : Bool, ~message : String) : Check<Bool>
 ```
 
 Check a condition and report `message` if it is `False`.
+
+The runner shortens long messages. Put the reason first.
 
 ```
 Test.expect(3 > 0, ~message = "not positive") == Test.Pass
