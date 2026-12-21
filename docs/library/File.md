@@ -9,6 +9,8 @@ in the working directory of the command. A `handle` can answer the
 operations instead, without a grant.
 
 - `Error`: Why an operation failed, with the path as given to it.
+- `error_path`: The path in an error, exactly as supplied to the operation.
+- `describe`: A short explanation of an error, without the path.
 - `CreateError`: Why `create` or `publish` failed, with the path as given to it.
 - `Read`: List a directory and read files, independently of writing.
 - `list`: The names in `directory`, in no particular order.
@@ -45,6 +47,43 @@ were not UTF-8. `ReadFailed` and `WriteFailed` cover other failures.
 
 ```
 File.Denied("notes") /= File.Missing("notes")
+```
+
+## `error_path`
+
+```midnite
+fun error_path(error : Error) : String
+```
+
+The path in an error, exactly as supplied to the operation.
+
+Nothing is escaped. Choose how to display the path before adding the
+explanation from `describe`.
+
+```
+File.error_path(File.Missing("./notes")) == "./notes"
+File.error_path(File.Denied("a\nb")) == "a\nb"
+```
+
+## `describe`
+
+```midnite
+fun describe(error : Error) : String
+```
+
+A short explanation of an error, without the path.
+
+Use this text for display. To decide how to recover, match on the
+`Error` instead.
+
+```
+File.describe(File.Denied("notes")) == "permission denied"
+File.describe(File.Missing("notes")) == "no such file or directory"
+File.describe(File.NotDirectory("notes")) == "not a directory"
+File.describe(File.IsDirectory("src")) == "expected a file, not a directory"
+File.describe(File.InvalidUtf8("notes")) == "invalid UTF-8"
+File.describe(File.ReadFailed("notes")) == "read failed"
+File.describe(File.WriteFailed("notes")) == "write failed"
 ```
 
 ## `CreateError`

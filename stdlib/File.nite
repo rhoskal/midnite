@@ -7,6 +7,8 @@
 ## operations instead, without a grant.
 module File exposing
   ( Error(..)
+  , error_path
+  , describe
   , CreateError(..)
   , Read(..)
   , Write(..)
@@ -39,6 +41,51 @@ type Error =
   | InvalidUtf8(String)
   | ReadFailed(String)
   | WriteFailed(String)
+
+## The path in an error, exactly as supplied to the operation.
+##
+## Nothing is escaped. Choose how to display the path before adding the
+## explanation from `describe`.
+##
+## ```
+## File.error_path(File.Missing("./notes")) == "./notes"
+## File.error_path(File.Denied("a\nb")) == "a\nb"
+## ```
+fun error_path(error : Error) : String =
+  match error with
+  | Denied(path) -> path
+  | Missing(path) -> path
+  | NotDirectory(path) -> path
+  | IsDirectory(path) -> path
+  | InvalidUtf8(path) -> path
+  | ReadFailed(path) -> path
+  | WriteFailed(path) -> path
+  end
+
+## A short explanation of an error, without the path.
+##
+## Use this text for display. To decide how to recover, match on the
+## `Error` instead.
+##
+## ```
+## File.describe(File.Denied("notes")) == "permission denied"
+## File.describe(File.Missing("notes")) == "no such file or directory"
+## File.describe(File.NotDirectory("notes")) == "not a directory"
+## File.describe(File.IsDirectory("src")) == "expected a file, not a directory"
+## File.describe(File.InvalidUtf8("notes")) == "invalid UTF-8"
+## File.describe(File.ReadFailed("notes")) == "read failed"
+## File.describe(File.WriteFailed("notes")) == "write failed"
+## ```
+fun describe(error : Error) : String =
+  match error with
+  | Denied(_) -> "permission denied"
+  | Missing(_) -> "no such file or directory"
+  | NotDirectory(_) -> "not a directory"
+  | IsDirectory(_) -> "expected a file, not a directory"
+  | InvalidUtf8(_) -> "invalid UTF-8"
+  | ReadFailed(_) -> "read failed"
+  | WriteFailed(_) -> "write failed"
+  end
 
 ## Why `create` or `publish` failed, with the path as given to it.
 ##

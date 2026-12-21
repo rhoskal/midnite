@@ -1327,6 +1327,12 @@ The [index checker](../test/cli.t/index/Check.nite) needs only read grants;
 the [updater](../test/cli.t/index/Update.nite) needs a write grant only
 when it actually changes the index.
 
+`File.describe(error)` gives a short reason such as `"permission denied"`.
+`File.error_path(error)` gives the original path separately, so the program
+can quote or escape it. Both take a `File.Error`, including the one inside
+`File.CannotCreate(error)`. Match on the error itself, not the message, to
+decide what to do next.
+
 Grants apply to standard `File` and `Env` operations under `midnite run`.
 **They aren't a sandbox for untrusted code.** They don't restrict the
 compiler, Node.js or standard streams. Forwarding an operation and starting
