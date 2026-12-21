@@ -3938,7 +3938,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 319 examples of the standard library are `True`
+  The 328 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 
