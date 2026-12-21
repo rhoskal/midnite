@@ -417,8 +417,49 @@ Even with both standard descriptors closed, the file channel is separate.
   $ midnite run files/Copy.nite --allow-read=original --allow-write=copy.txt <&- >&-
   $ cmp original copy.txt
 
-Use all four host groups. Only a directory grant allows listing. Grants can
-be repeated. Read and write stay separate even on a file just created.
+An action needing only File.Create gets its write grant. A handler can
+answer it without one. With no channel, or a grant for another name,
+the answer is Denied whether or not the file exists.
+
+  $ midnite check files/Create.nite
+  fun start() uses File.Create : Cli.Exit
+  main : Cli.Program<() uses File.Create -> Cli.Exit>
+  $ mkdir exclusive
+  $ cd exclusive
+  $ midnite run ../files/record.nite
+  Pair(Cli.Success, "./note: café 😀")
+  $ test ! -e note
+  $ midnite run ../files/Create.nite
+  Denied: ./note
+  [1]
+  $ midnite run ../files/Create.nite --allow-write=other
+  Denied: ./note
+  [1]
+  $ midnite run ../files/Create.nite --allow-write=note
+  $ printf 'café 😀' | cmp - note
+  $ midnite run ../files/Create.nite --allow-read=note
+  Denied: ./note
+  [1]
+  $ midnite run ../files/Create.nite --allow-write=other
+  Denied: ./note
+  [1]
+
+A handler inserts another writer just before forwarding the creation.
+The command reports the collision and leaves every byte intact.
+
+  $ rm note
+  $ midnite run ../files/interleave.nite --allow-write=note
+  Already exists: ./note
+  [1]
+  $ printf 'other writer' | cmp - note
+  $ rm note && mkdir note
+  $ midnite run ../files/Create.nite --allow-write=note
+  Directory: ./note
+  [1]
+  $ cd ..
+
+Only a directory grant allows listing. Grants can be repeated. Read and
+write stay separate even on a file just created.
 
   $ mkdir -p box/sub box-other
   $ printf 'contents' > box/sub/one
@@ -3590,7 +3631,7 @@ a single staged write under two different permissions and a denied index read.
   The 5 examples of index/Example.nite are `True`
 
 Run the same indexer against real files in a scratch tree. Check promises
-not to write. Update imports no File itself but needs both file groups.
+not to write. Update imports no File itself but needs File.Read and File.Write.
 Both commands need to read the previous index. A denied read is not evidence
 that it is missing, even with permission to write it.
 
@@ -3832,7 +3873,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 311 examples of the standard library are `True`
+  The 314 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

@@ -1,0 +1,15 @@
+module Create exposing (start, main)
+
+import Cli
+import File
+
+fun start() =
+  match File.create("./note", ~contents = "café 😀") with
+  | Ok(Unit) -> Cli.Success
+  | Err(File.AlreadyExists(path)) -> Cli.Failure("Already exists: " <> path)
+  | Err(File.CannotCreate(File.Denied(path))) -> Cli.Failure("Denied: " <> path)
+  | Err(File.CannotCreate(File.IsDirectory(path))) -> Cli.Failure("Directory: " <> path)
+  | Err(File.CannotCreate(_)) -> Cli.Failure("Could not create the file.")
+  end
+
+main = Cli.program(start)

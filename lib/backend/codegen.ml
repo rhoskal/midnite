@@ -1942,6 +1942,11 @@ let providers =
         library = [ "File"; "Result"; "Unit" ];
         answers = [ ("write", Runtime.File_write) ];
       } );
+    ( "File.Create",
+      {
+        library = [ "File"; "Result"; "Unit" ];
+        answers = [ ("create", Runtime.File_create) ];
+      } );
   ]
 
 let provided =
@@ -1978,7 +1983,9 @@ let run_main ~entry (action : Type_checker.action) =
     let input = needs "Console.Read" in
     (if input || needs "Console.Write" then [ ("$fs", "node:fs") ] else [])
     @ (if input then [ ("$tty", "node:tty") ] else [])
-    @ (if input || needs "File.Read" || needs "File.Write" || needs "Env.Read"
+    @ (if
+         input || needs "File.Read" || needs "File.Write" || needs "File.Create"
+         || needs "Env.Read"
        then [ ("$net", "node:net") ]
        else [])
     @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots

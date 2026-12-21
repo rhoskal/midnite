@@ -51,6 +51,7 @@ type helper =
   | File_list
   | File_read
   | File_write
+  | File_create
 
 let all =
   [
@@ -61,7 +62,7 @@ let all =
     Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
-    Host_request; Env_get; File_list; File_read; File_write;
+    Host_request; Env_get; File_list; File_read; File_write; File_create;
   ]
 [@@ocamlformat "disable"]
 
@@ -119,6 +120,7 @@ let name helper =
   | File_list -> "$file_list"
   | File_read -> "$file_read"
   | File_write -> "$file_write"
+  | File_create -> "$file_create"
 
 let requires helper =
   match helper with
@@ -138,7 +140,7 @@ let requires helper =
   | Sleep -> [ Delay ]
   | Write_line -> [ Serial ]
   | File_list -> [ Host_request; List ]
-  | Env_get | File_read | File_write -> [ Host_request ]
+  | Env_get | File_read | File_write | File_create -> [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
   | Empty | Cons | Length | Offset | Space | Case_map | Is_float | Compare
   | Perform | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
@@ -1104,7 +1106,7 @@ function $arguments() {
       const job = active.get(id);
       active.delete(id);
       slots.push(id);
-      job.done(length < 0 ? $Result.Err(job.errors[text](job.name)) : $Result.Ok(job.decode(text)));
+      job.done(length < 0 ? $Result.Err(job.error(text)) : $Result.Ok(job.decode(text)));
       send();
     }
   });
@@ -1117,33 +1119,39 @@ function $arguments() {
 }
 
 let $submit;
-function $host_request(errors, operation, name, contents, decode) {
+function $host_request(operation, name, contents, decode, error) {
   const fd = $worker.workerData.channel;
-  if (!Number.isInteger(fd) || fd < 3) return $Result.Err(errors.Denied(name));
+  if (!Number.isInteger(fd) || fd < 3) return $Result.Err(error("Denied"));
   return { $wait: "io", start(done) {
     $submit ??= $host_channel(fd);
-    return $submit({ operation, name, contents, errors, decode, done });
+    return $submit({ operation, name, contents, decode, error, done });
   } };
 }
 |}
   | Env_get ->
       {|function $env_get(name) {
-  return $host_request($Env, "E", name, "", text => text);
+  return $host_request("E", name, "", text => text, reason => $Env[reason](name));
 }
 |}
   | File_list ->
       {|function $file_list(directory) {
-  return $host_request($File, "L", directory, "", names =>
-    $list(names === "" ? [] : names.split("\0")));
+  return $host_request("L", directory, "",
+    names => $list(names === "" ? [] : names.split("\0")), reason => $File[reason](directory));
 }
 |}
   | File_read ->
       {|function $file_read(path) {
-  return $host_request($File, "R", path, "", text => text);
+  return $host_request("R", path, "", text => text, reason => $File[reason](path));
 }
 |}
   | File_write ->
       {|function $file_write(path, contents) {
-  return $host_request($File, "W", path, contents, () => $Unit.Unit);
+  return $host_request("W", path, contents, () => $Unit.Unit, reason => $File[reason](path));
+}
+|}
+  | File_create ->
+      {|function $file_create(path, contents) {
+  return $host_request("C", path, contents, () => $Unit.Unit, reason =>
+    reason === "AlreadyExists" ? $File.AlreadyExists(path) : $File.CannotCreate($File[reason](path)));
 }
 |}

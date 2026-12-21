@@ -1,0 +1,13 @@
+import Cli
+import Create
+import File
+
+# Another writer takes the name just before the real request reaches the host.
+fun start() =
+  handle Create.start() with
+  | File.create(path, text) ->
+      let Ok(Unit) <- File.create(path, ~contents = "other writer") in
+      File.create(path, ~contents = text)
+  end
+
+main = Cli.program(start)

@@ -14,6 +14,16 @@ fun same?() =
   List.map(["empty", "missing", "blocked", "small"], File.read) ==
     [Ok(""), Err(File.Missing("missing")), Err(File.Denied("blocked")), Ok("small")]
 
+# Issue both reads and the create without waiting for any reply. The create
+# must run after the first read has finished and before the next starts.
+fun ordered?() =
+  let
+    fun before() = File.read("out") == Err(File.Missing("out"))
+    fun make() = File.create("out", ~contents = "new") == Ok(Unit)
+    fun after() = File.read("out") == Ok("new")
+  in
+  Task.map([before, make, after], fn (step) -> step(), ~limit = 3) == [True, True, True]
+
 # Fill all four slots in the file channel before the other job wins.
 # The first four writes must finish in order, the fifth must not start.
 fun queued?() =
@@ -33,7 +43,7 @@ fun write() =
 
 fun start() =
   let
-    good = queued?() and same?()
+    good = ordered?() and queued?() and same?()
     answer = Task.race(write, fn () -> Ok(Unit))
     result = Task.both(fn () -> File.read("out"), fn () -> File.write("small", ~contents = "no"))
   in

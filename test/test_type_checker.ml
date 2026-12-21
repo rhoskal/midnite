@@ -14222,6 +14222,19 @@ main = Cli.program(start)|}
             (rejects
                "2:30: the argument `contents` of `File.write` is passed by name"
                "import File\nfun save() = File.write(\"a\", \"b\")\nmain = 1");
+          test_case "a file creation names the contents" `Quick
+            (rejects
+               "2:31: the argument `contents` of `File.create` is passed by \
+                name"
+               "import File\nfun save() = File.create(\"a\", \"b\")\nmain = 1");
+          test_case "a create-only signature excludes replacement" `Quick
+            (rejects
+               "3:3: this needs `File.Write`, which the signature does not \
+                allow"
+               "import File\n\
+                fun save() uses File.Create : Result<Unit, File.Error> =\n\
+               \  File.write(\"a\", ~contents = \"b\")\n\
+                main = 1");
           test_case "a read handler must also answer list" `Quick
             (rejects
                "2:8: this `handle` does not answer `File.list` of `File.Read`"

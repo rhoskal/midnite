@@ -542,7 +542,7 @@ let test_command_inputs () =
   check bool "no grants for the clock" false (contains "node:net" clock);
   let env = frame {|Env.get("PORT")|} in
   check bool "a granted read goes through the host" true
-    (contains {|$host_request($Env, "E"|} env);
+    (contains {|$host_request("E", name|} env);
   check bool "no direct environment access" false (contains "process.env" env);
   check bool "no file helpers" false (contains "$File" env)
 
@@ -578,7 +578,7 @@ let test_file_frames () =
   let frame group =
     let source =
       Printf.sprintf
-        "import File as Disk exposing (Read, Write)\n\
+        "import File as Disk exposing (Read, Write, Create)\n\
          import Cli\n\
          fun start() uses %s : Cli.Exit = Cli.Success\n\
          main = Cli.program(start)"
@@ -594,7 +594,9 @@ let test_file_frames () =
       (contains "$worker.workerData" script);
     script
   in
-  let read = frame "Read" and write = frame "Write" in
+  let read = frame "Read"
+  and write = frame "Write"
+  and create = frame "Create" in
   check bool "both operations, in declaration order" true
     (contains {|"File.Read": [$file_list, $file_read]|} read);
   check bool "a listing makes a list" true (contains "function $list(" read);
@@ -603,7 +605,13 @@ let test_file_frames () =
   check bool "write group" true (contains {|"File.Write": [$file_write]|} write);
   check bool "a write returns Unit" true (contains "$Unit.Unit" write);
   check bool "no reader" false (contains "$file_read" write);
-  check bool "no lists" false (contains "$list" write)
+  check bool "no lists" false (contains "$list" write);
+  check bool "no creator" false (contains "$file_create" write);
+  check bool "create group" true
+    (contains {|"File.Create": [$file_create]|} create);
+  check bool "a create has a channel" true (contains "node:net" create);
+  check bool "no reader" false (contains "$file_read" create);
+  check bool "no replacement" false (contains "$file_write" create)
 
 (* The runner is a module of its own, so it shares no name with the program:
    whatever the program defines, the runner reaches [console] all the same. *)

@@ -7,12 +7,15 @@ type error =
   | ReadFailed
   | WriteFailed
 
+type create_error = AlreadyExists | CannotCreate of error
+type mode = Read | Write | Create
+
 (* Each name given to these two operations is one component, never a path.
    Neither follows a symbolic link. A file is opened without truncating it. *)
 external directory_at : Unix.file_descr -> string -> Unix.file_descr
   = "midnite_directory_at"
 
-external file_at : Unix.file_descr -> string -> bool -> Unix.file_descr
+external file_at : Unix.file_descr -> string -> mode -> Unix.file_descr
   = "midnite_file_at"
 
 external entries : Unix.file_descr -> Unix.dir_handle = "midnite_entries"
@@ -154,10 +157,15 @@ let list files path =
       in
       Fun.protect ~finally:(fun () -> Unix.closedir handle) (fun () -> names []))
 
-let file files path ~writing f =
+(* Only EEXIST from the exclusive open is a collision. Keep it distinct
+   from the ordinary file errors handled by [access]. *)
+exception Occupied
+
+let file files path mode f =
   let grants, failure =
-    if writing then (files.writable, WriteFailed)
-    else (files.readable, ReadFailed)
+    match mode with
+    | Read -> (files.readable, ReadFailed)
+    | Write | Create -> (files.writable, WriteFailed)
   in
   access files grants path ~listing:false ~failure (fun directory rest ->
       match List.rev rest with
@@ -168,7 +176,10 @@ let file files path ~writing f =
           let opened =
             using
               (descend directory (List.rev parents))
-              (fun parent -> file_at parent name writing)
+              (fun parent ->
+                try file_at parent name mode
+                with Unix.Unix_error (EEXIST, _, _) when mode = Create ->
+                  raise Occupied)
           in
           using opened (fun fd ->
               (* Check the opened file before even truncating it. A hard link
@@ -178,7 +189,7 @@ let file files path ~writing f =
               else f fd))
 
 let read files path =
-  file files path ~writing:false (fun fd ->
+  file files path Read (fun fd ->
       let buffer = Bytes.create 8192 and text = Buffer.create 8192 in
       let rec loop () =
         match Unix.read fd buffer 0 (Bytes.length buffer) with
@@ -192,15 +203,24 @@ let read files path =
       in
       loop ())
 
+let write_contents contents fd =
+  let rec loop offset =
+    let left = String.length contents - offset in
+    if left = 0 then Ok ()
+    else
+      match Unix.write_substring fd contents offset left with
+      | 0 -> Error WriteFailed
+      | count -> loop (offset + count)
+  in
+  loop 0
+
 let write files path ~contents =
-  file files path ~writing:true (fun fd ->
+  file files path Write (fun fd ->
       Unix.ftruncate fd 0;
-      let rec loop offset =
-        let left = String.length contents - offset in
-        if left = 0 then Ok ()
-        else
-          match Unix.write_substring fd contents offset left with
-          | 0 -> Error WriteFailed
-          | count -> loop (offset + count)
-      in
-      loop 0)
+      write_contents contents fd)
+
+let create files path ~contents =
+  match file files path Create (write_contents contents) with
+  | Ok () -> Ok ()
+  | Error error -> Error (CannotCreate error)
+  | exception Occupied -> Error AlreadyExists

@@ -212,8 +212,8 @@ val generate_run :
     once with an outermost handler for the required groups. A group that the
     host cannot supply is an error before execution. The answers live only in
     this runner, never in an ES module from {!generate_program}. File and
-    environment operations use the channel from {!launcher}, or return
-    [File.Denied] or [Env.Denied] without one. For an action with requirements,
+    environment operations use the channel from {!launcher}, or report denial in
+    the operation's error type without one. For an action with requirements,
     drive the root job and its children on the host event loop and join them
     before reporting the exit.
 

@@ -9,11 +9,14 @@ in the working directory of the command. A `handle` can answer the
 operations instead, without a grant.
 
 - `Error`: Why an operation failed, with the path as given to it.
+- `CreateError`: Why `create` failed, with the path as given to it.
 - `Read`: List a directory and read files, independently of writing.
 - `list`: The names in `directory`, in no particular order.
 - `read`: The contents of the file at `path` as UTF-8 text.
 - `Write`: Write files, independently of reading.
 - `write`: Replace the contents of the file at `path` with `contents` as UTF-8.
+- `Create`: Create new files without replacing existing ones.
+- `create`: Write `contents` as UTF-8 to a new file at `path`, without adding a newline.
 
 ## `Error`
 
@@ -40,6 +43,25 @@ were not UTF-8. `ReadFailed` and `WriteFailed` cover other failures.
 
 ```
 File.Denied("notes") /= File.Missing("notes")
+```
+
+## `CreateError`
+
+```midnite
+type CreateError =
+  | AlreadyExists(String)
+  | CannotCreate(Error)
+```
+
+Why `create` failed, with the path as given to it.
+
+`AlreadyExists` means a file already had that name. `CannotCreate` holds
+the usual `Error`, for instance `IsDirectory` for a directory or `Denied`
+for a missing write grant. Without a grant the answer is the same whether
+the file exists or not.
+
+```
+File.AlreadyExists("notes") /= File.CannotCreate(File.Denied("notes"))
 ```
 
 ## `Read`
@@ -121,9 +143,49 @@ Replace the contents of the file at `path` with `contents` as UTF-8.
 
 Create the file if it is missing. Its directory must already exist.
 No newline is added. A failed write may have changed the file.
+Use `create` instead to leave an existing file untouched.
 
 ```
 handle File.write("notes", ~contents = "new") with saved = ""
   | File.write(_, text) -> Pair(Ok(Unit), text)
   end == Pair(Ok(Unit), "new")
+```
+
+## `Create`
+
+```midnite
+effect Create =
+  fun create(path : String, ~contents : String) : Result<Unit, CreateError>
+end
+```
+
+Create new files without replacing existing ones.
+
+`midnite run` needs `--allow-write` but not `--allow-read` for the
+destination. A handler for `Write` does not answer `Create`.
+
+```
+handle File.create("notes", ~contents = "new") with
+  | File.create(path, _) -> Err(File.AlreadyExists(path))
+  end == Err(File.AlreadyExists("notes"))
+```
+
+## `create`
+
+```midnite
+fun create(path : String, ~contents : String) uses Create : Result<Unit, CreateError>
+```
+
+Write `contents` as UTF-8 to a new file at `path`, without adding a newline.
+
+Its directory must already exist. If two creators compete for the same
+name, only one can take it. There is no need to check first.
+
+The file can be seen before the write finishes. Failure or cancellation
+may leave an empty or partly written file.
+
+```
+handle File.create("notes", ~contents = "first") with saved = None
+  | File.create(_, text) -> Pair(Ok(Unit), Some(text))
+  end == Pair(Ok(Unit), Some("first"))
 ```
