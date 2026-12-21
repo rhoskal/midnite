@@ -126,10 +126,13 @@ let library_functions ?(constructors = []) module_name expected () =
    exposes: [partition_onto(tail, f, ~kept, ~others = head :: others)].
    Functions like [List.zip] and [Set.union] work on two collections alike,
    and take both by position, as do the helpers that walk the two. Building a
-   date from parts has no input date: all three parts are named. *)
+   date from parts has no input date: all three parts are named. A JSON
+   field pairs its key with the reader for it, as in
+   [Decode.required(fields, "id", Decode.int)]. *)
 let test_library_names_every_other_value () =
   let positional = function
     | "Date", "from_parts" -> 0
+    | "Json.Decode", ("field" | "required" | "optional" | "defaulted")
     | "List", ("zip" | "zip_onto" | "merge")
     | ("Map" | "Set"), ("union" | "intersection" | "difference")
     | "Map", "combine" ->
@@ -1980,6 +1983,91 @@ let () =
                "import TimeZone\n\
                 import Tzdb\n\
                 main = TimeZone.lookup(\"UTC\", Tzdb.v2026f)");
+        ] );
+      ( "JSON",
+        [
+          test_case "Json needs an import" `Quick
+            (rejects "1:8: the module `Json` is not imported"
+               "main = Json.parse(\"null\")");
+          test_case "Json.Decode needs its own import" `Quick
+            (rejects "2:8: the module `Json.Decode` is not imported"
+               "import Json\nmain = Json.Decode.text(Json.Null)");
+          test_case "the tree, syntax errors and writers" `Quick
+            (library_functions "Json"
+               ~constructors:
+                 [
+                   "Null";
+                   "Boolean";
+                   "Number";
+                   "Text";
+                   "Array";
+                   "Object";
+                   "Error";
+                 ]
+               [
+                 ("spelling", "(Json.Decimal) -> String");
+                 ("int", "(Int) -> Json.Value");
+                 ("describe", "(Json.Error) -> String");
+                 ("parse", "(String) -> Result<Json.Value, Json.Error>");
+                 ("to_string", "(Json.Value) -> String");
+                 ("pretty", "(Json.Value, Int) -> String");
+               ]);
+          test_case "a number cannot be forged" `Quick
+            (rejects "2:13: the constructor `Decimal` is private to `Json`"
+               {|import Json
+main = Json.Decimal("0,true")|});
+          test_case "indentation is named" `Quick
+            (hints "write `~indent = …`"
+               "import Json\nmain = Json.pretty(Json.Null, 2)");
+          test_case "readers are pure functions of a JSON value" `Quick
+            (library_functions "Json.Decode"
+               ~constructors:
+                 [
+                   "Syntax";
+                   "Missing";
+                   "Repeated";
+                   "Expected";
+                   "Field";
+                   "Element";
+                 ]
+               [
+                 ("describe", "(Json.Decode.Error) -> String");
+                 ("expected", "(String) -> Result<a, Json.Decode.Error>");
+                 ( "parse",
+                   "(String, (Json.Value) -> Result<a, Json.Decode.Error>) -> \
+                    Result<a, Json.Decode.Error>" );
+                 ("text", "(Json.Value) -> Result<String, Json.Decode.Error>");
+                 ("bool", "(Json.Value) -> Result<Bool, Json.Decode.Error>");
+                 ("int", "(Json.Value) -> Result<Int, Json.Decode.Error>");
+                 ( "nullable",
+                   "(Json.Value, (Json.Value) -> Result<a, Json.Decode.Error>) \
+                    -> Result<Option<a>, Json.Decode.Error>" );
+                 ( "array",
+                   "(Json.Value, (Json.Value) -> Result<a, Json.Decode.Error>) \
+                    -> Result<List<a>, Json.Decode.Error>" );
+                 ( "fields",
+                   "(Json.Value) -> Result<Json.Decode.Fields, \
+                    Json.Decode.Error>" );
+                 ( "required",
+                   "(Json.Decode.Fields, String, (Json.Value) -> Result<a, \
+                    Json.Decode.Error>) -> Result<a, Json.Decode.Error>" );
+                 ( "optional",
+                   "(Json.Decode.Fields, String, (Json.Value) -> Result<a, \
+                    Json.Decode.Error>) -> Result<Option<a>, \
+                    Json.Decode.Error>" );
+                 ( "defaulted",
+                   "(Json.Decode.Fields, String, (Json.Value) -> Result<a, \
+                    Json.Decode.Error>, a) -> Result<a, Json.Decode.Error>" );
+               ]);
+          test_case "the representation of object fields is private" `Quick
+            (rejects
+               "2:10: the constructor `Fields` is private to `Json.Decode`"
+               "import Json.Decode as D\nmain = D.Fields([])");
+          test_case "a field fallback is named" `Quick
+            (hints "write `~fallback = …`"
+               {|import Json.Decode as D
+fun id(fields) = D.defaulted(fields, "id", D.int, 0)
+main = 1|});
         ] );
       ( "ordered collections",
         [

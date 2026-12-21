@@ -1,13 +1,13 @@
 module Rank exposing (Rank, rank)
 
-import Json as J exposing (Encodable)
+import Codec as C exposing (Encodable)
 import Order
 
 type Rank<a> = Rank(score : a)
 
 implement Comparable for Rank<a> where a : Comparable = highest_first
-implement J.Encodable for Rank<a> where a : Encodable = encode_score
+implement C.Encodable for Rank<a> where a : Encodable = encode_score
 
 fun rank(score) = Rank(score)
 fun highest_first(x, y) = Order.compare(y.score, ~other = x.score)
-fun encode_score(item) = J.encode(item.score)
+fun encode_score(item) = C.encode(item.score)

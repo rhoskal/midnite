@@ -11,6 +11,8 @@
 - [Float](Float.md): A `Float` as a value of another type: an `Int` or a `String`.
 - [Function](Function.md): Functions to pass to other functions.
 - [Int](Int.md): An `Int` as a value of another type: a `Float`, a `String` or a `Char`.
+- [Json](Json.md): Read and write JSON without rounding numbers or merging object members (experimental).
+- [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).
 - [List](List.md): Lists: what is in one, and the lists that are made of one.
 - [Map](Map.md): Look up values by key.
 - [Option](Option.md): A value that may not be there.

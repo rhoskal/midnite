@@ -34,6 +34,8 @@ let reserved =
     "Env";
     "File";
     "Function";
+    "Json";
+    "Json.Decode";
     "Map";
     "Order";
     "Set";

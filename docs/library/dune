@@ -75,6 +75,16 @@
 (rule
  (alias runtest)
  (action
+  (diff Json.md generated/Json.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Json.Decode.md generated/Json.Decode.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff List.md generated/List.md)))
 
 (rule

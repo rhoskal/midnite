@@ -1,12 +1,12 @@
 module Report exposing (scores, report, values)
 
-import Json
+import Codec
 import Rank as R
 
 scores = List.map([3, 1, 4], R.rank)
 
-# State the two constraints in the opposite order from Json.sorted.
-fun report(xs : List<a>) : Json.Value where a : Json.Encodable, a : Comparable =
-  Json.sorted(xs)
+# State the two constraints in the opposite order from Codec.sorted.
+fun report(xs : List<a>) : Codec.Value where a : Codec.Encodable, a : Comparable =
+  Codec.sorted(xs)
 
-fun values(xs) = List.map(xs, Json.encode)
+fun values(xs) = List.map(xs, Codec.encode)

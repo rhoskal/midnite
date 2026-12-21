@@ -1185,6 +1185,17 @@ let () =
         ] );
       ( "names kept for the library",
         [
+          test_case "a dotted standard module is embedded, not a local file"
+            `Quick
+            (loads [ "main.nite" ] "main.nite"
+               [
+                 ("main.nite", "import Json.Decode as Decode\nmain = 1");
+                 ("Json/Decode.nite", "not source text");
+               ]);
+          test_case "other names under Json are kept too" `Quick
+            (fails_with "main.nite:1:8: there is no module named `Json.Typed`"
+               "main.nite"
+               [ ("main.nite", "import Json.Typed\nmain = 1") ]);
           test_case "an import under a standard name" `Quick
             (fails_with "main.nite:1:8: there is no module named `List.Extra`"
                "main.nite"

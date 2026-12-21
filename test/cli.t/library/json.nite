@@ -1,0 +1,73 @@
+import Json exposing (Value(..))
+
+type Report = Report(
+  numbers : Bool, strings : Bool, layout : Bool, rejected : Bool, positions : Bool, depth : Bool
+)
+
+fun numbers?() =
+  let
+    source = " \t\r\n{ \"a\" : -0, \"b\": 9007199254740993, \"\\u0061\": [1.00,1E+400,0.1e-30,9223372036854775808] }\n"
+    compact = "{\"a\":-0,\"b\":9007199254740993,\"a\":[1.00,1E+400,0.1e-30,9223372036854775808]}"
+  in
+  match Json.parse(source) with
+  | Err(_) -> False
+  | Ok(value) ->
+      Json.to_string(value) == compact and
+      Json.parse(compact) == Ok(value) and
+      Json.parse(Json.pretty(value, ~indent = 2)) == Ok(value)
+  end
+
+fun strings?() =
+  let
+    source = "\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u0000\\u001f\\u007F\\uD800\\uDC00\\udbff\\uDFFF\""
+    text = "\"\\/\u{8}\u{c}\n\r\t\u{0}\u{1f}\u{7f}\u{10000}\u{10ffff}"
+    value = Object([Pair("\"\\", Text(text))])
+  in
+  Json.parse(source) == Ok(Text(text)) and
+  Json.to_string(Text(text)) == "\"\\\"\\\\/\\b\\f\\n\\r\\t\\u0000\\u001f\\u007f\u{10000}\u{10ffff}\"" and
+  Json.parse(Json.to_string(value)) == Ok(value)
+
+fun layout?() =
+  let value = Object([Pair("a", Array([Array([]), Object([])])), Pair("b", Boolean(False))]) in
+  Json.pretty(value, ~indent = 2) == "{\n  \"a\": [\n    [],\n    {}\n  ],\n  \"b\": false\n}" and
+  Json.pretty(value, ~indent = 0) == "{\n\"a\": [\n[],\n{}\n],\n\"b\": false\n}" and
+  Json.pretty(value, ~indent = -1) == Json.pretty(value, ~indent = 0)
+
+fun rejected?() =
+  let
+    invalid =
+      [ "", " \t\r\n", "[]{}", "null x", "falsee", "True", "\u{a0}true", "// comment\n0"
+      , "[1,]", "[,2]", "[1 2]", "{\"a\":1,}", "{a:0}", "{\"x\" 0}", "[{]", "{\"a\":"
+      , "\"abc", "\"\u{1}\"", "\"\n\"", "\"\\x\"", "\"\\u000\"", "\"\\u00gg\""
+      , "\"\\uD800\"", "\"\\uDD00\"", "\"\\uD800\\u0041\"", "\"\\uDBFF\\uD800\""
+      , "+1", "-", "01", "-01", "1.", ".1", "1.e2", "1e-", "NaN", "Infinity", "١"
+      ]
+    fun bad?(input) =
+      match Json.parse(input) with
+      | Err(_) -> True
+      | Ok(_) -> False
+      end
+  in
+  List.all?(invalid, bad?)
+
+fun positions?() =
+  let
+    fun diagnostic(input) = Json.parse(input) |> Result.map_error(Json.describe)
+  in
+  diagnostic("[\r\n  \"🌙e\u{301}\",]") == Err("2:9: expected a JSON value") and
+  diagnostic("[\"\\uD83C\\uDF19\",]") == Err("1:17: expected a JSON value") and
+  diagnostic("{\r\n\n\r\"x\" 0}") == Err("4:5: expected ':' after object key") and
+  diagnostic("\"abc") == Err("1:5: unterminated string")
+
+fun depth?() =
+  let
+    deepest = String.repeat("{\"x\":", ~times = 256) <> "0" <> String.repeat("}", ~times = 256)
+    too_deep = String.repeat("[", ~times = 256) <> "{}" <> String.repeat("]", ~times = 256)
+  in
+  (Json.parse(deepest) |> Result.map(Json.to_string)) == Ok(deepest) and
+  Json.parse(too_deep) == Err(Json.Error(line = 1, column = 257, message = "nesting exceeds 256 levels"))
+
+main = Report(
+  numbers = numbers?(), strings = strings?(), layout = layout?(),
+  rejected = rejected?(), positions = positions?(), depth = depth?()
+)

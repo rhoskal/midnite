@@ -106,7 +106,7 @@
     operations, each with types for the parameters and result and no body. A
     [uses] clause follows the parameters of a function declaration or a function
     type, not an operation. A [where] clause can list both type constraints
-    ([a : Eq], [a : Json.Encodable]) and bounds on effect variables
+    ([a : Eq], [a : Codec.Encodable]) and bounds on effect variables
     ([e fits (Time, rest)]). A [constraint] declares the signature of one pure
     function. An [implement] names the constraint, the type, any constraints on
     its parameters and the function that supplies the implementation. [effect],

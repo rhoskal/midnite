@@ -50,9 +50,9 @@ fun summary(lines, ~taken) =
       |> List.join(~separator = " ")
   end
 
-fun row(file) =
+fun row(name) =
   let
-    path = sources <> "/" <> file
+    path = sources <> "/" <> name <> ".nite"
     Ok(source) <- File.read(path) |> Result.map_error(Reading)
     description =
       source
@@ -62,10 +62,9 @@ fun row(file) =
   if description == "" then
     Err(NoSummary(path))
   else
-    let name = String.take(file, ~count = String.length(file) - 5) in
     Ok("- [" <> name <> "](" <> name <> ".md): " <> description <> "\n")
 
-# All the reads may run. The first error is still the first by file name.
+# All the reads may run. The first error is still the first by module name.
 fun collect(results, ~taken) =
   match results with
   | [] -> Ok(List.reverse(taken))
@@ -76,9 +75,11 @@ fun collect(results, ~taken) =
 fun render() =
   let
     Ok(names) <- File.list(sources) |> Result.map_error(Reading)
+    # Sort Json before Json.Decode, not Json.Decode.nite before Json.nite.
     sorted =
       names
       |> List.filter(fn (name) -> String.ends_with?(name, ~suffix = ".nite"))
+      |> List.map(fn (name) -> String.take(name, ~count = String.length(name) - 5))
       |> List.sort()
     Ok(lines) <-
       sorted
