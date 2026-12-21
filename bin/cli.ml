@@ -60,6 +60,11 @@ let one_file modules =
   in
   first_two (List.map fst modules)
 
+let list directory =
+  match Sys.readdir directory with
+  | exception Sys_error _ -> []
+  | names -> Array.to_list names
+
 (* Don't lose the tree (or the leading directories of a module name) when
    called from inside it, or when given a path like [test/./Timer]. Resolve
    [..] through the file system but keep linked sources under their own names. *)
@@ -81,13 +86,20 @@ let tree_path ~testing path =
     | name -> if dir = "." then name else Filename.concat dir name
   in
   let clean = List.fold_left step start (String.split_on_char '/' path) in
-  if testing then clean
+  if testing then
+    (* For discovery the supplied subtree is the prefix of a suite's name.
+       Use the same spelling as the loader, without resolving links. *)
+    match Loader.tree clean with
+    | Some (Test, root) when Sys.is_directory clean ->
+        List.fold_left Filename.concat root
+          (Loader.directory_names ~list ~root clean)
+    | _ -> clean
   else
     match Loader.tree (Filename.dirname clean) with
     | Some (Test, _) -> clean
     | _ -> path
 
-let compile ?runs ?(refuses = fun _ -> None) ~emit path =
+let compile ?source ?runs ?(refuses = fun _ -> None) ~emit path =
   let path = tree_path ~testing:false path in
   if not (Filename.check_suffix path extension) then
     Error (Printf.sprintf "%s is not a %s file" path extension)
@@ -95,17 +107,16 @@ let compile ?runs ?(refuses = fun _ -> None) ~emit path =
     (* The text of every file that is read, by its path: a diagnostic shows a
        line of the file it is about, which is not always the entry. *)
     let sources = Hashtbl.create 8 in
-    let read path =
-      match In_channel.with_open_bin path In_channel.input_all with
-      | exception Sys_error message -> Error message
-      | source ->
-          Hashtbl.replace sources path source;
-          Ok source
-    in
-    let list directory =
-      match Sys.readdir directory with
-      | exception Sys_error _ -> []
-      | names -> Array.to_list names
+    let read file =
+      try
+        let text =
+          match source with
+          | Some text when file = path -> text
+          | _ -> In_channel.with_open_bin file In_channel.input_all
+        in
+        Hashtbl.replace sources file text;
+        Ok text
+      with Sys_error message -> Error message
     in
     match read path with
     | Error message -> Error message

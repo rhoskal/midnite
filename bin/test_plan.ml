@@ -5,7 +5,8 @@ open Backend
 let ( let* ) = Result.bind
 let standard = Standard_library.modules
 
-type selection = All | Examples | Named of (string -> bool)
+type filter = Every | Contains of string | Exact of string
+type selection = All | Examples | Named of filter
 type 'a batch = { cases : 'a array; compiled : Codegen.checks }
 
 type t = {
@@ -14,64 +15,95 @@ type t = {
   single : string option;
 }
 
-let empty single = { suites = []; examples = []; single }
+let matches filter id =
+  match filter with
+  | Every -> true
+  | Contains affix -> String.includes ~affix id
+  | Exact name -> name = id
 
 let under directory name =
   if directory = "." then name else Filename.concat directory name
 
+(* A full test name determines the suite's path. Use it to narrow discovery,
+   never as a path to open: case, subtree and link rules still apply. *)
+let on_path selection root =
+  match selection with
+  | Named (Exact id) -> (
+      match String.rindex_opt id '.' with
+      | Some dot when not (String.contains id '/') ->
+          let suite = String.sub id 0 dot in
+          let wanted = under root (Loader.module_path suite) in
+          fun path ->
+            path = wanted || String.starts_with ~prefix:(path ^ "/") wanted
+      | _ -> Fun.const false)
+  | _ -> Fun.const true
+
 (* Descend through module directories, not fixtures, build output or links
    back up the tree. Only imports can bring in a helper. *)
-let rec entries ~suffix directory =
+let rec entries ?(keep = Fun.const true) ~suffix directory =
   Sys.readdir directory |> Array.to_list |> List.sort String.compare
   |> List.concat_map (fun name ->
       let path = under directory name in
-      match (Unix.lstat path).st_kind with
-      | S_DIR when name.[0] >= 'A' && name.[0] <= 'Z' -> entries ~suffix path
-      | (S_REG | S_LNK) as kind
-        when name.[0] <> '.' && Filename.check_suffix name suffix ->
-          (* A linked source is still a source. Never recurse through a link. *)
-          if kind = S_REG || (Unix.stat path).st_kind = S_REG then [ path ]
-          else []
-      | _ -> [])
+      if not (keep path) then []
+      else
+        match (Unix.lstat path).st_kind with
+        | S_DIR when name.[0] >= 'A' && name.[0] <= 'Z' ->
+            entries ~keep ~suffix path
+        | (S_REG | S_LNK) as kind
+          when name.[0] <> '.' && Filename.check_suffix name suffix ->
+            (* A linked source is still a source. Never recurse through a link. *)
+            if kind = S_REG || (Unix.stat path).st_kind = S_REG then [ path ]
+            else []
+        | _ -> [])
 
 let directory path = Sys.file_exists path && Sys.is_directory path
 
-(* A project selects both trees. A subtree selects only entries in that
-   subtree, without moving the root for resolving their imports. *)
-type targets = {
-  production : string list;
-  clients : string list;
-  find_companions : bool;
-}
+module Paths = Set.Make (String)
+
+type candidates = { roots : Paths.t; paths : Paths.t }
+
+(* Always check the initial entries, including an explicitly named file.
+   The other suites are discovered either in a test tree or as companions
+   of modules reached from the initial entries. *)
+type suites = Discovered of string list | Companions of candidates
+type targets = { initial : string list; suites : suites }
 
 let targets selection path =
   let sources = entries ~suffix:Loader.extension in
-  let suites = entries ~suffix:Loader.suite_suffix in
+  let suites ~root directory =
+    Discovered
+      (entries ~keep:(on_path selection root) ~suffix:Loader.suite_suffix
+         directory)
+  in
   let src = under path "src" and test = under path "test" in
   let project () =
-    let production =
+    let initial =
       match selection with
       | Named _ -> []
       | All | Examples -> sources (if directory src then src else path)
     in
-    let clients =
+    let suites =
       match selection with
-      | Examples -> []
-      | All | Named _ -> if directory test then suites test else []
+      | (All | Named _) when directory test -> suites ~root:test test
+      | _ -> Discovered []
     in
-    { production; clients; find_companions = false }
+    { initial; suites }
   in
-  let source production =
-    { production; clients = []; find_companions = true }
+  let source initial =
+    let suites =
+      match selection with
+      | Examples -> Discovered []
+      | All | Named _ -> Companions { roots = Paths.empty; paths = Paths.empty }
+    in
+    { initial; suites }
   in
-  let tests clients = { production = []; clients; find_companions = false } in
   if directory path then
     (* A project may itself live under a directory called [src]. *)
     let targets =
       if directory src || directory test then project ()
       else
         match Loader.tree path with
-        | Some (Test, _) -> tests (suites path)
+        | Some (Test, root) -> { initial = []; suites = suites ~root path }
         | Some (Application, _) -> source (sources path)
         | _ -> project ()
     in
@@ -79,14 +111,14 @@ let targets selection path =
   else
     let targets =
       match Loader.tree (Filename.dirname path) with
-      | Some (Test, _) -> tests [ path ]
+      | Some (Test, _) -> { initial = [ path ]; suites = Discovered [] }
       | _ -> source [ path ]
     in
     (targets, Some path)
 
 (* A source entry also selects the conventional suite of each module it
    reaches, not other suites which happen to import one of those modules. *)
-let companions path (program : Type_checker.program) =
+let add_companions selection path (program : Type_checker.program) candidates =
   let entry = List.hd (List.rev program.modules) in
   let root =
     match entry.name with
@@ -100,17 +132,57 @@ let companions path (program : Type_checker.program) =
     if Filename.basename root = "src" then Filename.dirname root else root
   in
   let test = under project "test" in
-  List.filter_map
-    (fun (file : Type_checker.checked) ->
-      match file.name with
-      | Some name when not file.standard ->
-          let companion = under test (Loader.module_path (name ^ "Test")) in
-          if Sys.file_exists companion then Some companion else None
-      | _ -> None)
-    program.modules
+  let keep = on_path selection test in
+  (* Include the directories on the way to a companion, so discovery can
+     skip other subtrees without opening a path on the strength of its name. *)
+  let rec add paths path =
+    if path = test || Paths.mem path paths then paths
+    else add (Paths.add path paths) (Filename.dirname path)
+  in
+  let include_module found (file : Type_checker.checked) =
+    match file.name with
+    | Some name when not file.standard ->
+        let candidate = under test (Loader.module_path (name ^ "Test")) in
+        if keep candidate then
+          {
+            roots = Paths.add test found.roots;
+            paths = add found.paths candidate;
+          }
+        else found
+    | _ -> found
+  in
+  List.fold_left include_module candidates program.modules
 
-let add_examples plan program = function
-  | [] -> Ok plan
+(* Use the same spelling and link rules as a project run. [Sys.file_exists]
+   alone would select SHAPETest for Shape on a case-insensitive file system. *)
+let find_companions { roots; paths } =
+  let keep path = Paths.mem path paths in
+  Paths.elements roots
+  |> List.concat_map (fun root ->
+      if directory root then entries ~keep ~suffix:Loader.suite_suffix root
+      else [])
+
+(* Only a readable header in the right file can rule a suite out. Otherwise
+   let the normal compiler diagnose it, just as for an unfiltered run. *)
+let could_match filter path source =
+  match
+    ( Loader.tree (Filename.dirname path),
+      Parser.parse_header ~filename:path source )
+  with
+  | Some (Test, root), Ok (Some header)
+    when path = under root (Loader.module_path header.module_name.node) ->
+      List.exists
+        (fun item ->
+          let id =
+            Ast.qualified_source
+              { qualifier = header.module_name; name = Ast.exposed_name item }
+          in
+          matches filter id)
+        header.exposing
+  | _ -> true
+
+let add_examples batches program = function
+  | [] -> Ok batches
   | examples ->
       let* compiled = Codegen.generate_examples program examples in
       let cases =
@@ -119,27 +191,23 @@ let add_examples plan program = function
           examples
         |> Array.of_list
       in
-      Ok { plan with examples = { cases; compiled } :: plan.examples }
+      Ok ({ cases; compiled } :: batches)
 
-let add_suite selection plan (program : Type_checker.program) =
+let add_suite selection build suites (program : Type_checker.program) =
   let tests =
     match selection with
     | Examples -> []
     | All -> program.tests
-    | Named matches ->
+    | Named filter ->
         List.filter
-          (fun case -> matches (Type_checker.test_id case))
+          (fun test -> matches filter (Type_checker.test_id test))
           program.tests
   in
   match tests with
-  | [] -> Ok plan
-  | _ ->
-      let* compiled = Codegen.generate_tests program tests in
-      Ok
-        {
-          plan with
-          suites = { cases = Array.of_list tests; compiled } :: plan.suites;
-        }
+  | [] -> Ok suites
+  | first :: _ ->
+      let* result = build program tests in
+      Ok ((first.suite, result) :: suites)
 
 let library () =
   match
@@ -148,14 +216,17 @@ let library () =
       Docs.Reference.check_examples ~library:standard program
         (Docs.Reference.of_library program)
     in
-    add_examples (empty (Some "the standard library")) program examples
+    let* examples = add_examples [] program examples in
+    Ok { suites = []; examples; single = Some "the standard library" }
   with
   | Ok plan -> Ok plan
   | Error diagnostic ->
       Cli.report diagnostic;
       Error "could not compile the standard library"
 
-let compile_entries selection (targets, single) =
+(* Listing and running select the same checked tests. [build] decides what
+   to keep from each program: just the names, or a runnable batch. *)
+let compile_entries selection ~build (targets, single) =
   let seen = Hashtbl.create 16 in
   (* Examples of a module all come from the same source. Two entry graphs
      may share that source but give other modules the same short name. *)
@@ -166,51 +237,76 @@ let compile_entries selection (targets, single) =
       Hashtbl.add seen path ();
       true)
   in
-  let compile plan path =
-    Cli.compile path ~emit:(fun program ->
-        let* plan = add_suite selection plan program in
-        let* plan =
+  let compile ?source (suites, batches) path =
+    Cli.compile ?source path ~emit:(fun program ->
+        let* suites = add_suite selection build suites program in
+        let* batches =
           match selection with
-          | Named _ -> Ok plan
+          | Named _ -> Ok batches
           | All | Examples ->
               let* () = Docs.Reference.no_examples_in_a_script program in
               let* examples =
                 Docs.Reference.check_examples ~library:standard program
                   (Docs.Reference.of_program program)
               in
-              add_examples plan program (List.filter first_visit examples)
+              add_examples batches program (List.filter first_visit examples)
         in
-        Ok (plan, program))
+        Ok ((suites, batches), program))
   in
-  let rec sources plan tests = function
-    | [] -> clients plan (List.sort_uniq String.compare tests)
+  let rec initial plan suites = function
+    | [] ->
+        let files =
+          match suites with
+          | Discovered files -> files
+          | Companions candidates -> find_companions candidates
+        in
+        clients plan (List.sort_uniq String.compare files)
     | path :: rest ->
         let* plan, program = compile plan path in
-        let tests =
-          match selection with
-          | (All | Named _) when targets.find_companions ->
-              companions path program @ tests
-          | _ -> tests
+        let suites =
+          match suites with
+          | Companions candidates ->
+              Companions (add_companions selection path program candidates)
+          | Discovered _ -> suites
         in
-        sources plan tests rest
+        initial plan suites rest
   and clients plan = function
     | [] ->
-        let suite (batch : Type_checker.test batch) = batch.cases.(0).suite in
-        let suites =
-          List.sort (fun a b -> String.compare (suite a) (suite b)) plan.suites
+        let suites, batches = plan in
+        let order (a, _) (b, _) = String.compare a b in
+        Ok (List.sort order suites |> List.map snd, List.rev batches, single)
+    | path :: rest -> (
+        let take ?source () =
+          let* plan, _ = compile ?source plan path in
+          clients plan rest
         in
-        Ok { plan with suites; examples = List.rev plan.examples }
-    | path :: rest ->
-        let* plan, _ = compile plan path in
-        clients plan rest
+        match selection with
+        | Named (Contains _ as filter) ->
+            let source = In_channel.with_open_bin path In_channel.input_all in
+            if could_match filter path source then take ~source ()
+            else clients plan rest
+        | _ -> take ())
   in
-  sources (empty single) targets.clients targets.production
+  initial ([], []) targets.suites targets.initial
 
-let discover selection path =
+let collect selection ~build path =
   try
-    compile_entries selection
+    compile_entries selection ~build
       (targets selection (Cli.tree_path ~testing:true path))
   with
   | Sys_error message -> Error message
   | Unix.Unix_error (error, _, path) ->
       Error (path ^ ": " ^ Unix.error_message error)
+
+let discover selection path =
+  let build program tests =
+    let* compiled = Codegen.generate_tests program tests in
+    Ok { cases = Array.of_list tests; compiled }
+  in
+  let* suites, examples, single = collect selection ~build path in
+  Ok { suites; examples; single }
+
+let list_tests filter path =
+  let build _ tests = Ok (List.map Type_checker.test_id tests) in
+  let* names, _, _ = collect (Named filter) ~build path in
+  Ok (List.concat names)

@@ -336,6 +336,28 @@ let show_header (header : Ast.header) =
   Printf.sprintf "(module %s %s)" header.module_name.node
     (show_exposing header.exposing)
 
+let test_header_only () =
+  let filename = "Shape.nite" in
+  let header = Parser.parse_header ~filename in
+  let source =
+    "## Shapes.\nmodule Geometry.Shape\n exposing (Shape(..), area)\n"
+  in
+  (match header (source ^ "import\nfun") with
+  | Ok (Some parsed) ->
+      check string "the full header" "(module Geometry.Shape [Shape(..) area])"
+        (show_header parsed);
+      check bool "docs and locations match a complete parse" true
+        (match Parser.parse_program ~filename source with
+        | Ok program -> program.header = Some parsed
+        | Error _ -> false)
+  | _ -> fail "expected the header without parsing imports");
+  check bool "no header" true (header "main =" = Ok None);
+  let bad = "module Shape exposing (area,)" in
+  match (header bad, Parser.parse_program ~filename bad) with
+  | Error here, Error whole ->
+      check bool "same header diagnostic" true (here = whole)
+  | _ -> fail "expected a malformed header to fail"
+
 let show_import (import : Ast.import) =
   Printf.sprintf "(import %s%s%s)" import.module_name.node
     (match import.alias with None -> "" | Some alias -> " as " ^ alias.node)
@@ -4997,6 +5019,7 @@ let () =
         ] );
       ( "modules",
         [
+          test_case "the header alone" `Quick test_header_only;
           test_case "a header" `Quick
             (program_parses_as "(module Shape [area]) (area = 1)"
                "module Shape exposing (area)\narea = 1");

@@ -1549,20 +1549,41 @@ midnite test test/Geometry                # suites in one subtree
 midnite test test/Geometry/ShapeTest.nite # one suite
 midnite test Geometry/Shape.nite          # examples and companion suites
 midnite test --list
+midnite test --list --filter ShapeTest
 midnite test --filter square
 midnite test --exact Geometry.ShapeTest.square
 ```
 
 A project run selects suites from `test/` and documentation examples from
-application sources, including modules not imported by `main`. Discovery
-descends through capitalised module directories, not `test/fixtures/`.
-A source file selects the companion suite of each application module in its
-import graph, including itself: `Geometry.Shape` selects `Geometry.ShapeTest`
-if present. A suite selects its own tests, not the tests of its imports.
+application sources, including modules not imported by `main`. A source file
+selects the companion suite of each application module in its import graph,
+including itself: `Geometry.Shape` selects `Geometry.ShapeTest` if present.
+The spelling must match, including case. Within each tree, discovery accepts
+linked files and descends through capitalised module directories, but not
+through directory links or `test/fixtures/`.
+
+A suite selects its own tests, not the tests of its imports.
 Reachable [documentation examples](#running-the-examples) run once, after
-the suites. `--examples` selects just examples. `--filter` (case-sensitive
-substring) and `--exact` select only named tests, not examples. `--list`
-lists names without execution. Use `--verbose` for a summary per suite.
+the suites. `--examples` selects just examples. Use `--verbose` for a
+summary per suite.
+
+To work on a subset, use the full names shown by `midnite test --list`:
+
+- `--exact Geometry.ShapeTest.square` looks for just `Geometry/ShapeTest.nite`
+  under `test/`. An error in an unrelated suite won't block this run.
+- `--filter square` matches a case-sensitive substring of the full name.
+  It reads the suite headers and skips the imports and declarations of
+  suites with no matching names. Missing, malformed or misplaced headers
+  still need fixing.
+- `--list` works with either filter. It checks the selected suites and
+  lists their matching tests in run order, without generating JavaScript
+  or starting Node.js.
+
+These options select named tests, not examples. A name only narrows the
+selection made by the path. Midnite still checks each selected suite in
+full, including its imports. It also checks any file you name explicitly
+and the sources in a source subtree you select. Run `midnite test` without
+a filter to check the whole project.
 
 `midnite check test/Geometry/ShapeTest.nite` checks the suite without
 running it. Explicit `run` and `build` commands can also name clients in

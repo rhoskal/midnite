@@ -92,6 +92,12 @@ val tree : string -> (origin * string) option
 (** [tree directory] identifies a [src/] or [test/] directory at or above
     [directory], through capitalised module directories. *)
 
+val directory_names :
+  list:(string -> string list) -> root:string -> string -> string list
+(** [directory_names ~list ~root directory] is the sequence of names from [root]
+    down to [directory], using the spelling in each parent directory as {!load}
+    does. [root] must be [directory] or one of its ancestors. *)
+
 val reserved : string list
 (** The names of the standard modules, the ones that do not exist yet included.
     A program cannot have a module with one of these names, or with a name that

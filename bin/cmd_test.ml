@@ -193,7 +193,7 @@ let execute ~verbose plan =
   Ok ()
 
 let run path library examples filter exact list_only verbose =
-  let* selection =
+  let* names =
     match (filter, exact) with
     | Some _, Some _ -> Error "use either --filter or --exact, not both"
     | _
@@ -202,42 +202,50 @@ let run path library examples filter exact list_only verbose =
         Error
           "--filter, --exact and --list select named tests, not documentation \
            examples"
-    | Some affix, None -> Ok (Named (String.includes ~affix))
-    | None, Some id -> Ok (Named (String.equal id))
-    | None, None when list_only -> Ok (Named (fun _ -> true))
-    | None, None -> Ok (if examples then Examples else All)
+    | Some text, None -> Ok (Contains text)
+    | None, Some id -> Ok (Exact id)
+    | None, None -> Ok Every
   in
-  let* plan =
-    match (path, library) with
-    | Some _, true ->
+  let no_tests () =
+    match names with
+    | Contains text -> Error (Printf.sprintf "no test name contains `%s`" text)
+    | Exact id ->
         Error
-          "--library runs the examples of the standard library, and takes no \
-           file"
-    | None, true -> Test_plan.library ()
-    | _, false -> discover selection (Option.value path ~default:".")
+          (Printf.sprintf
+             "there is no test named `%s`; use --list to see full test names" id)
+    | Every ->
+        Error
+          "no tests found; put a module such as `CounterTest` in \
+           `test/CounterTest.nite`"
   in
-  match (plan.suites, filter, exact) with
-  | [], Some text, _ -> Error (Printf.sprintf "no test name contains `%s`" text)
-  | [], _, Some id -> Error (Printf.sprintf "there is no test named `%s`" id)
-  | [], _, _ when list_only ->
-      Error
-        "no tests found; put a module such as `CounterTest` in \
-         `test/CounterTest.nite`"
-  | [], _, _ when plan.examples = [] && plan.single = None ->
+  let target = Option.value path ~default:"." in
+  if list_only then
+    let* ids = list_tests names target in
+    if ids = [] then no_tests () else Ok (List.iter print_endline ids)
+  else
+    let* plan =
+      match (path, library) with
+      | Some _, true ->
+          Error
+            "--library runs the examples of the standard library, and takes no \
+             file"
+      | None, true -> Test_plan.library ()
+      | _, false ->
+          let selection =
+            match names with
+            | Every -> if examples then Examples else All
+            | _ -> Named names
+          in
+          discover selection target
+    in
+    if plan.suites = [] && names <> Every then no_tests ()
+    else if plan.suites = [] && plan.examples = [] && plan.single = None then
       Error
         (if examples then "no documentation examples found"
          else
            "no tests or documentation examples found; put a module such as \
             `CounterTest` in `test/CounterTest.nite`")
-  | _ when list_only ->
-      List.iter
-        (fun batch ->
-          Array.iter
-            (fun test -> print_endline (Type_checker.test_id test))
-            batch.cases)
-        plan.suites;
-      Ok ()
-  | _ -> execute ~verbose plan
+    else execute ~verbose plan
 
 let cmd =
   let doc = "Run tests and documentation examples" in
@@ -263,7 +271,9 @@ let cmd =
       `P
         "Select a suite, a subtree or a project by path. A source file also \
          selects the companion suites of the modules it reaches. A name filter \
-         selects just named tests, not examples.";
+         selects just named tests, not examples. An exact name selects a suite \
+         by path; a substring searches suite headers. Each matching suite is \
+         checked in full, as is any file named on the command line.";
     ]
   in
   let info = Cmd.info "test" ~doc ~man ~exits in
@@ -284,12 +294,16 @@ let cmd =
   let examples = flag "examples" "Run only documentation examples." in
   let filter =
     name_filter "filter"
-      "Run tests whose full name contains $(i,NAME), case-sensitively."
+      "Select tests whose full name contains $(i,NAME), case-sensitively."
   in
   let exact =
-    name_filter "exact" "Run the test with the full name $(i,NAME)."
+    name_filter "exact"
+      "Select the test with the full name $(i,NAME) shown by $(b,--list)."
   in
-  let list_only = flag "list" "List matching tests without running them." in
+  let list_only =
+    flag "list"
+      "Check and list matching tests without generating or running JavaScript."
+  in
   let verbose = flag "verbose" "Show the result of each suite." in
   Cmd.make info
     Term.(
