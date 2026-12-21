@@ -31,6 +31,7 @@ let reserved =
     "Clock";
     "Console";
     "Date";
+    "Debug";
     "Env";
     "File";
     "Function";

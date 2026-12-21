@@ -1,0 +1,16 @@
+import Report
+
+# Neither Debug nor Vault is imported. This is a different constraint.
+constraint Inspectable<a> = fun custom(x : a) : String end
+implement Inspectable for Char = character
+fun character(c) = Char.to_string(c)
+
+main =
+  [ Report.inside
+  , Report.show(Report.sample)
+  , Report.show([Some(Report.sample)])
+  , Report.show(Report.sample.key)
+  , Report.show(Report.sample.pass)
+  , Report.show('A')
+  , custom('A')
+  ] |> List.join(~separator = "\n")

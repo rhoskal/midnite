@@ -43,6 +43,7 @@ Json.parse("{\"a\":true,\"a\":null}") ==
 
 ```midnite
 type Decimal
+implement Debug.Inspectable for Decimal
 ```
 
 A valid JSON number, even if it won't fit in an `Int` or a `Float`.

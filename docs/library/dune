@@ -50,6 +50,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Debug.md generated/Debug.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Env.md generated/Env.md)))
 
 (rule

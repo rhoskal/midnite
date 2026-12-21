@@ -17,6 +17,7 @@ module Date exposing
   )
 
 import Char
+import Debug
 import Int
 import List
 import Order exposing (Order)
@@ -37,6 +38,7 @@ import String
 type Date = Date(days : Int)
 
 implement Comparable for Date = compare
+implement Debug.Inspectable for Date = to_string
 
 fun compare(date : Date, ~other : Date) : Order =
   Order.compare(date.days, ~other = other.days)

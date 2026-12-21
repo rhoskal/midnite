@@ -1,0 +1,20 @@
+import Debug
+
+type Chain = End | N(Chain)
+type Tree = Tip | Fork(Tree, Tree)
+
+fun chain(n, rest) = if n == 0 then rest else chain(n - 1, N(rest))
+fun shared(n, t) = if n == 0 then t else shared(n - 1, Fork(t, t))
+
+fun clipped?(x) =
+  let text = Debug.to_string(x) in
+  String.length(text) == 16_385 and String.ends_with?(text, ~suffix = "…")
+
+main =
+  let exact = String.repeat("🌙", ~times = 16_382) in
+  [ Debug.to_string(exact) == "\"" <> exact <> "\""
+  , Debug.to_string(exact <> "🌙🌙") == "\"" <> exact <> "🌙…"
+  , clipped?(List.range(1, ~through = 100_000))
+  , clipped?(shared(17, Tip))
+  , Debug.to_string(chain(100_000, End)) == String.repeat("N(", ~times = 8192) <> "…"
+  ] |> Debug.to_string()

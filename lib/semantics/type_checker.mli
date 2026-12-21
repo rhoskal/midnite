@@ -289,6 +289,9 @@ type checked = {
           a constraint on its one type variable. *)
   implementations : implementation list;
       (** The implementations declared by this file, in source order. *)
+  inspections : Inspection.t list;
+      (** Automatic debug views defined in this file, including any needed by
+          other modules. They do not add names to the public interface. *)
   evidence : Evidence.t;
       (** Which implementations to pass to generic functions and use at
           comparisons. *)

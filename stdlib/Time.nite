@@ -14,6 +14,7 @@ module Time exposing
   )
 
 import Char
+import Debug
 import Int
 import List
 import Order exposing (Order)
@@ -30,6 +31,7 @@ import String
 type Time = Time(nanoseconds : Int)
 
 implement Comparable for Time = compare
+implement Debug.Inspectable for Time = to_string
 
 fun compare(time : Time, ~other : Time) : Order =
   Order.compare(time.nanoseconds, ~other = other.nanoseconds)

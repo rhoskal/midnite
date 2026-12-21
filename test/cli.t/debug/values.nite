@@ -1,0 +1,38 @@
+import Debug
+import Console
+import Json
+
+type Layer<a> = Here(a) | Deeper(Layer<List<a>>)
+type Row<a> = Row(List<Cell<a>>)
+type Cell<a> = Item(a) | Group(Row<a>)
+
+effect Read = fun read() : String end
+type Button = Button(label : String, click : () uses Read -> String)
+
+fun render(x) = Debug.to_string(x)
+fun both(x, y) =
+  let
+    fun show(z) = render(Pair(x, z))
+  in
+  [show(y), show(x)]
+
+fun write(value) = Console.write_line(Debug.to_string(value))
+
+main =
+  let
+    layers : Layer<Char> = Deeper(Deeper(Here([['A']])))
+    empty : Option<List<Int>> = None
+    recorded =
+      handle write(Button(label = "read", click = read)) with lines = []
+      | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+      end
+    Pair(_, messages) = recorded
+  in
+  [ render(layers)
+  , render(Row([Group(Row([Item(True)]))]))
+  , render(empty)
+  , render("\"\n\t\r\\\u{1f}🌙")
+  , render(['\'', '\\', '\n', '\u{7f}', '🌙'])
+  , render(Json.parse("[-0.10E+400, null]"))
+  ] ++ both('A', 65.0) ++ List.map([1, 2], Debug.to_string) ++ messages
+  |> List.join(~separator = "\n")
