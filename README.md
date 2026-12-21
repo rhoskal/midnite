@@ -1,74 +1,40 @@
-# Midnite Language 
+# Midnite
 
-A new, general purpose language that takes inspiration from Elm, Elixir and Ocaml.
+Midnite is a strongly typed, pure functional language inspired by Elm, OCaml
+and Elixir. It's built on a simple idea: the code that's easiest to read
+should also be the easiest to change and test.
 
-## Philosophy
+## Why Midnite?
 
-- Code aesthetics matter
-- Compilers should help produce better code, not block you
-- Built-in support for handling failures
-- Readability over cleverness
-- Thoughtful design over compromises
+- **Model your domain directly.** [Algebraic data types](docs/language.md#type-declarations)
+  describe each possible case and the data it needs. [Opaque types](docs/language.md#what-a-module-exposes)
+  let you enforce the rules when a value is created, so the rest of your
+  program can trust it.
+- **Separate the rule from the workflow.** Ordinary [higher-order functions](docs/language.md#functions-as-values)
+  let you pass in the part that varies. Changing how you price an order
+  doesn't have to change how you process it.
+- **Report errors together or stop at the first failure.** Collect errors
+  from independent checks so users can fix them all at once. For dependent
+  steps, [fallible bindings](docs/language.md#fallible-bindings) with `<-`
+  stop the sequence and pass the original error along.
+- **Test the command you ship.** Commands are first-class values.
+  [Effect handlers](docs/language.md#handlers) let you run the same command
+  with scripted input and in-memory files, then check what it tried to write.
+  You can even test deadlines with [simulated time](docs/language.md#simulated-time).
 
-## A first program
+[Language reference](docs/language.md) · [Standard library](docs/library/index.md) ·
+[Design notes](docs/decisions.md)
 
-```
-fun factorial(n : Int) : Int =
-  if n <= 1 then 1 else n * factorial(n - 1)
+## Development setup
 
-main : Int =
-  factorial(5)
-```
+The compiler is written in OCaml. It currently generates JavaScript modules
+and runs programs with Node.js.
 
-- `just run run factorial.nite` compiles the file and runs it with Node.js,
-  printing `main`.
-- `just run build factorial.nite` writes `factorial.mjs`, an ES module.
-- `just run check factorial.nite` type checks the file and prints the type of
-  every declaration.
-- `just run docs Shape.nite -o reference` writes the reference of a module
-  from its doc comments, and `just run docs --library -o reference` that of
-  the standard library.
-- `just run test Shape.nite` runs the examples in the doc comments of a
-  module and of every module it imports.
+1. Enter the Nix shell with `nix develop`, or let `direnv` do it automatically.
+2. Update the package index with `opam update`.
+3. Install the project's dependencies with `just install`.
+4. Build the compiler with `just build` and run the tests with `just test`.
 
-For a [command-line program](docs/language.md#command-line-programs), try
-`just run run test/cli.t/command/Greeting.nite`. Its `main` is a value too:
-`Cli.program(start)` leaves the call to `start` to the host. The
-[interactive greeting](test/cli.t/command/Ask.nite) asks for a name.
-
-Pass [program arguments](docs/language.md#arguments-environment-and-time)
-after `--`. Environment variables are private by default. For example,
-grant the [lookup command](test/cli.t/command/lookup.nite) one name:
-
-```sh
-MODE=dev just run run test/cli.t/command/lookup.nite --allow-env=MODE -- MODE
-```
-
-[File operations](docs/language.md#files-and-permissions) are denied by
-default. Grant reads and writes separately. To copy a text file named
-`original` to `copy.txt`:
-
-```sh
-just run run test/cli.t/files/Copy.nite --allow-read=original --allow-write=copy.txt
-```
-
-The [indexer](test/cli.t/index/Indexer.nite) uses
-[`Task.map`](docs/language.md#structured-concurrency) to read up to four
-sources at once. Check the index from this repository without granting
-any writes:
-
-```sh
-just run run test/cli.t/index/Check.nite --allow-read=stdlib --allow-read=docs/library/index.md
-```
-
-See [docs/language.md](docs/language.md) for what the language supports so far,
-[docs/library](docs/library/index.md) for the reference of the standard
-library, and [docs/decisions.md](docs/decisions.md) for the reasoning behind
-it.
-
-### Development setup
-
-1. Enter the Nix shell: `nix develop` (or let `direnv` do it automatically)
-2. Before installing, make sure your package index is up to date: `opam update`
-3. Then install the project's dependencies: `just install`
-4. Build project: `just build`
+From the repository root, use `just run` in place of `midnite`. See the
+language reference for [command-line programs](docs/language.md#command-line-programs)
+and [file permissions](docs/language.md#files-and-permissions).
