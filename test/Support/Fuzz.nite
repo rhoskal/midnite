@@ -1,4 +1,4 @@
-module Support.Fuzz exposing (Draw(..), check)
+module Support.Fuzz exposing (Draw(..), check, check_and_shrink, shorter_lists)
 
 import Bitwise as Bits
 import Support.Table as Table
@@ -44,3 +44,36 @@ fun check(
     Test.Fail("generate at least one input")
   else
     loop(seed, ~index = 0)
+
+# Try smaller valid inputs in order. Keep the first that also differs and
+# start from there. The index still identifies the original sample. Stop
+# after at most 512 more checks, even if the shrinker runs in circles.
+fun check_and_shrink(generate, property, ~smaller : (a) -> List<a>, ~seed, ~count) =
+  let first = check(generate, property, ~seed, ~count) in
+  match first with
+  | Test.Different(actual, _) ->
+      let
+        fun search(inputs, ~best, ~left) =
+          if left == 0 then
+            best
+          else
+            match inputs with
+            | [] -> best
+            | input :: rest ->
+                let candidate = Table.row(input, property, ~index = actual.index) in
+                match candidate with
+                | Test.Different(_, _) ->
+                    search(smaller(input), ~best = candidate, ~left = left - 1)
+                | _ -> search(rest, ~best, ~left = left - 1)
+                end
+            end
+      in
+      search(smaller(actual.input), ~best = first, ~left = 512)
+  | _ -> first
+  end
+
+# For short lists, try dropping one element at a time from the left.
+fun shorter_lists(xs) =
+  let fun without(i) = List.take(xs, ~count = i) ++ List.drop(xs, ~count = i + 1) in
+  List.range(0, ~through = List.length(xs) - 1)
+  |> List.map(without)
