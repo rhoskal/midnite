@@ -1284,18 +1284,27 @@ midnite run test/cli.t/files/Copy.nite --allow-read=original --allow-write=copy.
   compares whole components. A grant for `src` covers neither `src-old`
   nor `src/../other`. Empty paths and paths containing NUL are denied.
 - Grants pin directories (the parent for a file). The host follows no
-  symlinks, even in a grant. Use physical paths. File reads and writes
-  require regular files with a single hard link. An unusable grant gives
-  no access.
+  symlinks, even in a grant. Use physical paths. The host accepts only
+  directories and regular files with a single hard link. An unusable grant
+  gives no access.
 - A refusal gives `Err(File.Denied(path))` with the supplied path, without
   revealing whether it exists. For `File.create` and `File.publish` it is
   `Err(File.CannotCreate(File.Denied(path)))`. A permitted lookup of a
   missing file gives `Err(File.Missing(path))`. This differs from an
   unsupported effect group, which prevents the action from starting.
 
-[`File`](library/File.md) reads and writes whole UTF-8 texts. All three ways
-to save a file need an existing directory and a write grant. None needs a
-read grant.
+[`File`](library/File.md) has two groups that use read grants:
+
+- `File.kind(path)` needs `File.Inspect`. It gives `Ok(File.Regular)` or
+  `Ok(File.Directory)` without reading the contents or listing the parent.
+  A regular file can contain binary data.
+- `File.list` and `File.read` need `File.Read`. They list names in a
+  directory and read a whole file as UTF-8 text. An inspection doesn't
+  guarantee that either will succeed: permissions can differ and the path
+  can change between calls.
+
+All three ways to save UTF-8 text need an existing directory and a write
+grant. None needs a read grant.
 
 - `File.write(path, ~contents)` needs `File.Write`. It creates the file
   or replaces its contents.
@@ -1318,10 +1327,11 @@ links, with the command's temporary directory on the same volume. If the
 host can't publish this way, it returns `Err(File.CannotCreate(File.WriteFailed(path)))`
 rather than falling back to `create` or `write`.
 
-Within one `midnite run`, reads can overlap. Each file change waits for
-earlier reads and runs alone. Cancellation doesn't undo a change: even a
-cancelled job may have published a complete file. Success doesn't guarantee
-that the data will survive a system crash.
+Within one `midnite run`, inspections and reads can overlap. Each file
+change waits for earlier inspections and reads to finish and runs alone.
+Cancellation doesn't undo a change: even a cancelled job may have published
+a complete file. Success doesn't guarantee that the data will survive a
+system crash.
 
 The [index checker](../test/cli.t/index/Check.nite) needs only read grants;
 the [updater](../test/cli.t/index/Update.nite) needs a write grant only

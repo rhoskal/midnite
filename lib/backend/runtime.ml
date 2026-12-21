@@ -48,6 +48,7 @@ type helper =
   | Write_line
   | Host_request
   | Env_get
+  | File_kind
   | File_list
   | File_read
   | File_write
@@ -63,7 +64,8 @@ let all =
     Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
-    Host_request; Env_get; File_list; File_read; File_write; File_create; File_publish;
+    Host_request; Env_get; File_kind; File_list; File_read; File_write;
+    File_create; File_publish;
   ]
 [@@ocamlformat "disable"]
 
@@ -118,6 +120,7 @@ let name helper =
   | Write_line -> "$write_line"
   | Host_request -> "$host_request"
   | Env_get -> "$env_get"
+  | File_kind -> "$file_kind"
   | File_list -> "$file_list"
   | File_read -> "$file_read"
   | File_write -> "$file_write"
@@ -142,7 +145,7 @@ let requires helper =
   | Sleep -> [ Delay ]
   | Write_line -> [ Serial ]
   | File_list -> [ Host_request; List ]
-  | Env_get | File_read | File_write | File_create | File_publish ->
+  | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
   | Empty | Cons | Length | Offset | Space | Case_map | Is_float | Compare
@@ -1134,6 +1137,11 @@ function $host_request(operation, name, contents, decode, error) {
   | Env_get ->
       {|function $env_get(name) {
   return $host_request("E", name, "", text => text, reason => $Env[reason](name));
+}
+|}
+  | File_kind ->
+      {|function $file_kind(path) {
+  return $host_request("K", path, "", kind => $File[kind], reason => $File[reason](path));
 }
 |}
   | File_list ->

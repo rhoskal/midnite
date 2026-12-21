@@ -8,10 +8,14 @@ type error =
   | WriteFailed
 
 type create_error = AlreadyExists | CannotCreate of error
+type kind = Regular | Directory
 type mode = Read | Write | Create
 
-(* Each name given to these two operations is one component, never a path.
-   Neither follows a symbolic link. A file is opened without truncating it. *)
+(* Each name is one component, never a path. None of these operations follows
+   a symbolic link. A file is opened without truncating it. *)
+external is_directory_at : Unix.file_descr -> string -> bool
+  = "midnite_is_directory_at"
+
 external directory_at : Unix.file_descr -> string -> Unix.file_descr
   = "midnite_directory_at"
 
@@ -147,6 +151,19 @@ let access files grants path ~listing ~failure f =
         | Unix.Unix_error (ENOTDIR, _, _) -> Error NotDirectory
         | Unix.Unix_error (EISDIR, _, _) -> Error IsDirectory
         | Unix.Unix_error _ | Sys_error _ -> Error failure)
+
+let kind files path =
+  access files files.readable path ~listing:false ~failure:ReadFailed
+    (fun directory rest ->
+      match List.rev rest with
+      | [] -> Ok Directory (* The pinned directory itself. *)
+      | name :: parents ->
+          using
+            (descend directory (List.rev parents))
+            (fun parent ->
+              if is_directory_at parent name then Ok Directory
+              else if names_directory path then Error NotDirectory
+              else Ok Regular))
 
 let list files path =
   access files files.readable path ~listing:true ~failure:ReadFailed

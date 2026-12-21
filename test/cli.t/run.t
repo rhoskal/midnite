@@ -417,6 +417,36 @@ Even with both standard descriptors closed, the file channel is separate.
   $ midnite run files/Copy.nite --allow-read=original --allow-write=copy.txt <&- >&-
   $ cmp original copy.txt
 
+File.Inspect takes a read grant but needs no File.Read handler. An exact
+name suffices, even for binary data. Errors keep the supplied spelling.
+
+  $ midnite check files/Inspect.nite
+  fun start() uses File.Inspect : Cli.Exit
+  main : Cli.Program<() uses File.Inspect -> Cli.Exit>
+  $ mkdir inspect
+  $ cd inspect
+  $ midnite run ../files/record_kind.nite
+  Pair(Cli.Success, Some("./image"))
+  $ midnite run ../files/Inspect.nite
+  Denied: ./image
+  [1]
+  $ midnite run ../files/Inspect.nite --allow-read=image
+  Missing: ./image
+  [1]
+  $ printf '\377' > image
+  $ midnite run ../files/Inspect.nite --allow-write=image
+  Denied: ./image
+  [1]
+  $ midnite run ../files/Inspect.nite --allow-read=other
+  Denied: ./image
+  [1]
+  $ midnite run ../files/Inspect.nite --allow-read=image
+  $ rm image && mkdir image
+  $ midnite run ../files/Inspect.nite --allow-read=.
+  Expected a file, not a directory.
+  [1]
+  $ cd ..
+
 An action needing only File.Create gets its write grant. A handler can
 answer it without one. With no channel, or a grant for another name,
 the answer is Denied whether or not the file exists.
@@ -3908,7 +3938,7 @@ The command wants a file or the library.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 325 examples of the standard library are `True`
+  The 328 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 
