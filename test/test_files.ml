@@ -17,6 +17,14 @@ let reads = check (result string problem)
 let lists = check (result (Alcotest.list string) problem)
 let writes = check (result unit problem)
 
+let creates =
+  let show out = function
+    | AlreadyExists -> Format.pp_print_string out "AlreadyExists"
+    | CannotCreate error ->
+        Format.fprintf out "CannotCreate(%a)" (pp problem) error
+  in
+  check (result unit (testable show ( = )))
+
 let put path text =
   Out_channel.with_open_bin path (fun channel ->
       Out_channel.output_string channel text)
@@ -53,7 +61,12 @@ let denied () =
       reads "existing" (Error Denied) (read files "in/one");
       reads "absent" (Error Denied) (read files "no");
       writes "no overwrite" (Error Denied) (write files "in/one" ~contents:"");
-      writes "no creation" (Error Denied) (write files "new" ~contents:""));
+      writes "no creation" (Error Denied) (write files "new" ~contents:"");
+      List.iter
+        (fun path ->
+          creates path (Error (CannotCreate Denied))
+            (create files path ~contents:""))
+        [ "in/one"; "new" ]);
   check string "not truncated" "first" (get "in/one");
   check bool "not created" false (Sys.file_exists "new")
 
@@ -85,7 +98,60 @@ let exact () =
       lists "no widening" (Error Denied) (list files "another name");
       reads "no widening" (Error Denied) (read files "another name/one");
       writes "no widening" (Error Denied)
-        (write files "another name/two" ~contents:""))
+        (write files "another name/two" ~contents:"");
+      creates "no widening" (Error (CannotCreate Denied))
+        (create files "another name/two" ~contents:""))
+
+let exclusive () =
+  let contents = "\xef\xbb\xbf😀\000\r\nlast" in
+  with_grants ~read:[] ~write:[ "in/new"; "in/taken" ] (fun files ->
+      creates "exact name" (Error (CannotCreate Denied))
+        (create files "in/news" ~contents);
+      creates "write only" (Ok ()) (create files "in/new" ~contents);
+      reads "no read grant" (Error Denied) (read files "in/new");
+      check int "private file" 0 ((Unix.stat "in/new").st_perm land 0o077);
+      creates "same name" (Error AlreadyExists)
+        (create files "./in/new" ~contents:"replacement");
+      check string "original bytes" contents (get "in/new");
+      writes "write can still replace" (Ok ())
+        (write files "in/new" ~contents:"x");
+      check string "replaced" "x" (get "in/new");
+      (* A different writer takes the name after the grant was pinned. *)
+      put "in/taken" "\xff";
+      Unix.chmod "in/taken" 0;
+      creates "no access to the contents needed" (Error AlreadyExists)
+        (create files "in/taken" ~contents);
+      Unix.chmod "in/taken" 0o600;
+      check string "other writer" "\xff" (get "in/taken"))
+
+let competing_creators () =
+  let path = "in/race" in
+  let left, right = Unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+  let attempt mine other contents =
+    Unix.close other;
+    with_grants ~read:[] ~write:[ path ] (fun files ->
+        (* Each process sees EOF once the other has pinned the parent too. *)
+        Unix.shutdown mine Unix.SHUTDOWN_SEND;
+        ignore (Unix.read mine (Bytes.create 1) 0 1);
+        Unix.close mine;
+        create files path ~contents)
+  in
+  match Unix.fork () with
+  | 0 ->
+      Unix._exit
+        (match attempt left right "child" with
+        | Ok () -> 0
+        | Error AlreadyExists -> 1
+        | Error _ | (exception _) -> 2)
+  | pid ->
+      let result = attempt right left "parent" in
+      let winner =
+        match (result, snd (Unix.waitpid [] pid)) with
+        | Ok (), WEXITED 1 -> "parent"
+        | Error AlreadyExists, WEXITED 0 -> "child"
+        | _ -> fail "expected one success and one collision"
+      in
+      check string "winner's bytes" winner (get path)
 
 let paths () =
   Unix.mkdir "in/sub" 0o700;
@@ -101,7 +167,9 @@ let paths () =
         (fun path ->
           reads path (Error Denied) (read files path);
           lists path (Error Denied) (list files path);
-          writes path (Error Denied) (write files path ~contents:"no"))
+          writes path (Error Denied) (write files path ~contents:"no");
+          creates path (Error (CannotCreate Denied))
+            (create files path ~contents:"no"))
         [
           "";
           "in/one\000suffix";
@@ -120,7 +188,9 @@ let links () =
     List.iter
       (fun path ->
         reads path (Error Denied) (read files path);
-        writes path (Error Denied) (write files path ~contents:"no"))
+        writes path (Error Denied) (write files path ~contents:"no");
+        creates path (Error (CannotCreate Denied))
+          (create files path ~contents:"no"))
       paths
   in
   let paths =
@@ -143,9 +213,14 @@ let replacement () =
         (write files "in/one" ~contents:"updated");
       check string "pinned" "updated" (get "moved/one");
       check string "not replaced" "different" (get "in/one");
+      creates "original directory" (Ok ()) (create files "in/new" ~contents:"");
+      check string "created there" "" (get "moved/new");
+      check bool "not in replacement" false (Sys.file_exists "in/new");
       Unix.symlink "../outside" "moved/swap";
       writes "link after grant" (Error Denied)
-        (write files "in/swap" ~contents:"no"))
+        (write files "in/swap" ~contents:"no");
+      creates "link after grant" (Error (CannotCreate Denied))
+        (create files "in/swap" ~contents:"no"))
 
 let lifetime () =
   let old = with_grants ~read:[ "in" ] ~write:[ "in" ] Fun.id in
@@ -153,7 +228,9 @@ let lifetime () =
   with_grants ~read:[ "." ] ~write:[ "." ] (fun _ ->
       reads "released read" (Error Denied) (read old "in/outside");
       writes "released write" (Error Denied)
-        (write old "in/outside" ~contents:"no"))
+        (write old "in/outside" ~contents:"no");
+      creates "released create" (Error (CannotCreate Denied))
+        (create old "in/outside" ~contents:"no"))
 
 let failures () =
   with_grants ~read:[ "in" ] ~write:[ "in" ] (fun files ->
@@ -166,7 +243,18 @@ let failures () =
       writes "no parent" (Error Missing) (write files "in/no/two" ~contents:"");
       reads "missing" (Error Missing) (read files "in/no");
       writes "not a file name" (Error NotDirectory)
-        (write files "in/one/" ~contents:""));
+        (write files "in/one/" ~contents:"");
+      List.iter
+        (fun (path, error) ->
+          creates path (Error (CannotCreate error))
+            (create files path ~contents:""))
+        [
+          ("in", IsDirectory);
+          ("in/sub", IsDirectory);
+          ("in/no/two", Missing);
+          ("in/one/two", NotDirectory);
+          ("in/one/", NotDirectory);
+        ]);
   check string "file unchanged" "first" (get "in/one")
 
 let utf8 () =
@@ -190,6 +278,8 @@ let () =
           case "denied by default" denied;
           case "independent read and write" separate;
           case "exact files, including new ones" exact;
+          case "create without reading or replacing" exclusive;
+          case "competing creators" competing_creators;
           case "whole components from the working directory" paths;
           case "links and special files" links;
           case "a grant holds its directory" replacement;

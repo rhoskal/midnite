@@ -50,13 +50,22 @@ CAMLprim value midnite_directory_at(value parent, value name)
     return Val_int(fd);
 }
 
-CAMLprim value midnite_file_at(value parent, value name, value writing)
+/* In the order of Files.mode. */
+enum file_mode { READ_FILE, WRITE_FILE, CREATE_FILE };
+
+CAMLprim value midnite_file_at(value parent, value name, value mode)
 {
-    if (is_directory(parent, name, Bool_val(writing)))
-        caml_unix_error(EISDIR, "openat", name);
-    /* No O_TRUNC: Files checks the descriptor itself before changing it. */
+    /* No O_TRUNC: Files checks the descriptor itself before changing it.
+       O_EXCL, not the kind check, decides which creator takes the name. */
     int flags = O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK | O_NOCTTY;
-    flags |= Bool_val(writing) ? O_WRONLY | O_CREAT : O_RDONLY;
+    switch (Int_val(mode)) {
+    case READ_FILE:   flags |= O_RDONLY; break;
+    case WRITE_FILE:  flags |= O_WRONLY | O_CREAT; break;
+    case CREATE_FILE: flags |= O_WRONLY | O_CREAT | O_EXCL; break;
+    default: caml_unix_error(EINVAL, "openat", name);
+    }
+    if (is_directory(parent, name, flags & O_CREAT))
+        caml_unix_error(EISDIR, "openat", name);
     int fd = openat(Int_val(parent), String_val(name), flags, 0600);
     if (fd == -1) caml_uerror("openat", name);
     return Val_int(fd);

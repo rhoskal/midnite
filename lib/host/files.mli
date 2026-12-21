@@ -15,6 +15,9 @@ type error =
   | ReadFailed
   | WriteFailed
 
+(** Exclusive creation reports an occupied name separately. *)
+type create_error = AlreadyExists | CannotCreate of error
+
 val with_grants : read:string list -> write:string list -> (t -> 'a) -> 'a
 (** [with_grants ~read ~write run] supplies [run] with separate grants to list
     and read, and to write. An existing directory grants its tree. A file name,
@@ -36,3 +39,8 @@ val write : t -> string -> contents:string -> (unit, error) result
 (** [write files path ~contents] replaces the contents of a regular file or
     creates it in an existing directory. This does not grant a read. A failed
     write may have changed the file. *)
+
+val create : t -> string -> contents:string -> (unit, create_error) result
+(** [create files path ~contents] needs a write grant but no read grant. It
+    creates a new file in an existing directory, never replacing a file. The
+    name is claimed before writing, so a failure may leave a partial file. *)

@@ -1288,17 +1288,32 @@ midnite run test/cli.t/files/Copy.nite --allow-read=original --allow-write=copy.
   require regular files with a single hard link. An unusable grant gives
   no access.
 - A refusal gives `Err(File.Denied(path))` with the supplied path, without
-  revealing whether it exists. A permitted lookup of a missing file gives
-  `Err(File.Missing(path))`. This differs from an unsupported effect group,
-  which prevents the action from starting.
+  revealing whether it exists. For `File.create` the same refusal is
+  `Err(File.CannotCreate(File.Denied(path)))`. A permitted lookup of a
+  missing file gives `Err(File.Missing(path))`. This differs from an
+  unsupported effect group, which prevents the action from starting.
 
-[`File`](library/File.md) reads and writes whole UTF-8 texts. Under `midnite run`,
-reads can overlap; a write waits for earlier reads and runs alone. This
-doesn't prevent other programs from changing the file. A write can create
-or overwrite a file, not its directories. Failure or cancellation doesn't
-undo a write. The [index checker](../test/cli.t/index/Check.nite)
-needs only read grants; the [updater](../test/cli.t/index/Update.nite)
-needs a write grant only when it actually changes the index.
+[`File`](library/File.md) reads and writes whole UTF-8 texts. There are two
+ways to save a file. Both need an existing directory and a write grant.
+Neither needs a read grant.
+
+- `File.write(path, ~contents)` needs `File.Write`. It creates the file
+  or replaces its contents.
+- `File.create(path, ~contents)` needs `File.Create`. It never replaces a
+  file. If another creator takes the name first, the result is
+  `Err(File.AlreadyExists(path))`. Other failures give
+  `Err(File.CannotCreate(error))` with the usual `File.Error`. Checking
+  first and then calling `File.write` would leave time for another writer
+  to create the file in between.
+
+Within one `midnite run`, reads can overlap; either kind of write waits
+for earlier reads and runs alone. Other programs can see a file before
+the write finishes. Failure or cancellation doesn't undo a write. Success
+doesn't guarantee that the data will survive a system crash.
+
+The [index checker](../test/cli.t/index/Check.nite) needs only read grants;
+the [updater](../test/cli.t/index/Update.nite) needs a write grant only
+when it actually changes the index.
 
 Grants apply to standard `File` and `Env` operations under `midnite run`.
 **They aren't a sandbox for untrusted code.** They don't restrict the

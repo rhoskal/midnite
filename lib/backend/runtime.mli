@@ -123,14 +123,17 @@ type helper =
           the runner, which imports Node's [fs] and the library modules that
           supply the constructors of the answer. *)
   | Host_request
-      (** [$host_request(errors, operation, name, contents, decode)]: request a
-          file or environment operation from the command. [errors] supplies the
-          right constructors. The runner has no grants to interpret. *)
+      (** [$host_request(operation, name, contents, decode, error)]: request a
+          file or environment operation from the command. [decode] takes the
+          reply text, [error] the reason for failure, including denial without a
+          channel. The runner has no grants to interpret. *)
   | Env_get  (** [$env_get(name)]: the host answer for [Env.get]. *)
   | File_list  (** [$file_list(directory)]: the host answer for [File.list]. *)
   | File_read  (** [$file_read(path)]: the host answer for [File.read]. *)
   | File_write
       (** [$file_write(path, contents)]: the host answer for [File.write]. *)
+  | File_create
+      (** [$file_create(path, contents)]: the host answer for [File.create]. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

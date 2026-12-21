@@ -16,17 +16,20 @@ let run file read write env args : (unit, string) result =
   in
   let* compiled, runner, required = Cli.compile ~runs:true ~emit file in
   (* Only supply inputs for groups the selected action can reach. *)
-  let inputs group supplied =
-    if List.mem_assoc group required then supplied else []
+  let inputs groups supplied =
+    if List.exists (fun group -> List.mem_assoc group required) groups then
+      supplied
+    else []
   in
   match Cli.one_file compiled.modules with
   | Some message -> Error message
   | None -> (
       let* status, _ =
-        Cli.run_node ~allow_read:(inputs "File.Read" read)
-          ~allow_write:(inputs "File.Write" write)
-          ~allow_env:(inputs "Env.Read" env)
-          ~argv:(inputs "Cli.Arguments" args)
+        Cli.run_node
+          ~allow_read:(inputs [ "File.Read" ] read)
+          ~allow_write:(inputs [ "File.Write"; "File.Create" ] write)
+          ~allow_env:(inputs [ "Env.Read" ] env)
+          ~argv:(inputs [ "Cli.Arguments" ] args)
           ~runner
           ((entry_file, compiled.entry) :: compiled.modules)
       in

@@ -1,0 +1,7 @@
+import Create
+import File
+
+main =
+  handle Create.start() with saved = ""
+  | File.create(path, text) -> Pair(Ok(Unit), path <> ": " <> text)
+  end

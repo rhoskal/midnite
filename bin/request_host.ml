@@ -14,12 +14,13 @@ type operation =
   | List of string
   | Read of string
   | Write of string * string
+  | Create of string * string
   | Getenv of string
 
 type request = { id : int; operation : operation }
 
 (* One reader owns the connection. An identifier and two big-endian byte
-   counts surround the operation letter. Only a write has contents. *)
+   counts surround the operation letter. Writes and creations carry contents. *)
 let request input =
   let id = input_binary_int input in
   let code = input_char input in
@@ -31,9 +32,10 @@ let request input =
     match (code, length) with
     | 'L', 0 -> List (name ())
     | 'R', 0 -> Read (name ())
-    | 'W', _ ->
+    | ('W' | 'C'), _ ->
         let path = name () in
-        Write (path, really_input_string input length)
+        let contents = really_input_string input length in
+        if code = 'W' then Write (path, contents) else Create (path, contents)
     | 'E', 0 -> Getenv (name ())
     | _ -> raise End_of_file
   in
@@ -60,6 +62,11 @@ let answer files ~env operation =
   | Read path -> file (Files.read files path)
   | Write (path, contents) ->
       file (Result.map (fun () -> "") (Files.write files path ~contents))
+  | Create (path, contents) -> (
+      match Files.create files path ~contents with
+      | Ok () -> Ok ""
+      | Error AlreadyExists -> Error "AlreadyExists"
+      | Error (CannotCreate error) -> Error (reason error))
 
 (* A reply identifies the request, not its place in the queue. A negative
    length means an error name instead of the result. The runner never
@@ -78,8 +85,8 @@ let reply output id result =
   flush output
 
 (* Bound the number of outstanding reads independently of the program's
-   traversal limit. A write is a barrier: finish earlier reads, write on
-   the receiving domain, then admit later work. No worker can still be
+   traversal limit. A write or create is a barrier: finish earlier reads,
+   run it on the receiving domain, then admit later work. No worker can be
    using a pinned descriptor when [with_grants] closes it. *)
 let dispatch files ~env input output =
   let width = 4 in
@@ -121,7 +128,7 @@ let dispatch files ~env input output =
       while true do
         let job = request input in
         match job.operation with
-        | Write _ ->
+        | Write _ | Create _ ->
             Mutex.protect lock (fun () -> wait_while (fun () -> !pending > 0));
             send job
         | List _ | Read _ | Getenv _ ->
