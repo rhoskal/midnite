@@ -130,6 +130,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Test.md generated/Test.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Time.md generated/Time.md)))
 
 (rule

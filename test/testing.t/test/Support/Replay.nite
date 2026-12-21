@@ -1,0 +1,22 @@
+module Support.Replay exposing (finish)
+
+import Cli
+import Console
+import Support.Fixture as Fixture
+import Task
+import Timer.Command as Command
+
+fun finish(ms) =
+  let
+    fun play() =
+      handle Cli.run(Command.program) with
+      | Cli.arguments() -> [Fixture.work]
+      | Console.read_line() -> let Unit = Task.sleep(ms) in Ok("s")
+      end
+
+    fun record() =
+      handle play() with lines = []
+      | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+      end
+  in
+  Task.simulate(record)

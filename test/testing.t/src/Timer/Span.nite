@@ -1,0 +1,19 @@
+module Timer.Span exposing (Span, parse, milliseconds)
+
+type Span = Span(Int)
+
+fun seconds(n) =
+  if 1 <= n and n <= 86_400 then
+    Some(Span(n * 1000))
+  else
+    None
+
+## A positive duration of at most one day, in seconds.
+##
+## ```
+## Timer.Span.parse("2") |> Option.map(Timer.Span.milliseconds) == Some(2000)
+## Timer.Span.parse("0") == None
+## ```
+fun parse(text) = String.to_int(text) |> Option.and_then(seconds)
+
+fun milliseconds(span) = let Span(ms) = span in ms

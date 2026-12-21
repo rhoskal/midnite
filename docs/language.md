@@ -24,7 +24,7 @@ shows the types: `double` takes and returns an `Int`, and `main` is a
   [Constraints](#constraints)
 - **Organising a program:** [Modules](#modules) · [Standard library](#the-standard-library) ·
   [Dates and timestamps](#dates-and-timestamps) · [Named time zones](#named-time-zones) ·
-  [JSON](#json) · [Doc comments](#doc-comments) · [Running examples](#running-the-examples)
+  [JSON](#json) · [Tests](#tests) · [Doc comments](#doc-comments) · [Running examples](#running-the-examples)
 - **Effects:** [Invocation requirements](#invocation-requirements) ·
   [Handlers](#handlers) · [Command-line programs](#command-line-programs) ·
   [Arguments, environment and time](#arguments-environment-and-time) ·
@@ -751,11 +751,12 @@ can't be imported. Only files reachable from the entry through imports are
 read. Imports can't form cycles.
 
 Module names match paths exactly, including case. A dot is a directory,
-not a nested module. All imports are relative to the same root: the entry's
+not a nested module. Application imports are relative to one root: the entry's
 directory for a script, or the directory above the path named by the entry
 header. For `src/Geometry/Demo.nite` declaring `module Geometry.Demo`, the
 root is `src`. Pass the command a path ending in `Geometry/Demo.nite`, even
-if the imported file is in the same directory as `Demo.nite`.
+if the imported file is in the same directory as `Demo.nite`. A [test
+client](#tests) can additionally import modules from `test/`.
 
 ### Imports
 
@@ -1462,6 +1463,101 @@ the next timer only when no job is ready. Ties wake in registration order;
 `Task.timeout` registers its wait first, so a sleep of exactly five would
 also time out. A job yielding forever prevents time from advancing.
 
+## Tests
+
+For the [shape module](#files-and-modules), put this in
+`test/Geometry/ShapeTest.nite`:
+
+```midnite
+module Geometry.ShapeTest exposing (square, rectangle)
+
+import Geometry.Shape as Shape
+import Test
+
+fun square() =
+  Shape.area(Shape.Square(3.0))
+  |> Test.equal(~expected = 9.0)
+
+fun rectangle() =
+  Test.equal(Shape.area(Shape.Rectangle(2.0, 5.0)), ~expected = 10.0)
+```
+
+Run `midnite test` from the directory containing `test/`. No manifest or
+`main` is needed. Each `*Test.nite` module under `test/` is a suite. List
+its tests in the header. Each must be a pure `fun` taking no arguments and
+returning a [`Test.Check`](library/Test.md) of a known type. A private
+function with that shape is an error, to catch accidentally omitted tests.
+
+- `Test.equal(actual, ~expected)` uses `==` and keeps both values on failure.
+  The runner shows them without evaluating the test again. It shows opaque
+  values by type, so compare public observations for more detail.
+- `Test.expect(condition, ~message = "…")` reports the message if the
+  condition is false. A branch can also return `Test.Pass` or
+  `Test.Fail("…")` directly. If nothing settles the type of the check,
+  annotate the result, for example `fun ready() : Test.Check<Unit> = …`.
+- Keep helpers private or share them through modules such as
+  `test/Support/Fixture.nite` (`import Support.Fixture as Fixture`).
+  A helper module doesn't need a `Test` suffix or any registration.
+
+### Test imports and effects
+
+A test client can import modules from `test/` and `src/`. If there's no
+`src/` directory, use the directory containing `test/` as the application
+root instead. Paths in **each** tree must match module names: there's no
+`Test.` prefix. If both trees supply the same import, rename one. Even
+when testing, application modules can't import from `test/`.
+
+Tests see the same public interface as any other client. They can't call
+private helpers, use hidden constructors or import a script or another
+file's `main`. To test a one-file script, give it a module header exposing
+the functions to check, or move them into a module.
+
+To exercise a command, expose its `Cli.Program` in a module and bind `main`
+to that same value. Use `Cli.run` under [handlers](#handlers) in the test.
+The test runner supplies no host effects. Use [simulated time](#simulated-time)
+for waiting and concurrency. See the [timer command](../test/testing.t/src/Timer/Command.nite),
+[console replay](../test/testing.t/test/Support/Replay.nite) and
+[deadline tests](../test/testing.t/test/Integration/CommandTest.nite).
+
+### Running tests
+
+```sh
+midnite test                              # current project
+midnite test path/to/project
+midnite test test/Geometry                # suites in one subtree
+midnite test test/Geometry/ShapeTest.nite # one suite
+midnite test Geometry/Shape.nite          # examples and companion suites
+midnite test --list
+midnite test --filter square
+midnite test --exact Geometry.ShapeTest.square
+```
+
+A project run selects suites from `test/` and documentation examples from
+application sources, including modules not imported by `main`. Discovery
+descends through capitalised module directories, not `test/fixtures/`.
+A source file selects the companion suite of each application module in its
+import graph, including itself: `Geometry.Shape` selects `Geometry.ShapeTest`
+if present. A suite selects its own tests, not the tests of its imports.
+Reachable [documentation examples](#running-the-examples) run once, after
+the suites. `--examples` selects just examples. `--filter` (case-sensitive
+substring) and `--exact` select only named tests, not examples. `--list`
+lists names without execution. Use `--verbose` for a summary per suite.
+
+`midnite check test/Geometry/ShapeTest.nite` checks the suite without
+running it. Explicit `run` and `build` commands can also name clients in
+`test/`, for example a driver with its own `main`. Use `-o` when building
+one so the output has a directory of its own. Production commands never
+discover tests.
+
+All selected entries must compile before execution. Tests run sequentially
+with Node.js, by module name and then in header order. A failed check or
+runtime error in one test doesn't prevent later tests from running. A
+failure during module initialisation stops the run. The exit status is `0`
+on success, `1` for failed tests or examples, `123` for a compilation,
+discovery or runner error, `124` for a command-line parsing error and `130`
+on interrupt. An empty project or unmatched filter is an error. An explicit
+file with nothing to run still succeeds.
+
 ## Doc comments
 
 See [the `Geometry.Shape` example](#files-and-modules). Each line starts
@@ -1517,13 +1613,14 @@ writes `.md` files with the original Markdown.
 ## Running the examples
 
 ```sh
-midnite test report.nite
+midnite test --examples report.nite
 midnite test --library
 ```
 
-`midnite test` checks everything before running examples. A script can be
-the entry: its imports supply the examples. Use `--library` for the standard
-library. No command-line action is launched.
+`midnite test` runs examples alongside [tests](#tests) by default. Use
+`--examples` for examples alone. A script can be the entry: its imports
+supply the examples. Use `--library` for the standard library. No
+command-line action is launched.
 
 An example that returns `False` or stops with a runtime error fails the
 command but doesn't prevent later examples from running. Diagnostics point

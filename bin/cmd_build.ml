@@ -7,7 +7,14 @@ let run file output : (unit, string) result =
   let emit =
     Backend.Codegen.generate_program ~entry_in_place:(Option.is_none output)
   in
-  match Cli.compile ~emit file with
+  let refuses (entry : Frontend.Loader.file) =
+    if entry.origin = Test && Option.is_none output then
+      Some
+        "a test client can import from two source trees; give the output a \
+         place of its own with -o"
+    else None
+  in
+  match Cli.compile ~refuses ~emit file with
   | Error message -> Error message
   | Ok (compiled : Backend.Codegen.compiled) -> (
       let target =
@@ -88,13 +95,14 @@ let cmd =
     let doc =
       "Where to write the JavaScript module of $(i,FILE). Defaults to \
        $(i,FILE) with its extension replaced by $(b,.mjs), which puts the \
-       JavaScript module of every file of the program beside that file. With \
-       $(i,PATH), every module that $(i,FILE) reaches is written from the \
-       directory of $(i,PATH): under its own name, in a directory for each \
-       name before a dot, so that $(b,Geometry.Shape) goes to \
-       $(b,Geometry/Shape.mjs). The modules of the standard library that the \
-       program uses go into $(b,midnite/) there. A directory of $(i,PATH) that \
-       is not there is made."
+       JavaScript module of every file of the program beside that file. A \
+       client in $(b,test/) requires an explicit output path. With $(i,PATH), \
+       every module that $(i,FILE) reaches is written from the directory of \
+       $(i,PATH): under its own name, in a directory for each name before a \
+       dot, so that $(b,Geometry.Shape) goes to $(b,Geometry/Shape.mjs). The \
+       modules of the standard library that the program uses go into \
+       $(b,midnite/) there. A directory of $(i,PATH) that is not there is \
+       made."
     in
     Arg.(
       value & opt (some string) None & info [ "o"; "output" ] ~docv:"PATH" ~doc)

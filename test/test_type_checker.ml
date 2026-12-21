@@ -373,6 +373,49 @@ let checked_files ?library ?runs files =
   | Ok program -> program
   | Error diagnostic -> fail diagnostic.message
 
+let test_entry body =
+  [
+    ("test/SizeTest.nite", "module SizeTest exposing (it)\nimport Test\n" ^ body);
+  ]
+
+let test_suite () =
+  let source =
+    {|module SizeTest exposing (second, first)
+import Test as T exposing (Check(..))
+fun first() = T.equal([Some('a')], ~expected = [])
+fun second() : Check<Unit> = Pass|}
+  in
+  let program = checked_files [ ("test/SizeTest.nite", source) ] in
+  check
+    (list (triple string int string))
+    "header order, location and mismatch type"
+    [
+      ("SizeTest.second", 4, "Unit"); ("SizeTest.first", 3, "List<Option<Char>>");
+    ]
+    (List.map
+       (fun (test : Type_checker.test) ->
+         ( Type_checker.test_id test,
+           test.written_at.position.line,
+           Type_checker.string_of_ty test.payload ))
+       program.tests);
+  let application = checked_files [ ("src/SizeTest.nite", source) ] in
+  check int "a suffix alone doesn't make a suite" 0
+    (List.length application.tests);
+  let client =
+    checked_files
+      [
+        ("test/SizeTest.nite", source);
+        ( "test/OtherTest.nite",
+          "module OtherTest exposing (third)\n\
+           import SizeTest\n\
+           fun third() = SizeTest.first()" );
+      ]
+  in
+  check (list string)
+    "only the entry registers tests, even with an indirect Check"
+    [ "OtherTest.third" ]
+    (List.map Type_checker.test_id client.tests)
+
 let clock = "effect Time = fun now() : Int end\n"
 let clock_and_dice = clock ^ "effect Dice = fun roll() : Int end\n"
 
@@ -12716,6 +12759,68 @@ main = f('a')|});
           test_case "what a module exposes" `Quick test_what_a_module_exposes;
           test_case "the types of a program as its entry writes them" `Quick
             test_printed_types;
+        ] );
+      ( "test suites",
+        [
+          test_case "register tests by the identity of Test.Check" `Quick
+            test_suite;
+          test_case "parameters" `Quick
+            (files_reject
+               "test/SizeTest.nite:3:5: the test `it` must take no arguments"
+               (test_entry "fun it(n) = Test.equal(n, ~expected = 1)"));
+          test_case "an eager check is not a test" `Quick
+            (files_reject "test/SizeTest.nite:1:27: `it` is not a test function"
+               (test_entry "it = Test.equal(1, ~expected = 1)"));
+          test_case "a Boolean alone is not a check" `Quick
+            (files_reject
+               "test/SizeTest.nite:3:12: a test must return a `Test.Check`, \
+                but `it` returns `Bool`"
+               (test_entry "fun it() = True"));
+          test_case "another type also called Check" `Quick
+            (files_reject
+               "test/SizeTest.nite:3:12: a test must return a `Test.Check`, \
+                but `it` returns `Other.Check<Int>`"
+               [
+                 ( "src/Other.nite",
+                   "module Other exposing (Check(..))\ntype Check<a> = Pass(a)"
+                 );
+                 ( "test/SizeTest.nite",
+                   "module SizeTest exposing (it)\n\
+                    import Other\n\
+                    fun it() = Other.Pass(1)" );
+               ]);
+          test_case "an unbound payload" `Quick
+            (files_reject
+               "test/SizeTest.nite:3:5: the result of the test `it` is still \
+                generic: `Test.Check<a>`"
+               (test_entry "fun it() = Test.Pass"));
+          test_case "a generic argument of the payload" `Quick
+            (files_reject
+               "test/SizeTest.nite:3:5: the result of the test `it` is still \
+                generic: `Test.Check<Option<a>>`"
+               (test_entry "fun it() = Test.equal(None, ~expected = None)"));
+          test_case "a generic effect in the payload" `Quick
+            (files_reject
+               "test/SizeTest.nite:3:5: the result of the test `it` is still \
+                generic: `Test.Check<() uses e -> Int>`"
+               (test_entry "fun it() : Test.Check<() uses e -> Int> = Test.Pass"));
+          test_case "an omitted test" `Quick
+            (files_reject
+               "test/SizeTest.nite:4:5: this looks like a test, but `extra` is \
+                not listed in the header"
+               (test_entry
+                  "fun it() = Test.equal(1, ~expected = 1)\n\
+                   fun extra() = Test.equal(2, ~expected = 2)"));
+          test_case "the caller supplies no clock" `Quick
+            (files_reject "test/SizeTest.nite:4:5: the test `it` needs `C.Read`"
+               (test_entry
+                  "import Clock as C\n\
+                   fun it() = Test.equal(C.now(), ~expected = 0)"));
+          test_case "an outstanding scheduler requirement gets a hint" `Quick
+            (files_hint "run the job with `Jobs.simulate` inside the test"
+               (test_entry
+                  "import Task as Jobs\n\
+                   fun it() = Test.equal(Jobs.yield(), ~expected = Unit)"));
         ] );
       ( "names of other modules",
         [

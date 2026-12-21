@@ -357,6 +357,9 @@ type printed_constructor = {
 
 type printed_type = {
   written : string;  (** The type, as the entry writes it. *)
+  opaque : bool;
+      (** Whether another module keeps its constructors private. Test
+          diagnostics show the name of such a type, not its representation. *)
   type_parameters : string list;  (** The type variables it takes. *)
   built_by : printed_constructor list;  (** Each of its constructors. *)
 }
@@ -373,10 +376,25 @@ type action = {
 }
 (** What the host has to supply to run a command-line program. *)
 
+type test = {
+  suite : string;  (** The module that declares the test. *)
+  runs : string;  (** The function to call, without arguments. *)
+  written_at : Location.t;  (** Where the test returns its check. *)
+  payload : ty;  (** The concrete type of the values in a [Test.Different]. *)
+}
+(** A checked test function. Like a documentation example it is pure; unlike an
+    example it belongs to an ordinary module with its own imports. *)
+
+val test_id : test -> string
+(** The fully qualified Midnite name, for selection and diagnostics. *)
+
 type program = {
   modules : checked list;
       (** The files of the program, each after the modules it imports. The entry
           is the last. *)
+  tests : test list;
+      (** The tests of a suite entry, in header order. Empty for other entries.
+          Importing a module never registers its tests. *)
   action : action option;
       (** [Some] only for a [main] of the entry whose type is the standard
           [Cli.Program] of an action returning [Cli.Exit]. A pure action has an
@@ -407,7 +425,12 @@ val check_program :
     entry with a header then has to define a [main] and list it. An entry
     without a header has to define one either way. For a [main] of type
     [Cli.Program], check the shape of the action. Whether its groups are
-    available is for the host to decide. *)
+    available is for the host to decide.
+
+    For a test suite entry, check that each name in the header is a pure [fun]
+    taking no arguments and returning the standard [Test.Check] of a concrete
+    type. This follows ordinary inference and does not change what any import
+    exposes. *)
 
 type sides = {
   left : string;  (** The function of the file that gives the left side. *)

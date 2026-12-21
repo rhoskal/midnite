@@ -1760,7 +1760,11 @@ let show =
     }
     return typeof part === "string" ? part : part.map(fill);
   };
-  const [written, parts, names] = types[type[0]][value.$];
+  const constructors = types[type[0]];
+  if (typeof constructors === "string") {
+    return constructors;
+  }
+  const [written, parts, names] = constructors[value.$];
   const carried = parts.map(
     (part, index) =>
       (names ? names[index] + " = " : "") +
@@ -1794,8 +1798,9 @@ let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
 
 (* The declared types that a value of one of [types] can hold, as [$show]
    reads them, by the names that [printed] writes them with. *)
-let shown_types (printed : Type_checker.printed_type list)
-    (types : Type_checker.ty list) : Js.expr =
+let shown_types ?(hide_opaque = false)
+    (printed : Type_checker.printed_type list) (types : Type_checker.ty list) :
+    Js.expr =
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
     match ty with
@@ -1809,7 +1814,10 @@ let shown_types (printed : Type_checker.printed_type list)
           Hashtbl.replace reached identifier ();
           List.iter
             (fun (printed : Type_checker.printed_type) ->
-              if printed.written = identifier then
+              if
+                printed.written = identifier
+                && not (hide_opaque && printed.opaque)
+              then
                 List.iter
                   (fun (constructor : Type_checker.printed_constructor) ->
                     List.iter reach constructor.arguments)
@@ -1822,6 +1830,8 @@ let shown_types (printed : Type_checker.printed_type list)
     (List.filter_map
        (fun (printed : Type_checker.printed_type) ->
          if not (Hashtbl.mem reached printed.written) then None
+         else if hide_opaque && printed.opaque then
+           Some (printed.written, Js.String ("<" ^ printed.written ^ ">"))
          else
            Some
              ( printed.written,
@@ -2073,31 +2083,23 @@ let generate_run ~entry (checked : Type_checker.program) =
       in
       (compile ~entry_in_place:false ~roots checked, runner))
 
-type examples = { runner : string; modules : (string * string) list }
+type checks = { runner : string; modules : (string * string) list }
 
 (* Where the ES module of the examples of [module_name] goes. A module of a
    program is written under a name with no dot in it, [Shape.mjs], so this is
    the file of none. *)
 let examples_file module_name = module_name ^ ".examples.mjs"
 
-(* Calls every example and says which is not [True], one to a line: its
-   number, from 0, then what happened and what there is to show of it, with a
-   tab between each two. [$show] writes no tab and no line break, and neither
-   does a message once its blanks are single spaces.
-
-   Each example is called on its own, so that one which stops the program
-   stops nothing but itself. *)
-let run_examples =
+(* One call per case, one line per failure: its number from 0, what happened
+   and what there is to show of it, separated by tabs. Use [$show] even for
+   a user-supplied failure message: no tab or newline can start a new field
+   or report. A runtime error stops just this case. *)
+let run_checks ~items ~fields call =
   Printf.sprintf
-    {|for (const [index, [example, left, right, type, types]] of $examples.entries()) {
+    {|for (const [index, %s] of %s.entries()) {
   let said;
   try {
-    if (example()) {
-      continue;
-    }
-    said = left
-      ? ["false", $show(left(), type, types), $show(right(), type, types)]
-      : ["false"];
+%s
   } catch (error) {
     said = [
       "stopped",
@@ -2109,7 +2111,59 @@ let run_examples =
   console.log([index, ...said].join("\t"));
 }
 |}
-    too_deep
+    fields items call too_deep
+
+let run_tests =
+  run_checks ~items:"$tests" ~fields:"[test, type]"
+    {|    const check = test();
+    if (check.$ === "Pass") {
+      continue;
+    }
+    said = check.$ === "Fail"
+      ? ["fail", $show(check.$0, "String", $types)]
+      : ["different", $show(check.$0, type, $types), $show(check.$1, type, $types)];|}
+
+let generate_tests (checked : Type_checker.program)
+    (tests : Type_checker.test list) =
+  Diagnostics.catch (fun () ->
+      let entry = module_file (List.hd (List.rev checked.modules)) in
+      let compiled = compile ~entry_in_place:true ~roots:[] checked in
+      let payloads =
+        List.map (fun (test : Type_checker.test) -> test.payload) tests
+      in
+      let case (test : Type_checker.test) =
+        Js.Array
+          [
+            Js.Member (Js.Ident entry_namespace, exported test.runs);
+            described ~parameters:[] test.payload;
+          ]
+      in
+      let runner =
+        Js.to_string
+          ([
+             Js.Comment "Runs a test suite that the Midnite compiler made.";
+             Js.Import [ (entry_namespace, "./" ^ entry) ];
+           ]
+          @ helper_sources (helpers_for [ Runtime.Float_to_string ])
+          @ [
+              Js.Raw show;
+              Js.Const
+                ( "$types",
+                  shown_types ~hide_opaque:true checked.printed payloads );
+              Js.Const ("$tests", Js.Array (List.map case tests));
+              Js.Raw run_tests;
+            ])
+      in
+      { runner; modules = (entry, compiled.entry) :: compiled.modules })
+
+let run_examples =
+  run_checks ~items:"$examples" ~fields:"[example, left, right, type, types]"
+    {|    if (example()) {
+      continue;
+    }
+    said = left
+      ? ["false", $show(left(), type, types), $show(right(), type, types)]
+      : ["false"];|}
 
 let examples_runner (examples : Type_checker.examples list) =
   let numbered =

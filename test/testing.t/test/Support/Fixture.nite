@@ -1,0 +1,7 @@
+module Support.Fixture exposing (work, check)
+
+import Test
+
+work = "1"
+
+fun check(actual, expected) = Test.equal(actual, ~expected)

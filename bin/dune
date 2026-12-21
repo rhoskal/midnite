@@ -15,6 +15,7 @@
   main
   cli
   request_host
+  test_plan
   cmd_build
   cmd_check
   cmd_docs

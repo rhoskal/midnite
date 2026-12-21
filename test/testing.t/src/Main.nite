@@ -1,0 +1,5 @@
+module Main exposing (main)
+
+import Timer.Command as Command
+
+main = Command.program

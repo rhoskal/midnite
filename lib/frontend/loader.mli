@@ -20,6 +20,12 @@
     directory that the modules are looked for from, and its path has to end the
     way its name says.
 
+    An entry under [test/] starts a test client. That tree has its own module
+    paths and can import the application's modules from [src/] (from the project
+    directory itself if there is no [src/]). The two roots cannot supply the
+    same import. Application modules still resolve imports in the application
+    alone, even when reached from a test.
+
     An import can give its module another name with [as]. The loader checks what
     a name has to be without knowing any type: not the name the module has, not
     one that an earlier import of the file gave, and not the name of a module of
@@ -51,6 +57,13 @@ type files = {
 (** How the loader reaches the file system. Tests pass functions over a table
     held in memory. *)
 
+type origin =
+  | Standard
+  | Application
+  | Test
+      (** Which tree a file belongs to. This determines where its imports can
+          come from, independently of the origin of the entry. *)
+
 type file = {
   path : string;
       (** Where the file is, as diagnostics name it: from the directory that
@@ -58,7 +71,7 @@ type file = {
           A file of the standard library is at {!standard_path}. *)
   name : string option;
       (** The module's name, dots included, or [None] for a script. *)
-  standard : bool;  (** Whether it is a file of the standard library. *)
+  origin : origin;  (** The tree that supplied this file. *)
   program : Ast.program;
       (** What the file says, with its default imports in front of the ones it
           writes. *)
@@ -67,6 +80,17 @@ type file = {
 
 val extension : string
 (** The extension of a Midnite source file, with its dot. *)
+
+val suite_suffix : string
+(** [Test.nite], the end of the filename of a test suite. *)
+
+val is_suite : file -> bool
+(** Whether the file is a suite: it comes from the test tree and has the
+    {!suite_suffix}. Helpers in that tree are ordinary modules. *)
+
+val tree : string -> (origin * string) option
+(** [tree directory] identifies a [src/] or [test/] directory at or above
+    [directory], through capitalised module directories. *)
 
 val reserved : string list
 (** The names of the standard modules, the ones that do not exist yet included.

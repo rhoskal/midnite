@@ -1,0 +1,11 @@
+module Integration.CommandTest exposing (before_deadline, at_deadline)
+
+import Cli
+import Support.Replay as Replay
+import Test
+
+fun before_deadline() =
+  Test.equal(Replay.finish(999), ~expected = Pair(Cli.Success, ["skipped"]))
+
+fun at_deadline() =
+  Test.equal(Replay.finish(1000), ~expected = Pair(Cli.Success, ["complete"]))
