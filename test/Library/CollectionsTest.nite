@@ -12,10 +12,16 @@ module Library.CollectionsTest exposing
   , nan_membership
   , non_reflexive_set
   , remove_nan
+  , fuzz_reverse_twice
+  , fuzz_sort_twice
+  , fuzz_stable_sort
+  , fuzz_insert_twice
+  , fuzz_last_write_wins
   )
 
 import Map
 import Set
+import Support.Fuzz as Fuzz
 import Support.Table as Table
 import Task
 import Test
@@ -106,3 +112,69 @@ fun remove_nan() =
   Set.remove(keys(), ~element = nan)
   |> Set.to_list()
   |> Test.equal(~expected = [0.0, 2.0])
+
+# Enough ties to test stability and overwrites. The lists are short enough
+# to read the whole input on failure, and we can try every possible key.
+fun small_int() = Fuzz.int() mod 9 - 4
+all_keys = List.range(-4, ~through = 4)
+
+fun short_list() =
+  List.range(1, ~through = Fuzz.int() mod 24)
+  |> List.map(fn (_) -> small_int())
+
+fun fuzz_reverse_twice() =
+  let fun check(xs) = Test.equal(List.reverse(List.reverse(xs)), ~expected = xs) in
+  Fuzz.check(short_list, check, ~seed = 17, ~count = 512)
+
+fun fuzz_sort_twice() =
+  let
+    fun check(xs) =
+      let sorted = List.sort(xs) in
+      Test.equal(List.sort(sorted), ~expected = sorted)
+  in
+  Fuzz.check(short_list, check, ~seed = 23, ~count = 512)
+
+# Collect the three groups without sorting. Ties must stay in input order.
+fun fuzz_stable_sort() =
+  let
+    fun group(n) = n mod 3
+    fun check(xs) =
+      let fun members(i) = List.filter(xs, fn (n) -> group(n) == i) in
+      List.sort_by(xs, group)
+      |> Test.equal(~expected = members(0) ++ members(1) ++ members(2))
+  in
+  Fuzz.check(short_list, check, ~seed = 31, ~count = 512)
+
+fun fuzz_insert_twice() =
+  let
+    fun generate() = Pair(small_int(), short_list())
+    fun check(input) =
+      let
+        Pair(element, xs) = input
+        fun present?(n) = n == element or List.contains?(xs, ~element = n)
+      in
+      Set.from_list(xs)
+      |> Set.insert(~element)
+      |> Set.insert(~element)
+      |> Set.to_list()
+      |> Test.equal(~expected = List.filter(all_keys, present?))
+  in
+  Fuzz.check(generate, check, ~seed = 37, ~count = 512)
+
+# Use each key's position as its value. Looking backwards for each possible
+# key gives the last positions in key order without calling Map or sorting.
+fun fuzz_last_write_wins() =
+  let
+    fun check(xs) =
+      let
+        entries = List.zip(xs, List.range(1, ~through = List.length(xs)))
+        newest = List.reverse(entries)
+        fun position(n) =
+          List.find(newest, fn (entry) -> Pair.first(entry) == n)
+          |> Option.map(Pair.second)
+      in
+      Map.from_list(entries)
+      |> Map.values()
+      |> Test.equal(~expected = List.filter_map(all_keys, position))
+  in
+  Fuzz.check(short_list, check, ~seed = 41, ~count = 512)

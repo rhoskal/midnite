@@ -1,7 +1,7 @@
 module Library.TimestampTest exposing
   ( from_clock
   , to_milliseconds
-  , clock_round_trip
+  , fuzz_clock_round_trip
   , same_instant
   , leap_day_in_utc
   , inexact_milliseconds
@@ -55,7 +55,7 @@ fun to_milliseconds() =
     |> Result.and_then(Timestamp.to_unix_milliseconds)
     |> Test.equal(~expected = Ok(ms)))
 
-fun clock_round_trip() =
+fun fuzz_clock_round_trip() =
   let
     fun milliseconds() = Fuzz.int() mod (3_652_059 * 86_400_000) - 62_135_596_800_000
     fun check(ms) =

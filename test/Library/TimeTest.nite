@@ -6,8 +6,8 @@ module Library.TimeTest exposing
   , one_nanosecond
   , padded_fraction
   , excessive_precision
-  , fractional_round_trip
-  , fraction_widths
+  , fuzz_fractional_round_trip
+  , fuzz_fraction_widths
   )
 
 import Support.Fuzz as Fuzz
@@ -65,12 +65,12 @@ fun excessive_precision() =
   Time.parse("00:00:00." <> String.repeat("0", ~times = 10_000))
   |> Test.equal(~expected = Err(Time.UnsupportedPrecision))
 
-fun fractional_round_trip() =
+fun fuzz_fractional_round_trip() =
   let fun nanos() = Fuzz.int() mod 86_400_000_000_000 in
   Fuzz.check(nanos, round_trip, ~seed = 86_400, ~count = 4_096)
 
 # Include empty and too-long fractions as well as leading and trailing zeros.
-fun fraction_widths() =
+fun fuzz_fraction_widths() =
   let
     prefix = "12:34:56."
     fun generate() =

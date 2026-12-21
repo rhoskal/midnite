@@ -14,8 +14,8 @@ module Library.DateTest exposing
   , shifts_outside_calendar
   , before
   , chronological_order
-  , round_trip
-  , non_ascii_character
+  , fuzz_round_trip
+  , fuzz_non_ascii_character
   )
 
 import Date
@@ -150,7 +150,7 @@ type ConversionError =
   | FromDay(Date.Error)
   | FromText(String, Date.Error)
 
-fun round_trip() =
+fun fuzz_round_trip() =
   let
     fun day() = Fuzz.int() mod 3_652_059 - 719_162
     fun read(text) =
@@ -167,7 +167,7 @@ fun round_trip() =
   Fuzz.check(day, check, ~seed = 1970, ~count = 4_096)
 
 # Replace one digit or separator without changing the character count.
-fun non_ascii_character() =
+fun fuzz_non_ascii_character() =
   let
     fun corrupt() =
       let
