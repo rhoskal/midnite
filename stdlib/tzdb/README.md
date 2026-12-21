@@ -40,7 +40,7 @@ project back. Run these checks against the built Midnite modules with:
 
 ```sh
 just build
-_build/install/default/bin/midnite build test/cli.t/library/zones.nite -o "$work/build/zones.mjs"
+_build/install/default/bin/midnite build test/Library/TimeZoneTest.nite -o "$work/build/zones.mjs"
 node stdlib/tzdb/verify.mjs "$work/build" < "$work/cases.jsonl"
 ```
 
@@ -51,5 +51,5 @@ private `Release…` constructor, a documented `v…` value and a `version` case
 in `stdlib/Tzdb.nite`. Keep existing names tied to their original archives.
 Regenerate with all releases and copy the resulting file to
 `stdlib/Tzdb.nite.inc`. Check a change from the release notes in
-`test/cli.t/library/zones.nite`, update the public API tests and regenerate
+`test/Library/TimeZoneTest.nite`, update the public API tests and regenerate
 the reference with `just test` and `dune promote` as usual.

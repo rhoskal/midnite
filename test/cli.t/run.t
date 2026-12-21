@@ -3236,23 +3236,16 @@ strings and arrays work on the stack of a built module too.
   > '
   9007199254740993n 50001n true
 
-Reading an instant requires an offset, never the host's time zone. A clock
-handler can supply any Int, but only whole milliseconds in the calendar
-range convert both ways.
+Run the same regressions under different host zones. Reading an instant
+requires an offset, never the host's time zone. Named zones use the
+selected snapshot, not the host's rules.
 
-  $ TZ=America/New_York midnite run library/timestamps.nite
-  [True, True, True, True, True]
-  $ TZ=Asia/Kathmandu midnite run library/timestamps.nite
-  [True, True, True, True, True]
-
-Named zones use the selected snapshot, not the host's rules. Gaps and
-repeated readings have different answers, even when the change isn't one
-hour. No conversion rounds to milliseconds.
-
-  $ TZ=UTC midnite run library/zones.nite
-  Ok(Report(names = True, versions = True, spring = True, autumn = True, shifts = True, edges = True))
-  $ TZ=Pacific/Apia midnite run library/zones.nite
-  Ok(Report(names = True, versions = True, spring = True, autumn = True, shifts = True, edges = True))
+  $ TZ=America/New_York midnite test ../Library/TimestampTest.nite > new_york
+  $ TZ=Asia/Kathmandu midnite test ../Library/TimestampTest.nite > kathmandu
+  $ diff new_york kathmandu
+  $ TZ=UTC midnite test ../Library/TimeZoneTest.nite > utc
+  $ TZ=Pacific/Apia midnite test ../Library/TimeZoneTest.nite > apia
+  $ diff utc apia
 
 The opaque calendar types work with comparisons, sorting, sets and maps.
 Two readings that each contain a NaN are not necessarily the same key.

@@ -40,3 +40,11 @@
   %{bin:midnite}
   %{project_root}/docs/library/index.md
   (glob_files %{project_root}/stdlib/*.nite)))
+
+(cram
+ (applies_to cli)
+ (deps
+  Library/TimestampTest.nite
+  Library/TimeZoneTest.nite
+  Support/Fuzz.nite
+  Support/Table.nite))

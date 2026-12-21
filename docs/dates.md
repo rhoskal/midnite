@@ -268,9 +268,10 @@ evidence that a reading never occurred.
 The [date](../test/Library/DateTest.nite) and [time](../test/Library/TimeTest.nite)
 suites check known answers, every whole second of a day and generated inputs.
 Run `just run test --exact Library.TimeTest.fraction_widths` to replay a
-fixed mix of valid and invalid fractions. The CLI tests cover
-[instants](../test/cli.t/library/timestamps.nite) and
-[named zones](../test/cli.t/library/zones.nite).
+fixed mix of valid and invalid fractions. The [timestamp suite](../test/Library/TimestampTest.nite)
+checks every minute offset at the epoch. The [named zone suite](../test/Library/TimeZoneTest.nite)
+checks both projections and the full list of possible instants. `just test`
+repeats these last two suites under different host time zones.
 
 For a wider check, a Node driver called the built functions with these
 independent expectations, not just round trips:
