@@ -7282,6 +7282,13 @@ type test = {
   payload : ty;
 }
 
+(* A check can mention a type declared by the suite itself. Its name belongs
+   in the public interface, but only directly listed values are tests. *)
+let test_names (header : Ast.header) =
+  List.filter_map
+    (function Ast.ExposedValue name -> Some name | ExposedUpper _ -> None)
+    header.exposing
+
 let test_id test = test.suite ^ "." ^ test.runs
 
 type program = {
@@ -7491,8 +7498,7 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
     | Let (_, result) -> returned result
     | _ -> body.location
   in
-  let register item =
-    let listed = Ast.exposed_name item in
+  let register (listed : string Ast.located) =
     let runs = listed.node in
     match Names.find_opt runs declared with
     | Some { node = Function { name; body; _ }; _ } -> (
@@ -7551,11 +7557,11 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
     | _ ->
         Diagnostics.fail listed.location
           ~hint:
-            "list only tests in the header: declare each with `fun name() = …` \
-             and put shared helpers in another module"
+            "declare each test with `fun name() = …`; keep other values \
+             private or put them in a helper module"
           (Printf.sprintf "`%s` is not a test function" runs)
   in
-  let tests = List.map register header.exposing in
+  let tests = List.map register (test_names header) in
   let listed = Name_set.of_list (List.map (fun test -> test.runs) tests) in
   List.iter
     (fun decl ->
@@ -7574,6 +7580,12 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
                name.node)
       | _ -> ())
     functions;
+  if tests = [] then
+    Diagnostics.fail header.module_name.location
+      ~hint:
+        "list a test function in the header; if this is a helper, remove the \
+         `Test` suffix from the module and file names"
+      (Printf.sprintf "the test suite `%s` does not list any tests" suite);
   tests
 
 (* Check one file of a program. [interfaces] is what the modules checked

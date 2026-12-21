@@ -25,6 +25,15 @@
  (modules test_files)
  (libraries unix host alcotest))
 
+(rule
+ (alias runtest)
+ (deps
+  (source_tree Library))
+ (action
+  (chdir
+   %{workspace_root}
+   (run %{bin:midnite} test test/Library --verbose))))
+
 (cram
  (deps
   %{bin:midnite}

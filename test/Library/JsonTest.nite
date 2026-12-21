@@ -1,0 +1,138 @@
+module Library.JsonTest exposing
+  ( number_spellings_and_repeated_keys
+  , compact_round_trip
+  , pretty_round_trip
+  , escapes_and_surrogate_pairs
+  , escaped_text
+  , escaped_object_key
+  , nested_layout
+  , zero_indent
+  , negative_indent
+  , rejects_invalid_documents
+  , rejects_malformed_containers
+  , rejects_bad_strings
+  , rejects_lone_surrogates
+  , rejects_bad_numbers
+  , character_columns
+  , escape_columns
+  , mixed_newlines
+  , end_of_input
+  , deepest_object
+  , mixed_nesting_limit
+  )
+
+import Json exposing (Value(..))
+import Test
+
+source =
+  " \t\r\n{ \"a\" : -0, \"b\": 9007199254740993, " <>
+  "\"\\u0061\": [1.00,1E+400,0.1e-30,9223372036854775808] }\n"
+
+compact = "{\"a\":-0,\"b\":9007199254740993,\"a\":[1.00,1E+400,0.1e-30,9223372036854775808]}"
+
+fun number_spellings_and_repeated_keys() =
+  Json.parse(source)
+  |> Result.map(Json.to_string)
+  |> Test.equal(~expected = Ok(compact))
+
+fun round_trip(write) =
+  match Json.parse(source) with
+  | Err(error) -> Test.Fail(Json.describe(error))
+  | Ok(value) -> Test.equal(Json.parse(write(value)), ~expected = Ok(value))
+  end
+
+fun compact_round_trip() = round_trip(Json.to_string)
+
+fun pretty_round_trip() = round_trip(fn (value) -> Json.pretty(value, ~indent = 2))
+
+text = "\"\\/\u{8}\u{c}\n\r\t\u{0}\u{1f}\u{7f}\u{10000}\u{10ffff}"
+
+fun escapes_and_surrogate_pairs() =
+  Json.parse("\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u0000\\u001f\\u007F\\uD800\\uDC00\\udbff\\uDFFF\"")
+  |> Test.equal(~expected = Ok(Text(text)))
+
+fun escaped_text() =
+  Json.to_string(Text(text))
+  |> Test.equal(~expected = "\"\\\"\\\\/\\b\\f\\n\\r\\t\\u0000\\u001f\\u007f\u{10000}\u{10ffff}\"")
+
+fun escaped_object_key() =
+  let value = Object([Pair("\"\\", Text(text))]) in
+  Json.parse(Json.to_string(value))
+  |> Test.equal(~expected = Ok(value))
+
+nested = Object([Pair("a", Array([Array([]), Object([])])), Pair("b", Boolean(False))])
+
+fun nested_layout() =
+  Json.pretty(nested, ~indent = 2)
+  |> Test.equal(~expected = "{\n  \"a\": [\n    [],\n    {}\n  ],\n  \"b\": false\n}")
+
+fun zero_indent() =
+  Json.pretty(nested, ~indent = 0)
+  |> Test.equal(~expected = "{\n\"a\": [\n[],\n{}\n],\n\"b\": false\n}")
+
+fun negative_indent() =
+  Json.pretty(nested, ~indent = -1)
+  |> Test.equal(~expected = Json.pretty(nested, ~indent = 0))
+
+# Show the offending inputs on failure.
+fun rejects(inputs) =
+  let
+    fun accepted?(input) =
+      match Json.parse(input) with
+      | Ok(_) -> True
+      | Err(_) -> False
+      end
+  in
+  List.filter(inputs, accepted?)
+  |> Test.equal(~expected = [])
+
+fun rejects_invalid_documents() =
+  rejects(["", " \t\r\n", "[]{}", "null x", "falsee", "True", "\u{a0}true", "// comment\n0"])
+
+fun rejects_malformed_containers() =
+  rejects(["[1,]", "[,2]", "[1 2]", "{\"a\":1,}", "{a:0}", "{\"x\" 0}", "[{]", "{\"a\":"])
+
+fun rejects_bad_strings() =
+  rejects(["\"abc", "\"\u{1}\"", "\"\n\"", "\"\\x\"", "\"\\u000\"", "\"\\u00gg\""])
+
+fun rejects_lone_surrogates() =
+  rejects(["\"\\uD800\"", "\"\\uDD00\"", "\"\\uD800\\u0041\"", "\"\\uDBFF\\uD800\""])
+
+fun rejects_bad_numbers() =
+  rejects(["+1", "-", "01", "-01", "1.", ".1", "1.e2", "1e-", "NaN", "Infinity", "١"])
+
+fun diagnostic(input) =
+  Json.parse(input)
+  |> Result.map_error(Json.describe)
+
+fun character_columns() =
+  diagnostic("[\r\n  \"🌙e\u{301}\",]")
+  |> Test.equal(~expected = Err("2:9: expected a JSON value"))
+
+fun escape_columns() =
+  diagnostic("[\"\\uD83C\\uDF19\",]")
+  |> Test.equal(~expected = Err("1:17: expected a JSON value"))
+
+fun mixed_newlines() =
+  diagnostic("{\r\n\n\r\"x\" 0}")
+  |> Test.equal(~expected = Err("4:5: expected ':' after object key"))
+
+fun end_of_input() =
+  diagnostic("\"abc")
+  |> Test.equal(~expected = Err("1:5: unterminated string"))
+
+fun deepest_object() =
+  let
+    deepest = String.repeat("{\"x\":", ~times = 256) <> "0" <> String.repeat("}", ~times = 256)
+  in
+  Json.parse(deepest)
+  |> Result.map(Json.to_string)
+  |> Test.equal(~expected = Ok(deepest))
+
+fun mixed_nesting_limit() =
+  let
+    too_deep = String.repeat("[", ~times = 256) <> "{}" <> String.repeat("]", ~times = 256)
+    error = Json.Error(line = 1, column = 257, message = "nesting exceeds 256 levels")
+  in
+  Json.parse(too_deep)
+  |> Test.equal(~expected = Err(error))

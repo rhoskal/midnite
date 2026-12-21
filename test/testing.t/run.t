@@ -270,3 +270,46 @@ A parent directory called src doesn't hide a project's own test directory.
   $ printf 'module UnitsTest exposing (text)\nimport Reminder\nimport Test\nfun text() = Test.equal(Reminder.label(0), ~expected = "0s")\n' > work/src/App/test/UnitsTest.nite
   $ (cd work/src/App && midnite test)
   2 tests passed
+
+A suite can compare its own fixture types. Its header controls what another
+suite sees. Neither a type nor its constructors register as tests, and the
+order of the tests still comes from the header.
+
+  $ mkdir -p model/test
+  $ cat > model/test/ModelTest.nite <<'EOF'
+  > module ModelTest exposing (color, Item, Color(..), code)
+  > import Test
+  > type Item = Item(code : Int)
+  > type Color = Red | Blue
+  > fun code() = Test.equal(Item(code = 0), ~expected = Item(code = 1))
+  > fun color() = Test.equal(Red, ~expected = Red)
+  > EOF
+  $ cat > model/test/ClientTest.nite <<'EOF'
+  > module ClientTest exposing (opaque, visible)
+  > import ModelTest as Model
+  > import Test
+  > fun opaque() = Model.code()
+  > fun visible() = Test.equal(Model.Red, ~expected = Model.Blue)
+  > EOF
+  $ midnite test model --list
+  ClientTest.opaque
+  ClientTest.visible
+  ModelTest.color
+  ModelTest.code
+  $ midnite test model --exact ModelTest.Color
+  midnite: there is no test named `ModelTest.Color`; use --list to see full test names
+  [123]
+  $ midnite test model 2> details
+  1 test passed
+  3 tests failed
+  [1]
+  $ grep -E '^(FAIL|expected:|actual:)' details
+  FAIL  ClientTest.opaque
+  expected: <Model.Item>
+  actual:   <Model.Item>
+  FAIL  ClientTest.visible
+  expected: Model.Blue
+  actual:   Model.Red
+  FAIL  ModelTest.code
+  expected: Item(code = 1)
+  actual:   Item(code = 0)

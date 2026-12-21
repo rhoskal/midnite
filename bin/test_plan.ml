@@ -172,13 +172,10 @@ let could_match filter path source =
   | Some (Test, root), Ok (Some header)
     when path = under root (Loader.module_path header.module_name.node) ->
       List.exists
-        (fun item ->
-          let id =
-            Ast.qualified_source
-              { qualifier = header.module_name; name = Ast.exposed_name item }
-          in
-          matches filter id)
-        header.exposing
+        (fun name ->
+          matches filter
+            (Ast.qualified_source { qualifier = header.module_name; name }))
+        (Type_checker.test_names header)
   | _ -> true
 
 let add_examples batches program = function
