@@ -247,6 +247,15 @@ val launcher : string
     with a non-zero exit code: an operation with no answer, a stack that is full
     all the same, or memory that has run out. *)
 
+type runnable = {
+  launcher : string;  (** The source of the module Node.js starts. *)
+  worker : string;  (** The source of the module it runs on a worker thread. *)
+  files : (string * string) list;
+      (** Relative paths and sources of all its imports. *)
+}
+(** A complete set of ES modules to run as
+    [node launcher worker channel args...]. *)
+
 type checks = {
   runner : string;
       (** The source of an ES module for Node.js, for the directory of the
@@ -262,6 +271,17 @@ type checks = {
     [different] record includes two values and optionally the path to the
     differing parts shown. Values use the client's spelling, with opaque types
     shown by name only. *)
+
+val sequence : checks list -> runnable
+(** [sequence batches] runs independent batches from {!generate_tests} and
+    {!generate_examples}. The launcher runs them in one Node.js process, freeing
+    the worker's module cache between batches as needed. Each runner imports its
+    own copies of its modules.
+
+    Each report starts with [batch], a tab and the batch number from zero, then
+    the case records with their own numbering from zero. An empty line ends each
+    report. A failure loading a batch stops the sequence before that line or any
+    subsequent batch. *)
 
 val generate_tests :
   Type_checker.program ->

@@ -174,9 +174,11 @@ let rec wait pid =
    Record the child as soon as it starts, before the host takes over. *)
 let run_child start launch =
   let child = ref None and interrupts = ref 0 in
+  let signal pid which =
+    try Unix.kill pid which with Unix.Unix_error (ESRCH, _, _) -> ()
+  in
   let send pid =
-    let signal = if !interrupts > 1 then Sys.sigkill else Sys.sigint in
-    try Unix.kill pid signal with Unix.Unix_error (ESRCH, _, _) -> ()
+    signal pid (if !interrupts > 1 then Sys.sigkill else Sys.sigint)
   in
   let interrupt _ =
     incr interrupts;
@@ -192,10 +194,26 @@ let run_child start launch =
   Fun.protect
     ~finally:(fun () -> Sys.set_signal Sys.sigint previous)
     (fun () ->
-      let status = wait (launch run) in
+      let pid, result =
+        match launch run with
+        | launched -> launched
+        | exception exn ->
+            (* Serving requests or reading a report can fail after launch. *)
+            Option.iter
+              (fun pid ->
+                signal pid Sys.sigkill;
+                ignore (wait pid))
+              !child;
+            raise exn
+      in
+      let status = wait pid in
       (* A forced stop is an interrupt, not a runtime error. On the first
          interrupt still report any failure of cleanup. *)
-      if !interrupts > 1 || (!interrupts = 1 && status = 0) then 130 else status)
+      let status =
+        if !interrupts > 1 || (!interrupts = 1 && status = 0) then 130
+        else status
+      in
+      (status, result))
 
 (* A closed standard stream would let the next open take its number. A file
    grant or the request socket must never double as console input or output.
@@ -218,17 +236,17 @@ let with_standard_streams run =
    on a file system that ignores case. *)
 let launcher_file = "midnite-launcher.mjs"
 let runner_file = "midnite-runner.mjs"
-let output_file = "midnite-output.txt"
+let error_file = "midnite-errors.txt"
 
-let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = [])
-    ?(allow_env = []) ?(argv = []) ~runner files =
+let with_node ~defer_errors ~argv (program : Backend.Codegen.runnable) launch =
   match
     let directory = Filename.temp_dir "midnite-" "" in
     let files =
-      (launcher_file, Backend.Codegen.launcher)
-      :: (runner_file, runner) :: files
+      (launcher_file, program.launcher)
+      :: (runner_file, program.worker)
+      :: program.files
     in
-    let files = if capture then (output_file, "") :: files else files in
+    let files = if defer_errors then (error_file, "") :: files else files in
     let path name = Filename.concat directory name in
     (* A module with a dotted name is in directories, and the modules of the
        standard library are one directory down. *)
@@ -248,37 +266,74 @@ let run_node ?(capture = false) ?(allow_read = []) ?(allow_write = [])
         flush stdout;
         (* Reserve the channel slot even without grants. The first program
            argument, even if it looks like a descriptor, is always data. *)
-        let start fd =
+        let start (fd, output) =
           let command =
             Array.of_list
               ("node" :: path launcher_file :: path runner_file
              :: string_of_int fd :: argv)
           in
-          let spawn output =
-            Unix.create_process "node" command Unix.stdin output Unix.stderr
+          let spawn errors =
+            Unix.create_process "node" command Unix.stdin output errors
           in
-          if capture then
-            Out_channel.with_open_bin (path output_file) (fun channel ->
+          if defer_errors then
+            Out_channel.with_open_bin (path error_file) (fun channel ->
                 spawn (Unix.descr_of_out_channel channel))
-          else spawn Unix.stdout
+          else spawn Unix.stderr
         in
-        let launch start =
-          with_standard_streams (fun () ->
-              if allow_read = [] && allow_write = [] && allow_env = [] then
-                start (-1)
-              else
-                Host.Files.with_grants ~workspace:directory ~read:allow_read
-                  ~write:allow_write (fun grants ->
-                    Request_host.serve grants ~env:allow_env start))
+        let result =
+          run_child start (fun run ->
+              with_standard_streams (fun () -> launch directory run))
         in
-        let status = run_child start launch in
-        ( status,
-          if capture then
-            In_channel.with_open_bin (path output_file) In_channel.input_all
-          else "" ))
+        (* A failure initialising the next suite must not interrupt the
+           diagnostics the command is printing for a completed suite. *)
+        if defer_errors then
+          prerr_string
+            (In_channel.with_open_bin (path error_file) In_channel.input_all);
+        result)
   with
   | exception Sys_error message -> Error message
   | exception Unix.Unix_error (ENOENT, _, "node") -> Error missing_node
   | exception Unix.Unix_error (error, operation, _) ->
       Error (operation ^ ": " ^ Unix.error_message error)
   | ran -> Ok ran
+
+let run_node ?(allow_read = []) ?(allow_write = []) ?(allow_env = [])
+    ?(argv = []) ~runner files =
+  let program = Backend.Codegen.{ launcher; worker = runner; files } in
+  Result.map fst
+  @@ with_node ~defer_errors:false ~argv program
+  @@ fun directory run ->
+  let start fd = run (fd, Unix.stdout) in
+  let pid =
+    if allow_read = [] && allow_write = [] && allow_env = [] then start (-1)
+    else
+      Host.Files.with_grants ~workspace:directory ~read:allow_read
+        ~write:allow_write (fun grants ->
+          Request_host.serve grants ~env:allow_env start)
+  in
+  (pid, ())
+
+(* Drain reports while the worker is running so that a completed suite can
+   be reported before a long-running one finishes. No host channel here. *)
+let run_checks batches read =
+  let program = Backend.Codegen.sequence batches in
+  (* If a reader of verbose progress closes its pipe, let the write fail
+     and unwind first. Reap the child and remove the files before SIGPIPE. *)
+  let closed = ref false in
+  let previous =
+    Sys.signal Sys.sigpipe (Sys.Signal_handle (fun _ -> closed := true))
+  in
+  Fun.protect ~finally:(fun () ->
+      Sys.set_signal Sys.sigpipe previous;
+      if !closed then Unix.kill (Unix.getpid ()) Sys.sigpipe)
+  @@ fun () ->
+  with_node ~defer_errors:true ~argv:[] program @@ fun _ run ->
+  let parent, child = Unix.pipe ~cloexec:true () in
+  let input = Unix.in_channel_of_descr parent in
+  Fun.protect ~finally:(fun () -> close_in_noerr input) @@ fun () ->
+  let pid =
+    Fun.protect
+      ~finally:(fun () -> Unix.close child)
+      (fun () -> run (-1, child))
+  in
+  (pid, read input)

@@ -11,7 +11,7 @@ type selection =
           qualified name satisfies a predicate. *)
 
 type 'a batch = { cases : 'a array; compiled : Backend.Codegen.checks }
-(** The runner numbers failures from zero, indexing [cases]. *)
+(** The runner numbers results from zero in each batch, indexing [cases]. *)
 
 type t = {
   suites : Type_checker.test batch list;

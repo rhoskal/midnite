@@ -63,21 +63,27 @@ val report : Common.Diagnostics.t -> unit
     is about from the file it is about, and an empty line after it. *)
 
 val run_node :
-  ?capture:bool ->
   ?allow_read:string list ->
   ?allow_write:string list ->
   ?allow_env:string list ->
   ?argv:string list ->
   runner:string ->
   (string * string) list ->
-  (int * string, string) result
+  (int, string) result
 (** [run_node ~runner files] writes [files] as {!write_module} does, alongside
     the generated [runner] and the Node.js launcher. It runs the launcher and
     removes the directory again, whatever happened. [argv] holds only the
     program's arguments. [allow_read], [allow_write] and [allow_env] are
     independent grants, empty by default. Only a run with grants gets a request
-    channel. The result is the exit code of [node], and with [~capture:true]
-    what it wrote to standard output, which is otherwise the empty text and goes
-    where the output of the command goes. An interrupt is forwarded to the
-    child, which can finish cleanup before exiting. An [Error] is a file that
-    could not be written, or [node] itself not being there. *)
+    channel. The result is the exit code of [node]. An interrupt is forwarded to
+    the child, which can finish cleanup before exiting. An [Error] is a file
+    that could not be written, or [node] itself not being there. *)
+
+val run_checks :
+  Backend.Codegen.checks list ->
+  (In_channel.t -> 'a) ->
+  (int * 'a, string) result
+(** [run_checks batches read] runs [batches] in one Node.js process without
+    arguments or grants. [read] consumes the reports of
+    {!Backend.Codegen.sequence} on a pipe through end of file. Returns the exit
+    code and the result of [read]. *)

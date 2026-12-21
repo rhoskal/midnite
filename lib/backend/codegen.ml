@@ -1641,6 +1641,9 @@ let stack_megabytes = 256
    status 1 without a second message. *)
 let application_failure = 2
 
+(* What is said of a stack that is full. *)
+let too_deep = "the recursion went too deep for the JavaScript stack"
+
 (* The launcher is a module of its own, so it shares no name with the program
    and can call Node.js by its usual names.
 
@@ -1654,20 +1657,45 @@ let application_failure = 2
    threw it or Node.js could not load the program at all, and running out of
    memory ends a thread with one as well, where it would abort the main
    thread with a dump. *)
-(* What is said of a stack that is full. *)
-let too_deep = "the recursion went too deep for the JavaScript stack"
-
-let launcher =
+let launch_worker =
   Printf.sprintf
-    {|// Runs a program that the Midnite compiler made: node <this file> <program> <channel or -1> [args...]
-import process from "node:process";
+    {|import process from "node:process";
 import { Worker } from "node:worker_threads";
 
-const program = new Worker(process.argv[2], {
-  workerData: { channel: Number(process.argv[3]), args: process.argv.slice(4) },
-  resourceLimits: { stackSizeMb: %d },
-});
+function launch(workerData) {
+  const program = new Worker(process.argv[2], {
+    workerData,
+    resourceLimits: { stackSizeMb: %d },
+  });
+  program.on("error", failure);
+  program.on("exit", (status) => {
+    if (status && !process.exitCode) {
+      console.error("runtime error: the program stopped before returning an answer");
+      process.exitCode = 1;
+    }
+  });
+  return program;
+}
 
+function failure(error) {
+  let message = error.message;
+  if (error instanceof RangeError && /call stack/.test(message)) {
+    message = "%s";
+  } else if (error.code === "ERR_WORKER_OUT_OF_MEMORY") {
+    message = "the program ran out of memory";
+  }
+  console.error("runtime error: " + message);
+  process.exitCode = 1;
+}
+|}
+    stack_megabytes too_deep
+
+let launcher =
+  launch_worker
+  ^ Printf.sprintf
+      {|
+// node <this file> <program> <channel or -1> [args...]
+const program = launch({ channel: Number(process.argv[3]), args: process.argv.slice(4) });
 program.on("message", (message) => {
   if (message === null) {
     // The managed runner is ready to unwind its root. The command may
@@ -1682,26 +1710,8 @@ program.on("message", (message) => {
   console.error(message);
   process.exitCode = %d;
 });
-
-program.on("exit", (status) => {
-  if (status && !process.exitCode) {
-    console.error("runtime error: the program stopped before returning an answer");
-    process.exitCode = 1;
-  }
-});
-
-program.on("error", (error) => {
-  let message = error.message;
-  if (error instanceof RangeError && /call stack/.test(message)) {
-    message = "%s";
-  } else if (error.code === "ERR_WORKER_OUT_OF_MEMORY") {
-    message = "the program ran out of memory";
-  }
-  console.error("runtime error: " + message);
-  process.exitCode = 1;
-});
 |}
-    stack_megabytes application_failure too_deep
+      application_failure
 
 (* A type as [$show] reads it: a string for a type that is built in, a list of
    the name and the arguments for a declared type or for a list, and for a
@@ -2006,7 +2016,66 @@ let generate_run ~entry (checked : Type_checker.program) =
       in
       (compile ~entry_in_place:false ~roots checked, runner))
 
+type runnable = {
+  launcher : string;
+  worker : string;
+  files : (string * string) list;
+}
+
 type checks = { runner : string; modules : (string * string) list }
+
+(* No commands or host requests here. A worker can ask for its module cache
+   to be released by sending the index of the first entry it hasn't run. *)
+let checks_launcher =
+  launch_worker
+  ^ {|
+let next = 0;
+while (next !== null && !process.exitCode) {
+  const worker = launch(next);
+  next = null;
+  worker.once("message", index => { next = index; });
+  await new Promise(resolve => worker.once("exit", resolve));
+}
+|}
+
+(* Node caches modules by URL. Give every entry its own directory, even
+   when the generated sources happen to agree. Import each runner only
+   after the previous one finishes: a later initialiser must not run first. *)
+let sequence (batches : checks list) =
+  let entry = "midnite-checks.mjs" in
+  let files index batch =
+    let prefix = string_of_int index ^ "/" in
+    List.map
+      (fun (name, source) -> (prefix ^ name, source))
+      ((entry, batch.runner) :: batch.modules)
+  in
+  let worker =
+    Printf.sprintf
+      {|// Run independent entries in order, each with its own module graph.
+import { memoryUsage, stdout } from "node:process";
+import { parentPort, workerData as first } from "node:worker_threads";
+
+// Cached modules retain top-level fixtures. Give a growing heap back
+// before loading another entry, never in the middle of a report.
+const limit = memoryUsage().heapUsed + 16 * 1024 * 1024;
+for (let index = first; index < %d; index++) {
+  if (index > first && memoryUsage().heapUsed > limit) {
+    parentPort.postMessage(index);
+    break;
+  }
+  console.log("batch\t" + index);
+  await import(`./${index}/%s`);
+  // The next entry might never yield. Drain the worker's output first.
+  await new Promise(resolve => stdout.write("\n", resolve));
+}
+|}
+      (List.length batches) entry
+  in
+  {
+    launcher = checks_launcher;
+    worker;
+    files = List.concat (List.mapi files batches);
+  }
 
 (* Where the ES module of the examples of [module_name] goes. A module of a
    program is written under a name with no dot in it, [Shape.mjs], so this is

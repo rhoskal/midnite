@@ -57,33 +57,72 @@ Don't attribute a failure to a case until the entire report checks out.
   $ cat > stub/node <<'EOF'
   > #!/bin/sh
   > printf '%b' "$REPORT"
+  > exit "${STATUS:-0}"
   > EOF
   $ chmod +x stub/node
-  $ PATH="$PWD/stub:$PATH" REPORT='' midnite test --exact TraceTest.ok
+  $ export PATH="$PWD/stub:$PATH"
+  $ REPORT='batch\t0\n0\tpass\n\n' midnite test --exact TraceTest.ok
+  1 test passed
+  $ REPORT='' midnite test --exact TraceTest.ok
   midnite: incomplete or invalid report from the runner for TraceTest
   [123]
-  $ PATH="$PWD/stub:$PATH" REPORT='0\tfail\t"partial"\n' midnite test
+  $ REPORT='batch\t0\n0\tfail\t"partial"\n\n' midnite test
   midnite: incomplete or invalid report from the runner for TraceTest
   [123]
-  $ PATH="$PWD/stub:$PATH" REPORT='0\tpass\n0\tpass\n' midnite test --filter TraceTest.s
+  $ REPORT='batch\t0\n0\tpass\n0\tpass\n\n' midnite test --filter TraceTest.s
   midnite: incomplete or invalid report from the runner for TraceTest
   [123]
-  $ PATH="$PWD/stub:$PATH" REPORT='0\tpass\n1\tpass\n' midnite test --exact TraceTest.ok
+  $ REPORT='batch\t0\n0\tpass\n1\tpass\n\n' midnite test --exact TraceTest.ok
   midnite: incomplete or invalid report from the runner for TraceTest
   [123]
-  $ PATH="$PWD/stub:$PATH" REPORT='0\tpass' midnite test --exact TraceTest.ok
+  $ REPORT='batch\t0\n0\tpass' midnite test --exact TraceTest.ok
   midnite: incomplete or invalid report from the runner for TraceTest
   [123]
 
 Check the kind of result as well as the sequence of numbers. Only a Boolean
 example can report a bare false, and a difference carries at most one path.
 
-  $ PATH="$PWD/stub:$PATH" REPORT='0\tfalse\n' midnite test --exact TraceTest.ok
+  $ REPORT='batch\t0\n0\tfalse\n\n' midnite test --exact TraceTest.ok
   midnite: incomplete or invalid report from the runner for TraceTest
   [123]
-  $ PATH="$PWD/stub:$PATH" REPORT='0\tdifferent\ta\tb\tc\td\n' midnite test --exact TraceTest.ok
+  $ REPORT='batch\t0\n0\tdifferent\ta\tb\tc\td\n\n' midnite test --exact TraceTest.ok
   midnite: incomplete or invalid report from the runner for TraceTest
   [123]
-  $ PATH="$PWD/stub:$PATH" REPORT='0\tfalse\n1\tpass\n2\tpass\n3\tpass\n4\tpass\n' midnite test --examples
+  $ REPORT='batch\t0\n0\tfalse\n1\tpass\n2\tpass\n3\tpass\n4\tpass\n\n' midnite test --examples
   midnite: incomplete or invalid report from the runner for the documentation examples
+  [123]
+
+Each batch has its own number and terminator. Repeating an earlier batch,
+cutting the report short, adding output or exiting unsuccessfully cannot
+turn into a pass for the last suite. Keep the first, complete result.
+
+  $ mkdir test/Stream
+  $ for name in One Two; do
+  >   printf 'module Stream.%sTest exposing (ok)\nimport Test\nfun ok() : Test.Check<Unit> = Test.Pass\n' "$name" > "test/Stream/${name}Test.nite"
+  > done
+  $ first='batch\t0\n0\tpass\n\n'
+  $ both="${first}batch\t1\n0\tpass\n\n"
+  $ REPORT="$both" midnite test test/Stream --verbose
+  PASS  Stream.OneTest  1 test
+  PASS  Stream.TwoTest  1 test
+  2 tests passed
+  $ REPORT="$first" midnite test test/Stream --verbose
+  PASS  Stream.OneTest  1 test
+  midnite: incomplete or invalid report from the runner for Stream.TwoTest
+  [123]
+  $ REPORT="$first$first" midnite test test/Stream --verbose
+  PASS  Stream.OneTest  1 test
+  midnite: incomplete or invalid report from the runner for Stream.TwoTest
+  [123]
+  $ REPORT="${first}batch\t1\n0\tpass\n" midnite test test/Stream --verbose
+  PASS  Stream.OneTest  1 test
+  midnite: incomplete or invalid report from the runner for Stream.TwoTest
+  [123]
+  $ REPORT="${both}extra" midnite test test/Stream --verbose
+  PASS  Stream.OneTest  1 test
+  midnite: incomplete or invalid report from the runner for Stream.TwoTest
+  [123]
+  $ STATUS=7 REPORT="$both" midnite test test/Stream --verbose
+  PASS  Stream.OneTest  1 test
+  midnite: could not run Stream.TwoTest (exit code 7)
   [123]
