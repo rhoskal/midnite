@@ -17,9 +17,12 @@ module Library.Json.DecodeTest exposing
   , duplicate_before_reader
   , first_bad_element
   , syntax_before_field_error
+  , fuzz_int_round_trip
   )
 
+import Json
 import Json.Decode as Decode
+import Support.Fuzz as Fuzz
 import Test
 
 # An edit can omit the nickname, clear it with null or supply a new one.
@@ -138,3 +141,13 @@ fun first_bad_element() =
 fun syntax_before_field_error() =
   read("{\"id\":null,\"other\":[0,]}")
   |> Test.equal(~expected = Err("1:23: expected a JSON value"))
+
+fun fuzz_int_round_trip() =
+  let
+    fun check(n) =
+      Json.int(n)
+      |> Json.to_string()
+      |> Decode.parse(Decode.int)
+      |> Test.equal(~expected = Ok(n))
+  in
+  Fuzz.check(Fuzz.int, check, ~seed = 64, ~count = 1_024)

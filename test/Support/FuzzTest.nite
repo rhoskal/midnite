@@ -1,0 +1,101 @@
+module Support.FuzzTest exposing
+  ( replay
+  , count
+  , zero_seed
+  , empty_sample
+  , shrink_list
+  , keep_mismatch
+  , no_shrinking_without_a_difference
+  , bounded_shrinking
+  )
+
+import Support.Fuzz as Fuzz
+import Support.Table as Table
+import Test
+
+# With seed 42 the first pairs are (74, 55), (38, 36) and (62, 11).
+# Stop on the second pair, even if the next input would stop the program.
+fun replay() =
+  let
+    fun generate() =
+      let
+        first = Fuzz.int() mod 100
+        second = Fuzz.int() mod 100
+      in
+      Pair(first, if first == 62 then 1 div 0 else second)
+    fun difference(pair) =
+      let Pair(a, b) = pair in
+      Test.equal(a - b, ~expected = 19)
+    input = Pair(38, 36)
+    mismatch = Test.Different(
+      actual = Table.Row(index = 1, input, output = 2),
+      expected = Table.Row(index = 1, input, output = 19)
+    )
+  in
+  Fuzz.check(generate, difference, ~seed = 42, ~count = 3)
+  |> Test.equal(~expected = mismatch)
+
+fun count() =
+  let
+    fun generate() = Fuzz.int() mod 100
+    fun check(n) = Test.expect(n /= 38, ~message = "third draw")
+    fun sample(size) = Fuzz.check(generate, check, ~seed = 42, ~count = size)
+  in
+  Test.equal(Pair(sample(2), sample(3)),
+    ~expected = Pair(Test.Pass, Test.Fail("row 2: third draw")))
+
+fun zero_seed() =
+  Fuzz.check(Fuzz.int, fn (n) -> Test.equal(n, ~expected = 0), ~seed = 0, ~count = 1)
+  |> Test.equal(~expected = Test.Fail("use a nonzero seed"))
+
+fun empty_sample() =
+  Fuzz.check(Fuzz.int, fn (n) -> Test.equal(n, ~expected = 0), ~seed = 1, ~count = 0)
+  |> Test.equal(~expected = Test.Fail("generate at least one input"))
+
+# [2, 74, 4] passes; [2, 55, 4] shrinks to [55]. Removing the 55 would pass.
+fun shrink_list() =
+  let
+    fun generate() = [2, Fuzz.int() mod 100, 4]
+    fun even(xs) =
+      let sum = List.fold(xs, fn (total, n) -> total + n, ~initial = 0) in
+      Test.equal(sum mod 2, ~expected = 0)
+    mismatch = Test.Different(
+      actual = Table.Row(index = 1, input = [55], output = 1),
+      expected = Table.Row(index = 1, input = [55], output = 0)
+    )
+  in
+  Fuzz.check_and_shrink(generate, even, ~smaller = Fuzz.shorter_lists, ~seed = 42, ~count = 3)
+  |> Test.equal(~expected = mismatch)
+
+fun keep_mismatch() =
+  let
+    fun generate() = Fuzz.int() mod 100
+    fun positive(n) =
+      if n == 0 then Test.Fail("not positive") else Test.equal(n, ~expected = 1)
+    fun smaller(_) = [0, 1]
+  in
+  Fuzz.check_and_shrink(generate, positive, ~smaller, ~seed = 42, ~count = 1)
+  |> Test.equal(~expected = Fuzz.check(generate, positive, ~seed = 42, ~count = 1))
+
+fun no_shrinking_without_a_difference() =
+  let
+    fun generate() = Fuzz.int() mod 100
+    fun check(n) = Test.expect(n /= 55, ~message = "second draw")
+    fun smaller(_) = [1 div 0]
+  in
+  Fuzz.check_and_shrink(generate, check, ~smaller, ~seed = 42, ~count = 3)
+  |> Test.equal(~expected = Test.Fail("row 1: second draw"))
+
+fun bounded_shrinking() =
+  let
+    fun generate() = 1_000 + Fuzz.int() mod 100
+    fun zero(n) = Test.equal(n, ~expected = 0)
+    fun smaller(n) = if n > 0 then [n - 1] else []
+    input = 1_074 - 512
+    mismatch = Test.Different(
+      actual = Table.Row(index = 0, input, output = input),
+      expected = Table.Row(index = 0, input, output = 0)
+    )
+  in
+  Fuzz.check_and_shrink(generate, zero, ~smaller, ~seed = 42, ~count = 1)
+  |> Test.equal(~expected = mismatch)

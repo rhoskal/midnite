@@ -28,14 +28,23 @@
 (rule
  (alias runtest)
  (deps
-  (source_tree Library))
+  (source_tree Library)
+  (source_tree Support))
  (action
   (chdir
    %{workspace_root}
-   (run %{bin:midnite} test test/Library --verbose))))
+   (run %{bin:midnite} test --verbose))))
 
 (cram
  (deps
   %{bin:midnite}
   %{project_root}/docs/library/index.md
   (glob_files %{project_root}/stdlib/*.nite)))
+
+(cram
+ (applies_to cli)
+ (deps
+  Library/TimestampTest.nite
+  Library/TimeZoneTest.nite
+  Support/Fuzz.nite
+  Support/Table.nite))

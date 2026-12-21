@@ -1,0 +1,35 @@
+module Support.Table exposing (Row(..), each, row)
+
+import Test
+
+# Keep the input alongside each side of a mismatch. A message-only check
+# still gets the zero-based index of the first failing row.
+type Row<a, b> = Row(index : Int, input : a, output : b)
+
+fun row(input, check, ~index) =
+  match check(input) with
+  | Test.Pass -> Test.Pass
+  | Test.Fail(message) -> Test.Fail("row " <> Int.to_string(index) <> ": " <> message)
+  | Test.Different(actual, expected) ->
+      Test.Different(
+        actual = Row(index, input, output = actual),
+        expected = Row(index, input, output = expected)
+      )
+  end
+
+fun each(inputs, check) =
+  let
+    fun walk(remaining, ~index) =
+      match remaining with
+      | [] -> Test.Pass
+      | input :: rest ->
+          match row(input, check, ~index) with
+          | Test.Pass -> walk(rest, ~index = index + 1)
+          | failure -> failure
+          end
+      end
+  in
+  if List.empty?(inputs) then
+    Test.Fail("empty table")
+  else
+    walk(inputs, ~index = 0)

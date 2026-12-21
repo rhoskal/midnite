@@ -41,8 +41,11 @@ From the repository root, use `just run` in place of `midnite`. See the
 language reference for [command-line programs](docs/language.md#command-line-programs)
 and [file permissions](docs/language.md#files-and-permissions).
 
-- `just run test` runs the Midnite suites in `test/Library/`. These also run
-  as part of `just test`. Try `just run test --exact Library.Json.DecodeTest.explicit_null`
-  to run one [JSON decoder test](test/Library/Json/DecodeTest.nite).
+- `just run test` runs the Midnite suites in `test/Library/` and `test/Support/`.
+  These also run as part of `just test`. To run one [JSON decoder test](test/Library/Json/DecodeTest.nite),
+  try `just run test --exact Library.Json.DecodeTest.explicit_null`.
+- `just run test --filter .fuzz_` runs the tests with generated inputs.
+  `fuzz_` is a naming convention. Each [property](test/Library/CollectionsTest.nite)
+  sets its own seed and sample count, so `--exact` replays the same cases.
 - `just run test --library` runs the examples in the standard library's docs.
 - `just run test test/testing.t --verbose` runs the [sample timer's tests](test/testing.t/test/Integration/CommandTest.nite).

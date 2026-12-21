@@ -1506,6 +1506,16 @@ members exposed with `(..)` don't register tests.
   `test/Support/Fixture.nite` (`import Support.Fixture as Fixture`).
   A helper module doesn't need a `Test` suffix or any registration.
 
+One test can check many inputs. The [time suite](../test/Library/TimeTest.nite)
+checks all 86,400 whole seconds, then uses fixed seeds to sample fractional
+times. Its [table helper](../test/Support/Table.nite) keeps the first
+mismatching input with both outputs. Its [generator](../test/Support/Fuzz.nite)
+handles its own draws, so `--exact` repeats the same inputs without a clock
+or random host state. The [collection tests](../test/Library/CollectionsTest.nite)
+also try shorter lists on a mismatch. They show the smaller failing input
+with the original sample's index. These helpers are ordinary test modules
+in this repository, not part of the standard library.
+
 ### Reading failures
 
 For small values, the runner shows both values in full. For a long list,

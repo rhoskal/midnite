@@ -3203,14 +3203,11 @@ and then on the one that Node.js has by default.
   > '
   500000500000n true
 
-A sort takes its keys once in input order, even when the callback waits.
-NaNs sort last and share one key. Bulk construction and set operations on
-long lists work on the stack of a built module too.
+Bulk construction, sorting and set operations on long lists work on the
+stack of a built module too.
 
-  $ midnite run library/collections.nite
-  Pair(True, True)
-  $ midnite build library/collections.nite -o ordered/collections.mjs
-  Compiled library/collections.nite to ordered/collections.mjs
+  $ midnite build library/CollectionStack.nite -o ordered/collections.mjs
+  Compiled library/CollectionStack.nite to ordered/collections.mjs
   $ node --input-type=module -e '
   > import { large$q } from "./ordered/collections.mjs";
   > console.log(large$q());
@@ -3236,38 +3233,16 @@ strings and arrays work on the stack of a built module too.
   > '
   9007199254740993n 50001n true
 
-Dates agree with Gregorian day numbers in both directions. Invalid text,
-out-of-range parts and day shifts, even by either Int limit, give errors
-without rolling into another month or overflowing.
+Run the same regressions under different host zones. Reading an instant
+requires an offset, never the host's time zone. Named zones use the
+selected snapshot, not the host's rules.
 
-  $ midnite run library/dates.nite
-  [True, True, True, True, True]
-
-Every whole second of the day reads back. Reading an instant requires
-an offset, never the host's time zone. A clock handler can supply any Int,
-but only whole milliseconds in the calendar range convert both ways.
-
-  $ midnite run library/times.nite
-  [True, True, True, True, True]
-  $ TZ=America/New_York midnite run library/timestamps.nite
-  [True, True, True, True, True]
-  $ TZ=Asia/Kathmandu midnite run library/timestamps.nite
-  [True, True, True, True, True]
-
-Named zones use the selected snapshot, not the host's rules. Gaps and
-repeated readings have different answers, even when the change isn't one
-hour. No conversion rounds to milliseconds.
-
-  $ TZ=UTC midnite run library/zones.nite
-  Ok(Report(names = True, versions = True, spring = True, autumn = True, shifts = True, edges = True))
-  $ TZ=Pacific/Apia midnite run library/zones.nite
-  Ok(Report(names = True, versions = True, spring = True, autumn = True, shifts = True, edges = True))
-
-The opaque calendar types work with comparisons, sorting, sets and maps.
-Two readings that each contain a NaN are not necessarily the same key.
-
-  $ midnite run library/ordering.nite
-  Pair(Ok([True, True, True, True, True, True]), Pair(Ok([True, True, True, True, True]), [True, True, True, True, True, True, True, True, True]))
+  $ TZ=America/New_York midnite test ../Library/TimestampTest.nite > new_york
+  $ TZ=Asia/Kathmandu midnite test ../Library/TimestampTest.nite > kathmandu
+  $ diff new_york kathmandu
+  $ TZ=UTC midnite test ../Library/TimeZoneTest.nite > utc
+  $ TZ=Pacific/Apia midnite test ../Library/TimeZoneTest.nite > apia
+  $ diff utc apia
 
 A name that another language has for one of them is told the function, a
 function without its module is told the module, and brackets after a list are
