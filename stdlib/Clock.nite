@@ -3,8 +3,9 @@
 ## Write `import Clock`. `midnite run` supplies the clock to command-line
 ## programs. Use a `handle` to supply a known time in a test.
 module Clock exposing
-  ( Read(..)
-  )
+    ( Read(..)
+    )
+
 
 ## Ask for the current time. Holding a clock-reading function doesn't
 ## read the clock.
@@ -24,5 +25,5 @@ effect Read =
   ## ```
   ## handle Clock.now() div 1000 with | Clock.now() -> 2500 end == 2
   ## ```
-  fun now() : Int
+    fun now() : Int
 end

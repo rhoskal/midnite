@@ -1,23 +1,23 @@
 module Library.CollectionsTest exposing
-  ( sort_visits_in_input_order
-  , filter_map_visits_in_input_order
-  , update_present
-  , update_missing
-  , nan_last_and_stable
-  , last_nan_value
-  , absent_key
-  , empty_map
-  , values_in_key_order
-  , signed_zero_and_nan
-  , nan_membership
-  , non_reflexive_set
-  , remove_nan
-  , fuzz_reverse_twice
-  , fuzz_sort_twice
-  , fuzz_stable_sort
-  , fuzz_insert_twice
-  , fuzz_last_write_wins
-  )
+    ( sort_visits_in_input_order
+    , filter_map_visits_in_input_order
+    , update_present
+    , update_missing
+    , nan_last_and_stable
+    , last_nan_value
+    , absent_key
+    , empty_map
+    , values_in_key_order
+    , signed_zero_and_nan
+    , nan_membership
+    , non_reflexive_set
+    , remove_nan
+    , fuzz_reverse_twice
+    , fuzz_sort_twice
+    , fuzz_stable_sort
+    , fuzz_insert_twice
+    , fuzz_last_write_wins
+    )
 
 import Map
 import Set
@@ -26,162 +26,260 @@ import Support.Table as Table
 import Task
 import Test
 
+
 effect Trace =
-  fun visit(n : Int) : Unit
+    fun visit(n : Int) : Unit
 end
+
 
 # Suspend in each callback. The order of visits is still the input order,
 # not the order in which a sort compares keys.
 fun traced(job) =
-  let
-    fun run() =
-      handle job() with seen = []
-      | visit(n) -> let Unit = Task.yield() in Pair(Unit, n :: seen)
-      end
-    Pair(answer, visits) = Task.simulate(run)
-  in
-  Pair(answer, List.reverse(visits))
+    let
+        fun run() =
+            handle job() with seen = []
+            | visit(n) ->
+                let
+                    Unit = Task.yield()
+                in
+                Pair(Unit, n :: seen)
+            end
+
+        Pair(answer, visits) = Task.simulate(run)
+    in
+    Pair(answer, List.reverse(visits))
+
 
 numbers = [5, 2, 4, 1, 3]
 
-fun key(n) = let Unit = visit(n) in n mod 2
+
+fun key(n) =
+    let
+        Unit = visit(n)
+    in
+    n mod 2
+
 
 fun sort_visits_in_input_order() =
-  traced(fn () -> List.sort_by(numbers, key))
-  |> Test.equal(~expected = Pair([2, 4, 5, 1, 3], numbers))
+    traced(fn () -> List.sort_by(numbers, key))
+    |> Test.equal(~expected = Pair([2, 4, 5, 1, 3], numbers))
+
 
 fun filter_map_visits_in_input_order() =
-  let fun even(n) = if key(n) == 0 then Some(n) else None in
-  traced(fn () -> List.filter_map(numbers, even))
-  |> Test.equal(~expected = Pair([2, 4], numbers))
+    let
+        fun even(n) =
+            if key(n) == 0 then
+                Some(n)
+
+            else
+                None
+    in
+    traced(fn () -> List.filter_map(numbers, even))
+    |> Test.equal(~expected = Pair([2, 4], numbers))
+
 
 fun update(name) =
-  let
-    table = Map.from_list([Pair("a", 7)])
-    fun change(old) = let Unit = visit(Option.with_default(old, ~fallback = 0)) in None
-  in
-  traced(fn () -> Map.update(table, change, ~key = name) |> Map.to_list())
+    let
+        table = Map.from_list([Pair("a", 7)])
+
+        fun change(old) =
+            let
+                Unit = visit(Option.with_default(old, ~fallback = 0))
+            in
+            None
+    in
+    traced(
+        fn () ->
+            Map.update(table, change, ~key = name)
+            |> Map.to_list()
+    )
+
 
 fun update_present() =
-  Test.equal(update("a"), ~expected = Pair([], [7]))
+    Test.equal(update("a"), ~expected = Pair([], [7]))
+
 
 fun update_missing() =
-  Test.equal(update("b"), ~expected = Pair([Pair("a", 7)], [0]))
+    Test.equal(update("b"), ~expected = Pair([Pair("a", 7)], [0]))
+
 
 nan = 0.0 /. 0.0
+
+
 samples = [Pair(nan, "x"), Pair(1.0, "a"), Pair(nan, "y"), Pair(-1.0, "b")]
 
+
 fun nan_last_and_stable() =
-  samples
-  |> List.sort_by(Pair.first)
-  |> List.map(Pair.second)
-  |> Test.equal(~expected = ["b", "a", "x", "y"])
+    samples
+    |> List.sort_by(Pair.first)
+    |> List.map(Pair.second)
+    |> Test.equal(~expected = ["b", "a", "x", "y"])
+
 
 fun last_nan_value() =
-  Map.get(Map.from_list(samples), ~key = nan)
-  |> Test.equal(~expected = Some("y"))
+    Map.get(Map.from_list(samples), ~key = nan)
+    |> Test.equal(~expected = Some("y"))
+
 
 fun absent_key() =
-  let table = Map.from_list(samples) in
-  Table.each([-2.0, 0.0], fn (missing) ->
-    Map.get(table, ~key = missing)
-    |> Test.equal(~expected = None))
+    let
+        table = Map.from_list(samples)
+    in
+    Table.each(
+        [-2.0, 0.0],
+        fn (missing) ->
+            Map.get(table, ~key = missing)
+            |> Test.equal(~expected = None)
+    )
+
 
 fun empty_map() =
-  let empty : Map.Map<Float, String> = Map.empty() in
-  Map.get(empty, ~key = 0.0)
-  |> Test.equal(~expected = None)
+    let
+        empty : Map.Map<Float, String> = Map.empty()
+    in
+    Map.get(empty, ~key = 0.0)
+    |> Test.equal(~expected = None)
+
 
 fun values_in_key_order() =
-  Map.values(Map.from_list(samples))
-  |> Test.equal(~expected = ["b", "a", "y"])
+    Map.values(Map.from_list(samples))
+    |> Test.equal(~expected = ["b", "a", "y"])
 
-fun keys() = Set.from_list([nan, -0.0, 0.0, nan]) |> Set.insert(~element = 2.0)
 
-fun signed_zero_and_nan() = Test.equal(Set.size(keys()), ~expected = 3)
+fun keys() =
+    Set.from_list([nan, -0.0, 0.0, nan])
+    |> Set.insert(~element = 2.0)
+
+
+fun signed_zero_and_nan() =
+    Test.equal(Set.size(keys()), ~expected = 3)
+
 
 fun nan_membership() =
-  Set.contains?(keys(), ~element = nan)
-  |> Test.expect(~message = "a NaN key was not found")
+    Set.contains?(keys(), ~element = nan)
+    |> Test.expect(~message = "a NaN key was not found")
+
 
 fun non_reflexive_set() =
-  let values = keys() in
-  Test.expect(values /= values, ~message = "a set containing NaN compared equal to itself")
+    let
+        values = keys()
+    in
+    Test.expect(
+        values /= values,
+        ~message = "a set containing NaN compared equal to itself"
+    )
+
 
 fun remove_nan() =
-  Set.remove(keys(), ~element = nan)
-  |> Set.to_list()
-  |> Test.equal(~expected = [0.0, 2.0])
+    Set.remove(keys(), ~element = nan)
+    |> Set.to_list()
+    |> Test.equal(~expected = [0.0, 2.0])
+
 
 # Enough ties to test stability and overwrites. The lists are short enough
 # to read the whole input on failure, and we can try every possible key.
-fun small_int() = Fuzz.int() mod 9 - 4
+fun small_int() =
+    Fuzz.int() mod 9 - 4
+
+
 all_keys = List.range(-4, ~through = 4)
 
+
 fun short_list() =
-  List.range(1, ~through = Fuzz.int() mod 24)
-  |> List.map(fn (_) -> small_int())
+    List.range(1, ~through = Fuzz.int() mod 24)
+    |> List.map(fn (_) -> small_int())
+
 
 fun check_lists(property, ~seed) =
-  Fuzz.check_and_shrink(short_list, property, ~smaller = Fuzz.shorter_lists, ~seed, ~count = 512)
+    Fuzz.check_and_shrink(
+        short_list,
+        property,
+        ~smaller = Fuzz.shorter_lists,
+        ~seed,
+        ~count = 512
+    )
+
 
 fun fuzz_reverse_twice() =
-  let fun check(xs) = Test.equal(List.reverse(List.reverse(xs)), ~expected = xs) in
-  check_lists(check, ~seed = 17)
+    let
+        fun check(xs) =
+            Test.equal(List.reverse(List.reverse(xs)), ~expected = xs)
+    in
+    check_lists(check, ~seed = 17)
+
 
 fun fuzz_sort_twice() =
-  let
-    fun check(xs) =
-      let sorted = List.sort(xs) in
-      Test.equal(List.sort(sorted), ~expected = sorted)
-  in
-  check_lists(check, ~seed = 23)
+    let
+        fun check(xs) =
+            let
+                sorted = List.sort(xs)
+            in
+            Test.equal(List.sort(sorted), ~expected = sorted)
+    in
+    check_lists(check, ~seed = 23)
+
 
 # Collect the three groups without sorting. Ties must stay in input order.
 fun fuzz_stable_sort() =
-  let
-    fun group(n) = n mod 3
-    fun check(xs) =
-      let fun members(i) = List.filter(xs, fn (n) -> group(n) == i) in
-      List.sort_by(xs, group)
-      |> Test.equal(~expected = members(0) ++ members(1) ++ members(2))
-  in
-  check_lists(check, ~seed = 31)
+    let
+        fun group(n) =
+            n mod 3
+
+        fun check(xs) =
+            let
+                fun members(i) =
+                    List.filter(xs, fn (n) -> group(n) == i)
+            in
+            List.sort_by(xs, group)
+            |> Test.equal(~expected = members(0) ++ members(1) ++ members(2))
+    in
+    check_lists(check, ~seed = 31)
+
 
 fun fuzz_insert_twice() =
-  let
-    fun generate() = Pair(small_int(), short_list())
-    fun smaller(input) =
-      let Pair(element, xs) = input in
-      Fuzz.shorter_lists(xs)
-      |> List.map(fn (rest) -> Pair(element, rest))
-    fun check(input) =
-      let
-        Pair(element, xs) = input
-        fun present?(n) = n == element or List.contains?(xs, ~element = n)
-      in
-      Set.from_list(xs)
-      |> Set.insert(~element)
-      |> Set.insert(~element)
-      |> Set.to_list()
-      |> Test.equal(~expected = List.filter(all_keys, present?))
-  in
-  Fuzz.check_and_shrink(generate, check, ~smaller, ~seed = 37, ~count = 512)
+    let
+        fun generate() =
+            Pair(small_int(), short_list())
+
+        fun smaller(input) =
+            let
+                Pair(element, xs) = input
+            in
+            Fuzz.shorter_lists(xs)
+            |> List.map(fn (rest) -> Pair(element, rest))
+
+        fun check(input) =
+            let
+                Pair(element, xs) = input
+
+                fun present?(n) =
+                    n == element or List.contains?(xs, ~element = n)
+            in
+            Set.from_list(xs)
+            |> Set.insert(~element)
+            |> Set.insert(~element)
+            |> Set.to_list()
+            |> Test.equal(~expected = List.filter(all_keys, present?))
+    in
+    Fuzz.check_and_shrink(generate, check, ~smaller, ~seed = 37, ~count = 512)
+
 
 # Use each key's position as its value. Looking backwards for each possible
 # key gives the last positions in key order without calling Map or sorting.
 fun fuzz_last_write_wins() =
-  let
-    fun check(xs) =
-      let
-        entries = List.zip(xs, List.range(1, ~through = List.length(xs)))
-        newest = List.reverse(entries)
-        fun position(n) =
-          List.find(newest, fn (entry) -> Pair.first(entry) == n)
-          |> Option.map(Pair.second)
-      in
-      Map.from_list(entries)
-      |> Map.values()
-      |> Test.equal(~expected = List.filter_map(all_keys, position))
-  in
-  check_lists(check, ~seed = 41)
+    let
+        fun check(xs) =
+            let
+                entries = List.zip(xs, List.range(1, ~through = List.length(xs)))
+
+                newest = List.reverse(entries)
+
+                fun position(n) =
+                    List.find(newest, fn (entry) -> Pair.first(entry) == n)
+                    |> Option.map(Pair.second)
+            in
+            Map.from_list(entries)
+            |> Map.values()
+            |> Test.equal(~expected = List.filter_map(all_keys, position))
+    in
+    check_lists(check, ~seed = 41)

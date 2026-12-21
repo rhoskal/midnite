@@ -8,38 +8,39 @@
 ## first to last. `List.find` and `List.any?` stop at the first `True`,
 ## and `List.all?` at the first `False`.
 module List exposing
-  ( empty?
-  , length
-  , first
-  , last
-  , at
-  , contains?
-  , find
-  , any?
-  , all?
-  , map
-  , filter
-  , filter_map
-  , partition
-  , fold
-  , sort
-  , sort_by
-  , reverse
-  , take
-  , drop
-  , flatten
-  , zip
-  , unzip
-  , range
-  , join
-  , to_string
-  )
+    ( empty?
+    , length
+    , first
+    , last
+    , at
+    , contains?
+    , find
+    , any?
+    , all?
+    , map
+    , filter
+    , filter_map
+    , partition
+    , fold
+    , sort
+    , sort_by
+    , reverse
+    , take
+    , drop
+    , flatten
+    , zip
+    , unzip
+    , range
+    , join
+    , to_string
+    )
 
 import Char
 import Function
 import Option exposing (Option(..))
 import Order
 import Pair exposing (Pair(..))
+
 
 # Every function here that walks a list calls itself as the last thing it
 # does, or leaves the walking to one that does, so none of them is bounded by
@@ -53,10 +54,14 @@ import Pair exposing (Pair(..))
 ## not List.empty?([1])
 ## ```
 fun empty?(list : List<a>) : Bool =
-  match list with
-  | [] -> True
-  | _ :: _ -> False
-  end
+    match list with
+    | [] ->
+        True
+
+    | _ :: _ ->
+        False
+    end
+
 
 ## The number of elements.
 ##
@@ -65,13 +70,18 @@ fun empty?(list : List<a>) : Bool =
 ## List.length([]) == 0
 ## ```
 fun length(list : List<a>) : Int =
-  length_from(list, ~count = 0)
+    length_from(list, ~count = 0)
+
 
 fun length_from(list : List<a>, ~count : Int) : Int =
-  match list with
-  | [] -> count
-  | _ :: tail -> length_from(tail, ~count = count + 1)
-  end
+    match list with
+    | [] ->
+        count
+
+    | _ :: tail ->
+        length_from(tail, ~count = count + 1)
+    end
+
 
 ## The first element, or `None` when the list is empty.
 ##
@@ -80,10 +90,14 @@ fun length_from(list : List<a>, ~count : Int) : Int =
 ## Option.with_default(List.first([]), ~fallback = 0) == 0
 ## ```
 fun first(list : List<a>) : Option<a> =
-  match list with
-  | [] -> None
-  | head :: _ -> Some(head)
-  end
+    match list with
+    | [] ->
+        None
+
+    | head :: _ ->
+        Some(head)
+    end
+
 
 ## The last element, or `None` when the list is empty.
 ##
@@ -92,11 +106,17 @@ fun first(list : List<a>) : Option<a> =
 ## Option.with_default(List.last([]), ~fallback = 0) == 0
 ## ```
 fun last(list : List<a>) : Option<a> =
-  match list with
-  | [] -> None
-  | [only] -> Some(only)
-  | _ :: tail -> last(tail)
-  end
+    match list with
+    | [] ->
+        None
+
+    | [only] ->
+        Some(only)
+
+    | _ :: tail ->
+        last(tail)
+    end
+
 
 ## The element at a position, counted from 0, or `None` when the list has no
 ## such position.
@@ -107,12 +127,14 @@ fun last(list : List<a>) : Option<a> =
 ## List.at(["a", "b"], ~index = -1) == None
 ## ```
 fun at(list : List<a>, ~index : Int) : Option<a> =
-  if index < 0 then
-    None
-  else
-    list
-    |> drop(~count = index)
-    |> first()
+    if index < 0 then
+        None
+
+    else
+        list
+        |> drop(~count = index)
+        |> first()
+
 
 ## Whether an element of the list is equal to `element`.
 ##
@@ -121,10 +143,14 @@ fun at(list : List<a>, ~index : Int) : Option<a> =
 ## not List.contains?([1, 2, 3], ~element = 4)
 ## ```
 fun contains?(list : List<a>, ~element : a) : Bool where a : Eq =
-  match list with
-  | [] -> False
-  | head :: tail -> head == element or contains?(tail, ~element)
-  end
+    match list with
+    | [] ->
+        False
+
+    | head :: tail ->
+        head == element or contains?(tail, ~element)
+    end
+
 
 ## The first element that `f` is `True` for, or `None` when there is none.
 ##
@@ -133,14 +159,18 @@ fun contains?(list : List<a>, ~element : a) : Bool where a : Eq =
 ## List.find([1, 2, 3], fn (n) -> n > 3) == None
 ## ```
 fun find(list : List<a>, f : (a) uses e -> Bool) uses e : Option<a> =
-  match list with
-  | [] -> None
-  | head :: tail ->
-      if f(head) then
-        Some(head)
-      else
-        find(tail, f)
-  end
+    match list with
+    | [] ->
+        None
+
+    | head :: tail ->
+        if f(head) then
+            Some(head)
+
+        else
+            find(tail, f)
+    end
+
 
 ## Whether `f` is `True` for an element of the list.
 ##
@@ -149,10 +179,14 @@ fun find(list : List<a>, f : (a) uses e -> Bool) uses e : Option<a> =
 ## not List.any?([], fn (n) -> n > 2)
 ## ```
 fun any?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool =
-  match list with
-  | [] -> False
-  | head :: tail -> f(head) or any?(tail, f)
-  end
+    match list with
+    | [] ->
+        False
+
+    | head :: tail ->
+        f(head) or any?(tail, f)
+    end
+
 
 ## Whether `f` is `True` for every element of the list.
 ##
@@ -161,10 +195,14 @@ fun any?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool =
 ## List.all?([], fn (n) -> n > 0)
 ## ```
 fun all?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool =
-  match list with
-  | [] -> True
-  | head :: tail -> f(head) and all?(tail, f)
-  end
+    match list with
+    | [] ->
+        True
+
+    | head :: tail ->
+        f(head) and all?(tail, f)
+    end
+
 
 ## What `f` makes of each element, in the same order.
 ##
@@ -173,17 +211,20 @@ fun all?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool =
 ## List.map([1, 2], Int.to_string) == ["1", "2"]
 ## ```
 fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b> =
-  list
-  |> map_onto(f, ~mapped = [])
-  |> reverse()
+    list
+    |> map_onto(f, ~mapped = [])
+    |> reverse()
 
-fun map_onto(
-  list : List<a>, f : (a) uses e -> b, ~mapped : List<b>
-) uses e : List<b> =
-  match list with
-  | [] -> mapped
-  | head :: tail -> map_onto(tail, f, ~mapped = f(head) :: mapped)
-  end
+
+fun map_onto(list : List<a>, f : (a) uses e -> b, ~mapped : List<b>) uses e : List<b> =
+    match list with
+    | [] ->
+        mapped
+
+    | head :: tail ->
+        map_onto(tail, f, ~mapped = f(head) :: mapped)
+    end
+
 
 ## The elements that `f` is `True` for, in the same order.
 ##
@@ -191,21 +232,28 @@ fun map_onto(
 ## List.filter([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == [2, 4]
 ## ```
 fun filter(list : List<a>, f : (a) uses e -> Bool) uses e : List<a> =
-  list
-  |> filter_onto(f, ~kept = [])
-  |> reverse()
+    list
+    |> filter_onto(f, ~kept = [])
+    |> reverse()
+
 
 fun filter_onto(
-  list : List<a>, f : (a) uses e -> Bool, ~kept : List<a>
+    list : List<a>,
+    f : (a) uses e -> Bool,
+    ~kept : List<a>
 ) uses e : List<a> =
-  match list with
-  | [] -> kept
-  | head :: tail ->
-      if f(head) then
-        filter_onto(tail, f, ~kept = head :: kept)
-      else
-        filter_onto(tail, f, ~kept)
-  end
+    match list with
+    | [] ->
+        kept
+
+    | head :: tail ->
+        if f(head) then
+            filter_onto(tail, f, ~kept = head :: kept)
+
+        else
+            filter_onto(tail, f, ~kept)
+    end
+
 
 ## The values inside the `Some`s that `f` gives back, in order. Skip
 ## each `None`.
@@ -214,19 +262,21 @@ fun filter_onto(
 ## List.filter_map(["3", "?", "-2"], String.to_int) == [3, -2]
 ## List.filter_map(["?"], String.to_int) == []
 ## ```
-fun filter_map(
-  list : List<a>, f : (a) uses e -> Option<b>
-) uses e : List<b> =
-  let
-    fun add(kept, element) =
-      match f(element) with
-      | Some(value) -> value :: kept
-      | None -> kept
-      end
-  in
-  list
-  |> fold(add, ~initial = [])
-  |> reverse()
+fun filter_map(list : List<a>, f : (a) uses e -> Option<b>) uses e : List<b> =
+    let
+        fun add(kept, element) =
+            match f(element) with
+            | Some(value) ->
+                value :: kept
+
+            | None ->
+                kept
+            end
+    in
+    list
+    |> fold(add, ~initial = [])
+    |> reverse()
+
 
 ## The elements that `f` is `True` for and the others, as a pair of lists,
 ## each in the same order.
@@ -234,22 +284,28 @@ fun filter_map(
 ## ```
 ## List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
 ## ```
-fun partition(
-  list : List<a>, f : (a) uses e -> Bool
-) uses e : Pair<List<a>, List<a>> =
-  partition_onto(list, f, ~kept = [], ~others = [])
+fun partition(list : List<a>, f : (a) uses e -> Bool) uses e : Pair<List<a>, List<a>> =
+    partition_onto(list, f, ~kept = [], ~others = [])
+
 
 fun partition_onto(
-  list : List<a>, f : (a) uses e -> Bool, ~kept : List<a>, ~others : List<a>
+    list : List<a>,
+    f : (a) uses e -> Bool,
+    ~kept : List<a>,
+    ~others : List<a>
 ) uses e : Pair<List<a>, List<a>> =
-  match list with
-  | [] -> Pair(reverse(kept), reverse(others))
-  | head :: tail ->
-      if f(head) then
-        partition_onto(tail, f, ~kept = head :: kept, ~others)
-      else
-        partition_onto(tail, f, ~kept, ~others = head :: others)
-  end
+    match list with
+    | [] ->
+        Pair(reverse(kept), reverse(others))
+
+    | head :: tail ->
+        if f(head) then
+            partition_onto(tail, f, ~kept = head :: kept, ~others)
+
+        else
+            partition_onto(tail, f, ~kept, ~others = head :: others)
+    end
+
 
 ## One value made of the whole list. `f` takes the value so far and an
 ## element, and gives the next value: it starts with `initial` and the first
@@ -261,10 +317,14 @@ fun partition_onto(
 ## List.fold([], fn (sum, n) -> sum + n, ~initial = 0) == 0
 ## ```
 fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
-  match list with
-  | [] -> initial
-  | head :: tail -> fold(tail, f, ~initial = f(initial, head))
-  end
+    match list with
+    | [] ->
+        initial
+
+    | head :: tail ->
+        fold(tail, f, ~initial = f(initial, head))
+    end
+
 
 ## The elements in ascending order. Elements that tie keep their order.
 ## For `Float`s, any `NaN`s come last.
@@ -274,7 +334,8 @@ fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
 ## List.sort(["😀", "a", "\u{FFFF}"]) == ["a", "\u{FFFF}", "😀"]
 ## ```
 fun sort(list : List<a>) : List<a> where a : Comparable =
-  sort_by(list, Function.identity)
+    sort_by(list, Function.identity)
+
 
 ## The elements in ascending order of the keys that `f` gives them.
 ## Call `f` once per element, from first to last. Keep the original order
@@ -284,49 +345,72 @@ fun sort(list : List<a>) : List<a> where a : Comparable =
 ## List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]
 ## ```
 fun sort_by(
-  list : List<a>, f : (a) uses e -> key
+    list : List<a>,
+    f : (a) uses e -> key
 ) uses e : List<a> where key : Comparable =
-  list
-  |> map(fn (element) -> [Pair(f(element), element)])
-  |> merge_runs()
-  |> map(Pair.second)
+    list
+    |> map(fn (element) -> [Pair(f(element), element)])
+    |> merge_runs()
+    |> map(Pair.second)
+
 
 # Merge adjacent runs in passes, so neither the length of a run nor the
 # number of runs costs stack. A tie always goes to the earlier run.
 fun merge_runs(
-  runs : List<List<Pair<key, a>>>
+    runs : List<List<Pair<key, a>>>
 ) : List<Pair<key, a>> where key : Comparable =
-  match runs with
-  | [] -> []
-  | [run] -> run
-  | _ ->
-      runs
-      |> merge_pairs(~merged = [])
-      |> merge_runs()
-  end
+    match runs with
+    | [] ->
+        []
+
+    | [run] ->
+        run
+
+    | _ ->
+        runs
+        |> merge_pairs(~merged = [])
+        |> merge_runs()
+    end
+
 
 fun merge_pairs(
-  runs : List<List<Pair<key, a>>>, ~merged : List<List<Pair<key, a>>>
+    runs : List<List<Pair<key, a>>>,
+    ~merged : List<List<Pair<key, a>>>
 ) : List<List<Pair<key, a>>> where key : Comparable =
-  match runs with
-  | left :: right :: rest ->
-      merge_pairs(rest, ~merged = merge(left, right, ~taken = []) :: merged)
-  | _ -> reverse_onto(merged, ~reversed = runs)
-  end
+    match runs with
+    | left :: right :: rest ->
+        merge_pairs(rest, ~merged = merge(left, right, ~taken = []) :: merged)
+
+    | _ ->
+        reverse_onto(merged, ~reversed = runs)
+    end
+
 
 fun merge(
-  left : List<Pair<key, a>>, right : List<Pair<key, a>>, ~taken : List<Pair<key, a>>
+    left : List<Pair<key, a>>,
+    right : List<Pair<key, a>>,
+    ~taken : List<Pair<key, a>>
 ) : List<Pair<key, a>> where key : Comparable =
-  match Pair(left, right) with
-  | Pair([], _) -> reverse_onto(taken, ~reversed = right)
-  | Pair(_, []) -> reverse_onto(taken, ~reversed = left)
-  | Pair(x :: xs, y :: ys) ->
-      let key = Pair.first(x) in
-      match Order.compare(key, ~other = Pair.first(y)) with
-      | Order.Greater -> merge(left, ys, ~taken = y :: taken)
-      | _ -> merge(xs, right, ~taken = x :: taken)
-      end
-  end
+    match Pair(left, right) with
+    | Pair([], _) ->
+        reverse_onto(taken, ~reversed = right)
+
+    | Pair(_, []) ->
+        reverse_onto(taken, ~reversed = left)
+
+    | Pair(x :: xs, y :: ys) ->
+        let
+            key = Pair.first(x)
+        in
+        match Order.compare(key, ~other = Pair.first(y)) with
+        | Order.Greater ->
+            merge(left, ys, ~taken = y :: taken)
+
+        | _ ->
+            merge(xs, right, ~taken = x :: taken)
+        end
+    end
+
 
 ## The same elements, from the last to the first.
 ##
@@ -334,13 +418,18 @@ fun merge(
 ## List.reverse([1, 2, 3]) == [3, 2, 1]
 ## ```
 fun reverse(list : List<a>) : List<a> =
-  reverse_onto(list, ~reversed = [])
+    reverse_onto(list, ~reversed = [])
+
 
 fun reverse_onto(list : List<a>, ~reversed : List<a>) : List<a> =
-  match list with
-  | [] -> reversed
-  | head :: tail -> reverse_onto(tail, ~reversed = head :: reversed)
-  end
+    match list with
+    | [] ->
+        reversed
+
+    | head :: tail ->
+        reverse_onto(tail, ~reversed = head :: reversed)
+    end
+
 
 ## The first `count` elements, or the whole list when it has no more.
 ##
@@ -351,19 +440,24 @@ fun reverse_onto(list : List<a>, ~reversed : List<a>) : List<a> =
 ## List.take([1, 2, 3], ~count = -1) == []
 ## ```
 fun take(list : List<a>, ~count : Int) : List<a> =
-  list
-  |> take_onto(~count, ~taken = [])
-  |> reverse()
+    list
+    |> take_onto(~count, ~taken = [])
+    |> reverse()
+
 
 fun take_onto(list : List<a>, ~count : Int, ~taken : List<a>) : List<a> =
-  if count <= 0 then
-    taken
-  else
-    match list with
-    | [] -> taken
-    | head :: tail ->
-        take_onto(tail, ~count = count - 1, ~taken = head :: taken)
-    end
+    if count <= 0 then
+        taken
+
+    else
+        match list with
+        | [] ->
+            taken
+
+        | head :: tail ->
+            take_onto(tail, ~count = count - 1, ~taken = head :: taken)
+        end
+
 
 ## The list without its first `count` elements, or the empty list when it has
 ## no more.
@@ -374,13 +468,18 @@ fun take_onto(list : List<a>, ~count : Int, ~taken : List<a>) : List<a> =
 ## List.drop([1, 2, 3], ~count = 0) == [1, 2, 3]
 ## ```
 fun drop(list : List<a>, ~count : Int) : List<a> =
-  if count <= 0 then
-    list
-  else
-    match list with
-    | [] -> []
-    | _ :: tail -> drop(tail, ~count = count - 1)
-    end
+    if count <= 0 then
+        list
+
+    else
+        match list with
+        | [] ->
+            []
+
+        | _ :: tail ->
+            drop(tail, ~count = count - 1)
+        end
+
 
 ## The elements of every list, as one list.
 ##
@@ -388,9 +487,10 @@ fun drop(list : List<a>, ~count : Int) : List<a> =
 ## List.flatten([[1, 2], [], [3]]) == [1, 2, 3]
 ## ```
 fun flatten(lists : List<List<a>>) : List<a> =
-  lists
-  |> reverse()
-  |> fold(fn (flat, list) -> list ++ flat, ~initial = [])
+    lists
+    |> reverse()
+    |> fold(fn (flat, list) -> list ++ flat, ~initial = [])
+
 
 ## The first elements of the two lists as a pair, then the second ones, and so
 ## on to the end of the shorter list.
@@ -399,21 +499,30 @@ fun flatten(lists : List<List<a>>) : List<a> =
 ## List.zip([1, 2, 3], ["a", "b"]) == [Pair(1, "a"), Pair(2, "b")]
 ## ```
 fun zip(left : List<a>, right : List<b>) : List<Pair<a, b>> =
-  left
-  |> zip_onto(right, ~zipped = [])
-  |> reverse()
+    left
+    |> zip_onto(right, ~zipped = [])
+    |> reverse()
+
 
 fun zip_onto(
-  left : List<a>, right : List<b>, ~zipped : List<Pair<a, b>>
+    left : List<a>,
+    right : List<b>,
+    ~zipped : List<Pair<a, b>>
 ) : List<Pair<a, b>> =
-  match left with
-  | [] -> zipped
-  | l :: ls ->
-      match right with
-      | [] -> zipped
-      | r :: rs -> zip_onto(ls, rs, ~zipped = Pair(l, r) :: zipped)
-      end
-  end
+    match left with
+    | [] ->
+        zipped
+
+    | l :: ls ->
+        match right with
+        | [] ->
+            zipped
+
+        | r :: rs ->
+            zip_onto(ls, rs, ~zipped = Pair(l, r) :: zipped)
+        end
+    end
+
 
 ## The first parts of the pairs and their second parts, as a pair of lists,
 ## each in the same order.
@@ -422,16 +531,22 @@ fun zip_onto(
 ## List.unzip([Pair(1, "a"), Pair(2, "b")]) == Pair([1, 2], ["a", "b"])
 ## ```
 fun unzip(pairs : List<Pair<a, b>>) : Pair<List<a>, List<b>> =
-  unzip_onto(pairs, ~lefts = [], ~rights = [])
+    unzip_onto(pairs, ~lefts = [], ~rights = [])
+
 
 fun unzip_onto(
-  pairs : List<Pair<a, b>>, ~lefts : List<a>, ~rights : List<b>
+    pairs : List<Pair<a, b>>,
+    ~lefts : List<a>,
+    ~rights : List<b>
 ) : Pair<List<a>, List<b>> =
-  match pairs with
-  | [] -> Pair(reverse(lefts), reverse(rights))
-  | Pair(left, right) :: tail ->
-      unzip_onto(tail, ~lefts = left :: lefts, ~rights = right :: rights)
-  end
+    match pairs with
+    | [] ->
+        Pair(reverse(lefts), reverse(rights))
+
+    | Pair(left, right) :: tail ->
+        unzip_onto(tail, ~lefts = left :: lefts, ~rights = right :: rights)
+    end
+
 
 ## The whole numbers from `from` through `through`, both of them included, and
 ## the empty list when `from` is above `through`.
@@ -441,15 +556,19 @@ fun unzip_onto(
 ## List.range(4, ~through = 1) == []
 ## ```
 fun range(from : Int, ~through : Int) : List<Int> =
-  range_onto(from, ~high = through, ~numbers = [])
+    range_onto(from, ~high = through, ~numbers = [])
+
 
 fun range_onto(low : Int, ~high : Int, ~numbers : List<Int>) : List<Int> =
-  if high < low then
-    numbers
-  else if high == low then
-    high :: numbers
-  else
-    range_onto(low, ~high = high - 1, ~numbers = high :: numbers)
+    if high < low then
+        numbers
+
+    else if high == low then
+        high :: numbers
+
+    else
+        range_onto(low, ~high = high - 1, ~numbers = high :: numbers)
+
 
 ## The `String`s of a list as one `String`, with `separator` between each
 ## two.
@@ -459,15 +578,14 @@ fun range_onto(low : Int, ~high : Int, ~numbers : List<Int>) : List<Int> =
 ## List.join([], ~separator = ", ") == ""
 ## ```
 fun join(list : List<String>, ~separator : String) : String =
-  match list with
-  | [] -> ""
-  | head :: tail ->
-      fold(
-        tail,
-        fn (joined, text) -> joined <> separator <> text,
-        ~initial = head
-      )
-  end
+    match list with
+    | [] ->
+        ""
+
+    | head :: tail ->
+        fold(tail, fn (joined, text) -> joined <> separator <> text, ~initial = head)
+    end
+
 
 ## The `String` of the characters of a list, in order.
 ##
@@ -476,4 +594,4 @@ fun join(list : List<String>, ~separator : String) : String =
 ## List.to_string([]) == ""
 ## ```
 fun to_string(chars : List<Char>) : String =
-  fold(chars, fn (text, char) -> text <> Char.to_string(char), ~initial = "")
+    fold(chars, fn (text, char) -> text <> Char.to_string(char), ~initial = "")

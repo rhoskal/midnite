@@ -5,12 +5,13 @@
 ## answer does not fit stops the program. For operations on the bits of
 ## an `Int`, write `import Bitwise`.
 module Int exposing
-  ( to_float
-  , to_string
-  , to_char
-  )
+    ( to_float
+    , to_string
+    , to_char
+    )
 
 import Option exposing (Option(..))
+
 
 ## The nearest `Float`. A large `Int` can lose some of its last digits.
 ##
@@ -20,6 +21,7 @@ import Option exposing (Option(..))
 ## ```
 foreign fun to_float(n : Int) : Float
 
+
 ## The decimal digits of the number, with a `-` in front of a negative one.
 ##
 ## ```
@@ -27,6 +29,7 @@ foreign fun to_float(n : Int) : Float
 ## Int.to_string(-7) == "-7"
 ## ```
 foreign fun to_string(n : Int) : String
+
 
 ## The character with that number, or `None` when no character has it: a
 ## negative number, one from 55296 through 57343, which UTF-16 sets aside, and
@@ -38,12 +41,15 @@ foreign fun to_string(n : Int) : String
 ## Int.to_char(55296) == None
 ## ```
 fun to_char(n : Int) : Option<Char> =
-  if n < 0 or n > 1114111 then
-    None
-  else if 55296 <= n and n <= 57343 then
-    None
-  else
-    Some(as_char(n))
+    if n < 0 or n > 1114111 then
+        None
+
+    else if 55296 <= n and n <= 57343 then
+        None
+
+    else
+        Some(as_char(n))
+
 
 ## The character with that number, which has to be the number of one.
 foreign fun as_char(n : Int) : Char

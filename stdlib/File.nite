@@ -6,21 +6,22 @@
 ## in the working directory of the command. A `handle` can answer the
 ## operations instead, without a grant.
 module File exposing
-  ( Error(..)
-  , error_path
-  , describe
-  , CreateError(..)
-  , Kind(..)
-  , Inspect(..)
-  , Read(..)
-  , Write(..)
-  , Create(..)
-  , Publish(..)
-  )
+    ( Error(..)
+    , error_path
+    , describe
+    , CreateError(..)
+    , Kind(..)
+    , Inspect(..)
+    , Read(..)
+    , Write(..)
+    , Create(..)
+    , Publish(..)
+    )
 
 import List
 import Result exposing (Result)
 import Unit exposing (Unit)
+
 
 ## Why an operation failed, with the path as given to it.
 ##
@@ -36,13 +37,14 @@ import Unit exposing (Unit)
 ## File.Denied("notes") /= File.Missing("notes")
 ## ```
 type Error =
-  | Denied(String)
-  | Missing(String)
-  | NotDirectory(String)
-  | IsDirectory(String)
-  | InvalidUtf8(String)
-  | ReadFailed(String)
-  | WriteFailed(String)
+    | Denied(String)
+    | Missing(String)
+    | NotDirectory(String)
+    | IsDirectory(String)
+    | InvalidUtf8(String)
+    | ReadFailed(String)
+    | WriteFailed(String)
+
 
 ## The path in an error, exactly as supplied to the operation.
 ##
@@ -54,15 +56,29 @@ type Error =
 ## File.error_path(File.Denied("a\nb")) == "a\nb"
 ## ```
 fun error_path(error : Error) : String =
-  match error with
-  | Denied(path) -> path
-  | Missing(path) -> path
-  | NotDirectory(path) -> path
-  | IsDirectory(path) -> path
-  | InvalidUtf8(path) -> path
-  | ReadFailed(path) -> path
-  | WriteFailed(path) -> path
-  end
+    match error with
+    | Denied(path) ->
+        path
+
+    | Missing(path) ->
+        path
+
+    | NotDirectory(path) ->
+        path
+
+    | IsDirectory(path) ->
+        path
+
+    | InvalidUtf8(path) ->
+        path
+
+    | ReadFailed(path) ->
+        path
+
+    | WriteFailed(path) ->
+        path
+    end
+
 
 ## A short explanation of an error, without the path.
 ##
@@ -79,15 +95,29 @@ fun error_path(error : Error) : String =
 ## File.describe(File.WriteFailed("notes")) == "write failed"
 ## ```
 fun describe(error : Error) : String =
-  match error with
-  | Denied(_) -> "permission denied"
-  | Missing(_) -> "no such file or directory"
-  | NotDirectory(_) -> "not a directory"
-  | IsDirectory(_) -> "expected a file, not a directory"
-  | InvalidUtf8(_) -> "invalid UTF-8"
-  | ReadFailed(_) -> "read failed"
-  | WriteFailed(_) -> "write failed"
-  end
+    match error with
+    | Denied(_) ->
+        "permission denied"
+
+    | Missing(_) ->
+        "no such file or directory"
+
+    | NotDirectory(_) ->
+        "not a directory"
+
+    | IsDirectory(_) ->
+        "expected a file, not a directory"
+
+    | InvalidUtf8(_) ->
+        "invalid UTF-8"
+
+    | ReadFailed(_) ->
+        "read failed"
+
+    | WriteFailed(_) ->
+        "write failed"
+    end
+
 
 ## Why `create` or `publish` failed, with the path as given to it.
 ##
@@ -100,8 +130,9 @@ fun describe(error : Error) : String =
 ## File.AlreadyExists("notes") /= File.CannotCreate(File.Denied("notes"))
 ## ```
 type CreateError =
-  | AlreadyExists(String)
-  | CannotCreate(Error)
+    | AlreadyExists(String)
+    | CannotCreate(Error)
+
 
 ## A regular file or a directory. A regular file can contain binary data.
 ##
@@ -109,8 +140,9 @@ type CreateError =
 ## File.Regular /= File.Directory
 ## ```
 type Kind =
-  | Regular
-  | Directory
+    | Regular
+    | Directory
+
 
 ## Inspect paths without reading files or listing directories.
 ##
@@ -136,8 +168,9 @@ effect Inspect =
   ##   | File.kind(_) -> Ok(File.Regular)
   ##   end == Ok(File.Regular)
   ## ```
-  fun kind(path : String) : Result<Kind, Error>
+    fun kind(path : String) : Result<Kind, Error>
 end
+
 
 ## List a directory and read files, independently of writing.
 ##
@@ -159,7 +192,7 @@ effect Read =
   ##   | File.read(path) -> Err(File.Denied(path))
   ##   end == Ok(["Main.nite"])
   ## ```
-  fun list(directory : String) : Result<List<String>, Error>
+    fun list(directory : String) : Result<List<String>, Error>
 
   ## The contents of the file at `path` as UTF-8 text.
   ##
@@ -171,8 +204,9 @@ effect Read =
   ##   | File.read(_) -> Ok("one\ntwo\n")
   ##   end == Ok("one\ntwo\n")
   ## ```
-  fun read(path : String) : Result<String, Error>
+    fun read(path : String) : Result<String, Error>
 end
+
 
 ## Write files, independently of reading.
 ##
@@ -193,8 +227,9 @@ effect Write =
   ##   | File.write(_, text) -> Pair(Ok(Unit), text)
   ##   end == Pair(Ok(Unit), "new")
   ## ```
-  fun write(path : String, ~contents : String) : Result<Unit, Error>
+    fun write(path : String, ~contents : String) : Result<Unit, Error>
 end
+
 
 ## Create new files without replacing existing ones.
 ##
@@ -221,8 +256,9 @@ effect Create =
   ##   | File.create(_, text) -> Pair(Ok(Unit), Some(text))
   ##   end == Pair(Ok(Unit), Some("first"))
   ## ```
-  fun create(path : String, ~contents : String) : Result<Unit, CreateError>
+    fun create(path : String, ~contents : String) : Result<Unit, CreateError>
 end
+
 
 ## Make a complete new file appear all at once, without replacing a file.
 ##
@@ -251,5 +287,5 @@ effect Publish =
   ##   | File.publish(_, text) -> Pair(Ok(Unit), Some(text))
   ##   end == Pair(Ok(Unit), Some("first"))
   ## ```
-  fun publish(path : String, ~contents : String) : Result<Unit, CreateError>
+    fun publish(path : String, ~contents : String) : Result<Unit, CreateError>
 end

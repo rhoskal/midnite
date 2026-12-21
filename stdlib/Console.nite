@@ -3,13 +3,14 @@
 ## Write `import Console` to use this module. `midnite run` supplies the
 ## operations to a command-line program. A `handle` can answer them instead.
 module Console exposing
-  ( Error(..)
-  , Read(..)
-  , Write(..)
-  )
+    ( Error(..)
+    , Read(..)
+    , Write(..)
+    )
 
 import Result exposing (Result)
 import Unit exposing (Unit)
+
 
 ## Why an operation on the console failed.
 ##
@@ -25,11 +26,12 @@ import Unit exposing (Unit)
 ## Console.OutputClosed /= Console.WriteFailed
 ## ```
 type Error =
-  | EndOfInput
-  | InvalidUtf8
-  | ReadFailed
-  | OutputClosed
-  | WriteFailed
+    | EndOfInput
+    | InvalidUtf8
+    | ReadFailed
+    | OutputClosed
+    | WriteFailed
+
 
 ## Read from standard input.
 ##
@@ -52,8 +54,9 @@ effect Read =
   ##   | Console.read_line() -> Err(Console.EndOfInput)
   ##   end /= Ok("")
   ## ```
-  fun read_line() : Result<String, Error>
+    fun read_line() : Result<String, Error>
 end
+
 
 ## Write to standard output.
 ##
@@ -72,5 +75,5 @@ effect Write =
   ##   | Console.write_line(_) -> Err(Console.OutputClosed)
   ##   end == Err(Console.OutputClosed)
   ## ```
-  fun write_line(text : String) : Result<Unit, Error>
+    fun write_line(text : String) : Result<Unit, Error>
 end

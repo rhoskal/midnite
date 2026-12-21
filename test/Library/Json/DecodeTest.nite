@@ -1,153 +1,201 @@
 module Library.Json.DecodeTest exposing
-  ( Edit
-  , missing_optional_fields
-  , explicit_null
-  , supplied_values
-  , invalid_optional_field
-  , null_is_not_a_default
-  , missing_id_comes_first
-  , equivalent_keys_are_duplicates
-  , repeated_optional_field
-  , repeated_defaulted_field
-  , ignored_duplicates
-  , nested_error
-  , dotted_key_in_path
-  , quote_in_path
-  , syntax_before_reader
-  , duplicate_before_reader
-  , first_bad_element
-  , syntax_before_field_error
-  , fuzz_int_round_trip
-  )
+    ( Edit
+    , missing_optional_fields
+    , explicit_null
+    , supplied_values
+    , invalid_optional_field
+    , null_is_not_a_default
+    , missing_id_comes_first
+    , equivalent_keys_are_duplicates
+    , repeated_optional_field
+    , repeated_defaulted_field
+    , ignored_duplicates
+    , nested_error
+    , dotted_key_in_path
+    , quote_in_path
+    , syntax_before_reader
+    , duplicate_before_reader
+    , first_bad_element
+    , syntax_before_field_error
+    , fuzz_int_round_trip
+    )
 
 import Json
 import Json.Decode as Decode
 import Support.Fuzz as Fuzz
 import Test
 
+
 # An edit can omit the nickname, clear it with null or supply a new one.
 type Edit = Edit(id : Int, nickname : Option<Option<String>>, notify : Bool)
 
+
 fun identifier(value) =
-  let Ok(n) <- Decode.int(value) in
-  if n > 0 then
-    Ok(n)
-  else
-    Decode.expected("a positive ID")
+    let
+        Ok(n) <- Decode.int(value)
+    in
+    if n > 0 then
+        Ok(n)
+
+    else
+        Decode.expected("a positive ID")
+
 
 fun edit(value) =
-  let
-    fun name(item) = Decode.nullable(item, Decode.text)
-    Ok(fields) <- Decode.fields(value)
-    Ok(id) <- Decode.required(fields, "id", identifier)
-    Ok(nickname) <- Decode.optional(fields, "nickname", name)
-    Ok(notify) <- Decode.defaulted(fields, "notify", Decode.bool, ~fallback = False)
-  in
-  Ok(Edit(id, nickname, notify))
+    let
+        fun name(item) =
+            Decode.nullable(item, Decode.text)
+
+        Ok(fields) <- Decode.fields(value)
+
+        Ok(id) <- Decode.required(fields, "id", identifier)
+
+        Ok(nickname) <- Decode.optional(fields, "nickname", name)
+
+        Ok(notify) <- Decode.defaulted(fields, "notify", Decode.bool, ~fallback = False)
+    in
+    Ok(Edit(id, nickname, notify))
+
 
 fun read(source) =
-  Decode.parse(source, edit)
-  |> Result.map_error(Decode.describe)
+    Decode.parse(source, edit)
+    |> Result.map_error(Decode.describe)
+
 
 fun missing_optional_fields() =
-  read("{\"id\":1}")
-  |> Test.equal(~expected = Ok(Edit(id = 1, nickname = None, notify = False)))
+    read("{\"id\":1}")
+    |> Test.equal(~expected = Ok(Edit(id = 1, nickname = None, notify = False)))
+
 
 fun explicit_null() =
-  read("{\"nickname\":null,\"id\":1}")
-  |> Test.equal(~expected = Ok(Edit(id = 1, nickname = Some(None), notify = False)))
+    read("{\"nickname\":null,\"id\":1}")
+    |> Test.equal(~expected = Ok(Edit(id = 1, nickname = Some(None), notify = False)))
+
 
 fun supplied_values() =
-  read("{\"id\":1,\"notify\":true,\"nickname\":\"Sam\"}")
-  |> Test.equal(~expected = Ok(Edit(id = 1, nickname = Some(Some("Sam")), notify = True)))
+    read("{\"id\":1,\"notify\":true,\"nickname\":\"Sam\"}")
+    |> Test.equal(
+        ~expected = Ok(Edit(id = 1, nickname = Some(Some("Sam")), notify = True))
+    )
+
 
 fun invalid_optional_field() =
-  read("{\"id\":1,\"nickname\":false}")
-  |> Test.equal(~expected = Err("$.nickname: expected a string"))
+    read("{\"id\":1,\"nickname\":false}")
+    |> Test.equal(~expected = Err("$.nickname: expected a string"))
+
 
 fun null_is_not_a_default() =
-  read("{\"id\":1,\"notify\":null}")
-  |> Test.equal(~expected = Err("$.notify: expected a boolean"))
+    read("{\"id\":1,\"notify\":null}")
+    |> Test.equal(~expected = Err("$.notify: expected a boolean"))
+
 
 fun missing_id_comes_first() =
-  read("{\"notify\":1}")
-  |> Test.equal(~expected = Err("$.id: missing required field"))
+    read("{\"notify\":1}")
+    |> Test.equal(~expected = Err("$.id: missing required field"))
+
 
 fun equivalent_keys_are_duplicates() =
-  read("{\"id\":null,\"\\u0069d\":1}")
-  |> Test.equal(~expected = Err("$.id: duplicate field"))
+    read("{\"id\":null,\"\\u0069d\":1}")
+    |> Test.equal(~expected = Err("$.id: duplicate field"))
+
 
 fun repeated_optional_field() =
-  read("{\"id\":1,\"nickname\":null,\"nickname\":null}")
-  |> Test.equal(~expected = Err("$.nickname: duplicate field"))
+    read("{\"id\":1,\"nickname\":null,\"nickname\":null}")
+    |> Test.equal(~expected = Err("$.nickname: duplicate field"))
+
 
 fun repeated_defaulted_field() =
-  read("{\"id\":1,\"notify\":true,\"notify\":false}")
-  |> Test.equal(~expected = Err("$.notify: duplicate field"))
+    read("{\"id\":1,\"notify\":true,\"notify\":false}")
+    |> Test.equal(~expected = Err("$.notify: duplicate field"))
+
 
 fun ignored_duplicates() =
-  read("{\"other\":0,\"other\":[],\"id\":1}")
-  |> Test.equal(~expected = Ok(Edit(id = 1, nickname = None, notify = False)))
+    read("{\"other\":0,\"other\":[],\"id\":1}")
+    |> Test.equal(~expected = Ok(Edit(id = 1, nickname = None, notify = False)))
+
 
 problem =
-  let id = Decode.Field("id", Decode.Expected("a positive ID")) in
-  Decode.Field("a.b", Decode.Element(1, id))
+    let
+        id = Decode.Field("id", Decode.Expected("a positive ID"))
+    in
+    Decode.Field("a.b", Decode.Element(1, id))
+
 
 fun nested_error() =
-  let
-    fun edits(value) = Decode.array(value, edit)
-    fun batch(value) =
-      let Ok(fields) <- Decode.fields(value) in
-      Decode.required(fields, "a.b", edits)
-  in
-  Decode.parse("{\"a.b\":[{\"id\":1},{\"id\":0}]}", batch)
-  |> Test.equal(~expected = Err(problem))
+    let
+        fun edits(value) =
+            Decode.array(value, edit)
+
+        fun batch(value) =
+            let
+                Ok(fields) <- Decode.fields(value)
+            in
+            Decode.required(fields, "a.b", edits)
+    in
+    Decode.parse("{\"a.b\":[{\"id\":1},{\"id\":0}]}", batch)
+    |> Test.equal(~expected = Err(problem))
+
 
 fun dotted_key_in_path() =
-  Decode.describe(problem)
-  |> Test.equal(~expected = "$[\"a.b\"][1].id: expected a positive ID")
+    Decode.describe(problem)
+    |> Test.equal(~expected = "$[\"a.b\"][1].id: expected a positive ID")
+
 
 fun quote_in_path() =
-  Decode.describe(Decode.Field("a_1", Decode.Field("x\"y", Decode.Missing)))
-  |> Test.equal(~expected = "$.a_1[\"x\\\"y\"]: missing required field")
+    Decode.describe(Decode.Field("a_1", Decode.Field("x\"y", Decode.Missing)))
+    |> Test.equal(~expected = "$.a_1[\"x\\\"y\"]: missing required field")
+
 
 # These would divide by zero if a reader ran before checking the whole
 # document or a duplicate, or after the first bad array element.
 fun divide(value) =
-  let Ok(n) <- Decode.int(value) in
-  Ok(10 div n)
+    let
+        Ok(n) <- Decode.int(value)
+    in
+    Ok(10 div n)
 
-fun numbers(value) = Decode.array(value, divide)
+
+fun numbers(value) =
+    Decode.array(value, divide)
+
 
 fun syntax_before_reader() =
-  Decode.parse("[0,]", numbers)
-  |> Result.map_error(Decode.describe)
-  |> Test.equal(~expected = Err("1:4: expected a JSON value"))
+    Decode.parse("[0,]", numbers)
+    |> Result.map_error(Decode.describe)
+    |> Test.equal(~expected = Err("1:4: expected a JSON value"))
+
 
 fun duplicate_before_reader() =
-  let
-    fun number(value) =
-      let Ok(fields) <- Decode.fields(value) in
-      Decode.required(fields, "n", divide)
-  in
-  Decode.parse("{\"n\":0,\"n\":1}", number)
-  |> Test.equal(~expected = Err(Decode.Field("n", Decode.Repeated)))
+    let
+        fun number(value) =
+            let
+                Ok(fields) <- Decode.fields(value)
+            in
+            Decode.required(fields, "n", divide)
+    in
+    Decode.parse("{\"n\":0,\"n\":1}", number)
+    |> Test.equal(~expected = Err(Decode.Field("n", Decode.Repeated)))
+
 
 fun first_bad_element() =
-  let reason = Decode.Expected("a signed 64-bit integer") in
-  Decode.parse("[false,0]", numbers)
-  |> Test.equal(~expected = Err(Decode.Element(0, reason)))
+    let
+        reason = Decode.Expected("a signed 64-bit integer")
+    in
+    Decode.parse("[false,0]", numbers)
+    |> Test.equal(~expected = Err(Decode.Element(0, reason)))
+
 
 fun syntax_before_field_error() =
-  read("{\"id\":null,\"other\":[0,]}")
-  |> Test.equal(~expected = Err("1:23: expected a JSON value"))
+    read("{\"id\":null,\"other\":[0,]}")
+    |> Test.equal(~expected = Err("1:23: expected a JSON value"))
+
 
 fun fuzz_int_round_trip() =
-  let
-    fun check(n) =
-      Json.int(n)
-      |> Json.to_string()
-      |> Decode.parse(Decode.int)
-      |> Test.equal(~expected = Ok(n))
-  in
-  Fuzz.check(Fuzz.int, check, ~seed = 64, ~count = 1_024)
+    let
+        fun check(n) =
+            Json.int(n)
+            |> Json.to_string()
+            |> Decode.parse(Decode.int)
+            |> Test.equal(~expected = Ok(n))
+    in
+    Fuzz.check(Fuzz.int, check, ~seed = 64, ~count = 1_024)

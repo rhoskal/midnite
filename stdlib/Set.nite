@@ -4,24 +4,25 @@
 ## `Comparable`. Looking up or changing one element can walk the whole
 ## set. Prefer `from_list` to a series of `insert`s.
 module Set exposing
-  ( Set
-  , empty
-  , empty?
-  , size
-  , contains?
-  , insert
-  , remove
-  , from_list
-  , to_list
-  , union
-  , intersection
-  , difference
-  )
+    ( Set
+    , empty
+    , empty?
+    , size
+    , contains?
+    , insert
+    , remove
+    , from_list
+    , to_list
+    , union
+    , intersection
+    , difference
+    )
 
 import List
 import Map exposing (Map)
 import Pair exposing (Pair(..))
 import Unit exposing (Unit(..))
+
 
 ## A set has at most one of each element.
 ##
@@ -34,12 +35,15 @@ import Unit exposing (Unit(..))
 ## ```
 type Set<a> = Set(items : Map<a, Unit>)
 
+
 ## A set with no elements.
 ##
 ## ```
 ## Set.insert(Set.empty(), ~element = 'a') == Set.from_list(['a'])
 ## ```
-fun empty() : Set<a> = Set(items = Map.empty())
+fun empty() : Set<a> =
+    Set(items = Map.empty())
+
 
 ## Whether the set has no elements.
 ##
@@ -47,14 +51,18 @@ fun empty() : Set<a> = Set(items = Map.empty())
 ## Set.empty?(Set.empty())
 ## not Set.empty?(Set.from_list([1]))
 ## ```
-fun empty?(set : Set<a>) : Bool = Map.empty?(set.items)
+fun empty?(set : Set<a>) : Bool =
+    Map.empty?(set.items)
+
 
 ## The number of distinct elements.
 ##
 ## ```
 ## Set.size(Set.from_list(["a", "b", "a"])) == 2
 ## ```
-fun size(set : Set<a>) : Int = Map.size(set.items)
+fun size(set : Set<a>) : Int =
+    Map.size(set.items)
+
 
 ## Whether `element` is in the set.
 ##
@@ -63,7 +71,8 @@ fun size(set : Set<a>) : Int = Map.size(set.items)
 ## not Set.contains?(Set.empty(), ~element = 3)
 ## ```
 fun contains?(set : Set<a>, ~element : a) : Bool where a : Comparable =
-  Map.contains?(set.items, ~key = element)
+    Map.contains?(set.items, ~key = element)
+
 
 ## Add `element` if it isn't there already.
 ##
@@ -72,7 +81,8 @@ fun contains?(set : Set<a>, ~element : a) : Bool where a : Comparable =
 ## Set.insert(Set.from_list([1]), ~element = 1) |> Set.size() == 1
 ## ```
 fun insert(set : Set<a>, ~element : a) : Set<a> where a : Comparable =
-  Set(items = Map.insert(set.items, ~key = element, ~value = Unit))
+    Set(items = Map.insert(set.items, ~key = element, ~value = Unit))
+
 
 ## Remove `element` if it is there.
 ##
@@ -81,7 +91,8 @@ fun insert(set : Set<a>, ~element : a) : Set<a> where a : Comparable =
 ## Set.remove(Set.empty(), ~element = 1) == Set.empty()
 ## ```
 fun remove(set : Set<a>, ~element : a) : Set<a> where a : Comparable =
-  Set(items = Map.remove(set.items, ~key = element))
+    Set(items = Map.remove(set.items, ~key = element))
+
 
 ## Make a set from a list, dropping duplicates.
 ##
@@ -89,20 +100,23 @@ fun remove(set : Set<a>, ~element : a) : Set<a> where a : Comparable =
 ## Set.from_list(["red", "blue", "red"]) |> Set.to_list() == ["blue", "red"]
 ## ```
 fun from_list(list : List<a>) : Set<a> where a : Comparable =
-  let
-    items =
-      list
-      |> List.map(fn (element) -> Pair(element, Unit))
-      |> Map.from_list()
-  in
-  Set(items)
+    let
+        items =
+            list
+            |> List.map(fn (element) -> Pair(element, Unit))
+            |> Map.from_list()
+    in
+    Set(items)
+
 
 ## The elements in ascending order, with any `NaN` last.
 ##
 ## ```
 ## Set.to_list(Set.from_list([3, 1, 2])) == [1, 2, 3]
 ## ```
-fun to_list(set : Set<a>) : List<a> = Map.keys(set.items)
+fun to_list(set : Set<a>) : List<a> =
+    Map.keys(set.items)
+
 
 ## The elements in either set or both.
 ##
@@ -110,7 +124,8 @@ fun to_list(set : Set<a>) : List<a> = Map.keys(set.items)
 ## Set.union(Set.from_list([1, 3]), Set.from_list([2, 3])) |> Set.to_list() == [1, 2, 3]
 ## ```
 fun union(left : Set<a>, right : Set<a>) : Set<a> where a : Comparable =
-  Set(items = Map.union(left.items, right.items))
+    Set(items = Map.union(left.items, right.items))
+
 
 ## The elements in both sets.
 ##
@@ -118,7 +133,8 @@ fun union(left : Set<a>, right : Set<a>) : Set<a> where a : Comparable =
 ## Set.intersection(Set.from_list([1, 3]), Set.from_list([2, 3])) |> Set.to_list() == [3]
 ## ```
 fun intersection(left : Set<a>, right : Set<a>) : Set<a> where a : Comparable =
-  Set(items = Map.intersection(left.items, right.items))
+    Set(items = Map.intersection(left.items, right.items))
+
 
 ## The elements in the left set but not in the right one.
 ##
@@ -126,4 +142,4 @@ fun intersection(left : Set<a>, right : Set<a>) : Set<a> where a : Comparable =
 ## Set.difference(Set.from_list([1, 3]), Set.from_list([2, 3])) |> Set.to_list() == [1]
 ## ```
 fun difference(left : Set<a>, right : Set<a>) : Set<a> where a : Comparable =
-  Set(items = Map.difference(left.items, right.items))
+    Set(items = Map.difference(left.items, right.items))

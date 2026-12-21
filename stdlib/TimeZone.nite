@@ -5,16 +5,16 @@
 ## reads a clock or uses the system time zone. The examples also use
 ## `Date`, `Time` and `Timestamp`.
 module TimeZone exposing
-  ( TimeZone
-  , Local(..)
-  , Resolution(..)
-  , Error(..)
-  , lookup
-  , name
-  , version
-  , to_local
-  , resolve
-  )
+    ( TimeZone
+    , Local(..)
+    , Resolution(..)
+    , Error(..)
+    , lookup
+    , name
+    , version
+    , to_local
+    , resolve
+    )
 
 import Date exposing (Date)
 import List
@@ -26,9 +26,11 @@ import Time exposing (Time)
 import Timestamp exposing (Timestamp)
 import Tzdb
 
+
 type Index =
-  | Empty
-  | Node(Index, Tzdb.Period, Index)
+    | Empty
+    | Node(Index, Tzdb.Period, Index)
+
 
 ## An IANA name with its rules from one snapshot. Both the spelling of
 ## the name and the version matter for equality.
@@ -37,7 +39,9 @@ type Index =
 ## TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026c)
 ##   /= TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026f)
 ## ```
-type TimeZone = TimeZone(id : String, rules : Tzdb.Snapshot, index : Index, offsets : List<Int>)
+type TimeZone =
+    TimeZone(id : String, rules : Tzdb.Snapshot, index : Index, offsets : List<Int>)
+
 
 ## The date and time shown at an instant, and the offset in seconds
 ## east of UTC.
@@ -55,6 +59,7 @@ type TimeZone = TimeZone(id : String, rules : Tzdb.Snapshot, index : Index, offs
 ##   end
 ## ```
 type Local = Local(date : Date, time : Time, offset_seconds : Int)
+
 
 ## The possible instants for a local date and time.
 ##
@@ -78,9 +83,10 @@ type Local = Local(date : Date, time : Time, offset_seconds : Int)
 ##   end
 ## ```
 type Resolution =
-  | Gap
-  | Unique(Timestamp)
-  | Ambiguous(Timestamp, Timestamp)
+    | Gap
+    | Unique(Timestamp)
+    | Ambiguous(Timestamp, Timestamp)
+
 
 ## Why a lookup or conversion failed.
 ##
@@ -94,19 +100,27 @@ type Resolution =
 ##   == Err(TimeZone.UnknownZone("Mars/Olympus"))
 ## ```
 type Error =
-  | UnknownZone(String)
-  | OutsideCoverage
-  | InvalidRules
+    | UnknownZone(String)
+    | OutsideCoverage
+    | InvalidRules
+
 
 # Build a balanced tree once. Subsequent conversions search by UTC second.
 fun build_index(periods : List<Tzdb.Period>) : Index =
-  let middle = List.length(periods) div 2 in
-  match List.drop(periods, ~count = middle) with
-  | [] -> Empty
-  | period :: later ->
-      let earlier = List.take(periods, ~count = middle) in
-      Node(build_index(earlier), period, build_index(later))
-  end
+    let
+        middle = List.length(periods) div 2
+    in
+    match List.drop(periods, ~count = middle) with
+    | [] ->
+        Empty
+
+    | period :: later ->
+        let
+            earlier = List.take(periods, ~count = middle)
+        in
+        Node(build_index(earlier), period, build_index(later))
+    end
+
 
 ## Look up a case-sensitive IANA name or link in `rules`. A numeric
 ## offset such as `-04:00` is not a zone name.
@@ -117,21 +131,25 @@ fun build_index(periods : List<Tzdb.Period>) : Index =
 ## TimeZone.lookup("-04:00", ~rules = Tzdb.v2026f) == Err(TimeZone.UnknownZone("-04:00"))
 ## ```
 fun lookup(id : String, ~rules : Tzdb.Snapshot) : Result<TimeZone, Error> =
-  match Tzdb.periods(id, ~rules) with
-  | None -> Err(UnknownZone(id))
-  | Some(periods) ->
-      let
-        index = build_index(periods)
-        # Subtracting the largest offset gives the earliest candidate.
-        offsets =
-          periods
-          |> List.map(fn (period) -> period.offset_seconds)
-          |> Set.from_list()
-          |> Set.to_list()
-          |> List.reverse()
-      in
-      Ok(TimeZone(id, rules, index, offsets))
-  end
+    match Tzdb.periods(id, ~rules) with
+    | None ->
+        Err(UnknownZone(id))
+
+    | Some(periods) ->
+        let
+            index = build_index(periods)
+
+            # Subtracting the largest offset gives the earliest candidate.
+            offsets =
+                periods
+                |> List.map(fn (period) -> period.offset_seconds)
+                |> Set.from_list()
+                |> Set.to_list()
+                |> List.reverse()
+        in
+        Ok(TimeZone(id, rules, index, offsets))
+    end
+
 
 ## The name used for lookup, even when it was a link to another name.
 ##
@@ -139,7 +157,9 @@ fun lookup(id : String, ~rules : Tzdb.Snapshot) : Result<TimeZone, Error> =
 ## TimeZone.lookup("US/Eastern", ~rules = Tzdb.v2026f)
 ##   |> Result.map(TimeZone.name) == Ok("US/Eastern")
 ## ```
-fun name(zone : TimeZone) : String = zone.id
+fun name(zone : TimeZone) : String =
+    zone.id
+
 
 ## The IANA release used for this zone.
 ##
@@ -147,40 +167,54 @@ fun name(zone : TimeZone) : String = zone.id
 ## TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026f)
 ##   |> Result.map(TimeZone.version) == Ok("2026f")
 ## ```
-fun version(zone : TimeZone) : String = Tzdb.version(zone.rules)
+fun version(zone : TimeZone) : String =
+    Tzdb.version(zone.rules)
+
 
 fun offset_at(index : Index, ~at : Int) : Option<Int> =
-  match index with
-  | Empty -> None
-  | Node(earlier, period, later) ->
-      if at < period.start then
-        offset_at(earlier, ~at)
-      else if at >= period.stop then
-        offset_at(later, ~at)
-      else
-        Some(period.offset_seconds)
-  end
+    match index with
+    | Empty ->
+        None
+
+    | Node(earlier, period, later) ->
+        if at < period.start then
+            offset_at(earlier, ~at)
+
+        else if at >= period.stop then
+            offset_at(later, ~at)
+
+        else
+            Some(period.offset_seconds)
+    end
+
 
 seconds_per_day = 86_400
+
+
 nanoseconds_per_second = 1_000_000_000
+
 
 # Whole seconds fit across the entire calendar, Unix nanoseconds do not.
 # All transitions and offsets are whole seconds, so the fraction is unchanged.
 fun seconds(date : Date, ~time : Time) : Int =
-  Date.to_epoch_day(date) * seconds_per_day
-    + Time.to_nanoseconds(time) div nanoseconds_per_second
+    Date.to_epoch_day(date) * seconds_per_day
+        + Time.to_nanoseconds(time) div nanoseconds_per_second
+
 
 fun fields(value : Int, ~fraction : Int) : Result<Pair<Date, Time>, Error> =
-  let
-    Ok(date) <-
-      Date.from_epoch_day(value div seconds_per_day)
-      |> Result.map_error(fn (_) -> InvalidRules)
-    nanos = value mod seconds_per_day * nanoseconds_per_second + fraction
-    Ok(time) <-
-      Time.from_nanoseconds(nanos)
-      |> Result.map_error(fn (_) -> InvalidRules)
-  in
-  Ok(Pair(date, time))
+    let
+        Ok(date) <-
+            Date.from_epoch_day(value div seconds_per_day)
+            |> Result.map_error(fn (_) -> InvalidRules)
+
+        nanos = value mod seconds_per_day * nanoseconds_per_second + fraction
+
+        Ok(time) <-
+            Time.from_nanoseconds(nanos)
+            |> Result.map_error(fn (_) -> InvalidRules)
+    in
+    Ok(Pair(date, time))
+
 
 ## Show an instant in `zone`, keeping all nine fractional digits.
 ##
@@ -198,21 +232,26 @@ fun fields(value : Int, ~fraction : Int) : Result<Pair<Date, Time>, Error> =
 ##   end
 ## ```
 fun to_local(instant : Timestamp, ~zone : TimeZone) : Result<Local, Error> =
-  let
-    utc = Timestamp.time_utc(instant)
-    at =
-      Timestamp.date_utc(instant)
-      |> seconds(~time = utc)
-  in
-  match offset_at(zone.index, ~at) with
-  | None -> Err(OutsideCoverage)
-  | Some(offset_seconds) ->
-      let
-        fraction = Time.to_nanoseconds(utc) mod nanoseconds_per_second
-        Ok(Pair(date, time)) <- fields(at + offset_seconds, ~fraction)
-      in
-      Ok(Local(date, time, offset_seconds))
-  end
+    let
+        utc = Timestamp.time_utc(instant)
+
+        at =
+            Timestamp.date_utc(instant)
+            |> seconds(~time = utc)
+    in
+    match offset_at(zone.index, ~at) with
+    | None ->
+        Err(OutsideCoverage)
+
+    | Some(offset_seconds) ->
+        let
+            fraction = Time.to_nanoseconds(utc) mod nanoseconds_per_second
+
+            Ok(Pair(date, time)) <- fields(at + offset_seconds, ~fraction)
+        in
+        Ok(Local(date, time, offset_seconds))
+    end
+
 
 ## Find the instants at which the local clock shows `date` and `time`.
 ##
@@ -230,36 +269,44 @@ fun to_local(instant : Timestamp, ~zone : TimeZone) : Result<Local, Error> =
 ##   | _ -> False
 ##   end
 ## ```
-fun resolve(
-  date : Date, ~time : Time, ~zone : TimeZone
-) : Result<Resolution, Error> =
-  let
-    reading = seconds(date, ~time)
-    # An offset gives a solution exactly when it applies at the instant
-    # it predicts. Test each distinct offset, not just a one-hour change.
-    fun applies?(offset) =
-      offset_at(zone.index, ~at = reading - offset) == Some(offset)
-    fun instant(offset) =
-      let
-        fraction = Time.to_nanoseconds(time) mod nanoseconds_per_second
-        Ok(Pair(day, clock)) <- fields(reading - offset, ~fraction)
-      in
-      Ok(Timestamp.from_utc(day, ~time = clock))
-  in
-  # 1970-01-01 inclusive to 2100-01-01 exclusive, before applying an offset.
-  if reading < 0 or reading >= 4_102_444_800 then
-    Err(OutsideCoverage)
-  else
-    match List.filter(zone.offsets, applies?) with
-    | [] -> Ok(Gap)
-    | [only] ->
-        instant(only)
-        |> Result.map(Unique)
-    | [first, second] ->
-        let
-          Ok(earlier) <- instant(first)
-          Ok(later) <- instant(second)
-        in
-        Ok(Ambiguous(earlier, later))
-    | _ -> Err(InvalidRules)
-    end
+fun resolve(date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Error> =
+    let
+        reading = seconds(date, ~time)
+
+        # An offset gives a solution exactly when it applies at the instant
+        # it predicts. Test each distinct offset, not just a one-hour change.
+        fun applies?(offset) =
+            offset_at(zone.index, ~at = reading - offset) == Some(offset)
+
+        fun instant(offset) =
+            let
+                fraction = Time.to_nanoseconds(time) mod nanoseconds_per_second
+
+                Ok(Pair(day, clock)) <- fields(reading - offset, ~fraction)
+            in
+            Ok(Timestamp.from_utc(day, ~time = clock))
+    in
+    # 1970-01-01 inclusive to 2100-01-01 exclusive, before applying an offset.
+    if reading < 0 or reading >= 4_102_444_800 then
+        Err(OutsideCoverage)
+
+    else
+        match List.filter(zone.offsets, applies?) with
+        | [] ->
+            Ok(Gap)
+
+        | [only] ->
+            instant(only)
+            |> Result.map(Unique)
+
+        | [first, second] ->
+            let
+                Ok(earlier) <- instant(first)
+
+                Ok(later) <- instant(second)
+            in
+            Ok(Ambiguous(earlier, later))
+
+        | _ ->
+            Err(InvalidRules)
+        end

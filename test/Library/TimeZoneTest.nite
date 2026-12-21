@@ -1,33 +1,33 @@
 module Library.TimeZoneTest exposing
-  ( Hit
-  , unknown_names
-  , link_name
-  , distinct_link
-  , repeat_lookup
-  , link_rules
-  , versions
-  , havana_2026c
-  , havana_2026f
-  , havana_offset
-  , before_spring_jump
-  , after_spring_jump
-  , spring_gap
-  , first_after_gap
-  , first_occurrence
-  , second_occurrence
-  , repeated_hour
-  , end_of_repeat
-  , half_hour_repeat
-  , half_hour_gap
-  , skipped_date
-  , quarter_hour_offset
-  , historical_offset
-  , historical_fraction
-  , first_local_day
-  , last_local_day
-  , outside_local_calendar
-  , outside_utc_rules
-  )
+    ( Hit
+    , unknown_names
+    , link_name
+    , distinct_link
+    , repeat_lookup
+    , link_rules
+    , versions
+    , havana_2026c
+    , havana_2026f
+    , havana_offset
+    , before_spring_jump
+    , after_spring_jump
+    , spring_gap
+    , first_after_gap
+    , first_occurrence
+    , second_occurrence
+    , repeated_hour
+    , end_of_repeat
+    , half_hour_repeat
+    , half_hour_gap
+    , skipped_date
+    , quarter_hour_offset
+    , historical_offset
+    , historical_fraction
+    , first_local_day
+    , last_local_day
+    , outside_local_calendar
+    , outside_utc_rules
+    )
 
 import Date
 import Support.Table as Table
@@ -37,182 +37,330 @@ import TimeZone
 import Timestamp
 import Tzdb
 
-fun lookup(id) = TimeZone.lookup(id, ~rules = Tzdb.v2026f)
 
-fun reading(date, time) = Date.to_string(date) <> "T" <> Time.to_string(time)
+fun lookup(id) =
+    TimeZone.lookup(id, ~rules = Tzdb.v2026f)
+
+
+fun reading(date, time) =
+    Date.to_string(date) <> "T" <> Time.to_string(time)
+
 
 fun project(id, text, ~expected) =
-  match Timestamp.parse(text) with
-  | Err(_) -> Test.Fail("invalid instant: " <> text)
-  | Ok(instant) ->
-      lookup(id)
-      |> Result.and_then(fn (zone) -> TimeZone.to_local(instant, ~zone))
-      |> Result.map(fn (local) -> Pair(reading(local.date, local.time), local.offset_seconds))
-      |> Test.equal(~expected)
-  end
+    match Timestamp.parse(text) with
+    | Err(_) ->
+        Test.Fail("invalid instant: " <> text)
+
+    | Ok(instant) ->
+        lookup(id)
+        |> Result.and_then(fn (zone) -> TimeZone.to_local(instant, ~zone))
+        |> Result.map(
+            fn (local) -> Pair(reading(local.date, local.time), local.offset_seconds)
+        )
+        |> Test.equal(~expected)
+    end
+
 
 # Check both the complete ordered answer and the projection of each instant
 # back to the original local reading, even at the edges of the calendar.
 type Hit = Hit(utc : String, local : Result<String, TimeZone.Error>)
 
+
 fun instants(answer) =
-  match answer with
-  | TimeZone.Gap -> []
-  | TimeZone.Unique(only) -> [only]
-  | TimeZone.Ambiguous(earlier, later) -> [earlier, later]
-  end
+    match answer with
+    | TimeZone.Gap ->
+        []
+
+    | TimeZone.Unique(only) ->
+        [only]
+
+    | TimeZone.Ambiguous(earlier, later) ->
+        [earlier, later]
+    end
+
 
 fun resolve(candidate, day, clock, ~expected) =
-  match Pair(Date.parse(day), Time.parse(clock)) with
-  | Pair(Ok(date), Ok(time)) ->
-      let
-        fun observe(zone) =
-          let
-            Ok(answer) <- TimeZone.resolve(date, ~time, ~zone)
-            fun hit(at) =
-              let
-                local =
-                  TimeZone.to_local(at, ~zone)
-                  |> Result.map(fn (value) -> reading(value.date, value.time))
-              in
-              Hit(utc = Timestamp.to_string(at), local)
-          in
-          Ok(List.map(instants(answer), hit))
-        fun back(utc) = Hit(utc, local = Ok(reading(date, time)))
-      in
-      candidate
-      |> Result.and_then(observe)
-      |> Test.equal(~expected = Result.map(expected, fn (times) -> List.map(times, back)))
-  | _ -> Test.Fail("invalid local reading: " <> day <> " " <> clock)
-  end
+    match Pair(Date.parse(day), Time.parse(clock)) with
+    | Pair(Ok(date), Ok(time)) ->
+        let
+            fun observe(zone) =
+                let
+                    Ok(answer) <- TimeZone.resolve(date, ~time, ~zone)
+
+                    fun hit(at) =
+                        let
+                            local =
+                                TimeZone.to_local(at, ~zone)
+                                |> Result.map(
+                                    fn (value) -> reading(value.date, value.time)
+                                )
+                        in
+                        Hit(utc = Timestamp.to_string(at), local)
+                in
+                Ok(List.map(instants(answer), hit))
+
+            fun back(utc) =
+                Hit(utc, local = Ok(reading(date, time)))
+        in
+        candidate
+        |> Result.and_then(observe)
+        |> Test.equal(
+            ~expected = Result.map(expected, fn (times) -> List.map(times, back))
+        )
+
+    | _ ->
+        Test.Fail("invalid local reading: " <> day <> " " <> clock)
+    end
+
 
 fun unknown_names() =
-  let bad = ["", "america/New_York", "America/New_York ", "-05:00", "Mars/Olympus"] in
-  Table.each(bad, fn (id) ->
-    lookup(id)
-    |> Result.map(TimeZone.name)
-    |> Test.equal(~expected = Err(TimeZone.UnknownZone(id))))
+    let
+        bad = ["", "america/New_York", "America/New_York ", "-05:00", "Mars/Olympus"]
+    in
+    Table.each(
+        bad,
+        fn (id) ->
+            lookup(id)
+            |> Result.map(TimeZone.name)
+            |> Test.equal(~expected = Err(TimeZone.UnknownZone(id)))
+    )
+
 
 ny = "America/New_York"
 
+
 fun link_name() =
-  lookup("US/Eastern")
-  |> Result.map(TimeZone.name)
-  |> Test.equal(~expected = Ok("US/Eastern"))
+    lookup("US/Eastern")
+    |> Result.map(TimeZone.name)
+    |> Test.equal(~expected = Ok("US/Eastern"))
+
 
 fun distinct_link() =
-  let
-    fun distinct() =
-      let
-        Ok(zone) <- lookup(ny)
-        Ok(link) <- lookup("US/Eastern")
-      in
-      Ok(zone /= link)
-  in
-  Test.equal(distinct(), ~expected = Ok(True))
+    let
+        fun distinct() =
+            let
+                Ok(zone) <- lookup(ny)
+
+                Ok(link) <- lookup("US/Eastern")
+            in
+            Ok(zone /= link)
+    in
+    Test.equal(distinct(), ~expected = Ok(True))
+
 
 fun repeat_lookup() =
-  match lookup(ny) with
-  | Err(_) -> Test.Fail("could not look up " <> ny)
-  | Ok(zone) -> Test.equal(lookup(ny), ~expected = Ok(zone))
-  end
+    match lookup(ny) with
+    | Err(_) ->
+        Test.Fail("could not look up " <> ny)
+
+    | Ok(zone) ->
+        Test.equal(lookup(ny), ~expected = Ok(zone))
+    end
+
 
 fun link_rules() =
-  project("US/Eastern", "2099-07-01T16:00:00Z",
-    ~expected = Ok(Pair("2099-07-01T12:00:00.000000000", -14_400)))
+    project(
+        "US/Eastern",
+        "2099-07-01T16:00:00Z",
+        ~expected = Ok(Pair("2099-07-01T12:00:00.000000000", -14_400))
+    )
 
-fun havana(rules) = TimeZone.lookup("America/Havana", ~rules)
+
+fun havana(rules) =
+    TimeZone.lookup("America/Havana", ~rules)
+
 
 fun versions() =
-  let fun version(rules) = Result.map(havana(rules), TimeZone.version) in
-  Test.equal(Pair(version(Tzdb.v2026c), version(Tzdb.v2026f)),
-    ~expected = Pair(Ok("2026c"), Ok("2026f")))
+    let
+        fun version(rules) =
+            Result.map(havana(rules), TimeZone.version)
+    in
+    Test.equal(
+        Pair(version(Tzdb.v2026c), version(Tzdb.v2026f)),
+        ~expected = Pair(Ok("2026c"), Ok("2026f"))
+    )
+
 
 fun havana_2026c() =
-  resolve(havana(Tzdb.v2026c), "2026-11-01", "00:30",
-    ~expected = Ok(["2026-11-01T04:30:00.000000000Z", "2026-11-01T05:30:00.000000000Z"]))
+    resolve(
+        havana(Tzdb.v2026c),
+        "2026-11-01",
+        "00:30",
+        ~expected =
+            Ok(["2026-11-01T04:30:00.000000000Z", "2026-11-01T05:30:00.000000000Z"])
+    )
+
 
 fun havana_2026f() =
-  resolve(havana(Tzdb.v2026f), "2026-11-01", "00:30",
-    ~expected = Ok(["2026-11-01T04:30:00.000000000Z"]))
+    resolve(
+        havana(Tzdb.v2026f),
+        "2026-11-01",
+        "00:30",
+        ~expected = Ok(["2026-11-01T04:30:00.000000000Z"])
+    )
+
 
 fun havana_offset() =
-  project("America/Havana", "2026-11-01T05:30:00Z",
-    ~expected = Ok(Pair("2026-11-01T01:30:00.000000000", -14_400)))
+    project(
+        "America/Havana",
+        "2026-11-01T05:30:00Z",
+        ~expected = Ok(Pair("2026-11-01T01:30:00.000000000", -14_400))
+    )
+
 
 fun before_spring_jump() =
-  project(ny, "2025-03-09T06:59:59.999999999Z",
-    ~expected = Ok(Pair("2025-03-09T01:59:59.999999999", -18_000)))
+    project(
+        ny,
+        "2025-03-09T06:59:59.999999999Z",
+        ~expected = Ok(Pair("2025-03-09T01:59:59.999999999", -18_000))
+    )
+
 
 fun after_spring_jump() =
-  project(ny, "2025-03-09T07:00:00Z",
-    ~expected = Ok(Pair("2025-03-09T03:00:00.000000000", -14_400)))
+    project(
+        ny,
+        "2025-03-09T07:00:00Z",
+        ~expected = Ok(Pair("2025-03-09T03:00:00.000000000", -14_400))
+    )
+
 
 fun spring_gap() =
-  Table.each(["02:00", "02:59:59.999999999"], fn (clock) ->
-    resolve(lookup(ny), "2025-03-09", clock, ~expected = Ok([])))
+    Table.each(
+        ["02:00", "02:59:59.999999999"],
+        fn (clock) -> resolve(lookup(ny), "2025-03-09", clock, ~expected = Ok([]))
+    )
+
 
 fun first_after_gap() =
-  resolve(lookup(ny), "2025-03-09", "03:00",
-    ~expected = Ok(["2025-03-09T07:00:00.000000000Z"]))
+    resolve(
+        lookup(ny),
+        "2025-03-09",
+        "03:00",
+        ~expected = Ok(["2025-03-09T07:00:00.000000000Z"])
+    )
+
 
 first = "2025-11-02T05:00:00.000000001Z"
+
+
 second = "2025-11-02T06:00:00.000000001Z"
 
+
 fun first_occurrence() =
-  project(ny, first, ~expected = Ok(Pair("2025-11-02T01:00:00.000000001", -14_400)))
+    project(ny, first, ~expected = Ok(Pair("2025-11-02T01:00:00.000000001", -14_400)))
+
 
 fun second_occurrence() =
-  project(ny, second, ~expected = Ok(Pair("2025-11-02T01:00:00.000000001", -18_000)))
+    project(ny, second, ~expected = Ok(Pair("2025-11-02T01:00:00.000000001", -18_000)))
+
 
 fun repeated_hour() =
-  resolve(lookup(ny), "2025-11-02", "01:00:00.000000001", ~expected = Ok([first, second]))
+    resolve(
+        lookup(ny),
+        "2025-11-02",
+        "01:00:00.000000001",
+        ~expected = Ok([first, second])
+    )
+
 
 fun end_of_repeat() =
-  resolve(lookup(ny), "2025-11-02", "02:00",
-    ~expected = Ok(["2025-11-02T07:00:00.000000000Z"]))
+    resolve(
+        lookup(ny),
+        "2025-11-02",
+        "02:00",
+        ~expected = Ok(["2025-11-02T07:00:00.000000000Z"])
+    )
+
 
 fun half_hour_repeat() =
-  resolve(lookup("Australia/Lord_Howe"), "2025-04-06", "01:45",
-    ~expected = Ok(["2025-04-05T14:45:00.000000000Z", "2025-04-05T15:15:00.000000000Z"]))
+    resolve(
+        lookup("Australia/Lord_Howe"),
+        "2025-04-06",
+        "01:45",
+        ~expected =
+            Ok(["2025-04-05T14:45:00.000000000Z", "2025-04-05T15:15:00.000000000Z"])
+    )
+
 
 fun half_hour_gap() =
-  resolve(lookup("Australia/Lord_Howe"), "2025-10-05", "02:15", ~expected = Ok([]))
+    resolve(lookup("Australia/Lord_Howe"), "2025-10-05", "02:15", ~expected = Ok([]))
+
 
 fun skipped_date() =
-  resolve(lookup("Pacific/Apia"), "2011-12-30", "12:00", ~expected = Ok([]))
+    resolve(lookup("Pacific/Apia"), "2011-12-30", "12:00", ~expected = Ok([]))
+
 
 fun quarter_hour_offset() =
-  resolve(lookup("Asia/Kathmandu"), "2025-07-01", "00:05",
-    ~expected = Ok(["2025-06-30T18:20:00.000000000Z"]))
+    resolve(
+        lookup("Asia/Kathmandu"),
+        "2025-07-01",
+        "00:05",
+        ~expected = Ok(["2025-06-30T18:20:00.000000000Z"])
+    )
+
 
 fun historical_offset() =
-  project("Africa/Monrovia", "1970-01-01T00:44:30Z",
-    ~expected = Ok(Pair("1970-01-01T00:00:00.000000000", -2_670)))
+    project(
+        "Africa/Monrovia",
+        "1970-01-01T00:44:30Z",
+        ~expected = Ok(Pair("1970-01-01T00:00:00.000000000", -2_670))
+    )
+
 
 fun historical_fraction() =
-  resolve(lookup("Africa/Monrovia"), "1970-01-01", "00:00:00.1",
-    ~expected = Ok(["1970-01-01T00:44:30.100000000Z"]))
+    resolve(
+        lookup("Africa/Monrovia"),
+        "1970-01-01",
+        "00:00:00.1",
+        ~expected = Ok(["1970-01-01T00:44:30.100000000Z"])
+    )
+
 
 fun first_local_day() =
-  resolve(lookup("Asia/Tokyo"), "1970-01-01", "00:00",
-    ~expected = Ok(["1969-12-31T15:00:00.000000000Z"]))
+    resolve(
+        lookup("Asia/Tokyo"),
+        "1970-01-01",
+        "00:00",
+        ~expected = Ok(["1969-12-31T15:00:00.000000000Z"])
+    )
+
 
 fun last_local_day() =
-  resolve(lookup("Pacific/Honolulu"), "2099-12-31", "23:59:59.999999999",
-    ~expected = Ok(["2100-01-01T09:59:59.999999999Z"]))
+    resolve(
+        lookup("Pacific/Honolulu"),
+        "2099-12-31",
+        "23:59:59.999999999",
+        ~expected = Ok(["2100-01-01T09:59:59.999999999Z"])
+    )
+
 
 fun outside_local_calendar() =
-  let days = ["0001-01-01", "1969-12-31", "2100-01-01", "9999-12-31"] in
-  Table.each(days, fn (day) ->
-    resolve(lookup("Asia/Tokyo"), day, "00:00", ~expected = Err(TimeZone.OutsideCoverage)))
+    let
+        days = ["0001-01-01", "1969-12-31", "2100-01-01", "9999-12-31"]
+    in
+    Table.each(
+        days,
+        fn (day) ->
+            resolve(
+                lookup("Asia/Tokyo"),
+                day,
+                "00:00",
+                ~expected = Err(TimeZone.OutsideCoverage)
+            )
+    )
+
 
 fun outside_utc_rules() =
-  let
-    times =
-      [ "0001-01-01T00:00:00Z", "1969-12-30T23:59:59.999999999Z"
-      , "2100-01-02T00:00:00Z", "9999-12-31T23:59:59.999999999Z"
-      ]
-  in
-  Table.each(times, fn (at) ->
-    project("Pacific/Honolulu", at, ~expected = Err(TimeZone.OutsideCoverage)))
+    let
+        times =
+            [ "0001-01-01T00:00:00Z"
+            , "1969-12-30T23:59:59.999999999Z"
+            , "2100-01-02T00:00:00Z"
+            , "9999-12-31T23:59:59.999999999Z"
+            ]
+    in
+    Table.each(
+        times,
+        fn (at) ->
+            project("Pacific/Honolulu", at, ~expected = Err(TimeZone.OutsideCoverage))
+    )

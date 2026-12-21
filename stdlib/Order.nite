@@ -4,9 +4,10 @@
 ## `Float`s this order puts all `NaN`s last, even though `<=` and `==`
 ## are both false for two `NaN`s.
 module Order exposing
-  ( Order(..)
-  , Comparable(..)
-  )
+    ( Order(..)
+    , Comparable(..)
+    )
+
 
 ## The left value comes first, the two tie, or the right value comes first.
 ##
@@ -14,9 +15,10 @@ module Order exposing
 ## Order.compare(1, ~other = 2) == Order.Less
 ## ```
 type Order =
-  | Less
-  | Equal
-  | Greater
+    | Less
+    | Equal
+    | Greater
+
 
 ## A type with one order.
 ##
@@ -44,5 +46,5 @@ constraint Comparable<a> =
   ## Order.compare(0.0 /. 0.0, ~other = 0.0 /. 0.0) == Order.Equal
   ## Order.compare(1.0, ~other = 0.0 /. 0.0) == Order.Less
   ## ```
-  fun compare(value : a, ~other : a) : Order
+    fun compare(value : a, ~other : a) : Order
 end

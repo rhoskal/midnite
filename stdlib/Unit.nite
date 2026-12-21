@@ -4,8 +4,9 @@
 ## import. A function that can fail but has nothing to give back when it
 ## succeeds can return a `Result<Unit, error>`.
 module Unit exposing
-  ( Unit(..)
-  )
+    ( Unit(..)
+    )
+
 
 ## The only value of this type is `Unit`.
 ##

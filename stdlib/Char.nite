@@ -3,11 +3,12 @@
 ## A `Char` is one character, and the number that Unicode gives it is what
 ## two of them are compared by.
 module Char exposing
-  ( to_int
-  , to_string
-  , digit?
-  , whitespace?
-  )
+    ( to_int
+    , to_string
+    , digit?
+    , whitespace?
+    )
+
 
 ## The number that Unicode gives the character.
 ##
@@ -17,12 +18,14 @@ module Char exposing
 ## ```
 foreign fun to_int(char : Char) : Int
 
+
 ## The `String` of that one character.
 ##
 ## ```
 ## Char.to_string('a') == "a"
 ## ```
 foreign fun to_string(char : Char) : String
+
 
 ## Whether the character is one of the ten digits from `'0'` to `'9'`.
 ##
@@ -31,7 +34,8 @@ foreign fun to_string(char : Char) : String
 ## not Char.digit?('x')
 ## ```
 fun digit?(char : Char) : Bool =
-  '0' <= char and char <= '9'
+    '0' <= char and char <= '9'
+
 
 ## Whether the character is white space: one of the 25 that Unicode calls
 ## `White_Space`. They are written out here, so the answer never changes.
@@ -43,16 +47,17 @@ fun digit?(char : Char) : Bool =
 ## not Char.whitespace?('a')
 ## ```
 fun whitespace?(char : Char) : Bool =
-  if char <= '\u{FF}' then
-    ('\t' <= char and char <= '\r')
-      or char == ' '
-      or char == '\u{85}'
-      or char == '\u{A0}'
-  else
-    char == '\u{1680}'
-      or ('\u{2000}' <= char and char <= '\u{200A}')
-      or char == '\u{2028}'
-      or char == '\u{2029}'
-      or char == '\u{202F}'
-      or char == '\u{205F}'
-      or char == '\u{3000}'
+    if char <= '\u{FF}' then
+        ('\t' <= char and char <= '\r')
+            or char == ' '
+            or char == '\u{85}'
+            or char == '\u{A0}'
+
+    else
+        char == '\u{1680}'
+            or ('\u{2000}' <= char and char <= '\u{200A}')
+            or char == '\u{2028}'
+            or char == '\u{2029}'
+            or char == '\u{202F}'
+            or char == '\u{205F}'
+            or char == '\u{3000}'
