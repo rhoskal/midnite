@@ -4,6 +4,7 @@
  (libraries
   common
   frontend
+  formatter
   semantics
   backend
   docs
