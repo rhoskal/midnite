@@ -1,0 +1,7 @@
+import File
+import Inspect
+
+main =
+  handle Inspect.start() with inspected = None
+  | File.kind(path) -> Pair(Ok(File.Regular), Some(path))
+  end

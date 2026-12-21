@@ -1,0 +1,15 @@
+module Inspect exposing (start, main)
+
+import Cli
+import File
+
+fun start() =
+  match File.kind("./image") with
+  | Ok(File.Regular) -> Cli.Success
+  | Ok(File.Directory) -> Cli.Failure("Expected a file, not a directory.")
+  | Err(File.Denied(path)) -> Cli.Failure("Denied: " <> path)
+  | Err(File.Missing(path)) -> Cli.Failure("Missing: " <> path)
+  | Err(_) -> Cli.Failure("Could not inspect the path.")
+  end
+
+main = Cli.program(start)

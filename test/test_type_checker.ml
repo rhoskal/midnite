@@ -14218,6 +14218,14 @@ main = Cli.program(start)|}
                "2:8: this needs `File.Read`, but computing the top-level value \
                 `main` must be pure"
                "import File\nmain = File.list(\".\")");
+          test_case "File.Read does not supply File.Inspect" `Quick
+            (rejects
+               "3:3: this needs `File.Inspect`, which the signature does not \
+                allow"
+               "import File\n\
+                fun inspect() uses File.Read : Result<File.Kind, File.Error> =\n\
+               \  File.kind(\"a\")\n\
+                main = 1");
           test_case "a file write names the contents" `Quick
             (rejects
                "2:30: the argument `contents` of `File.write` is passed by name"

@@ -18,17 +18,26 @@ type error =
 (** Exclusive creation reports an occupied name separately. *)
 type create_error = AlreadyExists | CannotCreate of error
 
+(** The kinds of path the host admits. *)
+type kind = Regular | Directory
+
 val with_grants :
   ?workspace:string -> read:string list -> write:string list -> (t -> 'a) -> 'a
-(** [with_grants ~read ~write run] supplies [run] with separate grants to list
-    and read, and to write. An existing directory grants its tree. A file name,
-    even of a file yet to be made, grants only that name in its directory.
-    Relative paths are from the working directory at invocation. Both grants and
-    requests use absolute components after reducing [.] and [..]. An
-    inaccessible grant gives no access. No lookup follows symbolic links. The
-    host holds the directories open until [run] finishes. [workspace] is the
-    command's private directory for this invocation, not a program grant. Hosts
-    that need it cannot publish without it. *)
+(** [with_grants ~read ~write run] supplies [run] with separate grants. [read]
+    permits inspection, listing and reading. [write] permits saving files. An
+    existing directory grants its tree. A file name, even of a file yet to be
+    made, grants only that name in its directory. Relative paths are from the
+    working directory at invocation. Both grants and requests use absolute
+    components after reducing [.] and [..]. An inaccessible grant gives no
+    access. No lookup follows symbolic links. The host holds the directories
+    open until [run] finishes. [workspace] is the command's private directory
+    for this invocation, not a program grant. Hosts that need it cannot publish
+    without it. *)
+
+val kind : t -> string -> (kind, error) result
+(** [kind files path] inspects a path under a read grant without opening the
+    file or listing the directory. A regular file must have a single hard link,
+    but its contents need not be readable or UTF-8. *)
 
 val list : t -> string -> (string list, error) result
 (** [list files directory] gives the immediate names in [directory], without [.]

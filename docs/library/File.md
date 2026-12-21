@@ -10,6 +10,9 @@ operations instead, without a grant.
 
 - `Error`: Why an operation failed, with the path as given to it.
 - `CreateError`: Why `create` or `publish` failed, with the path as given to it.
+- `Kind`: A regular file or a directory. A regular file can contain binary data.
+- `Inspect`: Inspect paths without reading files or listing directories.
+- `kind`: Whether `path` names a regular file or a directory.
 - `Read`: List a directory and read files, independently of writing.
 - `list`: The names in `directory`, in no particular order.
 - `read`: The contents of the file at `path` as UTF-8 text.
@@ -64,6 +67,59 @@ the file exists or not.
 
 ```
 File.AlreadyExists("notes") /= File.CannotCreate(File.Denied("notes"))
+```
+
+## `Kind`
+
+```midnite
+type Kind =
+  | Regular
+  | Directory
+```
+
+A regular file or a directory. A regular file can contain binary data.
+
+```
+File.Regular /= File.Directory
+```
+
+## `Inspect`
+
+```midnite
+effect Inspect =
+  fun kind(path : String) : Result<Kind, Error>
+end
+```
+
+Inspect paths without reading files or listing directories.
+
+`midnite run` needs `--allow-read` for the path. A handler for `Read`
+does not answer `Inspect`.
+
+```
+handle File.kind("notes") with
+  | File.kind(path) -> Err(File.Missing(path))
+  end == Err(File.Missing("notes"))
+```
+
+## `kind`
+
+```midnite
+fun kind(path : String) uses Inspect : Result<Kind, Error>
+```
+
+Whether `path` names a regular file or a directory.
+
+A trailing `/` requires a directory. If the name belongs to a regular
+file instead, the result is `Err(NotDirectory(path))`.
+
+Even `Ok` doesn't tell you whether `read` or `list` will succeed. The
+path can change, and the host may allow inspection but refuse a read.
+
+```
+handle File.kind("image.png") with
+  | File.kind(_) -> Ok(File.Regular)
+  end == Ok(File.Regular)
 ```
 
 ## `Read`
