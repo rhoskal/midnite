@@ -28,11 +28,12 @@
 (rule
  (alias runtest)
  (deps
-  (source_tree Library))
+  (source_tree Library)
+  (source_tree Support))
  (action
   (chdir
    %{workspace_root}
-   (run %{bin:midnite} test test/Library --verbose))))
+   (run %{bin:midnite} test --verbose))))
 
 (cram
  (deps

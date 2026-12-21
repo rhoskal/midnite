@@ -3236,19 +3236,10 @@ strings and arrays work on the stack of a built module too.
   > '
   9007199254740993n 50001n true
 
-Dates agree with Gregorian day numbers in both directions. Invalid text,
-out-of-range parts and day shifts, even by either Int limit, give errors
-without rolling into another month or overflowing.
+Reading an instant requires an offset, never the host's time zone. A clock
+handler can supply any Int, but only whole milliseconds in the calendar
+range convert both ways.
 
-  $ midnite run library/dates.nite
-  [True, True, True, True, True]
-
-Every whole second of the day reads back. Reading an instant requires
-an offset, never the host's time zone. A clock handler can supply any Int,
-but only whole milliseconds in the calendar range convert both ways.
-
-  $ midnite run library/times.nite
-  [True, True, True, True, True]
   $ TZ=America/New_York midnite run library/timestamps.nite
   [True, True, True, True, True]
   $ TZ=Asia/Kathmandu midnite run library/timestamps.nite

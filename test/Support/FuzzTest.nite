@@ -1,0 +1,44 @@
+module Support.FuzzTest exposing (replay, count, zero_seed, empty_sample)
+
+import Support.Fuzz as Fuzz
+import Support.Table as Table
+import Test
+
+# With seed 42 the first pairs are (74, 55), (38, 36) and (62, 11).
+# Stop on the second pair, even if the next input would stop the program.
+fun replay() =
+  let
+    fun generate() =
+      let
+        first = Fuzz.int() mod 100
+        second = Fuzz.int() mod 100
+      in
+      Pair(first, if first == 62 then 1 div 0 else second)
+    fun difference(pair) =
+      let Pair(a, b) = pair in
+      Test.equal(a - b, ~expected = 19)
+    input = Pair(38, 36)
+    mismatch = Test.Different(
+      actual = Table.Row(index = 1, input, output = 2),
+      expected = Table.Row(index = 1, input, output = 19)
+    )
+  in
+  Fuzz.check(generate, difference, ~seed = 42, ~count = 3)
+  |> Test.equal(~expected = mismatch)
+
+fun count() =
+  let
+    fun generate() = Fuzz.int() mod 100
+    fun check(n) = Test.expect(n /= 38, ~message = "third draw")
+    fun sample(size) = Fuzz.check(generate, check, ~seed = 42, ~count = size)
+  in
+  Test.equal(Pair(sample(2), sample(3)),
+    ~expected = Pair(Test.Pass, Test.Fail("row 2: third draw")))
+
+fun zero_seed() =
+  Fuzz.check(Fuzz.int, fn (n) -> Test.equal(n, ~expected = 0), ~seed = 0, ~count = 1)
+  |> Test.equal(~expected = Test.Fail("use a nonzero seed"))
+
+fun empty_sample() =
+  Fuzz.check(Fuzz.int, fn (n) -> Test.equal(n, ~expected = 0), ~seed = 1, ~count = 0)
+  |> Test.equal(~expected = Test.Fail("generate at least one input"))

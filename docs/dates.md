@@ -265,9 +265,13 @@ evidence that a reading never occurred.
 
 ## Checking the arithmetic
 
-The CLI tests cover [dates](../test/cli.t/library/dates.nite), [times of
-day](../test/cli.t/library/times.nite), [instants](../test/cli.t/library/timestamps.nite)
-and [named zones](../test/cli.t/library/zones.nite).
+The [date](../test/Library/DateTest.nite) and [time](../test/Library/TimeTest.nite)
+suites check known answers, every whole second of a day and generated inputs.
+Run `just run test --exact Library.TimeTest.fraction_widths` to replay a
+fixed mix of valid and invalid fractions. The CLI tests cover
+[instants](../test/cli.t/library/timestamps.nite) and
+[named zones](../test/cli.t/library/zones.nite).
+
 For a wider check, a Node driver called the built functions with these
 independent expectations, not just round trips:
 

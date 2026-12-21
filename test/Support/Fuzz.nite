@@ -1,0 +1,46 @@
+module Support.Fuzz exposing (Draw(..), check)
+
+import Bitwise as Bits
+import Support.Table as Table
+import Test
+
+# Only the generator draws. The property takes an ordinary input that can
+# also be copied into a regression table.
+effect Draw =
+  fun int() : Int
+end
+
+# xorshift64 (13, 7, 17). The all-zero state would repeat forever.
+fun advance(state) =
+  let
+    a = Bits.bxor(state, ~mask = Bits.shift_left(state, ~by = 13))
+    b = Bits.bxor(a, ~mask = Bits.shift_right_logical(a, ~by = 7))
+  in
+  Bits.bxor(b, ~mask = Bits.shift_left(b, ~by = 17))
+
+fun check(
+  generate : () uses Draw -> a, property : (a) -> Test.Check<b>,
+  ~seed : Int, ~count : Int
+) : Test.Check<Table.Row<a, b>> =
+  let
+    fun loop(state, ~index) =
+      if index == count then
+        Test.Pass
+      else
+        let
+          Pair(input, next) =
+            handle generate() with word = state
+            | int() -> let draw = advance(word) in Pair(draw, draw)
+            end
+        in
+        match Table.row(input, property, ~index) with
+        | Test.Pass -> loop(next, ~index = index + 1)
+        | failure -> failure
+        end
+  in
+  if seed == 0 then
+    Test.Fail("use a nonzero seed")
+  else if count <= 0 then
+    Test.Fail("generate at least one input")
+  else
+    loop(seed, ~index = 0)

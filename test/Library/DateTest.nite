@@ -1,0 +1,186 @@
+module Library.DateTest exposing
+  ( ConversionError
+  , to_epoch_day
+  , from_epoch_day
+  , malformed_dates
+  , invalid_years
+  , invalid_months
+  , invalid_days
+  , outside_calendar
+  , days_between_limits
+  , forward
+  , backward
+  , no_shift
+  , shifts_outside_calendar
+  , before
+  , chronological_order
+  , round_trip
+  , non_ascii_character
+  )
+
+import Date
+import Support.Fuzz as Fuzz
+import Support.Table as Table
+import Test
+
+# Known day numbers, not just round trips: early years, century boundaries,
+# the days skipped in some calendars in 1582, the epoch and both ends.
+anchors =
+  [ Pair(-719_162, "0001-01-01")
+  , Pair(-718_008, "0004-02-29")
+  , Pair(-683_004, "0099-12-31")
+  , Pair(-682_944, "0100-03-01")
+  , Pair(-573_372, "0400-02-29")
+  , Pair(-573_371, "0400-03-01")
+  , Pair(-141_438, "1582-10-04")
+  , Pair(-141_437, "1582-10-05")
+  , Pair(-25_509, "1900-02-28")
+  , Pair(-25_508, "1900-03-01")
+  , Pair(-1, "1969-12-31")
+  , Pair(0, "1970-01-01")
+  , Pair(11_016, "2000-02-29")
+  , Pair(47_541, "2100-03-01")
+  , Pair(2_932_896, "9999-12-31")
+  ]
+
+fun to_epoch_day() =
+  Table.each(anchors, fn (anchor) ->
+    let Pair(days, text) = anchor in
+    Date.parse(text)
+    |> Result.map(Date.to_epoch_day)
+    |> Test.equal(~expected = Ok(days)))
+
+fun from_epoch_day() =
+  Table.each(anchors, fn (anchor) ->
+    let Pair(days, text) = anchor in
+    Date.from_epoch_day(days)
+    |> Result.map(Date.to_string)
+    |> Test.equal(~expected = Ok(text)))
+
+# If an invalid date slips through, show it rather than <Date.Date>.
+fun rejects(result, reason) =
+  result
+  |> Result.map(Date.to_string)
+  |> Test.equal(~expected = Err(reason))
+
+fun malformed_dates() =
+  let
+    inputs =
+      [ "", "0001-1-02", "2024-02-1", "2024/01/02", "-001-01-02", "2024-01--0"
+      , "２０２４-01-01", "0001-01-0😀", " 2024-01-01", "2024-01-01\n", "2024-01-01T00:00:00Z"
+      ]
+  in
+  Table.each(inputs, fn (text) -> rejects(Date.parse(text), Date.InvalidFormat))
+
+low = -9223372036854775808
+high = 9223372036854775807
+
+fun invalid_years() =
+  Table.each([low, 0, 10_000, high], fn (year) ->
+    rejects(Date.from_parts(~year, ~month = 1, ~day = 1), Date.InvalidYear))
+
+fun invalid_months() =
+  Table.each([low, 0, 13, 10_000, high], fn (month) ->
+    rejects(Date.from_parts(~year = 1, ~month, ~day = 1), Date.InvalidMonth))
+
+fun invalid_days() =
+  Table.each([low, 0, 32, 10_000, high], fn (day) ->
+    rejects(Date.from_parts(~year = 1, ~month = 1, ~day), Date.InvalidDay))
+
+fun outside_calendar() =
+  Table.each([low, -719_163, 2_932_897, high], fn (n) ->
+    rejects(Date.from_epoch_day(n), Date.OutOfRange))
+
+fun endpoints(check) =
+  let
+    Ok(first) <- Date.parse("0001-01-01")
+    Ok(epoch) <- Date.from_epoch_day(0)
+    Ok(last) <- Date.parse("9999-12-31")
+  in
+  Ok(check(first, epoch, last))
+
+fun days_between_limits() =
+  endpoints(fn (first, _, last) -> Date.days_since(first, ~other = last))
+  |> Test.equal(~expected = Ok(-3_652_058))
+
+fun shift(start, ~count) =
+  Date.parse(start)
+  |> Result.and_then(fn (date) -> Date.add_days(date, ~count))
+  |> Result.map(Date.to_string)
+
+fun forward() =
+  shift("0001-01-01", ~count = 3_652_058)
+  |> Test.equal(~expected = Ok("9999-12-31"))
+
+fun backward() =
+  shift("9999-12-31", ~count = -3_652_058)
+  |> Test.equal(~expected = Ok("0001-01-01"))
+
+fun no_shift() =
+  Date.from_epoch_day(0)
+  |> Result.and_then(fn (date) -> Date.add_days(date, ~count = 0))
+  |> Result.map(Date.to_epoch_day)
+  |> Test.equal(~expected = Ok(0))
+
+fun shifts_outside_calendar() =
+  let
+    inputs =
+      [ Pair("0001-01-01", -1), Pair("9999-12-31", 1)
+      , Pair("0001-01-01", low), Pair("9999-12-31", high)
+      ]
+  in
+  Table.each(inputs, fn (input) ->
+    let Pair(start, count) = input in
+    shift(start, ~count)
+    |> Test.equal(~expected = Err(Date.OutOfRange)))
+
+fun before() =
+  endpoints(fn (first, epoch, last) ->
+    Pair(Date.before?(first, ~other = epoch), Date.before?(last, ~other = first)))
+  |> Test.equal(~expected = Ok(Pair(True, False)))
+
+fun chronological_order() =
+  endpoints(fn (first, epoch, last) ->
+    List.sort_by([epoch, last, first], Date.to_epoch_day)
+    |> List.map(Date.to_string))
+  |> Test.equal(~expected = Ok(["0001-01-01", "1970-01-01", "9999-12-31"]))
+
+# Keep the intermediate spelling if the parser rejects a formatted day.
+type ConversionError =
+  | FromDay(Date.Error)
+  | FromText(String, Date.Error)
+
+fun round_trip() =
+  let
+    fun day() = Fuzz.int() mod 3_652_059 - 719_162
+    fun read(text) =
+      Date.parse(text)
+      |> Result.map_error(fn (reason) -> FromText(text, reason))
+    fun check(days) =
+      Date.from_epoch_day(days)
+      |> Result.map_error(FromDay)
+      |> Result.map(Date.to_string)
+      |> Result.and_then(read)
+      |> Result.map(Date.to_epoch_day)
+      |> Test.equal(~expected = Ok(days))
+  in
+  Fuzz.check(day, check, ~seed = 1970, ~count = 4_096)
+
+# Replace one digit or separator without changing the character count.
+fun non_ascii_character() =
+  let
+    fun corrupt() =
+      let
+        date = "2000-02-29"
+        index = Fuzz.int() mod 10
+        code = 0x80 + Fuzz.int() mod (0x110000 - 0x80)
+        # Use an en dash for code points in the surrogate range.
+        char =
+          Int.to_char(code)
+          |> Option.with_default(~fallback = '–')
+      in
+      String.take(date, ~count = index) <> Char.to_string(char)
+        <> String.drop(date, ~count = index + 1)
+    fun check(text) = rejects(Date.parse(text), Date.InvalidFormat)
+  in
+  Fuzz.check(corrupt, check, ~seed = 2000, ~count = 512)
