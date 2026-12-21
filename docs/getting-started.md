@@ -47,6 +47,7 @@ type the lines starting with `$`, without the `$` itself.
 ```console
 $ midnite init hello
 Created a Midnite project:
+  README.md
   src/Main.nite
   src/Greeting.nite
   test/GreetingTest.nite
@@ -58,9 +59,12 @@ Try it:
   midnite test
 ```
 
-Those three files are the whole project. There's nothing to configure or
-install. If you already made an empty `hello` directory and entered it,
-plain `midnite init` works there too. In that case, skip the `cd` below.
+The three `.nite` files are the program and its test. `README.md` keeps
+these commands and Midnite's naming conventions handy. There's nothing
+to configure or install.
+
+If you're already inside an empty `hello` directory, run `midnite init`
+instead and skip the `cd` below.
 
 ```console
 $ cd hello

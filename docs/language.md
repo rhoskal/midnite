@@ -714,8 +714,12 @@ The signature can't introduce other type variables or effect variables.
 ### Starting a project
 
 `midnite init` creates `src/Main.nite`, `src/Greeting.nite` and
-`test/GreetingTest.nite` in the current directory. `midnite init DIR` uses
-`DIR` instead, creating it if its parent exists. These are ordinary modules.
+`test/GreetingTest.nite` in the current directory. It adds `README.md` with
+commands and naming conventions unless there's already a `README` or
+`README.*` file (ignoring case).
+
+`midnite init DIR` uses `DIR` instead, creating it if its parent exists.
+The generated `.nite` files are ordinary modules.
 There's no manifest, dependency installation or Git setup. See
 [Getting started](getting-started.md) for a walkthrough.
 
@@ -767,8 +771,12 @@ main = S.area(Rectangle(2.0, 3.0))
 can't be imported. Only files reachable from the entry through imports are
 read. Imports can't form cycles.
 
-Module names match paths exactly, including case. A dot is a directory,
-not a nested module. Application imports are relative to one root: the entry's
+By convention, use `PascalCase` for modules and module directories and
+`snake_case` for scripts without a module header. Module names **must**
+match paths exactly, including case. A dot is a directory, not a nested
+module.
+
+Application imports are relative to one root: the entry's
 directory for a script, or the directory above the path named by the entry
 header. For `src/Geometry/Demo.nite` declaring `module Geometry.Demo`, the
 root is `src`. Pass the command a path ending in `Geometry/Demo.nite`, even

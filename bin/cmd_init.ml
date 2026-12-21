@@ -41,6 +41,40 @@ fun empty_name() =
   Test.equal(Greeting.hello(""), ~expected = "Hello, world!")
 |}
 
+let readme =
+  {|# Hello, world!
+
+[Main](src/Main.nite) reads the name and prints the greeting. To change
+what it says, edit [Greeting](src/Greeting.nite) and add a case to
+[GreetingTest](test/GreetingTest.nite).
+
+## Commands
+
+With [Midnite](https://github.com/rhoskal/midnite) and Node.js on your
+`PATH`, run these from this directory:
+
+| Command | What it does |
+|---|---|
+| `midnite run src/Main.nite` | Print `Hello, world!` |
+| `midnite run src/Main.nite -- Alice` | Print `Hello, Alice!` |
+| `midnite check src/Main.nite` | Check the program without running it |
+| `midnite check src/Greeting.nite` | Show the inferred type of `hello` |
+| `midnite test` | Run the tests and documentation examples |
+
+## Naming conventions
+
+- **Modules:** `PascalCase`. The filename must match exactly, including
+  case: `GreetingTest` goes in `GreetingTest.nite`.
+- **Module directories:** `PascalCase` below `src/` and `test/`.
+  For example, `GreetingCards.Template` goes in `src/GreetingCards/Template.nite`.
+- **Scripts without a module header:** `snake_case`, as in `say_hello.nite`.
+- **Values, functions, parameters and fields:** `snake_case`, as in `empty_name`.
+|}
+
+let is_readme name =
+  let name = String.lowercase_ascii name in
+  name = "readme" || String.starts_with ~prefix:"readme." name
+
 let printable path =
   String.is_valid_utf_8 path
   && not (String.exists (fun c -> c < ' ' || c = '\127') path)
@@ -60,10 +94,8 @@ let conflict root name =
       with Unix.Unix_error ((EACCES | ELOOP), _, _) -> true)
 
 let create path root =
-  match
-    Directory.names root |> List.sort String.compare
-    |> List.find_opt (conflict root)
-  with
+  let entries = Directory.names root |> List.sort String.compare in
+  match List.find_opt (conflict root) entries with
   | Some name ->
       let existing = if path = "." then name else Filename.concat path name in
       Error
@@ -76,13 +108,18 @@ let create path root =
       Directory.with_new_file src "Main.nite" main @@ fun () ->
       Directory.with_new_file src "Greeting.nite" greeting @@ fun () ->
       Directory.with_new_file test "GreetingTest.nite" greeting_test
-      @@ fun () -> Ok ()
+      @@ fun () ->
+      let sources =
+        [ "src/Main.nite"; "src/Greeting.nite"; "test/GreetingTest.nite" ]
+      in
+      if List.exists is_readme entries then Ok sources
+      else
+        Directory.with_new_file root "README.md" readme @@ fun () ->
+        Ok ("README.md" :: sources)
 
-let next_steps path =
+let next_steps path files =
   print_endline "Created a Midnite project:";
-  print_endline "  src/Main.nite";
-  print_endline "  src/Greeting.nite";
-  print_endline "  test/GreetingTest.nite";
+  List.iter (Printf.printf "  %s\n") files;
   print_endline "\nTry it:";
   (if path <> "." then
      let dir = if path.[0] = '-' then "./" ^ path else path in
@@ -93,7 +130,7 @@ let next_steps path =
 
 let run path =
   match Directory.with_destination path (create path) with
-  | Ok () -> Ok (next_steps path)
+  | Ok files -> Ok (next_steps path files)
   | Error _ as error -> error
   | exception Unix.Unix_error (error, _, name) ->
       let reason =
@@ -115,7 +152,8 @@ let cmd =
       `S Manpage.s_description;
       `P
         "Create $(b,src/Main.nite), $(b,src/Greeting.nite) and \
-         $(b,test/GreetingTest.nite). No prompts, downloads or Git changes.";
+         $(b,test/GreetingTest.nite). Add $(b,README.md) unless there's \
+         already a README. No prompts, downloads or Git changes.";
       `P
         "Use a new or empty directory. Hidden entries such as $(b,.git) and \
          ordinary files such as a README are fine. Existing $(b,src) or \

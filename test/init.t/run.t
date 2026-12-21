@@ -7,6 +7,7 @@ Only the usual Midnite sources are needed to run, check and test the project.
   $ PATH=/nowhere "$compiler" init </dev/null >../steps
   $ grep . ../steps
   Created a Midnite project:
+    README.md
     src/Main.nite
     src/Greeting.nite
     test/GreetingTest.nite
@@ -16,11 +17,21 @@ Only the usual Midnite sources are needed to run, check and test the project.
     midnite test
   $ find . -print | LC_ALL=C sort
   .
+  ./README.md
   ./src
   ./src/Greeting.nite
   ./src/Main.nite
   ./test
   ./test/GreetingTest.nite
+
+Check the commands in the project's quick reference against the actual CLI.
+
+  $ awk -F'`' '$2 ~ /^midnite / {print $2}' README.md
+  midnite run src/Main.nite
+  midnite run src/Main.nite -- Alice
+  midnite check src/Main.nite
+  midnite check src/Greeting.nite
+  midnite test
   $ midnite run src/Main.nite
   Hello, world!
   $ midnite run src/Main.nite -- Alice
@@ -63,17 +74,32 @@ Keep existing files, including Git metadata. Never reset an edited project.
   $ mkdir -p repo/.git
   $ echo original > repo/.git/HEAD
   $ echo notes > repo/README.md
-  $ midnite init repo >/dev/null
+  $ midnite init repo >steps
+  $ grep README steps
+  [1]
   $ grep original repo/.git/HEAD
   original
-  $ grep notes repo/README.md
-  notes
+  $ echo notes | cmp - repo/README.md
   $ echo '# my change' >> repo/src/Main.nite
   $ cp -R repo before
   $ (cd repo && midnite init)
   midnite: 'src' already exists; choose a new directory with `midnite init DIR`
   [123]
   $ diff -r before repo
+
+Don't add a second README in a different format. A link isn't a regular
+README and still blocks initialization before we create anything.
+
+  $ mkdir handbook linked-doc
+  $ echo notes >handbook/ReadMe.rst
+  $ midnite init handbook >/dev/null
+  $ test ! -e handbook/README.md && cmp repo/README.md handbook/ReadMe.rst
+  $ ln -s ../repo/README.md linked-doc/README.md
+  $ midnite init linked-doc
+  midnite: 'linked-doc/README.md' already exists; choose a new directory with `midnite init DIR`
+  [123]
+  $ test -L linked-doc/README.md && test ! -e linked-doc/src && test ! -e linked-doc/test
+  $ echo notes | cmp - repo/README.md
 
 Don't mask a project without src/. Check both names before creating either,
 including when a file, an empty directory or a dangling link is in the way.
@@ -102,6 +128,7 @@ including when a file, an empty directory or a dangling link is in the way.
   midnite: 'dangling/test' already exists; choose a new directory with `midnite init DIR`
   [123]
   $ test ! -e flat/src && test ! -e nested/src && test ! -e existing/src
+  $ test ! -e flat/README.md && test ! -e existing/README.md
   $ test ! -e empty/test && test ! -e blocked/test && test ! -e dangling/src
   $ test -L dangling/test && test ! -e missing
   $ cmp existing/test/GreetingTest.nite blocked/src
@@ -162,5 +189,6 @@ parent or its contents. A privileged process can bypass permission checks.
   >   test "$status" = 123 && test ! -s out && grep -q 'permission denied' err && test ! -e restricted
   > fi
   $ midnite init old >/dev/null
+  $ test ! -e old/README.md
   $ grep original old/README
   original
