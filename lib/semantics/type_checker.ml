@@ -2553,14 +2553,8 @@ let custom_requirement needs =
     (function ty, Types.Custom name -> Some (ty, name) | _ -> None)
     needs
 
-(* [ty] with [Int] for everything it leaves open. The variables are solved
-   for the occasion, so this is for a message after which nothing is checked. *)
-let with_ints ty =
-  List.iter
-    (fun variable ->
-      ignore (Types.unify ~requirements:(fun _ _ -> Some []) variable Int))
-    (Types.unsolved ty);
-  Types.printer [ ty ] ty
+(* Only for examples where the built-in constraints suffice. *)
+let with_ints = Types.example ~default:Int
 
 (* Show only the missing parts, using the names they have in the whole type.
    Several constraints can ask about the same variable. *)

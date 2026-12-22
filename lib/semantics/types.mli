@@ -234,3 +234,7 @@ val printer : ?owner:string -> ?avoid:(string -> bool) -> t list -> t -> string
     first appear in [types], and one variable gets one name in everything the
     printer writes. [avoid] rules out fresh names that would mean something else
     if copied into this signature. *)
+
+val example : default:t -> t -> string
+(** Print an example with [default] in place of unsolved variables. This does
+    not solve them or check that [default] satisfies their constraints. *)

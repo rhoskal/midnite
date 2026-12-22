@@ -441,3 +441,8 @@ let printer ?owner ?(avoid = fun _ -> false) types =
     | Variable variable -> name_of variable
   in
   print
+
+let example ~default ty =
+  let variable v = match !v with Unsolved _ -> default | _ -> Variable v in
+  let ty = map ~name:Fun.id ~variable ty in
+  printer [ ty ] ty

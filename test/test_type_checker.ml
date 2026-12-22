@@ -11740,6 +11740,11 @@ main = [identity, record, "other"]|}
             (hints
                "try `empty : List<Int> = []`, or write `[]` where you need it"
                "empty = []\nmain = 1");
+          test_case "printing an example does not choose the element type"
+            `Quick (fun () ->
+              let ty = Types.list (Types.fresh ~level:1) in
+              check string "example" "List<Int>" (Types.example ~default:Int ty);
+              check string "inferred" "List<a>" (Types.printer [ ty ] ty));
           test_case "a later use does not settle it" `Quick
             (rejects "1:1: the empty list `names` needs an element type"
                "names = []\nmain = \"a\" :: names");
