@@ -1391,17 +1391,31 @@ let () =
             (fails_with "1:10: expected a declaration, but found `]`"
                "main = []]");
           test_case "an element taken by its position" `Quick
-            (fails_with "1:10: an element of a list is not taken with brackets"
+            (fails_with "1:10: Midnite doesn't support indexing with brackets"
                "main = xs[0]");
-          test_case "an element taken by its position is told the function"
-            `Quick
+          test_case "keep the name and the index expression" `Quick
             (hints
-               "write `List.at(list, ~index = 0)` for the first element, \
-                `List.at(list, ~index = 1)` for the second and so on, and \
-                `String.at(text, ~index = 0)` for a character of a String; \
-                each is an `Option`, and `None` where there is no such \
-                position"
-               "main = xs[0]");
+               "use `List.at(xs, ~index = i + 1)` for a list or `String.at` \
+                for text. The first index is 0; an invalid index gives `None`"
+               "main = xs[i + 1]");
+          test_case "a string literal needs only String.at" `Quick
+            (hints
+               {|use `String.at("é", ~index = 0)`. The first index is 0; an invalid index gives `None`|}
+               {|main = "é"[0]|});
+          test_case "a list literal needs only List.at" `Quick
+            (hints
+               "use `List.at([1, 2], ~index = n)`. The first index is 0; an \
+                invalid index gives `None`"
+               "main = [1, 2][n]");
+          test_case "a malformed index still points at the opening bracket"
+            `Quick
+            (fails_with "1:10: Midnite doesn't support indexing with brackets"
+               "main = xs[0 + ]");
+          test_case "don't copy only part of an index" `Quick
+            (hints
+               "use `List.at(xs, ~index = …)` for a list or `String.at` for \
+                text. The first index is 0; an invalid index gives `None`"
+               "main = xs[0, 1]");
           test_case "a list beside a function, as in Elm" `Quick
             (fails_with "1:12: the arguments of a function go in parentheses"
                "main = sum [1, 2]");
@@ -3291,115 +3305,126 @@ let () =
       ( "pipe errors",
         [
           test_case "a function without its parentheses" `Quick
-            (fails_with
-               "1:19: what stands on the right of a `|>` is a call, with its \
-                parentheses"
+            (fails_with "1:19: `List.length` needs parentheses after `|>`"
                "main = numbers |> List.length");
           test_case "a function without its parentheses gets a hint" `Quick
             (hints
-               "write `|> List.length()`: the value before the `|>` is its \
-                first argument"
+               "write `numbers |> List.length()`; the pipe supplies the first \
+                argument"
                "main = numbers |> List.length");
           test_case "a name of the file without its parentheses" `Quick
-            (hints
-               "write `|> double()`: the value before the `|>` is its first \
-                argument"
+            (hints "write `2 |> double()`; the pipe supplies the first argument"
                "main = 2 |> double");
           test_case "a constructor without its parentheses" `Quick
-            (fails_with
-               "1:13: what stands on the right of a `|>` is a call, with its \
-                parentheses"
+            (fails_with "1:13: `Some` needs parentheses after `|>`"
                "main = 2 |> Some");
           test_case "a constructor without its parentheses gets a hint" `Quick
             (hints
-               "write `|> Shape.Circle()`: the value before the `|>` is its \
-                first argument"
+               "write `2.0 |> Shape.Circle()`; the pipe supplies the first \
+                argument"
                "main = 2.0 |> Shape.Circle");
           test_case "a step in the middle without its parentheses" `Quick
-            (fails_with
-               "1:19: what stands on the right of a `|>` is a call, with its \
-                parentheses"
+            (fails_with "1:19: `List.reverse` needs parentheses after `|>`"
                "main = numbers |> List.reverse |> List.length()");
           test_case "an fn" `Quick
-            (fails_with
-               "1:19: what stands on the right of a `|>` is a call, and an \
-                `fn` is not one"
+            (fails_with "1:19: `fn` defines a function, but `|>` needs a call"
                "main = numbers |> fn (list) -> List.length(list)");
           test_case "an fn gets a hint" `Quick
             (hints
-               "pipe into a function that has a name, as in `value |> \
-                double()`, or give the value a name in a `let` and write the \
-                body of the `fn` with it"
+               "give the value a name with `let`: `let list = numbers in \
+                List.length(list)`"
                "main = numbers |> fn (list) -> List.length(list)");
+          test_case "keep the type of the fn parameter" `Quick
+            (hints
+               "give the value a name with `let`: `let n : Int = 3 in n + 1`"
+               "main = 3 |> fn (n : Int) -> n + 1");
+          test_case "don't introduce a let that shadows its input" `Quick
+            (hints "pipe into a named call, as in `n |> f()`"
+               "main = n |> fn (n) -> n + 1");
+          test_case "don't name an anonymous function with a let" `Quick
+            (hints "pipe into a named call, as in `(fn (x) -> x) |> f()`"
+               "main = (fn (x) -> x) |> fn (g) -> g(1)");
+          test_case "an incomplete fn still points at fn" `Quick
+            (fails_with "1:13: `fn` defines a function, but `|>` needs a call"
+               "main = 1 |> fn (");
           test_case "an operator after the call" `Quick
             (fails_with
-               "1:19: `+` binds more tightly than `|>`, so this is what the \
-                value is piped into, and it is not a call"
+               "1:19: `|>` needs a call on the right, not `List.length() + 1`"
                "main = numbers |> List.length() + 1");
           test_case "an operator after the call gets a hint" `Quick
             (hints
-               "to go on with what the pipeline gives, put the pipeline in \
-                parentheses: `(… |> List.length()) + …`"
+               "put the pipeline in parentheses before `+`: `(numbers |> \
+                List.length()) + 1`"
                "main = numbers |> List.length() + 1");
-          test_case "the hint leaves the arguments out" `Quick
+          test_case "keep the arguments and their labels" `Quick
             (hints
-               "to go on with what the pipeline gives, put the pipeline in \
-                parentheses: `(… |> List.take(…)) ++ …`"
+               "put the pipeline in parentheses before `++`: `(numbers |> \
+                List.take(~count = 1)) ++ [4]`"
                "main = numbers |> List.take(~count = 1) ++ [4]");
           test_case "the operator that took the call, not the last one" `Quick
             (hints
-               "to go on with what the pipeline gives, put the pipeline in \
-                parentheses: `(… |> double()) * …`"
+               "put the pipeline in parentheses before `*`: `(1 |> double()) * \
+                2 + 3`"
                "main = 1 |> double() * 2 + 3");
           test_case "an operator after the last call of several" `Quick
             (fails_with
-               "1:25: `<>` binds more tightly than `|>`, so this is what the \
-                value is piped into, and it is not a call"
+               {|1:25: `|>` needs a call on the right, not `Int.to_string() <> "!"`|}
                "main = 1 |> double() |> Int.to_string() <> \"!\"");
           test_case "an operator after a call that has no name" `Quick
             (hints
-               "to go on with what the pipeline gives, put the pipeline in \
-                parentheses: `(… |> f()) + …`"
+               "put the pipeline in parentheses before `+`: `(1 |> adder(3)()) \
+                + 1`"
                "main = 1 |> adder(3)() + 1");
+          test_case "keep earlier steps and grouping around the call" `Quick
+            (hints
+               "put the pipeline in parentheses before `*`: `((1 |> f() |> \
+                g()) * 2) + 3`"
+               "main = 1 |> f() |> (g() * 2) + 3");
+          test_case "a multiline call keeps its name, not the whole block"
+            `Quick
+            (hints
+               "put the pipeline in parentheses before `++`: `(numbers |> \
+                List.take(…)) ++ …`"
+               "main = numbers |> List.take(\n  ~count = 1\n) ++ [4]");
+          test_case "a long call keeps its name without the arguments" `Quick
+            (hints
+               "put the pipeline in parentheses before `++`: `(numbers |> \
+                List.take(…)) ++ …`"
+               "main = numbers |> List.take(~count = \
+                a_really_rather_long_expression + 2) ++ [4]");
+          test_case "backticks in a string don't break the hint" `Quick
+            (hints
+               "put the pipeline in parentheses before `+`: `(1 |> f(…)) + …`"
+               {|main = 1 |> f("`x`") + 1|});
           test_case "a number" `Quick
-            (fails_with
-               "1:13: what stands on the right of a `|>` is a call, and this \
-                is not one"
+            (fails_with "1:13: `|>` needs a call on the right, not `2`"
                "main = 1 |> 2");
           test_case "a number gets a hint" `Quick
-            (hints
-               "a `|>` passes the value before it to a call, as the first \
-                argument of that call: `value |> f()`"
-               "main = 1 |> 2");
+            (hints "write `value |> f()` to call `f(value)`" "main = 1 |> 2");
           test_case "an if" `Quick
             (fails_with
-               "1:13: what stands on the right of a `|>` is a call, and this \
-                is not one"
+               "1:13: `|>` needs a call on the right, not `if ready then \
+                double() else triple()`"
                "main = 1 |> if ready then double() else triple()");
           test_case "a field of what a call returns" `Quick
-            (fails_with
-               "1:13: what stands on the right of a `|>` is a call, and this \
-                is not one"
+            (fails_with "1:13: `|>` needs a call on the right, not `point().x`"
                "main = 1 |> point().x");
           test_case "an update" `Quick
-            (fails_with
-               "1:17: what stands on the right of a `|>` is a call, and this \
-                copies a value"
+            (fails_with "1:17: you can't pipe into a record update"
                "main = point |> Point(..other, x = 1.0)");
           test_case "an update gets a hint" `Quick
-            (hints
-               "the value that an update copies stands after its `..`, as in \
-                `Point(..point, x = 1.0)`"
+            (hints "put the value after `..` instead: `Point(..point, x = 1.0)`"
                "main = point |> Point(..other, x = 1.0)");
+          test_case "an update keeps the module alias and changes" `Quick
+            (hints
+               {|put the value after `..` instead: `UI.Row(..row, text = "é", count = 2)`|}
+               {|main = row |> UI.Row(..other, text = "é", count = 2)|});
           test_case "nothing after it" `Quick
             (fails_with
                "1:13: expected a call after `|>`, but found the end of the file"
                "main = 1 |> ");
           test_case "nothing after it gets a hint" `Quick
-            (hints
-               "a `|>` passes the value before it to a call, as the first \
-                argument of that call: `value |> f()`"
-               "main = 1 |> ");
+            (hints "write `value |> f()` to call `f(value)`" "main = 1 |> ");
           test_case "a parenthesis that closes after it" `Quick
             (fails_with "1:14: expected a call after `|>`, but found `)`"
                "main = (1 |> )");
@@ -3413,9 +3438,7 @@ let () =
             (fails_with "1:8: expected an expression, but found `|>`"
                "main = |> double()");
           test_case "nothing before it gets a hint" `Quick
-            (hints
-               "a `|>` passes the value before it to a call, as the first \
-                argument of that call: `value |> f()`"
+            (hints "write `value |> f()` to call `f(value)`"
                "main = |> double()");
           test_case "invalid input after it is reported as that" `Quick
             (fails_with
@@ -3553,33 +3576,32 @@ let () =
                "main = a > > b");
           test_case "a mark for the place of the value" `Quick
             (fails_with
-               "1:32: `_` does not mark where the value before a `|>` goes: \
-                that value is always the first argument"
+               "1:32: `|>` passes the first argument, not the one marked `_`"
                "main = 3 |> List.take(numbers, _)");
           test_case "a mark for the place of the value gets a hint" `Quick
-            (hints
-               "write the call without the `|>`, with the value where the `_` \
-                is"
+            (hints "remove the pipe and pass `3` in place of `_`"
                "main = 3 |> List.take(numbers, _)");
           test_case "a mark in the first place" `Quick
-            (fails_with
-               "1:29: `_` does not mark where the value before a `|>` goes: \
-                that value is always the first argument"
+            (fails_with "1:29: `|>` already supplies the first argument"
                "main = numbers |> List.take(_, ~count = 3)");
           test_case "a mark in the first place gets a hint" `Quick
-            (hints
-               "leave the `_` out: the value is passed in front of the \
-                arguments that are written"
+            (hints "remove `_` and the comma after it"
                "main = numbers |> List.take(_, ~count = 3)");
+          test_case "a mark on its own leaves an empty call" `Quick
+            (hints "remove `_` but keep the parentheses"
+               "main = numbers |> List.length(_)");
           test_case "a mark for an argument that has a name" `Quick
             (fails_with
-               "1:41: `_` does not mark where the value before a `|>` goes: \
-                that value is always the first argument"
+               "1:41: `|>` passes the first argument, not the one marked `_`"
+               "main = 3 |> List.take(numbers, ~count = _)");
+          test_case "a mark at the end of a named call gets the whole fix"
+            `Quick
+            (hints
+               "call the function directly: `List.take(numbers, ~count = 3)`"
                "main = 3 |> List.take(numbers, ~count = _)");
           test_case "a mark in a later call of a pipeline" `Quick
             (fails_with
-               "1:25: `_` does not mark where the value before a `|>` goes: \
-                that value is always the first argument"
+               "1:25: `|>` passes the first argument, not the one marked `_`"
                "main = x |> f() |> g(a, _)");
           test_case "an underscore inside an argument is not a mark" `Quick
             (fails_with

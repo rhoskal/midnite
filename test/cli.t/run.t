@@ -2718,34 +2718,34 @@ calls itself through a pipe as the last thing it does goes round a loop.
     }
   }
 
-What stands after a `|>` is a call, with its parentheses.
+The call after `|>` needs parentheses, even with no other arguments.
 
   $ cat > bare.nite << EOF
   > main = [1, 2, 3] |> List.length
   > EOF
   $ midnite run bare.nite
-  bare.nite:1:21: error: what stands on the right of a `|>` is a call, with its parentheses
+  bare.nite:1:21: error: `List.length` needs parentheses after `|>`
   
    1 | main = [1, 2, 3] |> List.length
      |                     ^^^^^^^^^^^
   
-  hint: write `|> List.length()`: the value before the `|>` is its first argument
+  hint: write `[1, 2, 3] |> List.length()`; the pipe supplies the first argument
   
   midnite: could not compile bare.nite
   [123]
 
-An operator that binds more tightly than `|>` would take the call for itself.
+Show how to put the pipeline in parentheses before adding to its result.
 
   $ cat > after.nite << EOF
   > main = [1, 2, 3] |> List.length() + 1
   > EOF
   $ midnite run after.nite
-  after.nite:1:21: error: `+` binds more tightly than `|>`, so this is what the value is piped into, and it is not a call
+  after.nite:1:21: error: `|>` needs a call on the right, not `List.length() + 1`
   
    1 | main = [1, 2, 3] |> List.length() + 1
      |                     ^^^^^^^^^^^^^^^^^
   
-  hint: to go on with what the pipeline gives, put the pipeline in parentheses: `(… |> List.length()) + …`
+  hint: put the pipeline in parentheses before `+`: `([1, 2, 3] |> List.length()) + 1`
   
   midnite: could not compile after.nite
   [123]
@@ -2832,12 +2832,12 @@ The value before a `|>` is the first argument, and nothing moves it.
   > main = 2 |> List.take([1, 2, 3], ~count = _)
   > EOF
   $ midnite run mark.nite
-  mark.nite:1:43: error: `_` does not mark where the value before a `|>` goes: that value is always the first argument
+  mark.nite:1:43: error: `|>` passes the first argument, not the one marked `_`
   
    1 | main = 2 |> List.take([1, 2, 3], ~count = _)
      |                                           ^
   
-  hint: write the call without the `|>`, with the value where the `_` is
+  hint: call the function directly: `List.take([1, 2, 3], ~count = 2)`
   
   midnite: could not compile mark.nite
   [123]
@@ -3377,12 +3377,12 @@ told `List.at`.
   midnite: could not compile library/length.nite
   [123]
   $ midnite run library/position.nite
-  library/position.nite:3:15: error: an element of a list is not taken with brackets
+  library/position.nite:3:15: error: Midnite doesn't support indexing with brackets
   
    3 | main = letters[1]
      |               ^
   
-  hint: write `List.at(list, ~index = 0)` for the first element, `List.at(list, ~index = 1)` for the second and so on, and `String.at(text, ~index = 0)` for a character of a String; each is an `Option`, and `None` where there is no such position
+  hint: use `List.at(letters, ~index = 1)` for a list or `String.at` for text. The first index is 0; an invalid index gives `None`
   
   midnite: could not compile library/position.nite
   [123]

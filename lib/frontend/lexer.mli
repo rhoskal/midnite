@@ -78,6 +78,10 @@ val copy : t -> t
     Advancing one does not move the other, so a parser can read ahead on the
     copy without consuming anything. *)
 
+val text : t -> Location.span -> string
+(** The original spelling of a span in the lexer's source, without moving the
+    cursor. *)
+
 type comment = {
   text : string;
       (** From the first [#] up to but not including the line break, with all
