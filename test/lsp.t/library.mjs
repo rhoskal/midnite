@@ -158,6 +158,45 @@ try {
     notify("exit");
   });
 
+  // References span real source files, generated tables and checked examples,
+  // but the application below doesn't use this copy of the standard library.
+  await session(async ({ request, notify }) => {
+    const client = { workspace: { workspaceEdit: { documentChanges: true } } };
+    await request(0, "initialize", { rootUri, capabilities: client, initializationOptions });
+    notify("initialized", {});
+    const table = uri("List.nite.inc");
+    const app = uri("../src/Main.nite");
+    const source = lists.replace(/(module List exposing\s*\()/, "$1 added,") +
+      "\n## ```\n## List.added(1) == 8\n## ```\nfun added(n) = n + helper\n";
+    const line = lists.split("\n").length;
+    for (const [uri, text] of [[list, source], [table, "# π😀\r\nhelper = 7\r\nprobe = added(1)"],
+      [app, "main = List.length([1])"]]) {
+      notify("textDocument/didOpen", { textDocument: { uri, languageId: "midnite", version: 4, text } });
+    }
+    const position = (uri, line, character) => ({ textDocument: { uri }, position: { line, character } });
+    const refs = async p => (await request("uses", "textDocument/references", {
+      ...p, context: { includeDeclaration: false },
+    })).result;
+    const added = await refs(position(table, 2, 10));
+    assert.equal(added.length, 3); // header, example and probe
+    assert.deepEqual(added.slice(1), [
+      { uri: list, range: range(line + 1, 8, 13) }, { uri: table, range: range(2, 8, 13) },
+    ]);
+    assert.deepEqual(await refs(position(app, 0, 13)), [{ uri: app, range: range(0, 12, 18) }]);
+    for (const p of [position(app, 0, 13), position(table, 2, 10)]) {
+      assert.equal((await request("prepare", "textDocument/prepareRename", p)).result, null);
+    }
+    const rename = await request("rename", "textDocument/rename", {
+      ...position(table, 1, 2), newName: "amount",
+    });
+    assert.deepEqual(rename.result, { documentChanges: [
+      { textDocument: { uri: list, version: 4 }, edits: [{ range: range(line + 3, 19, 25), newText: "amount" }] },
+      { textDocument: { uri: table, version: 4 }, edits: [{ range: range(1, 0, 6), newText: "amount" }] },
+    ] });
+    await request(1, "shutdown");
+    notify("exit");
+  });
+
   await session(async ({ request, notify, serverRequest, publication }) => {
     const reply = await request(0, "initialize", {
       capabilities: {

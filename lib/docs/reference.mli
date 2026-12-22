@@ -48,16 +48,17 @@ val examples : page -> (Example.t list, Diagnostics.t) result
     exposes. An error is one that {!Frontend.Example.of_doc} gives. *)
 
 val check_examples :
+  ?occurrences:bool ->
   library:(string * string) list ->
   Type_checker.program ->
   page list ->
   (Type_checker.examples list, Diagnostics.t) result
-(** [check_examples ~library program pages] reads every example of [pages],
-    which are pages of [program], and checks its type: see
-    {!Semantics.Type_checker.check_examples}. The first mistake is the error, at
-    its place in the doc comment. Nothing is run. What it gives is the examples
-    of each page that has some, in the order of [pages], as [midnite test] needs
-    them to run them.
+(** [check_examples ~library program pages] reads and type checks the examples
+    on the given pages of [program]. With [~occurrences:true] it also collects
+    resolved names: see {!Semantics.Type_checker.check_examples}. The first
+    mistake is the error, at its place in the doc comment. Nothing is run. What
+    it gives is the examples of each page that has some, in the order of
+    [pages], as [midnite test] needs them to run them.
 
     An example is written from outside its module, so only what a module exposes
     has one: an example in a doc comment of what the module keeps to itself is

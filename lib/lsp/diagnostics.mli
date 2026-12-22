@@ -7,6 +7,13 @@ type findings
 val findings : client:Lsp.Types.ClientCapabilities.t -> Analysis.t -> findings
 (** Convert spans using the sources captured by this check. *)
 
+val has_warning : findings -> path:string -> range:Lsp.Types.Range.t -> bool
+(** Whether a selection touches a warning for this source. *)
+
+val warning :
+  Lsp.Types.Range.t -> Semantics.Lint.finding -> Lsp.Types.Diagnostic.t
+(** Present the same structured finding on a publication and a quick fix. *)
+
 type t
 (** The last nonempty publications by client URI. *)
 

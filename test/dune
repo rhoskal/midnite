@@ -25,8 +25,8 @@
   %{project_root}/docs/library/dune))
 
 (tests
- (names test_analysis test_assist)
- (modules test_analysis test_assist)
+ (names test_analysis test_assist test_refactor)
+ (modules test_analysis test_assist test_refactor)
  (libraries common frontend semantics analysis standard_library alcotest))
 
 (test

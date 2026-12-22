@@ -73,6 +73,26 @@ bindings and names from other files. In `Span.parse`, select `Span` for the
 module or `parse` for the function. The editor can also list document symbols
 in any file that parses, even if it has a type error.
 
+**Find References** follows the binding, not the spelling. It includes
+`exposing` lists and checked [examples](#examples-in-a-doc-comment), not
+ordinary comments or strings. In `Span.parse`, select `Span` to find uses of
+that file's alias or `parse` to find uses of the function. Open the project
+root in your editor to include unopened callers in the same source and test trees
+as [the formatter](#formatting-source-files). Otherwise the server can only
+show references it can check from open files and their imports.
+
+**Rename** checks the proposed change before offering edits. For example,
+renaming a local `width` to `size` turns the shorthand `~width` into
+`~width = size` without changing the function's parameter. If the search is
+incomplete, a caller fails to check or a name would refer to something else,
+the server declines the rename. It doesn't rename modules, the `main` entry
+or public standard-library names.
+
+Editors that support versioned edits can also offer **Quick Fixes** for lint
+warnings. Replace an unused positional parameter with `_`, or add `?` to a
+predicate's name and update its uses. Keep every file that needs an edit
+open so the editor can check its version. The server never writes the files.
+
 Applications use the compiler's embedded standard library. Its signatures and
 docs are available on hover, but there are no files to jump to. If you're
 [editing the library itself](../README.md#editing-the-standard-library), you

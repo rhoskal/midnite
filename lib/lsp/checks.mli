@@ -15,6 +15,10 @@ val watched : documents:Documents.t -> Lsp.Types.FileEvent.t list -> t -> t
 (** Invalidate entries affected by external file changes, unless shadowed by
     open documents. Creation and deletion can also affect directory lookups. *)
 
+val may_fix : t -> path:string -> range:Lsp.Types.Range.t -> bool
+(** Skip automatic code-action requests when a current check proves there are no
+    warnings here. Never use this test as evidence for an edit. *)
+
 type resolution = {
   occurrence : Analysis.occurrence;
   target : Lsp.Types.Location.t option;

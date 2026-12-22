@@ -13,6 +13,11 @@ val at : string -> (unit -> 'a) -> 'a
 (** Convert file access or replacement failures to a {!Problem} naming the path.
 *)
 
+val project : string -> (string list, string) result
+(** List source and test paths under an editor's project root without reading
+    them. Unlike command-line selection, an empty tree is valid (new buffers)
+    and an inaccessible entry prevents a complete search. *)
+
 val collect :
   ?directory_error:string ->
   string list ->

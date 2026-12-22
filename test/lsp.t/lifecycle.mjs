@@ -16,6 +16,7 @@ await session(async ({ request, notify }) => {
     documentFormattingProvider: true,
     hoverProvider: true,
     definitionProvider: true,
+    referencesProvider: true,
     completionProvider: { triggerCharacters: [".", "~"] },
     signatureHelpProvider: { triggerCharacters: ["(", ","], retriggerCharacters: [")"] },
     documentSymbolProvider: true,
@@ -42,6 +43,14 @@ await session(async ({ request, notify }) => {
   assert.deepEqual(hover.result, {
     contents: { kind: "plaintext", value: "main : String" }, range: range(0, 0, 4),
   });
+  // No unversioned fallback even for a direct request from an older client.
+  const variable = { textDocument: { uri }, position: { line: 0, character: 1 } };
+  assert.equal((await request("rename", "textDocument/rename", {
+    ...variable, newName: "other",
+  })).result, null);
+  assert.equal((await request("fix", "textDocument/codeAction", {
+    textDocument: { uri }, range: range(0, 0, 4), context: { diagnostics: [] },
+  })).result, null);
   notify("textDocument/didClose", { textDocument: { uri } });
   notify("$/unknown", {});
   assert.equal((await request(2, "notSupported")).error.code, -32601);

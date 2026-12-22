@@ -10,18 +10,35 @@ type session = {
 
 type state =
   | Before_initialize
-  | Initializing of ClientCapabilities.t * Analysis.library_sources option
+  | Initializing of
+      ClientCapabilities.t * Analysis.library_sources option * string list
   | Ready of session
   | Shut_down
 
-let initialize =
+let initialize client =
+  let codeActionProvider =
+    if Refactoring.quick_fixes client then
+      Some
+        (`CodeActionOptions
+           (CodeActionOptions.create ~codeActionKinds:[ QuickFix ] ()))
+    else None
+  in
+  let renameProvider =
+    if not (Refactoring.versioned client) then None
+    else
+      match client.textDocument with
+      | Some { rename = Some { prepareSupport = Some true; _ }; _ } ->
+          Some (`RenameOptions (RenameOptions.create ~prepareProvider:true ()))
+      | _ -> Some (`Bool true)
+  in
   let sync =
     TextDocumentSyncOptions.create ~openClose:true ~change:Incremental
       ~save:(`SaveOptions (SaveOptions.create ~includeText:true ()))
       ()
   in
   let capabilities =
-    ServerCapabilities.create ~positionEncoding:UTF16
+    ServerCapabilities.create ~positionEncoding:UTF16 ?codeActionProvider
+      ~referencesProvider:(`Bool true) ?renameProvider
       ~textDocumentSync:(`TextDocumentSyncOptions sync)
       ~documentFormattingProvider:(`Bool true) ~hoverProvider:(`Bool true)
       ~documentSymbolProvider:(`Bool true) ~definitionProvider:(`Bool true)
@@ -47,6 +64,25 @@ let decode (request : Jsonrpc.Request.t) =
       Lsp.Client_request.of_jsonrpc
         { request with params = Some (`Assoc fields) }
   | _ -> Lsp.Client_request.of_jsonrpc request
+
+let workspaces (params : InitializeParams.t) =
+  let roots =
+    match params.workspaceFolders with
+    | Some (Some (_ :: _ as folders)) ->
+        List.map (fun (w : WorkspaceFolder.t) -> w.uri) folders
+    | _ -> Option.to_list params.rootUri
+  in
+  let local uri =
+    Option.map
+      (fun root ->
+        String.split_on_char '/' root
+        |> List.fold_left
+             (fun path -> function
+               | "" | "." -> path | name -> Filename.concat path name)
+             Filename.dir_sep)
+      (Documents.local_path uri)
+  in
+  List.filter_map local roots
 
 (* This is an explicit compiler-development option, not project discovery.
    A relative directory belongs to the client's workspace, never the server's
@@ -152,16 +188,81 @@ let request ~library ~files ~respond state (request : Jsonrpc.Request.t) =
             match library_sources ~library ~files params with
             | Error message -> reject InvalidParams message
             | Ok sources ->
-                reply method_ initialize;
-                Initializing (params.capabilities, sources))
+                reply method_ (initialize params.capabilities);
+                Initializing (params.capabilities, sources, workspaces params))
       | _, Ok (E Shutdown) ->
           (match state with Ready s -> Worker.cancel s.worker | _ -> ());
           reply Shutdown ();
           Shut_down
       | Ready session, Ok (E method_) ->
           let cancel () = fail RequestCancelled "Request cancelled" in
-          let assist = Worker.assist ~documents:session.documents in
+          let documents = session.documents in
+          let assist = Worker.assist ~documents in
+          let spelling value =
+            match Documents.find documents (Lsp.Uri.of_string value) with
+            | Some document -> document.uri
+            | None -> value
+          in
+          let map = Documents.restore_uris ~spelling in
+          let refactor run uri position send =
+            let ask worker ~id ~path ~offset =
+              Worker.refactor worker ~documents ~id ~path ~offset
+                ~run:(run ~offset)
+            in
+            query ask session request.id uri position ~cancel
+              ~present:(fun _ -> Option.some)
+              send
+          in
           (match method_ with
+          | TextDocumentReferences params ->
+              refactor
+                (Refactoring.references
+                   ~include_declaration:params.context.includeDeclaration)
+                params.textDocument.uri params.position (reply ~map method_)
+          | TextDocumentPrepareRename params ->
+              if Refactoring.versioned session.client then
+                refactor Refactoring.prepare params.textDocument.uri
+                  params.position (reply method_)
+              else reply method_ None
+          | TextDocumentRename params ->
+              if not (Refactoring.versioned session.client) then
+                reply method_ None
+              else
+                refactor (Refactoring.rename ~documents ~name:params.newName)
+                  params.textDocument.uri params.position (function
+                  | Some (Error message) -> fail RequestFailed message
+                  | Some (Ok edit) -> reply ~map method_ (Some edit)
+                  | None -> reply method_ None)
+          | CodeAction params -> (
+              let uri = params.textDocument.uri in
+              let selection =
+                let ( let* ) = Option.bind in
+                let* document = Documents.find documents uri in
+                let* path = document.path in
+                let* start = Documents.offset document params.range.start in
+                let* stop = Documents.offset document params.range.end_ in
+                if start <= stop then
+                  Some (path, Common.Location.{ start; stop })
+                else None
+              in
+              let quick =
+                match params.context.only with
+                | None -> true
+                | Some kinds ->
+                    List.exists
+                      (function
+                        | CodeActionKind.QuickFix | Empty -> true | _ -> false)
+                      kinds
+              in
+              match selection with
+              | Some (path, selection)
+                when quick && Refactoring.quick_fixes session.client ->
+                  Worker.refactor ~warning:params.range session.worker
+                    ~documents ~id:request.id ~path ~offset:selection.start
+                    ~run:(Refactoring.actions ~documents ~selection) (function
+                    | `Cancelled -> cancel ()
+                    | `Resolved items -> reply ~map method_ items)
+              | _ -> reply method_ None)
           | TextDocumentCompletion params ->
               query assist session request.id params.textDocument.uri
                 params.position ~cancel
@@ -181,16 +282,8 @@ let request ~library ~files ~respond state (request : Jsonrpc.Request.t) =
               let present _ (item : Checks.resolution) =
                 Option.map (fun loc -> `SingleLocation loc) item.target
               in
-              let spelling value =
-                match
-                  Documents.find session.documents (Lsp.Uri.of_string value)
-                with
-                | Some document -> document.uri
-                | None -> value
-              in
               query Worker.query session request.id params.textDocument.uri
-                params.position ~cancel ~present
-                (reply ~map:(Documents.restore_uris ~spelling) method_)
+                params.position ~cancel ~present (reply ~map method_)
           | DocumentSymbol params -> (
               match
                 Documents.find session.documents params.textDocument.uri
@@ -257,7 +350,7 @@ let synchronize ({ worker; documents; _ } as session)
       Option.iter (Worker.document worker ~documents) event;
       { session with documents }
 
-let run ~library ~files ~input ~output =
+let run ~library ~files ~project ~input ~output =
   let writer = Mutex.create () in
   let send packet = Mutex.protect writer (fun () -> Wire.write output packet) in
   let publish message = send (Notification message) in
@@ -271,10 +364,20 @@ let run ~library ~files ~input ~output =
         match (state, message.method_) with
         | Shut_down, "exit" -> Ok Normal
         | _, "exit" -> Ok Exit_without_shutdown
-        | Initializing (client, sources), "initialized" ->
+        | Initializing (client, sources, roots), "initialized" ->
             Option.iter (fun r -> send (Request r)) (watch ~sources client);
-            Worker.with_worker ?sources ~library ~files ~client ~publish
-              (fun worker ->
+            let project root =
+              if
+                root <> Filename.dir_sep && List.mem root roots
+                && not (List.mem ".." (String.split_on_char '/' root))
+              then project root
+              else
+                Error
+                  (Printf.sprintf "Open `%s` as a project to check all callers."
+                     root)
+            in
+            Worker.with_worker ?sources ~library ~files ~project ~client
+              ~publish (fun worker ->
                 loop (Ready { client; documents = Documents.empty; worker }))
         | Ready session, _ -> loop (Ready (synchronize session message))
         | _ -> loop state)

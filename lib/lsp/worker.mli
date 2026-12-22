@@ -7,6 +7,7 @@ val with_worker :
   ?sources:Analysis.library_sources ->
   library:(string * string) list ->
   files:Frontend.Loader.files ->
+  project:(string -> (string list, string) result) ->
   client:Lsp.Types.ClientCapabilities.t ->
   publish:(Jsonrpc.Notification.t -> unit) ->
   (t -> 'a) ->
@@ -41,6 +42,20 @@ val assist :
   unit
 (** Inspect a possibly incomplete expression on the checker domain using the
     synchronized buffers. Supersession and cancellation are as for {!query}. *)
+
+val refactor :
+  ?warning:Lsp.Types.Range.t ->
+  t ->
+  documents:Documents.t ->
+  id:Jsonrpc.Id.t ->
+  path:string ->
+  offset:int ->
+  run:(Analysis.Refactor.t -> 'a option) ->
+  ([ `Cancelled | `Resolved of 'a option ] -> unit) ->
+  unit
+(** Inspect only the current checked source on the worker. [run] must not use
+    the document text zippers, which belong to the protocol domain. Supply
+    [warning] for a quick fix to skip requests on known clean ranges. *)
 
 val cancel_query : t -> Jsonrpc.Id.t -> unit
 (** Cancel a waiting request without cancelling the shared check. *)

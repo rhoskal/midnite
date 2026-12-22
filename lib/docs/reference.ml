@@ -98,7 +98,7 @@ let no_examples_of_what_it_keeps (page : page) =
                    name page.name)))
     (Ok ()) page.keeps
 
-let check_examples ~library program pages =
+let check_examples ?occurrences ~library program pages =
   let ( let* ) = Result.bind in
   List.fold_left
     (fun checked page ->
@@ -114,8 +114,8 @@ let check_examples ~library program pages =
           (Ok []) examples
       in
       let* of_page =
-        Type_checker.check_examples ~library program ~module_name:page.name
-          (List.rev expressions)
+        Type_checker.check_examples ?occurrences ~library program
+          ~module_name:page.name (List.rev expressions)
       in
       Ok (if of_page.each = [] then checked else of_page :: checked))
     (Ok []) pages

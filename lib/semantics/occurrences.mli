@@ -7,7 +7,7 @@ open Frontend
 
 type sources
 
-val sources : Loader.file list -> sources
+val sources : (string option * Ast.program) list -> sources
 (** Declaration tokens of the loaded modules, including the embedded library.
     Built only if a file asks for occurrences. *)
 
@@ -15,7 +15,7 @@ type t
 
 val disabled : t
 
-val create : sources -> Loader.file -> t
+val create : sources -> string option -> Ast.program -> t
 (** Collect occurrences in one file, starting with its header and imports. *)
 
 val enabled : t -> bool
@@ -39,13 +39,15 @@ type target =
 val record :
   ?typ:Types.t ->
   ?asked:(Types.t * Types.need) list ->
+  ?shorthand:bool ->
   t ->
   string Ast.located ->
   target ->
   unit
 (** Associate a token with its definition. The type is still being inferred.
     [asked] is what this use asks of its type variables, not everything the
-    surrounding definition requires. *)
+    surrounding definition requires. A [shorthand] label shares its token with a
+    variable; retain both identities without changing navigation. *)
 
 val declare : ?typ:Types.t -> t -> string Ast.located -> unit
 (** A binding at its own token. An underscore declares nothing. *)
@@ -77,5 +79,5 @@ type item = {
 val find : t -> Location.t -> item option
 (** The item recorded at a token, for example a local helper's binding. *)
 
-val map : (item -> 'a) -> t -> 'a list
+val map : (shorthand:Location.t option -> item -> 'a) -> t -> 'a list
 (** Freeze each item once, after inference has finished. *)

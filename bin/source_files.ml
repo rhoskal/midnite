@@ -40,8 +40,8 @@ let directory path =
       Directory.is_directory_at dir name)
 
 (* Select source trees, not the transitive closure of imports. Never open a
-   subtree through a link, including an explicit root. *)
-let rec entries path dir =
+   subtree through a link. Command-line selection also checks the root. *)
+let rec entries ~strict path dir =
   Directory.names dir |> List.sort String.compare
   |> List.concat_map (fun name ->
       let file = source name in
@@ -57,13 +57,39 @@ let rec entries path dir =
         at child @@ fun () ->
         match Directory.is_directory_at dir name with
         | true when descend ->
-            Directory.using (Directory.directory_at dir name) (entries child)
+            Directory.using
+              (Directory.directory_at dir name)
+              (entries ~strict child)
         | false when file -> [ child ]
         | _ -> []
-        | exception Unix.Unix_error ((ELOOP | EACCES), _, _) ->
+        | exception Unix.Unix_error ((ELOOP | EACCES), _, _) when not strict ->
             (* Never traverse such an entry. Pass a source name on to the
                ordinary file check so a link doesn't hide sibling errors. *)
             if file then [ child ] else [])
+
+let trees ~strict path dir =
+  let entries = entries ~strict in
+  let names = Directory.names dir in
+  let subtree name fallback =
+    let child = under path name in
+    if List.mem name names then
+      at child (fun () ->
+          Directory.using (Directory.directory_at dir name) (entries child))
+    else fallback ()
+  in
+  let application = subtree "src" (fun () -> entries path dir) in
+  let tests = subtree "test" (fun () -> []) in
+  application @ tests
+
+let project path =
+  (* The client can open a worktree through a link. Within that worktree we
+     must not silently skip an unreadable source or a linked subtree. *)
+  try
+    validate path;
+    at path @@ fun () ->
+    let dir = Unix.openfile path [ O_RDONLY; O_NONBLOCK; O_CLOEXEC ] 0 in
+    Ok (Directory.using dir (trees ~strict:true path))
+  with Problem message -> Error message
 
 let select ?directory_error path =
   validate path;
@@ -73,18 +99,7 @@ let select ?directory_error path =
     else problem path "expected a .nite source file"
   else begin
     Option.iter (problem path) directory_error;
-    Directory.with_existing path @@ fun dir ->
-    let names = Directory.names dir in
-    let subtree name fallback =
-      let child = under path name in
-      if List.mem name names then
-        at child (fun () ->
-            Directory.using (Directory.directory_at dir name) (entries child))
-      else fallback ()
-    in
-    let application = subtree "src" (fun () -> entries path dir) in
-    let tests = subtree "test" (fun () -> []) in
-    match application @ tests with
+    match Directory.with_existing path (trees ~strict:false path) with
     | [] -> problem path "no .nite source files found"
     | files -> files
   end

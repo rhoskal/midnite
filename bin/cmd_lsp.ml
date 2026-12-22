@@ -5,7 +5,7 @@ let run () =
   Out_channel.set_binary_mode stdout true;
   match
     Midnite_lsp.Server.run ~library:Standard_library.modules ~files:Cli.files
-      ~input:stdin ~output:stdout
+      ~project:Source_files.project ~input:stdin ~output:stdout
   with
   | Ok Normal -> Ok ()
   | Ok Exit_without_shutdown -> exit 1
@@ -31,6 +31,10 @@ let cmd =
          definition in this file or an imported module. These requests use the \
          current successful check. Document symbols only need the file to \
          parse.";
+      `P
+        "Find references and check renames and lint fixes. Open the project \
+         root to search source and test files for callers. Edits require \
+         versioned document changes and every file to be edited must be open.";
       `P
         "Format the current document on request, as with $(b,midnite fmt \
          --stdin). Formatting does not require the program to type check.";

@@ -5,6 +5,27 @@ type 'a query = {
   reply : [ `Cancelled | `Resolved of 'a option ] -> unit;
 }
 
+type task =
+  | Assist of Analysis.Assist.t query
+  | Refactor : {
+      request : 'a query;
+      warning : Lsp.Types.Range.t option;
+      run : Analysis.Refactor.t -> 'a option;
+    }
+      -> task
+
+let task_id = function
+  | Assist q -> q.id
+  | Refactor { request; _ } -> request.id
+
+let dismiss reason task =
+  let send q =
+    match reason with
+    | `Cancelled -> q.reply `Cancelled
+    | `Superseded -> q.reply (`Resolved None)
+  in
+  match task with Assist q -> send q | Refactor { request; _ } -> send request
+
 type t = {
   lock : Mutex.t;
   reader : Unix.file_descr;
@@ -13,7 +34,7 @@ type t = {
   mutable stopped : bool;
   mutable checks : Checks.t;
   mutable waiting : Checks.resolution query list;
-  mutable assists : Analysis.Assist.t query list;
+  mutable tasks : task list;
   mutable unsaved : (string * string) list;
 }
 
@@ -35,31 +56,38 @@ let answer t request =
 let query t ~id ~path ~offset reply =
   Mutex.protect t.lock (fun () -> answer t { id; path; offset; reply })
 
-(* An unfinished name may need syntax recovery at exactly this position.
-   Run these queries on the same checker, ahead of the typing pause. Only
-   requests for the current inputs can still be in this queue. *)
-let assist t ~documents ~id ~path ~offset reply =
+(* Cursor recovery and refactoring need their own analysis. Run them on the
+   same checker, ahead of the typing pause. Only tasks for the current inputs
+   can still be in this queue. *)
+let enqueue t documents task =
   let unsaved = Documents.unsaved documents in
   Mutex.protect t.lock (fun () ->
       t.unsaved <- unsaved;
-      t.assists <- { id; path; offset; reply } :: t.assists;
+      t.tasks <- task :: t.tasks;
       signal t)
 
-let keep_assists t requests =
-  t.assists <- requests;
-  if requests = [] then t.unsaved <- []
+let assist t ~documents ~id ~path ~offset reply =
+  enqueue t documents (Assist { id; path; offset; reply })
+
+let refactor ?warning t ~documents ~id ~path ~offset ~run reply =
+  enqueue t documents
+    (Refactor { request = { id; path; offset; reply }; warning; run })
+
+let keep_tasks t tasks =
+  t.tasks <- tasks;
+  if tasks = [] then t.unsaved <- []
 
 let cancel_query t id =
-  let keep queries =
+  let keep get_id cancel queries =
     let cancelled, waiting =
-      List.partition (fun h -> Jsonrpc.Id.equal h.id id) queries
+      List.partition (fun q -> Jsonrpc.Id.equal (get_id q) id) queries
     in
-    List.iter (fun h -> h.reply `Cancelled) cancelled;
+    List.iter cancel cancelled;
     waiting
   in
   Mutex.protect t.lock (fun () ->
-      t.waiting <- keep t.waiting;
-      keep_assists t (keep t.assists))
+      t.waiting <- keep (fun q -> q.id) (fun q -> q.reply `Cancelled) t.waiting;
+      keep_tasks t (keep task_id (dismiss `Cancelled) t.tasks))
 
 let take_waiting t =
   let waiting = t.waiting in
@@ -72,8 +100,8 @@ let update ?(disk = false) t change =
       (* A cursor query may be reading an import that the ordinary check
          didn't reach, e.g. when the entry failed to parse. *)
       if disk || checks != t.checks then begin
-        List.iter (fun h -> h.reply (`Resolved None)) (List.rev t.assists);
-        keep_assists t []
+        List.iter (dismiss `Superseded) (List.rev t.tasks);
+        keep_tasks t []
       end;
       if checks != t.checks then begin
         t.checks <- checks;
@@ -91,17 +119,16 @@ let stop t =
   Mutex.protect t.lock (fun () ->
       t.stopped <- true;
       signal t;
-      let assists = List.rev t.assists in
-      keep_assists t [];
-      (take_waiting t, assists))
+      let tasks = List.rev t.tasks in
+      keep_tasks t [];
+      (take_waiting t, tasks))
 
 let cancel t =
-  let waiting, assists = stop t in
-  let cancel h = h.reply `Cancelled in
-  List.iter cancel waiting;
-  List.iter cancel assists
+  let waiting, tasks = stop t in
+  List.iter (fun h -> h.reply `Cancelled) waiting;
+  List.iter (dismiss `Cancelled) tasks
 
-let work t ~sources ~library ~files ~client ~publish =
+let work t ~sources ~library ~files ~project ~client ~publish =
   let interrupted timeout =
     try
       let ready, _, _ = Unix.select [ t.reader ] [] [] timeout in
@@ -116,28 +143,49 @@ let work t ~sources ~library ~files ~client ~publish =
         end;
         if t.stopped then None
         else
-          match List.rev t.assists with
-          | request :: _ -> Some (`Assist (request, t.unsaved))
+          match List.rev t.tasks with
+          | task :: _ -> Some (`Task (task, t.unsaved))
           | [] -> Some (`Check (Checks.next t.checks)))
   in
-  let inspect request unsaved =
-    let result =
-      Analysis.assist ~sources ~library ~files ~unsaved ~path:request.path
-        ~offset:request.offset
+  let inspect task unsaved =
+    (* Membership by identity rejects stale work, even after ID reuse. *)
+    let accept answer =
+      Mutex.protect t.lock (fun () -> if List.memq task t.tasks then answer ())
     in
-    Mutex.protect t.lock (fun () ->
-        (* Membership by identity rejects cancelled and superseded work, even
-           after ID reuse. Completion and signature help can share this one
-           inspection while both requests are outstanding. *)
-        if List.memq request t.assists then begin
-          let here, later =
-            List.partition
-              (fun r -> r.path = request.path && r.offset = request.offset)
-              t.assists
-          in
-          keep_assists t later;
-          List.iter (fun r -> r.reply (`Resolved result)) (List.rev here)
-        end)
+    match task with
+    | Assist request ->
+        let result =
+          Analysis.assist ~sources ~library ~files ~unsaved ~path:request.path
+            ~offset:request.offset
+        in
+        accept (fun () ->
+            (* Share simultaneous completion and signature help requests. *)
+            let keep = function
+              | Assist r when r.path = request.path && r.offset = request.offset
+                ->
+                  r.reply (`Resolved result);
+                  false
+              | _ -> true
+            in
+            keep_tasks t (List.rev (List.filter keep (List.rev t.tasks))))
+    | Refactor { request; warning; run } ->
+        (* Editors can request a code action at each cursor movement. *)
+        let needed range =
+          Mutex.protect t.lock (fun () ->
+              Checks.may_fix t.checks ~path:request.path ~range)
+        in
+        let cancelled () =
+          Mutex.protect t.lock (fun () -> not (List.memq task t.tasks))
+        in
+        let result =
+          if Option.fold ~none:true ~some:needed warning then
+            Analysis.refactor ~sources ~library ~files ~unsaved ~project
+              ~cancelled ~path:request.path run
+          else None
+        in
+        accept (fun () ->
+            keep_tasks t (List.filter (fun q -> q != task) t.tasks);
+            request.reply (`Resolved result))
   in
   let check job =
     let cancelled () =
@@ -160,8 +208,8 @@ let work t ~sources ~library ~files ~client ~publish =
   let rec loop () =
     match next () with
     | None -> ()
-    | Some (`Assist (request, unsaved)) ->
-        inspect request unsaved;
+    | Some (`Task (task, unsaved)) ->
+        inspect task unsaved;
         loop ()
     | Some (`Check plan) ->
         (match plan with
@@ -172,7 +220,7 @@ let work t ~sources ~library ~files ~client ~publish =
   in
   loop ()
 
-let with_worker ?sources ~library ~files ~client ~publish run =
+let with_worker ?sources ~library ~files ~project ~client ~publish run =
   let reader, writer = Unix.pipe ~cloexec:true () in
   Fun.protect ~finally:(fun () ->
       Unix.close reader;
@@ -187,12 +235,13 @@ let with_worker ?sources ~library ~files ~client ~publish run =
       stopped = false;
       checks = Checks.create ?sources ();
       waiting = [];
-      assists = [];
+      tasks = [];
       unsaved = [];
     }
   in
   let domain =
-    Domain.spawn (fun () -> work t ~sources ~library ~files ~client ~publish)
+    Domain.spawn (fun () ->
+        work t ~sources ~library ~files ~project ~client ~publish)
   in
   Fun.protect
     ~finally:(fun () ->

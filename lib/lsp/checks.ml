@@ -60,6 +60,14 @@ let entry t path =
       Some (Entry.File path)
   | _ -> None
 
+let may_fix t ~path ~range =
+  match entry t path with
+  | None -> false
+  | Some key -> (
+      match Entries.find_opt key t.valid with
+      | None -> true
+      | Some c -> Diagnostics.has_warning c.findings ~path ~range)
+
 type resolution = {
   occurrence : Analysis.occurrence;
   target : Location.t option;

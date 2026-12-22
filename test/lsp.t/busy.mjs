@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, mkdtempSync, openSync, rmSync } from "node:fs";
+import { closeSync, constants, mkdtempSync, openSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -21,7 +21,7 @@ async function blockImport(path, exercise) {
     }
   }
   try {
-    await exercise();
+    await exercise(fd);
   } finally {
     closeSync(fd);
   }
@@ -34,7 +34,13 @@ await session(async ({ request, notify, publication }) => {
     execFileSync("mkfifo", [slow]);
     const uri = pathToFileURL(join(dir, "Main.nite")).href;
     const text = "import Slow\nmain = Slow.value";
-    const capabilities = { textDocument: { publishDiagnostics: { versionSupport: true } } };
+    const capabilities = {
+      workspace: { workspaceEdit: { documentChanges: true } },
+      textDocument: {
+        publishDiagnostics: { versionSupport: true },
+        codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ["quickfix"] } } },
+      },
+    };
     await request(0, "initialize", { capabilities });
     notify("initialized", {});
     notify("textDocument/didOpen", { textDocument: { uri, languageId: "midnite", version: 1, text } });
@@ -102,6 +108,38 @@ await session(async ({ request, notify, publication }) => {
       assert.equal((await help).result, null);
     });
     assert.deepEqual((await publication()).diagnostics, []);
+    const source = "import Slow\nfun add(x) = x + Slow.value\nmain = add(1)";
+    const target = { textDocument: { uri }, position: { line: 1, character: 8 } };
+    const rename = () => request("rename", "textDocument/rename", { ...target, newName: "amount" });
+    notify("textDocument/didSave", { textDocument: { uri }, text: source });
+    await blockImport(slow, fd => writeSync(fd, "module Slow exposing (value)\nvalue = 1"));
+    assert.ok((await request("ready", "textDocument/hover", target)).result);
+    // Cancel inside a fresh refactoring check. Reusing its ID must not
+    // resurrect it, even while the worker remains blocked in the same read.
+    const editing = rename();
+    await blockImport(slow, async () => {
+      notify("$/cancelRequest", { id: "rename" });
+      assert.equal((await editing).error.code, -32800);
+      const stale = rename();
+      const refs = request("refs", "textDocument/references", {
+        ...target, context: { includeDeclaration: true },
+      });
+      notify("workspace/didChangeWatchedFiles", {
+        changes: [{ uri: pathToFileURL(join(dir, "Other.nite")).href, type: 2 }],
+      });
+      assert.equal((await stale).result, null);
+      assert.equal((await refs).result, null);
+      const prepare = request("prepare", "textDocument/prepareRename", target);
+      const fix = request("fix", "textDocument/codeAction", {
+        textDocument: { uri }, range: { start: target.position, end: target.position },
+        context: { diagnostics: [] },
+      });
+      notify("textDocument/didChange", {
+        textDocument: { uri, version: 4 }, contentChanges: [{ text: "main = 0" }],
+      });
+      assert.equal((await prepare).result, null);
+      assert.equal((await fix).result, null);
+    });
     notify("textDocument/didSave", { textDocument: { uri }, text });
     await blockImport(slow, async () => {
       const pending = hover(3);

@@ -95,19 +95,20 @@ let capture ~files ~unsaved ~entry ~library_sources check =
     source;
   }
 
+let application ~collect ~library ~(files : Loader.files) ~entry =
+  match files.read entry with
+  | Error message -> Error (Input { path = entry; message })
+  | Ok source ->
+      Result.bind
+        (Loader.load ~library ~files ~path:entry ~source)
+        (Type_checker.check_program ~library ~occurrences:collect)
+      |> Result.map_error (fun d -> Diagnostic d)
+
 let check ~library ~files ~unsaved ~entry =
   capture ~files ~unsaved ~entry ~library_sources:None @@ fun files ->
-  let result =
-    match files.read entry with
-    | Error message -> Error (Input { path = entry; message })
-    | Ok source ->
-        Result.bind
-          (Loader.load ~library ~files ~path:entry ~source)
-          (Type_checker.check_program ~library ~occurrences:(fun file ->
-               file.path = entry))
-        |> Result.map_error (fun d -> Diagnostic d)
-  in
-  (library, result)
+  ( library,
+    application ~collect:(fun file -> file.path = entry) ~library ~files ~entry
+  )
 
 let read_library (files : Loader.files) sources =
   let ( let* ) = Result.bind in
@@ -130,6 +131,12 @@ let read_library (files : Loader.files) sources =
   in
   load [] sources.paths
 
+let checked_library ~library =
+  Result.bind
+    (Docs.Reference.library_files ~library)
+    (Type_checker.check_program ~library ~occurrences:(fun file ->
+         file.origin = Standard))
+
 let check_library ~sources ~files ~unsaved =
   capture ~files ~unsaved ~entry:sources.directory
     ~library_sources:(Some sources)
@@ -140,36 +147,33 @@ let check_library ~sources ~files ~unsaved =
       let open Docs.Reference in
       let ( let* ) = Result.bind in
       let result =
-        let* files = library_files ~library in
-        let* program =
-          Type_checker.check_program ~library
-            ~occurrences:(fun file -> file.origin = Standard)
-            files
-        in
+        let* program = checked_library ~library in
         let* _ = check_examples ~library program (of_library program) in
         Ok program
       in
       (library, Result.map_error (fun d -> Diagnostic d) result)
 
+let physical sources source =
+  (* Prepare the split once per module, not once per name in a table. *)
+  let translate = Hashtbl.create (List.length sources.paths) in
+  List.iter
+    (fun (name, path) ->
+      Option.iter
+        (fun source ->
+          Hashtbl.add translate
+            (Loader.standard_path name)
+            (Library_source.location ~path ~source))
+        (source path))
+    sources.paths;
+  fun (at : Location.t) ->
+    match Hashtbl.find_opt translate at.filename with
+    | None -> at
+    | Some physical -> physical at
+
 let location snapshot =
   match snapshot.library_sources with
   | None -> Fun.id
-  | Some sources -> (
-      (* Prepare the split once per module, not once per name in a table. *)
-      let translate = Hashtbl.create (List.length sources.paths) in
-      List.iter
-        (fun (name, path) ->
-          Option.iter
-            (fun source ->
-              Hashtbl.add translate
-                (Loader.standard_path name)
-                (Library_source.location ~path ~source))
-            (snapshot.source path))
-        sources.paths;
-      fun (at : Location.t) ->
-        match Hashtbl.find_opt translate at.filename with
-        | None -> at
-        | Some physical -> physical at)
+  | Some sources -> physical sources snapshot.source
 
 let entries snapshot (program : Type_checker.program) =
   match snapshot.library_sources with
@@ -215,6 +219,117 @@ let assist ~sources ~library ~files ~unsaved ~path ~offset =
         Assist.inspect ~library ~entry:(`File files) ~filename:path ~source
           ~start:0 ~offset
     | _ -> None
+
+module Refactor = Refactor
+
+let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
+  let exception Cancelled in
+  let current () = if cancelled () then raise Cancelled in
+  let configured path =
+    Option.fold ~none:false ~some:(fun s -> in_library s path) sources
+  in
+  let input path =
+    Filename.check_suffix path Loader.extension || configured path
+  in
+  let unsaved = List.filter (fun (path, _) -> input path) unsaved in
+  let files = overlay ~files ~unsaved in
+  (* A proposed rename and the original must see exactly the same imports.
+     Share reads only for the duration of this request. *)
+  let once f =
+    let inputs = Hashtbl.create 16 in
+    fun path ->
+      match Hashtbl.find_opt inputs path with
+      | Some input -> input
+      | None ->
+          current ();
+          let input = f path in
+          Hashtbl.add inputs path input;
+          input
+  in
+  let files = Loader.{ read = once files.read; list = once files.list } in
+  let source path = Result.to_option (files.read path) in
+  let project tree =
+    current ();
+    let directory =
+      match Filename.basename tree with
+      | "src" | "test" -> Filename.dirname tree
+      | _ -> tree
+    in
+    let paths, problem =
+      match project directory with
+      | Ok paths when tree = directory && List.mem "src" (files.list directory)
+        ->
+          ( paths,
+            Some
+              "This module is outside the project's `src/` tree; not all \
+               callers can be checked." )
+      | Ok paths -> (paths, None)
+      | Error reason -> ([], Some reason)
+    in
+    let open_files =
+      List.filter_map
+        (fun (path, _) ->
+          if
+            Option.is_some (child directory path)
+            && Filename.check_suffix path Loader.extension
+          then Some path
+          else None)
+        unsaved
+    in
+    ( List.sort_uniq String.compare (paths @ open_files)
+      |> List.filter (fun path -> not (configured path)),
+      problem )
+  in
+  let load ~changes entry =
+    current ();
+    let ( let* ) = Result.bind in
+    let files = overlay ~files ~unsaved:changes in
+    let explain = function
+      | Input { message; _ } -> message
+      | Diagnostic d -> d.message
+    in
+    let check result =
+      Result.map_error (fun (d : Diagnostics.t) -> d.message) result
+    in
+    let* library, program, physical, standard =
+      match sources with
+      | Some sources when in_library sources entry ->
+          let* library =
+            Result.map_error explain (read_library files sources)
+          in
+          let* program = check (checked_library ~library) in
+          let physical =
+            physical sources (fun path -> Result.to_option (files.read path))
+          in
+          Ok (library, program, physical, true)
+      | _ ->
+          let* program =
+            Result.map_error explain
+              (application
+                 ~collect:(fun file -> file.origin <> Standard)
+                 ~library ~files ~entry)
+          in
+          Ok (library, program, Fun.id, false)
+    in
+    current ();
+    let open Docs.Reference in
+    let pages = if standard then of_library program else of_program program in
+    let examples =
+      check (check_examples ~occurrences:true ~library program pages)
+      |> Result.map (List.map (fun (x : Type_checker.examples) -> x.file))
+    in
+    let* () = if standard then Result.map ignore examples else Ok () in
+    let files =
+      List.filter
+        (fun (m : Type_checker.checked) -> m.standard = standard)
+        program.modules
+    in
+    Ok Refactor.{ files; physical; examples }
+  in
+  if input path then
+    try Refactor.inspect ~path ~source ~project ~load run
+    with Cancelled -> None
+  else None
 
 module Outline = Outline
 

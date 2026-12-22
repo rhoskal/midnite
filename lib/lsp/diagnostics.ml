@@ -8,6 +8,19 @@ type t = publication Targets.t
 
 let empty = Targets.empty
 
+let diagnostic ?code ?relatedInformation severity range
+    (d : Common.Diagnostics.t) =
+  let message =
+    match d.hint with
+    | None -> d.message
+    | Some hint -> d.message ^ "\n\nhint: " ^ hint
+  in
+  Diagnostic.create ~source:"midnite" ~range ~severity ?code
+    ~message:(`String message) ?relatedInformation ()
+
+let warning range ({ rule; diagnostic = d } : Lint.finding) =
+  diagnostic ~code:(`String (Lint.id rule)) Warning range d
+
 let findings ~client (snapshot : Analysis.t) =
   let related =
     Lsp.Capabilities.publish_diagnostics_related_information_support client
@@ -19,13 +32,8 @@ let findings ~client (snapshot : Analysis.t) =
     let* location = locate (physical item.location) in
     Some (DiagnosticRelatedInformation.create ~location ~message:item.message)
   in
-  let convert ?code severity (d : Common.Diagnostics.t) =
+  let convert (d : Common.Diagnostics.t) =
     let* { Location.uri; range } = locate (physical d.location) in
-    let message =
-      match d.hint with
-      | None -> d.message
-      | Some hint -> d.message ^ "\n\nhint: " ^ hint
-    in
     let relatedInformation =
       if not related then None
       else
@@ -33,11 +41,7 @@ let findings ~client (snapshot : Analysis.t) =
         | [] -> None
         | items -> Some items
     in
-    let diagnostic =
-      Diagnostic.create ~source:"midnite" ~range ~severity ?code
-        ~message:(`String message) ?relatedInformation ()
-    in
-    Some (uri, diagnostic)
+    Some (uri, diagnostic ?relatedInformation Error range d)
   in
   match Analysis.lint snapshot with
   | Error (Input { path; _ }) when Filename.is_relative path -> []
@@ -52,12 +56,24 @@ let findings ~client (snapshot : Analysis.t) =
           ~message:(`String message) ()
       in
       [ (Lsp.Uri.of_path path, diagnostic) ]
-  | Error (Diagnostic d) -> Option.to_list (convert Error d)
+  | Error (Diagnostic d) -> Option.to_list (convert d)
   | Ok warnings ->
       List.filter_map
-        (fun ({ rule; diagnostic } : Lint.finding) ->
-          convert ~code:(`String (Lint.id rule)) Warning diagnostic)
+        (fun (finding : Lint.finding) ->
+          let* { Location.uri; range } =
+            locate (physical finding.diagnostic.location)
+          in
+          Some (uri, warning range finding))
         warnings
+
+let has_warning findings ~path ~range =
+  let uri = Lsp.Uri.of_path path in
+  List.exists
+    (fun (target, (d : Diagnostic.t)) ->
+      Lsp.Uri.compare uri target = 0
+      && d.severity = Some Warning
+      && Lsp.Range.overlaps range d.range ~touching:true)
+    findings
 
 let compare_diagnostics (a : Diagnostic.t) (b : Diagnostic.t) =
   match Lsp.Range.compare a.range b.range with

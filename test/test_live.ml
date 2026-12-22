@@ -144,6 +144,27 @@ let test_resolution () =
   publications "closed" [] (settle s);
   check bool "closed text forgotten" true (resolve use = `Resolved None)
 
+let test_warning_selection () =
+  let s = session () in
+  let needed col =
+    let point = Position.create ~line:0 ~character:col in
+    Checks.may_fix s.checks ~path:main
+      ~range:(Range.create ~start:point ~end_:point)
+  in
+  open_ s main "fun keep(x, y) = x\nmain = 0";
+  check bool "no current result yet" true (needed 12);
+  publications "warning" [ (main, 1) ] (settle s);
+  check bool "unused" true (needed 12);
+  check bool "used" false (needed 9);
+  edit s main 2 "fun keep(x, y) = y\nmain = 0";
+  check bool "don't reject an edit using the old check" true (needed 9);
+  ignore (finish s (run (job ~delayed:true s)));
+  check bool "updated" false (needed 12);
+  check bool "new warning" true (needed 9);
+  edit s main 3 "fun keep(x, y) = x + y\nmain = 0";
+  ignore (finish s (run (job ~delayed:true s)));
+  check bool "clean" false (needed 9)
+
 let test_affected_entries () =
   let s = session () in
   open_ s shape (area "41");
@@ -308,6 +329,8 @@ let () =
           test_case "stale errors and clears" `Quick test_stale_import;
           test_case "hovers and definitions reject stale checks of imports"
             `Quick test_resolution;
+          test_case "only skip fixes on a current check" `Quick
+            test_warning_selection;
           test_case "dependencies and directory lookups" `Quick
             test_affected_entries;
           test_case "watched files and failed reads" `Quick test_watched;

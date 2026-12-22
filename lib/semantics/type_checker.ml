@@ -3884,6 +3884,10 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
           | Ast.PatternField (field, _) ->
               Occurrences.record env.modules.occurrences field ~typ:ty
                 (Field (constructor.from_module, name.node))
+          | PatternPositional { node = PatternName field; _ }
+            when constructor.fields <> [] ->
+              Occurrences.record env.modules.occurrences field ~shorthand:true
+                (Field (constructor.from_module, name.node))
           | PatternPositional _ -> ());
           check_pattern ~in_binding env (Ast.pattern_argument_value argument) ty)
         env arguments argument_types
@@ -4924,14 +4928,20 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
              Printf.sprintf
                ": the value before the `|>` and %d between the parentheses"
                written));
-  (* A shorthand like [~width] or [Box(value)] is itself a use of the
-     variable. Only an explicit label has a token of its own. *)
+  (* In a shorthand like [~width] or [Box(value)] one token stands for
+     two bindings. The variable itself is recorded when checking the value. *)
   if Occurrences.enabled env.modules.occurrences then begin
     let label (argument : Ast.argument) typ =
       match (callee.node, argument) with
-      | Var fn, Named (name, value) when name.location <> value.location ->
+      | Var fn, Named (name, value) ->
           Occurrences.record env.modules.occurrences name ~typ
+            ~shorthand:(name.location = value.location)
             (Parameter fn.location)
+      | Constructor name, Positional { node = Var field; _ } ->
+          let c = Names.find name.node env.constructors in
+          if c.fields <> [] then
+            Occurrences.record env.modules.occurrences field ~shorthand:true
+              (Field (c.from_module, name.node))
       | Constructor name, Field (field, _) ->
           let c = Names.find name.node env.constructors in
           Occurrences.record env.modules.occurrences field ~typ
@@ -5159,6 +5169,9 @@ and infer_update env (update : Ast.expr) (callee : Ast.expr) (from : Ast.expr)
       (match change with
       | Field (field, _) ->
           Occurrences.record env.modules.occurrences field ~typ:expected
+            (Field (constructor.from_module, name))
+      | Positional { node = Var field; _ } ->
+          Occurrences.record env.modules.occurrences field ~shorthand:true
             (Field (constructor.from_module, name))
       | _ -> ());
       let actual = infer ~expected env value in
@@ -7557,6 +7570,7 @@ type value_type = {
 type occurrence = {
   name : string Ast.located;
   definition : Location.t;
+  shorthand : Location.t option;
   value : value_type option;
 }
 
@@ -7588,6 +7602,12 @@ type checked = {
   text_orderings : Location.t list;
   field_reads : (Location.t * int) list;
 }
+
+let bool_functions (file : checked) =
+  List.filter_map
+    (function
+      | name, Function (_, _, Named ("Bool", [])) -> Some name | _ -> None)
+    file.types
 
 type printed_constructor = {
   carried : string;
@@ -8074,10 +8094,11 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       }
     in
     Occurrences.map
-      (fun (item : Occurrences.item) ->
+      (fun ~shorthand (item : Occurrences.item) ->
         {
           name = item.name;
           definition = item.definition;
+          shorthand;
           value = Option.map (freeze item) item.typ;
         })
       occurrences
@@ -8393,9 +8414,14 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
 
 let check_files ~occurrences ~library (files : Loader.file list) finish =
   let library = Name_set.of_list (List.map fst library) in
-  let sources = lazy (Occurrences.sources files) in
-  let collect ~entry file =
-    if occurrences ~entry file then Occurrences.create (Lazy.force sources) file
+  let sources =
+    lazy
+      (Occurrences.sources
+         (List.map (fun (f : Loader.file) -> (f.name, f.program)) files))
+  in
+  let collect ~entry (file : Loader.file) =
+    if occurrences ~entry file then
+      Occurrences.create (Lazy.force sources) file.name file.program
     else Occurrences.disabled
   in
   let rec check interfaces checked = function
@@ -8529,8 +8555,16 @@ type examples = {
    it imports just the module being documented. For --library the client is
    the one that imports the whole library, so an example can use two of its
    modules together, both under their full names. *)
-let check_examples ~library (program : program) ~module_name
-    (examples : Ast.expr list) =
+let check_examples ?(occurrences = false) ~library (program : program)
+    ~module_name (examples : Ast.expr list) =
+  let sources =
+    lazy
+      (Occurrences.sources
+         (List.filter_map
+            (fun (file : checked) ->
+              Option.map (fun syntax -> (file.name, syntax)) file.syntax)
+            program.modules))
+  in
   let client =
     if List.mem_assoc module_name library then List.map fst library
     else [ module_name ]
@@ -8574,31 +8608,37 @@ let check_examples ~library (program : program) ~module_name
           }
     in
     let imports = by_default @ List.filter_map plain client in
+    let syntax =
+      {
+        Ast.header = None;
+        imports;
+        types = [];
+        effects = [];
+        capabilities = [];
+        implementations = [];
+        foreign = [];
+        declarations =
+          [
+            Ast.mk example.location
+              (Ast.Value
+                 {
+                   doc = None;
+                   name = Ast.mk example.location name;
+                   annotation = None;
+                   body = example;
+                 });
+          ];
+        eof = example.location;
+      }
+    in
+    let occurrences =
+      if occurrences then Occurrences.create (Lazy.force sources) None syntax
+      else Occurrences.disabled
+    in
     let env, _, evidence, _ =
-      check_declarations ~example_of:module_name
+      check_declarations ~example_of:module_name ~occurrences
         ~standard:(Name_set.of_list (List.map fst library))
-        ~interfaces:program.interfaces
-        {
-          Ast.header = None;
-          imports;
-          types = [];
-          effects = [];
-          capabilities = [];
-          implementations = [];
-          foreign = [];
-          declarations =
-            [
-              Ast.mk example.location
-                (Ast.Value
-                   {
-                     doc = None;
-                     name = Ast.mk example.location name;
-                     annotation = None;
-                     body = example;
-                   });
-            ];
-          eof = example.location;
-        }
+        ~interfaces:program.interfaces syntax
     in
     (match Names.find_opt name env.names with
     | Some { binding = Value scheme; _ } -> (
@@ -8672,7 +8712,19 @@ let check_examples ~library (program : program) ~module_name
       file =
         {
           syntax = None;
-          occurrences = [];
+          occurrences =
+            List.concat_map
+              (fun (env : env) ->
+                Occurrences.map
+                  (fun ~shorthand (item : Occurrences.item) ->
+                    {
+                      name = item.name;
+                      definition = item.definition;
+                      shorthand;
+                      value = None;
+                    })
+                  env.modules.occurrences)
+              envs;
           name = None;
           standard = false;
           imports;

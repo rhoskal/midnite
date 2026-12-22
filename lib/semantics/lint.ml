@@ -71,13 +71,7 @@ let unused_parameters owner params body =
 
 let check (file : Type_checker.checked) =
   let predicates = ref [] and unused = ref [] in
-  let bool_functions =
-    List.filter_map
-      (function
-        | name, Type_checker.Function (_, _, Named ("Bool", [])) -> Some name
-        | _ -> None)
-      file.types
-  in
+  let bool_functions = Type_checker.bool_functions file in
   let signature scope (name : string Ast.located) =
     let returns_bool =
       match scope with

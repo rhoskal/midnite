@@ -92,6 +92,23 @@ val assist :
     Only a member of [sources] uses the library under development. This separate
     query never changes a check or its diagnostics. *)
 
+module Refactor = Refactor
+
+val refactor :
+  sources:library_sources option ->
+  library:(string * string) list ->
+  files:Loader.files ->
+  unsaved:(string * string) list ->
+  path:string ->
+  project:(string -> (string list, string) result) ->
+  cancelled:(unit -> bool) ->
+  (Refactor.t -> 'a option) ->
+  'a option
+(** Run a query on checked inputs only. Share the current overlay and captured
+    disk reads with any check of proposed edits. [project root] must list the
+    sources and tests under a project root or say why it cannot. It is called
+    only when other clients may use the name. Nothing is written. *)
+
 module Outline = Outline
 
 type occurrence = {

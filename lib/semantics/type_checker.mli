@@ -269,6 +269,9 @@ type occurrence = {
   name : string Ast.located;  (** Just the name, without the qualifier. *)
   definition : Location.t;
       (** The declaration token in the defining file, never the import. *)
+  shorthand : Location.t option;
+      (** In [~x] or a named field written as [Box(x)], the declaration of the
+          label in addition to the binding of [x] itself. *)
   value : value_type option;
       (** The type at this use after inference, for a term or a binding. *)
 }
@@ -367,6 +370,10 @@ type checked = {
 }
 (** A file that passed type checking. Every type in it is named the way the file
     would write it. *)
+
+val bool_functions : checked -> string list
+(** Top-level functions with an immediate [Bool] result, including operations
+    and foreign functions. See [bool_locals] for local helpers. *)
 
 type printed_constructor = {
   carried : string;
@@ -532,6 +539,7 @@ type examples = {
     checking. *)
 
 val check_examples :
+  ?occurrences:bool ->
   library:(string * string) list ->
   program ->
   module_name:string ->
@@ -540,7 +548,8 @@ val check_examples :
 (** [check_examples ~library program ~module_name examples] type checks the
     examples of the doc comments of a module of [program], each an expression,
     in order, and gives them back as a file that can be compiled. [library] is
-    the one that the program was checked with.
+    the one that the program was checked with. With [~occurrences:true] the file
+    includes resolved names in the original doc comments, without types.
 
     An example is checked the way a file that uses the module would have it:
     with what every file has without an import, and with the module itself as a

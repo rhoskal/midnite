@@ -13,7 +13,7 @@ let parameters_of sources at params = Hashtbl.replace sources.params at params
 
 (* Keys here are program-wide names, not the spelling at a use. In particular
    [Box], [B.Box] and [Geometry.Box.Box] can all denote the same constructor. *)
-let sources files =
+let sources programs =
   let sites =
     {
       headers = Hashtbl.create 16;
@@ -23,10 +23,9 @@ let sources files =
       params = Hashtbl.create 64;
     }
   in
-  let file (file : Loader.file) =
-    let program = file.program in
+  let file (own, (program : Ast.program)) =
     let member (name : string Ast.located) =
-      Hashtbl.replace sites.members (file.name, name.node) name.location
+      Hashtbl.replace sites.members (own, name.node) name.location
     in
     let fn (name : string Ast.located) params =
       member name;
@@ -42,7 +41,7 @@ let sources files =
         member d.name;
         List.iter
           (fun (c : Ast.constructor_decl) ->
-            Hashtbl.replace sites.constructors (file.name, c.name.node)
+            Hashtbl.replace sites.constructors (own, c.name.node)
               c.name.location;
             List.iter
               (fun (f : Ast.field_decl) ->
@@ -72,7 +71,7 @@ let sources files =
         | Value { name; _ } -> member name)
       program.declarations
   in
-  List.iter file files;
+  List.iter file programs;
   sites
 
 type item = {
@@ -90,6 +89,7 @@ type collection = {
   own : string option;
   enclosing : (string * Types.t) list;
   items : (Location.t, item) Hashtbl.t;
+  labels : (Location.t, Location.t) Hashtbl.t;
 }
 
 type t = collection option
@@ -129,10 +129,11 @@ let constructor_at t ~from name =
       Hashtbl.find_opt c.sources.constructors
         (owner c.own from, unqualified name))
 
-let record ?typ ?(asked = []) t (name : string Ast.located) target =
+let record ?typ ?(asked = []) ?(shorthand = false) t (name : string Ast.located)
+    target =
   match t with
   | None -> ()
-  | Some { sources; own; items; enclosing } ->
+  | Some { sources; own; items; enclosing; labels } ->
       let key = unqualified name.node in
       let label at = Hashtbl.find_opt sources.fields (at, key) in
       let definition =
@@ -155,15 +156,19 @@ let record ?typ ?(asked = []) t (name : string Ast.located) target =
       (* A signature can be checked more than once, but its tokens occur once. *)
       Option.iter
         (fun definition ->
-          let params = Hashtbl.find_opt sources.params definition in
-          let name =
-            match target with Module _ -> name | _ -> { name with node = key }
-          in
-          let recursive =
-            match target with Recursive _ -> true | _ -> false
-          in
-          Hashtbl.replace items name.location
-            { name; definition; typ; asked; recursive; params; enclosing })
+          if shorthand then Hashtbl.replace labels name.location definition
+          else
+            let params = Hashtbl.find_opt sources.params definition in
+            let name =
+              match target with
+              | Module _ -> name
+              | _ -> { name with node = key }
+            in
+            let recursive =
+              match target with Recursive _ -> true | _ -> false
+            in
+            Hashtbl.replace items name.location
+              { name; definition; typ; asked; recursive; params; enclosing })
         definition
 
 let declare ?typ t (name : string Ast.located) =
@@ -172,16 +177,21 @@ let declare ?typ t (name : string Ast.located) =
 let parameters t at params =
   Option.iter (fun c -> parameters_of c.sources at params) t
 
-let create sources (file : Loader.file) =
+let create sources own (program : Ast.program) =
   let t =
-    Some { sources; own = file.name; items = Hashtbl.create 64; enclosing = [] }
+    Some
+      {
+        sources;
+        own;
+        items = Hashtbl.create 64;
+        labels = Hashtbl.create 8;
+        enclosing = [];
+      }
   in
   let exposing from =
     List.iter (fun item -> record t (Ast.exposed_name item) (Member from))
   in
-  Option.iter
-    (fun (h : Ast.header) -> exposing None h.exposing)
-    file.program.header;
+  Option.iter (fun (h : Ast.header) -> exposing None h.exposing) program.header;
   List.iter
     (fun (i : Ast.import) ->
       if not i.by_default then begin
@@ -190,11 +200,15 @@ let create sources (file : Loader.file) =
         Option.iter (fun alias -> record t alias module_) i.alias;
         exposing (Some i.module_name.node) i.exposing
       end)
-    file.program.imports;
+    program.imports;
   t
 
 let find t at = Option.bind t (fun c -> Hashtbl.find_opt c.items at)
 
 let map f = function
   | None -> []
-  | Some c -> Hashtbl.fold (fun _ item acc -> f item :: acc) c.items []
+  | Some c ->
+      Hashtbl.fold
+        (fun at item acc ->
+          f ~shorthand:(Hashtbl.find_opt c.labels at) item :: acc)
+        c.items []
