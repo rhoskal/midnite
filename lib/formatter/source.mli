@@ -1,4 +1,4 @@
-(** The concrete parts of a successful parse, in the order they were written. *)
+(** The concrete parts of a successful parse, in printing order. *)
 
 open Frontend
 
@@ -21,18 +21,18 @@ type item = {
 (** [separated] records a blank immediately before the token, after any notes.
     Trailing comments belong to the token on their own line. *)
 
-type t = private {
-  program : Ast.program;
-  items : item array;
-  newline : string;
-  inserted_bar : bool;
-}
+type t = private { program : Ast.program; items : item array; newline : string }
 
-val parse : filename:string -> string -> (t, Common.Diagnostics.t) result
-(** Retain every token through EOF. Complete the optional first bar of each sum
-    type, keeping comments before the first constructor before its bar. *)
+val parse :
+  filename:string ->
+  [ `Original | `Candidate ] ->
+  string ->
+  (t, Common.Diagnostics.t) result
+(** Retain every token through EOF. For the original, order module exports with
+    their comments and complete the optional first bar of each sum type. A
+    candidate must already have that exact tree and token sequence: read it as
+    written. *)
 
 val same_spelling : t -> t -> bool
 (** Compare token bytes, order, comment gaps and roles, and documentation
-    including protected margins. The second source must actually contain any
-    required initial bars. *)
+    including protected margins. *)

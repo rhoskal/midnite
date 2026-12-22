@@ -215,6 +215,10 @@ let cmd =
         "Without options, format files in place. Check every input before \
          replacing any. No module loading, type checking or code execution.";
       `P
+        "Module headers list capitalised names first, then values, each in \
+         alphabetical order. Reference pages and tests follow header order. \
+         Imports and declarations keep their order.";
+      `P
         "With no paths, use the current directory. A project selects src/ (or \
          the project directory if absent) and test/. Include visible .nite \
          files and descend into directories beginning with an ASCII capital \

@@ -11,12 +11,7 @@ type item = {
   trailing : string option;
 }
 
-type t = {
-  program : Ast.program;
-  items : item array;
-  newline : string;
-  inserted_bar : bool;
-}
+type t = { program : Ast.program; items : item array; newline : string }
 
 let newline source =
   let rec loop start =
@@ -100,15 +95,80 @@ let item source previous (written : Parser.written) trailing =
   let separated = token.location.position.line > previous + 1 in
   { token; leading; separated; trailing }
 
-let collect source (program : Ast.program) tokens =
+(* An export owns the inside of both delimiters around it: from just after
+   [(] or [,] up to the next [,] or [)]. A comment in [x, # ...] goes with
+   [x], though, even when [x] becomes the last name and loses its comma. *)
+type export = {
+  exposed : Ast.exposed;
+  before : string option;
+  tokens : item array;
+  delimiter : item;
+}
+
+let order_exports items (header : Ast.header) =
+  let left =
+    Option.get (Array.find_index (fun x -> x.token.kind = LParen) items)
+  in
+  let read left exposed =
+    let location =
+      match exposed with
+      | Ast.ExposedValue n -> n.location
+      | ExposedUpper { location; _ } -> location
+    in
+    let rec find_last i =
+      if items.(i).token.location.span.stop = location.span.stop then i
+      else find_last (i + 1)
+    in
+    let last = find_last (left + 1) in
+    let right = last + 1 in
+    let final = items.(last) and delimiter = items.(right) in
+    let line item = item.token.location.position.line in
+    if
+      delimiter.token.kind = Comma
+      && delimiter.trailing <> None
+      && line delimiter = line final
+    then begin
+      items.(last) <- { final with trailing = delimiter.trailing };
+      items.(right) <- { delimiter with trailing = None }
+    end;
+    let before = items.(left).trailing in
+    let tokens = Array.sub items (left + 1) (last - left) in
+    (right, { exposed; before; tokens; delimiter = items.(right) })
+  in
+  let _, exports = List.fold_left_map read left header.exposing in
+  (* Capital letters precede both [_] and lowercase letters in ASCII. The
+     key excludes [(..)]. Keep duplicates, in order, for the checker. *)
+  let name x = (Ast.exposed_name x.exposed).node in
+  let ordered =
+    List.stable_sort (fun a b -> String.compare (name a) (name b)) exports
+  in
+  (* Delimiter tokens stay in order. Fill their two sides independently so
+     even the first and last exports can change places. *)
+  let write left slot x =
+    items.(left) <- { (items.(left)) with trailing = x.before };
+    let n = Array.length x.tokens in
+    Array.blit x.tokens 0 items (left + 1) n;
+    let right = left + n + 1 in
+    items.(right) <-
+      {
+        slot.delimiter with
+        leading = x.delimiter.leading;
+        separated = x.delimiter.separated;
+      };
+    right
+  in
+  ignore (List.fold_left2 write left exports ordered);
+  { header with exposing = List.map (fun x -> x.exposed) ordered }
+
+let collect role source (program : Ast.program) tokens =
   let sums = Hashtbl.create 8 in
-  List.iter
-    (fun (ty : Ast.type_decl) ->
-      match ty.constructors with
-      | first :: _ :: _ -> Hashtbl.add sums first.name.location.span.start ()
-      | _ -> ())
-    program.types;
-  let inserted = ref false in
+  if role = `Original then
+    List.iter
+      (fun (ty : Ast.type_decl) ->
+        match ty.constructors with
+        | first :: _ :: _ -> Hashtbl.add sums first.name.location.span.start ()
+        | _ -> ())
+      program.types;
   let rec loop rev previous = function
     | [] -> Array.of_list (List.rev rev)
     | written :: rest ->
@@ -128,7 +188,6 @@ let collect source (program : Ast.program) tokens =
           | prior :: _
             when prior.token.kind <> Token.Bar
                  && Hashtbl.mem sums location.span.start ->
-              inserted := true;
               let token = { Token.kind = Bar; lexeme = "|"; location } in
               { current with leading = []; separated = false }
               :: { current with token; trailing = None }
@@ -138,13 +197,19 @@ let collect source (program : Ast.program) tokens =
         loop rev last rest
   in
   let items = loop [] 0 tokens in
-  { program; items; newline = newline source; inserted_bar = !inserted }
+  let program =
+    match (role, program.header) with
+    | `Original, Some header ->
+        { program with header = Some (order_exports items header) }
+    | _ -> program
+  in
+  { program; items; newline = newline source }
 
-let parse ~filename source =
+let parse ~filename role source =
   let ( let* ) = Result.bind in
   let* () = Diagnostics.catch (fun () -> utf8 ~filename source) in
   let* program, tokens = Parser.parse_written ~filename source in
-  Ok (collect source program tokens)
+  Ok (collect role source program tokens)
 
 let same_spelling original candidate =
   let same_note a b = a.text = b.text in
@@ -154,6 +219,5 @@ let same_spelling original candidate =
     && a.trailing = b.trailing
     && List.equal same_note a.leading b.leading
   in
-  (not candidate.inserted_bar)
-  && Array.length original.items = Array.length candidate.items
+  Array.length original.items = Array.length candidate.items
   && Array.for_all2 same_item original.items candidate.items

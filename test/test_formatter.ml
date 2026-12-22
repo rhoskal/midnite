@@ -74,6 +74,77 @@ fun each(inputs, check) =
         walk(inputs, ~index = 0)
 |}
 
+let exports () =
+  expect
+    {|## Some tools.
+module Tools.Box exposing (map2, Write(..), empty?, Boxed, map10, Box( .. ), map, Comparable(..), empty, _size)
+import Zebra exposing (z, Tree(..), a)
+import Alpha as A exposing (last, first)
+z = 1
+type Box = Full | Empty
+a = 2|}
+    {|## Some tools.
+module Tools.Box exposing
+    ( Box(..)
+    , Boxed
+    , Comparable(..)
+    , Write(..)
+    , _size
+    , empty
+    , empty?
+    , map
+    , map10
+    , map2
+    )
+
+import Zebra exposing (z, Tree(..), a)
+import Alpha as A exposing (last, first)
+
+
+z = 1
+
+
+type Box =
+    | Full
+    | Empty
+
+
+a = 2
+|};
+  (* A duplicate is a checker error, not an invitation to merge the names. *)
+  expect "module M exposing (x, T(..), T, x)"
+    {|module M exposing
+    ( T(..)
+    , T
+    , x
+    , x
+    )
+|}
+
+let export_comments () =
+  expect
+    {|module Shapes exposing ( # the last value
+    zoom, # scale the shape
+    # all shapes
+    Shape(..)
+    , area # in square metres
+    , # a colour
+    Colour
+    # opaque
+) # exports|}
+    {|module Shapes exposing
+    ( # a colour
+      Colour
+      # opaque
+    ,
+      # all shapes
+      Shape(..)
+    , area # in square metres
+    , # the last value
+      zoom # scale the shape
+    ) # exports
+|}
+
 let starter () =
   expect
     {|module Greeting exposing (hello)
@@ -565,6 +636,14 @@ let refuse () =
       ("a=1 # hi", "a = 1\n# hi\n");
       ("a=[1, # first\n2]", "a =\n    [ 1 # first\n    , 2\n    ]\n");
       ("a=1 type T=T", "type T = T\n\n\na = 1\n");
+      ( "module M exposing (z, A)",
+        "module M exposing\n    ( z\n    , A\n    )\n" );
+      ( "module M exposing (z, A(..))",
+        "module M exposing\n    ( A\n    , z\n    )\n" );
+      ("module M exposing (x, x)", "module M exposing\n    ( x\n    )\n");
+      ( "module M exposing (z, # z\nA)",
+        "module M exposing\n    ( A # z\n    , z\n    )\n" );
+      ("import M exposing (z, A)", "import M exposing (A, z)\n");
       ("  ## Text.  \nx=1", "## Text.\nx = 1\n");
       ( {|## A page.
 ## ```
@@ -593,7 +672,7 @@ x = 1
 
 let variants () =
   let source =
-    {|module M exposing (A(..), f)
+    {|module M exposing (f, A(..), b, Z(..))
 import X as Y exposing (T)
 type A<a>=B(a) | C
 fun f(p,~x)=let Ok(y)<-read(x) z=f(y,~x=x) in match [p,z] |> next() with | B(a)::rest -> a + y * 3 | _ -> if x then z else -1 end|}
@@ -674,6 +753,7 @@ let () =
       ( "layout",
         [
           test "whole module" table;
+          test "order module exports only" exports;
           test "starter" starter;
           test "pipelines" steps;
           test "bindings" bindings;
@@ -688,6 +768,7 @@ let () =
       ( "safety",
         [
           test "comments" comments;
+          test "comments travel with exports" export_comments;
           test "doc comments follow their declaration" doc_margins;
           test "verbatim regions" protected_text;
           test "refuse unsafe output" refuse;

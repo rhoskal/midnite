@@ -3,7 +3,7 @@ open Common
 type error = Input of Diagnostics.t | Internal of string
 
 let check ~filename original text =
-  match Source.parse ~filename text with
+  match Source.parse ~filename `Candidate text with
   | Error d ->
       Error
         (Internal
@@ -20,7 +20,7 @@ let check ~filename original text =
 
 let with_source ~filename source f =
   try
-    match Source.parse ~filename source with
+    match Source.parse ~filename `Original source with
     | Error problem -> Error (Input problem)
     | Ok original -> f original
   with

@@ -55,6 +55,8 @@ fun each(inputs, check) =
         walk(inputs, ~index = 0)
 ```
 
+The header is an index. Alphabetise types, constraints and effect groups together, then values and functions. Here `each` precedes `row` in the header, but `row` is still defined first. Imports and their `exposing` lists keep their written order.
+
 ### Where a paragraph begins
 
 I tried the same control flow in elm-format 0.8.8. It puts two empty lines between definitions, one between case arms, one between local bindings and one before `else`. We tried all four in Midnite. Compare [File.error_path](../../stdlib/File.nite) with the `Error` type just above it. With one row per case, the two lists of constructors have the same outline.
@@ -501,7 +503,7 @@ fun start() =
 program = Cli.program(start)
 ```
 
-`with` separates `|>` from `|`. `program` needs no second line. Imports are the opposite of the module header: keep an import's `exposing (Span)` on the line if it fits; only a long list gets the header treatment. Never alphabetise either list. An export list is a table of contents, including the order of the generated reference and examples.
+`with` separates `|>` from `|`. `program` needs no second line. Imports are the opposite of the module header: keep an import's `exposing (Span)` on the line if it fits; only a long list gets the header treatment. The first proposal kept both lists in source order. The [current layout](#reading-in-paragraphs) alphabetises the module header, which also sets the order of the generated reference and examples.
 
 ## Indent and width
 

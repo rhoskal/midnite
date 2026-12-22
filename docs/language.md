@@ -89,13 +89,20 @@ Short lists fit on one line. Vertical lists and `exposing` put commas first;
 parameters and arguments put them last, except that the final item has no
 comma. See the [layout examples](formatter/visual-guide.md#reading-in-paragraphs).
 
-Formatting preserves source order, explicit parentheses, literal spellings
-and comments. It aligns `##` with the declaration it documents, without
-changing the text after `##`. It keeps uneven margins when a multiline
-string could depend on them. It doesn't reflow examples or reindent the
-inside of a multiline string. Such text can extend past the target. An
-optional first `|` is added to a type with several constructors. A file
-using CRLF keeps it; otherwise the formatter generates LF.
+In a module header, `midnite fmt` sorts the `exposing` list in two
+alphabetical groups: types, constraints and effect groups first, then
+values and functions. `(..)` and comments move with the name. For example,
+`exposing (row, Row(..), each)` becomes `Row(..)`, `each`, `row`, one per line.
+[Reference pages](#doc-comments) and [tests](#tests) follow header order.
+Imports, including their `exposing` lists, and declarations stay in place.
+
+Formatting preserves explicit parentheses, literal spellings and comments.
+It aligns `##` with the declaration it documents, without changing the
+text after `##`. It keeps uneven margins when a multiline string could
+depend on them. It doesn't reflow examples or reindent the inside of a
+multiline string. Such text can extend past the target. The formatter adds
+the optional first `|` to a type with several constructors. A file using
+CRLF keeps it; otherwise the formatter generates LF.
 
 `--check` exits 0 when clean and 1 for differences. Invalid input or an I/O
 error gives 123, incorrect command usage 124, and an internal failure 125.
@@ -1652,8 +1659,8 @@ For the [shape module](#files-and-modules), put this in
 
 ```midnite
 module Geometry.ShapeTest exposing
-    ( square
-    , rectangle
+    ( rectangle
+    , square
     )
 
 import Geometry.Shape as Shape

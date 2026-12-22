@@ -98,8 +98,10 @@ let take c text =
   next c
 
 let through c (location : Location.t) =
+  (* After ordering exports the token after [T(..)] can come from earlier
+     in the file. Stop at the last token of the span itself. *)
   let rec go p =
-    if (peek c).location.span.start >= location.span.stop then p
+    if c.items.(c.at - 1).token.location.span.stop >= location.span.stop then p
     else go (p ++ next c)
   in
   go (next c)
@@ -151,11 +153,11 @@ let conventional (first, rest) =
       else prev ++ comma +/ x)
     first rest
 
-let leading left (first, rest) right =
+let leading ?(separator = Fun.id) left (first, rest) right =
   let first_gap = D.choose ~flat:D.empty ~broken:D.space in
   let first = join first_gap left (nest 2 first) in
-  let row prev (comma, x) = join cut prev comma +^ nest 2 x in
-  join cut (List.fold_left row first rest) right
+  let row prev (comma, x) = join cut prev (separator comma) +^ nest 2 x in
+  join cut (List.fold_left row first rest) (separator right)
 
 (* A comma with a trailing comment must stay on the preceding line. Use
    conventional separators for this group rather than crossing the comment. *)
@@ -586,14 +588,22 @@ let implementation c (impl : implementation) =
 
 let exposing c ~header start = function
   | [] -> start
-  | names ->
+  | first :: rest as names ->
       let head = start +^ take c "exposing" in
       let exposed = function
         | ExposedValue _ -> next c
         | ExposedUpper { location; _ } -> through c location
       in
-      let names = delimited ~rows:true ~auto:false c "(" ")" exposed names in
-      if header then head +| indent names else group (head +/ indent names)
+      if header then
+        (* A note before a separator finishes the preceding export. A comment
+           on a leading comma introduces the next one. *)
+        let separator p = { p with before = Option.map (D.nest 2) p.before } in
+        let left = take c "(" in
+        let items = separated c exposed first rest in
+        head +| indent (leading ~separator left items (take c ")"))
+      else
+        let names = delimited ~rows:true ~auto:false c "(" ")" exposed names in
+        group (head +/ indent names)
 
 let header c (h : header) =
   let keyword = take c "module" in

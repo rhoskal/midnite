@@ -2,4 +2,4 @@
     their roles. *)
 
 val print : Source.t -> string
-(** Consume the concrete source in order and render one whole file. *)
+(** Consume the prepared tokens in order and render one whole file. *)

@@ -130,6 +130,29 @@ silently replaced via a writable parent.
   $ find . -name '.midnite-fmt-*'
   $ chmod 644 src/C.nite
 
+The only edit here is the order of the exports. Checking leaves the suite
+in its original run order. Formatting changes the header, not the definitions.
+
+  $ printf '%s\n' 'module NumbersTest exposing' '    ( two' '    , one' '    )' '' \
+  >   'import Test' '' '' \
+  >   'fun two() =' '    Test.equal(1 + 1, ~expected = 2)' '' '' \
+  >   'fun one() =' '    Test.equal(2 - 1, ~expected = 1)' >test/NumbersTest.nite
+  $ midnite fmt --check test/NumbersTest.nite
+  test/NumbersTest.nite
+  [1]
+  $ midnite test --list test/NumbersTest.nite
+  NumbersTest.two
+  NumbersTest.one
+  $ midnite fmt test/NumbersTest.nite
+  Formatted test/NumbersTest.nite
+  $ midnite fmt --check test/NumbersTest.nite
+  $ midnite test --list test/NumbersTest.nite
+  NumbersTest.one
+  NumbersTest.two
+  $ grep '^fun' test/NumbersTest.nite
+  fun two() =
+  fun one() =
+
 An executable example whose meaning depends on the indentation before ##.
 
   $ cat >Margin.nite <<'EOF'
