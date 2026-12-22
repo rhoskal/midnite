@@ -77,17 +77,8 @@ other directories such as `scripts/` explicitly. Overlapping paths select a
 file once. No symbolic links are followed.
 
 The formatter uses one style, with four spaces per step and an 88-character
-target including indentation. Two empty lines separate top-level declarations.
-Inside a `let`, one empty line separates a local `fun` from its neighbours.
-Other bindings follow one another without gaps, as do the branches of an
-`if`, `match` or `handle`.
-
-Each arm of a `match` or `handle` starts on a new line. The answer stays
-beside `->` when the whole arm fits. Otherwise it starts one step below,
-without changing the other arms. A pipeline always gets one line per stage.
-Short lists fit on one line. Vertical lists and `exposing` put commas first;
-parameters and arguments put them last, except that the final item has no
-comma. See the [layout examples](formatter/visual-guide.md#reading-in-paragraphs).
+target including indentation. See [Support.Table](../test/Support/Table.nite)
+for a complete example.
 
 In a module header, `midnite fmt` sorts the `exposing` list in two
 alphabetical groups: types, constraints and effect groups first, then

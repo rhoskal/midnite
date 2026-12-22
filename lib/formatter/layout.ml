@@ -161,7 +161,8 @@ let leading ?(separator = Fun.id) left (first, rest) right =
 
 (* A comma with a trailing comment must stay on the preceding line. Use
    conventional separators for this group rather than crossing the comment. *)
-let delimited ?(rows = false) ?(auto = true) c left right print items =
+let delimited ?(leading_commas = false) ?(fit_independently = true) c left right
+    print items =
   let left = take c left in
   let close () =
     let p = take c right in
@@ -174,17 +175,21 @@ let delimited ?(rows = false) ?(auto = true) c left right print items =
       let right = close () in
       let layout =
         if
-          rows && left.after = None && first.before = None
+          leading_commas && left.after = None && first.before = None
           && List.for_all
                (fun (comma, x) -> comma.after = None && x.before = None)
                rest
         then leading left items right
         else surrounded left (conventional items) right
       in
-      if auto then group layout else layout
+      if fit_independently then group layout else layout
 
-let parameters ?auto c print xs = delimited ?auto c "(" ")" print xs
-let brackets c print xs = delimited ~rows:true c "[" "]" print xs
+let parameters ?fit_independently c print xs =
+  delimited ?fit_independently c "(" ")" print xs
+
+(* A newline may be one we inserted ourselves. Deleting the item that made
+   a list overflow should undo the wrap. *)
+let brackets c print xs = delimited ~leading_commas:true c "[" "]" print xs
 
 let applied c name print = function
   | [] -> name
@@ -255,7 +260,7 @@ let where_clause c bounds = clause c "where" (bound c) bounds
 let signature c ~defined params uses result bounds =
   let keyword = take c "fun" in
   let head = keyword +^ next c in
-  let arguments = parameters ~auto:false c (param c) params in
+  let arguments = parameters ~fit_independently:false c (param c) params in
   let uses = uses_clause c uses in
   let result =
     Option.map
@@ -602,7 +607,10 @@ let exposing c ~header start = function
         let items = separated c exposed first rest in
         head +| indent (leading ~separator left items (take c ")"))
       else
-        let names = delimited ~rows:true ~auto:false c "(" ")" exposed names in
+        let names =
+          delimited ~leading_commas:true ~fit_independently:false c "(" ")"
+            exposed names
+        in
         group (head +/ indent names)
 
 let header c (h : header) =
