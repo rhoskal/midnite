@@ -39,3 +39,7 @@ val check :
     Use the same spelling for paths throughout: absolute or relative to the same
     directory, with exact case and no aliases such as [..]. Paths are not
     resolved through the file system. *)
+
+val lint : t -> (Lint.finding list, error) result
+(** Lint just the checked entry, not its imports. If checking failed, return the
+    original error instead of lint findings. *)

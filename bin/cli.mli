@@ -4,6 +4,10 @@
 val extension : string
 (** The file extension of Midnite source files, including the dot. *)
 
+val files : Frontend.Loader.files
+(** The compiler's backing files. Read bytes without translating line endings
+    and treat inaccessible directories as empty. *)
+
 val source_file : string Cmdliner.Term.t
 (** A required positional argument naming an existing Midnite source file. *)
 

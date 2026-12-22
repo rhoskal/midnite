@@ -210,6 +210,19 @@ let test_related () =
       check_location snapshot "src/Shape.nite:1:8" "Shape" other.location
   | _ -> fail "expected the module declaration that conflicts with the alias"
 
+let test_lint_entry () =
+  let unsaved =
+    [
+      (shape, area "41" ^ "fun ignored(n) = True\n");
+      (main, caller ^ "fun positive(n) = n > 0\n");
+    ]
+  in
+  let snapshot = analyze ~unsaved main in
+  match Analysis.lint snapshot with
+  | Ok [ { rule = Predicate_suffix; diagnostic } ] ->
+      check_location snapshot "src/Main.nite:3:5" "positive" diagnostic.location
+  | _ -> fail "expected only the entry's predicate warning"
+
 let test_standard_source () =
   let library = [ ("Int", "module Int exposing (zero)\nzero = 1 + \"é\"") ] in
   let snapshot = analyze ~library main in
@@ -248,6 +261,7 @@ let () =
             test_unsaved_dependency;
           test_case "a new import below a new directory" `Quick test_new_module;
           test_case "a dotted entry without main" `Quick test_module_entry;
+          test_case "lint only the selected entry" `Quick test_lint_entry;
           test_case "unsaved directories keep their case" `Quick
             test_case_mismatch;
           test_case "a shared directory is listed once" `Quick

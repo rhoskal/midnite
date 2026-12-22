@@ -5,6 +5,7 @@ open Midnite_lsp
 let original = "file:///work%20tree/src/%c3%a9%2b%23.nite"
 let uri = Lsp.Uri.of_string original
 let identifier = TextDocumentIdentifier.create ~uri
+let notify documents message = fst (Documents.notify documents message)
 
 (* Keep the exact spelling from the wire. The typed encoders used for the
    subsequent notifications will spell the same URI differently. *)
@@ -18,13 +19,13 @@ let did_open ?(uri = original) ?(version = 1) text documents =
         ("text", `String text);
       ]
   in
-  Documents.notify documents
+  notify documents
     (Jsonrpc.Notification.create ~method_:"textDocument/didOpen"
        ~params:(`Assoc [ ("textDocument", item) ])
        ())
 
 let send notification documents =
-  Documents.notify documents (Lsp.Client_notification.to_jsonrpc notification)
+  notify documents (Lsp.Client_notification.to_jsonrpc notification)
 
 let change version contentChanges =
   let textDocument = VersionedTextDocumentIdentifier.create ~uri ~version in
@@ -66,6 +67,11 @@ let test_paths () =
   let virtual_ = opened ~uri:(Lsp.Uri.of_string other) documents in
   check_text 1 "second" virtual_;
   check (option string) "not a local file" None virtual_.path;
+  check
+    (list (pair string string))
+    "only local buffers"
+    [ ("/work tree/src/é+#.nite", "edited") ]
+    (Documents.unsaved documents);
   List.iter
     (fun uri ->
       let doc =
@@ -76,6 +82,8 @@ let test_paths () =
       "/tmp/Main.nite";
       "file:relative";
       "file://remote/tmp/Main.nite";
+      "file:///tmp/Main.nite?revision=1";
+      "file:///tmp/Main.nite#other";
       "file:///a%00b";
     ]
 
@@ -169,6 +177,29 @@ let test_positions () =
         (Option.is_none (Documents.range document { start; stop = start })))
     [ -1; 2; 9; 16 ]
 
+let test_captured_locations () =
+  let at filename : Common.Location.t =
+    {
+      filename;
+      span = { start = 1; stop = 12 };
+      position = { line = 1; column = 2 };
+    }
+  in
+  let file = at "/work tree/src/é+#.nite" in
+  let captured _ = Some source in
+  (match Documents.location ~source:captured file with
+  | None -> fail "missing location for an unopened import"
+  | Some location ->
+      check bool "file URI" true (Lsp.Uri.equal uri location.uri);
+      check bool "range from captured bytes" true
+        (location.range
+        = Range.create ~start:(position (0, 1)) ~end_:(position (1, 1))));
+  check bool "no range without the checked text" true
+    (Option.is_none (Documents.location ~source:(fun _ -> None) file));
+  check bool "no file URI for the embedded library" true
+    (Option.is_none
+       (Documents.location ~source:captured (at "midnite/Int.nite")))
+
 let () =
   run "Language server"
     [
@@ -181,5 +212,7 @@ let () =
           test_case "an invalid edit rejects the whole change" `Quick
             test_invalid_change;
           test_case "UTF-16 positions and UTF-8 spans" `Quick test_positions;
+          test_case "locations in captured imports" `Quick
+            test_captured_locations;
         ] );
     ]

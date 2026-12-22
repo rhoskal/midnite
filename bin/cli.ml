@@ -60,10 +60,17 @@ let one_file modules =
   in
   first_two (List.map fst modules)
 
-let list directory =
-  match Sys.readdir directory with
-  | exception Sys_error _ -> []
-  | names -> Array.to_list names
+let files : Loader.files =
+  let list directory =
+    match Sys.readdir directory with
+    | exception Sys_error _ -> []
+    | names -> Array.to_list names
+  in
+  let read path =
+    try Ok (In_channel.with_open_bin path In_channel.input_all)
+    with Sys_error message -> Error message
+  in
+  { read; list }
 
 (* Don't lose the tree (or the leading directories of a module name) when
    called from inside it, or when given a path like [test/./Timer]. Resolve
@@ -92,7 +99,7 @@ let tree_path ~testing path =
     match Loader.tree clean with
     | Some (Test, root) when Sys.is_directory clean ->
         List.fold_left Filename.concat root
-          (Loader.directory_names ~list ~root clean)
+          (Loader.directory_names ~list:files.list ~root clean)
     | _ -> clean
   else
     match Loader.tree (Filename.dirname clean) with
@@ -117,21 +124,21 @@ let compile_file ?source ?runs ?(refuses = fun _ -> None) ~emit path =
        checked, including an entry supplied by the caller. *)
     let sources = Hashtbl.create 8 in
     let read file =
-      try
-        let text =
-          match source with
-          | Some text when file = path -> text
-          | _ -> In_channel.with_open_bin file In_channel.input_all
-        in
-        Hashtbl.replace sources file text;
-        Ok text
-      with Sys_error message -> Error message
+      let result =
+        match source with
+        | Some text when file = path -> Ok text
+        | _ -> files.read file
+      in
+      Result.iter (Hashtbl.replace sources file) result;
+      result
     in
     match read path with
     | Error message -> Error (Input message)
     | Ok source -> (
         let library = Standard_library.modules in
-        let loaded = Loader.load ~library ~files:{ read; list } ~path ~source in
+        let loaded =
+          Loader.load ~library ~files:{ files with read } ~path ~source
+        in
         (* The entry is the last of the files. What a command refuses about
            it, it refuses before the program is checked. *)
         let refused =
@@ -174,10 +181,7 @@ let compile ?source ?runs ?refuses ~emit path =
 let source path =
   match Loader.standard_source ~library:Standard_library.modules path with
   | Some source -> Some source
-  | None -> (
-      match In_channel.with_open_bin path In_channel.input_all with
-      | exception Sys_error _ -> None
-      | source -> Some source)
+  | None -> Result.to_option (files.read path)
 
 let report = report_with ~source
 

@@ -46,6 +46,12 @@ columns in characters, not bytes. The first underline marks the error. A
 labelled underline can show why, for example by pointing to a callback's
 signature in another file.
 
+If your editor supports the Language Server Protocol, configure it to run
+`midnite lsp` over standard input and output. Opening, saving or closing a
+`.nite` file checks the open files, using unsaved text even for imports.
+Each check reports the first compiler error or, if the file passes, its lint
+warnings. It never runs your code.
+
 Indentation and line breaks don't group expressions. `#` starts a comment
 to the end of the line. A [doc comment](#doc-comments)
 starts with `##` and belongs directly above a declaration.

@@ -3,12 +3,22 @@ module By_uri = Map.Make (Lsp.Uri)
 
 type document = { uri : string; path : string option; contents : Text.t }
 type t = document By_uri.t
+type event = Opened | Changed | Saved | Closed
 
 let empty = By_uri.empty
 let find documents uri = By_uri.find_opt uri documents
+let make_text = Text.make ~position_encoding:`UTF16
 
-let range document (span : Common.Location.span) =
-  let text = Text.text document.contents in
+let unsaved documents =
+  By_uri.fold
+    (fun _ document files ->
+      match document.path with
+      | None -> files
+      | Some path -> (path, Text.text document.contents) :: files)
+    documents []
+
+let range_of_contents contents (span : Common.Location.span) =
+  let text = Text.text contents in
   let splits_crlf i =
     i > 0 && i < String.length text && text.[i - 1] = '\r' && text.[i] = '\n'
   in
@@ -16,9 +26,27 @@ let range document (span : Common.Location.span) =
   else
     try
       Some
-        (Text.range_of_utf8_offsets document.contents ~start_offset:span.start
+        (Text.range_of_utf8_offsets contents ~start_offset:span.start
            ~end_offset:span.stop)
     with Invalid_argument _ | Text.Invalid_utf _ -> None
+
+let range document = range_of_contents document.contents
+
+let location ~source (at : Common.Location.t) =
+  let open Lsp.Types in
+  let ( let* ) = Option.bind in
+  (* Embedded modules have synthetic, relative paths, not file URIs. *)
+  if Filename.is_relative at.filename then None
+  else
+    let* text = source at.filename in
+    let uri = Lsp.Uri.of_path at.filename in
+    let textDocument =
+      TextDocumentItem.create ~uri ~text ~languageId:(Other "midnite")
+        ~version:0
+    in
+    let contents = make_text { textDocument } in
+    let* range = range_of_contents contents at.span in
+    Some (Location.create ~uri ~range)
 
 let offset document (position : Lsp.Position.t) =
   if position.line < 0 || position.character < 0 then None
@@ -32,8 +60,8 @@ let offset document (position : Lsp.Position.t) =
       | _ -> None
     with Text.Invalid_utf _ -> None
 
-(* Uri.to_path also returns paths for non-file schemes, and of_string treats
-   a missing scheme as file. Only admit explicit, local, absolute file URIs. *)
+(* Uri.to_path accepts non-file schemes and ignores queries and fragments.
+   A virtual document must not shadow a local file with the same path. *)
 let local_path original uri =
   if not (String.starts_with ~prefix:"file:/" original) then None
   else
@@ -42,6 +70,8 @@ let local_path original uri =
       Filename.is_relative path
       || String.starts_with ~prefix:"//" path
       || String.contains path '\000'
+      || Option.is_some (Lsp.Uri.query uri)
+      || Option.is_some (Lsp.Uri.fragment uri)
     then None
     else Some path
 
@@ -63,39 +93,51 @@ let valid document (change : Lsp.Types.TextDocumentContentChangeEvent.t) =
 
 (* Each range refers to the result of the preceding edit. Only install the
    new version if the entire notification applies. *)
-let update ?version documents uri changes =
-  let rec apply document = function
-    | [] -> By_uri.add uri document documents
-    | change :: rest when valid document change ->
-        let contents =
-          Text.apply_content_changes document.contents [ change ]
-        in
-        apply { document with contents } rest
-    | _ -> documents
-  in
-  match (find documents uri, version) with
-  | None, _ -> documents
-  | Some document, None -> apply document changes
-  | Some document, Some version ->
-      if version <= Text.version document.contents then documents
-      else
-        let contents = Text.set_version document.contents ~version in
-        apply { document with contents } changes
+let rec apply document = function
+  | [] -> Some document
+  | change :: rest when valid document change ->
+      let contents = Text.apply_content_changes document.contents [ change ] in
+      apply { document with contents } rest
+  | _ -> None
 
-let notify documents message =
+let event documents message =
+  let ( let* ) = Option.bind in
   match Lsp.Client_notification.of_jsonrpc message with
   | Ok (TextDocumentDidOpen params)
     when not (By_uri.mem params.textDocument.uri documents) ->
       let uri = original_uri message in
       let path = local_path uri params.textDocument.uri in
-      let contents = Text.make ~position_encoding:`UTF16 params in
-      By_uri.add params.textDocument.uri { uri; path; contents } documents
+      Some (Opened, { uri; path; contents = make_text params })
   | Ok (TextDocumentDidChange { textDocument; contentChanges }) ->
-      update documents textDocument.uri ~version:textDocument.version
-        contentChanges
-  | Ok (DidSaveTextDocument { textDocument; text = Some text }) ->
-      update documents textDocument.uri
-        [ `TextDocumentContentChangeWholeDocument { text } ]
+      let* document = find documents textDocument.uri in
+      let version = textDocument.version in
+      if version <= Text.version document.contents then None
+      else
+        let contents = Text.set_version document.contents ~version in
+        let* changed = apply { document with contents } contentChanges in
+        Some (Changed, changed)
+  | Ok (DidSaveTextDocument { textDocument; text }) ->
+      let* document = find documents textDocument.uri in
+      let* saved =
+        match text with
+        | None -> Some document
+        | Some text ->
+            apply document [ `TextDocumentContentChangeWholeDocument { text } ]
+      in
+      Some (Saved, saved)
   | Ok (TextDocumentDidClose { textDocument }) ->
-      By_uri.remove textDocument.uri documents
-  | Ok _ | Error _ -> documents
+      let* document = find documents textDocument.uri in
+      Some (Closed, document)
+  | Ok _ | Error _ -> None
+
+let notify documents message =
+  match event documents message with
+  | None -> (documents, None)
+  | Some (kind, document) as event ->
+      let uri = Text.documentUri document.contents in
+      let documents =
+        match kind with
+        | Closed -> By_uri.remove uri documents
+        | Opened | Changed | Saved -> By_uri.add uri document documents
+      in
+      (documents, event)

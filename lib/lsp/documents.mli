@@ -12,15 +12,28 @@ type t
 val empty : t
 val find : t -> Lsp.Uri.t -> document option
 
-val notify : t -> Jsonrpc.Notification.t -> t
-(** Apply open, change, save and close notifications in order. Changes must
-    advance the version and every edit must have a valid range in the result of
-    the preceding edit. A save can supply the text but not a new version.
-    Earlier versions remain valid for anyone still holding them. *)
+val unsaved : t -> (string * string) list
+(** Local paths and current text for the compiler, including empty buffers. *)
+
+type event = Opened | Changed | Saved | Closed
+
+val notify : t -> Jsonrpc.Notification.t -> t * (event * document) option
+(** Return the updated set and the affected document (before removal for a
+    close). Ignored notifications return no event. Changes must advance the
+    version and every edit must have a valid range in the result of the
+    preceding edit. A save can supply the text but not a new version. Earlier
+    versions remain valid for anyone still holding them. *)
 
 val range : document -> Common.Location.span -> Lsp.Types.Range.t option
 (** Convert a half-open byte span in this document to a UTF-16 range. [None] for
     invalid offsets, including the middle of a CRLF, or malformed text. *)
+
+val location :
+  source:(string -> string option) ->
+  Common.Location.t ->
+  Lsp.Types.Location.t option
+(** Locate a compiler span in the exact source captured during checking, even
+    for unopened imports. Only absolute file paths have locations. *)
 
 val offset : document -> Lsp.Types.Position.t -> int option
 (** Convert a UTF-16 position in the same version back to a UTF-8 byte offset.

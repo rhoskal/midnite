@@ -62,3 +62,8 @@ let check ~library ~(files : Loader.files) ~unsaved ~entry =
     listings = List.rev !listings;
     source;
   }
+
+let lint snapshot =
+  match snapshot.result with
+  | Error _ as error -> error
+  | Ok program -> Ok (Lint.check (List.hd (List.rev program.modules)))

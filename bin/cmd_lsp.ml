@@ -3,7 +3,10 @@ open Cmdliner
 let run () =
   In_channel.set_binary_mode stdin true;
   Out_channel.set_binary_mode stdout true;
-  match Midnite_lsp.Server.run ~input:stdin ~output:stdout with
+  match
+    Midnite_lsp.Server.run ~library:Standard_library.modules ~files:Cli.files
+      ~input:stdin ~output:stdout
+  with
   | Ok Normal -> Ok ()
   | Ok Exit_without_shutdown -> exit 1
   | Error message -> Error message
@@ -14,8 +17,10 @@ let cmd =
     [
       `S Manpage.s_description;
       `P
-        "For use by a Language Server Protocol client. Currently synchronizes \
-         open documents only; no diagnostics are published.";
+        "For use by a Language Server Protocol client. Check open .nite files \
+         when a file is opened, saved or closed, using unsaved text for \
+         imports. Report compiler errors and lint warnings without running the \
+         program or writing any files.";
     ]
   in
   let exits =

@@ -2,10 +2,16 @@ open Lsp.Types
 
 type termination = Normal | Exit_without_shutdown
 
+type session = {
+  client : ClientCapabilities.t;
+  documents : Documents.t;
+  published : Diagnostics.t;
+}
+
 type state =
   | Before_initialize
-  | Initializing
-  | Ready of Documents.t
+  | Initializing of ClientCapabilities.t
+  | Ready of session
   | Shut_down
 
 let initialize =
@@ -50,15 +56,26 @@ let request state (request : Jsonrpc.Request.t) =
       match decode request with
       | Error _ ->
           reject InvalidParams ("Invalid parameters for " ^ request.method_)
-      | Ok (E (Initialize _ as method_)) ->
+      | Ok (E (Initialize params as method_)) ->
           if state = Before_initialize then
-            reply Initializing method_ initialize
+            reply (Initializing params.capabilities) method_ initialize
           else reject InvalidRequest "The server is already initialized"
       | Ok (E Shutdown) -> reply Shut_down Shutdown ()
       | Ok _ -> reject MethodNotFound ("Unsupported method: " ^ request.method_)
       )
 
-let run ~input ~output =
+let synchronize ~library ~files { client; documents; published } message =
+  let documents, event = Documents.notify documents message in
+  let published, changes =
+    match event with
+    | Some ((Opened | Saved | Closed), { path = Some path; _ })
+      when Filename.check_suffix path Frontend.Loader.extension ->
+        Diagnostics.refresh ~library ~files ~client ~documents published
+    | _ -> (published, [])
+  in
+  ({ client; documents; published }, changes)
+
+let run ~library ~files ~input ~output =
   let rec loop state =
     match Wire.read input with
     | None -> Ok Normal
@@ -70,9 +87,22 @@ let run ~input ~output =
         match (state, message.method_) with
         | Shut_down, "exit" -> Ok Normal
         | _, "exit" -> Ok Exit_without_shutdown
-        | Initializing, "initialized" -> loop (Ready Documents.empty)
-        | Ready documents, _ ->
-            loop (Ready (Documents.notify documents message))
+        | Initializing client, "initialized" ->
+            loop
+              (Ready
+                 {
+                   client;
+                   documents = Documents.empty;
+                   published = Diagnostics.empty;
+                 })
+        | Ready session, _ ->
+            let session, changes =
+              synchronize ~library ~files session message
+            in
+            List.iter
+              (fun change -> Wire.write output (Notification change))
+              changes;
+            loop (Ready session)
         | _ -> loop state)
     | Some (Response _ | Batch_call _ | Batch_response _) -> loop state
   in

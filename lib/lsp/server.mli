@@ -4,6 +4,12 @@ type termination =
   | Normal  (** The client shut down the server or closed its input. *)
   | Exit_without_shutdown  (** The protocol requires exit status 1. *)
 
-val run : input:in_channel -> output:out_channel -> (termination, string) result
-(** [run ~input ~output] processes messages in order until exit or EOF. Only
-    framed JSON-RPC messages go to [output]. The caller owns both channels. *)
+val run :
+  library:(string * string) list ->
+  files:Frontend.Loader.files ->
+  input:in_channel ->
+  output:out_channel ->
+  (termination, string) result
+(** Process messages in order until exit or EOF. Use [library] and [files] for
+    imports not supplied by the client. Only framed JSON-RPC messages go to
+    [output]. The caller owns both channels. *)
