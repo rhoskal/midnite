@@ -3080,6 +3080,7 @@ qualified group in the example.
   $ cat > invocation/choose.nite <<'EOF'
   > import Device.Clock as C
   > fun run(job : (Int) uses C.Time, read, write -> Bool) = job(0)
+  > main = 0
   > EOF
   $ midnite check invocation/choose.nite 2> choose.txt
   [123]
@@ -3089,6 +3090,30 @@ qualified group in the example.
      |                                        ^^^^^
   hint: use one effect variable here, as in `(Int) uses C.Time, read -> Bool`
   midnite: could not compile invocation/choose.nite
+
+With no type on the callback, point at its name and show the annotation.
+
+  $ cat > invocation/infer.nite <<'EOF'
+  > import Device.Clock as C
+  > fun run(n : Int, job) uses C.Time, read, write : Bool = job(n)
+  > main = 0
+  > EOF
+  $ midnite check invocation/infer.nite 2> infer.txt
+  [123]
+  $ grep . infer.txt
+  invocation/infer.nite:2:18: error: Midnite can't tell which effect variable to use for `job`
+   2 | fun run(n : Int, job) uses C.Time, read, write : Bool = job(n)
+     |                  ^^^
+  hint: choose `read` or `write`, for example `job : (Int) uses C.Time, read -> Bool`
+  midnite: could not compile invocation/infer.nite
+  $ cat > invocation/annotated.nite <<'EOF'
+  > import Device.Clock as C
+  > fun run(n : Int, job : (Int) uses C.Time, read -> Bool) uses C.Time, read, write : Bool = job(n)
+  > main = 0
+  > EOF
+  $ midnite check invocation/annotated.nite
+  fun run(n : Int, job : (Int) uses C.Time, read -> Bool) uses C.Time, read, write : Bool
+  main : Int
 
 A callback can break a promise in a different source file.
 

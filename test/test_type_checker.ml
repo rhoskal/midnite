@@ -5548,15 +5548,32 @@ main = test(Consumer(pure))|}
                "fun test(f: () uses e,h -> Int) uses e, h : Int = f()\nmain = 0");
           test_case "the same when the allowance is inferred" `Quick
             (rejects
-               "1:5: Midnite can't tell which effect variable to use for a \
-                callback of `amb`"
+               "1:9: Midnite can't tell which effect variable to use for `f`"
                "fun amb(f) uses e, h : Int = f()\nmain = 0");
           test_case "the inferred choices go on the callback, not the result"
             `Quick
             (hints
-               "write `uses read` or `uses write` before `->` in the \
-                callback's type"
+               "choose `read` or `write`, for example `job : () uses read -> \
+                Int`"
                "fun run(job) uses read, write : Int = job()\nmain = 0");
+          test_case "keep the type variable from the function's signature"
+            `Quick
+            (hints
+               "choose `read` or `write`, for example `job : (a) uses read -> \
+                Bool`"
+               "fun run(n : a, job) uses read, write : Bool = job(n)\nmain = 0");
+          test_case "don't print an undecided inner function as pure" `Quick
+            (hints
+               "give the callback a type with `uses read` or `uses write` \
+                before `->`"
+               "fun run(job) uses read, write : Int = job()(1)\nmain = 0");
+          test_case "a parameter holding a callback isn't itself a callback"
+            `Quick
+            (rejects
+               "1:5: Midnite can't tell which effect variable to use for a \
+                callback of `run`"
+               "fun run(box) uses read, write : Int = Pair.first(box)()\n\
+                main = 0");
           test_case "a callback cannot mix outer and new choices" `Quick
             (rejects
                "2:34: Midnite can't tell whether this callback's requirements \
@@ -5575,8 +5592,7 @@ main = 0|}
                ));
           test_case "a local helper cannot split an outer input either" `Quick
             (rejects
-               "1:5: Midnite can't tell which effect variable to use for a \
-                callback of `outer`"
+               "1:45: Midnite can't tell which effect variable to use for `f`"
                {|fun outer(k : (() uses e, h -> Int) -> Int, f) : Int =
   let fun send(step) = k(step) in
   send(f)

@@ -2385,16 +2385,7 @@ let joined env at actual =
    its own type: the common type can have different invocation requirements. *)
 type alternatives = { common : Types.t; known : (Location.t * Types.t) option }
 
-let known_result at ty =
-  let rec known ty =
-    match resolve ty with
-    | Variable { contents = Unsolved _ } | Function (_, Row _, _) -> false
-    | Named (_, args) -> List.for_all known args
-    | Function (params, Uses _, result) ->
-        List.for_all known params && known result
-    | Int | Float | Char | String | Variable _ -> true
-  in
-  if known ty then Some (at, ty) else None
+let known_result at ty = if Types.fully_known ty then Some (at, ty) else None
 
 let first_result env at actual =
   { common = joined env at actual; known = known_result at actual }
@@ -5199,7 +5190,12 @@ and check_functions env (declarations : Ast.decl list) : env =
   let schemes =
     Effects.close ~parent env.effects
       (List.map
-         (fun (fn : unfinished) -> (fn.name, Effects.typ fn.own_scheme))
+         (fun (fn : unfinished) ->
+           {
+             Effects.name = fn.name;
+             params = fn.params;
+             typ = Effects.typ fn.own_scheme;
+           })
          functions)
   in
   List.fold_left2
@@ -7030,7 +7026,9 @@ let check_instance (env : env) (program : Ast.program)
             type `%s`"
            (Ast.constraint_source decl.capability).node (show target)
            provider.node (show expected) (show actual)));
-  ignore (Effects.close ~parent env.effects [ (provider, expected) ]);
+  ignore
+    (Effects.close ~parent env.effects
+       [ { name = provider; params = []; typ = expected } ]);
   Evidence.bind env.evidence at (Types.needs target);
   Evidence.ask env.evidence ~enclosing:[ at ] ~inside:[ instance.provider ] at
     (Use asked)

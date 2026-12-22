@@ -125,6 +125,10 @@ val resolve : t -> t
     parameters and the result of a function type, and the arguments of a named
     type, may still be solved variables. *)
 
+val fully_known : t -> bool
+(** No unsolved variables or inferred invocation rows remain, including inside
+    nested functions. Rigid and quantified variables count as known. *)
+
 val distinct : level:int -> t -> t
 (** [distinct ~level ty] has the same ordinary type as [ty], but can have
     different invocation requirements. *)

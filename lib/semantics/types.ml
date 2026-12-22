@@ -65,6 +65,14 @@ let rec resolve ty =
   | Variable { contents = Solved (_, ty) | Separate ty } -> resolve ty
   | _ -> ty
 
+let rec fully_known ty =
+  match resolve ty with
+  | Variable { contents = Unsolved _ } | Function (_, Row _, _) -> false
+  | Named (_, args) -> List.for_all fully_known args
+  | Function (params, Uses _, result) ->
+      List.for_all fully_known params && fully_known result
+  | Int | Float | Char | String | Variable _ -> true
+
 let distinct ~level ty = Variable (ref (Solved (level, ty)))
 
 (* Unifying x and y in [if flag then x else y] says nothing about which

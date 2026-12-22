@@ -78,11 +78,15 @@ val instantiate :
 (** Fresh ordinary variables and requirements for one use. A captured variable
     stays shared between all uses. *)
 
-val close :
-  parent:scope ->
-  scope ->
-  (string Frontend.Ast.located * Types.t) list ->
-  scheme list
+type definition = {
+  name : string Frontend.Ast.located;
+  params : Frontend.Ast.param list;
+  typ : Types.t;
+}
+(** A definition to check. Keep the source parameters so a diagnostic can point
+    at a callback whose requirements need an annotation. *)
+
+val close : parent:scope -> scope -> definition list -> scheme list
 (** Settle the requirements of a group of functions after the ordinary types,
     including field reads, are known. For a local function, this can be as late
     as the end of the enclosing top-level declaration. Check even the parts that
