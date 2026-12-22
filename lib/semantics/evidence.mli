@@ -7,6 +7,8 @@ open Common
 
 type instance = {
   head : string;
+  declared_at : Location.t;
+      (** The target type in the [implement] declaration. *)
   need : Types.need;
   parameters : Types.need list list;
   provider : string;

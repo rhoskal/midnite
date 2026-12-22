@@ -585,21 +585,22 @@ let load ~library ~files ~path ~source =
                name after `as`"
             (Printf.sprintf "`%s` is the name of a standard module" alias.node);
         match
-          List.find_opt
+          List.find_map
             (fun (earlier : Ast.import) ->
               match earlier.alias with
-              | Some other -> other.node = alias.node
-              | None -> false)
+              | Some other when other.node = alias.node ->
+                  Some (other.location, earlier.module_name.node)
+              | _ -> None)
             seen
         with
-        | Some earlier ->
+        | Some (first, module_name) ->
             Diagnostics.fail alias.location
-              ~hint:
-                (Printf.sprintf
-                   "`%s` is the name of `%s` in this file, from line %d; \
-                    choose another name after `as`"
-                   alias.node earlier.module_name.node
-                   earlier.location.position.line)
+              ~related:
+                [
+                  Diagnostics.related first
+                    (Printf.sprintf "alias for `%s`" module_name);
+                ]
+              ~hint:"choose another name after `as`"
               (Printf.sprintf "`%s` is already the name of another module"
                  alias.node)
         | None -> ())
@@ -611,12 +612,14 @@ let load ~library ~files ~path ~source =
      with
     | Some earlier ->
         Diagnostics.fail name.location
+          ~related:
+            [
+              Diagnostics.related earlier.module_name.location
+                "first imported here";
+            ]
           ~hint:
-            (Printf.sprintf
-               "`%s` is also imported on line %d, and a file imports a module \
-                once; one `exposing (…)` lists every name to use without `%s.` \
-                in front"
-               name.node earlier.location.position.line name.node)
+            "keep one import and list any unqualified names in a single \
+             `exposing (…)`"
           (Printf.sprintf "`%s` is already imported" name.node)
     | None -> ());
     let in_library = List.mem_assoc name.node library in
@@ -756,8 +759,9 @@ let load ~library ~files ~path ~source =
   let named =
     List.filter_map
       (fun (file : file) ->
-        match file.name with
-        | Some name when file.origin <> Standard -> Some (name, file.path)
+        match file.program.header with
+        | Some header when file.origin <> Standard ->
+            Some (header.module_name.node, header.module_name.location)
         | Some _ | None -> None)
       loaded
   in
@@ -768,13 +772,15 @@ let load ~library ~files ~path ~source =
           match import.alias with
           | Some alias when List.mem_assoc alias.node named ->
               Diagnostics.fail alias.location
+                ~related:
+                  [
+                    Diagnostics.related
+                      (List.assoc alias.node named)
+                      "module declared here";
+                  ]
                 ~hint:
-                  (Printf.sprintf
-                     "`%s` is the module in `%s`, and a name stands for one \
-                      module in a file, whether the file imports the other or \
-                      not; choose another name after `as`"
-                     alias.node
-                     (List.assoc alias.node named))
+                  "choose another name after `as`, even if this file does not \
+                   import that module"
                 (Printf.sprintf "`%s` is the name of a module of this program"
                    alias.node)
           | Some _ | None -> ())

@@ -1268,7 +1268,9 @@ let resolve_requirements ~modules ~groups ~types ~owner_of ~effect_variable
                       (Names.mem previous enclosing
                       && Names.mem name.node enclosing))
           in
-          if (not (List.mem group earlier)) && List.exists would_split earlier
+          if
+            (not (List.mem_assoc group earlier))
+            && List.exists (fun (group, _) -> would_split group) earlier
           then (
             if context = `Bound then
               Diagnostics.fail name.location
@@ -1285,12 +1287,16 @@ let resolve_requirements ~modules ~groups ~types ~owner_of ~effect_variable
                unknown sets");
           (group, name.location)
     in
-    if List.mem group earlier then
-      Diagnostics.fail location
-        (Printf.sprintf "`%s` is listed twice in this `%s`"
-           (Requirements.name group)
-           (if context = `Bound then "fits" else "uses"));
-    group :: earlier
+    (match List.assoc_opt group earlier with
+    | Some first ->
+        Diagnostics.fail location
+          ~related:[ Diagnostics.related first "first listed here" ]
+          ~hint:"remove one of the two"
+          (Printf.sprintf "`%s` is listed twice in this `%s`"
+             (Requirements.name group)
+             (if context = `Bound then "fits" else "uses"))
+    | None -> ());
+    (group, location) :: earlier
   in
   List.rev (List.fold_left add [] uses)
 
@@ -1301,12 +1307,14 @@ let resolve_uses ~modules ~groups ~types ~owner_of ~effect_variable ~context at
       ~context uses
   in
   let promise =
-    match uses with
-    | Ast.Group first :: _ | Ast.EffectVariable first :: _ -> first.location
-    | Ast.QualifiedGroup first :: _ -> first.qualifier.location
+    match labels with
     | [] -> at
+    | (_, first) :: rest ->
+        List.fold_left
+          (fun span (_, next) -> Location.merge span next)
+          first rest
   in
-  Uses (labels, Some promise)
+  Uses (List.map fst labels, Some promise)
 
 let unknown_effect_variable (name : string Ast.located) =
   Diagnostics.fail name.location
@@ -1681,7 +1689,9 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
              written.node name.node)
   in
   let limits = ref [] in
-  let check_bound (written : string Ast.located) allowance =
+  let check_bound (written : string Ast.located)
+      (allowance : Ast.requirement list Ast.located) =
+    let at = Location.merge written.location allowance.location in
     let parameter = bound_variable written in
     (match parameter with
     | Requirements.Parameter (_, owner) when owner <> name.node ->
@@ -1697,24 +1707,28 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
     let allowance =
       resolve_requirements ~modules:env.modules ~types:env.types
         ~owner_of:(owner_in env) ~groups:env.groups
-        ~effect_variable:bound_variable ~context:`Bound allowance
+        ~effect_variable:bound_variable ~context:`Bound allowance.node
+      |> List.map fst
     in
-    if
-      List.exists
+    match
+      List.find_opt
         (fun (limit : Effects.limit) ->
           limit.parameter = parameter
           && List.sort compare limit.allowance = List.sort compare allowance)
         !limits
-    then
-      Diagnostics.fail written.location
-        (Printf.sprintf "this bound on `%s` is stated twice" written.node);
-    limits := { Effects.parameter; allowance; at = written.location } :: !limits
+    with
+    | Some first ->
+        Diagnostics.fail at
+          ~related:[ Diagnostics.related first.at "first stated here" ]
+          ~hint:"remove one of the two"
+          (Printf.sprintf "this bound on `%s` is stated twice" written.node)
+    | None -> limits := { Effects.parameter; allowance; at } :: !limits
   in
   ignore
     (List.fold_left
        (fun earlier -> function
          | Ast.Fits { variable; allowance } ->
-             check_bound variable allowance.node;
+             check_bound variable allowance;
              earlier
          | Ast.TypeConstraint { variable = written; constraint_name = named } ->
              let variable =
@@ -1747,20 +1761,23 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
                         written.node name.node)
              in
              let need = resolve_constraint env named in
+             let at =
+               Location.merge written.location
+                 (Ast.constraint_source named).location
+             in
              (match
                 List.find_opt
-                  (fun (name, stated) ->
+                  (fun (name, stated, _) ->
                     name = written.node
                     && (Types.covers [ stated ] need
                        || Types.covers [ need ] stated))
                   earlier
               with
-             | Some (_, stated) ->
-                 Diagnostics.fail written.location
+             | Some (_, stated, first) ->
+                 Diagnostics.fail at
+                   ~related:[ Diagnostics.related first "earlier constraint" ]
                    ~hint:
-                     (if stated = need then
-                        Printf.sprintf "`%s : %s` is stated twice" written.node
-                          (constraint_name need)
+                     (if stated = need then "remove one of the two"
                       else
                         Printf.sprintf
                           "`Comparable` includes `Eq`; keep `%s : Comparable`"
@@ -1769,7 +1786,7 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
                       written.node)
              | None -> ());
              Types.add_need variable need;
-             (written.node, need) :: earlier)
+             (written.node, need, at) :: earlier)
        [] constraints);
   (!scope, !effects, params, invocation, result, List.rev !limits)
 
@@ -1799,6 +1816,15 @@ let lookup (env : env) name : binding option =
     (fun (entry : entry) -> entry.binding)
     (Names.find_opt name env.names)
 
+let defined_here at = [ Diagnostics.related at "defined here" ]
+
+let imported_here at name from =
+  [ Diagnostics.related at (Printf.sprintf "imports `%s` from `%s`" name from) ]
+
+let definition at name = function
+  | None -> defined_here at
+  | Some from -> imported_here at name from
+
 (* Fail if [name] is already in scope. A name in a pattern gets a hint of its
    own: in some languages it would compare with the value in scope. So does
    one that a pattern takes from a field, [as_field]: the part can be called
@@ -1808,38 +1834,21 @@ let ensure_new ?(in_pattern = false) ?(in_binding = false) ?(as_field = false)
   match Names.find_opt name.node env.names with
   | None -> ()
   | Some existing ->
-      let other =
-        match existing.imported_from with
-        | Some module_name ->
-            Printf.sprintf "`%s` is imported from `%s` on line %d" name.node
-              module_name existing.defined_at.position.line
-        | None ->
-            Printf.sprintf "`%s` is also defined on line %d" name.node
-              existing.defined_at.position.line
-      in
       Diagnostics.fail name.location
+        ~related:
+          (definition existing.defined_at name.node existing.imported_from)
         ~hint:
           (if as_field then
              Printf.sprintf
-               "%s, and a field on its own gives its value the name of the \
-                field; give it another name here, as in `%s = other`"
-               other name.node
-           else if in_binding then
-             Printf.sprintf
-               "%s, and a name in a pattern always introduces a new value; \
-                give this part another name"
-               other
+               "give the field's value another name, as in `%s = other`"
+               name.node
+           else if in_binding then "give this part another name"
            else if in_pattern then
              Printf.sprintf
-               "%s, and a name in a pattern always introduces a new value; to \
-                test for being equal to `%s`, match another name and compare \
+               "to test for equality with `%s`, match another name and compare \
                 the two in the branch"
-               other name.node
-           else
-             Printf.sprintf
-               "%s, and a name cannot be redefined while another definition of \
-                it is in scope"
-               other)
+               name.node
+           else "give this definition a different name")
         (Printf.sprintf "`%s` is already defined" name.node)
 
 (* Bring [name] into scope with a type. *)
@@ -2375,6 +2384,62 @@ let joined env at actual =
   let expected = Types.distinct ~level:env.level actual in
   Effects.fits env.effects at ~actual ~expected;
   expected
+
+(* Only point to a branch or list element whose type was known before it
+   met the others. In [[], [1], ["a"]] it is [1], not the empty list. Keep
+   its own type: the common type can have different invocation requirements. *)
+type alternatives = { common : Types.t; known : (Location.t * Types.t) option }
+
+let known_result at ty =
+  let rec known ty =
+    match resolve ty with
+    | Variable { contents = Unsolved _ } | Function (_, Row _, _) -> false
+    | Named (_, args) -> List.for_all known args
+    | Function (params, Uses _, result) ->
+        List.for_all known params && known result
+    | Int | Float | Char | String | Variable _ -> true
+  in
+  if known ty then Some (at, ty) else None
+
+let first_result env at actual =
+  { common = joined env at actual; known = known_result at actual }
+
+let check_result env kind earlier (expr : Ast.expr) actual =
+  let expected = earlier.common in
+  let next =
+    match earlier.known with
+    | Some _ -> earlier
+    | None -> { earlier with known = known_result expr.location actual }
+  in
+  unify_at env expr.location ~expected ~actual ~otherwise:(fun unmet ->
+      let what, previous, current =
+        match kind with
+        | `If ->
+            ( "both branches of an `if`",
+              "the `then` branch",
+              "the `else` branch" )
+        | `Match -> ("the branches of a `match`", "this branch", "this one")
+        | `List -> ("the elements of a list", "this element", "this one")
+      in
+      let a = describing [ expected; actual ] in
+      let current = Printf.sprintf "%s is %s" current (a actual) in
+      let related, conflict =
+        match earlier.known with
+        | Some (at, ty) ->
+            let label = Printf.sprintf "%s is %s" previous (a ty) in
+            ([ Diagnostics.related at label ], current)
+        | None -> ([], Printf.sprintf "%s, not %s" current (a expected))
+      in
+      Diagnostics.fail expr.location ~related
+        ?hint:
+          (first_hint
+             [
+               (if kind = `List then conversion_hint expr ~expected ~actual
+                else None);
+               mismatch_hint env expr unmet ~expected ~actual;
+             ])
+        (Printf.sprintf "%s must have the same type, but %s" what conflict));
+  next
 
 (* What stands in the way of testing two values of a type for being equal. *)
 type obstacle =
@@ -3259,14 +3324,17 @@ let named_as_declared ?(piped : Location.t option) (call : Location.t) ~name
             else if List.mem_assoc written.node parameters then
               not_by_name written
             else no_such_parameter written
-        | Named (written, _), Some parameters ->
-            if List.mem written.node given then
-              Diagnostics.fail written.location
-                (Printf.sprintf "`~%s` is given twice" written.node)
-            else if List.mem written.node named then written.node :: given
-            else if List.mem_assoc written.node parameters then
-              not_by_name written
-            else no_such_parameter written)
+        | Named (written, _), Some parameters -> (
+            match List.assoc_opt written.node given with
+            | Some first ->
+                Diagnostics.fail written.location
+                  ~related:[ Diagnostics.related first "first given here" ]
+                  (Printf.sprintf "`~%s` is given twice" written.node)
+            | None when List.mem written.node named ->
+                (written.node, written.location) :: given
+            | None when List.mem_assoc written.node parameters ->
+                not_by_name written
+            | None -> no_such_parameter written))
       [] arguments
     |> List.rev
   in
@@ -3291,7 +3359,9 @@ let named_as_declared ?(piped : Location.t option) (call : Location.t) ~name
           - if Option.is_some piped then 1 else 0)
       in
       let missing =
-        List.filter (fun parameter -> not (List.mem parameter given)) named
+        List.filter
+          (fun parameter -> not (List.mem_assoc parameter given))
+          named
       in
       let shape =
         match (piped, parameters) with
@@ -3322,26 +3392,14 @@ let named_as_declared ?(piped : Location.t option) (call : Location.t) ~name
             | next :: declared when next = parameter -> Some declared
             | _ :: declared -> after parameter declared
           in
-          let rec in_order declared (written : string list) =
-            match written with
+          let rec in_order declared = function
             | [] -> ()
-            | next :: rest -> (
+            | (next, at) :: rest -> (
                 match after next declared with
                 | Some declared -> in_order declared rest
                 | None ->
                     (* It is declared before one that is written before it. *)
-                    let at =
-                      List.find_map
-                        (fun (argument : Ast.argument) ->
-                          match argument with
-                          | Named (written, _) when written.node = next ->
-                              Some written.location
-                          | _ -> None)
-                        arguments
-                    in
-                    Diagnostics.fail
-                      (Option.value at ~default:call)
-                      ~hint:shape
+                    Diagnostics.fail at ~hint:shape
                       (Printf.sprintf
                          "the arguments of %s that are passed by name are \
                           written in the order that it declares them"
@@ -3432,10 +3490,14 @@ let line_up naming (whole : Location.t) name fields (given : given list) =
               | [ only ] -> Printf.sprintf "its only field is `%s`" only
               | _ -> Printf.sprintf "its fields are %s" (listed fields))
             (Printf.sprintf "`%s` has no field named `%s`" name field.node);
-        if List.mem field.node seen then
-          Diagnostics.fail field.location
-            (Printf.sprintf "`%s` is %s twice" field.node
-               (if in_pattern then "matched" else "given"));
+        (match List.assoc_opt field.node seen with
+        | Some first ->
+            let action = if in_pattern then "matched" else "given" in
+            Diagnostics.fail field.location
+              ~related:
+                [ Diagnostics.related first ("first " ^ action ^ " here") ]
+              (Printf.sprintf "`%s` is %s twice" field.node action)
+        | None -> ());
         let rec upto passed remaining =
           match remaining with
           | [] ->
@@ -3450,7 +3512,9 @@ let line_up naming (whole : Location.t) name fields (given : given list) =
           | next :: remaining -> upto (next :: passed) remaining
         in
         let passed, remaining = upto [] remaining in
-        let left_out, written = place (field.node :: seen) remaining rest in
+        let left_out, written =
+          place ((field.node, field.location) :: seen) remaining rest
+        in
         ( passed @ left_out,
           List.map (fun _ -> Ast.unused) passed @ (as_written :: written) )
   in
@@ -3798,17 +3862,28 @@ let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
                 Coverage.unreachable ~siblings ~earlier:[ other ] pattern)
               earlier
           in
-          Diagnostics.fail branch.pattern.location
-            ~hint:
-              (match alone with
-              | Some ((first : Ast.pattern), _) ->
-                  Printf.sprintf
-                    "`%s` on line %d comes first and already matches \
-                     everything this pattern does"
-                    (Ast.pattern_source first) first.location.position.line
-              | None ->
-                  "between them, the branches above already match everything \
-                   this pattern does")
+          let related, hint =
+            match alone with
+            | Some ((first : Ast.pattern), other) ->
+                if Coverage.unreachable ~siblings ~earlier:[ pattern ] other
+                then
+                  ( [
+                      Diagnostics.related first.location
+                        "matches exactly the same values";
+                    ],
+                    "remove one of these branches" )
+                else
+                  ( [
+                      Diagnostics.related first.location
+                        "already matches everything this pattern matches";
+                    ],
+                    "put the more specific pattern first" )
+            | None ->
+                ( [],
+                  "remove this branch; the branches above already match \
+                   everything it does" )
+          in
+          Diagnostics.fail branch.pattern.location ~related ~hint
             "this branch can never be chosen"
         end;
         earlier @ [ (branch.pattern, pattern) ])
@@ -3985,11 +4060,10 @@ let handler_branches env keyword branches =
       | _ -> invalid_arg "Type_checker: an operation without its group"
     in
     (match Hashtbl.find_opt answered name with
-    | Some (first : Location.t) ->
+    | Some first ->
         Diagnostics.fail head.location
-          ~hint:
-            (Printf.sprintf "the first answer is on line %d, column %d"
-               first.position.line first.position.column)
+          ~related:[ Diagnostics.related first "first answered here" ]
+          ~hint:"keep just one answer for this operation"
           (Printf.sprintf "`%s` is answered twice in this `handle`" written)
     | None -> Hashtbl.add answered name head.location);
     if not (List.mem_assoc group !selected) then
@@ -4225,22 +4299,11 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
             (Printf.sprintf
                "the condition of an `if` must be a Bool, but this is %s"
                (a condition_type)));
-      let then_type =
-        joined env then_branch.location (infer ?expected env then_branch)
+      let first =
+        first_result env then_branch.location (infer ?expected env then_branch)
       in
-      let else_type = infer ?expected env else_branch in
-      unify_at env else_branch.location ~expected:then_type ~actual:else_type
-        ~otherwise:(fun unmet ->
-          let a = describing [ then_type; else_type ] in
-          Diagnostics.fail else_branch.location
-            ?hint:
-              (mismatch_hint env else_branch unmet ~expected:then_type
-                 ~actual:else_type)
-            (Printf.sprintf
-               "both branches of an `if` must have the same type, but the \
-                `then` branch is %s and the `else` branch is %s"
-               (a then_type) (a else_type)));
-      then_type
+      let actual = infer ?expected env else_branch in
+      (check_result env `If first else_branch actual).common
   | Let (locals, body) -> infer_let ?expected env locals body
   | Lambda (params, body) -> infer_lambda ?expected env expr params body
   | Match { keyword; subject; branches } ->
@@ -4260,27 +4323,15 @@ and infer_list ?expected env (elements : Ast.expr list) : Types.t =
         | Some (Named ("List", [ element ])) -> Some element
         | _ -> None
       in
-      let first_type = joined env first.location (infer ?expected env first) in
-      List.iter
-        (fun (element : Ast.expr) ->
-          let actual = infer ~expected:first_type env element in
-          unify_at env element.location ~expected:first_type ~actual
-            ~otherwise:(fun unmet ->
-              let a = describing [ first_type; actual ] in
-              Diagnostics.fail element.location
-                ?hint:
-                  (first_hint
-                     [
-                       conversion_hint element ~expected:first_type ~actual;
-                       mismatch_hint env element unmet ~expected:first_type
-                         ~actual;
-                     ])
-                (Printf.sprintf
-                   "the elements of a list must have the same type, but the \
-                    first is %s and this one is %s"
-                   (a first_type) (a actual))))
-        rest;
-      Types.list first_type
+      let first = first_result env first.location (infer ?expected env first) in
+      let result =
+        List.fold_left
+          (fun earlier element ->
+            let actual = infer ~expected:earlier.common env element in
+            check_result env `List earlier element actual)
+          first rest
+      in
+      Types.list result.common
 
 (* Every branch is checked against the type of the first one, the way the
    [else] of an [if] is checked against its [then]. *)
@@ -4289,29 +4340,18 @@ and infer_match ?expected env keyword (subject : Ast.expr)
   let matched = infer env subject in
   let result =
     List.fold_left
-      (fun first (branch : Ast.branch) ->
+      (fun earlier (branch : Ast.branch) ->
         let env = check_pattern ~subject env branch.pattern matched in
         let actual = infer ?expected env branch.body in
-        match first with
-        | None -> Some (joined env branch.body.location actual)
-        | Some first_type ->
-            unify_at env branch.body.location ~expected:first_type ~actual
-              ~otherwise:(fun unmet ->
-                let a = describing [ first_type; actual ] in
-                Diagnostics.fail branch.body.location
-                  ?hint:
-                    (mismatch_hint env branch.body unmet ~expected:first_type
-                       ~actual)
-                  (Printf.sprintf
-                     "the branches of a `match` must have the same type, but \
-                      the first branch is %s and this one is %s"
-                     (a first_type) (a actual)));
-            first)
+        match earlier with
+        | None -> Some (first_result env branch.body.location actual)
+        | Some earlier ->
+            Some (check_result env `Match earlier branch.body actual))
       None branches
   in
   check_coverage env keyword branches;
   match result with
-  | Some ty -> ty
+  | Some result -> result.common
   | None -> invalid_arg "Type_checker: a match without branches"
 
 (* The target contributes only what the handler does not answer. Its type
@@ -5630,6 +5670,23 @@ let functions_held ~(own : Name_set.t) (types : declared Names.t)
   in
   settle types own
 
+(* Groups and constraints, unlike types, have no declaration record in the
+   environment. Only an explicit import has a location to show. *)
+let upper_import modules name =
+  Names.fold
+    (fun _ (imported : imported) found ->
+      match Names.find_opt name imported.bare_upper with
+      | Some (Listed_at at) ->
+          imported_here at name imported.interface.module_name
+      | Some By_default | None -> found)
+    modules.imports []
+
+let type_definition (types : declared Names.t) name =
+  match Names.find_opt name types with
+  | Some { defined_at = Some at; from_module; _ } ->
+      definition at name from_module
+  | _ -> []
+
 (* What the [type] declarations of a file say: its types and its constructors,
    by name, added to [types] and [constructors], which hold the built-in ones
    and what the imports of the file bring. A type can mention any type of the
@@ -5640,18 +5697,26 @@ let declare_types ~modules ~groups ~(types : declared Names.t)
   let is_a_type types name =
     List.mem_assoc name primitive_types || Names.mem name types
   in
+  let called from =
+    match offering modules (fun i -> i.module_name = from) with
+    | Some imported -> imported.called
+    | None -> from
+  in
   let known_constructors = constructors in
   let types =
     List.fold_left
       (fun types (decl : Ast.type_decl) ->
         let name = decl.name in
         let already_defined hint =
-          Diagnostics.fail name.location ~hint
+          Diagnostics.fail name.location
+            ~related:(type_definition types name.node)
+            ~hint
             (Printf.sprintf "the type `%s` is already defined" name.node)
         in
         (match Names.find_opt name.node modules.bare_groups with
         | Some from ->
             Diagnostics.fail name.location
+              ~related:(upper_import modules name.node)
               ~hint:
                 (Printf.sprintf
                    "leave `%s` out of the import of `%s` and qualify the group \
@@ -5661,19 +5726,14 @@ let declare_types ~modules ~groups ~(types : declared Names.t)
                  name.node)
         | None -> ());
         (match (Names.find_opt name.node types : declared option) with
-        | Some { defined_at = Some imported_at; from_module = Some from; _ } ->
+        | Some { defined_at = Some _; from_module = Some from; _ } ->
             already_defined
               (Printf.sprintf
-                 "`%s` is imported from `%s` on line %d, and a file has one \
-                  type of a name; leave it out of that list, and write `%s.%s` \
-                  for that one"
-                 name.node from imported_at.position.line from name.node)
-        | Some { defined_at = Some defined_at; _ } ->
-            already_defined
-              (Printf.sprintf
-                 "`%s` is also defined on line %d, and a file can declare a \
-                  type only once"
-                 name.node defined_at.position.line)
+                 "leave `%s` out of the import and write `%s.%s` for the \
+                  imported type"
+                 name.node (called from) name.node)
+        | Some { defined_at = Some _; _ } ->
+            already_defined "give one of these types a different name"
         | Some { defined_at = None; from_module = Some _; _ } ->
             already_defined
               (match (name.node, decl.params, decl.constructors) with
@@ -5737,17 +5797,21 @@ let declare_types ~modules ~groups ~(types : declared Names.t)
                    (String.capitalize_ascii param.node))
               (Printf.sprintf "the parameter `%s` spells a type in lowercase"
                  param.node);
-          if List.mem_assoc param.node variables then
-            Diagnostics.fail param.location
-              (Printf.sprintf "`%s` already has a parameter named `%s`"
-                 type_name param.node);
-          variables @ [ (param.node, Types.quantified param.node) ])
+          (match List.assoc_opt param.node variables with
+          | Some (first, _) ->
+              Diagnostics.fail param.location ~related:(defined_here first)
+                ~hint:"give this parameter a different name"
+                (Printf.sprintf "`%s` already has a parameter named `%s`"
+                   type_name param.node)
+          | None -> ());
+          variables
+          @ [ (param.node, (param.location, Types.quantified param.node)) ])
         [] decl.params
     in
     let used = ref [] in
     let variable (written : string Ast.located) =
       match List.assoc_opt written.node variables with
-      | Some variable ->
+      | Some (_, variable) ->
           used := written.node :: !used;
           variable
       | None ->
@@ -5762,14 +5826,27 @@ let declare_types ~modules ~groups ~(types : declared Names.t)
             (Printf.sprintf "there is no type variable named `%s` in scope"
                written.node)
     in
-    let result = Named (type_name, List.map snd variables) in
+    let result =
+      Named (type_name, List.map (fun (_, (_, ty)) -> ty) variables)
+    in
     let constructors =
       List.fold_left
         (fun constructors (constructor : Ast.constructor_decl) ->
           let name = constructor.name in
           (match Names.find_opt name.node constructors with
           | Some existing ->
-              Diagnostics.fail name.location
+              let related =
+                match (existing.declared_at, existing.from_module) with
+                | None, _ -> []
+                | Some at, Some from -> imported_here at name.node from
+                | Some at, None ->
+                    [
+                      Diagnostics.related at
+                        (Printf.sprintf "already a constructor of `%s`"
+                           existing.of_type);
+                    ]
+              in
+              Diagnostics.fail name.location ~related
                 ~hint:
                   (match existing.declared_at with
                   | None when Option.is_some existing.from_module ->
@@ -5782,25 +5859,16 @@ let declare_types ~modules ~groups ~(types : declared Names.t)
                       Printf.sprintf
                         "`%s` is a constructor of the built-in type `%s`"
                         name.node existing.of_type
-                  | Some imported_at when Option.is_some existing.from_module ->
+                  | Some _ when Option.is_some existing.from_module ->
                       Printf.sprintf
-                        "`%s` is a constructor of `%s`, which is imported from \
-                         `%s` on line %d, and a constructor belongs to one \
-                         type; import `%s` without its `(..)`, and write \
-                         `%s.%s` for that one"
-                        name.node existing.of_type
-                        (Option.get existing.from_module)
-                        imported_at.position.line existing.of_type
-                        (Option.get existing.from_module)
+                        "import `%s` without its `(..)` and write `%s.%s` for \
+                         the imported constructor"
+                        existing.of_type
+                        (called (Option.get existing.from_module))
                         name.node
                   | Some _ when existing.of_type = type_name ->
-                      Printf.sprintf "`%s` is listed twice in `%s`" name.node
-                        type_name
-                  | Some declared_at ->
-                      Printf.sprintf
-                        "`%s` is also a constructor of `%s`, on line %d, and a \
-                         constructor belongs to one type"
-                        name.node existing.of_type declared_at.position.line)
+                      "remove one of the two or give it a different name"
+                  | Some _ -> "give one of these constructors a different name")
                 (Printf.sprintf "the constructor `%s` is already defined"
                    name.node)
           | None -> ());
@@ -5863,14 +5931,15 @@ let declare_types ~modules ~groups ~(types : declared Names.t)
             (List.fold_left
                (fun seen (field : Ast.field_decl) ->
                  match field.name with
-                 | Some field_name when List.mem field_name.node seen ->
-                     Diagnostics.fail field_name.location
-                       ~hint:
-                         "a constructor uses each name once; give this one \
-                          another name"
-                       (Printf.sprintf "`%s` already has a field named `%s`"
-                          name.node field_name.node)
-                 | Some field_name -> field_name.node :: seen
+                 | Some field_name -> (
+                     match List.assoc_opt field_name.node seen with
+                     | Some first ->
+                         Diagnostics.fail field_name.location
+                           ~related:(defined_here first)
+                           ~hint:"give this field a different name"
+                           (Printf.sprintf "`%s` already has a field named `%s`"
+                              name.node field_name.node)
+                     | None -> (field_name.node, field_name.location) :: seen)
                  | None -> seen)
                [] constructor.fields);
           let arguments =
@@ -6000,6 +6069,16 @@ type opened = {
   instances : Evidence.instance list;
 }
 
+(* One name in the [exposing] list of an import or a module header. *)
+let list_name seen (name : string Ast.located) =
+  match List.assoc_opt name.node seen with
+  | Some first ->
+      Diagnostics.fail name.location
+        ~related:[ Diagnostics.related first "first listed here" ]
+        ~hint:"remove one of the two"
+        (Printf.sprintf "`%s` is listed twice" name.node)
+  | None -> (name.node, name.location) :: seen
+
 (* Read the imports of [program], given the [interfaces] of the modules that
    were checked before it, by name. *)
 let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
@@ -6030,44 +6109,40 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
       if import.by_default then By_default else Listed_at at
     in
     (* Note that this import lists [name], unless an earlier one did.
-       [advice] is given the module of the earlier one and where it is, and
-       [by_default] the module of one that nobody wrote. *)
+       [by_default] is given the module of one that nobody wrote. *)
     let list_once table (name : string) (at : Location.t) ~already ~advice
         ~by_default =
       match Hashtbl.find_opt table name with
-      | Some (other, Listed_at (listed_at : Location.t)) ->
+      | Some (other, Listed_at first) ->
           Diagnostics.fail at
-            ~hint:(advice other listed_at.position.line)
-            already
+            ~related:(imported_here first name other)
+            ~hint:(advice ()) already
       | Some (other, By_default) ->
           Diagnostics.fail at ~hint:(by_default other) already
       | None -> Hashtbl.replace table name (module_name, listed at)
     in
+    let qualify ?group name () =
+      let instead =
+        match group with
+        | Some group ->
+            Printf.sprintf "write `%s` without the `(..)` here" group
+        | None -> "leave it out of this list"
+      in
+      Printf.sprintf "%s and write `%s.%s` for this one" instead called name
+    in
     (* An operation can be listed on its own or brought in by [Read(..)].
        Either way it is a value in the same scope as any other function. *)
     let import_value ?group (imported : imported) name at =
-      if Names.mem name imported.bare_values then
-        Diagnostics.fail at
-          ~hint:
-            (Printf.sprintf
-               "the `(..)` already brings in `%s`; leave its separate listing \
-                out"
-               name)
-          (Printf.sprintf "`%s` is listed twice" name);
+      (match Names.find_opt name imported.bare_values with
+      | Some first ->
+          Diagnostics.fail at
+            ~related:(imported_here first name module_name)
+            ~hint:(Printf.sprintf "leave out the separate listing of `%s`" name)
+            (Printf.sprintf "`%s` is listed twice" name)
+      | None -> ());
       list_once listed_values name at
         ~already:(Printf.sprintf "`%s` is already imported" name)
-        ~advice:(fun other line ->
-          let instead =
-            match group with
-            | Some group ->
-                Printf.sprintf "write `%s` without the `(..)` here" group
-            | None -> "leave it out of one of the two lists"
-          in
-          Printf.sprintf
-            "`%s` is also imported from `%s`, on line %d; %s, and write \
-             `%s.%s` for this one"
-            name other line instead called name)
-        ~by_default:(fun _ ->
+        ~advice:(qualify ?group name) ~by_default:(fun _ ->
           (* No value is imported by default. *)
           Printf.sprintf "write `%s.%s` for this one" called name);
       { imported with bare_values = Names.add name at imported.bare_values }
@@ -6089,12 +6164,7 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
               name.node
       in
       list_once listed_upper name.node name.location ~already
-        ~advice:(fun other line ->
-          Printf.sprintf
-            "`%s` is also imported from `%s`, on line %d; leave it out of one \
-             of the two lists, and write `%s.%s` for this one"
-            name.node other line called name.node)
-        ~by_default:(fun _ ->
+        ~advice:(qualify name.node) ~by_default:(fun _ ->
           Printf.sprintf
             "every file has the `%s` of the standard library without an \
              import; leave it out of this list, and write `%s.%s` for this one"
@@ -6109,9 +6179,7 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
       List.fold_left
         (fun (imported, seen) (item : Ast.exposed) ->
           let name = Ast.exposed_name item in
-          if List.mem name.node seen then
-            Diagnostics.fail name.location ~hint:"remove one of the two"
-              (Printf.sprintf "`%s` is listed twice" name.node);
+          let seen = list_name seen name in
           let imported =
             match item with
             | ExposedValue name ->
@@ -6187,14 +6255,7 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
                             (Printf.sprintf
                                "the constructor `%s` is already imported"
                                constructor)
-                          ~advice:(fun other line ->
-                            Printf.sprintf
-                              "`%s` is also a constructor of a type that is \
-                               imported from `%s`, on line %d; write `%s` \
-                               without the `(..)` here, and `%s.%s` for this \
-                               one"
-                              constructor other line name.node called
-                              constructor)
+                          ~advice:(qualify ~group:name.node constructor)
                           ~by_default:(fun other ->
                             Printf.sprintf
                               "`%s` is also a constructor of `%s`, a type of \
@@ -6215,7 +6276,7 @@ let open_imports ?example_of ~standard ~(interfaces : interface Names.t)
                           imported.bare_constructors constructors;
                     })
           in
-          (imported, name.node :: seen))
+          (imported, seen))
         ( (* An import that the file writes of a module it has by default adds
              to what the default one lists. *)
           (match Names.find_opt called imports with
@@ -6440,9 +6501,7 @@ let check_exposed_names (env : env) (program : Ast.program)
     (List.fold_left
        (fun seen (item : Ast.exposed) ->
          let name = Ast.exposed_name item in
-         if List.mem name.node seen then
-           Diagnostics.fail name.location ~hint:"remove one of the two"
-             (Printf.sprintf "`%s` is listed twice" name.node);
+         let seen = list_name seen name in
          (match item with
          | ExposedValue name ->
              Option.iter
@@ -6461,21 +6520,24 @@ let check_exposed_names (env : env) (program : Ast.program)
                     decl.member.name.node = name.node)
                   program.capabilities);
              (match group_of_operation env.groups name.node with
-             | Some group
-               when List.exists
-                      (function
-                        | Ast.ExposedUpper { name; members = true; _ } ->
-                            name.node = group
-                        | _ -> false)
-                      header.exposing ->
-                 Diagnostics.fail name.location
-                   ~hint:
-                     (Printf.sprintf
-                        "`%s(..)` already exposes `%s`; leave its separate \
-                         listing out"
-                        group name.node)
-                   (Printf.sprintf "`%s` is listed twice" name.node)
              | Some group ->
+                 let exposes = function
+                   | Ast.ExposedUpper { name; members = true; location }
+                     when name.node = group ->
+                       Some location
+                   | _ -> None
+                 in
+                 Option.iter
+                   (fun at ->
+                     Diagnostics.fail name.location
+                       ~related:
+                         [
+                           Diagnostics.related at
+                             (Printf.sprintf "already exposes `%s`" name.node);
+                         ]
+                       ~hint:"leave out the separate listing"
+                       (Printf.sprintf "`%s` is listed twice" name.node))
+                   (List.find_map exposes header.exposing);
                  Diagnostics.fail name.location
                    ~hint:
                      (Printf.sprintf
@@ -6605,7 +6667,7 @@ let check_exposed_names (env : env) (program : Ast.program)
                              name.node)
                      (Printf.sprintf
                         "the type `%s` is not declared in this file" name.node)));
-         name.node :: seen)
+         seen)
        [] header.exposing)
 
 (* An inferred [a] must not capture the [a] of a local helper, or spell a
@@ -6749,9 +6811,16 @@ let check_exposed_types (env : env) (program : Ast.program)
             (Names.find name.node env.types).constructors)
     header.exposing
 
+let group_definition (program : Ast.program) name =
+  let first =
+    List.find (fun (g : Ast.effect_decl) -> g.name.node = name) program.effects
+  in
+  defined_here first.name.location
+
 (* A constraint's one member is an ordinary constrained function at every
    use. Its signature must determine the type that selects the implementation. *)
-let declare_capability (env : env) (decl : Ast.capability) =
+let declare_capability (program : Ast.program) (env : env)
+    (decl : Ast.capability) =
   let name = decl.name and member = decl.member in
   if
     name.node = "Eq"
@@ -6760,9 +6829,25 @@ let declare_capability (env : env) (decl : Ast.capability) =
     || Names.mem name.node env.types
     || List.mem_assoc name.node primitive_types
     || group_in_scope env.modules env.groups name.node
-  then
-    Diagnostics.fail name.location
-      (Printf.sprintf "`%s` is already defined" name.node);
+  then begin
+    let related =
+      if Names.mem name.node env.types then type_definition env.types name.node
+      else if Names.mem name.node env.groups then
+        group_definition program name.node
+      else
+        let first =
+          List.find
+            (fun (c : Ast.capability) -> c.name.node = name.node)
+            program.capabilities
+        in
+        if first.name.location <> name.location then
+          defined_here first.name.location
+        else upper_import env.modules name.node
+    in
+    Diagnostics.fail name.location ~related
+      ~hint:"give this constraint a different name"
+      (Printf.sprintf "`%s` is already defined" name.node)
+  end;
   if member.name.node = "main" then
     Diagnostics.fail member.name.location
       "`main` must be a value, not a constraint function";
@@ -6868,9 +6953,14 @@ let declare_instance (program : Ast.program) (env : env)
             the constraint")
       (Printf.sprintf "this file cannot implement `%s` for `%s`" capability.node
          head);
-  if Evidence.find env.instances need head <> None then
-    Diagnostics.fail decl.target.location
-      (Printf.sprintf "`%s` already implements `%s`" head capability.node);
+  (match Evidence.find env.instances need head with
+  | Some first ->
+      Diagnostics.fail decl.target.location
+        ~related:
+          [ Diagnostics.related first.declared_at "first implemented here" ]
+        ~hint:"keep just one implementation"
+        (Printf.sprintf "`%s` already implements `%s`" head capability.node)
+  | None -> ());
   if need = Comparable then
     begin match
       Types.outstanding ~requirements:(requirements env) Eq target
@@ -6892,6 +6982,7 @@ let declare_instance (program : Ast.program) (env : env)
   let instance =
     {
       Evidence.head;
+      declared_at = decl.target.location;
       need;
       parameters;
       provider = Printf.sprintf "$impl$%d" (index + 1);
@@ -6980,6 +7071,8 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
   let check_upper (name : string Ast.located) =
     if Names.mem name.node opened.capabilities then
       Diagnostics.fail name.location
+        ~related:(upper_import opened.modules name.node)
+        ~hint:"give this declaration a different name"
         (Printf.sprintf "`%s` is already the name of a constraint" name.node)
   in
   List.iter (fun (decl : Ast.type_decl) -> check_upper decl.name) program.types;
@@ -6988,17 +7081,19 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       (fun groups (decl : Ast.effect_decl) ->
         check_upper decl.name;
         let name = decl.name in
-        if group_in_scope opened.modules groups name.node then
-          Diagnostics.fail name.location
-            ?hint:
-              (Option.map
-                 (fun from ->
-                   Printf.sprintf
-                     "`%s` is imported from `%s`; leave it out of that list \
-                      and qualify the imported group instead"
-                     name.node from)
-                 (Names.find_opt name.node opened.modules.bare_groups))
-            (Printf.sprintf "the effect group `%s` is already defined" name.node);
+        if group_in_scope opened.modules groups name.node then begin
+          let related, hint =
+            if Names.mem name.node groups then
+              ( group_definition program name.node,
+                "give one of these effect groups a different name" )
+            else
+              ( upper_import opened.modules name.node,
+                "leave it out of the import and qualify the imported group \
+                 instead" )
+          in
+          Diagnostics.fail name.location ~related ~hint
+            (Printf.sprintf "the effect group `%s` is already defined" name.node)
+        end;
         Names.add name.node
           (List.map (fun (op : Ast.operation) -> op.name.node) decl.operations)
           groups)
@@ -7014,6 +7109,8 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       if Names.mem name.node types || List.mem_assoc name.node primitive_types
       then
         Diagnostics.fail name.location
+          ~related:(type_definition types name.node)
+          ~hint:"give this effect group a different name"
           (Printf.sprintf "`%s` is already the name of a type" name.node))
     program.effects;
   let empty =
@@ -7043,7 +7140,9 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       waiting = ref [];
     }
   in
-  let empty = List.fold_left declare_capability empty program.capabilities in
+  let empty =
+    List.fold_left (declare_capability program) empty program.capabilities
+  in
   let empty, implementations =
     List.fold_left_map (declare_instance program) empty
       (List.mapi (fun i x -> (i, x)) program.implementations)
@@ -8271,12 +8370,7 @@ let check_examples ~library (program : program) ~module_name
     }
   in
   Result.map_error
-    (fun (diagnostic : Diagnostics.t) ->
-      {
-        diagnostic with
-        message = in_words diagnostic.message;
-        hint = Option.map in_words diagnostic.hint;
-      })
+    (Diagnostics.map_messages in_words)
     (Diagnostics.catch (fun () -> file (List.map check examples)))
 
 (* A name applied to what it takes, the way a call is written. *)
