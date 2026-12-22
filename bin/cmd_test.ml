@@ -57,7 +57,7 @@ let failures ~kind cases input =
   read 0 []
 
 let report location { message; details } =
-  Cli.report { location; message; hint = None };
+  Cli.report { location; message; related = []; hint = None };
   prerr_string details
 
 let report_test (test : Type_checker.test) failure =

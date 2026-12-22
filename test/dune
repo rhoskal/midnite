@@ -1,5 +1,6 @@
 (tests
  (names
+  test_diagnostics
   test_lexer
   test_parser
   test_loader
@@ -9,6 +10,7 @@
   test_codegen
   test_docs)
  (modules
+  test_diagnostics
   test_lexer
   test_parser
   test_loader

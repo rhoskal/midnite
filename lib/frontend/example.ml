@@ -123,11 +123,6 @@ let parse (example : t) =
     replaced ~old:"the end of the file" ~by:"the end of the example" text
   in
   Result.map_error
-    (fun (diagnostic : Diagnostics.t) ->
-      {
-        diagnostic with
-        message = ends diagnostic.message;
-        hint = Option.map ends diagnostic.hint;
-      })
+    (Diagnostics.map_messages ends)
     (Parser.parse_expression ~padding:!padding
        ~filename:example.location.filename (Buffer.contents source))

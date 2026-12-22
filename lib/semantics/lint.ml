@@ -10,7 +10,7 @@ let id = function
 type finding = { rule : rule; diagnostic : Diagnostics.t }
 
 let finding rule location message hint =
-  { rule; diagnostic = { location; message; hint = Some hint } }
+  { rule; diagnostic = { location; message; related = []; hint = Some hint } }
 
 (* A local function is in scope from its own declaration to the end of
    its let. A rename must not shadow an earlier name or be shadowed later. *)
