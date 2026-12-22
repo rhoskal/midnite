@@ -57,6 +57,28 @@ and [file permissions](docs/language.md#files-and-permissions).
 - `just run test --library` runs the examples in the standard library's docs.
 - `just run test test/testing.t --verbose` runs the [sample timer's tests](test/testing.t/test/Integration/CommandTest.nite).
 
+### Editor setup
+
+Make sure your editor can find `midnite` on `PATH`. The
+[Zed extension](https://github.com/rhoskal/zed-midnite) starts `midnite lsp`
+for you. In Neovim 0.11 or later, add this to `init.lua`:
+
+```lua
+vim.filetype.add({ extension = { nite = 'midnite' } })
+vim.lsp.config('midnite', {
+  cmd = { 'midnite', 'lsp' },
+  filetypes = { 'midnite' },
+  root_markers = { 'src', '.git' },
+  flags = { debounce_text_changes = 0 },
+})
+vim.lsp.enable('midnite')
+```
+
+Midnite already waits for a pause before checking. Sending edits immediately
+keeps unsaved changes in other buffers available for completion. Try typing
+`List.` and pressing `Ctrl-X Ctrl-O` in insert mode. See the
+[language reference](docs/language.md#source-text) for navigation and rename.
+
 ### Editing the standard library
 
 To check changes in `stdlib/` as you type, set the `midnite lsp` initialization
