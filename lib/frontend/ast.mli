@@ -464,6 +464,11 @@ val children : expr -> expr list
     the subject and the branch bodies of a [match], and the target, optional
     initial state and answers of a [handle]. *)
 
+val mentions : string -> expr -> bool
+(** [mentions name expr] looks for an unqualified use of [name] as a value,
+    including in nested functions. After checking for shadowing, every such use
+    in the scope of a parameter refers to that parameter. *)
+
 val unused : string
 (** The name that marks a parameter as not used: ["_"]. *)
 

@@ -1872,6 +1872,21 @@ let bind_params env params types =
         (if Option.is_none param.annotation then Parameter else Stated))
     env params types
 
+let check_named_parameters (fn : unfinished) =
+  List.iter
+    (fun (param : Ast.param) ->
+      let name = param.name in
+      if param.named && not (Ast.mentions name.node fn.body) then
+        Diagnostics.fail name.location
+          ~hint:
+            (Printf.sprintf
+               "use `%s` in the body, or remove `~%s` from `%s` and its calls"
+               name.node name.node fn.name.node)
+          (Printf.sprintf
+             "`%s` requires a named argument `~%s` but never uses it"
+             fn.name.node name.node))
+    fn.params
+
 (* How an operator's operands and result are typed. *)
 type rule =
   | Fixed of Types.t * Types.t
@@ -5186,6 +5201,7 @@ and check_functions env (declarations : Ast.decl list) : env =
   in
   List.fold_left2
     (fun env (fn : unfinished) scheme ->
+      check_named_parameters fn;
       Types.generalize ~level:env.level (Effects.typ scheme);
       bind_scheme env fn.name scheme Stated
         ~parameters:(parameters_of fn.params))
@@ -5248,14 +5264,9 @@ let rec references (top_level : entry Names.t) (expr : Ast.expr) found =
 
 (* Whether [expr] mentions [name] in the body of an [fn]. *)
 let mentions_inside_fn name (expr : Ast.expr) =
-  let rec anywhere (expr : Ast.expr) =
-    match expr.node with
-    | Var other -> other = name
-    | _ -> List.exists anywhere (Ast.children expr)
-  in
   let rec inside_fn (expr : Ast.expr) =
     match expr.node with
-    | Lambda (_, body) -> anywhere body
+    | Lambda (_, body) -> Ast.mentions name body
     | _ -> List.exists inside_fn (Ast.children expr)
   in
   inside_fn expr

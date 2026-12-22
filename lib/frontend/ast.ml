@@ -320,6 +320,11 @@ let children (expr : expr) : expr list =
       | None -> target :: answers
       | Some (_, initial) -> target :: initial :: answers)
 
+let rec mentions name (expr : expr) =
+  match expr.node with
+  | Var other -> other = name
+  | _ -> List.exists (mentions name) (children expr)
+
 let unused = "_"
 let is_predicate name = String.ends_with ~suffix:"?" name
 

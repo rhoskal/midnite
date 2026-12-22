@@ -172,6 +172,10 @@ named at direct calls. Write `~low : Int` in a declaration and `~low = 0`
 in a call, with no space after `~`. If a variable has the same name,
 `clamp(n, ~low, ~high)` suffices.
 
+A `fun` must use every `~` parameter in its body. Passing `~low` on its own
+uses `low`; passing `~low = 0` doesn't. If the function doesn't need the
+argument, remove it from the declaration and its calls. You can't write `~_`.
+
 Names are checked when the call names the `fun` or operation, including
 through an import or a pipe. They aren't part of the function type. If
 `clamp` is passed as `f`, call `f(n, 0, 9)` by position. [Constructor

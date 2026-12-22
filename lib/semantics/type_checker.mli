@@ -137,12 +137,12 @@
       every success. The rest of this [let] must give an [Option] or a [Result]
       respectively, with the same error type for a [Result]. Its success type is
       independent of the one in the binding.
-    - A parameter with a [~] takes its argument by name. The name is a check on
-      a call that names the function, a [fun], an operation or a [foreign fun]
-      of this file or another module: every such argument is there, under its
-      name, in the order of the declaration. It is no part of the type of the
-      function, so one that is passed along or held in a value is called by
-      position.
+    - A parameter with a [~] takes its argument by name. The body of a [fun]
+      must use each such parameter. The name is a check on a call that names the
+      function, a [fun], an operation or a [foreign fun] of this file or another
+      module: every such argument is there, under its name, in the order of the
+      declaration. It is no part of the type of the function, so one that is
+      passed along or held in a value is called by position.
     - A pipe, [value |> f(a)], is checked as the call [f(value, a)]. The value
       is the first argument, so it is checked before the ones between the
       parentheses, and it takes the place of a parameter without a [~]: nothing
