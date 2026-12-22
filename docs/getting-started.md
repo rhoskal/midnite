@@ -98,7 +98,6 @@ fun hello(name) =
         who =
             if name == "" then
                 "world"
-
             else
                 name
     in
@@ -287,11 +286,9 @@ module Greeting exposing
 fun hello(name) =
     let
         trimmed = String.trim(name)
-
         who =
             if trimmed == "" then
                 "world"
-
             else
                 trimmed
     in
@@ -328,11 +325,8 @@ fun start() =
         name = List.join(Cli.arguments(), ~separator = " ")
     in
     match Console.write_line(Greeting.hello(name)) with
-    | Ok(Unit) ->
-        Cli.Success
-
-    | Err(_) ->
-        Cli.Failure("Could not write the greeting.")
+    | Ok(Unit) -> Cli.Success
+    | Err(_) -> Cli.Failure("Could not write the greeting.")
     end
 
 

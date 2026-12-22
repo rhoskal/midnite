@@ -46,12 +46,8 @@ type Row<a, b> = Row(index : Int, input : a, output : b)
 
 fun row(input, check, ~index) =
     match check(input) with
-    | Test.Pass ->
-        Test.Pass
-
-    | Test.Fail(message) ->
-        Test.Fail("row " <> Int.to_string(index) <> ": " <> message)
-
+    | Test.Pass -> Test.Pass
+    | Test.Fail(message) -> Test.Fail("row " <> Int.to_string(index) <> ": " <> message)
     | Test.Different(actual, expected) ->
         Test.Different(
             actual = Row(index, input, output = actual),
@@ -64,22 +60,16 @@ fun each(inputs, check) =
     let
         fun walk(remaining, ~index) =
             match remaining with
-            | [] ->
-                Test.Pass
-
+            | [] -> Test.Pass
             | input :: rest ->
                 match row(input, check, ~index) with
-                | Test.Pass ->
-                    walk(rest, ~index = index + 1)
-
-                | failure ->
-                    failure
+                | Test.Pass -> walk(rest, ~index = index + 1)
+                | failure -> failure
                 end
             end
     in
     if List.empty?(inputs) then
         Test.Fail("empty table")
-
     else
         walk(inputs, ~index = 0)
 |}
@@ -109,7 +99,6 @@ fun hello(name) =
         who =
             if name == "" then
                 "world"
-
             else
                 name
     in
@@ -129,19 +118,14 @@ fun project(id,text,~expected)=match Timestamp.parse(text) with
         List.first(Cli.arguments())
         |> Option.and_then(Span.parse)
     with
-    | Some(span) ->
-        wait(span)
-
-    | None ->
-        Cli.Failure("expected a duration")
+    | Some(span) -> wait(span)
+    | None -> Cli.Failure("expected a duration")
     end
 
 
 fun project(id, text, ~expected) =
     match Timestamp.parse(text) with
-    | Err(_) ->
-        Test.Fail("invalid instant: " <> text)
-
+    | Err(_) -> Test.Fail("invalid instant: " <> text)
     | Ok(instant) ->
         lookup(id)
         |> Result.and_then(fn (zone) -> TimeZone.to_local(instant, ~zone))
@@ -169,11 +153,9 @@ fun row(name)=let path=sources<>"/"<>name<>".nite"
 fun row(name) =
     let
         path = sources <> "/" <> name <> ".nite"
-
         Ok(source) <-
             File.read(path)
             |> Result.map_error(Reading)
-
         description =
             source
             |> String.split(~separator = "\n")
@@ -181,9 +163,47 @@ fun row(name) =
     in
     if description == "" then
         Err(NoSummary(path))
-
     else
         Ok("- [" <> name <> "](" <> name <> ".md): " <> description <> "\n")
+|}
+
+let local_functions () =
+  expect
+    {|fun finish(ms) = let
+ args = [Fixture.work]
+ fun play() = handle Cli.run(Command.program) with
+  | Cli.arguments() -> args
+
+  | Console.read_line() -> let Unit=Task.sleep(ms) in Ok("s") end
+ fun record() = handle play() with lines=[]
+  | Console.write_line(text) -> Pair(Ok(Unit),text::lines) end
+ Pair(status, lines) = Task.simulate(record)
+
+ output = List.reverse(lines)
+ in Pair(status,output)|}
+    {|fun finish(ms) =
+    let
+        args = [Fixture.work]
+
+        fun play() =
+            handle Cli.run(Command.program) with
+            | Cli.arguments() -> args
+            | Console.read_line() ->
+                let
+                    Unit = Task.sleep(ms)
+                in
+                Ok("s")
+            end
+
+        fun record() =
+            handle play() with lines = []
+            | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+            end
+
+        Pair(status, lines) = Task.simulate(record)
+        output = List.reverse(lines)
+    in
+    Pair(status, output)
 |}
 
 let operators () =
@@ -196,7 +216,6 @@ fun describe(error:Error):String=Int.to_string(error.line)<>":"<>Int.to_string(e
             or String.at(clock, ~index = 5) /= Some(':')
     then
         False
-
     else
         True
 
@@ -298,11 +317,8 @@ end
 
 fun run() =
     handle work() with n = 0
-    | get() ->
-        Pair(n, n)
-
-    | put(x) ->
-        Pair(Unit, x)
+    | get() -> Pair(n, n)
+    | put(x) -> Pair(Unit, x)
     end
 |}
 
@@ -320,7 +336,6 @@ r=match a with|(("--"))<>flag::rest->flag|[M.P(x=first,y=_),-1]->first|_->'\n' e
 fun f(n, ~x) =
     let
         Some(y) <- a
-
         Pair(z, _) = b
     in
     call(n < -1, n >= -3, -1.0, -.1.0, ~x, ~y = y)
@@ -329,10 +344,8 @@ fun f(n, ~x) =
 fun g(x) =
     if not x then
         (1 + 2) * 3
-
     else if y then
         -2 ^ 3 ^ 4
-
     else
         --5
 
@@ -347,14 +360,9 @@ q = Point(..p, x, y = (n))
 
 r =
     match a with
-    | (("--")) <> flag :: rest ->
-        flag
-
-    | [M.P(x = first, y = _), -1] ->
-        first
-
-    | _ ->
-        '\n'
+    | (("--")) <> flag :: rest -> flag
+    | [M.P(x = first, y = _), -1] -> first
+    | _ -> '\n'
     end
 |}
 
@@ -362,6 +370,20 @@ let comments () =
   expect "" "";
   expect "  \t\r\n \r\n" "";
   expect "\n  # first  \n\n\n### last\t" "# first  \n\n### last\t\n";
+  expect
+    {|fun size(item) = match item with
+| Some(s) -> # Count characters.
+ String.length(s)
+
+| None -> 0 # Nothing to count.
+end|}
+    {|fun size(item) =
+    match item with
+    | Some(s) -> # Count characters.
+        String.length(s)
+    | None -> 0 # Nothing to count.
+    end
+|};
   expect
     {|type T = # the options
 # first
@@ -499,6 +521,14 @@ let width () =
     inner(x, x)
 |};
   let count n = String.concat "" (List.init n (fun _ -> "λ")) in
+  let arm width frame head next =
+    let value = "\"" ^ count (width - String.length (head ^ " \"\"")) ^ "\"" in
+    let gap = if width <= 88 then " " else "\n        " in
+    expect
+      ("fun f()=" ^ frame ^ head ^ value ^ next ^ " end")
+      ("fun f() =\n    " ^ frame ^ "\n" ^ head ^ gap ^ value ^ "\n" ^ next
+     ^ "\n    end\n")
+  in
   List.iter
     (fun width ->
       let a = "\"" ^ count (width - String.length "    echo(\"\", b)") ^ "\"" in
@@ -507,7 +537,9 @@ let width () =
         if width <= 88 then call
         else "echo(\n        " ^ a ^ ",\n        b\n    )"
       in
-      expect ("fun f()=" ^ call) ("fun f() =\n    " ^ wanted ^ "\n"))
+      expect ("fun f()=" ^ call) ("fun f() =\n    " ^ wanted ^ "\n");
+      arm width "match x with" "    | Some(_) ->" "    | None -> \"\"";
+      arm width "handle job() with" "    | read() ->" "    | close() -> Unit")
     [ 87; 88; 89 ];
   (* Just the comma after the inner call takes this line over the target. *)
   let x = "\"" ^ String.make 72 'a' ^ "\"" in
@@ -645,6 +677,7 @@ let () =
           test "starter" starter;
           test "pipelines" steps;
           test "bindings" bindings;
+          test "space around local functions" local_functions;
           test "operators" operators;
           test "data and edits" data;
           test "argument lists" arguments;

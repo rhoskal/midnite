@@ -342,7 +342,7 @@ let frame c opening condition closing =
   group (opening +/ indent subject +/ take c closing)
 
 let arms c head print branches =
-  let branches = concat paragraph (List.map print branches) in
+  let branches = concat line (List.map print branches) in
   head +| branches +| take c "end"
 
 let rec expr c (e : expr) =
@@ -374,12 +374,11 @@ let rec expr c (e : expr) =
       | Lambda (ps, body) ->
           let start = take c "fn" in
           let head = start +^ parameters c (param c) ps in
-          let head = head +^ take c "->" in
-          rhs head (expr c body)
+          arrow c head body
       | Let (bindings, result) ->
           let start = take c "let" in
-          let locals = concat paragraph (List.map (local c) bindings) in
-          let head = start +| indent locals +| take c "in" in
+          let body = locals c bindings in
+          let head = start +| indent body +| take c "in" in
           head +| expr c result
       | If (condition, yes, no) ->
           let head = frame c "if" (fun () -> expr c condition) "then" in
@@ -390,14 +389,13 @@ let rec expr c (e : expr) =
             | If _ when not (wrapped c no.location) -> alt +^ expr c no
             | _ -> alt +| indent (expr c no)
           in
-          join paragraph yes otherwise
+          yes +| otherwise
       | Match { subject; branches; _ } ->
           let head = frame c "match" (fun () -> expr c subject) "with" in
           let arm (b : branch) =
             let bar = take c "|" in
-            let p = bar +^ pattern c b.pattern in
-            let head = p +^ take c "->" in
-            head +| indent (expr c b.body)
+            let head = bar +^ pattern c b.pattern in
+            arrow c head b.body
           in
           arms c head arm branches
       | Handle { target; state; branches; _ } ->
@@ -414,10 +412,13 @@ let rec expr c (e : expr) =
             let bar = take c "|" in
             let name = bar +^ expr c b.operation in
             let params = parameters c (fun _ -> next c) b.params in
-            let head = name ++ params +^ take c "->" in
-            head +| indent (expr c b.answer)
+            arrow c (name ++ params) b.answer
           in
           arms c head arm branches)
+
+and arrow c head body =
+  let head = head +^ take c "->" in
+  rhs head (expr c body)
 
 (* Traverse either associativity in source order without reassociating the
    tree. Only continuations at the same precedence share a margin. *)
@@ -474,6 +475,21 @@ and argument c = function
       else
         let head = label +^ take c "=" in
         rhs head (expr c value)
+
+and locals c = function
+  | [] -> invalid_arg "empty let block"
+  | first :: rest ->
+      let is_fun = function
+        | Declared { node = Function _; _ } -> true
+        | _ -> false
+      in
+      let append (previous, block) binding =
+        let gap =
+          if is_fun previous || is_fun binding then paragraph else line
+        in
+        (binding, join gap block (local c binding))
+      in
+      snd (List.fold_left append (first, local c first) rest)
 
 and local c = function
   | Declared d -> declaration c d

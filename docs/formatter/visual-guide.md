@@ -6,9 +6,9 @@ These comparisons started as hand layouts at `2fa391d` (#94). [Formatter design 
 
 The first study changed indentation, punctuation, answer placement **and** blank lines at once. In `Support.Table`, A was 54 lines and C was 39. Nine of the fifteen lines saved were blank. Counting lines measured how much would fit on screen, not how easily a reader could find the next thought.
 
-Here's the agreed layout. Four spaces show nesting. Blank lines separate things a reader might want to find independently. Look for the three outcomes in `row`, then follow the recursive call in `walk`. The two `Row` values stay together for comparison.
+Four spaces show nesting. Two empty lines separate top-level definitions, and one sets a local function apart from its neighbours. Inside an expression, `|`, `else`, `in` and `end` show where the next part starts. Look for the three outcomes in `row`, then follow the recursive call in `walk`.
 
-All 11 examples in this section were parsed and type-checked in context, using copies of the original modules for borrowed functions. The chosen layouts are now [formatter tests](../../test/test_formatter.ml). The `Greeting` example also runs in the [starter walkthrough](../../test/getting-started.t/run.t).
+All 12 examples in this section were parsed and type-checked in context, using copies of the original modules for borrowed functions. The chosen layouts are now [formatter tests](../../test/test_formatter.ml). The `Greeting` example also runs in the [starter walkthrough](../../test/getting-started.t/run.t).
 
 ```midnite
 module Support.Table exposing
@@ -27,12 +27,8 @@ type Row<a, b> = Row(index : Int, input : a, output : b)
 
 fun row(input, check, ~index) =
     match check(input) with
-    | Test.Pass ->
-        Test.Pass
-
-    | Test.Fail(message) ->
-        Test.Fail("row " <> Int.to_string(index) <> ": " <> message)
-
+    | Test.Pass -> Test.Pass
+    | Test.Fail(message) -> Test.Fail("row " <> Int.to_string(index) <> ": " <> message)
     | Test.Different(actual, expected) ->
         Test.Different(
             actual = Row(index, input, output = actual),
@@ -45,31 +41,25 @@ fun each(inputs, check) =
     let
         fun walk(remaining, ~index) =
             match remaining with
-            | [] ->
-                Test.Pass
-
+            | [] -> Test.Pass
             | input :: rest ->
                 match row(input, check, ~index) with
-                | Test.Pass ->
-                    walk(rest, ~index = index + 1)
-
-                | failure ->
-                    failure
+                | Test.Pass -> walk(rest, ~index = index + 1)
+                | failure -> failure
                 end
             end
     in
     if List.empty?(inputs) then
         Test.Fail("empty table")
-
     else
         walk(inputs, ~index = 0)
 ```
 
 ### Where a paragraph begins
 
-I tried the same control flow in elm-format 0.8.8. It puts two empty lines between definitions, one between case arms, one between local bindings and one before `else`. There is **no** empty line between a pattern and its answer. A reader sees a set of pairs rather than a column of unrelated lines.
+I tried the same control flow in elm-format 0.8.8. It puts two empty lines between definitions, one between case arms, one between local bindings and one before `else`. We tried all four in Midnite. Compare [File.error_path](../../stdlib/File.nite) with the `Error` type just above it. With one row per case, the two lists of constructors have the same outline.
 
-In Midnite, use the same separation for `match` and `handle`. Align `match`, a standalone `with`, `|` and `end` in one column, as in `start` below. Always put an answer a step below its arrow, even if it's a single name. The `|>` lines are steps of **one** expression, not more alternatives. Keep them together.
+Align `match` or `handle`, a standalone `with`, `|` and `end` in one column. Each arm gets its own line. Keep the answer beside `->` when the whole arm fits, otherwise put it one step below. In `row` above, the `Test.Fail` arm fits at exactly 88 columns. Making its message longer would move only that answer. In `project` below, the pipeline needs a block regardless of width.
 
 ```midnite
 fun start() =
@@ -77,20 +67,15 @@ fun start() =
         List.first(Cli.arguments())
         |> Option.and_then(Span.parse)
     with
-    | Some(span) ->
-        wait(span)
-
-    | None ->
-        Cli.Failure("expected a duration")
+    | Some(span) -> wait(span)
+    | None -> Cli.Failure("expected a duration")
     end
 ```
 
 ```midnite
 fun project(id, text, ~expected) =
     match Timestamp.parse(text) with
-    | Err(_) ->
-        Test.Fail("invalid instant: " <> text)
-
+    | Err(_) -> Test.Fail("invalid instant: " <> text)
     | Ok(instant) ->
         lookup(id)
         |> Result.and_then(fn (zone) -> TimeZone.to_local(instant, ~zone))
@@ -113,17 +98,15 @@ fun watch() =
     fn () -> now() /= original
 ```
 
-Put one blank line between successive bindings, even short ones. The path, the read that might fail and the transformation are three steps; each pipeline is a single step with several parts.
+Keep ordinary bindings together, including destructuring and fallible steps. In [Date.parse](../../stdlib/Date.nite) you can read the year, month and day down one column. Here the indentation of each pipeline shows which binding it belongs to.
 
 ```midnite
 fun row(name) =
     let
         path = sources <> "/" <> name <> ".nite"
-
         Ok(source) <-
             File.read(path)
             |> Result.map_error(Reading)
-
         description =
             source
             |> String.split(~separator = "\n")
@@ -131,9 +114,36 @@ fun row(name) =
     in
     if description == "" then
         Err(NoSummary(path))
-
     else
         Ok("- [" <> name <> "](" <> name <> ".md): " <> description <> "\n")
+```
+
+A local `fun` has its own body. Leave one blank line between it and the next or previous binding, even if both are functions. In this variation on [Replay.finish](../../test/testing.t/test/Support/Replay.nite), look for the two handlers and the point where the simulation runs. The final two bindings stay together.
+
+```midnite
+fun finish(ms) =
+    let
+        args = [Fixture.work]
+
+        fun play() =
+            handle Cli.run(Command.program) with
+            | Cli.arguments() -> args
+            | Console.read_line() ->
+                let
+                    Unit = Task.sleep(ms)
+                in
+                Ok("s")
+            end
+
+        fun record() =
+            handle play() with lines = []
+            | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+            end
+
+        Pair(status, lines) = Task.simulate(record)
+        output = List.reverse(lines)
+    in
+    Pair(status, output)
 ```
 
 Here's the starter with the same spacing. The documentation belongs to the definition; the gap goes **above** the whole group, never between the `##` lines and `fun`.
@@ -154,7 +164,6 @@ fun hello(name) =
         who =
             if name == "" then
                 "world"
-
             else
                 name
     in
@@ -174,7 +183,6 @@ fun separators?(text, clock) =
             or String.at(clock, ~index = 5) /= Some(':')
     then
         False
-
     else
         True
 ```
@@ -246,7 +254,7 @@ The `)` comes back to the `fun` column before the body begins. `Fuzz.check_and_s
 
 ## First study
 
-**Historical alternatives.** The remainder records the first comparison and its original recommendation, C. It is not the current set of rules. In particular, the two-space indentation, same-line answers and short `let` below have been superseded by [the paragraph layout](#reading-in-paragraphs).
+**Historical alternatives.** The remainder records the first comparison and its original recommendation, C. It is not the current set of rules. [The current layout](#reading-in-paragraphs) keeps C's short answers but uses four-space indentation, two empty lines between top-level definitions and a full frame for `let`.
 
 Try two tasks: **find what happens to the first failure**, then **check which fields differ in the two rows**.
 
@@ -962,7 +970,7 @@ fun summary(lines, ~taken) =
   end
 ```
 
-The second is C. A pattern can get longer without shifting every other answer. The first study treated `|` as enough separation. The [revised comparison](#where-a-paragraph-begins) gives each arm its own paragraph instead.
+The second is C. A pattern can get longer without shifting every other answer. The [current layout](#where-a-paragraph-begins) also uses `|` to separate arms.
 
 ### The same landmarks for handle
 

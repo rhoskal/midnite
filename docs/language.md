@@ -77,12 +77,17 @@ other directories such as `scripts/` explicitly. Overlapping paths select a
 file once. No symbolic links are followed.
 
 The formatter uses one style, with four spaces per step and an 88-character
-target including indentation. The structure comes first. A pipeline gets
-one line per stage even when it would fit on one line. A `match` or `handle`
-keeps each pattern or operation with its answer, separated from the next
-arm by one empty line. Lists fit on one line when possible. Vertical lists
-and `exposing` put commas first; parameters and arguments put them last,
-except that the final item has no comma. See the [layout examples](formatter/visual-guide.md#reading-in-paragraphs).
+target including indentation. Two empty lines separate top-level declarations.
+Inside a `let`, one empty line separates a local `fun` from its neighbours.
+Other bindings follow one another without gaps, as do the branches of an
+`if`, `match` or `handle`.
+
+Each arm of a `match` or `handle` starts on a new line. The answer stays
+beside `->` when the whole arm fits. Otherwise it starts one step below,
+without changing the other arms. A pipeline always gets one line per stage.
+Short lists fit on one line. Vertical lists and `exposing` put commas first;
+parameters and arguments put them last, except that the final item has no
+comma. See the [layout examples](formatter/visual-guide.md#reading-in-paragraphs).
 
 Formatting preserves source order, explicit parentheses, literal spellings
 and comments. It aligns `##` with the declaration it documents, without
@@ -117,7 +122,6 @@ keyword for a value. A file can also declare [types](#type-declarations),
 fun factorial(n : Int) : Int =
     if n <= 1 then
         1
-
     else
         n * factorial(n - 1)
 
@@ -151,10 +155,8 @@ though the library does. A value, field or parameter can't use it.
 fun clamp(n, ~low, ~high) =
     if n < low then
         low
-
     else if n > high then
         high
-
     else
         n
 
@@ -489,11 +491,8 @@ type Tree<a> =
 
 fun size(tree) =
     match tree with
-    | Leaf ->
-        0
-
-    | Node(left, _, right) ->
-        size(left) + 1 + size(right)
+    | Leaf -> 0
+    | Node(left, _, right) -> size(left) + 1 + size(right)
     end
 
 
@@ -572,11 +571,8 @@ value as in `label`. Calls to `label` won't decide its parameter type.
 ```midnite
 fun first_flag(arguments) =
     match arguments with
-    | "--" <> flag :: _ ->
-        Some(flag)
-
-    | _ ->
-        None
+    | "--" <> flag :: _ -> Some(flag)
+    | _ -> None
     end
 
 
@@ -630,7 +626,6 @@ not the whole function.**
 fun dimensions(width, height) =
     let
         Some(w) <- String.to_int(width)
-
         Some(h) <- String.to_int(height)
     in
     Some(Pair(w, h))
@@ -704,7 +699,6 @@ types like `int` for variables.
 fun larger(x : a, y : a) : a where a : Comparable =
     if x > y then
         x
-
     else
         y
 
@@ -875,11 +869,8 @@ type Shape =
 ## ```
 fun area(shape) =
     match shape with
-    | Square(side) ->
-        side *. side
-
-    | Rectangle(width, height) ->
-        width *. height
+    | Square(side) -> side *. side
+    | Rectangle(width, height) -> width *. height
     end
 ````
 
@@ -1012,7 +1003,6 @@ import Date
 fun due_date(text) =
     let
         Ok(invoice) <- Date.parse(text)
-
         Ok(due) <- Date.add_days(invoice, ~count = 30)
     in
     Ok(Date.to_string(due))
@@ -1075,16 +1065,11 @@ import Tzdb
 fun suggest(date, ~time) =
     let
         Ok(zone) <- TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f)
-
         Ok(answer) <- TimeZone.resolve(date, ~time, ~zone)
     in
     match answer with
-    | TimeZone.Gap ->
-        Ok("Choose another time")
-
-    | TimeZone.Unique(at) ->
-        Ok(Timestamp.to_string(at))
-
+    | TimeZone.Gap -> Ok("Choose another time")
+    | TimeZone.Unique(at) -> Ok(Timestamp.to_string(at))
     | TimeZone.Ambiguous(first, second) ->
         Ok(Timestamp.to_string(first) <> " or " <> Timestamp.to_string(second))
     end
@@ -1130,11 +1115,8 @@ type User = User(id : Int, name : String, email : Option<String>)
 fun user(value) =
     let
         Ok(fields) <- Decode.fields(value)
-
         Ok(id) <- Decode.required(fields, "id", Decode.int)
-
         Ok(name) <- Decode.required(fields, "name", Decode.text)
-
         Ok(email) <- Decode.optional(fields, "email", Decode.text)
     in
     Ok(User(id, name, email))
@@ -1334,15 +1316,13 @@ end
 
 fun fixed(instant, job) =
     handle job() with
-    | now() ->
-        instant
+    | now() -> instant
     end
 
 
 fun shifted(offset, job) =
     handle job() with
-    | now() ->
-        now() + offset
+    | now() -> now() + offset
     end
 
 
@@ -1377,8 +1357,7 @@ end
 
 fun counting(start, job) =
     handle job() with n = start
-    | take() ->
-        Pair(n, n + 1)
+    | take() -> Pair(n, n + 1)
     end
 
 
@@ -1409,11 +1388,8 @@ import Console
 
 fun start() =
     match Console.write_line("Hello, Midnite!") with
-    | Ok(Unit) ->
-        Cli.Success
-
-    | Err(_) ->
-        Cli.Failure("Could not write the greeting.")
+    | Ok(Unit) -> Cli.Success
+    | Err(_) -> Cli.Failure("Could not write the greeting.")
     end
 
 
@@ -1473,8 +1449,7 @@ fun expired?(deadline) =
 
 main =
     handle expired?(1000) with
-    | Clock.now() ->
-        999
+    | Clock.now() -> 999
     end
 ```
 
@@ -1493,8 +1468,7 @@ even a handler that writes nothing must answer `Console.write_line` with a
 ```midnite
 main =
     handle start() with lines = []
-    | Console.write_line(text) ->
-        Pair(Ok(Unit), text :: lines)
+    | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
     end
 ```
 

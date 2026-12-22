@@ -8,13 +8,13 @@ One style per Midnite release. No project file, line-width option, ignore commen
 
 ## Reading in paragraphs
 
-[The revised examples](visual-guide.md#reading-in-paragraphs) replace the first study's recommendation of C. **Indentation shows what belongs inside what. Blank lines show where the next idea starts.** A pattern and its answer are one paragraph. Two patterns and their answers are two paragraphs. The stages of a pipeline are one expression; putting blank lines between them would erase that distinction.
+**Blank lines separate definitions. Syntax and indentation organise expressions.** In [the revised examples](visual-guide.md#reading-in-paragraphs), two empty lines make top-level definitions easy to find. Inside a function, `|`, `else`, `in` and `end` already mark the parts of a decision or computation.
 
-Use four spaces per step. Keep even a single export, one binding, one pipeline stage or a one-word match answer in its full structural frame.
+Use four spaces per step. Keep the same layout for a single export, one binding or one pipeline stage as for several.
 
 Use [conventional separators for parameters and arguments](visual-guide.md#commas-at-a-call-site). Keep `(` attached to the name. When the list breaks, put one item per line with a comma after each item except the last. Vertical list literals and `exposing` keep their leading commas; sum types keep their leading bars.
 
-Align the bars of a `match` or `handle` with its opening keyword. Separate [local bindings](visual-guide.md#give-even-one-binding-a-frame) with one blank line. [Fit lists from scratch](visual-guide.md#editing) so removing a long row restores the same layout as writing the shorter list directly.
+Align the bars of a `match` or `handle` with its opening keyword. Fit each arm independently. Keep [local bindings](visual-guide.md#give-even-one-binding-a-frame) together unless one is a function. [Fit lists from scratch](visual-guide.md#editing) so removing a long row restores the same layout as writing the shorter list directly.
 
 ## Layout contract
 
@@ -27,8 +27,8 @@ Start with a **soft target of 88 columns**, including indentation and closing pu
 - Keep source order everywhere, including `exposing`, imports, implementations mixed with functions, constructors, operations and local bindings. Don't materialise implicit imports. Keep scripts headerless.
 - One name per line in the module header. Group an import's alias and exposing list with the import if they fit; otherwise use the same vertical exposing list. `Type(..)` stays together.
 - **Two empty lines** before the first top-level definition after a header or imports, and between top-level definitions. Count any attached comments and documentation as part of the following definition. Never separate a doc from its owner.
-- **One empty line** between header and imports, between successive local bindings, between arms of a `match` or `handle`, and before `else` or `else if`. Keep standalone comment paragraphs distinct; preserve a single existing gap between import groups.
-- **No empty line** between a pattern and its answer, within a pipeline, between items in a list of names, fields, arguments or constructors, or just inside a block or delimiter. Don't pad the first or last arm. Keep imports within a group together.
+- **One empty line** between header and imports, between operation signatures, and between neighbouring bindings in a `let` if either is a `fun`. Keep standalone comment paragraphs distinct; preserve a single existing gap between import groups.
+- **No empty line** between other bindings (including destructuring and `<-`), between arms of a `match` or `handle`, before `else` or `else if`, within a pipeline, between items in a list of names, fields, arguments or constructors, or just inside a block or delimiter. Keep imports within a group together.
 - Indent in steps of four spaces, no generated trailing blanks. One final line break after the last item, including a final comment; no leading blank lines. Empty or whitespace-only input becomes empty. Preserve uniform CRLF; use LF for new or mixed input. This policy only governs generated whitespace, never bytes inside protected source text.
 
 ### A definition
@@ -44,7 +44,7 @@ Start with a **soft target of 88 columns**, including indentation and closing pu
 - Try `[first, next]` on one line regardless of how the author wrapped the list. If it doesn't fit or an item or comment forces a break, use `[ first`, `, next`, `]` down one column; each item starts two characters in. Don't guess which lists are tables.
 - A pipeline starts with its input; each `|>` starts another line at the same indent. Calls within stages fit independently. Don't turn a pipe into a normal call, combine stages or drop the empty `()` of a stage.
 - `if condition then`, indented result, `else`, indented alternative. `else if` stays at the outer level. `match subject with` and `handle target with state = initial` open similar frames. If a subject or condition needs a block, put it between its keywords on indented lines. Keep state on the `with` side; a long initial value breaks after `=`.
-- [Align `|` and `end`](visual-guide.md#where-a-paragraph-begins) with `match` or `handle` and a standalone `with`. **Every** arm ends its head with `->` and starts its answer on the next line, one step past the bar. This applies to alternatives, not a callback's `fn` or a function type. A long pattern breaks within its own delimiters, keeping `->` on its last line. Use the written pattern, including prefix strings, parentheses, `::`, field renaming, qualified constructors and `_`. Handler parameters are names, not call arguments.
+- [Align `|` and `end`](visual-guide.md#where-a-paragraph-begins) with `match` or `handle` and a standalone `with`. Start each arm on a new line. Keep its answer beside `->` if the whole arm fits. Otherwise start the answer on the next line, one step past the bar. A pipeline or nested decision forces this break even when short. One long arm never forces another to break. A long pattern breaks within its own delimiters, keeping `->` on its last line. Use the written pattern, including prefix strings, parentheses, `::`, field renaming, qualified constructors and `_`. Handler parameters are names, not call arguments.
 - `let` and `in` each occupy a line, even for one binding. Indent the bindings one step, keeping a short `name = value` or `pattern <- call()` together. The result starts on the line after `in`, aligned with `let`.
 - Spaces around infix operators, annotation colons, `=`, `<-` and `->`; one after `not`; none after numeric negation, `~` or update `..`, or around dots. Break long operator chains before the loosest operators first, one continuation step in, keeping equal-precedence continuations level. This is layout only: don't regroup, even for `+` (checked overflow), `<>`, `++` or `::`. Respect parentheses, right-associative powers, short circuiting and the extent of `if`, `let` and `fn`.
 - A comment or protected token can override any of those spacing rules. Never split a name, escape, number, string or comment just to meet the target. Count Unicode scalar values in **source spelling**, including punctuation, as [diagnostics](../../lib/diagnostics.ml) do. Not UTF-8 bytes, terminal cells or the decoded length of a string.
