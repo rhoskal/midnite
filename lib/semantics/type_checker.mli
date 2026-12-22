@@ -318,6 +318,9 @@ type checked = {
   pure_locals : Location.t list;
       (** The name locations of local [fun]s whose invocation is known to be
           pure. A function returned by one can still have requirements. *)
+  bool_locals : Location.t list;
+      (** The name locations of local [fun]s whose immediate result type is
+          [Bool], regardless of invocation requirements. *)
   structural_equalities : Location.t list;
       (** The location of every [==] and [/=] expression that compares two
           values of a declared type other than [Bool], two lists, or two values

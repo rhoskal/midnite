@@ -5,6 +5,7 @@
   test_loader
   test_requirements
   test_type_checker
+  test_lint
   test_codegen
   test_docs)
  (modules
@@ -13,6 +14,7 @@
   test_loader
   test_requirements
   test_type_checker
+  test_lint
   test_codegen
   test_docs)
  (libraries common frontend semantics backend docs standard_library alcotest)

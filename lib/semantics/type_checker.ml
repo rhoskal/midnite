@@ -349,6 +349,9 @@ type env = {
       (** The names of the enclosing functions, by location, innermost first. *)
   effect_variables : Requirements.group Names.t;
       (** The effect variables of the [fun]s around this point. *)
+  local_results : (Location.t * Types.t) list ref;
+      (** A local [fun] can return a captured variable whose type is settled
+          only by the rest of the enclosing declaration. *)
   local_variables : Name_set.t Names.t ref;
       (** Variables introduced by local signatures, by top-level declaration.
           Copying an inferred signature must not bind any of them. *)
@@ -5202,6 +5205,9 @@ and check_functions env (declarations : Ast.decl list) : env =
   List.fold_left2
     (fun env (fn : unfinished) scheme ->
       check_named_parameters fn;
+      if env.level > 0 then
+        env.local_results :=
+          (fn.name.location, fn.result) :: !(env.local_results);
       Types.generalize ~level:env.level (Effects.typ scheme);
       bind_scheme env fn.name scheme Stated
         ~parameters:(parameters_of fn.params))
@@ -7029,6 +7035,7 @@ let check_declarations ?example_of ~standard ~interfaces (program : Ast.program)
       names = opened.names;
       type_variables = Names.empty;
       effect_variables = Names.empty;
+      local_results = ref [];
       local_variables = ref Names.empty;
       groups;
       level = 0;
@@ -7264,6 +7271,7 @@ type checked = {
   effect_bounds : (string * (string * string list) list) list;
   main_type : ty option;
   pure_locals : Location.t list;
+  bool_locals : Location.t list;
   structural_equalities : Location.t list;
   text_orderings : Location.t list;
   field_reads : (Location.t * int) list;
@@ -7353,6 +7361,14 @@ let exported_arguments (constructor : constructor) =
   match constructor.scheme with
   | Types.Function (arguments, _, _) -> List.map export arguments
   | _ -> invalid_arg "Type_checker: the type of a constructor is not a function"
+
+let bool_locals (env : env) =
+  List.filter_map
+    (fun (location, result) ->
+      match Types.resolve result with
+      | Types.Named ("Bool", []) -> Some location
+      | _ -> None)
+    !(env.local_results)
 
 (* The [==] and [/=] of a file that the backend compares part by part.
    [Bool] is a declared type as well, but the backend has its own
@@ -8005,6 +8021,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
       effect_bounds;
       main_type;
       pure_locals = Effects.pure_locals env.effects;
+      bool_locals = bool_locals env;
       structural_equalities;
       text_orderings;
       field_reads = !(env.reads);
@@ -8244,6 +8261,7 @@ let check_examples ~library (program : program) ~module_name
             List.concat_map
               (fun (env : env) -> Effects.pure_locals env.effects)
               envs;
+          bool_locals = List.concat_map bool_locals envs;
           structural_equalities = List.concat_map compared_by_structure envs;
           text_orderings = List.concat_map ordered_as_text envs;
           field_reads = List.concat_map (fun (env : env) -> !(env.reads)) envs;
