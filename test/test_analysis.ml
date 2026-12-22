@@ -297,6 +297,96 @@ let test_binding_identity () =
   target 9 13 "Box" "src/Geometry/Shape.nite:3:15";
   target 9 41 "Box" "src/Other.nite:2:15"
 
+(* Check coverage independently of the syntax traversal. A dotted module
+   name has one occurrence spanning several lexer tokens. *)
+let check_identifiers (snapshot : Analysis.t) paths =
+  let sites = Analysis.occurrences snapshot in
+  let builtins =
+    ("Eq" :: Type_checker.builtin_type_names)
+    @ Type_checker.builtin_constructor_names
+  in
+  let scan path =
+    let source = Option.get (snapshot.source path) in
+    let covered = Bytes.make (String.length source) ' ' in
+    List.iter
+      (fun (site : Analysis.occurrence) ->
+        let { Location.filename; span; _ } = site.location in
+        if filename = path then
+          Bytes.fill covered span.start (span.stop - span.start) '+')
+      sites;
+    let lexer = Lexer.create source path in
+    let rec next () =
+      let token = Lexer.next_token lexer in
+      match token.kind with
+      | EOF -> ()
+      | Error message -> fail message
+      | LowerIdent
+          ( "_" | "uses" | "for" | "implement" | "constraint" | "effect"
+          | "foreign" | "fits" ) ->
+          next ()
+      | UpperIdent name
+        when List.mem name builtins
+             && (Lexer.next_token (Lexer.copy lexer)).kind <> Dot ->
+          (* [List] has no declaration as a built-in type, but does in [List.map]. *)
+          next ()
+      | LowerIdent name | UpperIdent name ->
+          let span = token.location.span in
+          for i = span.start to span.stop - 1 do
+            if Bytes.get covered i = ' ' then
+              failf "%s: no occurrence for `%s`"
+                (Location.to_string token.location)
+                name
+          done;
+          next ()
+      | _ -> next ()
+    in
+    next ()
+  in
+  List.iter scan paths
+
+let test_occurrences () =
+  let library = Standard_library.modules in
+  let files : Loader.files =
+    {
+      read =
+        (fun path -> Ok (In_channel.with_open_bin path In_channel.input_all));
+      list =
+        (fun dir ->
+          try Array.to_list (Sys.readdir dir) with Sys_error _ -> []);
+    }
+  in
+  let sources =
+    Result.get_ok (Analysis.library_sources ~library ~files ~directory:"stdlib")
+  in
+  let stdlib = Analysis.check_library ~sources ~files ~unsaved:[] in
+  ignore (program stdlib);
+  check_identifiers stdlib stdlib.reads;
+  (* Some CLI fixtures deliberately fail. Collecting uses must change neither
+     the signatures of a valid program nor the diagnostic of an invalid one. *)
+  let signatures (p : Type_checker.program) =
+    List.map Type_checker.signatures p.modules
+  in
+  let rec fixture path =
+    if Sys.is_directory path then
+      Array.iter
+        (fun file -> fixture (Filename.concat path file))
+        (Sys.readdir path)
+    else if Filename.check_suffix path Loader.extension then begin
+      let snapshot = analyze ~files path in
+      let source = Option.get (snapshot.source path) in
+      let normal =
+        Result.bind
+          (Loader.load ~library ~files ~path ~source)
+          (Type_checker.check_program ~library)
+        |> Result.map_error (fun d -> Analysis.Diagnostic d)
+      in
+      if Result.map signatures normal <> Result.map signatures snapshot.result
+      then failf "%s: recording occurrences changed the check" path;
+      if Result.is_ok normal then check_identifiers snapshot [ path ]
+    end
+  in
+  fixture "test"
+
 let test_standard_source () =
   let library = [ ("Int", "module Int exposing (zero)\nzero = 1 + \"é\"") ] in
   let snapshot = analyze ~library main in
@@ -470,6 +560,8 @@ let () =
             test_unsaved_dependency;
           test_case "a new import below a new directory" `Quick test_new_module;
           test_case "a dotted entry without main" `Quick test_module_entry;
+          test_case "checked identifiers and unchanged compiler results" `Quick
+            test_occurrences;
           test_case "resolve fields, constructors, types and labels by binding"
             `Quick test_binding_identity;
           test_case "lint only the selected entry" `Quick test_lint_entry;

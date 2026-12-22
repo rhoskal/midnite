@@ -24,9 +24,22 @@
   (glob_files %{project_root}/docs/library/*.md)
   %{project_root}/docs/library/dune))
 
+(test
+ (name test_analysis)
+ (modules test_analysis)
+ (libraries common frontend semantics analysis standard_library alcotest)
+ (deps
+  (glob_files %{project_root}/stdlib/*.nite)
+  (glob_files %{project_root}/stdlib/*.nite.inc)
+  (glob_files_rec *.nite))
+ (action
+  (chdir
+   %{workspace_root}
+   (run %{test}))))
+
 (tests
- (names test_analysis test_assist test_refactor)
- (modules test_analysis test_assist test_refactor)
+ (names test_assist test_refactor)
+ (modules test_assist test_refactor)
  (libraries common frontend semantics analysis standard_library alcotest))
 
 (test
