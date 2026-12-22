@@ -39,6 +39,17 @@ let names directory =
   in
   Fun.protect ~finally:(fun () -> Unix.closedir handle) (fun () -> read [])
 
+let read_all fd =
+  let buffer = Bytes.create 8192 and text = Buffer.create 8192 in
+  let rec loop () =
+    match Unix.read fd buffer 0 (Bytes.length buffer) with
+    | 0 -> Buffer.contents text
+    | count ->
+        Buffer.add_subbytes text buffer 0 count;
+        loop ()
+  in
+  loop ()
+
 let write_all fd contents =
   let rec loop offset =
     let left = String.length contents - offset in
@@ -66,7 +77,7 @@ let with_new_file parent name contents run =
   write_all fd contents;
   run ()
 
-let with_destination path run =
+let with_path ~create path run =
   let start = if Filename.is_relative path then "." else "/" in
   let parts =
     String.split_on_char '/' path
@@ -74,7 +85,7 @@ let with_destination path run =
   in
   let rec walk directory = function
     | [] -> using directory run
-    | [ name ] when name <> ".." -> (
+    | [ name ] when create && name <> ".." -> (
         using directory @@ fun dir ->
         match directory_at dir name with
         | child -> using child run
@@ -87,3 +98,6 @@ let with_destination path run =
         walk (using directory step) rest
   in
   walk (Unix.openfile start [ O_RDONLY; O_CLOEXEC ] 0) parts
+
+let with_destination path run = with_path ~create:true path run
+let with_existing path run = with_path ~create:false path run

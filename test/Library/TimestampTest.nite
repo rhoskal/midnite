@@ -1,21 +1,21 @@
 module Library.TimestampTest exposing
-  ( from_clock
-  , to_milliseconds
-  , fuzz_clock_round_trip
-  , same_instant
-  , leap_day_in_utc
-  , inexact_milliseconds
-  , nanosecond_order
-  , midnight_order
-  , chronological_text
-  , zero_offsets
-  , every_minute_offset
-  , invalid_offsets
-  , invalid_readings
-  , excessive_precision
-  , clock_outside_calendar
-  , offset_outside_calendar
-  )
+    ( chronological_text
+    , clock_outside_calendar
+    , every_minute_offset
+    , excessive_precision
+    , from_clock
+    , fuzz_clock_round_trip
+    , inexact_milliseconds
+    , invalid_offsets
+    , invalid_readings
+    , leap_day_in_utc
+    , midnight_order
+    , nanosecond_order
+    , offset_outside_calendar
+    , same_instant
+    , to_milliseconds
+    , zero_offsets
+    )
 
 import Clock
 import Date
@@ -25,171 +25,269 @@ import Test
 import Time
 import Timestamp
 
-fun now() =
-  Clock.now()
-  |> Timestamp.from_unix_milliseconds()
 
-fun at(ms) = handle now() with | Clock.now() -> ms end
+fun now() =
+    Clock.now()
+    |> Timestamp.from_unix_milliseconds()
+
+
+fun at(ms) =
+    handle now() with
+    | Clock.now() -> ms
+    end
+
 
 readings =
-  [ Pair(-62_135_596_800_000, "0001-01-01T00:00:00.000000000Z")
-  , Pair(-86_400_001, "1969-12-30T23:59:59.999000000Z")
-  , Pair(-86_400_000, "1969-12-31T00:00:00.000000000Z")
-  , Pair(-1, "1969-12-31T23:59:59.999000000Z")
-  , Pair(0, "1970-01-01T00:00:00.000000000Z")
-  , Pair(1, "1970-01-01T00:00:00.001000000Z")
-  , Pair(253_402_300_799_999, "9999-12-31T23:59:59.999000000Z")
-  ]
+    [ Pair(-62_135_596_800_000, "0001-01-01T00:00:00.000000000Z")
+    , Pair(-86_400_001, "1969-12-30T23:59:59.999000000Z")
+    , Pair(-86_400_000, "1969-12-31T00:00:00.000000000Z")
+    , Pair(-1, "1969-12-31T23:59:59.999000000Z")
+    , Pair(0, "1970-01-01T00:00:00.000000000Z")
+    , Pair(1, "1970-01-01T00:00:00.001000000Z")
+    , Pair(253_402_300_799_999, "9999-12-31T23:59:59.999000000Z")
+    ]
+
 
 fun from_clock() =
-  Table.each(readings, fn (reading) ->
-    let Pair(ms, text) = reading in
-    at(ms)
-    |> Result.map(Timestamp.to_string)
-    |> Test.equal(~expected = Ok(text)))
+    Table.each(
+        readings,
+        fn (reading) ->
+            let
+                Pair(ms, text) = reading
+            in
+            at(ms)
+            |> Result.map(Timestamp.to_string)
+            |> Test.equal(~expected = Ok(text))
+    )
+
 
 fun to_milliseconds() =
-  Table.each(readings, fn (reading) ->
-    let Pair(ms, text) = reading in
-    Timestamp.parse(text)
-    |> Result.and_then(Timestamp.to_unix_milliseconds)
-    |> Test.equal(~expected = Ok(ms)))
+    Table.each(
+        readings,
+        fn (reading) ->
+            let
+                Pair(ms, text) = reading
+            in
+            Timestamp.parse(text)
+            |> Result.and_then(Timestamp.to_unix_milliseconds)
+            |> Test.equal(~expected = Ok(ms))
+    )
+
 
 fun fuzz_clock_round_trip() =
-  let
-    fun milliseconds() = Fuzz.int() mod (3_652_059 * 86_400_000) - 62_135_596_800_000
-    fun check(ms) =
-      at(ms)
-      |> Result.map(Timestamp.to_string)
-      |> Result.and_then(Timestamp.parse)
-      |> Result.and_then(Timestamp.to_unix_milliseconds)
-      |> Test.equal(~expected = Ok(ms))
-  in
-  Fuzz.check(milliseconds, check, ~seed = 1969, ~count = 1_024)
+    let
+        fun milliseconds() =
+            Fuzz.int() mod (3_652_059 * 86_400_000) - 62_135_596_800_000
+
+        fun check(ms) =
+            at(ms)
+            |> Result.map(Timestamp.to_string)
+            |> Result.and_then(Timestamp.parse)
+            |> Result.and_then(Timestamp.to_unix_milliseconds)
+            |> Test.equal(~expected = Ok(ms))
+    in
+    Fuzz.check(milliseconds, check, ~seed = 1969, ~count = 1_024)
+
 
 # The offset crosses midnight onto a leap day in UTC.
 local = "2000-03-01T00:15:00.000000001+05:45"
 
+
 fun instants(observe) =
-  let
-    Ok(date) <-
-      Date.parse("2000-02-29")
-      |> Result.map_error(Timestamp.BadDate)
-    Ok(time) <-
-      Time.parse("18:30:00.000000001")
-      |> Result.map_error(Timestamp.BadTime)
-    utc = Timestamp.from_utc(date, ~time)
-    Ok(same) <- Timestamp.parse(local)
-    Ok(next) <- Timestamp.parse("2000-02-29T18:30:00.000000002Z")
-    Ok(tomorrow) <- Timestamp.parse("2000-02-29T23:59:00-00:01")
-  in
-  Ok(observe(utc, same, next, tomorrow))
+    let
+        Ok(date) <-
+            Date.parse("2000-02-29")
+            |> Result.map_error(Timestamp.BadDate)
+        Ok(time) <-
+            Time.parse("18:30:00.000000001")
+            |> Result.map_error(Timestamp.BadTime)
+        utc = Timestamp.from_utc(date, ~time)
+        Ok(same) <- Timestamp.parse(local)
+        Ok(next) <- Timestamp.parse("2000-02-29T18:30:00.000000002Z")
+        Ok(tomorrow) <- Timestamp.parse("2000-02-29T23:59:00-00:01")
+    in
+    Ok(observe(utc, same, next, tomorrow))
+
 
 fun same_instant() =
-  instants(fn (utc, same, _, _) -> same == utc)
-  |> Test.equal(~expected = Ok(True))
+    instants(fn (utc, same, _, _) -> same == utc)
+    |> Test.equal(~expected = Ok(True))
+
 
 fun leap_day_in_utc() =
-  Timestamp.parse(local)
-  |> Result.map(fn (stamp) ->
-    Pair(Date.to_string(Timestamp.date_utc(stamp)), Time.to_string(Timestamp.time_utc(stamp))))
-  |> Test.equal(~expected = Ok(Pair("2000-02-29", "18:30:00.000000001")))
+    Timestamp.parse(local)
+    |> Result.map(
+        fn (stamp) ->
+            Pair(
+                Date.to_string(Timestamp.date_utc(stamp)),
+                Time.to_string(Timestamp.time_utc(stamp))
+            )
+    )
+    |> Test.equal(~expected = Ok(Pair("2000-02-29", "18:30:00.000000001")))
+
 
 fun inexact_milliseconds() =
-  Timestamp.parse(local)
-  |> Result.and_then(Timestamp.to_unix_milliseconds)
-  |> Test.equal(~expected = Err(Timestamp.InexactMilliseconds))
+    Timestamp.parse(local)
+    |> Result.and_then(Timestamp.to_unix_milliseconds)
+    |> Test.equal(~expected = Err(Timestamp.InexactMilliseconds))
+
 
 fun nanosecond_order() =
-  instants(fn (utc, same, next, _) ->
-    Pair(Timestamp.before?(same, ~other = utc), Timestamp.before?(utc, ~other = next)))
-  |> Test.equal(~expected = Ok(Pair(False, True)))
+    instants(
+        fn (utc, same, next, _) ->
+            Pair(
+                Timestamp.before?(same, ~other = utc),
+                Timestamp.before?(utc, ~other = next)
+            )
+    )
+    |> Test.equal(~expected = Ok(Pair(False, True)))
+
 
 fun midnight_order() =
-  instants(fn (_, _, next, tomorrow) ->
-    Pair(Timestamp.before?(next, ~other = tomorrow), Timestamp.before?(tomorrow, ~other = next)))
-  |> Test.equal(~expected = Ok(Pair(True, False)))
+    instants(
+        fn (_, _, next, tomorrow) ->
+            Pair(
+                Timestamp.before?(next, ~other = tomorrow),
+                Timestamp.before?(tomorrow, ~other = next)
+            )
+    )
+    |> Test.equal(~expected = Ok(Pair(True, False)))
+
 
 fun chronological_text() =
-  let
-    ordered =
-      [ "2000-02-29T18:30:00.000000001Z"
-      , "2000-02-29T18:30:00.000000002Z"
-      , "2000-03-01T00:00:00.000000000Z"
-      ]
-  in
-  instants(fn (utc, _, next, tomorrow) ->
-    List.sort_by([tomorrow, next, utc], Timestamp.to_string)
-    |> List.map(Timestamp.to_string))
-  |> Test.equal(~expected = Ok(ordered))
+    let
+        ordered =
+            [ "2000-02-29T18:30:00.000000001Z"
+            , "2000-02-29T18:30:00.000000002Z"
+            , "2000-03-01T00:00:00.000000000Z"
+            ]
+    in
+    instants(
+        fn (utc, _, next, tomorrow) ->
+            List.sort_by([tomorrow, next, utc], Timestamp.to_string)
+            |> List.map(Timestamp.to_string)
+    )
+    |> Test.equal(~expected = Ok(ordered))
 
-fun epoch(suffix) = Timestamp.parse("1970-01-01T00:00:00" <> suffix)
+
+fun epoch(suffix) =
+    Timestamp.parse("1970-01-01T00:00:00" <> suffix)
+
 
 fun zero_offsets() =
-  Table.each(["Z", "+00:00", "-00:00"], fn (suffix) ->
-    Test.equal(epoch(suffix), ~expected = at(0)))
+    Table.each(
+        ["Z", "+00:00", "-00:00"],
+        fn (suffix) -> Test.equal(epoch(suffix), ~expected = at(0))
+    )
+
 
 # At the epoch the UTC millisecond count is just the negated offset.
 fun every_minute_offset() =
-  let
-    fun two(n) = String.pad_start(Int.to_string(n), ~width = 2, ~fill = '0')
-    fun offset(minutes) =
-      let
-        Pair(sign, magnitude) =
-          if minutes < 0 then
-            Pair("-", -minutes)
-          else
-            Pair("+", minutes)
-      in
-      sign <> two(magnitude div 60) <> ":" <> two(magnitude mod 60)
-  in
-  List.range(-1_439, ~through = 1_439)
-  |> Table.each(fn (minutes) ->
-    epoch(offset(minutes))
-    |> Result.and_then(Timestamp.to_unix_milliseconds)
-    |> Test.equal(~expected = Ok(-minutes * 60_000)))
+    let
+        fun two(n) =
+            String.pad_start(Int.to_string(n), ~width = 2, ~fill = '0')
+
+        fun offset(minutes) =
+            let
+                Pair(sign, magnitude) =
+                    if minutes < 0 then
+                        Pair("-", -minutes)
+                    else
+                        Pair("+", minutes)
+            in
+            sign <> two(magnitude div 60) <> ":" <> two(magnitude mod 60)
+    in
+    List.range(-1_439, ~through = 1_439)
+    |> Table.each(
+        fn (minutes) ->
+            epoch(offset(minutes))
+            |> Result.and_then(Timestamp.to_unix_milliseconds)
+            |> Test.equal(~expected = Ok(-minutes * 60_000))
+    )
+
 
 fun invalid_offsets() =
-  let bad = ["", "z", "Z\n", " 00:00", "+24:00", "-01:60", "+1:00", "+0100", "+00:00:00"] in
-  Table.each(bad, fn (suffix) ->
-    epoch(suffix)
-    |> Result.map(Timestamp.to_string)
-    |> Test.equal(~expected = Err(Timestamp.InvalidOffset)))
+    let
+        bad =
+            [ ""
+            , "z"
+            , "Z\n"
+            , " 00:00"
+            , "+24:00"
+            , "-01:60"
+            , "+1:00"
+            , "+0100"
+            , "+00:00:00"
+            ]
+    in
+    Table.each(
+        bad,
+        fn (suffix) ->
+            epoch(suffix)
+            |> Result.map(Timestamp.to_string)
+            |> Test.equal(~expected = Err(Timestamp.InvalidOffset))
+    )
+
 
 fun invalid_readings() =
-  let
-    cases =
-      [ Pair("2024-01-01t00:00:00Z", Timestamp.InvalidFormat)
-      , Pair("2024-01-01T00:00Z", Timestamp.InvalidFormat)
-      , Pair("1900-02-29T00:00:00Z", Timestamp.BadDate(Date.InvalidDay))
-      , Pair("2016-12-31T23:59:60Z", Timestamp.BadTime(Time.InvalidTime))
-      , Pair("1970-01-01T00:00:00.1234567890+00:00", Timestamp.BadTime(Time.UnsupportedPrecision))
-      , Pair("1970-01-01T00:00:00.000000000+00:00 ", Timestamp.InvalidOffset)
-      ]
-  in
-  Table.each(cases, fn (input) ->
-    let Pair(text, reason) = input in
-    Timestamp.parse(text)
-    |> Result.map(Timestamp.to_string)
-    |> Test.equal(~expected = Err(reason)))
+    let
+        cases =
+            [ Pair("2024-01-01t00:00:00Z", Timestamp.InvalidFormat)
+            , Pair("2024-01-01T00:00Z", Timestamp.InvalidFormat)
+            , Pair("1900-02-29T00:00:00Z", Timestamp.BadDate(Date.InvalidDay))
+            , Pair("2016-12-31T23:59:60Z", Timestamp.BadTime(Time.InvalidTime))
+            , Pair(
+                  "1970-01-01T00:00:00.1234567890+00:00",
+                  Timestamp.BadTime(Time.UnsupportedPrecision)
+              )
+            , Pair("1970-01-01T00:00:00.000000000+00:00 ", Timestamp.InvalidOffset)
+            ]
+    in
+    Table.each(
+        cases,
+        fn (input) ->
+            let
+                Pair(text, reason) = input
+            in
+            Timestamp.parse(text)
+            |> Result.map(Timestamp.to_string)
+            |> Test.equal(~expected = Err(reason))
+    )
+
 
 fun excessive_precision() =
-  Timestamp.parse("1970-01-01T00:00:00." <> String.repeat("0", ~times = 10_000) <> "Z")
-  |> Test.equal(~expected = Err(Timestamp.BadTime(Time.UnsupportedPrecision)))
+    Timestamp.parse(
+        "1970-01-01T00:00:00." <> String.repeat("0", ~times = 10_000) <> "Z"
+    )
+    |> Test.equal(~expected = Err(Timestamp.BadTime(Time.UnsupportedPrecision)))
+
 
 fun clock_outside_calendar() =
-  let
-    outside =
-      [-9223372036854775808, -62_135_596_800_001, 253_402_300_800_000, 9223372036854775807]
-  in
-  Table.each(outside, fn (ms) ->
-    at(ms)
-    |> Result.map(Timestamp.to_string)
-    |> Test.equal(~expected = Err(Timestamp.OutOfRange)))
+    let
+        outside =
+            [ -9223372036854775808
+            , -62_135_596_800_001
+            , 253_402_300_800_000
+            , 9223372036854775807
+            ]
+    in
+    Table.each(
+        outside,
+        fn (ms) ->
+            at(ms)
+            |> Result.map(Timestamp.to_string)
+            |> Test.equal(~expected = Err(Timestamp.OutOfRange))
+    )
+
 
 fun offset_outside_calendar() =
-  let outside = ["0001-01-01T00:00:00+00:01", "9999-12-31T23:59:59.999999999-00:01"] in
-  Table.each(outside, fn (text) ->
-    Timestamp.parse(text)
-    |> Result.map(Timestamp.to_string)
-    |> Test.equal(~expected = Err(Timestamp.OutOfRange)))
+    let
+        outside = ["0001-01-01T00:00:00+00:01", "9999-12-31T23:59:59.999999999-00:01"]
+    in
+    Table.each(
+        outside,
+        fn (text) ->
+            Timestamp.parse(text)
+            |> Result.map(Timestamp.to_string)
+            |> Test.equal(~expected = Err(Timestamp.OutOfRange))
+    )

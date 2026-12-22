@@ -8,33 +8,16 @@ uses a local time zone. To convert a wall clock reading, import `Clock`
 too and write `Clock.now() |> Timestamp.from_unix_milliseconds()`.
 To see an instant in a named zone, use `TimeZone.to_local`.
 
-- `Timestamp`: An instant in years 1 through 9999 UTC. Every day has 86,400 seconds, with no separate leap second. Two timestamps are equal if they describe the same instant, even with different offsets or trailing zeros. Timestamps are `Comparable`: `List.sort` orders them by instant.
 - `Error`: Why a timestamp couldn't be read or converted.
-- `from_utc`: Interpret a date and time as UTC.
-- `date_utc`: The UTC date. It can differ from the date in the input text.
-- `time_utc`: The UTC time of day.
-- `parse`: Read `YYYY-MM-DDThh:mm:ss` followed by `Z` or a signed offset `±hh:mm`.
-- `to_string`: Write UTC with nine fractional digits and a final `Z`.
+- `Timestamp`: An instant in years 1 through 9999 UTC. Every day has 86,400 seconds, with no separate leap second. Two timestamps are equal if they describe the same instant, even with different offsets or trailing zeros. Timestamps are `Comparable`: `List.sort` orders them by instant.
 - `before?`: Whether `timestamp` is strictly earlier than `other`.
+- `date_utc`: The UTC date. It can differ from the date in the input text.
 - `from_unix_milliseconds`: Convert milliseconds since `1970-01-01T00:00:00Z`, as returned by `Clock.now()`. The range is `-62_135_596_800_000` through `253_402_300_799_999`.
+- `from_utc`: Interpret a date and time as UTC.
+- `parse`: Read `YYYY-MM-DDThh:mm:ss` followed by `Z` or a signed offset `±hh:mm`.
+- `time_utc`: The UTC time of day.
+- `to_string`: Write UTC with nine fractional digits and a final `Z`.
 - `to_unix_milliseconds`: Milliseconds since `1970-01-01T00:00:00Z`, without rounding.
-
-## `Timestamp`
-
-```midnite
-type Timestamp
-implement Comparable for Timestamp
-```
-
-An instant in years 1 through 9999 UTC. Every day has 86,400 seconds,
-with no separate leap second. Two timestamps are equal if they describe
-the same instant, even with different offsets or trailing zeros.
-Timestamps are `Comparable`: `List.sort` orders them by instant.
-
-```
-Timestamp.parse("2026-01-01T00:30:00+01:00")
-  == Timestamp.parse("2025-12-31T23:30:00.000Z")
-```
 
 ## `Error`
 
@@ -61,21 +44,36 @@ Timestamp.parse("2000-01-01T12:00:00") == Err(Timestamp.InvalidOffset)
 Timestamp.parse("0001-01-01T00:00:00+00:01") == Err(Timestamp.OutOfRange)
 ```
 
-## `from_utc`
+## `Timestamp`
 
 ```midnite
-fun from_utc(date : Date, ~time : Time) : Timestamp
+type Timestamp
+implement Comparable for Timestamp
 ```
 
-Interpret a date and time as UTC.
+An instant in years 1 through 9999 UTC. Every day has 86,400 seconds,
+with no separate leap second. Two timestamps are equal if they describe
+the same instant, even with different offsets or trailing zeros.
+Timestamps are `Comparable`: `List.sort` orders them by instant.
+
+```
+Timestamp.parse("2026-01-01T00:30:00+01:00")
+  == Timestamp.parse("2025-12-31T23:30:00.000Z")
+```
+
+## `before?`
+
+```midnite
+fun before?(timestamp : Timestamp, ~other : Timestamp) : Bool
+```
+
+Whether `timestamp` is strictly earlier than `other`.
 
 ```
 (let
-   Ok(t) <- Timestamp.from_unix_milliseconds(-1)
-   Ok(epoch) <- Timestamp.from_unix_milliseconds(0)
-   date = Timestamp.date_utc(t)
-   time = Timestamp.time_utc(epoch)
- in Ok(Timestamp.from_utc(date, ~time))) == Timestamp.parse("1969-12-31T00:00:00Z")
+   Ok(a) <- Timestamp.parse("1970-01-01T00:00:00.000000001Z")
+   Ok(b) <- Timestamp.parse("1970-01-01T00:00:00.000000002Z")
+ in Ok(Timestamp.before?(a, ~other = b))) == Ok(True)
 ```
 
 ## `date_utc`
@@ -91,17 +89,36 @@ Timestamp.parse("1970-01-01T00:30:00+01:00") |> Result.map(Timestamp.date_utc)
   == Timestamp.from_unix_milliseconds(-1) |> Result.map(Timestamp.date_utc)
 ```
 
-## `time_utc`
+## `from_unix_milliseconds`
 
 ```midnite
-fun time_utc(timestamp : Timestamp) : Time
+fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error>
 ```
 
-The UTC time of day.
+Convert milliseconds since `1970-01-01T00:00:00Z`, as returned by
+`Clock.now()`. The range is `-62_135_596_800_000` through `253_402_300_799_999`.
 
 ```
-Timestamp.parse("2000-01-01T05:45:00+05:45") |> Result.map(Timestamp.time_utc)
-  == Timestamp.from_unix_milliseconds(0) |> Result.map(Timestamp.time_utc)
+Timestamp.from_unix_milliseconds(-1)
+  |> Result.map(Timestamp.to_string) == Ok("1969-12-31T23:59:59.999000000Z")
+Timestamp.from_unix_milliseconds(253_402_300_800_000) == Err(Timestamp.OutOfRange)
+```
+
+## `from_utc`
+
+```midnite
+fun from_utc(date : Date, ~time : Time) : Timestamp
+```
+
+Interpret a date and time as UTC.
+
+```
+(let
+   Ok(t) <- Timestamp.from_unix_milliseconds(-1)
+   Ok(epoch) <- Timestamp.from_unix_milliseconds(0)
+   date = Timestamp.date_utc(t)
+   time = Timestamp.time_utc(epoch)
+ in Ok(Timestamp.from_utc(date, ~time))) == Timestamp.parse("1969-12-31T00:00:00Z")
 ```
 
 ## `parse`
@@ -125,6 +142,19 @@ Timestamp.parse("1970-01-01T00:00Z") == Err(Timestamp.InvalidFormat)
 Timestamp.parse("1970-01-01T00:00:00+24:00") == Err(Timestamp.InvalidOffset)
 ```
 
+## `time_utc`
+
+```midnite
+fun time_utc(timestamp : Timestamp) : Time
+```
+
+The UTC time of day.
+
+```
+Timestamp.parse("2000-01-01T05:45:00+05:45") |> Result.map(Timestamp.time_utc)
+  == Timestamp.from_unix_milliseconds(0) |> Result.map(Timestamp.time_utc)
+```
+
 ## `to_string`
 
 ```midnite
@@ -136,36 +166,6 @@ Write UTC with nine fractional digits and a final `Z`.
 ```
 Timestamp.parse("2026-01-01T00:30:00.1+01:00")
   |> Result.map(Timestamp.to_string) == Ok("2025-12-31T23:30:00.100000000Z")
-```
-
-## `before?`
-
-```midnite
-fun before?(timestamp : Timestamp, ~other : Timestamp) : Bool
-```
-
-Whether `timestamp` is strictly earlier than `other`.
-
-```
-(let
-   Ok(a) <- Timestamp.parse("1970-01-01T00:00:00.000000001Z")
-   Ok(b) <- Timestamp.parse("1970-01-01T00:00:00.000000002Z")
- in Ok(Timestamp.before?(a, ~other = b))) == Ok(True)
-```
-
-## `from_unix_milliseconds`
-
-```midnite
-fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error>
-```
-
-Convert milliseconds since `1970-01-01T00:00:00Z`, as returned by
-`Clock.now()`. The range is `-62_135_596_800_000` through `253_402_300_799_999`.
-
-```
-Timestamp.from_unix_milliseconds(-1)
-  |> Result.map(Timestamp.to_string) == Ok("1969-12-31T23:59:59.999000000Z")
-Timestamp.from_unix_milliseconds(253_402_300_800_000) == Err(Timestamp.OutOfRange)
 ```
 
 ## `to_unix_milliseconds`

@@ -420,10 +420,135 @@ let utf8 () =
       | () -> lists "invalid name" (Error InvalidUtf8) (list files "in")
       | exception Sys_error _ -> ())
 
+module Edit = Host.Replacement
+
+let refused f =
+  match f () with
+  | () -> fail "unexpected replacement"
+  | exception (Edit.Changed | Edit.Protected _ | Unix.Unix_error _) -> ()
+
+let clean directory names =
+  check (Alcotest.list string) "no staging files" names
+    (Sys.readdir directory |> Array.to_list |> List.sort String.compare)
+
+let edit () =
+  let path = "in/one" in
+  Unix.chmod path 0o750;
+  let before = Unix.stat path in
+  let source = Edit.read path in
+  let text = String.make 100000 'a' ^ "\r\n" in
+  let stale =
+    Edit.with_staged source text (fun staged ->
+        Edit.check staged;
+        check string "still original" "first" (get path);
+        Edit.publish staged;
+        staged)
+  in
+  check string "whole replacement" text (get path);
+  let after = Unix.stat path in
+  check int "mode" before.st_perm after.st_perm;
+  check int "owner" before.st_uid after.st_uid;
+  check int "group" before.st_gid after.st_gid;
+  check bool "not truncated" true (before.st_ino <> after.st_ino);
+  refused (fun () -> Edit.publish stale);
+  refused (fun () -> Edit.with_staged source "again" Edit.publish);
+  clean "in" [ "one" ]
+
+let edit_failures () =
+  let path = "in/one" in
+  List.iter
+    (fun mode ->
+      Unix.chmod path mode;
+      let source = Edit.read path in
+      refused (fun () -> Edit.with_staged source "no" Edit.publish);
+      clean "in" [ "one" ])
+    [ 0o400; 0o4700 ];
+  Unix.chmod path 0o600;
+  let source = Edit.read path in
+  (try Edit.with_staged source "no" (fun _ -> raise Exit) with Exit -> ());
+  clean "in" [ "one" ];
+  put "in/two" "second";
+  Unix.chmod "in/two" 0o400;
+  let other = Edit.read "in/two" in
+  refused (fun () ->
+      Edit.with_staged source "no" (fun first ->
+          Edit.with_staged other "no" (fun _ -> Edit.publish first)));
+  check string "preflight" "first" (get path);
+  clean "in" [ "one"; "two" ]
+
+let edits_in_flight () =
+  let path = "in/one" in
+  let race change =
+    let source = Edit.read path in
+    Edit.with_staged source "no" (fun staged ->
+        Edit.check staged;
+        change ();
+        refused (fun () -> Edit.publish staged))
+  in
+  race (fun () -> put path "other");
+  check string "concurrent save" "other" (get path);
+  race (fun () -> Unix.chmod path 0o400);
+  Unix.chmod path 0o600;
+  race (fun () -> Unix.link path "second");
+  Unix.unlink "second";
+  race (fun () ->
+      Unix.rename path "old";
+      Unix.symlink "../outside" path);
+  check bool "link retained" true ((Unix.lstat path).st_kind = S_LNK);
+  Unix.unlink path;
+  Unix.rename "old" path;
+  race (fun () ->
+      Unix.rename "in" "old";
+      Unix.mkdir "in" 0o700;
+      put path "other");
+  check string "new parent" "other" (get path);
+  clean "old" [ "one" ];
+  clean "in" [ "one" ]
+
+let staged_name () =
+  let temporary () =
+    Sys.readdir "in" |> Array.to_list
+    |> List.find (fun name -> name <> "one")
+    |> Filename.concat "in"
+  in
+  let source = Edit.read "in/one" in
+  Edit.with_staged source "new" (fun edit ->
+      put (temporary ()) "bad";
+      refused (fun () -> Edit.publish edit));
+  clean "in" [ "one" ];
+  Edit.with_staged source "new" (fun edit ->
+      let name = temporary () in
+      Unix.unlink name;
+      put name "different";
+      refused (fun () -> Edit.publish edit));
+  check string "other writer's entry" "different" (get (temporary ()));
+  check string "original" "first" (get "in/one")
+
+let partial () =
+  put "in/two" "second";
+  Edit.with_staged (Edit.read "in/one") "done" (fun first ->
+      Edit.with_staged (Edit.read "in/two") "no" (fun second ->
+          Edit.check first;
+          Edit.check second;
+          Edit.publish first;
+          put "in/two" "user";
+          refused (fun () -> Edit.publish second)));
+  check string "already published" "done" (get "in/one");
+  check string "new edit survives" "user" (get "in/two");
+  clean "in" [ "one"; "two" ]
+
 let () =
   let case name test = test_case name `Quick (in_directory test) in
   run "File grants"
     [
+      ( "source edits",
+        [
+          case "mode, ownership and complete bytes" edit;
+          case "batch preflight and cleanup" edit_failures;
+          case "late edits and replacements" edits_in_flight;
+          case "staging name reused" staged_name;
+          case "late failure after a rename" partial;
+        ] );
       ( "host",
         [
           case "denied by default" denied;

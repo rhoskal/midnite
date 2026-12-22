@@ -21,8 +21,20 @@ val using : Unix.file_descr -> (Unix.file_descr -> 'a) -> 'a
 val names : Unix.file_descr -> string list
 (** All entries except [.] and [..], as spelled on disk. *)
 
+val read_all : Unix.file_descr -> string
+(** Read from the current offset through EOF without translating line endings.
+*)
+
 val write_all : Unix.file_descr -> string -> unit
 (** Write the entire string at the current offset. *)
+
+val discard_at : Unix.file_descr -> string -> Unix.file_descr -> unit
+(** Best-effort cleanup of a freshly created entry. Don't remove a different
+    entry that has taken the name. *)
+
+val with_existing : string -> (Unix.file_descr -> 'a) -> 'a
+(** Walk a compiler input path without creating directories. Lend the open
+    directory to the callback. *)
 
 val with_destination : string -> (Unix.file_descr -> 'a) -> 'a
 (** Walk the compiler's destination path, creating only the last directory if

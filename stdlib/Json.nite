@@ -7,16 +7,16 @@
 ## This API may change. The parser builds a list of all the characters
 ## and a tree of the whole document. Limit the size of untrusted inputs.
 module Json exposing
-  ( Value(..)
-  , Decimal
-  , spelling
-  , int
-  , Error(..)
-  , describe
-  , parse
-  , to_string
-  , pretty
-  )
+    ( Decimal
+    , Error(..)
+    , Value(..)
+    , describe
+    , int
+    , parse
+    , pretty
+    , spelling
+    , to_string
+    )
 
 import Char
 import Int
@@ -26,6 +26,7 @@ import Pair exposing (Pair(..))
 import Result exposing (Result(..))
 import String
 
+
 ## A JSON value. An object keeps its members in order, including repeated
 ## names. Both order and repetition count for equality.
 ##
@@ -34,12 +35,13 @@ import String
 ##   Ok(Json.Object([Pair("a", Json.Boolean(True)), Pair("a", Json.Null)]))
 ## ```
 type Value =
-  | Null
-  | Boolean(Bool)
-  | Number(Decimal)
-  | Text(String)
-  | Array(List<Value>)
-  | Object(List<Pair<String, Value>>)
+    | Null
+    | Boolean(Bool)
+    | Number(Decimal)
+    | Text(String)
+    | Array(List<Value>)
+    | Object(List<Pair<String, Value>>)
+
 
 ## A valid JSON number, even if it won't fit in an `Int` or a `Float`.
 ## Two numbers are equal only if they have the same spelling.
@@ -50,6 +52,7 @@ type Value =
 ## ```
 type Decimal = Decimal(String)
 
+
 ## The original number, including the sign, trailing zeros and exponent.
 ##
 ## ```
@@ -59,8 +62,11 @@ type Decimal = Decimal(String)
 ##  end) == Some("-0.50e+2")
 ## ```
 fun spelling(decimal : Decimal) : String =
-  let Decimal(raw) = decimal in
-  raw
+    let
+        Decimal(raw) = decimal
+    in
+    raw
+
 
 ## Make a JSON number from an `Int`. For other spellings use `parse`.
 ##
@@ -68,7 +74,9 @@ fun spelling(decimal : Decimal) : String =
 ## Json.parse("-42") == Ok(Json.int(-42))
 ## Json.to_string(Json.int(9007199254740993)) == "9007199254740993"
 ## ```
-fun int(n : Int) : Value = Number(Decimal(Int.to_string(n)))
+fun int(n : Int) : Value =
+    Number(Decimal(Int.to_string(n)))
+
 
 ## Where and why parsing failed. Lines and columns count from one.
 ## A column counts source characters, not bytes. CR, LF and CRLF each
@@ -80,6 +88,7 @@ fun int(n : Int) : Value = Number(Decimal(Int.to_string(n)))
 ## ```
 type Error = Error(line : Int, column : Int, message : String)
 
+
 ## The line, column and explanation. A caller can put a file name in front.
 ##
 ## ```
@@ -87,30 +96,40 @@ type Error = Error(line : Int, column : Int, message : String)
 ##   Err("2:1: unexpected input after the JSON value")
 ## ```
 fun describe(error : Error) : String =
-  Int.to_string(error.line) <> ":" <> Int.to_string(error.column) <> ": " <> error.message
+    Int.to_string(error.line)
+        <> ":"
+        <> Int.to_string(error.column)
+        <> ": "
+        <> error.message
+
 
 # Keep the unconsumed tail. Only a failed parse needs a line and column.
 type Parsed<a> = Parsed(a, List<Char>)
+
+
 type Failure = At(List<Char>, String)
 
+
 fun fail(chars : List<Char>, ~message : String) : Result<a, Failure> =
-  Err(At(chars, message))
+    Err(At(chars, message))
+
 
 fun locate(text : String, ~failure : Failure) : Error =
-  let
-    At(rest, message) = failure
-    lines =
-      text
-      |> String.take(~count = String.length(text) - List.length(rest))
-      |> String.replace(~each = "\r\n", ~by = "\n")
-      |> String.replace(~each = "\r", ~by = "\n")
-      |> String.split(~separator = "\n")
-    last =
-      lines
-      |> List.last()
-      |> Option.with_default(~fallback = "")
-  in
-  Error(line = List.length(lines), column = String.length(last) + 1, message)
+    let
+        At(rest, message) = failure
+        lines =
+            text
+            |> String.take(~count = String.length(text) - List.length(rest))
+            |> String.replace(~each = "\r\n", ~by = "\n")
+            |> String.replace(~each = "\r", ~by = "\n")
+            |> String.split(~separator = "\n")
+        last =
+            lines
+            |> List.last()
+            |> Option.with_default(~fallback = "")
+    in
+    Error(line = List.length(lines), column = String.length(last) + 1, message)
+
 
 ## Read exactly one JSON value, with at most 256 nested arrays and objects.
 ## Only space, tab, CR and LF count as white space. A surrogate escape must
@@ -123,328 +142,375 @@ fun locate(text : String, ~failure : Failure) : Error =
 ##   Err("1:2: a number cannot have a leading zero")
 ## ```
 fun parse(text : String) : Result<Value, Error> =
-  let
-    fun document(start) =
-      let Ok(Parsed(value, tail)) <- read_value(start, ~depth = 0) in
-      match space(tail) with
-      | [] -> Ok(value)
-      | rest -> fail(rest, ~message = "unexpected input after the JSON value")
-      end
-  in
-  text
-  |> String.to_list()
-  |> space()
-  |> document()
-  |> Result.map_error(fn (failure) -> locate(text, ~failure))
+    let
+        fun document(start) =
+            let
+                Ok(Parsed(value, tail)) <- read_value(start, ~depth = 0)
+            in
+            match space(tail) with
+            | [] -> Ok(value)
+            | rest -> fail(rest, ~message = "unexpected input after the JSON value")
+            end
+    in
+    text
+    |> String.to_list()
+    |> space()
+    |> document()
+    |> Result.map_error(fn (failure) -> locate(text, ~failure))
+
 
 fun space(chars : List<Char>) : List<Char> =
-  match chars with
-  | ' ' :: rest -> space(rest)
-  | '\t' :: rest -> space(rest)
-  | '\r' :: rest -> space(rest)
-  | '\n' :: rest -> space(rest)
-  | _ -> chars
-  end
+    match chars with
+    | ' ' :: rest -> space(rest)
+    | '\t' :: rest -> space(rest)
+    | '\r' :: rest -> space(rest)
+    | '\n' :: rest -> space(rest)
+    | _ -> chars
+    end
+
 
 fun read_value(chars : List<Char>, ~depth : Int) : Result<Parsed<Value>, Failure> =
-  let
-    fun child(input) = read_value(input, ~depth = depth + 1)
-    fun field(input) = member(input, child)
-    fun nested(input, read, build, ~close) =
-      if depth == 256 then
-        fail(chars, ~message = "nesting exceeds 256 levels")
-      else
-        collection(input, read, build, ~close)
-  in
-  match chars with
-  | 'n' :: 'u' :: 'l' :: 'l' :: rest -> Ok(Parsed(Null, rest))
-  | 't' :: 'r' :: 'u' :: 'e' :: rest -> Ok(Parsed(Boolean(True), rest))
-  | 'f' :: 'a' :: 'l' :: 's' :: 'e' :: rest -> Ok(Parsed(Boolean(False), rest))
-  | '"' :: rest ->
-      let Ok(Parsed(text, tail)) <- quoted(rest, ~text = "") in
-      Ok(Parsed(Text(text), tail))
-  | '[' :: rest -> nested(rest, child, Array, ~close = ']')
-  | '{' :: rest -> nested(rest, field, Object, ~close = '}')
-  | '-' :: rest -> number(rest, ~sign = "-")
-  | _ ->
-      if starts_digit?(chars) then
-        number(chars, ~sign = "")
-      else
-        fail(chars, ~message = "expected a JSON value")
-  end
+    let
+        fun child(input) =
+            read_value(input, ~depth = depth + 1)
+
+        fun field(input) =
+            member(input, child)
+
+        fun nested(input, read, build, ~close) =
+            if depth == 256 then
+                fail(chars, ~message = "nesting exceeds 256 levels")
+            else
+                collection(input, read, build, ~close)
+    in
+    match chars with
+    | 'n' :: 'u' :: 'l' :: 'l' :: rest -> Ok(Parsed(Null, rest))
+    | 't' :: 'r' :: 'u' :: 'e' :: rest -> Ok(Parsed(Boolean(True), rest))
+    | 'f' :: 'a' :: 'l' :: 's' :: 'e' :: rest -> Ok(Parsed(Boolean(False), rest))
+    | '"' :: rest ->
+        let
+            Ok(Parsed(text, tail)) <- quoted(rest, ~text = "")
+        in
+        Ok(Parsed(Text(text), tail))
+    | '[' :: rest -> nested(rest, child, Array, ~close = ']')
+    | '{' :: rest -> nested(rest, field, Object, ~close = '}')
+    | '-' :: rest -> number(rest, ~sign = "-")
+    | _ ->
+        if starts_digit?(chars) then
+            number(chars, ~sign = "")
+        else
+            fail(chars, ~message = "expected a JSON value")
+    end
+
 
 fun expect(
-  chars : List<Char>, ~wanted : Char, ~message : String
+    chars : List<Char>,
+    ~wanted : Char,
+    ~message : String
 ) : Result<List<Char>, Failure> =
-  match chars with
-  | first :: rest ->
-      if first == wanted then
-        Ok(rest)
-      else
-        fail(chars, ~message)
-  | [] -> fail(chars, ~message)
-  end
+    match chars with
+    | first :: rest ->
+        if first == wanted then
+            Ok(rest)
+        else
+            fail(chars, ~message)
+    | [] -> fail(chars, ~message)
+    end
+
 
 fun member(
-  chars : List<Char>, read : (List<Char>) -> Result<Parsed<Value>, Failure>
+    chars : List<Char>,
+    read : (List<Char>) -> Result<Parsed<Value>, Failure>
 ) : Result<Parsed<Pair<String, Value>>, Failure> =
-  match chars with
-  | '"' :: rest ->
-      let
-        Ok(Parsed(key, after_key)) <- quoted(rest, ~text = "")
-        Ok(after_colon) <-
-          after_key
-          |> space()
-          |> expect(~wanted = ':', ~message = "expected ':' after object key")
-        Ok(Parsed(value, tail)) <-
-          after_colon
-          |> space()
-          |> read()
-      in
-      Ok(Parsed(Pair(key, value), tail))
-  | _ -> fail(chars, ~message = "expected a double-quoted object key")
-  end
+    match chars with
+    | '"' :: rest ->
+        let
+            Ok(Parsed(key, after_key)) <- quoted(rest, ~text = "")
+            Ok(after_colon) <-
+                after_key
+                |> space()
+                |> expect(~wanted = ':', ~message = "expected ':' after object key")
+            Ok(Parsed(value, tail)) <-
+                after_colon
+                |> space()
+                |> read()
+        in
+        Ok(Parsed(Pair(key, value), tail))
+    | _ -> fail(chars, ~message = "expected a double-quoted object key")
+    end
+
 
 # Only the initial position admits a closing delimiter instead of an item.
 fun collection(
-  chars : List<Char>,
-  read : (List<Char>) -> Result<Parsed<a>, Failure>,
-  build : (List<a>) -> Value,
-  ~close : Char
+    chars : List<Char>,
+    read : (List<Char>) -> Result<Parsed<a>, Failure>,
+    build : (List<a>) -> Value,
+    ~close : Char
 ) : Result<Parsed<Value>, Failure> =
-  let
-    fun more(input, ~taken) =
-      let
-        Ok(Parsed(item, after)) <- read(input)
-        items = item :: taken
-        next = space(after)
-      in
-      match next with
-      | ',' :: rest ->
-          rest
-          |> space()
-          |> more(~taken = items)
-      | _ ->
-          let
-            message = "expected ',' or '" <> Char.to_string(close) <> "'"
-            Ok(tail) <- expect(next, ~wanted = close, ~message)
-            values = List.reverse(items)
-          in
-          Ok(Parsed(build(values), tail))
-      end
-    start = space(chars)
-  in
-  if List.first(start) == Some(close) then
-    Ok(Parsed(build([]), List.drop(start, ~count = 1)))
-  else
-    more(start, ~taken = [])
+    let
+        fun more(input, ~taken) =
+            let
+                Ok(Parsed(item, after)) <- read(input)
+                items = item :: taken
+                next = space(after)
+            in
+            match next with
+            | ',' :: rest ->
+                rest
+                |> space()
+                |> more(~taken = items)
+            | _ ->
+                let
+                    message = "expected ',' or '" <> Char.to_string(close) <> "'"
+                    Ok(tail) <- expect(next, ~wanted = close, ~message)
+                    values = List.reverse(items)
+                in
+                Ok(Parsed(build(values), tail))
+            end
+
+        start = space(chars)
+    in
+    if List.first(start) == Some(close) then
+        Ok(Parsed(build([]), List.drop(start, ~count = 1)))
+    else
+        more(start, ~taken = [])
+
 
 # Numbers
 
 fun starts_digit?(chars : List<Char>) : Bool =
-  match chars with
-  | head :: _ -> Char.digit?(head)
-  | [] -> False
-  end
+    match chars with
+    | head :: _ -> Char.digit?(head)
+    | [] -> False
+    end
+
 
 fun digits(chars : List<Char>, ~prefix : String) : Result<Parsed<String>, Failure> =
-  let
-    fun take(input, ~text) =
-      match input with
-      | [] -> Ok(Parsed(text, []))
-      | head :: rest ->
-          if Char.digit?(head) then
-            take(rest, ~text = text <> Char.to_string(head))
-          else
-            Ok(Parsed(text, input))
-      end
-  in
-  if starts_digit?(chars) then
-    take(chars, ~text = prefix)
-  else
-    fail(chars, ~message = "expected a decimal digit")
+    let
+        fun take(input, ~text) =
+            match input with
+            | [] -> Ok(Parsed(text, []))
+            | head :: rest ->
+                if Char.digit?(head) then
+                    take(rest, ~text = text <> Char.to_string(head))
+                else
+                    Ok(Parsed(text, input))
+            end
+    in
+    if starts_digit?(chars) then
+        take(chars, ~text = prefix)
+    else
+        fail(chars, ~message = "expected a decimal digit")
+
 
 fun integer(chars : List<Char>, ~sign : String) : Result<Parsed<String>, Failure> =
-  match chars with
-  | '0' :: rest ->
-      if starts_digit?(rest) then
-        fail(rest, ~message = "a number cannot have a leading zero")
-      else
-        Ok(Parsed(sign <> "0", rest))
-  | _ -> digits(chars, ~prefix = sign)
-  end
+    match chars with
+    | '0' :: rest ->
+        if starts_digit?(rest) then
+            fail(rest, ~message = "a number cannot have a leading zero")
+        else
+            Ok(Parsed(sign <> "0", rest))
+    | _ -> digits(chars, ~prefix = sign)
+    end
+
 
 fun exponent(chars : List<Char>, ~prefix : String) : Result<Parsed<String>, Failure> =
-  match chars with
-  | '+' :: rest -> digits(rest, ~prefix = prefix <> "+")
-  | '-' :: rest -> digits(rest, ~prefix = prefix <> "-")
-  | _ -> digits(chars, ~prefix)
-  end
+    match chars with
+    | '+' :: rest -> digits(rest, ~prefix = prefix <> "+")
+    | '-' :: rest -> digits(rest, ~prefix = prefix <> "-")
+    | _ -> digits(chars, ~prefix)
+    end
+
 
 fun number(chars : List<Char>, ~sign : String) : Result<Parsed<Value>, Failure> =
-  let
-    Ok(Parsed(whole, fraction)) <- integer(chars, ~sign)
-    Ok(Parsed(base, power)) <-
-      match fraction with
-      | '.' :: tail -> digits(tail, ~prefix = whole <> ".")
-      | _ -> Ok(Parsed(whole, fraction))
-      end
-    Ok(Parsed(raw, rest)) <-
-      match power with
-      | 'e' :: tail -> exponent(tail, ~prefix = base <> "e")
-      | 'E' :: tail -> exponent(tail, ~prefix = base <> "E")
-      | _ -> Ok(Parsed(base, power))
-      end
-  in
-  Ok(Parsed(Number(Decimal(raw)), rest))
+    let
+        Ok(Parsed(whole, fraction)) <- integer(chars, ~sign)
+        Ok(Parsed(base, power)) <-
+            match fraction with
+            | '.' :: tail -> digits(tail, ~prefix = whole <> ".")
+            | _ -> Ok(Parsed(whole, fraction))
+            end
+        Ok(Parsed(raw, rest)) <-
+            match power with
+            | 'e' :: tail -> exponent(tail, ~prefix = base <> "e")
+            | 'E' :: tail -> exponent(tail, ~prefix = base <> "E")
+            | _ -> Ok(Parsed(base, power))
+            end
+    in
+    Ok(Parsed(Number(Decimal(raw)), rest))
+
 
 # Strings
 
 fun quoted(chars : List<Char>, ~text : String) : Result<Parsed<String>, Failure> =
-  match chars with
-  | [] -> fail(chars, ~message = "unterminated string")
-  | '"' :: rest -> Ok(Parsed(text, rest))
-  | '\\' :: rest ->
-      let Ok(Parsed(char, tail)) <- escape(rest) in
-      quoted(tail, ~text = text <> Char.to_string(char))
-  | char :: rest ->
-      if char < ' ' then
-        fail(chars, ~message = "unescaped control character in string")
-      else
-        quoted(rest, ~text = text <> Char.to_string(char))
-  end
+    match chars with
+    | [] -> fail(chars, ~message = "unterminated string")
+    | '"' :: rest -> Ok(Parsed(text, rest))
+    | '\\' :: rest ->
+        let
+            Ok(Parsed(char, tail)) <- escape(rest)
+        in
+        quoted(tail, ~text = text <> Char.to_string(char))
+    | char :: rest ->
+        if char < ' ' then
+            fail(chars, ~message = "unescaped control character in string")
+        else
+            quoted(rest, ~text = text <> Char.to_string(char))
+    end
+
 
 fun escape(chars : List<Char>) : Result<Parsed<Char>, Failure> =
-  match chars with
-  | '"' :: rest -> Ok(Parsed('"', rest))
-  | '\\' :: rest -> Ok(Parsed('\\', rest))
-  | '/' :: rest -> Ok(Parsed('/', rest))
-  | 'b' :: rest -> Ok(Parsed('\u{8}', rest))
-  | 'f' :: rest -> Ok(Parsed('\u{C}', rest))
-  | 'n' :: rest -> Ok(Parsed('\n', rest))
-  | 'r' :: rest -> Ok(Parsed('\r', rest))
-  | 't' :: rest -> Ok(Parsed('\t', rest))
-  | 'u' :: rest -> unicode(rest)
-  | _ -> fail(chars, ~message = "invalid string escape")
-  end
+    match chars with
+    | '"' :: rest -> Ok(Parsed('"', rest))
+    | '\\' :: rest -> Ok(Parsed('\\', rest))
+    | '/' :: rest -> Ok(Parsed('/', rest))
+    | 'b' :: rest -> Ok(Parsed('\u{8}', rest))
+    | 'f' :: rest -> Ok(Parsed('\u{C}', rest))
+    | 'n' :: rest -> Ok(Parsed('\n', rest))
+    | 'r' :: rest -> Ok(Parsed('\r', rest))
+    | 't' :: rest -> Ok(Parsed('\t', rest))
+    | 'u' :: rest -> unicode(rest)
+    | _ -> fail(chars, ~message = "invalid string escape")
+    end
+
 
 fun hex(char : Char) : Option<Int> =
-  if Char.digit?(char) then
-    Some(Char.to_int(char) - Char.to_int('0'))
-  else if 'a' <= char and char <= 'f' then
-    Some(10 + Char.to_int(char) - Char.to_int('a'))
-  else if 'A' <= char and char <= 'F' then
-    Some(10 + Char.to_int(char) - Char.to_int('A'))
-  else
-    None
+    if Char.digit?(char) then
+        Some(Char.to_int(char) - Char.to_int('0'))
+    else if 'a' <= char and char <= 'f' then
+        Some(10 + Char.to_int(char) - Char.to_int('a'))
+    else if 'A' <= char and char <= 'F' then
+        Some(10 + Char.to_int(char) - Char.to_int('A'))
+    else
+        None
+
 
 fun quad(chars : List<Char>) : Result<Parsed<Int>, Failure> =
-  let
-    message = "expected four hexadecimal digits after \\u"
-    fun step(input, ~left, ~code) =
-      if left == 0 then
-        Ok(Parsed(code, input))
-      else
-        match input with
-        | [] -> fail(input, ~message)
-        | head :: tail ->
-            match hex(head) with
-            | None -> fail(input, ~message)
-            | Some(n) -> step(tail, ~left = left - 1, ~code = code * 16 + n)
-            end
-        end
-  in
-  step(chars, ~left = 4, ~code = 0)
+    let
+        message = "expected four hexadecimal digits after \\u"
+
+        fun step(input, ~left, ~code) =
+            if left == 0 then
+                Ok(Parsed(code, input))
+            else
+                match input with
+                | [] -> fail(input, ~message)
+                | head :: tail ->
+                    match hex(head) with
+                    | None -> fail(input, ~message)
+                    | Some(n) -> step(tail, ~left = left - 1, ~code = code * 16 + n)
+                    end
+                end
+    in
+    step(chars, ~left = 4, ~code = 0)
+
 
 fun surrogate_pair(chars : List<Char>, ~high : Int) : Result<Parsed<Int>, Failure> =
-  match chars with
-  | '\\' :: 'u' :: rest ->
-      let Ok(Parsed(low, tail)) <- quad(rest) in
-      if 0xDC00 <= low and low <= 0xDFFF then
-        Ok(Parsed(0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00), tail))
-      else
-        fail(rest, ~message = "expected a low surrogate")
-  | _ -> fail(chars, ~message = "expected a low surrogate escape after a high surrogate")
-  end
+    match chars with
+    | '\\' :: 'u' :: rest ->
+        let
+            Ok(Parsed(low, tail)) <- quad(rest)
+        in
+        if 0xDC00 <= low and low <= 0xDFFF then
+            Ok(Parsed(0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00), tail))
+        else
+            fail(rest, ~message = "expected a low surrogate")
+    | _ ->
+        fail(chars, ~message = "expected a low surrogate escape after a high surrogate")
+    end
+
 
 fun unicode(chars : List<Char>) : Result<Parsed<Char>, Failure> =
-  let
-    Ok(Parsed(first, after)) <- quad(chars)
-    Ok(Parsed(scalar, rest)) <-
-      if 0xD800 <= first and first <= 0xDBFF then
-        surrogate_pair(after, ~high = first)
-      else
-        Ok(Parsed(first, after))
-  in
-  match Int.to_char(scalar) with
-  | Some(char) -> Ok(Parsed(char, rest))
-  | None -> fail(chars, ~message = "unexpected low surrogate")
-  end
+    let
+        Ok(Parsed(first, after)) <- quad(chars)
+        Ok(Parsed(scalar, rest)) <-
+            if 0xD800 <= first and first <= 0xDBFF then
+                surrogate_pair(after, ~high = first)
+            else
+                Ok(Parsed(first, after))
+    in
+    match Int.to_char(scalar) with
+    | Some(char) -> Ok(Parsed(char, rest))
+    | None -> fail(chars, ~message = "unexpected low surrogate")
+    end
+
 
 # Rendering
 
 fun hex_digit(n : Int) : String =
-  "0123456789abcdef"
-  |> String.drop(~count = n)
-  |> String.take(~count = 1)
+    "0123456789abcdef"
+    |> String.drop(~count = n)
+    |> String.take(~count = 1)
+
 
 fun escaped(char : Char) : String =
-  match char with
-  | '"' -> "\\\""
-  | '\\' -> "\\\\"
-  | '\u{8}' -> "\\b"
-  | '\u{C}' -> "\\f"
-  | '\n' -> "\\n"
-  | '\r' -> "\\r"
-  | '\t' -> "\\t"
-  | _ ->
-      let code = Char.to_int(char) in
-      if code < 32 or code == 127 then
-        "\\u00" <> hex_digit(code div 16) <> hex_digit(code mod 16)
-      else
-        Char.to_string(char)
-  end
+    match char with
+    | '"' -> "\\\""
+    | '\\' -> "\\\\"
+    | '\u{8}' -> "\\b"
+    | '\u{C}' -> "\\f"
+    | '\n' -> "\\n"
+    | '\r' -> "\\r"
+    | '\t' -> "\\t"
+    | _ ->
+        let
+            code = Char.to_int(char)
+        in
+        if code < 32 or code == 127 then
+            "\\u00" <> hex_digit(code div 16) <> hex_digit(code mod 16)
+        else
+            Char.to_string(char)
+    end
+
 
 fun quote(text : String) : String =
-  let
-    body =
-      text
-      |> String.to_list()
-      |> List.fold(fn (prefix, char) -> prefix <> escaped(char), ~initial = "\"")
-  in
-  body <> "\""
+    let
+        body =
+            text
+            |> String.to_list()
+            |> List.fold(fn (prefix, char) -> prefix <> escaped(char), ~initial = "\"")
+    in
+    body <> "\""
+
 
 # `line` is a newline and the current indentation, or empty in compact mode.
 fun render(value : Value, ~line : String, ~step : String) : String =
-  let
-    deeper = line <> step
-    fun child(item) = render(item, ~line = deeper, ~step)
-    fun field(entry) =
-      let
-        Pair(key, item) = entry
-        colon =
-          if line == "" then
-            ":"
-          else
-            ": "
-      in
-      quote(key) <> colon <> child(item)
-    fun block(open, parts, close) =
-      if List.empty?(parts) then
-        open <> close
-      else
-        let body = List.join(parts, ~separator = "," <> deeper) in
-        open <> deeper <> body <> line <> close
-  in
-  match value with
-  | Null -> "null"
-  | Boolean(True) -> "true"
-  | Boolean(False) -> "false"
-  | Number(decimal) -> spelling(decimal)
-  | Text(text) -> quote(text)
-  | Array(items) -> block("[", List.map(items, child), "]")
-  | Object(entries) -> block("{", List.map(entries, field), "}")
-  end
+    let
+        deeper = line <> step
+
+        fun child(item) =
+            render(item, ~line = deeper, ~step)
+
+        fun field(entry) =
+            let
+                Pair(key, item) = entry
+                colon =
+                    if line == "" then
+                        ":"
+                    else
+                        ": "
+            in
+            quote(key) <> colon <> child(item)
+
+        fun block(open, parts, close) =
+            if List.empty?(parts) then
+                open <> close
+            else
+                let
+                    body = List.join(parts, ~separator = "," <> deeper)
+                in
+                open <> deeper <> body <> line <> close
+    in
+    match value with
+    | Null -> "null"
+    | Boolean(True) -> "true"
+    | Boolean(False) -> "false"
+    | Number(decimal) -> spelling(decimal)
+    | Text(text) -> quote(text)
+    | Array(items) -> block("[", List.map(items, child), "]")
+    | Object(entries) -> block("{", List.map(entries, field), "}")
+    end
+
 
 ## Compact JSON. Both writers escape strings afresh and keep the original
 ## spelling of each number. Neither adds a final newline.
@@ -454,7 +520,9 @@ fun render(value : Value, ~line : String, ~step : String) : String =
 ##   Ok("{\"a\":-0,\"a\":[1.00,1E+400]}")
 ## Json.to_string(Json.Text("a\nb")) == "\"a\\nb\""
 ## ```
-fun to_string(value : Value) : String = render(value, ~line = "", ~step = "")
+fun to_string(value : Value) : String =
+    render(value, ~line = "", ~step = "")
+
 
 ## Multiline JSON. Indent by `indent` spaces per level, leaving empty
 ## containers on one line. Zero or negative widths add no spaces.
@@ -463,4 +531,4 @@ fun to_string(value : Value) : String = render(value, ~line = "", ~step = "")
 ## Json.pretty(Json.Array([Json.int(42), Json.Object([])]), ~indent = 2) == "[\n  42,\n  {}\n]"
 ## ```
 fun pretty(value : Value, ~indent : Int) : String =
-  render(value, ~line = "\n", ~step = String.repeat(" ", ~times = indent))
+    render(value, ~line = "\n", ~step = String.repeat(" ", ~times = indent))

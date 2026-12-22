@@ -7,28 +7,29 @@
 ## the whole list. To build a map all at once, prefer `from_list` to
 ## repeated `insert`s.
 module Map exposing
-  ( Map
-  , empty
-  , empty?
-  , size
-  , get
-  , contains?
-  , insert
-  , remove
-  , update
-  , from_list
-  , to_list
-  , keys
-  , values
-  , union
-  , intersection
-  , difference
-  )
+    ( Map
+    , contains?
+    , difference
+    , empty
+    , empty?
+    , from_list
+    , get
+    , insert
+    , intersection
+    , keys
+    , remove
+    , size
+    , to_list
+    , union
+    , update
+    , values
+    )
 
 import List
 import Option exposing (Option(..))
 import Order exposing (Order(..))
 import Pair exposing (Pair(..))
+
 
 ## A map with one value per key.
 ##
@@ -42,30 +43,38 @@ import Pair exposing (Pair(..))
 ## ```
 type Map<k, v> = Map(entries : List<Pair<k, v>>)
 
+
 ## A map with no entries.
 ##
 ## ```
 ## Map.empty() |> Map.insert(~key = "Ada", ~value = 3) |> Map.get(~key = "Ada") == Some(3)
 ## ```
-fun empty() : Map<k, v> = Map(entries = [])
+fun empty() : Map<k, v> =
+    Map(entries = [])
+
 
 ## Whether the map has no entries.
 ##
 ## ```
 ## Map.empty?(Map.empty())
 ## ```
-fun empty?(map : Map<k, v>) : Bool = List.empty?(map.entries)
+fun empty?(map : Map<k, v>) : Bool =
+    List.empty?(map.entries)
+
 
 ## The number of distinct keys.
 ##
 ## ```
 ## Map.size(Map.from_list([Pair('a', 1), Pair('a', 2)])) == 1
 ## ```
-fun size(map : Map<k, v>) : Int = List.length(map.entries)
+fun size(map : Map<k, v>) : Int =
+    List.length(map.entries)
+
 
 # A tie in the sort order, including two Float NaNs.
 fun same_key?(key : k, ~other : k) : Bool where k : Comparable =
-  Order.compare(key, ~other) == Equal
+    Order.compare(key, ~other) == Equal
+
 
 ## The value at `key`, or `None` if the key is absent.
 ##
@@ -74,19 +83,20 @@ fun same_key?(key : k, ~other : k) : Bool where k : Comparable =
 ## Map.get(Map.from_list([Pair("Ada", 3)]), ~key = "Lin") == None
 ## ```
 fun get(map : Map<k, v>, ~key : k) : Option<v> where k : Comparable =
-  let
-    fun walk(entries) =
-      match entries with
-      | [] -> None
-      | Pair(entry_key, value) :: rest ->
-          match Order.compare(key, ~other = entry_key) with
-          | Less -> None
-          | Equal -> Some(value)
-          | Greater -> walk(rest)
-          end
-      end
-  in
-  walk(map.entries)
+    let
+        fun walk(entries) =
+            match entries with
+            | [] -> None
+            | Pair(entry_key, value) :: rest ->
+                match Order.compare(key, ~other = entry_key) with
+                | Less -> None
+                | Equal -> Some(value)
+                | Greater -> walk(rest)
+                end
+            end
+    in
+    walk(map.entries)
+
 
 ## Whether there is a value at `key`, even if that value is `None`.
 ##
@@ -94,10 +104,11 @@ fun get(map : Map<k, v>, ~key : k) : Option<v> where k : Comparable =
 ## Map.contains?(Map.from_list([Pair("Ada", None)]), ~key = "Ada")
 ## ```
 fun contains?(map : Map<k, v>, ~key : k) : Bool where k : Comparable =
-  match get(map, ~key) with
-  | Some(_) -> True
-  | None -> False
-  end
+    match get(map, ~key) with
+    | Some(_) -> True
+    | None -> False
+    end
+
 
 ## Set the value at `key`, replacing any previous value.
 ##
@@ -106,10 +117,9 @@ fun contains?(map : Map<k, v>, ~key : k) : Bool where k : Comparable =
 ##   |> Map.insert(~key = "Ada", ~value = 4)
 ##   |> Map.to_list() == [Pair("Ada", 4)]
 ## ```
-fun insert(
-  map : Map<k, v>, ~key : k, ~value : v
-) : Map<k, v> where k : Comparable =
-  union(Map(entries = [Pair(key, value)]), map)
+fun insert(map : Map<k, v>, ~key : k, ~value : v) : Map<k, v> where k : Comparable =
+    union(Map(entries = [Pair(key, value)]), map)
+
 
 ## Remove the entry at `key` if there is one.
 ##
@@ -117,10 +127,12 @@ fun insert(
 ## Map.remove(Map.from_list([Pair(1, "one")]), ~key = 1) == Map.empty()
 ## ```
 fun remove(map : Map<k, v>, ~key : k) : Map<k, v> where k : Comparable =
-  let
-    fun keep?(entry) = not same_key?(key, ~other = Pair.first(entry))
-  in
-  Map(entries = List.filter(map.entries, keep?))
+    let
+        fun keep?(entry) =
+            not same_key?(key, ~other = Pair.first(entry))
+    in
+    Map(entries = List.filter(map.entries, keep?))
+
 
 ## Call `f` once with the answer of `get`. A `Some` sets the new value,
 ## a `None` removes the entry.
@@ -131,13 +143,18 @@ fun remove(map : Map<k, v>, ~key : k) : Map<k, v> where k : Comparable =
 ##   |> Map.get(~key = "a") == Some(2)
 ## ```
 fun update(
-  map : Map<k, v>, f : (Option<v>) uses e -> Option<v>, ~key : k
+    map : Map<k, v>,
+    f : (Option<v>) uses e -> Option<v>,
+    ~key : k
 ) uses e : Map<k, v> where k : Comparable =
-  let previous = get(map, ~key) in
-  match f(previous) with
-  | Some(value) -> insert(map, ~key, ~value)
-  | None -> remove(map, ~key)
-  end
+    let
+        previous = get(map, ~key)
+    in
+    match f(previous) with
+    | Some(value) -> insert(map, ~key, ~value)
+    | None -> remove(map, ~key)
+    end
+
 
 ## Build a map from key-value pairs. When a key occurs more than once,
 ## the last pair wins.
@@ -147,45 +164,55 @@ fun update(
 ##   |> Map.to_list() == [Pair(1, "c"), Pair(2, "b")]
 ## ```
 fun from_list(entries : List<Pair<k, v>>) : Map<k, v> where k : Comparable =
-  let
-    fun add(kept, entry) =
-      match kept with
-      | [] -> [entry]
-      | previous :: rest ->
-          let key = Pair.first(entry) in
-          if same_key?(key, ~other = Pair.first(previous)) then
-            entry :: rest
-          else
-            entry :: kept
-      end
-    sorted =
-      entries
-      |> List.sort_by(Pair.first)
-      |> List.fold(add, ~initial = [])
-      |> List.reverse()
-  in
-  Map(entries = sorted)
+    let
+        fun add(kept, entry) =
+            match kept with
+            | [] -> [entry]
+            | previous :: rest ->
+                let
+                    key = Pair.first(entry)
+                in
+                if same_key?(key, ~other = Pair.first(previous)) then
+                    entry :: rest
+                else
+                    entry :: kept
+            end
+
+        sorted =
+            entries
+            |> List.sort_by(Pair.first)
+            |> List.fold(add, ~initial = [])
+            |> List.reverse()
+    in
+    Map(entries = sorted)
+
 
 ## The key-value pairs in ascending key order, with any `NaN` key last.
 ##
 ## ```
 ## Map.to_list(Map.from_list([Pair(2, "b"), Pair(1, "a")])) == [Pair(1, "a"), Pair(2, "b")]
 ## ```
-fun to_list(map : Map<k, v>) : List<Pair<k, v>> = map.entries
+fun to_list(map : Map<k, v>) : List<Pair<k, v>> =
+    map.entries
+
 
 ## The keys in ascending order.
 ##
 ## ```
 ## Map.keys(Map.from_list([Pair("b", 2), Pair("a", 1)])) == ["a", "b"]
 ## ```
-fun keys(map : Map<k, v>) : List<k> = List.map(map.entries, Pair.first)
+fun keys(map : Map<k, v>) : List<k> =
+    List.map(map.entries, Pair.first)
+
 
 ## The values in the same order as their keys.
 ##
 ## ```
 ## Map.values(Map.from_list([Pair("b", 1), Pair("a", 2)])) == [2, 1]
 ## ```
-fun values(map : Map<k, v>) : List<v> = List.map(map.entries, Pair.second)
+fun values(map : Map<k, v>) : List<v> =
+    List.map(map.entries, Pair.second)
+
 
 ## The entries of both maps. On a shared key, keep the left value.
 ##
@@ -193,10 +220,9 @@ fun values(map : Map<k, v>) : List<v> = List.map(map.entries, Pair.second)
 ## Map.union(Map.from_list([Pair(1, "a")]), Map.from_list([Pair(1, "b"), Pair(2, "c")]))
 ##   |> Map.values() == ["a", "c"]
 ## ```
-fun union(
-  left : Map<k, v>, right : Map<k, v>
-) : Map<k, v> where k : Comparable =
-  combine(left, right, ~operation = Union)
+fun union(left : Map<k, v>, right : Map<k, v>) : Map<k, v> where k : Comparable =
+    combine(left, right, ~operation = Union)
+
 
 ## The entries of the left map whose keys are also in the right one.
 ##
@@ -204,10 +230,9 @@ fun union(
 ## Map.intersection(Map.from_list([Pair(1, "a")]), Map.from_list([Pair(1, "b")]))
 ##   |> Map.values() == ["a"]
 ## ```
-fun intersection(
-  left : Map<k, v>, right : Map<k, v>
-) : Map<k, v> where k : Comparable =
-  combine(left, right, ~operation = Intersection)
+fun intersection(left : Map<k, v>, right : Map<k, v>) : Map<k, v> where k : Comparable =
+    combine(left, right, ~operation = Intersection)
+
 
 ## The entries of the left map whose keys aren't in the right one.
 ##
@@ -215,49 +240,54 @@ fun intersection(
 ## Map.difference(Map.from_list([Pair(1, "a"), Pair(2, "b")]), Map.from_list([Pair(2, "c")]))
 ##   |> Map.keys() == [1]
 ## ```
-fun difference(
-  left : Map<k, v>, right : Map<k, v>
-) : Map<k, v> where k : Comparable =
-  combine(left, right, ~operation = Difference)
+fun difference(left : Map<k, v>, right : Map<k, v>) : Map<k, v> where k : Comparable =
+    combine(left, right, ~operation = Difference)
+
 
 type Operation =
-  | Union
-  | Intersection
-  | Difference
+    | Union
+    | Intersection
+    | Difference
+
 
 # Both lists are already sorted. Walk each at most once and share any
 # remaining suffix that belongs in the answer.
 fun combine(
-  left : Map<k, v>, right : Map<k, v>, ~operation : Operation
+    left : Map<k, v>,
+    right : Map<k, v>,
+    ~operation : Operation
 ) : Map<k, v> where k : Comparable =
-  let
-    left_only = operation /= Intersection
-    right_only = operation == Union
-    both = operation /= Difference
-    fun keep(entry, ~taken, ~when) =
-      if when then
-        entry :: taken
-      else
-        taken
-    fun finish(taken, ~rest, ~when) =
-      if when then
-        List.fold(taken, fn (tail, entry) -> entry :: tail, ~initial = rest)
-      else
-        List.reverse(taken)
-    fun walk(xs, ys, ~taken) =
-      match Pair(xs, ys) with
-      | Pair([], _) -> finish(taken, ~rest = ys, ~when = right_only)
-      | Pair(_, []) -> finish(taken, ~rest = xs, ~when = left_only)
-      | Pair(x :: xt, y :: yt) ->
-          let
-            a = Pair.first(x)
-            b = Pair.first(y)
-          in
-          match Order.compare(a, ~other = b) with
-          | Equal -> walk(xt, yt, ~taken = keep(x, ~taken, ~when = both))
-          | Less -> walk(xt, ys, ~taken = keep(x, ~taken, ~when = left_only))
-          | Greater -> walk(xs, yt, ~taken = keep(y, ~taken, ~when = right_only))
-          end
-      end
-  in
-  Map(entries = walk(left.entries, right.entries, ~taken = []))
+    let
+        left_only = operation /= Intersection
+        right_only = operation == Union
+        both = operation /= Difference
+
+        fun keep(entry, ~taken, ~when) =
+            if when then
+                entry :: taken
+            else
+                taken
+
+        fun finish(taken, ~rest, ~when) =
+            if when then
+                List.fold(taken, fn (tail, entry) -> entry :: tail, ~initial = rest)
+            else
+                List.reverse(taken)
+
+        fun walk(xs, ys, ~taken) =
+            match Pair(xs, ys) with
+            | Pair([], _) -> finish(taken, ~rest = ys, ~when = right_only)
+            | Pair(_, []) -> finish(taken, ~rest = xs, ~when = left_only)
+            | Pair(x :: xt, y :: yt) ->
+                let
+                    a = Pair.first(x)
+                    b = Pair.first(y)
+                in
+                match Order.compare(a, ~other = b) with
+                | Equal -> walk(xt, yt, ~taken = keep(x, ~taken, ~when = both))
+                | Less -> walk(xt, ys, ~taken = keep(x, ~taken, ~when = left_only))
+                | Greater -> walk(xs, yt, ~taken = keep(y, ~taken, ~when = right_only))
+                end
+            end
+    in
+    Map(entries = walk(left.entries, right.entries, ~taken = []))

@@ -3,12 +3,13 @@
 ## An `Ok` holds the value, and an `Err` holds why there is none. Every file
 ## has `Result`, `Ok` and `Err` without an import.
 module Result exposing
-  ( Result(..)
-  , with_default
-  , map
-  , and_then
-  , map_error
-  )
+    ( Result(..)
+    , and_then
+    , map
+    , map_error
+    , with_default
+    )
+
 
 ## What an operation that can fail gives back: `Ok` with its value, or `Err`
 ## with why there is none.
@@ -17,8 +18,9 @@ module Result exposing
 ## Ok(1) /= Err("lost")
 ## ```
 type Result<value, error> =
-  | Ok(value)
-  | Err(error)
+    | Ok(value)
+    | Err(error)
+
 
 ## The value of an `Ok`, or `fallback` for an `Err`.
 ##
@@ -27,10 +29,11 @@ type Result<value, error> =
 ## Result.with_default(Err("lost"), ~fallback = 0) == 0
 ## ```
 fun with_default(result : Result<a, error>, ~fallback : a) : a =
-  match result with
-  | Ok(value) -> value
-  | Err(_) -> fallback
-  end
+    match result with
+    | Ok(value) -> value
+    | Err(_) -> fallback
+    end
+
 
 ## What `f` makes of the value of an `Ok`. An `Err` stays as it is.
 ##
@@ -38,13 +41,12 @@ fun with_default(result : Result<a, error>, ~fallback : a) : a =
 ## List.map([Ok(1), Err("lost")], fn (it) -> Result.map(it, Int.to_string))
 ##   == [Ok("1"), Err("lost")]
 ## ```
-fun map(
-  result : Result<a, error>, f : (a) uses e -> b
-) uses e : Result<b, error> =
-  match result with
-  | Ok(value) -> Ok(f(value))
-  | Err(error) -> Err(error)
-  end
+fun map(result : Result<a, error>, f : (a) uses e -> b) uses e : Result<b, error> =
+    match result with
+    | Ok(value) -> Ok(f(value))
+    | Err(error) -> Err(error)
+    end
+
 
 ## What `f` makes of the value of an `Ok`, which is a `Result` already: a
 ## next step that can fail too. An `Err` stays as it is.
@@ -58,12 +60,14 @@ fun map(
 ##   == Err("no")
 ## ```
 fun and_then(
-  result : Result<a, error>, f : (a) uses e -> Result<b, error>
+    result : Result<a, error>,
+    f : (a) uses e -> Result<b, error>
 ) uses e : Result<b, error> =
-  match result with
-  | Ok(value) -> f(value)
-  | Err(error) -> Err(error)
-  end
+    match result with
+    | Ok(value) -> f(value)
+    | Err(error) -> Err(error)
+    end
+
 
 ## What `f` makes of the error of an `Err`. An `Ok` stays as it is.
 ##
@@ -72,9 +76,10 @@ fun and_then(
 ##   == [Ok(1), Err("404")]
 ## ```
 fun map_error(
-  result : Result<value, a>, f : (a) uses e -> b
+    result : Result<value, a>,
+    f : (a) uses e -> b
 ) uses e : Result<value, b> =
-  match result with
-  | Ok(value) -> Ok(value)
-  | Err(error) -> Err(f(error))
-  end
+    match result with
+    | Ok(value) -> Ok(value)
+    | Err(error) -> Err(f(error))
+    end

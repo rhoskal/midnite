@@ -3,19 +3,22 @@
 Save this as `numbers.nite`:
 
 ```midnite
-fun double(n) = n * 2
+fun double(n) =
+    n * 2
+
 
 main =
-  List.range(1, ~through = 4)
-  |> List.map(double)
-  |> List.take(~count = 3)
+    List.range(1, ~through = 4)
+    |> List.map(double)
+    |> List.take(~count = 3)
 ```
 
 `midnite run numbers.nite` prints `[2, 4, 6]`. `midnite check numbers.nite`
 shows the types: `double` takes and returns an `Int`, and `main` is a
 `List<Int>`. In the compiler repository, use `just run` in place of `midnite`.
 
-- **Writing code:** [Source text](#source-text) · [Declarations](#declarations) ·
+- **Writing code:** [Source text](#source-text) · [Formatting](#formatting-source-files) ·
+  [Declarations](#declarations) ·
   [Expressions](#expressions) · [Functions as values](#functions-as-values) ·
   [Operators](#operators) · [Pipes](#the-pipe-operator)
 - **Data:** [Types and literals](#types-and-literals) · [Type declarations](#type-declarations) ·
@@ -51,6 +54,61 @@ Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
 `exposing` `as`. Adding `?` doesn't make one a name. `constraint`, `implement`,
 `for`, `effect`, `uses`, `fits` and `foreign` are names outside their special forms.
 
+### Formatting source files
+
+Run `midnite fmt` in a project to format its sources in place. It prints
+only the paths it changes. Use `--check` in CI or to see what would change.
+Neither command loads imports, checks types, runs examples or needs Node.js.
+
+```sh
+midnite fmt                         # the current project
+midnite fmt src/Main.nite test      # particular files or directories
+midnite fmt --check                 # list differences without writing
+midnite fmt --stdout src/Main.nite  # preview one file
+midnite fmt --stdin < src/Main.nite # format a buffer, writing to stdout
+```
+
+With no paths the search starts in the current directory. A project selects
+`src/` if present, otherwise the directory itself, plus `test/` if present.
+Each tree includes visible `.nite` files, including scripts and helpers.
+Only directories starting with an ASCII capital letter are searched below
+those roots, excluding `*.t` fixtures. This isn't a Git ignore rule. Name
+other directories such as `scripts/` explicitly. Overlapping paths select a
+file once. No symbolic links are followed.
+
+The formatter uses one style, with four spaces per step and an 88-character
+target including indentation. See [Support.Table](../test/Support/Table.nite)
+for a complete example.
+
+In a module header, `midnite fmt` sorts the `exposing` list in two
+alphabetical groups: types, constraints and effect groups first, then
+values and functions. `(..)` and comments move with the name. For example,
+`exposing (row, Row(..), each)` becomes `Row(..)`, `each`, `row`, one per line.
+[Reference pages](#doc-comments) and [tests](#tests) follow header order.
+Imports, including their `exposing` lists, and declarations stay in place.
+
+Formatting preserves explicit parentheses, literal spellings and comments.
+It aligns `##` with the declaration it documents, without changing the
+text after `##`. It keeps uneven margins when a multiline string could
+depend on them. It doesn't reflow examples or reindent the inside of a
+multiline string. Such text can extend past the target. The formatter adds
+the optional first `|` to a type with several constructors. A file using
+CRLF keeps it; otherwise the formatter generates LF.
+
+`--check` exits 0 when clean and 1 for differences. Invalid input or an I/O
+error gives 123, incorrect command usage 124, and an internal failure 125.
+An empty selection is an error. Only regular, singly linked files are
+accepted. You can check a read-only file. To replace a file, Midnite must
+be able to preserve its permissions and ownership; access controls or
+extended attributes can prevent this.
+
+Midnite parses every selected file and verifies and stages changes before
+replacing any file. A syntax error leaves the entire selection alone.
+Replacement is atomic **per file**, not across a project. If publication
+fails partway through, already replaced files are reported and stay
+formatted. For unsaved editor buffers use `--stdin` rather than writing
+to a file another process may be editing.
+
 ## Declarations
 
 A file has an optional [module header and imports](#modules), then declarations
@@ -60,10 +118,11 @@ keyword for a value. A file can also declare [types](#type-declarations),
 
 ```midnite
 fun factorial(n : Int) : Int =
-  if n <= 1 then
-    1
-  else
-    n * factorial(n - 1)
+    if n <= 1 then
+        1
+    else
+        n * factorial(n - 1)
+
 
 main = factorial(5)
 ```
@@ -92,14 +151,17 @@ though the library does. A value, field or parameter can't use it.
 
 ```midnite
 fun clamp(n, ~low, ~high) =
-  if n < low then
-    low
-  else if n > high then
-    high
-  else
-    n
+    if n < low then
+        low
+    else if n > high then
+        high
+    else
+        n
 
-fun digit(n) = clamp(n, ~low = 0, ~high = 9)
+
+fun digit(n) =
+    clamp(n, ~low = 0, ~high = 9)
+
 
 main = List.map([-2, 3, 14], digit)
 ```
@@ -123,11 +185,14 @@ the same type. A `let` introduces one or more local declarations or
 
 ```midnite
 fun sum_of_squares(a, b) =
-  let
-    fun square(n) = n * n
-    total = square(a) + square(b)
-  in
-  total
+    let
+        fun square(n) =
+            n * n
+
+        total = square(a) + square(b)
+    in
+    total
+
 
 main = sum_of_squares(3, 4)
 ```
@@ -162,10 +227,17 @@ calls it once. Waiting for an operation doesn't change this order.
 ## Functions as values
 
 ```midnite
-fun adder(amount) = fn (n) -> n + amount
-fun twice(f, x) = f(f(x))
+fun adder(amount) =
+    fn (n) -> n + amount
+
+
+fun twice(f, x) =
+    f(f(x))
+
 
 add_three = adder(3)
+
+
 main = [add_three(7), twice(fn (n) -> n * 2, 5)]
 ```
 
@@ -257,12 +329,13 @@ string**, put `"""` at the end of one line and at the start of another:
 
 ```midnite
 help =
-  """
-  Usage: greet
+    """
+    Usage: greet
 
-  Options:
-    --name    Your name
-  """
+    Options:
+      --name    Your name
+    """
+
 
 main = help == "Usage: greet\n\nOptions:\n  --name    Your name"
 ```
@@ -410,14 +483,16 @@ Types can refer to themselves and each other.
 
 ```midnite
 type Tree<a> =
-  | Leaf
-  | Node(Tree<a>, a, Tree<a>)
+    | Leaf
+    | Node(Tree<a>, a, Tree<a>)
+
 
 fun size(tree) =
-  match tree with
-  | Leaf -> 0
-  | Node(left, _, right) -> size(left) + 1 + size(right)
-  end
+    match tree with
+    | Leaf -> 0
+    | Node(left, _, right) -> size(left) + 1 + size(right)
+    end
+
 
 main = size(Node(Leaf, "root", Leaf))
 ```
@@ -444,15 +519,23 @@ and named fields is a record.
 
 ```midnite
 type User = User(name : String, active : Bool)
+
+
 type Company = Company(name : String)
 
-fun label(user : User) = user.name
-fun rename(user, ~name) = User(..user, name)
+
+fun label(user : User) =
+    user.name
+
+
+fun rename(user, ~name) =
+    User(..user, name)
+
 
 main =
-  User(name = "Ada", active = True)
-  |> rename(~name = "Grace")
-  |> label()
+    User(name = "Ada", active = True)
+    |> rename(~name = "Grace")
+    |> label()
 ```
 
 Build and match by name, giving every field in order without `~`.
@@ -485,10 +568,11 @@ value as in `label`. Calls to `label` won't decide its parameter type.
 
 ```midnite
 fun first_flag(arguments) =
-  match arguments with
-  | "--" <> flag :: _ -> Some(flag)
-  | _ -> None
-  end
+    match arguments with
+    | "--" <> flag :: _ -> Some(flag)
+    | _ -> None
+    end
+
 
 main = first_flag(["--help", "topic"])
 ```
@@ -538,11 +622,12 @@ not the whole function.**
 
 ```midnite
 fun dimensions(width, height) =
-  let
-    Some(w) <- String.to_int(width)
-    Some(h) <- String.to_int(height)
-  in
-  Some(Pair(w, h))
+    let
+        Some(w) <- String.to_int(width)
+        Some(h) <- String.to_int(height)
+    in
+    Some(Pair(w, h))
+
 
 main = [dimensions("3", "4"), dimensions("?", "4")]
 ```
@@ -570,8 +655,13 @@ included. Use those signatures to see what an annotation would say.
 ### Generic functions
 
 ```midnite
-fun identity(x) = x
-fun apply(f, x) = f(x)
+fun identity(x) =
+    x
+
+
+fun apply(f, x) =
+    f(x)
+
 
 main = Pair(identity(1), apply(identity, True))
 ```
@@ -605,12 +695,15 @@ types like `int` for variables.
 
 ```midnite
 fun larger(x : a, y : a) : a where a : Comparable =
-  if x > y then
-    x
-  else
-    y
+    if x > y then
+        x
+    else
+        y
 
-fun same?(x : b, y : b) : Bool where b : Eq = x == y
+
+fun same?(x : b, y : b) : Bool where b : Eq =
+    x == y
+
 
 main = Pair(larger(1, 2), same?("a", "b"))
 ```
@@ -630,11 +723,16 @@ constraints, but don't repeat one or state both `Eq` and `Comparable`.
 ```midnite
 import Order
 
+
 type Ticket = Ticket(number : Int)
+
 
 implement Comparable for Ticket = compare
 
-fun compare(ticket, ~other) = Order.compare(ticket.number, ~other = other.number)
+
+fun compare(ticket, ~other) =
+    Order.compare(ticket.number, ~other = other.number)
+
 
 main = List.sort([Ticket(number = 2), Ticket(number = 1)])
 ```
@@ -660,22 +758,35 @@ testing just `<` and `>` would tie a `NaN` with *every* number.
 #### Declaring a constraint
 
 ```midnite
-type Value = Number(Int) | Array(List<Value>)
+type Value =
+    | Number(Int)
+    | Array(List<Value>)
+
 
 constraint Encodable<a> =
-  fun encode(value : a) : Value
+    fun encode(value : a) : Value
 end
 
+
 implement Encodable for Int = number
+
+
 implement Encodable for List<a> where a : Encodable = array
 
-fun number(n) = Number(n)
-fun array(items) = Array(List.map(items, encode))
+
+fun number(n) =
+    Number(n)
+
+
+fun array(items) =
+    Array(List.map(items, encode))
+
 
 fun sorted(items) =
-  items
-  |> List.sort()
-  |> encode()
+    items
+    |> List.sort()
+    |> encode()
+
 
 main = Pair(sorted([3, 1]), encode([[2]]))
 ```
@@ -739,13 +850,15 @@ A module is one file with a header. Save this as `Geometry/Shape.nite`:
 ````midnite
 ## Areas of plane figures.
 module Geometry.Shape exposing
-  ( Shape(..)
-  , area
-  )
+    ( Shape(..)
+    , area
+    )
+
 
 type Shape =
-  | Square(Float)
-  | Rectangle(Float, Float)
+    | Square(Float)
+    | Rectangle(Float, Float)
+
 
 ## The area of a shape.
 ##
@@ -753,16 +866,17 @@ type Shape =
 ## Geometry.Shape.area(Geometry.Shape.Rectangle(2.0, 3.0)) == 6.0
 ## ```
 fun area(shape) =
-  match shape with
-  | Square(side) -> side *. side
-  | Rectangle(width, height) -> width *. height
-  end
+    match shape with
+    | Square(side) -> side *. side
+    | Rectangle(width, height) -> width *. height
+    end
 ````
 
 Beside the `Geometry` directory, put this in `report.nite`:
 
 ```midnite
 import Geometry.Shape as S exposing (Shape(..))
+
 
 main = S.area(Rectangle(2.0, 3.0))
 ```
@@ -883,12 +997,14 @@ for numbers. An unquoted `2024-02-28` is subtraction.
 ```midnite
 import Date
 
+
 fun due_date(text) =
-  let
-    Ok(invoice) <- Date.parse(text)
-    Ok(due) <- Date.add_days(invoice, ~count = 30)
-  in
-  Ok(Date.to_string(due))
+    let
+        Ok(invoice) <- Date.parse(text)
+        Ok(due) <- Date.add_days(invoice, ~count = 30)
+    in
+    Ok(Date.to_string(due))
+
 
 main = due_date("2024-01-30")
 ```
@@ -914,10 +1030,11 @@ accepts leap seconds or rounds away extra digits.
 import Date
 import Timestamp
 
+
 main =
-  Timestamp.parse("2026-01-01T00:30:00+01:00")
-  |> Result.map(Timestamp.date_utc)
-  |> Result.map(Date.to_string)
+    Timestamp.parse("2026-01-01T00:30:00+01:00")
+    |> Result.map(Timestamp.date_utc)
+    |> Result.map(Date.to_string)
 ```
 
 This gives `Ok("2025-12-31")`. Only the instant is kept: it's equal to
@@ -934,23 +1051,26 @@ by its IANA name and choose a [`Tzdb`](library/Tzdb.md) snapshot. Reuse
 that zone for as many conversions as you need.
 
 ```midnite
-module Appointments exposing (suggest)
+module Appointments exposing
+    ( suggest
+    )
 
 import TimeZone
 import Timestamp
 import Tzdb
 
+
 fun suggest(date, ~time) =
-  let
-    Ok(zone) <- TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f)
-    Ok(answer) <- TimeZone.resolve(date, ~time, ~zone)
-  in
-  match answer with
-  | TimeZone.Gap -> Ok("Choose another time")
-  | TimeZone.Unique(at) -> Ok(Timestamp.to_string(at))
-  | TimeZone.Ambiguous(first, second) ->
-      Ok(Timestamp.to_string(first) <> " or " <> Timestamp.to_string(second))
-  end
+    let
+        Ok(zone) <- TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f)
+        Ok(answer) <- TimeZone.resolve(date, ~time, ~zone)
+    in
+    match answer with
+    | TimeZone.Gap -> Ok("Choose another time")
+    | TimeZone.Unique(at) -> Ok(Timestamp.to_string(at))
+    | TimeZone.Ambiguous(first, second) ->
+        Ok(Timestamp.to_string(first) <> " or " <> Timestamp.to_string(second))
+    end
 ```
 
 In New York, `02:30` on March 9, 2025 never occurred. `01:30` on November
@@ -986,18 +1106,23 @@ already have the value, call the reader directly.
 ```midnite
 import Json.Decode as Decode
 
+
 type User = User(id : Int, name : String, email : Option<String>)
 
-fun user(value) =
-  let
-    Ok(fields) <- Decode.fields(value)
-    Ok(id) <- Decode.required(fields, "id", Decode.int)
-    Ok(name) <- Decode.required(fields, "name", Decode.text)
-    Ok(email) <- Decode.optional(fields, "email", Decode.text)
-  in
-  Ok(User(id, name, email))
 
-fun users(value) = Decode.array(value, user)
+fun user(value) =
+    let
+        Ok(fields) <- Decode.fields(value)
+        Ok(id) <- Decode.required(fields, "id", Decode.int)
+        Ok(name) <- Decode.required(fields, "name", Decode.text)
+        Ok(email) <- Decode.optional(fields, "email", Decode.text)
+    in
+    Ok(User(id, name, email))
+
+
+fun users(value) =
+    Decode.array(value, user)
+
 
 main = Decode.parse("[{\"id\":1,\"name\":\"Sam\"}]", users)
 ```
@@ -1022,13 +1147,15 @@ to look up a value by key. `Map.get` returns an `Option`.
 import Map
 import Set
 
+
 ports = Map.from_list([Pair("http", 80), Pair("https", 443)])
 
+
 main =
-  ["https", "unknown", "http", "https"]
-  |> List.filter_map(fn (name) -> Map.get(ports, ~key = name))
-  |> Set.from_list()
-  |> Set.to_list()
+    ["https", "unknown", "http", "https"]
+    |> List.filter_map(fn (name) -> Map.get(ports, ~key = name))
+    |> Set.from_list()
+    |> Set.to_list()
 ```
 
 This gives `[80, 443]`. Set elements and map keys must be
@@ -1052,10 +1179,11 @@ chains a step that can itself fail and `with_default` supplies a fallback:
 
 ```midnite
 fun first_number(texts) =
-  texts
-  |> List.first()
-  |> Option.and_then(String.to_int)
-  |> Option.with_default(~fallback = 0)
+    texts
+    |> List.first()
+    |> Option.and_then(String.to_int)
+    |> Option.with_default(~fallback = 0)
+
 
 main = first_number(["17", "23"])
 ```
@@ -1070,14 +1198,20 @@ with `uses`. An operation is a function; **holding it doesn't call it**.
 
 ```midnite
 effect Time =
-  fun now() : Int
+    fun now() : Int
 end
 
-fun snapshot() =
-  let n = now() in
-  fn (deadline) -> deadline <= n
 
-fun live() = fn (deadline) -> deadline <= now()
+fun snapshot() =
+    let
+        n = now()
+    in
+    fn (deadline) -> deadline <= n
+
+
+fun live() =
+    fn (deadline) -> deadline <= now()
+
 
 main = [now]
 ```
@@ -1140,11 +1274,13 @@ to stay generic.
 
 ```midnite
 effect Time =
-  fun now() : Int
+    fun now() : Int
 end
 
+
 fun twice(step : () uses e -> Int) uses e : Int where e fits (Time) =
-  step() + step()
+    step() + step()
+
 
 main = twice(fn () -> 1)
 ```
@@ -1172,18 +1308,21 @@ state it gives that expression's result.
 
 ```midnite
 effect Time =
-  fun now() : Int
+    fun now() : Int
 end
 
+
 fun fixed(instant, job) =
-  handle job() with
-  | now() -> instant
-  end
+    handle job() with
+    | now() -> instant
+    end
+
 
 fun shifted(offset, job) =
-  handle job() with
-  | now() -> now() + offset
-  end
+    handle job() with
+    | now() -> now() + offset
+    end
+
 
 main = fixed(40, fn () -> shifted(2, now))
 ```
@@ -1210,13 +1349,15 @@ handlers that surrounded it. Its own call to `now()` therefore reaches
 
 ```midnite
 effect Counter =
-  fun take() : Int
+    fun take() : Int
 end
 
+
 fun counting(start, job) =
-  handle job() with n = start
-  | take() -> Pair(n, n + 1)
-  end
+    handle job() with n = start
+    | take() -> Pair(n, n + 1)
+    end
+
 
 main = counting(7, fn () -> [take(), take(), take()])
 ```
@@ -1242,11 +1383,13 @@ See the [in-memory filesystem](../test/cli.t/index/Memory.nite) and the
 import Cli
 import Console
 
+
 fun start() =
-  match Console.write_line("Hello, Midnite!") with
-  | Ok(Unit) -> Cli.Success
-  | Err(_) -> Cli.Failure("Could not write the greeting.")
-  end
+    match Console.write_line("Hello, Midnite!") with
+    | Ok(Unit) -> Cli.Success
+    | Err(_) -> Cli.Failure("Could not write the greeting.")
+    end
+
 
 main = Cli.program(start)
 ```
@@ -1297,9 +1440,15 @@ instant, handle the read just like any other operation:
 ```midnite
 import Clock
 
-fun expired?(deadline) = deadline <= Clock.now()
 
-main = handle expired?(1000) with | Clock.now() -> 999 end
+fun expired?(deadline) =
+    deadline <= Clock.now()
+
+
+main =
+    handle expired?(1000) with
+    | Clock.now() -> 999
+    end
 ```
 
 With `import Timestamp`, `Clock.now() |> Timestamp.from_unix_milliseconds()`
@@ -1316,9 +1465,9 @@ even a handler that writes nothing must answer `Console.write_line` with a
 
 ```midnite
 main =
-  handle start() with lines = []
-  | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
-  end
+    handle start() with lines = []
+    | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+    end
 ```
 
 This prints `Pair(Cli.Success, ["Hello, Midnite!"])`. Compare the
@@ -1475,7 +1624,13 @@ waits for cleanup; forced termination or resource exhaustion may prevent it.
 ```midnite
 import Task
 
-fun slow() = let Unit = Task.sleep(1000) in 42
+
+fun slow() =
+    let
+        Unit = Task.sleep(1000)
+    in
+    42
+
 
 main = Task.simulate(fn () -> Task.timeout(slow, ~milliseconds = 5))
 ```
@@ -1494,17 +1649,22 @@ For the [shape module](#files-and-modules), put this in
 `test/Geometry/ShapeTest.nite`:
 
 ```midnite
-module Geometry.ShapeTest exposing (square, rectangle)
+module Geometry.ShapeTest exposing
+    ( rectangle
+    , square
+    )
 
 import Geometry.Shape as Shape
 import Test
 
+
 fun square() =
-  Shape.area(Shape.Square(3.0))
-  |> Test.equal(~expected = 9.0)
+    Shape.area(Shape.Square(3.0))
+    |> Test.equal(~expected = 9.0)
+
 
 fun rectangle() =
-  Test.equal(Shape.area(Shape.Rectangle(2.0, 5.0)), ~expected = 10.0)
+    Test.equal(Shape.area(Shape.Rectangle(2.0, 5.0)), ~expected = 10.0)
 ```
 
 Run `midnite test` from the directory containing `test/`. No manifest or

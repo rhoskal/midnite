@@ -7,9 +7,25 @@ The arithmetic of an `Int` is in the operators: `+`, `-`, `*`, `div`,
 answer does not fit stops the program. For operations on the bits of
 an `Int`, write `import Bitwise`.
 
+- `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
 - `to_float`: The nearest `Float`. A large `Int` can lose some of its last digits.
 - `to_string`: The decimal digits of the number, with a `-` in front of a negative one.
-- `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
+
+## `to_char`
+
+```midnite
+fun to_char(n : Int) : Option<Char>
+```
+
+The character with that number, or `None` when no character has it: a
+negative number, one from 55296 through 57343, which UTF-16 sets aside, and
+one beyond 1114111, the last.
+
+```
+Int.to_char(97) == Some('a')
+Int.to_char(-1) == None
+Int.to_char(55296) == None
+```
 
 ## `to_float`
 
@@ -35,20 +51,4 @@ The decimal digits of the number, with a `-` in front of a negative one.
 ```
 Int.to_string(42) == "42"
 Int.to_string(-7) == "-7"
-```
-
-## `to_char`
-
-```midnite
-fun to_char(n : Int) : Option<Char>
-```
-
-The character with that number, or `None` when no character has it: a
-negative number, one from 55296 through 57343, which UTF-16 sets aside, and
-one beyond 1114111, the last.
-
-```
-Int.to_char(97) == Some('a')
-Int.to_char(-1) == None
-Int.to_char(55296) == None
 ```

@@ -1,32 +1,44 @@
-module Support.TableTest exposing (first_difference, message, empty)
+module Support.TableTest exposing
+    ( empty
+    , first_difference
+    , message
+    )
 
 import Support.Table as Table
 import Test
 
+
 effect Trace =
-  fun visit(n : Int) : Unit
+    fun visit(n : Int) : Unit
 end
 
+
 fun first_difference() =
-  let
-    fun even(n) =
-      let Unit = visit(n) in
-      Test.equal(n mod 2, ~expected = 0)
-    observed =
-      handle Table.each([2, 4, 5, 7], even) with seen = []
-      | visit(n) -> Pair(Unit, n :: seen)
-      end
-    mismatch = Test.Different(
-      actual = Table.Row(index = 2, input = 5, output = 1),
-      expected = Table.Row(index = 2, input = 5, output = 0)
-    )
-  in
-  Test.equal(observed, ~expected = Pair(mismatch, [5, 4, 2]))
+    let
+        fun even(n) =
+            let
+                Unit = visit(n)
+            in
+            Test.equal(n mod 2, ~expected = 0)
+
+        observed =
+            handle Table.each([2, 4, 5, 7], even) with seen = []
+            | visit(n) -> Pair(Unit, n :: seen)
+            end
+        mismatch =
+            Test.Different(
+                actual = Table.Row(index = 2, input = 5, output = 1),
+                expected = Table.Row(index = 2, input = 5, output = 0)
+            )
+    in
+    Test.equal(observed, ~expected = Pair(mismatch, [5, 4, 2]))
+
 
 fun message() =
-  Table.each([1, 0, -1], fn (n) -> Test.expect(n > 0, ~message = "not positive"))
-  |> Test.equal(~expected = Test.Fail("row 1: not positive"))
+    Table.each([1, 0, -1], fn (n) -> Test.expect(n > 0, ~message = "not positive"))
+    |> Test.equal(~expected = Test.Fail("row 1: not positive"))
+
 
 fun empty() =
-  Table.each([], fn (n) -> Test.equal(n, ~expected = 0))
-  |> Test.equal(~expected = Test.Fail("empty table"))
+    Table.each([], fn (n) -> Test.equal(n, ~expected = 0))
+    |> Test.equal(~expected = Test.Fail("empty table"))

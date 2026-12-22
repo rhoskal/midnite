@@ -6,17 +6,17 @@
 ## too and write `Clock.now() |> Timestamp.from_unix_milliseconds()`.
 ## To see an instant in a named zone, use `TimeZone.to_local`.
 module Timestamp exposing
-  ( Timestamp
-  , Error(..)
-  , from_utc
-  , date_utc
-  , time_utc
-  , parse
-  , to_string
-  , before?
-  , from_unix_milliseconds
-  , to_unix_milliseconds
-  )
+    ( Error(..)
+    , Timestamp
+    , before?
+    , date_utc
+    , from_unix_milliseconds
+    , from_utc
+    , parse
+    , time_utc
+    , to_string
+    , to_unix_milliseconds
+    )
 
 import Char
 import Date exposing (Date)
@@ -26,6 +26,7 @@ import Order exposing (Order)
 import Result exposing (Result(..))
 import String
 import Time exposing (Time)
+
 
 ## An instant in years 1 through 9999 UTC. Every day has 86,400 seconds,
 ## with no separate leap second. Two timestamps are equal if they describe
@@ -38,13 +39,16 @@ import Time exposing (Time)
 ## ```
 type Timestamp = Timestamp(date : Date, time : Time)
 
+
 implement Comparable for Timestamp = compare
 
+
 fun compare(timestamp : Timestamp, ~other : Timestamp) : Order =
-  match Order.compare(timestamp.date, ~other = other.date) with
-  | Order.Equal -> Order.compare(timestamp.time, ~other = other.time)
-  | days -> days
-  end
+    match Order.compare(timestamp.date, ~other = other.date) with
+    | Order.Equal -> Order.compare(timestamp.time, ~other = other.time)
+    | days -> days
+    end
+
 
 ## Why a timestamp couldn't be read or converted.
 ##
@@ -59,12 +63,13 @@ fun compare(timestamp : Timestamp, ~other : Timestamp) : Order =
 ## Timestamp.parse("0001-01-01T00:00:00+00:01") == Err(Timestamp.OutOfRange)
 ## ```
 type Error =
-  | InvalidFormat
-  | BadDate(Date.Error)
-  | BadTime(Time.Error)
-  | InvalidOffset
-  | OutOfRange
-  | InexactMilliseconds
+    | InvalidFormat
+    | BadDate(Date.Error)
+    | BadTime(Time.Error)
+    | InvalidOffset
+    | OutOfRange
+    | InexactMilliseconds
+
 
 ## Interpret a date and time as UTC.
 ##
@@ -76,7 +81,9 @@ type Error =
 ##    time = Timestamp.time_utc(epoch)
 ##  in Ok(Timestamp.from_utc(date, ~time))) == Timestamp.parse("1969-12-31T00:00:00Z")
 ## ```
-fun from_utc(date : Date, ~time : Time) : Timestamp = Timestamp(date, time)
+fun from_utc(date : Date, ~time : Time) : Timestamp =
+    Timestamp(date, time)
+
 
 ## The UTC date. It can differ from the date in the input text.
 ##
@@ -84,7 +91,9 @@ fun from_utc(date : Date, ~time : Time) : Timestamp = Timestamp(date, time)
 ## Timestamp.parse("1970-01-01T00:30:00+01:00") |> Result.map(Timestamp.date_utc)
 ##   == Timestamp.from_unix_milliseconds(-1) |> Result.map(Timestamp.date_utc)
 ## ```
-fun date_utc(timestamp : Timestamp) : Date = timestamp.date
+fun date_utc(timestamp : Timestamp) : Date =
+    timestamp.date
+
 
 ## The UTC time of day.
 ##
@@ -92,67 +101,77 @@ fun date_utc(timestamp : Timestamp) : Date = timestamp.date
 ## Timestamp.parse("2000-01-01T05:45:00+05:45") |> Result.map(Timestamp.time_utc)
 ##   == Timestamp.from_unix_milliseconds(0) |> Result.map(Timestamp.time_utc)
 ## ```
-fun time_utc(timestamp : Timestamp) : Time = timestamp.time
+fun time_utc(timestamp : Timestamp) : Time =
+    timestamp.time
+
 
 milliseconds_per_day = 86_400_000
+
+
 nanoseconds_per_millisecond = 1_000_000
+
+
 nanoseconds_per_day = milliseconds_per_day * nanoseconds_per_millisecond
+
 
 # Keep the day separate: a single count of Unix nanoseconds wouldn't fit.
 fun from_counts(day : Int, ~nanoseconds : Int) : Result<Timestamp, Error> =
-  let
-    Ok(date) <-
-      Date.from_epoch_day(day)
-      |> Result.map_error(fn (_) -> OutOfRange)
-    Ok(time) <-
-      Time.from_nanoseconds(nanoseconds)
-      |> Result.map_error(BadTime)
-  in
-  Ok(from_utc(date, ~time))
+    let
+        Ok(date) <-
+            Date.from_epoch_day(day)
+            |> Result.map_error(fn (_) -> OutOfRange)
+        Ok(time) <-
+            Time.from_nanoseconds(nanoseconds)
+            |> Result.map_error(BadTime)
+    in
+    Ok(from_utc(date, ~time))
+
 
 # The offset follows hh:mm:ss or the last digit of a fraction. Leave all
 # the digits on the clock side so Time.parse can reject excess precision.
 fun offset_start(text : String) : Int =
-  let
-    fun after_digits(chars, ~index) =
-      match chars with
-      | [] -> index
-      | digit :: rest ->
-          if Char.digit?(digit) then
-            after_digits(rest, ~index = index + 1)
-          else
-            index
-      end
-  in
-  match String.drop(text, ~count = 8) with
-  | "." <> rest ->
-      rest
-      |> String.to_list()
-      |> after_digits(~index = 9)
-  | _ -> 8
-  end
+    let
+        fun after_digits(chars, ~index) =
+            match chars with
+            | [] -> index
+            | digit :: rest ->
+                if Char.digit?(digit) then
+                    after_digits(rest, ~index = index + 1)
+                else
+                    index
+            end
+    in
+    match String.drop(text, ~count = 8) with
+    | "." <> rest ->
+        rest
+        |> String.to_list()
+        |> after_digits(~index = 9)
+    | _ -> 8
+    end
+
 
 # After the sign, the five characters of an offset have the same limits
 # as hh:mm. Return the signed count of nanoseconds to subtract.
 fun parse_offset(text : String) : Result<Int, Error> =
-  let
-    fun signed(fields, ~sign) =
-      if String.length(fields) /= 5 then
-        Err(InvalidOffset)
-      else
-        let
-          Ok(magnitude) <-
-            Time.parse(fields)
-            |> Result.map_error(fn (_) -> InvalidOffset)
-        in
-        Ok(sign * Time.to_nanoseconds(magnitude))
-  in
-  match text with
-  | "Z" -> Ok(0)
-  | "+" <> fields -> signed(fields, ~sign = 1)
-  | "-" <> fields -> signed(fields, ~sign = -1)
-  | _ -> Err(InvalidOffset)
-  end
+    let
+        fun signed(fields, ~sign) =
+            if String.length(fields) /= 5 then
+                Err(InvalidOffset)
+            else
+                let
+                    Ok(magnitude) <-
+                        Time.parse(fields)
+                        |> Result.map_error(fn (_) -> InvalidOffset)
+                in
+                Ok(sign * Time.to_nanoseconds(magnitude))
+    in
+    match text with
+    | "Z" -> Ok(0)
+    | "+" <> fields -> signed(fields, ~sign = 1)
+    | "-" <> fields -> signed(fields, ~sign = -1)
+    | _ -> Err(InvalidOffset)
+    end
+
 
 ## Read `YYYY-MM-DDThh:mm:ss` followed by `Z` or a signed offset `±hh:mm`.
 ##
@@ -169,39 +188,42 @@ fun parse_offset(text : String) : Result<Int, Error> =
 ## Timestamp.parse("1970-01-01T00:00:00+24:00") == Err(Timestamp.InvalidOffset)
 ## ```
 fun parse(text : String) : Result<Timestamp, Error> =
-  let
-    # Look one past the longest spelling, YYYY-MM-DDThh:mm:ss.fffffffff+hh:mm.
-    clock =
-      text
-      |> String.take(~count = 36)
-      |> String.drop(~count = 11)
-  in
-  if String.at(text, ~index = 10) /= Some('T')
-    or String.at(clock, ~index = 5) /= Some(':') then
-    Err(InvalidFormat)
-  else
     let
-      Ok(date) <-
-        text
-        |> String.take(~count = 10)
-        |> Date.parse()
-        |> Result.map_error(BadDate)
-      start = offset_start(clock)
-      Ok(time) <-
-        clock
-        |> String.take(~count = start)
-        |> Time.parse()
-        |> Result.map_error(BadTime)
-      Ok(offset) <-
-        clock
-        |> String.drop(~count = start)
-        |> parse_offset()
-      # A positive offset can put UTC on the previous day. Floor division
-      # carries the day and mod leaves a nonnegative clock reading.
-      nanos = Time.to_nanoseconds(time) - offset
-      day = Date.to_epoch_day(date) + nanos div nanoseconds_per_day
+        # Look one past the longest spelling, YYYY-MM-DDThh:mm:ss.fffffffff+hh:mm.
+        clock =
+            text
+            |> String.take(~count = 36)
+            |> String.drop(~count = 11)
     in
-    from_counts(day, ~nanoseconds = nanos mod nanoseconds_per_day)
+    if
+        String.at(text, ~index = 10) /= Some('T')
+            or String.at(clock, ~index = 5) /= Some(':')
+    then
+        Err(InvalidFormat)
+    else
+        let
+            Ok(date) <-
+                text
+                |> String.take(~count = 10)
+                |> Date.parse()
+                |> Result.map_error(BadDate)
+            start = offset_start(clock)
+            Ok(time) <-
+                clock
+                |> String.take(~count = start)
+                |> Time.parse()
+                |> Result.map_error(BadTime)
+            Ok(offset) <-
+                clock
+                |> String.drop(~count = start)
+                |> parse_offset()
+            # A positive offset can put UTC on the previous day. Floor division
+            # carries the day and mod leaves a nonnegative clock reading.
+            nanos = Time.to_nanoseconds(time) - offset
+            day = Date.to_epoch_day(date) + nanos div nanoseconds_per_day
+        in
+        from_counts(day, ~nanoseconds = nanos mod nanoseconds_per_day)
+
 
 ## Write UTC with nine fractional digits and a final `Z`.
 ##
@@ -210,7 +232,8 @@ fun parse(text : String) : Result<Timestamp, Error> =
 ##   |> Result.map(Timestamp.to_string) == Ok("2025-12-31T23:30:00.100000000Z")
 ## ```
 fun to_string(timestamp : Timestamp) : String =
-  Date.to_string(timestamp.date) <> "T" <> Time.to_string(timestamp.time) <> "Z"
+    Date.to_string(timestamp.date) <> "T" <> Time.to_string(timestamp.time) <> "Z"
+
 
 ## Whether `timestamp` is strictly earlier than `other`.
 ##
@@ -220,7 +243,9 @@ fun to_string(timestamp : Timestamp) : String =
 ##    Ok(b) <- Timestamp.parse("1970-01-01T00:00:00.000000002Z")
 ##  in Ok(Timestamp.before?(a, ~other = b))) == Ok(True)
 ## ```
-fun before?(timestamp : Timestamp, ~other : Timestamp) : Bool = timestamp < other
+fun before?(timestamp : Timestamp, ~other : Timestamp) : Bool =
+    timestamp < other
+
 
 ## Convert milliseconds since `1970-01-01T00:00:00Z`, as returned by
 ## `Clock.now()`. The range is `-62_135_596_800_000` through `253_402_300_799_999`.
@@ -231,12 +256,13 @@ fun before?(timestamp : Timestamp, ~other : Timestamp) : Bool = timestamp < othe
 ## Timestamp.from_unix_milliseconds(253_402_300_800_000) == Err(Timestamp.OutOfRange)
 ## ```
 fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error> =
-  # Split before scaling, even for the smallest Int.
-  let
-    day = milliseconds div milliseconds_per_day
-    within_day = milliseconds mod milliseconds_per_day
-  in
-  from_counts(day, ~nanoseconds = within_day * nanoseconds_per_millisecond)
+    # Split before scaling, even for the smallest Int.
+    let
+        day = milliseconds div milliseconds_per_day
+        within_day = milliseconds mod milliseconds_per_day
+    in
+    from_counts(day, ~nanoseconds = within_day * nanoseconds_per_millisecond)
+
 
 ## Milliseconds since `1970-01-01T00:00:00Z`, without rounding.
 ##
@@ -248,9 +274,13 @@ fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error> =
 ##   == Err(Timestamp.InexactMilliseconds)
 ## ```
 fun to_unix_milliseconds(timestamp : Timestamp) : Result<Int, Error> =
-  let nanos = Time.to_nanoseconds(timestamp.time) in
-  if nanos mod nanoseconds_per_millisecond /= 0 then
-    Err(InexactMilliseconds)
-  else
-    let days = Date.to_epoch_day(timestamp.date) in
-    Ok(days * milliseconds_per_day + nanos div nanoseconds_per_millisecond)
+    let
+        nanos = Time.to_nanoseconds(timestamp.time)
+    in
+    if nanos mod nanoseconds_per_millisecond /= 0 then
+        Err(InexactMilliseconds)
+    else
+        let
+            days = Date.to_epoch_day(timestamp.date)
+        in
+        Ok(days * milliseconds_per_day + nanos div nanoseconds_per_millisecond)

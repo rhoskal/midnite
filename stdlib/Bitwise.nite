@@ -9,21 +9,22 @@
 ## Zero leaves the number unchanged. A count outside that range stops the
 ## program.
 module Bitwise exposing
-  ( band
-  , bor
-  , bxor
-  , bnot
-  , shift_left
-  , shift_right
-  , shift_right_logical
-  , rotate_left
-  , rotate_right
-  , count_ones
-  , count_zeros
-  , leading_zeros
-  , trailing_zeros
-  , hamming_distance
-  )
+    ( band
+    , bnot
+    , bor
+    , bxor
+    , count_ones
+    , count_zeros
+    , hamming_distance
+    , leading_zeros
+    , rotate_left
+    , rotate_right
+    , shift_left
+    , shift_right
+    , shift_right_logical
+    , trailing_zeros
+    )
+
 
 ## The bits set in both `n` and `mask` (bitwise AND).
 ##
@@ -32,12 +33,14 @@ module Bitwise exposing
 ## ```
 foreign fun band(n : Int, ~mask : Int) : Int
 
+
 ## The bits set in `n`, in `mask` or in both (bitwise OR).
 ##
 ## ```
 ## Bitwise.bor(0b1100, ~mask = 0b1010) == 0b1110
 ## ```
 foreign fun bor(n : Int, ~mask : Int) : Int
+
 
 ## The bits set in exactly one of `n` and `mask` (bitwise exclusive OR).
 ##
@@ -46,6 +49,7 @@ foreign fun bor(n : Int, ~mask : Int) : Int
 ## ```
 foreign fun bxor(n : Int, ~mask : Int) : Int
 
+
 ## Every bit of `n` inverted, including the sign bit (bitwise NOT).
 ##
 ## ```
@@ -53,6 +57,7 @@ foreign fun bxor(n : Int, ~mask : Int) : Int
 ## Bitwise.bnot(-0x8000_0000_0000_0000) == 0x7FFF_FFFF_FFFF_FFFF
 ## ```
 foreign fun bnot(n : Int) : Int
+
 
 ## Shift the bits of `n` to the left, filling with zeros on the right.
 ##
@@ -63,6 +68,7 @@ foreign fun bnot(n : Int) : Int
 ## ```
 foreign fun shift_left(n : Int, ~by : Int) : Int
 
+
 ## Shift the bits of `n` to the right, filling with copies of the sign bit.
 ## A negative number stays negative.
 ##
@@ -71,6 +77,7 @@ foreign fun shift_left(n : Int, ~by : Int) : Int
 ## Bitwise.shift_right(-1, ~by = 1) == -1
 ## ```
 foreign fun shift_right(n : Int, ~by : Int) : Int
+
 
 ## Shift the bits of `n` to the right, filling with zeros even for a negative
 ## number.
@@ -81,6 +88,7 @@ foreign fun shift_right(n : Int, ~by : Int) : Int
 ## ```
 foreign fun shift_right_logical(n : Int, ~by : Int) : Int
 
+
 ## Rotate the bits of `n` to the left, wrapping the leftmost bits around
 ## to the right.
 ##
@@ -90,14 +98,15 @@ foreign fun shift_right_logical(n : Int, ~by : Int) : Int
 ## Bitwise.rotate_left(42, ~by = 0) == 42
 ## ```
 fun rotate_left(n : Int, ~by : Int) : Int =
-  if by == 0 then
-    n
-  else
-    let
-      shifted = shift_left(n, ~by)
-      wrapped = shift_right_logical(n, ~by = 64 - by)
-    in
-    bor(shifted, ~mask = wrapped)
+    if by == 0 then
+        n
+    else
+        let
+            shifted = shift_left(n, ~by)
+            wrapped = shift_right_logical(n, ~by = 64 - by)
+        in
+        bor(shifted, ~mask = wrapped)
+
 
 ## Rotate the bits of `n` to the right, wrapping the rightmost bits around
 ## to the left.
@@ -108,14 +117,15 @@ fun rotate_left(n : Int, ~by : Int) : Int =
 ## 11 |> Bitwise.rotate_left(~by = 63) |> Bitwise.rotate_right(~by = 63) == 11
 ## ```
 fun rotate_right(n : Int, ~by : Int) : Int =
-  if by == 0 then
-    n
-  else
-    let
-      shifted = shift_right_logical(n, ~by)
-      wrapped = shift_left(n, ~by = 64 - by)
-    in
-    bor(shifted, ~mask = wrapped)
+    if by == 0 then
+        n
+    else
+        let
+            shifted = shift_right_logical(n, ~by)
+            wrapped = shift_left(n, ~by = 64 - by)
+        in
+        bor(shifted, ~mask = wrapped)
+
 
 ## The number of bits set in `n` (its Hamming weight). The sign bit counts.
 ##
@@ -125,16 +135,20 @@ fun rotate_right(n : Int, ~by : Int) : Int =
 ## Bitwise.count_ones(-1) == 64
 ## ```
 fun count_ones(n : Int) : Int =
-  count_ones_from(n, ~count = 0)
+    count_ones_from(n, ~count = 0)
+
 
 fun count_ones_from(n : Int, ~count : Int) : Int =
-  if n == 0 then
-    count
-  else
-    let low_bit = band(n, ~mask = 1) in
-    n
-    |> shift_right_logical(~by = 1)
-    |> count_ones_from(~count = count + low_bit)
+    if n == 0 then
+        count
+    else
+        let
+            low_bit = band(n, ~mask = 1)
+        in
+        n
+        |> shift_right_logical(~by = 1)
+        |> count_ones_from(~count = count + low_bit)
+
 
 ## The number of zeros among all 64 bits of `n`.
 ##
@@ -143,7 +157,9 @@ fun count_ones_from(n : Int, ~count : Int) : Int =
 ## Bitwise.count_zeros(0) == 64
 ## Bitwise.count_zeros(-1) == 0
 ## ```
-fun count_zeros(n : Int) : Int = 64 - count_ones(n)
+fun count_zeros(n : Int) : Int =
+    64 - count_ones(n)
+
 
 ## The number of consecutive zeros starting at the sign bit of `n`.
 ## A negative `Int` has no leading zeros.
@@ -154,18 +170,20 @@ fun count_zeros(n : Int) : Int = 64 - count_ones(n)
 ## Bitwise.leading_zeros(-1) == 0
 ## ```
 fun leading_zeros(n : Int) : Int =
-  if n == 0 then
-    64
-  else
-    leading_zeros_from(n, ~count = 0)
+    if n == 0 then
+        64
+    else
+        leading_zeros_from(n, ~count = 0)
+
 
 fun leading_zeros_from(n : Int, ~count : Int) : Int =
-  if n < 0 then
-    count
-  else
-    n
-    |> shift_left(~by = 1)
-    |> leading_zeros_from(~count = count + 1)
+    if n < 0 then
+        count
+    else
+        n
+        |> shift_left(~by = 1)
+        |> leading_zeros_from(~count = count + 1)
+
 
 ## The number of consecutive zeros starting at the rightmost bit of `n`.
 ##
@@ -175,18 +193,20 @@ fun leading_zeros_from(n : Int, ~count : Int) : Int =
 ## Bitwise.trailing_zeros(-8) == 3
 ## ```
 fun trailing_zeros(n : Int) : Int =
-  if n == 0 then
-    64
-  else
-    trailing_zeros_from(n, ~count = 0)
+    if n == 0 then
+        64
+    else
+        trailing_zeros_from(n, ~count = 0)
+
 
 fun trailing_zeros_from(n : Int, ~count : Int) : Int =
-  if band(n, ~mask = 1) == 1 then
-    count
-  else
-    n
-    |> shift_right_logical(~by = 1)
-    |> trailing_zeros_from(~count = count + 1)
+    if band(n, ~mask = 1) == 1 then
+        count
+    else
+        n
+        |> shift_right_logical(~by = 1)
+        |> trailing_zeros_from(~count = count + 1)
+
 
 ## The number of bit positions where `n` and `other` differ.
 ##
@@ -196,6 +216,6 @@ fun trailing_zeros_from(n : Int, ~count : Int) : Int =
 ## Bitwise.hamming_distance(0, ~other = -1) == 64
 ## ```
 fun hamming_distance(n : Int, ~other : Int) : Int =
-  n
-  |> bxor(~mask = other)
-  |> count_ones()
+    n
+    |> bxor(~mask = other)
+    |> count_ones()

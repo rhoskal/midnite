@@ -13,10 +13,11 @@
 ##   List.length([1, 2, 3]) |> Test.equal(~expected = 3)
 ## ```
 module Test exposing
-  ( Check(..)
-  , equal
-  , expect
-  )
+    ( Check(..)
+    , equal
+    , expect
+    )
+
 
 ## The result of one test.
 ##
@@ -29,9 +30,10 @@ module Test exposing
 ## Test.equal([1], ~expected = [2]) == Test.Different(actual = [1], expected = [2])
 ## ```
 type Check<a> =
-  | Pass
-  | Fail(String)
-  | Different(actual : a, expected : a)
+    | Pass
+    | Fail(String)
+    | Different(actual : a, expected : a)
+
 
 ## Check that `actual` equals `expected`, with the same comparison as `==`.
 ##
@@ -42,10 +44,11 @@ type Check<a> =
 ## Test.equal(Some(2), ~expected = Some(2)) == Test.Pass
 ## ```
 fun equal(actual : a, ~expected : a) : Check<a> where a : Eq =
-  if actual == expected then
-    Pass
-  else
-    Different(actual, expected)
+    if actual == expected then
+        Pass
+    else
+        Different(actual, expected)
+
 
 ## Check a condition and report `message` if it is `False`.
 ##
@@ -56,7 +59,7 @@ fun equal(actual : a, ~expected : a) : Check<a> where a : Eq =
 ## Test.expect(False, ~message = "no reply") == Test.Fail("no reply")
 ## ```
 fun expect(condition : Bool, ~message : String) : Check<Bool> =
-  if condition then
-    Pass
-  else
-    Fail(message)
+    if condition then
+        Pass
+    else
+        Fail(message)

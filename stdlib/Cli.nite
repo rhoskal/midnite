@@ -4,14 +4,15 @@
 ## Importing the module does not make that call. Write `import Cli` to use
 ## this module.
 module Cli exposing
-  ( Program
-  , Exit(..)
-  , Arguments(..)
-  , program
-  , run
-  )
+    ( Arguments(..)
+    , Exit(..)
+    , Program
+    , program
+    , run
+    )
 
 import List
+
 
 ## A program that keeps its action until it is run.
 ##
@@ -22,6 +23,7 @@ import List
 ## let app : Cli.Program<() -> Cli.Exit> = Cli.program(fn () -> Cli.Success) in Cli.run(app) == Cli.Success
 ## ```
 type Program<action> = Program(action)
+
 
 ## What the command should report when it finishes.
 ##
@@ -34,8 +36,9 @@ type Program<action> = Program(action)
 ## Cli.Failure("stale") /= Cli.Success
 ## ```
 type Exit =
-  | Success
-  | Failure(String)
+    | Success
+    | Failure(String)
+
 
 ## Read the arguments given to a command. A handler can supply them when
 ## testing the command with `Cli.run`.
@@ -44,17 +47,18 @@ type Exit =
 ## handle Cli.arguments() with | Cli.arguments() -> [] end == []
 ## ```
 effect Arguments =
-  ## The command's arguments in order, without the source file or options
-  ## of `midnite run`. Use `--` before arguments that begin with `-`:
-  ## `midnite run greet.nite -- --name Ada` gives `["--name", "Ada"]`.
-  ##
-  ## ```
-  ## handle Cli.arguments() with
-  ##   | Cli.arguments() -> ["--name", "Ada"]
-  ##   end == ["--name", "Ada"]
-  ## ```
-  fun arguments() : List<String>
+    ## The command's arguments in order, without the source file or options
+    ## of `midnite run`. Use `--` before arguments that begin with `-`:
+    ## `midnite run greet.nite -- --name Ada` gives `["--name", "Ada"]`.
+    ##
+    ## ```
+    ## handle Cli.arguments() with
+    ##   | Cli.arguments() -> ["--name", "Ada"]
+    ##   end == ["--name", "Ada"]
+    ## ```
+    fun arguments() : List<String>
 end
+
 
 ## Make a program without calling `start`.
 ##
@@ -62,7 +66,8 @@ end
 ## Cli.program(fn () -> Cli.Failure("stale")) |> Cli.run() == Cli.Failure("stale")
 ## ```
 fun program(start : () uses e -> Exit) : Program<() uses e -> Exit> =
-  Program(start)
+    Program(start)
+
 
 ## Call the action with the caller's handlers and return its exit as data.
 ##
@@ -73,5 +78,7 @@ fun program(start : () uses e -> Exit) : Program<() uses e -> Exit> =
 ## let app = Cli.program(fn () -> Cli.Success) in [Cli.run(app), Cli.run(app)] == [Cli.Success, Cli.Success]
 ## ```
 fun run(app : Program<() uses e -> Exit>) uses e : Exit =
-  let Program(start) = app in
-  start()
+    let
+        Program(start) = app
+    in
+    start()

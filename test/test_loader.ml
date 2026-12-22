@@ -913,7 +913,7 @@ let () =
             (hints
                "leave this line out; to use a name of `Float` without the \
                 module in front, list it, as in `import Float exposing \
-                (round)`"
+                (ceiling)`"
                "main.nite"
                [ ("main.nite", "import Float\nmain = 1") ]);
           test_case "one of a module that has no functions" `Quick
@@ -923,7 +923,7 @@ let () =
             (hints
                "leave this line out; to use a name of `Option` without the \
                 module in front, list it, as in `import Option exposing \
-                (with_default)`"
+                (and_then)`"
                "main.nite"
                [ ("main.nite", "import Option\nmain = 1") ]);
           test_case "one that lists what every file has" `Quick

@@ -1,0 +1,3 @@
+(library
+ (name formatter)
+ (libraries common frontend))

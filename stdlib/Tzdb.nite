@@ -5,16 +5,17 @@
 ## Lookups don't read files or consult the host. Using `Date`, `Time` or
 ## `Timestamp` alone doesn't add these tables to the program.
 module Tzdb exposing
-  ( Snapshot
-  , v2026c
-  , v2026f
-  , version
-  , Period(..)
-  , periods
-  )
+    ( Period(..)
+    , Snapshot
+    , periods
+    , v2026c
+    , v2026f
+    , version
+    )
 
 import List
 import Option exposing (Option(..))
+
 
 ## One release of the rules for local years 1970 through 2099.
 ##
@@ -25,8 +26,9 @@ import Option exposing (Option(..))
 ## Tzdb.v2026c /= Tzdb.v2026f
 ## ```
 type Snapshot =
-  | Release2026c
-  | Release2026f
+    | Release2026c
+    | Release2026f
+
 
 ## IANA release 2026c. Under these rules Havana repeats an hour on
 ## November 1, 2026.
@@ -35,6 +37,7 @@ type Snapshot =
 ## Tzdb.version(Tzdb.v2026c) == "2026c"
 ## ```
 v2026c = Release2026c
+
 
 ## IANA release 2026f. Under these rules Havana skips the clock change
 ## of November 1, 2026.
@@ -45,16 +48,18 @@ v2026c = Release2026c
 ## ```
 v2026f = Release2026f
 
+
 ## The IANA release name.
 ##
 ## ```
 ## Tzdb.version(Tzdb.v2026f) == "2026f"
 ## ```
 fun version(rules : Snapshot) : String =
-  match rules with
-  | Release2026c -> "2026c"
-  | Release2026f -> "2026f"
-  end
+    match rules with
+    | Release2026c -> "2026c"
+    | Release2026f -> "2026f"
+    end
+
 
 ## A stretch of UTC with one offset.
 ##
@@ -68,22 +73,23 @@ fun version(rules : Snapshot) : String =
 ## ```
 type Period = Period(start : Int, stop : Int, offset_seconds : Int)
 
+
 # Tzdb.nite.inc supplies spans in chronological order, sharing histories
 # between names and releases. Only the requested zone's list is built.
 type Span = Span(Int, Int)
 
-fun expand(
-  remaining : List<Span>, ~start : Int, ~taken : List<Period>
-) : List<Period> =
-  match remaining with
-  | [] -> List.reverse(taken)
-  | Span(length, offset_seconds) :: rest ->
-      let
-        stop = start + length
-        period = Period(start, stop, offset_seconds)
-      in
-      expand(rest, ~start = stop, ~taken = period :: taken)
-  end
+
+fun expand(remaining : List<Span>, ~start : Int, ~taken : List<Period>) : List<Period> =
+    match remaining with
+    | [] -> List.reverse(taken)
+    | Span(length, offset_seconds) :: rest ->
+        let
+            stop = start + length
+            period = Period(start, stop, offset_seconds)
+        in
+        expand(rest, ~start = stop, ~taken = period :: taken)
+    end
+
 
 ## The periods for an exact IANA name or link, earliest first. `None`
 ## means the name is unknown. Only offset changes start a new period.
@@ -99,5 +105,7 @@ fun expand(
 ## Tzdb.periods("+05:45", ~rules = Tzdb.v2026f) == None
 ## ```
 fun periods(id : String, ~rules : Snapshot) : Option<List<Period>> =
-  let Some(history) <- spans(id, ~rules) in
-  Some(expand(history, ~start = -86_400, ~taken = []))
+    let
+        Some(history) <- spans(id, ~rules)
+    in
+    Some(expand(history, ~start = -86_400, ~taken = []))

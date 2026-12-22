@@ -2,24 +2,33 @@ open Cmdliner
 module Directory = Host.Directory
 
 let main =
-  {|module Main exposing (main)
+  {|module Main exposing
+    ( main
+    )
 
 import Cli
 import Console
 import Greeting
 
+
 fun start() =
-  let name = List.join(Cli.arguments(), ~separator = " ") in
-  match Console.write_line(Greeting.hello(name)) with
-  | Ok(Unit) -> Cli.Success
-  | Err(_) -> Cli.Failure("Could not write the greeting.")
-  end
+    let
+        name = List.join(Cli.arguments(), ~separator = " ")
+    in
+    match Console.write_line(Greeting.hello(name)) with
+    | Ok(Unit) -> Cli.Success
+    | Err(_) -> Cli.Failure("Could not write the greeting.")
+    end
+
 
 main = Cli.program(start)
 |}
 
 let greeting =
-  {|module Greeting exposing (hello)
+  {|module Greeting exposing
+    ( hello
+    )
+
 
 ## Greet someone by name, or the world if the name is empty.
 ##
@@ -27,18 +36,27 @@ let greeting =
 ## Greeting.hello("Alice") == "Hello, Alice!"
 ## ```
 fun hello(name) =
-  let who = if name == "" then "world" else name in
-  "Hello, " <> who <> "!"
+    let
+        who =
+            if name == "" then
+                "world"
+            else
+                name
+    in
+    "Hello, " <> who <> "!"
 |}
 
 let greeting_test =
-  {|module GreetingTest exposing (empty_name)
+  {|module GreetingTest exposing
+    ( empty_name
+    )
 
 import Greeting
 import Test
 
+
 fun empty_name() =
-  Test.equal(Greeting.hello(""), ~expected = "Hello, world!")
+    Test.equal(Greeting.hello(""), ~expected = "Hello, world!")
 |}
 
 let readme =
@@ -59,6 +77,8 @@ With [Midnite](https://github.com/rhoskal/midnite) and Node.js on your
 | `midnite run src/Main.nite -- Alice` | Print `Hello, Alice!` |
 | `midnite check src/Main.nite` | Check the program without running it |
 | `midnite check src/Greeting.nite` | Show the inferred type of `hello` |
+| `midnite fmt` | Format the project in place |
+| `midnite fmt --check` | Check the layout without changing any files |
 | `midnite test` | Run the tests and documentation examples |
 
 ## Naming conventions

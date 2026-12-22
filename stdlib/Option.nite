@@ -4,11 +4,12 @@
 ## `List.first` does for a list that is empty. Every file has `Option`,
 ## `Some` and `None` without an import.
 module Option exposing
-  ( Option(..)
-  , with_default
-  , map
-  , and_then
-  )
+    ( Option(..)
+    , and_then
+    , map
+    , with_default
+    )
+
 
 ## A value that may not be there: `Some` with the value, or `None`.
 ##
@@ -17,8 +18,9 @@ module Option exposing
 ## List.at([1, 2], ~index = 5) == None
 ## ```
 type Option<a> =
-  | Some(a)
-  | None
+    | Some(a)
+    | None
+
 
 ## The value that is there, or `fallback` when there is none.
 ##
@@ -27,10 +29,11 @@ type Option<a> =
 ## Option.with_default(None, ~fallback = 0) == 0
 ## ```
 fun with_default(option : Option<a>, ~fallback : a) : a =
-  match option with
-  | Some(value) -> value
-  | None -> fallback
-  end
+    match option with
+    | Some(value) -> value
+    | None -> fallback
+    end
+
 
 ## What `f` makes of the value that is there. `None` stays `None`.
 ##
@@ -39,10 +42,11 @@ fun with_default(option : Option<a>, ~fallback : a) : a =
 ## Option.map(None, fn (n) -> n + 1) == None
 ## ```
 fun map(option : Option<a>, f : (a) uses e -> b) uses e : Option<b> =
-  match option with
-  | Some(value) -> Some(f(value))
-  | None -> None
-  end
+    match option with
+    | Some(value) -> Some(f(value))
+    | None -> None
+    end
+
 
 ## What `f` makes of the value that is there, which is an `Option` already: a
 ## next step that may have no answer either. `None` stays `None`.
@@ -53,7 +57,7 @@ fun map(option : Option<a>, f : (a) uses e -> b) uses e : Option<b> =
 ## Option.and_then(None, String.to_int) == None
 ## ```
 fun and_then(option : Option<a>, f : (a) uses e -> Option<b>) uses e : Option<b> =
-  match option with
-  | Some(value) -> f(value)
-  | None -> None
-  end
+    match option with
+    | Some(value) -> f(value)
+    | None -> None
+    end

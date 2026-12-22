@@ -83,7 +83,10 @@ follows belongs to your program. Try a first and last name, too.
 `src/Greeting.nite` in your editor first:
 
 ````midnite
-module Greeting exposing (hello)
+module Greeting exposing
+    ( hello
+    )
+
 
 ## Greet someone by name, or the world if the name is empty.
 ##
@@ -91,11 +94,17 @@ module Greeting exposing (hello)
 ## Greeting.hello("Alice") == "Hello, Alice!"
 ## ```
 fun hello(name) =
-  let who = if name == "" then "world" else name in
-  "Hello, " <> who <> "!"
+    let
+        who =
+            if name == "" then
+                "world"
+            else
+                name
+    in
+    "Hello, " <> who <> "!"
 ````
 
-Read the last three lines first. `fun` defines a function called `hello`
+Start at `fun hello(name)`. `fun` defines a function called `hello`
 with one input, `name`. The `if` chooses a value: `"world"` if the name
 is empty (`""`), otherwise the name itself. `let` calls that value `who`.
 After `in`, `<>` joins three pieces of text. That's the function's answer.
@@ -103,6 +112,11 @@ After `in`, `<>` joins three pieces of text. That's the function's answer.
 Notice what `hello` *doesn't* do. It never reads arguments or prints a
 line. Give it the same name and you get the same text back. That's a
 **pure function**.
+
+You don't have to line things up by hand. Run `midnite fmt` from `hello/`
+to format the project, or `midnite fmt --check` to list files that need
+formatting without changing them. The starter is already formatted, so
+either command finishes quietly.
 
 Ask Midnite what it knows about the function without running it:
 
@@ -129,20 +143,23 @@ Inside the block marked with three backticks, `==` asks whether the two
 sides are equal. `midnite test` runs that example and checks that the
 answer is `True`.
 
-The first line makes this file a **module** named `Greeting`. The words
-`exposing (hello)` let other files call `Greeting.hello`, just as the
+The header makes this file a **module** named `Greeting`. Listing `hello`
+under `exposing` lets other files call `Greeting.hello`, just as the
 example does.
 
 Open `test/GreetingTest.nite`:
 
 ```midnite
-module GreetingTest exposing (empty_name)
+module GreetingTest exposing
+    ( empty_name
+    )
 
 import Greeting
 import Test
 
+
 fun empty_name() =
-  Test.equal(Greeting.hello(""), ~expected = "Hello, world!")
+    Test.equal(Greeting.hello(""), ~expected = "Hello, world!")
 ```
 
 `import` lets us use another module. `Test.equal` compares what we got
@@ -156,10 +173,11 @@ Alice's example missed.
 ## Make a mistake on purpose
 
 Can we make the function shorter? In `src/Greeting.nite`, keep the header
-and the `##` lines. Replace just the last three lines with this one and save:
+and the `##` lines. Replace everything from `fun hello` onwards and save:
 
 ```midnite
-fun hello(name) = "Hello, " <> name <> "!"
+fun hello(name) =
+    "Hello, " <> name <> "!"
 ```
 
 ```console
@@ -173,10 +191,10 @@ Looks right. What do you think will happen when we run the tests?
 $ midnite test
 FAIL  GreetingTest.empty_name
 
-test/GreetingTest.nite:7:3: error: the values differ
+test/GreetingTest.nite:10:5: error: the values differ
 
- 7 |   Test.equal(Greeting.hello(""), ~expected = "Hello, world!")
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 10 |     Test.equal(Greeting.hello(""), ~expected = "Hello, world!")
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 expected: "Hello, world!"
 actual:   "Hello, !"
@@ -189,7 +207,7 @@ Run again:
 1 documentation example passed
 ```
 
-**Line 7, column 3** points to the comparison that caught the bug. That
+**Line 10, column 5** points to the comparison that caught the bug. That
 tells us where to look, not necessarily what to edit. In `actual`, the
 comma and exclamation mark are still there, but there's nobody between
 them. We joined the empty string into the greeting instead of `"world"`.
@@ -224,16 +242,21 @@ Add `pasted_name` to the header of `test/GreetingTest.nite` and a second
 function at the bottom. Here's the whole file:
 
 ```midnite
-module GreetingTest exposing (empty_name, pasted_name)
+module GreetingTest exposing
+    ( empty_name
+    , pasted_name
+    )
 
 import Greeting
 import Test
 
+
 fun empty_name() =
-  Test.equal(Greeting.hello(""), ~expected = "Hello, world!")
+    Test.equal(Greeting.hello(""), ~expected = "Hello, world!")
+
 
 fun pasted_name() =
-  Test.equal(Greeting.hello("  Sam Lee  "), ~expected = "Hello, Sam Lee!")
+    Test.equal(Greeting.hello("  Sam Lee  "), ~expected = "Hello, Sam Lee!")
 ```
 
 Run `midnite test`. Only `GreetingTest.pasted_name` should fail. Look for:
@@ -249,7 +272,10 @@ Trim **before** choosing who to greet, and add that case to the
 documentation. Here's the new `src/Greeting.nite`:
 
 ````midnite
-module Greeting exposing (hello)
+module Greeting exposing
+    ( hello
+    )
+
 
 ## Ignore spaces around the name. Greet the world if nothing is left.
 ##
@@ -258,11 +284,15 @@ module Greeting exposing (hello)
 ## Greeting.hello("   ") == "Hello, world!"
 ## ```
 fun hello(name) =
-  let
-    trimmed = String.trim(name)
-    who = if trimmed == "" then "world" else trimmed
-  in
-  "Hello, " <> who <> "!"
+    let
+        trimmed = String.trim(name)
+        who =
+            if trimmed == "" then
+                "world"
+            else
+                trimmed
+    in
+    "Hello, " <> who <> "!"
 ````
 
 ```console
@@ -281,18 +311,24 @@ check for another case, without writing another test function.
 We changed the command without touching `src/Main.nite`. Open it now:
 
 ```midnite
-module Main exposing (main)
+module Main exposing
+    ( main
+    )
 
 import Cli
 import Console
 import Greeting
 
+
 fun start() =
-  let name = List.join(Cli.arguments(), ~separator = " ") in
-  match Console.write_line(Greeting.hello(name)) with
-  | Ok(Unit) -> Cli.Success
-  | Err(_) -> Cli.Failure("Could not write the greeting.")
-  end
+    let
+        name = List.join(Cli.arguments(), ~separator = " ")
+    in
+    match Console.write_line(Greeting.hello(name)) with
+    | Ok(Unit) -> Cli.Success
+    | Err(_) -> Cli.Failure("Could not write the greeting.")
+    end
+
 
 main = Cli.program(start)
 ```

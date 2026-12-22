@@ -1,99 +1,135 @@
 module Library.TimeTest exposing
-  ( every_whole_second
-  , malformed_times
-  , invalid_clock_readings
-  , invalid_nanoseconds
-  , one_nanosecond
-  , padded_fraction
-  , excessive_precision
-  , fuzz_fractional_round_trip
-  , fuzz_fraction_widths
-  )
+    ( every_whole_second
+    , excessive_precision
+    , fuzz_fraction_widths
+    , fuzz_fractional_round_trip
+    , invalid_clock_readings
+    , invalid_nanoseconds
+    , malformed_times
+    , one_nanosecond
+    , padded_fraction
+    )
 
 import Support.Fuzz as Fuzz
 import Support.Table as Table
 import Test
 import Time
 
+
 fun round_trip(nanos) =
-  Time.from_nanoseconds(nanos)
-  |> Result.map(Time.to_string)
-  |> Result.and_then(Time.parse)
-  |> Result.map(Time.to_nanoseconds)
-  |> Test.equal(~expected = Ok(nanos))
+    Time.from_nanoseconds(nanos)
+    |> Result.map(Time.to_string)
+    |> Result.and_then(Time.parse)
+    |> Result.map(Time.to_nanoseconds)
+    |> Test.equal(~expected = Ok(nanos))
+
 
 fun every_whole_second() =
-  List.range(0, ~through = 86_399)
-  |> Table.each(fn (second) -> round_trip(second * 1_000_000_000))
+    List.range(0, ~through = 86_399)
+    |> Table.each(fn (second) -> round_trip(second * 1_000_000_000))
+
 
 fun malformed_times() =
-  let
-    inputs =
-      [ "", "09", "9:30", "09:3", "-0:00", "０９:30", "09:30 ", "09:30Z"
-      , "09:30.1", "09:30:00.", "09:30:00.-1", "09:30:00.000000000\n"
-      ]
-  in
-  Table.each(inputs, fn (text) ->
-    Time.parse(text)
-    |> Result.map(Time.to_string)
-    |> Test.equal(~expected = Err(Time.InvalidFormat)))
+    let
+        inputs =
+            [ ""
+            , "09"
+            , "9:30"
+            , "09:3"
+            , "-0:00"
+            , "０９:30"
+            , "09:30 "
+            , "09:30Z"
+            , "09:30.1"
+            , "09:30:00."
+            , "09:30:00.-1"
+            , "09:30:00.000000000\n"
+            ]
+    in
+    Table.each(
+        inputs,
+        fn (text) ->
+            Time.parse(text)
+            |> Result.map(Time.to_string)
+            |> Test.equal(~expected = Err(Time.InvalidFormat))
+    )
+
 
 fun invalid_clock_readings() =
-  Table.each(["24:00", "00:60", "23:59:60"], fn (text) ->
-    Time.parse(text)
-    |> Result.map(Time.to_string)
-    |> Test.equal(~expected = Err(Time.InvalidTime)))
+    Table.each(
+        ["24:00", "00:60", "23:59:60"],
+        fn (text) ->
+            Time.parse(text)
+            |> Result.map(Time.to_string)
+            |> Test.equal(~expected = Err(Time.InvalidTime))
+    )
+
 
 fun invalid_nanoseconds() =
-  let outside = [-9223372036854775808, -1, 86_400_000_000_000, 9223372036854775807] in
-  Table.each(outside, fn (n) ->
-    Time.from_nanoseconds(n)
-    |> Result.map(Time.to_nanoseconds)
-    |> Test.equal(~expected = Err(Time.InvalidTime)))
+    let
+        outside = [-9223372036854775808, -1, 86_400_000_000_000, 9223372036854775807]
+    in
+    Table.each(
+        outside,
+        fn (n) ->
+            Time.from_nanoseconds(n)
+            |> Result.map(Time.to_nanoseconds)
+            |> Test.equal(~expected = Err(Time.InvalidTime))
+    )
+
 
 fun one_nanosecond() =
-  Time.parse("12:34:56.000000001")
-  |> Result.map(Time.to_nanoseconds)
-  |> Test.equal(~expected = Ok(45_296_000_000_001))
+    Time.parse("12:34:56.000000001")
+    |> Result.map(Time.to_nanoseconds)
+    |> Test.equal(~expected = Ok(45_296_000_000_001))
+
 
 fun padded_fraction() =
-  Time.parse("12:34:56.123456")
-  |> Result.map(Time.to_string)
-  |> Test.equal(~expected = Ok("12:34:56.123456000"))
+    Time.parse("12:34:56.123456")
+    |> Result.map(Time.to_string)
+    |> Test.equal(~expected = Ok("12:34:56.123456000"))
+
 
 fun excessive_precision() =
-  Time.parse("00:00:00." <> String.repeat("0", ~times = 10_000))
-  |> Test.equal(~expected = Err(Time.UnsupportedPrecision))
+    Time.parse("00:00:00." <> String.repeat("0", ~times = 10_000))
+    |> Test.equal(~expected = Err(Time.UnsupportedPrecision))
+
 
 fun fuzz_fractional_round_trip() =
-  let fun nanos() = Fuzz.int() mod 86_400_000_000_000 in
-  Fuzz.check(nanos, round_trip, ~seed = 86_400, ~count = 4_096)
+    let
+        fun nanos() =
+            Fuzz.int() mod 86_400_000_000_000
+    in
+    Fuzz.check(nanos, round_trip, ~seed = 86_400, ~count = 4_096)
+
 
 # Include empty and too-long fractions as well as leading and trailing zeros.
 fun fuzz_fraction_widths() =
-  let
-    prefix = "12:34:56."
-    fun generate() =
-      let
-        width = Fuzz.int() mod 13
-        digits =
-          Int.to_string(Fuzz.int() mod 1_000_000_000_000)
-          |> String.pad_start(~width = 12, ~fill = '0')
-      in
-      prefix <> String.take(digits, ~count = width)
-    fun check(text) =
-      let
-        width = String.length(text) - String.length(prefix)
-        expected =
-          if width == 0 then
-            Err(Time.InvalidFormat)
-          else if width > 9 then
-            Err(Time.UnsupportedPrecision)
-          else
-            Ok(text <> String.repeat("0", ~times = 9 - width))
-      in
-      Time.parse(text)
-      |> Result.map(Time.to_string)
-      |> Test.equal(~expected)
-  in
-  Fuzz.check(generate, check, ~seed = 123_456, ~count = 1_024)
+    let
+        prefix = "12:34:56."
+
+        fun generate() =
+            let
+                width = Fuzz.int() mod 13
+                digits =
+                    Int.to_string(Fuzz.int() mod 1_000_000_000_000)
+                    |> String.pad_start(~width = 12, ~fill = '0')
+            in
+            prefix <> String.take(digits, ~count = width)
+
+        fun check(text) =
+            let
+                width = String.length(text) - String.length(prefix)
+                expected =
+                    if width == 0 then
+                        Err(Time.InvalidFormat)
+                    else if width > 9 then
+                        Err(Time.UnsupportedPrecision)
+                    else
+                        Ok(text <> String.repeat("0", ~times = 9 - width))
+            in
+            Time.parse(text)
+            |> Result.map(Time.to_string)
+            |> Test.equal(~expected)
+    in
+    Fuzz.check(generate, check, ~seed = 123_456, ~count = 1_024)

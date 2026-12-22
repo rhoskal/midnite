@@ -8,22 +8,81 @@ separately, once for each file or directory tree. Relative paths start
 in the working directory of the command. A `handle` can answer the
 operations instead, without a grant.
 
-- `Error`: Why an operation failed, with the path as given to it.
-- `error_path`: The path in an error, exactly as supplied to the operation.
-- `describe`: A short explanation of an error, without the path.
+- `Create`: Create new files without replacing existing ones.
+- `create`: Write `contents` as UTF-8 to a new file at `path`, without adding a newline.
 - `CreateError`: Why `create` or `publish` failed, with the path as given to it.
-- `Kind`: A regular file or a directory. A regular file can contain binary data.
+- `Error`: Why an operation failed, with the path as given to it.
 - `Inspect`: Inspect paths without reading files or listing directories.
 - `kind`: Whether `path` names a regular file or a directory.
+- `Kind`: A regular file or a directory. A regular file can contain binary data.
+- `Publish`: Make a complete new file appear all at once, without replacing a file.
+- `publish`: Write `contents` privately, then give the complete file the name `path`.
 - `Read`: List a directory and read files, independently of writing.
 - `list`: The names in `directory`, in no particular order.
 - `read`: The contents of the file at `path` as UTF-8 text.
 - `Write`: Write files, independently of reading.
 - `write`: Replace the contents of the file at `path` with `contents` as UTF-8.
-- `Create`: Create new files without replacing existing ones.
-- `create`: Write `contents` as UTF-8 to a new file at `path`, without adding a newline.
-- `Publish`: Make a complete new file appear all at once, without replacing a file.
-- `publish`: Write `contents` privately, then give the complete file the name `path`.
+- `describe`: A short explanation of an error, without the path.
+- `error_path`: The path in an error, exactly as supplied to the operation.
+
+## `Create`
+
+```midnite
+effect Create =
+  fun create(path : String, ~contents : String) : Result<Unit, CreateError>
+end
+```
+
+Create new files without replacing existing ones.
+
+`midnite run` needs `--allow-write` but not `--allow-read` for the
+destination. A handler for `Write` does not answer `Create`.
+
+```
+handle File.create("notes", ~contents = "new") with
+  | File.create(path, _) -> Err(File.AlreadyExists(path))
+  end == Err(File.AlreadyExists("notes"))
+```
+
+## `create`
+
+```midnite
+fun create(path : String, ~contents : String) uses Create : Result<Unit, CreateError>
+```
+
+Write `contents` as UTF-8 to a new file at `path`, without adding a newline.
+
+Its directory must already exist. If two creators compete for the same
+name, only one can take it. There is no need to check first.
+
+The file can be seen before the write finishes. Failure or cancellation
+may leave an empty or partly written file. Use `publish` instead if
+readers must only see the complete file.
+
+```
+handle File.create("notes", ~contents = "first") with saved = None
+  | File.create(_, text) -> Pair(Ok(Unit), Some(text))
+  end == Pair(Ok(Unit), Some("first"))
+```
+
+## `CreateError`
+
+```midnite
+type CreateError =
+  | AlreadyExists(String)
+  | CannotCreate(Error)
+```
+
+Why `create` or `publish` failed, with the path as given to it.
+
+`AlreadyExists` means a file already had that name. `CannotCreate` holds
+the usual `Error`, for instance `IsDirectory` for a directory or `Denied`
+for a missing write grant. Without a grant the answer is the same whether
+the file exists or not.
+
+```
+File.AlreadyExists("notes") /= File.CannotCreate(File.Denied("notes"))
+```
 
 ## `Error`
 
@@ -50,76 +109,6 @@ were not UTF-8. `ReadFailed` and `WriteFailed` cover other failures.
 
 ```
 File.Denied("notes") /= File.Missing("notes")
-```
-
-## `error_path`
-
-```midnite
-fun error_path(error : Error) : String
-```
-
-The path in an error, exactly as supplied to the operation.
-
-Nothing is escaped. Choose how to display the path before adding the
-explanation from `describe`.
-
-```
-File.error_path(File.Missing("./notes")) == "./notes"
-File.error_path(File.Denied("a\nb")) == "a\nb"
-```
-
-## `describe`
-
-```midnite
-fun describe(error : Error) : String
-```
-
-A short explanation of an error, without the path.
-
-Use this text for display. To decide how to recover, match on the
-`Error` instead.
-
-```
-File.describe(File.Denied("notes")) == "permission denied"
-File.describe(File.Missing("notes")) == "no such file or directory"
-File.describe(File.NotDirectory("notes")) == "not a directory"
-File.describe(File.IsDirectory("src")) == "expected a file, not a directory"
-File.describe(File.InvalidUtf8("notes")) == "invalid UTF-8"
-File.describe(File.ReadFailed("notes")) == "read failed"
-File.describe(File.WriteFailed("notes")) == "write failed"
-```
-
-## `CreateError`
-
-```midnite
-type CreateError =
-  | AlreadyExists(String)
-  | CannotCreate(Error)
-```
-
-Why `create` or `publish` failed, with the path as given to it.
-
-`AlreadyExists` means a file already had that name. `CannotCreate` holds
-the usual `Error`, for instance `IsDirectory` for a directory or `Denied`
-for a missing write grant. Without a grant the answer is the same whether
-the file exists or not.
-
-```
-File.AlreadyExists("notes") /= File.CannotCreate(File.Denied("notes"))
-```
-
-## `Kind`
-
-```midnite
-type Kind =
-  | Regular
-  | Directory
-```
-
-A regular file or a directory. A regular file can contain binary data.
-
-```
-File.Regular /= File.Directory
 ```
 
 ## `Inspect`
@@ -159,6 +148,62 @@ path can change, and the host may allow inspection but refuse a read.
 handle File.kind("image.png") with
   | File.kind(_) -> Ok(File.Regular)
   end == Ok(File.Regular)
+```
+
+## `Kind`
+
+```midnite
+type Kind =
+  | Regular
+  | Directory
+```
+
+A regular file or a directory. A regular file can contain binary data.
+
+```
+File.Regular /= File.Directory
+```
+
+## `Publish`
+
+```midnite
+effect Publish =
+  fun publish(path : String, ~contents : String) : Result<Unit, CreateError>
+end
+```
+
+Make a complete new file appear all at once, without replacing a file.
+
+`midnite run` needs `--allow-write` but not `--allow-read` for the
+destination. A handler for `Write` or `Create` does not answer `Publish`.
+
+```
+handle File.publish("notes", ~contents = "new") with
+  | File.publish(path, _) -> Err(File.AlreadyExists(path))
+  end == Err(File.AlreadyExists("notes"))
+```
+
+## `publish`
+
+```midnite
+fun publish(path : String, ~contents : String) uses Publish : Result<Unit, CreateError>
+```
+
+Write `contents` privately, then give the complete file the name `path`.
+
+The directory must already exist. As with `create`, the text is UTF-8
+with no added newline. If another writer takes the name first, the
+result is `Err(AlreadyExists(path))`.
+
+If the host or file system cannot publish this way, the result is
+`Err(CannotCreate(WriteFailed(path)))`, not a less safe write.
+Cancellation does not undo publication. Success does not guarantee
+that the file will survive a system crash.
+
+```
+handle File.publish("notes", ~contents = "first") with saved = None
+  | File.publish(_, text) -> Pair(Ok(Unit), Some(text))
+  end == Pair(Ok(Unit), Some("first"))
 ```
 
 ## `Read`
@@ -248,84 +293,39 @@ handle File.write("notes", ~contents = "new") with saved = ""
   end == Pair(Ok(Unit), "new")
 ```
 
-## `Create`
+## `describe`
 
 ```midnite
-effect Create =
-  fun create(path : String, ~contents : String) : Result<Unit, CreateError>
-end
+fun describe(error : Error) : String
 ```
 
-Create new files without replacing existing ones.
+A short explanation of an error, without the path.
 
-`midnite run` needs `--allow-write` but not `--allow-read` for the
-destination. A handler for `Write` does not answer `Create`.
+Use this text for display. To decide how to recover, match on the
+`Error` instead.
 
 ```
-handle File.create("notes", ~contents = "new") with
-  | File.create(path, _) -> Err(File.AlreadyExists(path))
-  end == Err(File.AlreadyExists("notes"))
+File.describe(File.Denied("notes")) == "permission denied"
+File.describe(File.Missing("notes")) == "no such file or directory"
+File.describe(File.NotDirectory("notes")) == "not a directory"
+File.describe(File.IsDirectory("src")) == "expected a file, not a directory"
+File.describe(File.InvalidUtf8("notes")) == "invalid UTF-8"
+File.describe(File.ReadFailed("notes")) == "read failed"
+File.describe(File.WriteFailed("notes")) == "write failed"
 ```
 
-## `create`
+## `error_path`
 
 ```midnite
-fun create(path : String, ~contents : String) uses Create : Result<Unit, CreateError>
+fun error_path(error : Error) : String
 ```
 
-Write `contents` as UTF-8 to a new file at `path`, without adding a newline.
+The path in an error, exactly as supplied to the operation.
 
-Its directory must already exist. If two creators compete for the same
-name, only one can take it. There is no need to check first.
-
-The file can be seen before the write finishes. Failure or cancellation
-may leave an empty or partly written file. Use `publish` instead if
-readers must only see the complete file.
+Nothing is escaped. Choose how to display the path before adding the
+explanation from `describe`.
 
 ```
-handle File.create("notes", ~contents = "first") with saved = None
-  | File.create(_, text) -> Pair(Ok(Unit), Some(text))
-  end == Pair(Ok(Unit), Some("first"))
-```
-
-## `Publish`
-
-```midnite
-effect Publish =
-  fun publish(path : String, ~contents : String) : Result<Unit, CreateError>
-end
-```
-
-Make a complete new file appear all at once, without replacing a file.
-
-`midnite run` needs `--allow-write` but not `--allow-read` for the
-destination. A handler for `Write` or `Create` does not answer `Publish`.
-
-```
-handle File.publish("notes", ~contents = "new") with
-  | File.publish(path, _) -> Err(File.AlreadyExists(path))
-  end == Err(File.AlreadyExists("notes"))
-```
-
-## `publish`
-
-```midnite
-fun publish(path : String, ~contents : String) uses Publish : Result<Unit, CreateError>
-```
-
-Write `contents` privately, then give the complete file the name `path`.
-
-The directory must already exist. As with `create`, the text is UTF-8
-with no added newline. If another writer takes the name first, the
-result is `Err(AlreadyExists(path))`.
-
-If the host or file system cannot publish this way, the result is
-`Err(CannotCreate(WriteFailed(path)))`, not a less safe write.
-Cancellation does not undo publication. Success does not guarantee
-that the file will survive a system crash.
-
-```
-handle File.publish("notes", ~contents = "first") with saved = None
-  | File.publish(_, text) -> Pair(Ok(Unit), Some(text))
-  end == Pair(Ok(Unit), Some("first"))
+File.error_path(File.Missing("./notes")) == "./notes"
+File.error_path(File.Denied("a\nb")) == "a\nb"
 ```

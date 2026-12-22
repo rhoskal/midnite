@@ -9,15 +9,44 @@ into a type of your own, use `Json.Decode`.
 This API may change. The parser builds a list of all the characters
 and a tree of the whole document. Limit the size of untrusted inputs.
 
-- `Value`: A JSON value. An object keeps its members in order, including repeated names. Both order and repetition count for equality.
 - `Decimal`: A valid JSON number, even if it won't fit in an `Int` or a `Float`. Two numbers are equal only if they have the same spelling.
-- `spelling`: The original number, including the sign, trailing zeros and exponent.
-- `int`: Make a JSON number from an `Int`. For other spellings use `parse`.
 - `Error`: Where and why parsing failed. Lines and columns count from one. A column counts source characters, not bytes. CR, LF and CRLF each start one new line.
+- `Value`: A JSON value. An object keeps its members in order, including repeated names. Both order and repetition count for equality.
 - `describe`: The line, column and explanation. A caller can put a file name in front.
+- `int`: Make a JSON number from an `Int`. For other spellings use `parse`.
 - `parse`: Read exactly one JSON value, with at most 256 nested arrays and objects. Only space, tab, CR and LF count as white space. A surrogate escape must be part of a pair representing one Unicode character.
-- `to_string`: Compact JSON. Both writers escape strings afresh and keep the original spelling of each number. Neither adds a final newline.
 - `pretty`: Multiline JSON. Indent by `indent` spaces per level, leaving empty containers on one line. Zero or negative widths add no spaces.
+- `spelling`: The original number, including the sign, trailing zeros and exponent.
+- `to_string`: Compact JSON. Both writers escape strings afresh and keep the original spelling of each number. Neither adds a final newline.
+
+## `Decimal`
+
+```midnite
+type Decimal
+```
+
+A valid JSON number, even if it won't fit in an `Int` or a `Float`.
+Two numbers are equal only if they have the same spelling.
+
+```
+Json.parse("1.0") /= Json.parse("1")
+Json.parse("1E+400") |> Result.map(Json.to_string) == Ok("1E+400")
+```
+
+## `Error`
+
+```midnite
+type Error = Error(line : Int, column : Int, message : String)
+```
+
+Where and why parsing failed. Lines and columns count from one.
+A column counts source characters, not bytes. CR, LF and CRLF each
+start one new line.
+
+```
+Json.parse("[\r\n  \"🌙\",]") ==
+  Err(Json.Error(line = 2, column = 7, message = "expected a JSON value"))
+```
 
 ## `Value`
 
@@ -39,33 +68,17 @@ Json.parse("{\"a\":true,\"a\":null}") ==
   Ok(Json.Object([Pair("a", Json.Boolean(True)), Pair("a", Json.Null)]))
 ```
 
-## `Decimal`
+## `describe`
 
 ```midnite
-type Decimal
+fun describe(error : Error) : String
 ```
 
-A valid JSON number, even if it won't fit in an `Int` or a `Float`.
-Two numbers are equal only if they have the same spelling.
+The line, column and explanation. A caller can put a file name in front.
 
 ```
-Json.parse("1.0") /= Json.parse("1")
-Json.parse("1E+400") |> Result.map(Json.to_string) == Ok("1E+400")
-```
-
-## `spelling`
-
-```midnite
-fun spelling(decimal : Decimal) : String
-```
-
-The original number, including the sign, trailing zeros and exponent.
-
-```
-(match Json.parse("-0.50e+2") with
- | Ok(Json.Number(n)) -> Some(Json.spelling(n))
- | _ -> None
- end) == Some("-0.50e+2")
+Json.parse("{}\n[]") |> Result.map_error(Json.describe) ==
+  Err("2:1: unexpected input after the JSON value")
 ```
 
 ## `int`
@@ -79,34 +92,6 @@ Make a JSON number from an `Int`. For other spellings use `parse`.
 ```
 Json.parse("-42") == Ok(Json.int(-42))
 Json.to_string(Json.int(9007199254740993)) == "9007199254740993"
-```
-
-## `Error`
-
-```midnite
-type Error = Error(line : Int, column : Int, message : String)
-```
-
-Where and why parsing failed. Lines and columns count from one.
-A column counts source characters, not bytes. CR, LF and CRLF each
-start one new line.
-
-```
-Json.parse("[\r\n  \"🌙\",]") ==
-  Err(Json.Error(line = 2, column = 7, message = "expected a JSON value"))
-```
-
-## `describe`
-
-```midnite
-fun describe(error : Error) : String
-```
-
-The line, column and explanation. A caller can put a file name in front.
-
-```
-Json.parse("{}\n[]") |> Result.map_error(Json.describe) ==
-  Err("2:1: unexpected input after the JSON value")
 ```
 
 ## `parse`
@@ -126,6 +111,34 @@ Json.parse("01") |> Result.map_error(Json.describe) ==
   Err("1:2: a number cannot have a leading zero")
 ```
 
+## `pretty`
+
+```midnite
+fun pretty(value : Value, ~indent : Int) : String
+```
+
+Multiline JSON. Indent by `indent` spaces per level, leaving empty
+containers on one line. Zero or negative widths add no spaces.
+
+```
+Json.pretty(Json.Array([Json.int(42), Json.Object([])]), ~indent = 2) == "[\n  42,\n  {}\n]"
+```
+
+## `spelling`
+
+```midnite
+fun spelling(decimal : Decimal) : String
+```
+
+The original number, including the sign, trailing zeros and exponent.
+
+```
+(match Json.parse("-0.50e+2") with
+ | Ok(Json.Number(n)) -> Some(Json.spelling(n))
+ | _ -> None
+ end) == Some("-0.50e+2")
+```
+
 ## `to_string`
 
 ```midnite
@@ -139,17 +152,4 @@ spelling of each number. Neither adds a final newline.
 Json.parse("{\"a\": -0, \"a\": [1.00, 1E+400]}") |> Result.map(Json.to_string) ==
   Ok("{\"a\":-0,\"a\":[1.00,1E+400]}")
 Json.to_string(Json.Text("a\nb")) == "\"a\\nb\""
-```
-
-## `pretty`
-
-```midnite
-fun pretty(value : Value, ~indent : Int) : String
-```
-
-Multiline JSON. Indent by `indent` spaces per level, leaving empty
-containers on one line. Zero or negative widths add no spaces.
-
-```
-Json.pretty(Json.Array([Json.int(42), Json.Object([])]), ~indent = 2) == "[\n  42,\n  {}\n]"
 ```

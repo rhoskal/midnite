@@ -7,28 +7,35 @@ look up a zone, then reuse the zone for both directions. No function
 reads a clock or uses the system time zone. The examples also use
 `Date`, `Time` and `Timestamp`.
 
-- `TimeZone`: An IANA name with its rules from one snapshot. Both the spelling of the name and the version matter for equality.
+- `Error`: Why a lookup or conversion failed.
 - `Local`: The date and time shown at an instant, and the offset in seconds east of UTC.
 - `Resolution`: The possible instants for a local date and time.
-- `Error`: Why a lookup or conversion failed.
+- `TimeZone`: An IANA name with its rules from one snapshot. Both the spelling of the name and the version matter for equality.
 - `lookup`: Look up a case-sensitive IANA name or link in `rules`. A numeric offset such as `-04:00` is not a zone name.
 - `name`: The name used for lookup, even when it was a link to another name.
-- `version`: The IANA release used for this zone.
-- `to_local`: Show an instant in `zone`, keeping all nine fractional digits.
 - `resolve`: Find the instants at which the local clock shows `date` and `time`.
+- `to_local`: Show an instant in `zone`, keeping all nine fractional digits.
+- `version`: The IANA release used for this zone.
 
-## `TimeZone`
+## `Error`
 
 ```midnite
-type TimeZone
+type Error =
+  | UnknownZone(String)
+  | OutsideCoverage
+  | InvalidRules
 ```
 
-An IANA name with its rules from one snapshot. Both the spelling of
-the name and the version matter for equality.
+Why a lookup or conversion failed.
+
+`UnknownZone` carries the requested name. `OutsideCoverage` means
+the snapshot doesn't cover the input. `InvalidRules` indicates a
+problem with the tables, such as more than two instants for one
+reading. A known gap is a successful result, `Ok(TimeZone.Gap)`.
 
 ```
-TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026c)
-  /= TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026f)
+TimeZone.lookup("Mars/Olympus", ~rules = Tzdb.v2026f)
+  == Err(TimeZone.UnknownZone("Mars/Olympus"))
 ```
 
 ## `Local`
@@ -84,25 +91,18 @@ let ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f) in
   end
 ```
 
-## `Error`
+## `TimeZone`
 
 ```midnite
-type Error =
-  | UnknownZone(String)
-  | OutsideCoverage
-  | InvalidRules
+type TimeZone
 ```
 
-Why a lookup or conversion failed.
-
-`UnknownZone` carries the requested name. `OutsideCoverage` means
-the snapshot doesn't cover the input. `InvalidRules` indicates a
-problem with the tables, such as more than two instants for one
-reading. A known gap is a successful result, `Ok(TimeZone.Gap)`.
+An IANA name with its rules from one snapshot. Both the spelling of
+the name and the version matter for equality.
 
 ```
-TimeZone.lookup("Mars/Olympus", ~rules = Tzdb.v2026f)
-  == Err(TimeZone.UnknownZone("Mars/Olympus"))
+TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026c)
+  /= TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026f)
 ```
 
 ## `lookup`
@@ -133,17 +133,27 @@ TimeZone.lookup("US/Eastern", ~rules = Tzdb.v2026f)
   |> Result.map(TimeZone.name) == Ok("US/Eastern")
 ```
 
-## `version`
+## `resolve`
 
 ```midnite
-fun version(zone : TimeZone) : String
+fun resolve(date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Error>
 ```
 
-The IANA release used for this zone.
+Find the instants at which the local clock shows `date` and `time`.
+
+Local dates run from 1970-01-01 through 2099-12-31. A date outside
+that range gives `Err(TimeZone.OutsideCoverage)`, not `Ok(TimeZone.Gap)`.
 
 ```
-TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026f)
-  |> Result.map(TimeZone.version) == Ok("2026f")
+let
+    ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f)
+    reading = Pair(Date.parse("2025-03-09"), Time.parse("02:30"))
+  in
+  match Pair(ny, reading) with
+  | Pair(Ok(zone), Pair(Ok(date), Ok(time))) ->
+      TimeZone.resolve(date, ~time, ~zone) == Ok(TimeZone.Gap)
+  | _ -> False
+  end
 ```
 
 ## `to_local`
@@ -168,25 +178,15 @@ let ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f) in
   end
 ```
 
-## `resolve`
+## `version`
 
 ```midnite
-fun resolve(date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Error>
+fun version(zone : TimeZone) : String
 ```
 
-Find the instants at which the local clock shows `date` and `time`.
-
-Local dates run from 1970-01-01 through 2099-12-31. A date outside
-that range gives `Err(TimeZone.OutsideCoverage)`, not `Ok(TimeZone.Gap)`.
+The IANA release used for this zone.
 
 ```
-let
-    ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f)
-    reading = Pair(Date.parse("2025-03-09"), Time.parse("02:30"))
-  in
-  match Pair(ny, reading) with
-  | Pair(Ok(zone), Pair(Ok(date), Ok(time))) ->
-      TimeZone.resolve(date, ~time, ~zone) == Ok(TimeZone.Gap)
-  | _ -> False
-  end
+TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026f)
+  |> Result.map(TimeZone.version) == Ok("2026f")
 ```

@@ -8,21 +8,21 @@
 ## reader. Readers can check fields in any order and stop at the first
 ## failure with `<-`.
 module Json.Decode exposing
-  ( Error(..)
-  , describe
-  , expected
-  , parse
-  , text
-  , bool
-  , int
-  , nullable
-  , array
-  , Fields
-  , fields
-  , required
-  , optional
-  , defaulted
-  )
+    ( Error(..)
+    , Fields
+    , array
+    , bool
+    , defaulted
+    , describe
+    , expected
+    , fields
+    , int
+    , nullable
+    , optional
+    , parse
+    , required
+    , text
+    )
 
 import Char
 import Int
@@ -32,6 +32,7 @@ import Option exposing (Option(..))
 import Pair exposing (Pair(..))
 import Result exposing (Result(..))
 import String
+
 
 ## A syntax failure carries a source location. A reader failure says what
 ## was missing, repeated or expected. Each enclosing field or array adds
@@ -43,27 +44,33 @@ import String
 ##   Err(Json.Decode.Syntax(Json.Error(line = 1, column = 2, message = "expected a JSON value")))
 ## ```
 type Error =
-  | Syntax(Json.Error)
-  | Missing
-  | Repeated
-  | Expected(String)
-  | Field(String, Error)
-  | Element(Int, Error)
+    | Syntax(Json.Error)
+    | Missing
+    | Repeated
+    | Expected(String)
+    | Field(String, Error)
+    | Element(Int, Error)
+
 
 fun key_path(key : String) : String =
-  let
-    fun initial?(c) = c == '_' or ('a' <= c and c <= 'z') or ('A' <= c and c <= 'Z')
-    fun next?(c) = initial?(c) or Char.digit?(c)
-    simple =
-      match String.to_list(key) with
-      | [] -> False
-      | c :: rest -> initial?(c) and List.all?(rest, next?)
-      end
-  in
-  if simple then
-    "." <> key
-  else
-    "[" <> Json.to_string(Json.Text(key)) <> "]"
+    let
+        fun initial?(c) =
+            c == '_' or ('a' <= c and c <= 'z') or ('A' <= c and c <= 'Z')
+
+        fun next?(c) =
+            initial?(c) or Char.digit?(c)
+
+        simple =
+            match String.to_list(key) with
+            | [] -> False
+            | c :: rest -> initial?(c) and List.all?(rest, next?)
+            end
+    in
+    if simple then
+        "." <> key
+    else
+        "[" <> Json.to_string(Json.Text(key)) <> "]"
+
 
 ## Show a source position for a syntax error or a path from `$` for a
 ## reader error. Quote keys that could look like paths.
@@ -73,22 +80,24 @@ fun key_path(key : String) : String =
 ##   "$[\"a.b\"]: missing required field"
 ## ```
 fun describe(problem : Error) : String =
-  let
-    fun at(error, ~path) =
-      match error with
-      | Syntax(info) ->
-          if path == "$" then
-            Json.describe(info)
-          else
-            path <> ": " <> Json.describe(info)
-      | Missing -> path <> ": missing required field"
-      | Repeated -> path <> ": duplicate field"
-      | Expected(what) -> path <> ": expected " <> what
-      | Field(key, reason) -> at(reason, ~path = path <> key_path(key))
-      | Element(index, reason) -> at(reason, ~path = path <> "[" <> Int.to_string(index) <> "]")
-      end
-  in
-  at(problem, ~path = "$")
+    let
+        fun at(error, ~path) =
+            match error with
+            | Syntax(info) ->
+                if path == "$" then
+                    Json.describe(info)
+                else
+                    path <> ": " <> Json.describe(info)
+            | Missing -> path <> ": missing required field"
+            | Repeated -> path <> ": duplicate field"
+            | Expected(what) -> path <> ": expected " <> what
+            | Field(key, reason) -> at(reason, ~path = path <> key_path(key))
+            | Element(index, reason) ->
+                at(reason, ~path = path <> "[" <> Int.to_string(index) <> "]")
+            end
+    in
+    at(problem, ~path = "$")
+
 
 ## Fail a custom reader. Give the words after "expected". The enclosing
 ## readers supply the path.
@@ -100,7 +109,9 @@ fun describe(problem : Error) : String =
 ##      if 1 <= n and n <= 65535 then Ok(n) else Json.Decode.expected("a port number")
 ##  in Json.Decode.parse("0", port)) == Err(Json.Decode.Expected("a port number"))
 ## ```
-fun expected(what : String) : Result<a, Error> = Err(Expected(what))
+fun expected(what : String) : Result<a, Error> =
+    Err(Expected(what))
+
 
 ## Check the whole document with `Json.parse`. Only then call `read` on
 ## the top-level value. A syntax error anywhere takes precedence.
@@ -109,16 +120,15 @@ fun expected(what : String) : Result<a, Error> = Err(Expected(what))
 ## Json.Decode.parse("42", Json.Decode.int) == Ok(42)
 ## Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
 ## ```
-fun parse(
-  source : String, read : (Json.Value) -> Result<a, Error>
-) : Result<a, Error> =
-  let
-    Ok(value) <-
-      source
-      |> Json.parse()
-      |> Result.map_error(Syntax)
-  in
-  read(value)
+fun parse(source : String, read : (Json.Value) -> Result<a, Error>) : Result<a, Error> =
+    let
+        Ok(value) <-
+            source
+            |> Json.parse()
+            |> Result.map_error(Syntax)
+    in
+    read(value)
+
 
 ## Read a string without trimming it or interpreting its contents.
 ##
@@ -127,10 +137,11 @@ fun parse(
 ## Json.Decode.text(Json.int(42)) == Json.Decode.expected("a string")
 ## ```
 fun text(value : Json.Value) : Result<String, Error> =
-  match value with
-  | Json.Text(raw) -> Ok(raw)
-  | _ -> expected("a string")
-  end
+    match value with
+    | Json.Text(raw) -> Ok(raw)
+    | _ -> expected("a string")
+    end
+
 
 ## Read only `true` or `false`, not strings or numeric flags.
 ##
@@ -139,10 +150,11 @@ fun text(value : Json.Value) : Result<String, Error> =
 ## Json.Decode.parse("1", Json.Decode.bool) == Json.Decode.expected("a boolean")
 ## ```
 fun bool(value : Json.Value) : Result<Bool, Error> =
-  match value with
-  | Json.Boolean(flag) -> Ok(flag)
-  | _ -> expected("a boolean")
-  end
+    match value with
+    | Json.Boolean(flag) -> Ok(flag)
+    | _ -> expected("a boolean")
+    end
+
 
 ## Read a signed 64-bit integer. Don't round or accept fractions,
 ## exponents or strings, even when they denote whole numbers.
@@ -155,16 +167,21 @@ fun bool(value : Json.Value) : Result<Bool, Error> =
 ## Json.Decode.parse("1e0", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
 ## ```
 fun int(value : Json.Value) : Result<Int, Error> =
-  let invalid = expected("a signed 64-bit integer") in
-  match value with
-  | Json.Number(token) ->
-      let raw = Json.spelling(token) in
-      match String.to_int(raw) with
-      | Some(n) -> Ok(n)
-      | None -> invalid
-      end
-  | _ -> invalid
-  end
+    let
+        invalid = expected("a signed 64-bit integer")
+    in
+    match value with
+    | Json.Number(token) ->
+        let
+            raw = Json.spelling(token)
+        in
+        match String.to_int(raw) with
+        | Some(n) -> Ok(n)
+        | None -> invalid
+        end
+    | _ -> invalid
+    end
+
 
 ## Read `null` as `None` and pass any other value to `read`.
 ##
@@ -173,15 +190,17 @@ fun int(value : Json.Value) : Result<Int, Error> =
 ## Json.Decode.nullable(Json.Text("Sam"), Json.Decode.text) == Ok(Some("Sam"))
 ## ```
 fun nullable(
-  value : Json.Value, read : (Json.Value) -> Result<a, Error>
+    value : Json.Value,
+    read : (Json.Value) -> Result<a, Error>
 ) : Result<Option<a>, Error> =
-  match value with
-  | Json.Null -> Ok(None)
-  | _ ->
-      value
-      |> read()
-      |> Result.map(Some)
-  end
+    match value with
+    | Json.Null -> Ok(None)
+    | _ ->
+        value
+        |> read()
+        |> Result.map(Some)
+    end
+
 
 ## Read an array in order. Stop at the first failing element.
 ##
@@ -191,26 +210,28 @@ fun nullable(
 ##   Err("$[1]: expected a string")
 ## ```
 fun array(
-  value : Json.Value, read : (Json.Value) -> Result<a, Error>
+    value : Json.Value,
+    read : (Json.Value) -> Result<a, Error>
 ) : Result<List<a>, Error> =
-  let
-    fun collect(items, ~index, ~taken) =
-      match items with
-      | [] -> Ok(List.reverse(taken))
-      | head :: rest ->
-          let
-            Ok(item) <-
-              head
-              |> read()
-              |> Result.map_error(fn (reason) -> Element(index, reason))
-          in
-          collect(rest, ~index = index + 1, ~taken = item :: taken)
-      end
-  in
-  match value with
-  | Json.Array(items) -> collect(items, ~index = 0, ~taken = [])
-  | _ -> expected("an array")
-  end
+    let
+        fun collect(items, ~index, ~taken) =
+            match items with
+            | [] -> Ok(List.reverse(taken))
+            | head :: rest ->
+                let
+                    Ok(item) <-
+                        head
+                        |> read()
+                        |> Result.map_error(fn (reason) -> Element(index, reason))
+                in
+                collect(rest, ~index = index + 1, ~taken = item :: taken)
+            end
+    in
+    match value with
+    | Json.Array(items) -> collect(items, ~index = 0, ~taken = [])
+    | _ -> expected("an array")
+    end
+
 
 ## The members of one object. Only requested keys are checked for
 ## duplicates. Each lookup can walk all the members.
@@ -224,43 +245,49 @@ fun array(
 ## ```
 type Fields = Fields(List<Pair<String, Json.Value>>)
 
+
 ## Check once that a value is an object before reading its fields.
 ##
 ## ```
 ## Json.Decode.fields(Json.Array([])) == Json.Decode.expected("an object")
 ## ```
 fun fields(value : Json.Value) : Result<Fields, Error> =
-  match value with
-  | Json.Object(entries) -> Ok(Fields(entries))
-  | _ -> expected("an object")
-  end
+    match value with
+    | Json.Object(entries) -> Ok(Fields(entries))
+    | _ -> expected("an object")
+    end
+
 
 # Wait for the end (or a second occurrence) before reading the first.
 fun field(
-  object : Fields, key : String, read : (Json.Value) -> Result<a, Error>,
-  ~absent : Result<a, Error>
+    object : Fields,
+    key : String,
+    read : (Json.Value) -> Result<a, Error>,
+    ~absent : Result<a, Error>
 ) : Result<a, Error> =
-  let
-    Fields(entries) = object
-    fun lookup(remaining, ~found) =
-      match remaining with
-      | [] ->
-          match found with
-          | None -> absent
-          | Some(value) -> read(value)
-          end
-      | Pair(label, value) :: rest ->
-          if label /= key then
-            lookup(rest, ~found)
-          else
-            match found with
-            | Some(_) -> Err(Repeated)
-            | None -> lookup(rest, ~found = Some(value))
+    let
+        Fields(entries) = object
+
+        fun lookup(remaining, ~found) =
+            match remaining with
+            | [] ->
+                match found with
+                | None -> absent
+                | Some(value) -> read(value)
+                end
+            | Pair(label, value) :: rest ->
+                if label /= key then
+                    lookup(rest, ~found)
+                else
+                    match found with
+                    | Some(_) -> Err(Repeated)
+                    | None -> lookup(rest, ~found = Some(value))
+                    end
             end
-      end
-  in
-  lookup(entries, ~found = None)
-  |> Result.map_error(fn (reason) -> Field(key, reason))
+    in
+    lookup(entries, ~found = None)
+    |> Result.map_error(fn (reason) -> Field(key, reason))
+
 
 ## Read exactly one occurrence of `key`. All three field readers reject
 ## a repeated key before calling `read`, even if the first value is bad.
@@ -273,9 +300,12 @@ fun field(
 ##  in Json.Decode.parse("{}", name)) == Err(Json.Decode.Field("name", Json.Decode.Missing))
 ## ```
 fun required(
-  object : Fields, key : String, read : (Json.Value) -> Result<a, Error>
+    object : Fields,
+    key : String,
+    read : (Json.Value) -> Result<a, Error>
 ) : Result<a, Error> =
-  field(object, key, read, ~absent = Err(Missing))
+    field(object, key, read, ~absent = Err(Missing))
+
 
 ## Only an absent key gives `None`. A present `null` goes to `read`.
 ## Pass a reader that uses `nullable` to accept both absence and `null`.
@@ -286,15 +316,18 @@ fun required(
 ##   Err(Json.Decode.Field("name", Json.Decode.Expected("a string")))
 ## ```
 fun optional(
-  object : Fields, key : String, read : (Json.Value) -> Result<a, Error>
+    object : Fields,
+    key : String,
+    read : (Json.Value) -> Result<a, Error>
 ) : Result<Option<a>, Error> =
-  let
-    fun present(value) =
-      value
-      |> read()
-      |> Result.map(Some)
-  in
-  field(object, key, present, ~absent = Ok(None))
+    let
+        fun present(value) =
+            value
+            |> read()
+            |> Result.map(Some)
+    in
+    field(object, key, present, ~absent = Ok(None))
+
 
 ## Use `fallback` only when the key is absent, never when reading failed.
 ##
@@ -303,7 +336,9 @@ fun optional(
 ##    Json.Decode.defaulted(settings, "port", Json.Decode.int, ~fallback = 8080)) == Ok(8080)
 ## ```
 fun defaulted(
-  object : Fields, key : String, read : (Json.Value) -> Result<a, Error>,
-  ~fallback : a
+    object : Fields,
+    key : String,
+    read : (Json.Value) -> Result<a, Error>,
+    ~fallback : a
 ) : Result<a, Error> =
-  field(object, key, read, ~absent = Ok(fallback))
+    field(object, key, read, ~absent = Ok(fallback))
