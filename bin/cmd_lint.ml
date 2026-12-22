@@ -37,9 +37,7 @@ let run paths =
   else Ok ()
 
 let cmd =
-  let doc =
-    "Check Midnite sources for missing predicate suffixes and unused parameters"
-  in
+  let doc = "Find likely mistakes and suggest more idiomatic Midnite" in
   let exits =
     Cmd.Exit.(info 1 ~doc:"Lint found at least one issue." :: defaults)
   in
