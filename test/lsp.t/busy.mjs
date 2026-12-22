@@ -38,10 +38,20 @@ await session(async ({ request, notify, publication }) => {
     await request(0, "initialize", { capabilities });
     notify("initialized", {});
     notify("textDocument/didOpen", { textDocument: { uri, languageId: "midnite", version: 1, text } });
+    const hover = id => request(id, "textDocument/hover", {
+      textDocument: { uri }, position: { line: 1, character: 1 },
+    });
     await blockImport(slow, async () => {
+      const outline = await request("outline", "textDocument/documentSymbol", { textDocument: { uri } });
+      assert.deepEqual(outline.result.map(s => s.name), ["main"]);
+      const cancelled = hover("first");
+      notify("$/cancelRequest", { id: "first" });
+      assert.equal((await cancelled).error.code, -32800);
+      const stale = hover("second");
       notify("textDocument/didChange", {
         textDocument: { uri, version: 2 }, contentChanges: [{ text: 'main=1+"bad"' }],
       });
+      assert.equal((await stale).result, null);
       const reply = await request(1, "textDocument/formatting", {
         textDocument: { uri }, options: { tabSize: 4, insertSpaces: true },
       });
@@ -54,7 +64,10 @@ await session(async ({ request, notify, publication }) => {
     assert.match(current.diagnostics[0].message, /needs an Int/);
     notify("textDocument/didSave", { textDocument: { uri }, text });
     await blockImport(slow, async () => {
-      assert.equal((await request(2, "shutdown")).result, null);
+      const pending = hover(3);
+      const shutdown = request(2, "shutdown");
+      assert.equal((await pending).error.code, -32800);
+      assert.equal((await shutdown).result, null);
       notify("exit");
     });
   } finally {

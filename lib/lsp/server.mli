@@ -10,7 +10,8 @@ val run :
   input:in_channel ->
   output:out_channel ->
   (termination, string) result
-(** Synchronize documents and answer requests in order until exit or EOF. One
+(** Synchronize documents until exit or EOF. A hover can wait for a current
+    check without delaying document symbols, formatting or other requests. One
     background domain checks programs using [library] and [files] and is joined
     before returning. The [standardLibrarySources] initialization option selects
     a separate library source tree for compiler development. Only framed

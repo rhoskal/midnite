@@ -17,12 +17,12 @@ let unsaved documents =
       | Some path -> (path, Text.text document.contents) :: files)
     documents []
 
+let splits_crlf text i =
+  i > 0 && i < String.length text && text.[i - 1] = '\r' && text.[i] = '\n'
+
 let range_of_contents contents (span : Common.Location.span) =
   let text = Text.text contents in
-  let splits_crlf i =
-    i > 0 && i < String.length text && text.[i - 1] = '\r' && text.[i] = '\n'
-  in
-  if splits_crlf span.start || splits_crlf span.stop then None
+  if splits_crlf text span.start || splits_crlf text span.stop then None
   else
     try
       Some
@@ -31,6 +31,37 @@ let range_of_contents contents (span : Common.Location.span) =
     with Invalid_argument _ | Text.Invalid_utf _ -> None
 
 let range document = range_of_contents document.contents
+
+(* Text.range_of_utf8_offsets scans from the start for each endpoint. When
+   walking all the declarations of a file that makes an outline quadratic.
+   Keep one cursor for that walk, never an index across document versions. *)
+let positions document =
+  let text = Text.text document.contents in
+  let last = ref 0 and point = ref Lsp.Position.zero in
+  fun target ->
+    let rec advance byte line character =
+      if byte = target then begin
+        last := byte;
+        point := Lsp.Position.create ~line ~character;
+        Some !point
+      end
+      else if byte > target then None
+      else if text.[byte] = '\n' then advance (byte + 1) (line + 1) 0
+      else
+        let decoded = String.get_utf_8_uchar text byte in
+        if not (Uchar.utf_decode_is_valid decoded) then None
+        else
+          let width =
+            Uchar.utf_16_byte_length (Uchar.utf_decode_uchar decoded) / 2
+          in
+          advance
+            (byte + Uchar.utf_decode_length decoded)
+            line (character + width)
+    in
+    if target < 0 || target > String.length text || splits_crlf text target then
+      None
+    else if target < !last then advance 0 0 0
+    else advance !last !point.line !point.character
 
 let location ~source (at : Common.Location.t) =
   let open Lsp.Types in
@@ -84,6 +115,19 @@ let original_uri message =
   let open Yojson.Safe.Util in
   Jsonrpc.Notification.yojson_of_t message
   |> member "params" |> member "textDocument" |> member "uri" |> to_string
+
+(* Typed encoders normalize URI escaping. Restore wire spellings only in
+   URI fields, never in user text or names. *)
+let restore_uris ~spelling json =
+  let rec restore = function
+    | `Assoc fields -> `Assoc (List.map field fields)
+    | `List values -> `List (List.map restore values)
+    | other -> other
+  and field = function
+    | "uri", `String value -> ("uri", `String (spelling value))
+    | key, value -> (key, restore value)
+  in
+  restore json
 
 let valid document (change : Lsp.Types.TextDocumentContentChangeEvent.t) =
   match change with

@@ -191,7 +191,7 @@ let type_decl (t : type_decl) =
     { name = Option.map name f.name; field_type = typ f.field_type }
   in
   let constructor (c : constructor_decl) =
-    { name = name c.name; fields = List.map field c.fields }
+    { name = name c.name; fields = List.map field c.fields; location }
   in
   {
     doc = docs t.doc;

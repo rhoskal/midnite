@@ -15,6 +15,7 @@ type contribution = {
   reads : string list;
   listings : string list;
   findings : Diagnostics.findings;
+  declarations : Analysis.declarations;
 }
 
 (* Only the active and most recent pending job can own input text. Capture it
@@ -57,6 +58,17 @@ let entry t path =
   | _ when Filename.check_suffix path Frontend.Loader.extension ->
       Some (Entry.File path)
   | _ -> None
+
+let hover t ~path ~offset =
+  match entry t path with
+  | None -> `Hover None
+  | Some key -> (
+      match Entries.find_opt key t.valid with
+      | Some c -> `Hover (Analysis.hover c.declarations ~path ~offset)
+      | None -> (
+          match t.plan with
+          | (Ready job | Debounce job) when List.mem key job.entries -> `Pending
+          | _ -> `Hover None))
 
 (* Adding a new Geometry/Solid/Cube.nite can resolve a lookup that stopped
    at Geometry, without the loader ever having tried to read Cube.nite. *)
@@ -162,6 +174,7 @@ let run ~library ~files ~client ~cancelled (job : job) =
                 reads = snapshot.reads;
                 listings = snapshot.listings;
                 findings = Diagnostics.findings ~client snapshot;
+                declarations = Analysis.declarations snapshot;
               }
             in
             loop ((entry, contribution) :: contributions) rest

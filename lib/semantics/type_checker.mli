@@ -254,6 +254,9 @@ type implementation = {
     named by [public_on]; the implementing function can itself be private. *)
 
 type checked = {
+  syntax : Ast.program option;
+      (** The input with its original declaration and import sites. Only the
+          synthetic file made from doc examples has no syntax of its own. *)
   name : string option;
       (** The name of the module, or [None] for a file without a header. *)
   standard : bool;  (** Whether it is a file of the standard library. *)
@@ -511,13 +514,18 @@ val signatures : checked -> string list
     ["where a : Eq, e fits (Time)"]. A foreign function is not among them. *)
 
 type documented = {
-  name : string;  (** The exposed name. *)
+  name : string;  (** The declared name. *)
   declaration : string;
       (** Its declaration as {!signatures} writes one, or the signature of an
           operation with its [uses] as a caller sees it. *)
   doc : Ast.doc option;  (** Its doc comment, if it has one. *)
 }
-(** Something that a module exposes, as a reference of the module shows it. *)
+(** A named declaration with its checked signature. *)
+
+val declarations : checked -> documented list
+(** Named declarations as seen inside the file, including private names, foreign
+    functions, operations and constraint members. Types include all
+    constructors. For the public view, use {!reference} instead. *)
 
 val reference : checked -> documented list option
 (** [reference checked] is what the header of a module exposes, in the order of

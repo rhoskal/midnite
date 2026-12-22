@@ -55,6 +55,12 @@ If your editor watches project files, changes to unopened imports count too.
 Each check reports the first compiler error or, if the file passes, its lint
 warnings. It never runs your code.
 
+Hover over a top-level name where it's declared to see its inferred signature
+and [doc comment](#doc-comments). In an `exposing` list you see the public
+signature: for example, an opaque type doesn't show its constructors there.
+The editor can also list the file's declarations as document symbols, even
+when the file parses but doesn't type check.
+
 Applications always use the compiler's embedded standard library. If you're
 [editing the library itself](../README.md#editing-the-standard-library), you
 can opt into checking its sources and doc examples separately.

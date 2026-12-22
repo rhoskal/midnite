@@ -23,6 +23,10 @@ let cmd =
          editor. Report compiler errors and lint warnings without running the \
          program or writing any files.";
       `P
+        "Show checked signatures and doc comments on hover over declared \
+         names. List document symbols in any file that parses, even if it has \
+         a type error.";
+      `P
         "Format the current document on request, as with $(b,midnite fmt \
          --stdin). Formatting does not require the program to type check.";
       `P

@@ -150,7 +150,12 @@ and param = {
 }
 
 type field_decl = { name : string located option; field_type : type_expr }
-type constructor_decl = { name : string located; fields : field_decl list }
+
+type constructor_decl = {
+  name : string located;
+  fields : field_decl list;
+  location : Location.t;
+}
 
 type type_decl = {
   doc : doc option;

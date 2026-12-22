@@ -150,14 +150,117 @@ let location snapshot (at : Location.t) =
       in
       Option.value (List.find_map resolve sources.paths) ~default:at
 
+let entries snapshot (program : Type_checker.program) =
+  match snapshot.library_sources with
+  | None -> [ List.hd (List.rev program.modules) ]
+  | Some _ ->
+      List.filter
+        (fun (file : Type_checker.checked) -> file.standard)
+        program.modules
+
 let lint snapshot =
+  Result.map
+    (fun program -> List.concat_map Lint.check (entries snapshot program))
+    snapshot.result
+
+module Outline = Outline
+
+type hover = {
+  location : Location.t;
+  declaration : string;
+  doc : string option;
+}
+
+type declarations = hover list
+
+let describe snapshot (name : string Ast.located) declaration doc =
+  {
+    location = location snapshot name.location;
+    declaration;
+    doc = Option.map Doc_comment.text doc;
+  }
+
+(* Within a checked file each top-level name has one declaration. Never look
+   up an arbitrary token (or a local helper) in this table. *)
+let named snapshot items =
+  let table = Hashtbl.create 16 in
+  List.iter
+    (fun (item : Type_checker.documented) ->
+      Hashtbl.replace table item.name item)
+    items;
+  fun (name : string Ast.located) ->
+    Option.map
+      (fun (d : Type_checker.documented) ->
+        describe snapshot name d.declaration d.doc)
+      (Hashtbl.find_opt table name.node)
+
+(* Headers and explicit imports name the public interface, not the private
+   representation of a type. An alias names the same module. *)
+let interface snapshot (file : Type_checker.checked) ?alias
+    (name : string Ast.located) exposing =
+  let title = "module " ^ name.node in
+  let names =
+    List.map
+      (fun n -> describe snapshot n title file.module_doc)
+      (name :: Option.to_list alias)
+  in
+  match exposing with
+  | [] -> names
+  | _ ->
+      let public = Option.value ~default:[] (Type_checker.reference file) in
+      let lookup = named snapshot public in
+      names
+      @ List.filter_map (fun item -> lookup (Ast.exposed_name item)) exposing
+
+let definitions snapshot file syntax =
+  let local = named snapshot (Type_checker.declarations file) in
+  let own (s : Outline.symbol) = local s.name in
+  (* A constructor or field can share a spelling with another declaration.
+     Show the enclosing type at each of its names without a second lookup. *)
+  let rec members description (s : Outline.symbol) =
+    { description with location = location snapshot s.name.location }
+    :: List.concat_map (members description) s.children
+  in
+  let declaration (s : Outline.symbol) =
+    match s.kind with
+    | Module | Implementation -> []
+    | Effect | Constraint -> List.filter_map own (s :: s.children)
+    | Type -> Option.fold ~none:[] ~some:(fun d -> members d s) (own s)
+    | Function | Value -> Option.to_list (own s)
+    | Operation | Constructor | Field -> []
+  in
+  List.concat_map declaration (Outline.of_program syntax)
+
+let declarations snapshot =
   match snapshot.result with
-  | Error _ as error -> error
-  | Ok program -> (
-      match snapshot.library_sources with
-      | None -> Ok (Lint.check (List.hd (List.rev program.modules)))
-      | Some _ ->
-          let lint (file : Type_checker.checked) =
-            if file.standard then Lint.check file else []
+  | Error _ -> []
+  | Ok program ->
+      let import (i : Ast.import) =
+        if i.by_default then []
+        else
+          let imported (m : Type_checker.checked) =
+            m.name = Some i.module_name.node
           in
-          Ok (List.concat_map lint program.modules))
+          match List.find_opt imported program.modules with
+          | None -> []
+          | Some m ->
+              interface snapshot m ?alias:i.alias i.module_name i.exposing
+      in
+      let file (checked : Type_checker.checked) =
+        match checked.syntax with
+        | None -> []
+        | Some syntax ->
+            let header (h : Ast.header) =
+              interface snapshot checked h.module_name h.exposing
+            in
+            List.concat_map header (Option.to_list syntax.header)
+            @ List.concat_map import syntax.imports
+            @ definitions snapshot checked syntax
+      in
+      List.concat_map file (entries snapshot program)
+
+let hover declarations ~path ~offset =
+  List.find_opt
+    (fun { location = { filename; span; _ }; _ } ->
+      filename = path && span.start <= offset && offset < span.stop)
+    declarations

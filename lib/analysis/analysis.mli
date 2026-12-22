@@ -76,3 +76,21 @@ val lint : t -> (Lint.finding list, error) result
 (** Lint just the checked entry, not its imports. For {!check_library}, lint the
     standard modules, not their synthetic client. If checking failed, return the
     original error instead of lint findings. *)
+
+module Outline = Outline
+
+type hover = {
+  location : Location.t;  (** Just the name, in the physical source. *)
+  declaration : string;  (** A checked Midnite signature. *)
+  doc : string option;  (** The Markdown of its doc comment, without [##]. *)
+}
+
+type declarations
+
+val declarations : t -> declarations
+(** The checked entry's declaration sites, including public names in headers and
+    explicit imports. Retains neither the program nor its source buffers. A
+    failed check has no declarations. *)
+
+val hover : declarations -> path:string -> offset:int -> hover option
+(** Look up the name covering the byte [offset] in [path]. *)

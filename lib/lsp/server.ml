@@ -1,7 +1,12 @@
 open Lsp.Types
 
 type termination = Normal | Exit_without_shutdown
-type session = { documents : Documents.t; worker : Worker.t }
+
+type session = {
+  client : ClientCapabilities.t;
+  documents : Documents.t;
+  worker : Worker.t;
+}
 
 type state =
   | Before_initialize
@@ -18,7 +23,8 @@ let initialize =
   let capabilities =
     ServerCapabilities.create ~positionEncoding:UTF16
       ~textDocumentSync:(`TextDocumentSyncOptions sync)
-      ~documentFormattingProvider:(`Bool true) ()
+      ~documentFormattingProvider:(`Bool true) ~hoverProvider:(`Bool true)
+      ~documentSymbolProvider:(`Bool true) ()
   in
   let serverInfo = ServerInfo.create ~name:"midnite" () in
   InitializeResult.create ~capabilities ~serverInfo ()
@@ -97,43 +103,82 @@ let format documents uri =
       in
       Some [ TextEdit.create ~range ~newText ]
 
-let request ~library ~files state (request : Jsonrpc.Request.t) =
-  let open Jsonrpc.Response in
-  let reject code message =
-    (state, error request.id (Error.make ~code ~message ()))
+let hover { client; documents; worker } id (params : HoverParams.t) send =
+  let query =
+    let ( let* ) = Option.bind in
+    let* document = Documents.find documents params.textDocument.uri in
+    let* path = document.path in
+    let* offset = Documents.offset document params.position in
+    Some (path, offset, Presentation.hover ~client document)
   in
-  let reply state method_ result =
-    (state, ok request.id (Lsp.Client_request.yojson_of_result method_ result))
+  match query with
+  | None -> send (`Hover None)
+  | Some (path, offset, present) ->
+      Worker.hover worker ~id ~path ~offset (function
+        | `Cancelled -> send `Cancelled
+        | `Hover item -> send (`Hover (Option.bind item present)))
+
+let request ~library ~files ~respond state (request : Jsonrpc.Request.t) =
+  let open Jsonrpc.Response in
+  let fail code message =
+    respond (error request.id (Error.make ~code ~message ()))
+  in
+  let reject code message =
+    fail code message;
+    state
+  in
+  let reply ?(map = Fun.id) method_ result =
+    let json = Lsp.Client_request.yojson_of_result method_ result in
+    respond (ok request.id (map json))
   in
   match state with
   | Before_initialize when request.method_ <> "initialize" ->
       reject ServerNotInitialized "The server has not been initialized"
   | Shut_down -> reject InvalidRequest "The server has shut down"
   | _ -> (
-      match decode request with
-      | Error _ ->
+      match (state, decode request) with
+      | _, Error _ ->
           reject InvalidParams ("Invalid parameters for " ^ request.method_)
-      | Ok (E (Initialize params as method_)) -> (
+      | _, Ok (E (Initialize params as method_)) -> (
           if state <> Before_initialize then
             reject InvalidRequest "The server is already initialized"
           else
             match library_sources ~library ~files params with
             | Error message -> reject InvalidParams message
             | Ok sources ->
-                reply
-                  (Initializing (params.capabilities, sources))
-                  method_ initialize)
-      | Ok (E Shutdown) ->
+                reply method_ initialize;
+                Initializing (params.capabilities, sources))
+      | _, Ok (E Shutdown) ->
           (match state with Ready s -> Worker.cancel s.worker | _ -> ());
-          reply Shut_down Shutdown ()
-      | Ok (E (TextDocumentFormatting params as method_)) -> (
-          match state with
-          | Ready session ->
-              reply state method_
-                (format session.documents params.textDocument.uri)
-          | _ -> reject ServerNotInitialized "The server is not ready")
-      | Ok _ -> reject MethodNotFound ("Unsupported method: " ^ request.method_)
-      )
+          reply Shutdown ();
+          Shut_down
+      | Ready session, Ok (E method_) ->
+          (match method_ with
+          | TextDocumentHover params ->
+              hover session request.id params (function
+                | `Cancelled -> fail RequestCancelled "Hover cancelled"
+                | `Hover item -> reply method_ item)
+          | DocumentSymbol params -> (
+              match
+                Documents.find session.documents params.textDocument.uri
+              with
+              | None -> reply method_ None
+              | Some document ->
+                  let symbols =
+                    Presentation.symbols ~client:session.client document
+                  in
+                  let map =
+                    match symbols with
+                    | Some (`SymbolInformation _) ->
+                        Documents.restore_uris ~spelling:(fun _ -> document.uri)
+                    | _ -> Fun.id
+                  in
+                  reply ~map method_ symbols)
+          | TextDocumentFormatting params ->
+              reply method_ (format session.documents params.textDocument.uri)
+          | _ -> fail MethodNotFound ("Unsupported method: " ^ request.method_));
+          state
+      | _, Ok _ -> reject ServerNotInitialized "The server is not ready")
 
 let watch ~sources (client : ClientCapabilities.t) =
   match client.workspace with
@@ -164,31 +209,31 @@ let watch ~sources (client : ClientCapabilities.t) =
            ~id:(`String id))
   | _ -> None
 
-let synchronize ({ worker; documents } as session)
+let synchronize ({ worker; documents; _ } as session)
     (message : Jsonrpc.Notification.t) =
-  if message.method_ = "workspace/didChangeWatchedFiles" then begin
-    (match Lsp.Client_notification.of_jsonrpc message with
-    | Ok (DidChangeWatchedFiles { changes }) ->
-        Worker.watched worker ~documents changes
-    | _ -> ());
-    session
-  end
-  else
-    let documents, event = Documents.notify documents message in
-    Option.iter (Worker.document worker ~documents) event;
-    { worker; documents }
+  match message.method_ with
+  | "workspace/didChangeWatchedFiles" | "$/cancelRequest" ->
+      (match Lsp.Client_notification.of_jsonrpc message with
+      | Ok (CancelRequest id) -> Worker.cancel_hover worker id
+      | Ok (DidChangeWatchedFiles { changes }) ->
+          Worker.watched worker ~documents changes
+      | _ -> ());
+      session
+  | _ ->
+      let documents, event = Documents.notify documents message in
+      Option.iter (Worker.document worker ~documents) event;
+      { session with documents }
 
 let run ~library ~files ~input ~output =
   let writer = Mutex.create () in
   let send packet = Mutex.protect writer (fun () -> Wire.write output packet) in
   let publish message = send (Notification message) in
+  let respond message = send (Response message) in
   let rec loop state =
     match Wire.read input with
     | None -> Ok Normal
     | Some (Request message) ->
-        let state, response = request ~library ~files state message in
-        send (Response response);
-        loop state
+        loop (request ~library ~files ~respond state message)
     | Some (Notification message) -> (
         match (state, message.method_) with
         | Shut_down, "exit" -> Ok Normal
@@ -197,7 +242,7 @@ let run ~library ~files ~input ~output =
             Option.iter (fun r -> send (Request r)) (watch ~sources client);
             Worker.with_worker ?sources ~library ~files ~client ~publish
               (fun worker ->
-                loop (Ready { documents = Documents.empty; worker }))
+                loop (Ready { client; documents = Documents.empty; worker }))
         | Ready session, _ -> loop (Ready (synchronize session message))
         | _ -> loop state)
     | Some (Response _ | Batch_call _ | Batch_response _) -> loop state

@@ -16,6 +16,10 @@ val local_path : ?original:string -> Lsp.Uri.t -> string option
 (** A path for a local file URI. Supply the client's [original] spelling to rule
     out implicit schemes when opening a document. *)
 
+val restore_uris : spelling:(string -> string) -> Yojson.Safe.t -> Yojson.Safe.t
+(** Restore original client spellings in the URI fields of an encoded reply or
+    notification. *)
+
 val unsaved : t -> (string * string) list
 (** Local paths and current text for the compiler, including empty buffers. *)
 
@@ -31,6 +35,10 @@ val notify : t -> Jsonrpc.Notification.t -> t * (event * document) option
 val range : document -> Common.Location.span -> Lsp.Types.Range.t option
 (** Convert a half-open byte span in this document to a UTF-16 range. [None] for
     invalid offsets, including the middle of a CRLF, or malformed text. *)
+
+val positions : document -> int -> Lsp.Position.t option
+(** Convert many UTF-8 byte offsets to UTF-16 positions in a single pass when
+    called in source order. The returned cursor belongs to this version. *)
 
 val location :
   source:(string -> string option) ->

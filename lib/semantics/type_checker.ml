@@ -5748,7 +5748,8 @@ let declare_types ~modules ~groups ~(types : declared Names.t)
         | Some { defined_at = None; from_module = Some _; _ } ->
             already_defined
               (match (name.node, decl.params, decl.constructors) with
-              | "Unit", [], [ { name = { node = "Unit"; _ }; fields = [] } ] ->
+              | "Unit", [], [ { name = { node = "Unit"; _ }; fields = []; _ } ]
+                ->
                   "every file has `type Unit = Unit` without an import; leave \
                    this declaration out"
               | _ ->
@@ -7363,6 +7364,7 @@ type implementation = {
 }
 
 type checked = {
+  syntax : Ast.program option;
   name : string option;
   standard : bool;
   imports : import list;
@@ -8072,6 +8074,7 @@ let check_file ?(runs = false) ~library ~(interfaces : interface Names.t)
     (action, printed_types ~interfaces env type_declarations, tests)
   in
   ( {
+      syntax = Some program;
       name =
         Option.map
           (fun (header : Ast.header) -> header.module_name.node)
@@ -8340,6 +8343,7 @@ let check_examples ~library (program : program) ~module_name
       of_module = module_name;
       file =
         {
+          syntax = None;
           name = None;
           standard = false;
           imports;
@@ -8565,6 +8569,18 @@ let signatures (checked : checked) =
 
 type documented = { name : string; declaration : string; doc : Ast.doc option }
 
+let documented (checked : checked) name declaration =
+  { name; declaration; doc = List.assoc_opt name checked.docs }
+
+let declarations (checked : checked) =
+  List.map
+    (fun (written : written) -> documented checked written.name written.line)
+    (written_declarations checked)
+  @ List.map
+      (fun (decl : type_declaration) ->
+        documented checked decl.name (written_type ~constructors:true decl))
+      checked.type_declarations
+
 let reference (checked : checked) =
   Option.map
     (fun listed ->
@@ -8582,11 +8598,8 @@ let reference (checked : checked) =
               else None)
             checked.implementations
         in
-        {
-          name;
-          declaration = String.concat "\n" (declaration :: implementations);
-          doc = List.assoc_opt name checked.docs;
-        }
+        documented checked name
+          (String.concat "\n" (declaration :: implementations))
       in
       let entry name = document name (Hashtbl.find declarations name) in
       List.concat_map

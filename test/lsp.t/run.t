@@ -19,6 +19,10 @@ Only configured compiler sources are checked as standard library modules.
 
   $ node library.mjs
 
+Hover uses checked declarations. Document symbols only require a successful parse.
+
+  $ node declarations.mjs
+
 Applying formatting edits to the current buffer matches midnite fmt --stdin.
 
   $ node formatting.mjs

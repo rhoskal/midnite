@@ -2916,16 +2916,19 @@ let no_doc_yet parser ~type_name what =
          type_name)
     (Printf.sprintf "a %s has no doc comment of its own yet" what)
 
-(* A constructor in the declaration of the type [type_name], and where it
-   ends. *)
-let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
+(* A constructor in the declaration of the type [type_name]. *)
+let parse_constructor parser ~type_name : Ast.constructor_decl =
   no_doc_yet parser ~type_name "constructor";
   let tok = peek parser in
   match tok.kind with
   | UpperIdent name -> (
       ignore (advance parser);
-      let constructor fields : Ast.constructor_decl =
-        { name = Ast.mk tok.location name; fields }
+      let constructor fields last : Ast.constructor_decl =
+        {
+          name = Ast.mk tok.location name;
+          fields;
+          location = Location.merge tok.location last;
+        }
       in
       (* [Circle Float], as Elm writes it, and [Circle of float * float], as
          OCaml does. A lowercase name can also be the next declaration. The
@@ -3017,7 +3020,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
                 (Printf.sprintf "`%s` names some of its data and not the rest"
                    name)
           | None -> ());
-          (constructor (List.map fst fields), close.location)
+          constructor (List.map fst fields) close.location
       | Less | LessGreater ->
           (* [type Names = List<String>], which reads as an alias, and
              [type Shape = Circle<Float>]. Whatever is wrong between the
@@ -3073,7 +3076,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
             ~hint:
               (Printf.sprintf "write `%s(%s)`" name (String.concat ", " fields))
             "the data of a constructor goes in parentheses"
-      | _ -> (constructor [], tok.location))
+      | _ -> constructor [] tok.location)
   | LowerIdent next when not (starts_a_declaration parser next) ->
       Diagnostics.fail tok.location
         "constructor names start with an uppercase letter"
@@ -3193,7 +3196,7 @@ let parse_type_declaration ~doc parser : Ast.type_decl =
     match (peek parser).kind with Bar -> Some (bar ()) | _ -> None
   in
   let rec constructors parsed =
-    let constructor, last = parse_constructor parser ~type_name:name in
+    let constructor = parse_constructor parser ~type_name:name in
     let tok = peek parser in
     match (tok.kind, leading, parsed) with
     | Bar, _, _ ->
@@ -3212,7 +3215,7 @@ let parse_type_declaration ~doc parser : Ast.type_decl =
                name constructor.name.node
                (match constructor.fields with [] -> "" | _ -> "(…)"))
           "the constructor of a type with one has no `|` in front of it"
-    | _ -> (List.rev (constructor :: parsed), last)
+    | _ -> (List.rev (constructor :: parsed), constructor.location)
   in
   let constructors, last = constructors [] in
   {

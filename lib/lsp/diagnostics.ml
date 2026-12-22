@@ -82,17 +82,10 @@ let notification ~spelling params =
   let message =
     Lsp.Server_notification.to_jsonrpc (PublishDiagnostics params)
   in
-  let rec restore = function
-    | `Assoc fields -> `Assoc (List.map field fields)
-    | `List values -> `List (List.map restore values)
-    | other -> other
-  and field = function
-    | "uri", `String value ->
-        ("uri", `String (spelling (Lsp.Uri.of_string value)))
-    | key, value -> (key, restore value)
-  in
   let encode fields =
-    Jsonrpc.Structured.t_of_yojson (restore (fields :> Yojson.Safe.t))
+    let spelling value = spelling (Lsp.Uri.of_string value) in
+    Documents.restore_uris ~spelling (fields :> Yojson.Safe.t)
+    |> Jsonrpc.Structured.t_of_yojson
   in
   { message with params = Option.map encode message.params }
 

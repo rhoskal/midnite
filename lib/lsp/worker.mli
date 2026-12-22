@@ -21,5 +21,18 @@ val document :
 val watched : t -> documents:Documents.t -> Lsp.Types.FileEvent.t list -> unit
 (** Report a batch of disk changes. *)
 
+val hover :
+  t ->
+  id:Jsonrpc.Id.t ->
+  path:string ->
+  offset:int ->
+  ([ `Cancelled | `Hover of Analysis.hover option ] -> unit) ->
+  unit
+(** Answer immediately or once the scheduled check completes. The callback can
+    run on either domain. A superseding edit gives an empty answer. *)
+
+val cancel_hover : t -> Jsonrpc.Id.t -> unit
+(** Cancel a waiting request without cancelling the shared check. *)
+
 val cancel : t -> unit
 (** Stop scheduling and publishing before replying to shutdown. *)

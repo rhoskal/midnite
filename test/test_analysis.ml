@@ -289,6 +289,34 @@ let test_library () =
   check (option string) "earlier table" (Some "one = 1")
     (snapshot.source (list_path ^ ".inc"))
 
+let test_library_hover () =
+  let path = list_path ^ ".inc" in
+  let doc = "## A number 😀.\r\n" in
+  let table = doc ^ "one = 1\nforeign fun twice(n : Int) : Int" in
+  let snapshot = analyze_library [ (path, table) ] in
+  let items = Analysis.declarations snapshot in
+  let hover path offset =
+    match Analysis.hover items ~path ~offset with
+    | Some h -> h
+    | None -> failf "no declaration at byte %d in %s" offset path
+  in
+  let one = hover path (String.length doc + 1) in
+  check_location snapshot "/work/stdlib/List.nite.inc:2:1" "one" one.location;
+  check string "table signature" "one : Int" one.declaration;
+  check (option string) "table docs" (Some "A number 😀.") one.doc;
+  let twice =
+    hover path (String.length doc + String.length "one = 1\nforeign fun ")
+  in
+  check string "foreign function" "fun twice(n : Int) : Int" twice.declaration;
+  let header = hover decode_path 12 in
+  check_location snapshot "/work/stdlib/Json.Decode.nite:1:8" "Json.Decode"
+    header.location;
+  check string "module" "module Json.Decode" header.declaration;
+  check bool "no synthetic or overlapping location" true
+    (Option.is_none (Analysis.hover items ~path:"midnite/List.nite" ~offset:0)
+    && Option.is_none
+         (Analysis.hover items ~path ~offset:(String.length doc + 3)))
+
 let test_library_examples () =
   let doc = "## ```\n## Json.Decode.two == \"2\"\n## ```\n" in
   let source = "module Json.Decode exposing (two)\n" ^ doc ^ "two = 2" in
@@ -367,6 +395,8 @@ let () =
       ( "standard library",
         [
           test_case "physical modules and generated tables" `Quick test_library;
+          test_case "declaration sites in a generated table" `Quick
+            test_library_hover;
           test_case "examples and lint" `Quick test_library_examples;
           test_case "applications keep the embedded docs" `Quick
             test_embedded_docs;

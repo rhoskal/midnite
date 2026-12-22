@@ -83,6 +83,9 @@
 (cram
  (applies_to lsp)
  (deps
+  cli.t/library/requirements.nite
+  testing.t/src/Timer/Command.nite
+  testing.t/src/Timer/Span.nite
   (glob_files %{project_root}/stdlib/*.nite.inc)))
 
 (cram

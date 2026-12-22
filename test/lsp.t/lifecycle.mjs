@@ -14,6 +14,8 @@ await session(async ({ request, notify }) => {
   assert.deepEqual(result.capabilities, {
     positionEncoding: "utf-16",
     documentFormattingProvider: true,
+    hoverProvider: true,
+    documentSymbolProvider: true,
     textDocumentSync: { openClose: true, change: 2, save: { includeText: true } },
   });
   notify("initialized", {});
@@ -34,7 +36,9 @@ await session(async ({ request, notify }) => {
   const hover = await request("hover", "textDocument/hover", {
     textDocument: { uri }, position: { line: 0, character: 0 },
   });
-  assert.equal(hover.error.code, -32601);
+  assert.deepEqual(hover.result, {
+    contents: { kind: "plaintext", value: "main : String" }, range: range(0, 0, 4),
+  });
   notify("textDocument/didClose", { textDocument: { uri } });
   notify("$/unknown", {});
   assert.equal((await request(2, "notSupported")).error.code, -32601);

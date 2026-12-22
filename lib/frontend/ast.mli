@@ -290,7 +290,11 @@ type field_decl = {
 }
 (** One piece of the data of a constructor: [Float], or [radius : Float]. *)
 
-type constructor_decl = { name : string located; fields : field_decl list }
+type constructor_decl = {
+  name : string located;
+  fields : field_decl list;
+  location : Location.t;  (** From the name through any parenthesized data. *)
+}
 (** A constructor in a type declaration, with the data it carries:
     [Circle(Float)], [Circle(radius : Float)], or [None] with no data. A
     constructor names all of its data or none of it, which the parser sees to.

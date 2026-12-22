@@ -104,6 +104,38 @@ let test_stale_import () =
   close s main;
   publications "last caller closed" [ (main, 0) ] (settle s)
 
+let test_hover () =
+  let s = session () in
+  let hover () = Checks.hover s.checks ~path:main ~offset:22 in
+  let pending () =
+    check bool "no answer from an earlier check" true (hover () = `Pending)
+  in
+  let signature expected =
+    match hover () with
+    | `Hover (Some h) -> check string "checked signature" expected h.declaration
+    | _ -> fail "missing hover"
+  in
+  open_ s shape (area "1");
+  open_ s main "import Geometry.Shape\nmain = Geometry.Shape.area";
+  pending ();
+  publications "initial check" [] (settle s);
+  signature "main : Int";
+  edit s shape 2 (area "True");
+  pending ();
+  let obsolete = run (job ~delayed:true s) in
+  edit s shape 3 (area "\"new\"");
+  publications "no stale results" [] (finish s obsolete);
+  pending ();
+  publications "new generation" [] (finish s (run (job ~delayed:true s)));
+  signature "main : String";
+  open_ s other "main = 0";
+  publications "other file" [] (settle s);
+  edit s other 2 "main = 1";
+  signature "main : String";
+  close s main;
+  publications "closed" [] (settle s);
+  check bool "closed text forgotten" true (hover () = `Hover None)
+
 let test_affected_entries () =
   let s = session () in
   open_ s shape (area "41");
@@ -266,6 +298,8 @@ let () =
       ( "checks",
         [
           test_case "stale errors and clears" `Quick test_stale_import;
+          test_case "hover follows unsaved imports and rejects stale checks"
+            `Quick test_hover;
           test_case "dependencies and directory lookups" `Quick
             test_affected_entries;
           test_case "watched files and failed reads" `Quick test_watched;

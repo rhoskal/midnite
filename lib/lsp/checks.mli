@@ -15,6 +15,14 @@ val watched : documents:Documents.t -> Lsp.Types.FileEvent.t list -> t -> t
 (** Invalidate entries affected by external file changes, unless shadowed by
     open documents. Creation and deletion can also affect directory lookups. *)
 
+val hover :
+  t ->
+  path:string ->
+  offset:int ->
+  [ `Hover of Analysis.hover option | `Pending ]
+(** An answer from the current check only. [`Pending] means this entry is
+    scheduled and the caller can wait for the current generation to finish. *)
+
 type job
 type plan = Idle | Debounce of job | Ready of job
 

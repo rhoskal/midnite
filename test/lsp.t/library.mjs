@@ -79,6 +79,13 @@ try {
     assert.deepEqual(wrong.diagnostics[0].range, range(1, 21, 23));
     change(decode, 1, example('"42"') + decoders);
     assert.deepEqual(await publication(), { uri: decode, version: 1, diagnostics: [] });
+    const line = (example('"42"') + decoders).split("\n").findIndex(s => s.startsWith("fun parse("));
+    const { result: hover } = await request("parse", "textDocument/hover", {
+      textDocument: { uri: decode }, position: { line, character: 6 },
+    });
+    assert.deepEqual(hover.range, range(line, 4, 9));
+    assert.match(hover.contents.value, /^fun parse\(source : String,/);
+    assert.match(hover.contents.value, /Json\.Decode\.parse\("42"/);
 
     // The import that requires this header exists only in the synthetic client.
     change(decode, 2, "");

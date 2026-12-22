@@ -177,6 +177,25 @@ let test_positions () =
         (Option.is_none (Documents.range document { start; stop = start })))
     [ -1; 2; 9; 16 ]
 
+let test_many_positions () =
+  let text = source ^ "x\n🙂\n\n\r\nlast" in
+  let document = opened (did_open text Documents.empty) in
+  let position = Documents.positions document in
+  let check_at byte =
+    let single = Documents.range document { start = byte; stop = byte } in
+    let actual = position byte in
+    check bool
+      (Printf.sprintf "byte %d" byte)
+      true
+      (actual = Option.map (fun (r : Range.t) -> r.start) single)
+  in
+  (* Include non-boundaries, repeats, and a position before the last one. *)
+  for byte = -1 to String.length text + 1 do
+    check_at byte;
+    check_at byte
+  done;
+  List.iter check_at [ 10; 13; 9; 0; 8; 5; 6 ]
+
 let test_captured_locations () =
   let at filename : Common.Location.t =
     {
@@ -212,6 +231,8 @@ let () =
           test_case "an invalid edit rejects the whole change" `Quick
             test_invalid_change;
           test_case "UTF-16 positions and UTF-8 spans" `Quick test_positions;
+          test_case "many positions match single conversions" `Quick
+            test_many_positions;
           test_case "locations in captured imports" `Quick
             test_captured_locations;
         ] );
