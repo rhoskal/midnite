@@ -50,7 +50,8 @@ If your editor supports the Language Server Protocol, configure it to run
 `midnite lsp` over standard input and output. Opening, saving or closing a
 `.nite` file checks the open files, using unsaved text even for imports.
 Each check reports the first compiler error or, if the file passes, its lint
-warnings. It never runs your code.
+warnings. It never runs your code. In Zed, the [Midnite extension](https://github.com/rhoskal/zed-midnite)
+starts the server for you.
 
 Indentation and line breaks don't group expressions. `#` starts a comment
 to the end of the line. A [doc comment](#doc-comments)
@@ -119,8 +120,13 @@ Midnite parses every selected file and verifies and stages changes before
 replacing any file. A syntax error leaves the entire selection alone.
 Replacement is atomic **per file**, not across a project. If publication
 fails partway through, already replaced files are reported and stay
-formatted. For unsaved editor buffers use `--stdin` rather than writing
-to a file another process may be editing.
+formatted.
+
+With `midnite lsp`, **Format Document** formats the current editor buffer,
+even if it has type errors. A syntax error leaves the buffer alone. For editors
+without a language server, use `midnite fmt --stdin` instead. In either case,
+turn off automatic trailing whitespace removal on save: those spaces can be
+part of a multiline string.
 
 ## Declarations
 

@@ -13,6 +13,7 @@ await session(async ({ request, notify }) => {
   const { result } = await request("init 😀", "initialize", params);
   assert.deepEqual(result.capabilities, {
     positionEncoding: "utf-16",
+    documentFormattingProvider: true,
     textDocumentSync: { openClose: true, change: 2, save: { includeText: true } },
   });
   notify("initialized", {});

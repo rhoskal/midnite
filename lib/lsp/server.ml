@@ -22,7 +22,8 @@ let initialize =
   in
   let capabilities =
     ServerCapabilities.create ~positionEncoding:UTF16
-      ~textDocumentSync:(`TextDocumentSyncOptions sync) ()
+      ~textDocumentSync:(`TextDocumentSyncOptions sync)
+      ~documentFormattingProvider:(`Bool true) ()
   in
   let serverInfo = ServerInfo.create ~name:"midnite" () in
   InitializeResult.create ~capabilities ~serverInfo ()
@@ -39,6 +40,22 @@ let decode (request : Jsonrpc.Request.t) =
       Lsp.Client_request.of_jsonrpc
         { request with params = Some (`Assoc fields) }
   | _ -> Lsp.Client_request.of_jsonrpc request
+
+(* The formatter verifies the whole result and owns whitespace, including
+   significant spaces in strings. Never apply the client's generic trimming. *)
+let format documents uri =
+  let ( let* ) = Option.bind in
+  let* document = Documents.find documents uri in
+  let source = Lsp.Text_document.text document.contents in
+  let filename = Option.value document.path ~default:document.uri in
+  match Formatter.format ~filename source with
+  | Error _ -> None
+  | Ok text when text = source -> Some []
+  | Ok newText ->
+      let* range =
+        Documents.range document { start = 0; stop = String.length source }
+      in
+      Some [ TextEdit.create ~range ~newText ]
 
 let request state (request : Jsonrpc.Request.t) =
   let open Jsonrpc.Response in
@@ -61,6 +78,12 @@ let request state (request : Jsonrpc.Request.t) =
             reply (Initializing params.capabilities) method_ initialize
           else reject InvalidRequest "The server is already initialized"
       | Ok (E Shutdown) -> reply Shut_down Shutdown ()
+      | Ok (E (TextDocumentFormatting params as method_)) -> (
+          match state with
+          | Ready session ->
+              reply state method_
+                (format session.documents params.textDocument.uri)
+          | _ -> reject ServerNotInitialized "The server is not ready")
       | Ok _ -> reject MethodNotFound ("Unsupported method: " ^ request.method_)
       )
 

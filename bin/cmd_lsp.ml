@@ -21,6 +21,9 @@ let cmd =
          when a file is opened, saved or closed, using unsaved text for \
          imports. Report compiler errors and lint warnings without running the \
          program or writing any files.";
+      `P
+        "Format the current document on request, as with $(b,midnite fmt \
+         --stdin). Formatting does not require the program to type check.";
     ]
   in
   let exits =
