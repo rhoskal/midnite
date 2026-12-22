@@ -47,15 +47,15 @@ type Exit =
 ## handle Cli.arguments() with | Cli.arguments() -> [] end == []
 ## ```
 effect Arguments =
-  ## The command's arguments in order, without the source file or options
-  ## of `midnite run`. Use `--` before arguments that begin with `-`:
-  ## `midnite run greet.nite -- --name Ada` gives `["--name", "Ada"]`.
-  ##
-  ## ```
-  ## handle Cli.arguments() with
-  ##   | Cli.arguments() -> ["--name", "Ada"]
-  ##   end == ["--name", "Ada"]
-  ## ```
+    ## The command's arguments in order, without the source file or options
+    ## of `midnite run`. Use `--` before arguments that begin with `-`:
+    ## `midnite run greet.nite -- --name Ada` gives `["--name", "Ada"]`.
+    ##
+    ## ```
+    ## handle Cli.arguments() with
+    ##   | Cli.arguments() -> ["--name", "Ada"]
+    ##   end == ["--name", "Ada"]
+    ## ```
     fun arguments() : List<String>
 end
 

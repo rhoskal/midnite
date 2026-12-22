@@ -14,16 +14,16 @@ module Clock exposing
 ## let read = Clock.now in handle read() with | Clock.now() -> 42 end == 42
 ## ```
 effect Read =
-  ## Milliseconds since 1970-01-01 00:00:00 UTC, the Unix epoch.
-  ## The wall clock can move backwards. Use `Task.sleep` or `Task.timeout`
-  ## to wait for a duration.
-  ##
-  ## To get an instant, import `Timestamp` and write
-  ## `Clock.now() |> Timestamp.from_unix_milliseconds()`. A handler can
-  ## supply any `Int`, even one outside the range of `Timestamp`.
-  ##
-  ## ```
-  ## handle Clock.now() div 1000 with | Clock.now() -> 2500 end == 2
-  ## ```
+    ## Milliseconds since 1970-01-01 00:00:00 UTC, the Unix epoch.
+    ## The wall clock can move backwards. Use `Task.sleep` or `Task.timeout`
+    ## to wait for a duration.
+    ##
+    ## To get an instant, import `Timestamp` and write
+    ## `Clock.now() |> Timestamp.from_unix_milliseconds()`. A handler can
+    ## supply any `Int`, even one outside the range of `Timestamp`.
+    ##
+    ## ```
+    ## handle Clock.now() div 1000 with | Clock.now() -> 2500 end == 2
+    ## ```
     fun now() : Int
 end

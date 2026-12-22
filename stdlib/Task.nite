@@ -39,12 +39,12 @@ foreign effect Concurrent
 ## handle Task.sleep(100) with | Task.sleep(_) -> Unit end == Unit
 ## ```
 effect Wait =
-  ## Wait for `milliseconds` without holding up other jobs. A value of
-  ## zero or less asks for no delay.
-  ##
-  ## ```
-  ## Task.simulate(fn () -> Task.sleep(100)) == Unit
-  ## ```
+    ## Wait for `milliseconds` without holding up other jobs. A value of
+    ## zero or less asks for no delay.
+    ##
+    ## ```
+    ## Task.simulate(fn () -> Task.sleep(100)) == Unit
+    ## ```
     fun sleep(milliseconds : Int) : Unit
 end
 

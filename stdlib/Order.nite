@@ -38,13 +38,13 @@ type Order =
 ##  in earlier('z', ~other = 'a')) == 'a'
 ## ```
 constraint Comparable<a> =
-  ## Compare two values of the same type. An `Equal` result means they
-  ## count as one key in a map or one element in a set.
-  ##
-  ## ```
-  ## Order.compare("ab", ~other = "a") == Order.Greater
-  ## Order.compare(0.0 /. 0.0, ~other = 0.0 /. 0.0) == Order.Equal
-  ## Order.compare(1.0, ~other = 0.0 /. 0.0) == Order.Less
-  ## ```
+    ## Compare two values of the same type. An `Equal` result means they
+    ## count as one key in a map or one element in a set.
+    ##
+    ## ```
+    ## Order.compare("ab", ~other = "a") == Order.Greater
+    ## Order.compare(0.0 /. 0.0, ~other = 0.0 /. 0.0) == Order.Equal
+    ## Order.compare(1.0, ~other = 0.0 /. 0.0) == Order.Less
+    ## ```
     fun compare(value : a, ~other : a) : Order
 end

@@ -44,16 +44,16 @@ type Error =
 ##   end == Ok("Ada")
 ## ```
 effect Read =
-  ## The next line of UTF-8 text without its `\n` or `\r\n`.
-  ##
-  ## A blank line gives `Ok("")`. A last line needs no newline. Once no
-  ## text remains the answer is `Err(Console.EndOfInput)`.
-  ##
-  ## ```
-  ## handle Console.read_line() with
-  ##   | Console.read_line() -> Err(Console.EndOfInput)
-  ##   end /= Ok("")
-  ## ```
+    ## The next line of UTF-8 text without its `\n` or `\r\n`.
+    ##
+    ## A blank line gives `Ok("")`. A last line needs no newline. Once no
+    ## text remains the answer is `Err(Console.EndOfInput)`.
+    ##
+    ## ```
+    ## handle Console.read_line() with
+    ##   | Console.read_line() -> Err(Console.EndOfInput)
+    ##   end /= Ok("")
+    ## ```
     fun read_line() : Result<String, Error>
 end
 
@@ -68,12 +68,12 @@ end
 ##   end == Pair(Ok(Unit), ["hi"])
 ## ```
 effect Write =
-  ## Write `text` followed by a newline, or give the reason the write failed.
-  ##
-  ## ```
-  ## handle Console.write_line("hi") with
-  ##   | Console.write_line(_) -> Err(Console.OutputClosed)
-  ##   end == Err(Console.OutputClosed)
-  ## ```
+    ## Write `text` followed by a newline, or give the reason the write failed.
+    ##
+    ## ```
+    ## handle Console.write_line("hi") with
+    ##   | Console.write_line(_) -> Err(Console.OutputClosed)
+    ##   end == Err(Console.OutputClosed)
+    ## ```
     fun write_line(text : String) : Result<Unit, Error>
 end
