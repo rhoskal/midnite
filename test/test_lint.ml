@@ -144,7 +144,11 @@ main = (fn (_, _) -> 1)(2, 3)|});
       ( "library",
         [
           test_case "the embedded standard library is clean" `Quick (fun () ->
-              check int "findings" 0
-                (List.length (library_findings Standard_library.modules)));
+              let describe (f : Lint.finding) =
+                Common.Location.to_string f.diagnostic.location
+                ^ ": " ^ f.diagnostic.message
+              in
+              check (list string) "findings" []
+                (List.map describe (library_findings Standard_library.modules)));
         ] );
     ]

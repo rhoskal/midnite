@@ -18,7 +18,7 @@ shows the types: `double` takes and returns an `Int`, and `main` is a
 `List<Int>`. In the compiler repository, use `just run` in place of `midnite`.
 
 - **Writing code:** [Source text](#source-text) · [Formatting](#formatting-source-files) ·
-  [Declarations](#declarations) ·
+  [Linting](#linting-source-files) · [Declarations](#declarations) ·
   [Expressions](#expressions) · [Functions as values](#functions-as-values) ·
   [Operators](#operators) · [Pipes](#the-pipe-operator)
 - **Data:** [Types and literals](#types-and-literals) · [Type declarations](#type-declarations) ·
@@ -108,6 +108,26 @@ Replacement is atomic **per file**, not across a project. If publication
 fails partway through, already replaced files are reported and stay
 formatted. For unsaved editor buffers use `--stdin` rather than writing
 to a file another process may be editing.
+
+### Linting source files
+
+Run `midnite lint` in a project, or name files and directories as with
+[`midnite fmt`](#formatting-source-files), for example `midnite lint src/Main.nite test`.
+Lint type checks each selected file and its imports, but reports suggestions
+only for selected files. It doesn't run code or change files.
+
+- `predicate-suffix`: end a [predicate](#predicates) name in `?`. For example,
+  rename `fun even(n) = n mod 2 == 0` to `fun even?(n) = n mod 2 == 0` and
+  update its uses. Lint checks the inferred result of each named function,
+  including local functions, operations and constraint members. `Bool` counts
+  even with effects; `Option<Bool>` and `(Int) -> Bool` don't.
+- `unused-parameter`: use each positional parameter of a `fun` or `fn`, or
+  write `_` to ignore it, as in `fun first(x, _) = x`. An unused
+  [named parameter](#named-arguments) is a compiler error instead.
+
+Lint is silent on success (exit 0). It reports all findings on standard
+error in file and source order (exit 1). If any file can't be read or
+checked, lint still checks independent files and exits 123.
 
 ## Declarations
 

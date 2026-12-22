@@ -79,6 +79,7 @@ With [Midnite](https://github.com/rhoskal/midnite) and Node.js on your
 | `midnite check src/Greeting.nite` | Show the inferred type of `hello` |
 | `midnite fmt` | Format the project in place |
 | `midnite fmt --check` | Check the layout without changing any files |
+| `midnite lint` | Check predicate names and unused parameters |
 | `midnite test` | Run the tests and documentation examples |
 
 ## Naming conventions

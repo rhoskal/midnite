@@ -35,7 +35,7 @@
 (rule
  (alias runtest)
  (deps
-  ; fmt rejects symbolic and multiple hard links, including sandbox links.
+  ; fmt and lint reject symbolic and multiple hard links, including sandbox links.
   (sandbox none)
   (glob_files %{project_root}/stdlib/*.nite)
   (source_tree Library)
@@ -43,7 +43,9 @@
  (action
   (chdir
    %{workspace_root}
-   (run %{bin:midnite} fmt --check stdlib test/Library test/Support))))
+   (progn
+    (run %{bin:midnite} fmt --check stdlib test/Library test/Support)
+    (run %{bin:midnite} lint test/Library test/Support)))))
 
 (rule
  (alias runtest)
