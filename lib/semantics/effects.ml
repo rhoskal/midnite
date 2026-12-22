@@ -403,7 +403,8 @@ let additional scheme (output, except) groups =
    by the first call. A finite cap supplies an input allowance only if
    varying the input cannot vary any output. Never use the display of a
    generic signature to specialize a value. *)
-let specialize (name : string Frontend.Ast.located) scheme =
+let specialize scheme =
+  let exception Undecided in
   let choose id =
     let bounds = List.assoc id scheme.bounds in
     if not (List.mem id scheme.inputs) then bounds.required
@@ -414,23 +415,13 @@ let specialize (name : string Frontend.Ast.located) scheme =
                (fun path -> additional scheme path groups = [])
                (contributions scheme id) ->
           groups
-      | _ ->
-          (* Show one choice, using just the effects the definition requires. *)
-          let least id = (List.assoc id scheme.bounds).required in
-          let example = with_requirements least scheme.ty in
-          Diagnostics.fail name.location
-            ~hint:
-              (Printf.sprintf
-                 "try `%s : %s = …`, or use `fun` if the effects should vary \
-                  from call to call"
-                 name.node
-                 (Types.printer [ example ] example))
-            (Printf.sprintf
-               "Midnite can't tell which effects to allow for the callback in \
-                `%s`"
-               name.node)
+      | _ -> raise Undecided
   in
-  plain (with_requirements choose scheme.ty)
+  try Ok (plain (with_requirements choose scheme.ty))
+  with Undecided ->
+    (* One possible annotation, not a choice to make on the user's behalf. *)
+    let least id = (List.assoc id scheme.bounds).required in
+    Error (with_requirements least scheme.ty)
 
 (* Preserve written names. Keep fresh effect variables distinct from each
    other and from the variables of the ordinary type. *)
@@ -778,12 +769,7 @@ let finish ?initializing ~parent scope declarations =
           (fun limit -> introduced [ name.node ] limit.parameter)
           scope.given
       in
-      let scheme =
-        { scheme with owners; limits; parameters; captured; bounds }
-      in
-      match initializing with
-      | None -> scheme
-      | Some (name, _) -> specialize name scheme)
+      { scheme with owners; limits; parameters; captured; bounds })
     names schemes
 
 let close ~parent scope declarations =
@@ -804,3 +790,4 @@ let close ~parent scope declarations =
 
 let initialize ~parent ~hint scope name ty =
   List.hd (finish ~initializing:(name, hint) ~parent scope [ (name, ty) ])
+  |> specialize

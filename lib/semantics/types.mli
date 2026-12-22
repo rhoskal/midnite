@@ -34,6 +34,9 @@ type need =
       (** Its values have an order. A type with an order has [Eq] as well. *)
   | Custom of string  (** A constraint declared in Midnite, by name. *)
 
+val constraint_name : need -> string
+(** The name of a built-in or declared constraint in a signature. *)
+
 type row = { id : Requirements.variable; level : int }
 (** A requirement to be inferred. Like an ordinary variable it lives at the
     level of the declaration it belongs to. *)

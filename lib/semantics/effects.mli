@@ -94,10 +94,11 @@ val initialize :
   scope ->
   string Frontend.Ast.located ->
   Types.t ->
-  scheme
-(** Check a top-level value. It must have no open requirement parameters and its
-    initialization must be pure. [hint] suggests how to supply a missing group.
-*)
+  (scheme, Types.t) result
+(** Check that initializing a top-level value is pure. [hint] suggests how to
+    supply a missing group. If the definition leaves a callback's requirements
+    undecided, [Error example] gives a possible annotation with the least
+    required groups. Only [Ok] supplies a scheme to bind. *)
 
 val pure_locals : scope -> Location.t list
 (** After closing all declarations in a file, the name locations of local

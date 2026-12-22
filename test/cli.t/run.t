@@ -1559,15 +1559,29 @@ A conflicting import points back to the name the first import brought in.
   hint: leave it out of this list and write `Float.to_string` for this one
   midnite: could not compile clash.nite
 
-A comparison of a type that nothing in the program settles, with what to write.
+If the signature promises any type, show the constraint the comparison needs.
+
+  $ cat > same.nite <<'EOF'
+  > fun same(left : a, right : a) = left == right
+  > EOF
+  $ midnite check same.nite 2> same.txt
+  [123]
+  $ grep . same.txt
+  same.nite:1:33: error: `a` can be any type, but `==` needs `Eq`
+   1 | fun same(left : a, right : a) = left == right
+     |                                 ^^^^
+  hint: add `where a : Eq` to the signature of `same`
+  midnite: could not compile same.nite
+
+If the type is unknown, show an annotation for one side instead.
 
   $ midnite run compare.nite
-  compare.nite:1:11: error: `==` needs to know the type of what it compares, but nothing in `main` says what `a` is in `Option<a>`
+  compare.nite:1:11: error: `==` needs a type for `a` in `Option<a>`
   
    1 | main = if None == None then 1 else 0
      |           ^^^^
   
-  hint: use `match` instead of comparing, or compare with a value whose type is known
+  hint: give one side a type, for example `x : Option<Int> = None`, or use `match` instead
   
   midnite: could not compile compare.nite
   [123]
@@ -1600,29 +1614,28 @@ with `::` or with a name to cover the longer ones.
   midnite: could not compile rest.nite
   [123]
 
-An empty list on its own does not say what it is a list of, and a value has
-one type.
+An empty list at the top level needs an element type.
 
   $ midnite run empty.nite
-  empty.nite:1:1: error: `empty` is a List<a>, but nothing says what `a` is
+  empty.nite:1:1: error: the empty list `empty` needs an element type
   
    1 | empty = []
      | ^^^^^
   
-  hint: a value has one type: annotate it, as in `empty : List<Int> = …`, or write `[]` where it is needed
+  hint: try `empty : List<Int> = []`, or write `[]` where you need it
   
   midnite: could not compile empty.nite
   [123]
 
-A type that carries a function cannot be tested for being equal.
+Equality is unavailable even if only one constructor can hold a function.
 
   $ midnite run handlers.nite
-  handlers.nite:3:45: error: `==` cannot compare functions, but this is a Handler, which holds one
+  handlers.nite:3:45: error: `==` can't compare values of type `Handler`
   
    3 | fun same(a : Handler, b : Handler) : Bool = a == b
      |                                             ^
   
-  hint: the constructor `Handler` of `Handler` carries a function, and two functions cannot be tested for being the same
+  hint: the `Handler` constructor can hold functions; compare their results instead
   
   midnite: could not compile handlers.nite
   [123]

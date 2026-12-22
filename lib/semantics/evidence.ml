@@ -130,10 +130,12 @@ let resolve pending instances ~mention =
                  sibling's signature but not in the signature of this caller. *)
               Diagnostics.fail at
                 ~hint:
-                  "annotate a parameter or the result so that the caller can \
-                   supply the implementation"
+                  "add a type annotation to the value that needs this \
+                   implementation"
                 (Printf.sprintf
-                   "nothing in `%s` says which implementation to use" owner))
+                   "Midnite can't tell which implementation of `%s` to use in \
+                    `%s`"
+                   (constraint_name need) owner))
       | (Int | Float | Char | String) when need = Comparable -> Primitive
       | known ->
           let name, args = head known in

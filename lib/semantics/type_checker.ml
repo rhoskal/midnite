@@ -376,12 +376,6 @@ type env = {
           constructor. The backend reads by place. *)
 }
 
-let constraint_name (need : Types.need) =
-  match need with
-  | Eq -> "Eq"
-  | Comparable -> "Comparable"
-  | Custom name -> name
-
 (* What to call a type that is not known, except for what it has to be able
    to do. *)
 let in_words ty =
@@ -2283,51 +2277,36 @@ let infinite_type (at : Location.t) variable ty =
        "this would need a type that contains itself: `%s` would have to be `%s`"
        (show variable) (show ty))
 
-let same_question = "two functions cannot be tested for being the same"
-
-(* Why the declared type [name] has no [==]: what [holds] says, in words. A
-   type whose constructors the file cannot name is not explained by them. *)
+(* Only some constructors may hold a function. Don't claim this value does,
+   or name a constructor the file can't see. *)
 let holder_reason env name { constructor; inside } =
   match (Names.find name env.types, inside) with
   | { sealed = true; _ }, _ ->
-      Printf.sprintf "a value of `%s` holds a function, and %s" name
-        same_question
-  | _, None ->
-      Printf.sprintf "the constructor `%s` of `%s` carries a function, and %s"
-        constructor name same_question
+      Printf.sprintf
+        "`%s` can hold a function, and functions don't support equality" name
   | _, Some other ->
       Printf.sprintf
-        "the constructor `%s` of `%s` carries a value of `%s`, which holds a \
-         function, and %s"
-        constructor name other same_question
-
-(* Why a type variable whose signature says [Eq] cannot be put in order. *)
-let only_eq_reason name =
-  Printf.sprintf
-    "`%s : Eq` says that values of type `%s` can be tested for being equal, \
-     not that they have an order; write `%s : Comparable`, which says both"
-    name name name
-
-(* What the written constraints do not promise, and what to add to the
-   signature. A declared constraint implies neither equality nor order. *)
-let missing_constraint env name held (need : Types.need) =
-  match need with
-  | Comparable when Types.covers held Eq -> only_eq_reason name
-  | Custom _ -> where_advice env name need
-  | (Eq | Comparable) when held <> [] -> where_advice env name need
-  | Eq ->
+        "the `%s` constructor can contain a value of type `%s`, which can hold \
+         a function"
+        constructor other
+  | { readable = Several; _ }, None ->
       Printf.sprintf
-        "`%s` is a type variable%s, so it can stand for any type, even a \
-         function; to leave functions out, %s"
-        name (of_owner env name)
-        (where_advice env name need)
-  | Comparable ->
+        "the `%s` constructor can hold a function; use `match` to check which \
+         constructor you have"
+        constructor
+  | _, None ->
       Printf.sprintf
-        "`%s` is a type variable%s, so it can stand for any type; %s, or write \
-         `Int` or `Float` instead of `%s`"
-        name (of_owner env name)
-        (where_advice env name need)
-        name
+        "the `%s` constructor can hold functions; compare their results instead"
+        constructor
+
+(* Comparable includes Eq, so replace that constraint rather than adding one. *)
+let missing_constraint env name held need =
+  if need = Comparable && Types.covers held Eq then
+    Printf.sprintf
+      "replace `%s : Eq` with `%s : Comparable` to allow both equality and \
+       ordering"
+      name name
+  else where_advice env name need
 
 (* A missing prerequisite can be on a part of the type being checked, not
    necessarily on the type itself. *)
@@ -2338,7 +2317,7 @@ let unmet_reason env (need : Types.need) lacking =
   | Eq, Named (name, _) ->
       Option.map (holder_reason env name)
         (Names.find name env.types).holds_function
-  | Eq, _ -> Some same_question
+  | Eq, _ -> Some "functions don't support equality"
   | (Comparable | Custom _), _ ->
       Some
         (Printf.sprintf "there is no implementation of `%s` for `%s`"
@@ -2365,17 +2344,15 @@ let unmet_hint env ~expected ~actual
         None
     | _ -> reason
   else
-    let has_to_be =
-      Printf.sprintf "`%s` has to be `%s`"
+    let required =
+      Printf.sprintf "`%s` needs `%s`"
         (printer_for [ expected; actual ] needed_by)
         (constraint_name need)
     in
     Some
       (match reason with
-      | Some reason when need <> missing ->
-          Printf.sprintf "%s; %s" has_to_be reason
-      | Some reason -> Printf.sprintf "%s, but %s" has_to_be reason
-      | None -> has_to_be)
+      | Some reason -> required ^ "; " ^ reason
+      | None -> required)
 
 (* Whether two values of the declared type [name] can be tested for being
    equal, provided the types it is applied to can. *)
@@ -2486,6 +2463,30 @@ let rec obstacle env ty =
    comparison [op] cannot work on. *)
 let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
   let symbol = Ast.binary_op_symbol op in
+  let cannot_compare hint =
+    Diagnostics.fail operand.location ~hint
+      (Printf.sprintf "`%s` can't compare values of type `%s`" symbol
+         (Types.printer [ ty ] ty))
+  in
+  let needs_constraint name held need =
+    let message =
+      match resolve ty with
+      | Variable _ ->
+          let promise =
+            match held with
+            | [] -> "can be any type"
+            | _ -> "has " ^ listed (List.map constraint_name held)
+          in
+          Printf.sprintf "`%s` %s, but `%s` needs `%s`" name promise symbol
+            (constraint_name need)
+      | _ ->
+          Printf.sprintf "`%s` needs `%s : %s` to compare `%s` values" symbol
+            name (constraint_name need) (Types.printer [ ty ] ty)
+    in
+    Diagnostics.fail operand.location
+      ~hint:(missing_constraint env name held need)
+      message
+  in
   match (rule_of op, resolve ty, obstacle env ty) with
   | Ordering, ((Named _ | Function _) as known), _ -> (
       match
@@ -2535,52 +2536,21 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
       (* Whether two functions are the same has no answer that every backend
          would agree on, so the question cannot be asked. *)
       Diagnostics.fail operand.location
-        ~hint:
-          "two functions cannot be tested for being the same; to compare what \
-           a function returns, call it first"
-        (Printf.sprintf "`%s` cannot compare functions, but this is %s" symbol
-           (a ty))
+        ~hint:"call the function first if you want to compare its result"
+        (Printf.sprintf "this has type `%s`, and `%s` can't compare functions"
+           (Types.printer [ ty ] ty) symbol)
   | Equality, _, Some A_function ->
-      Diagnostics.fail operand.location
-        ~hint:(same_question ^ ", so neither can two values that hold one")
-        (Printf.sprintf
-           "`%s` cannot compare functions, but this is %s, which holds one"
-           symbol (a ty))
+      cannot_compare
+        "this type can hold functions; compare their results instead"
   | Equality, _, Some (A_holder (name, holds)) ->
-      Diagnostics.fail operand.location
-        ~hint:(holder_reason env name holds)
-        (Printf.sprintf
-           "`%s` cannot compare functions, but this is %s, which holds one"
-           symbol (a ty))
+      cannot_compare (holder_reason env name holds)
   | ( Ordering,
       Variable { contents = Rigid ({ spelling = name; _ }, _, stated) },
       _ )
     when not (Types.covers stated Comparable) ->
-      (* A type variable is a promise to the callers, and what the type can do
-         is part of the promise: the signature has to state it. *)
-      Diagnostics.fail operand.location
-        ~hint:(missing_constraint env name stated Comparable)
-        (Printf.sprintf
-           "`%s` needs a type that implements `Comparable`, but this is %s"
-           symbol (a ty))
-  | Equality, known, Some (A_type_variable (name, held)) ->
-      Diagnostics.fail operand.location
-        ~hint:(missing_constraint env name held Eq)
-        (match known with
-        | _ when held <> [] ->
-            Printf.sprintf
-              "`%s` needs `Eq`, but the constraints on `%s` do not include it"
-              symbol name
-        | Variable _ ->
-            Printf.sprintf
-              "`%s` cannot compare functions, but this is %s, which can stand \
-               for one"
-              symbol (a ty)
-        | _ ->
-            Printf.sprintf
-              "`%s` cannot compare functions, but this is %s, and `%s` can \
-               stand for one"
-              symbol (a ty) name)
+      needs_constraint name stated Comparable
+  | Equality, _, Some (A_type_variable (name, held)) ->
+      needs_constraint name held Eq
   | _ -> ()
 
 (* Unlike the two built-in constraints, a declared one need not hold for
@@ -2599,15 +2569,37 @@ let with_ints ty =
     (Types.unsolved ty);
   Types.printer [ ty ] ty
 
-(* Fail because nothing in the declaration called [owner] says what the type
-   variables [unknown] are, each of which [waiting] asks something of. A
-   function's type comes from its definition alone, so its callers cannot be
-   what settles them. *)
+(* Show only the missing parts, using the names they have in the whole type.
+   Several constraints can ask about the same variable. *)
+let needs_types name show ty variables =
+  let names =
+    List.fold_left
+      (fun names variable ->
+        let name = show variable in
+        if List.mem name names then names else name :: names)
+      [] variables
+    |> List.rev
+  in
+  Printf.sprintf "`%s` needs %s for %s in `%s`" name
+    (if List.length names = 1 then "a type" else "types")
+    (listed names) (show ty)
+
+(* Keep a simple right-hand side in an example annotation. *)
+let example_body (expr : Ast.expr) =
+  match expr.node with
+  | Var name | Constructor name -> name
+  | QualifiedVar name | QualifiedConstructor name -> Ast.qualified_source name
+  | List [] -> "[]"
+  | _ -> "…"
+
+(* A function's type comes from its definition alone. Direct the reader there,
+   not to a call site. *)
 let unsettled (waiting : waiting) unknown ~owner ~is_function =
-  let hint what_to_write =
-    if is_function then
-      Printf.sprintf "how `%s` is called does not count; %s" owner what_to_write
-    else what_to_write
+  let here = if is_function then Printf.sprintf " in `%s`" owner else "" in
+  let variables = List.map fst unknown in
+  let custom (variable, need) show =
+    Printf.sprintf "add a type annotation%s; `%s` must implement `%s`" here
+      (show variable) need
   in
   match waiting.asker with
   | Comparison { op; left; right; compared } ->
@@ -2625,79 +2617,35 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
       in
       let show = Types.printer [ compared ] in
       let message =
-        match rule_of op with
-        | Ordering ->
-            Printf.sprintf
-              "`%s` needs `Comparable`, but nothing in `%s` says what type \
-               these are"
-              symbol owner
-        | (Equality | Fixed _ | In_front | Appended) when partly_known ->
-            let unknown =
-              List.map (fun (variable, _) -> show variable) unknown
+        if partly_known then needs_types symbol show compared variables
+        else
+          let what =
+            match operand_name with
+            | Some name -> Printf.sprintf "`%s`" name
+            | None -> "these values"
+          in
+          Printf.sprintf "`%s` needs `%s`, but the type of %s is unknown" symbol
+            (if rule_of op = Ordering then "Comparable" else "Eq")
+            what
+      in
+      let hint =
+        match custom_requirement unknown with
+        | Some requirement -> custom requirement show
+        | None ->
+            let example = with_ints compared in
+            let annotation =
+              match operand_name with
+              | Some name -> Printf.sprintf "%s : %s" name example
+              | None -> Printf.sprintf "x : %s = %s" example (example_body left)
             in
-            Printf.sprintf
-              "`%s` needs to know the type of what it compares, but nothing in \
-               `%s` says what %s %s in `%s`"
-              symbol owner (listed unknown)
-              (if List.length unknown = 1 then "is" else "are")
-              (show compared)
-        | Equality | Fixed _ | In_front | Appended ->
-            Printf.sprintf
-              "`%s` needs to know the type of what it compares, but nothing in \
-               `%s` says what these are"
-              symbol owner
+            Printf.sprintf "give one side a type%s, for example `%s`%s" here
+              annotation
+              (if partly_known then ", or use `match` instead" else "")
       in
-      Option.iter
-        (fun (variable, need) ->
-          Diagnostics.fail left.location
-            ~hint:
-              (hint
-                 (Printf.sprintf
-                    "use an annotation to choose a type for `%s` in `%s` that \
-                     implements `%s`"
-                    (show variable) (show compared) need))
-            message)
-        (custom_requirement unknown);
-      let example = with_ints compared in
-      let what_to_write =
-        match operand_name with
-        | Some name when partly_known ->
-            Printf.sprintf
-              "write `%s : %s`, for example, or use `match` instead of \
-               comparing"
-              name example
-        | Some name ->
-            Printf.sprintf "write `%s : %s`, for example" name example
-        | None when partly_known ->
-            "use `match` instead of comparing, or compare with a value whose \
-             type is known"
-        | None -> "an annotation has to say, as in `x : Int` on a parameter"
-      in
-      Diagnostics.fail left.location ~hint:(hint what_to_write) message
+      Diagnostics.fail left.location ~hint message
   | Use { name; used_as; _ } ->
       let show = Types.printer [ used_as ] in
-      let names =
-        List.fold_left
-          (fun names (variable, _) ->
-            let name = show variable in
-            if List.mem name names then names else name :: names)
-          [] unknown
-        |> List.rev
-      in
-      let needs_to_know =
-        match unknown with
-        | (_, (Comparable : Types.need)) :: _ -> "which order to use"
-        | (_, Custom name) :: _ ->
-            Printf.sprintf "which implementation of `%s` to use" name
-        | _ -> "the type of what it compares"
-      in
-      let message =
-        Printf.sprintf
-          "`%s` needs to know %s, but nothing in `%s` says what %s %s in `%s`"
-          name.node needs_to_know owner (listed names)
-          (if List.length names = 1 then "is" else "are")
-          (show used_as)
-      in
+      let message = needs_types name.node show used_as variables in
       (* What an annotation could say: the type of the first parameter that
          mentions one of the variables, or else the type of the result. *)
       let mentions ty =
@@ -2714,15 +2662,12 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
       in
       let advice =
         match custom_requirement unknown with
-        | Some (variable, need) ->
-            Printf.sprintf
-              "use an annotation to choose a type for `%s` that implements `%s`"
-              (show variable) need
+        | Some requirement -> custom requirement show
         | None ->
-            Printf.sprintf "an annotation has to say, as in `x : %s`"
+            Printf.sprintf "add a type annotation%s, for example `x : %s`" here
               (with_ints to_annotate)
       in
-      Diagnostics.fail name.location ~hint:(hint advice) message
+      Diagnostics.fail name.location ~hint:advice message
   | Read _ -> invalid_arg "Type_checker: a read that the reads did not settle"
 
 (* How this file writes the function [name] of the module [module_name] of the
@@ -5523,50 +5468,52 @@ let main_is_a_value ~declared_with_fun (defined_at : Location.t) ty =
         "`main` must be a value, not a function"
   | _ -> ()
 
-(* Fail because the definition of the top-level value [name] leaves
-   [variables] in its type, [ty]. A value is never generic, and nothing but
-   its definition decides its type. *)
-let unsettled_value (name : string Ast.located) (body : Ast.expr) ty variables =
+(* A top-level value needs one type. If the ordinary types are known, only
+   the effects of a callback are still open. [ty] includes the requirements
+   that even the smallest choice must keep. *)
+let unsettled_value ~in_example (name : string Ast.located) (body : Ast.expr)
+    variables ty =
   let show = Types.printer [ ty ] in
-  let quoted = List.map (fun ty -> Printf.sprintf "`%s`" (show ty)) variables in
-  let what =
-    match List.rev quoted with
-    | [] | [ _ ] -> String.concat "" quoted ^ " is"
-    | last :: rest ->
-        Printf.sprintf "%s and %s are" (String.concat ", " (List.rev rest)) last
-  in
   let message =
-    Printf.sprintf "`%s` is %s, but nothing says what %s" name.node
-      (describing [ ty ] ty) what
+    match (variables, body.node, resolve ty) with
+    | [], _, _ ->
+        Printf.sprintf
+          "Midnite can't tell which effects to allow for the callback in `%s`"
+          name.node
+    | _, List [], _ when in_example -> "this empty list needs an element type"
+    | _, List [], _ ->
+        Printf.sprintf "the empty list `%s` needs an element type" name.node
+    | _, _, Variable _ ->
+        Printf.sprintf "Midnite can't tell what type `%s` should have" name.node
+    | _ -> needs_types name.node show ty variables
   in
-  Option.iter
-    (fun (variable, need) ->
-      Diagnostics.fail name.location
-        ~hint:
-          (Printf.sprintf
-             "a value has one type: annotate `%s` to choose a type for `%s` \
-              that implements `%s`"
-             name.node (show variable) need)
-        message)
-    (custom_requirement (Types.needs ty));
-  let is_function = match resolve ty with Function _ -> true | _ -> false in
-  let example = with_ints ty in
-  Diagnostics.fail name.location
-    ~hint:
-      (if is_function then
-         Printf.sprintf
-           "a value has one type: annotate it, as in `%s : %s = …`, or declare \
-            it with `fun`, which can work for any type"
-           name.node example
-       else
-         Printf.sprintf
-           "a value has one type: annotate it, as in `%s : %s = …`%s" name.node
-           example
-           (* An empty list is a list of anything only where it is written. *)
-           (match body.node with
-           | List [] -> ", or write `[]` where it is needed"
-           | _ -> ""))
-    message
+  let hint =
+    match custom_requirement (Types.needs ty) with
+    | Some (variable, need) when is_variable variable (resolve ty) ->
+        Printf.sprintf "give `%s` a type that implements `%s`" name.node need
+    | Some (variable, need) ->
+        Printf.sprintf "add a type annotation to `%s`; `%s` must implement `%s`"
+          name.node (show variable) need
+    | None when in_example ->
+        Printf.sprintf
+          "give the value a type with `let x : %s = %s in …` and finish the \
+           example with a Bool"
+          (with_ints ty) (example_body body)
+    | None ->
+        let alternative =
+          match (variables, body.node, resolve ty) with
+          | [], _, Function _ ->
+              ", or use `fun` if the effects should vary from call to call"
+          | _, _, Function _ ->
+              ", or use `fun` to allow different types at each call"
+          | _, List [], _ when name.node <> "main" ->
+              ", or write `[]` where you need it"
+          | _ -> ""
+        in
+        Printf.sprintf "try `%s : %s = %s`%s" name.node (with_ints ty)
+          (example_body body) alternative
+  in
+  Diagnostics.fail name.location ~hint message
 
 (* Work out the types of one group of top-level declarations and bring them
    into scope. A group is one value, or [fun]s that call each other; a value
@@ -5591,13 +5538,28 @@ let check_group env (group : Ast.decl list) : env =
         ~scopes:[] ~are_functions:false;
       if name.node = "main" then
         main_is_a_value ~declared_with_fun:false name.location ty;
-      (match Types.unsolved ty with
-      | [] -> ()
-      | variables -> unsettled_value name body ty variables);
+      let variables = Types.unsolved ty in
+      let undecided =
+        unsettled_value
+          ~in_example:(env.modules.example_of <> None)
+          name body variables
+      in
       let scheme =
-        Effects.initialize ~parent
-          ~hint:(initialization_hint env.modules)
-          env.effects name ty
+        match
+          Effects.initialize ~parent
+            ~hint:(initialization_hint env.modules)
+            env.effects name ty
+        with
+        | Ok scheme when variables = [] -> scheme
+        | Ok scheme -> undecided (Effects.typ scheme)
+        | Error example -> undecided example
+        | exception Diagnostics.Error _ when variables <> [] ->
+            (* Keep the ordinary type error first. Without the requirements
+               we can't show an annotation that would be safe to copy. *)
+            Diagnostics.fail name.location
+              ~hint:"add a type annotation to this definition"
+              (Printf.sprintf "Midnite can't tell what type `%s` should have"
+                 name.node)
       in
       bind_scheme { env with effects = parent } name scheme Stated
   | functions ->

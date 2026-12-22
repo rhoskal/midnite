@@ -1,4 +1,10 @@
 type need = Eq | Comparable | Custom of string
+
+let constraint_name = function
+  | Eq -> "Eq"
+  | Comparable -> "Comparable"
+  | Custom name -> name
+
 type row = { id : Requirements.variable; level : int }
 
 type invocation =
