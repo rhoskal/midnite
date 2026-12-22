@@ -302,6 +302,33 @@ let test_cancel () =
     [ (main, 1) ]
     (finish s (run (job ~delayed:true s)))
 
+let test_checker_failure () =
+  let files : Frontend.Loader.files =
+    { list = (fun _ -> [ "Bad.nite" ]); read = (fun _ -> raise Exit) }
+  in
+  let s = session () in
+  open_ s main "import Bad\nmain = Bad.value";
+  let document =
+    Option.get (Documents.find s.documents (Lsp.Uri.of_path main))
+  in
+  let reader, writer = Unix.pipe ~cloexec:true () in
+  Fun.protect ~finally:(fun () ->
+      Unix.close reader;
+      Unix.close writer)
+  @@ fun () ->
+  let on_failure = function
+    | Exit -> ignore (Unix.write_substring writer "!" 0 1)
+    | exn -> raise exn
+  in
+  Worker.with_worker ~library:[] ~files
+    ~project:(fun _ -> Ok [])
+    ~client ~publish:ignore ~on_failure
+  @@ fun worker ->
+  Worker.document worker ~documents:s.documents (Opened, document);
+  (* The editor is waiting for us. There may never be another input or EOF. *)
+  let ready, _, _ = Unix.select [ reader ] [] [] 3. in
+  check bool "reported before joining the worker" true (ready <> [])
+
 let test_release () =
   let s = session () in
   let texts = Weak.create 100 in
@@ -337,6 +364,8 @@ let () =
           test_case "one library check, separate from applications" `Quick
             test_library_entry;
           test_case "cancel between entries" `Quick test_cancel;
+          test_case "a failed checker reports immediately" `Quick
+            test_checker_failure;
           test_case "release old texts" `Quick test_release;
         ] );
     ]

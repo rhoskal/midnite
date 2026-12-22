@@ -220,7 +220,8 @@ let work t ~sources ~library ~files ~project ~client ~publish =
   in
   loop ()
 
-let with_worker ?sources ~library ~files ~project ~client ~publish run =
+let with_worker ?sources ~library ~files ~project ~client ~publish ~on_failure
+    run =
   let reader, writer = Unix.pipe ~cloexec:true () in
   Fun.protect ~finally:(fun () ->
       Unix.close reader;
@@ -241,7 +242,8 @@ let with_worker ?sources ~library ~files ~project ~client ~publish run =
   in
   let domain =
     Domain.spawn (fun () ->
-        work t ~sources ~library ~files ~project ~client ~publish)
+        try work t ~sources ~library ~files ~project ~client ~publish
+        with exn -> on_failure exn)
   in
   Fun.protect
     ~finally:(fun () ->

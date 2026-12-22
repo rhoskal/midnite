@@ -350,7 +350,7 @@ let synchronize ({ worker; documents; _ } as session)
       Option.iter (Worker.document worker ~documents) event;
       { session with documents }
 
-let run ~library ~files ~project ~input ~output =
+let run ~library ~files ~project ~on_worker_error ~input ~output =
   let writer = Mutex.create () in
   let send packet = Mutex.protect writer (fun () -> Wire.write output packet) in
   let publish message = send (Notification message) in
@@ -377,7 +377,7 @@ let run ~library ~files ~project ~input ~output =
                      root)
             in
             Worker.with_worker ?sources ~library ~files ~project ~client
-              ~publish (fun worker ->
+              ~publish ~on_failure:on_worker_error (fun worker ->
                 loop (Ready { client; documents = Documents.empty; worker }))
         | Ready session, _ -> loop (Ready (synchronize session message))
         | _ -> loop state)

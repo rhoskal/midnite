@@ -8,6 +8,7 @@ val run :
   library:(string * string) list ->
   files:Frontend.Loader.files ->
   project:(string -> (string list, string) result) ->
+  on_worker_error:(exn -> unit) ->
   input:in_channel ->
   output:out_channel ->
   (termination, string) result
@@ -18,6 +19,8 @@ val run :
     inputs only. [project] lists project sources for on-demand searches at
     client workspace roots. Every edit names an open document version. One
     background domain uses [library], [files] and [project] and is joined before
-    returning. The [standardLibrarySources] initialization option selects a
-    separate library source tree for compiler development. Only framed JSON-RPC
-    messages go to [output]. The caller owns both channels. *)
+    returning. On an unexpected exception it calls [on_worker_error] to abort
+    the session even if the protocol domain is blocked reading [input]. The
+    [standardLibrarySources] initialization option selects a separate library
+    source tree for compiler development. Only framed JSON-RPC messages go to
+    [output]. The caller owns both channels. *)

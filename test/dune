@@ -37,7 +37,7 @@
 (test
  (name test_live)
  (modules test_live)
- (libraries frontend standard_library analysis midnite_lsp lsp alcotest))
+ (libraries frontend standard_library analysis midnite_lsp lsp unix alcotest))
 
 (test
  (name test_formatter)

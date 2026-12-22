@@ -10,10 +10,13 @@ val with_worker :
   project:(string -> (string list, string) result) ->
   client:Lsp.Types.ClientCapabilities.t ->
   publish:(Jsonrpc.Notification.t -> unit) ->
+  on_failure:(exn -> unit) ->
   (t -> 'a) ->
   'a
 (** Run the session, cancelling and joining the checker on every exit path.
-    [publish] runs on the worker domain; serialize it with other output. *)
+    [publish] and [on_failure] run on the worker domain. Serialize publications
+    with other output. Report an unexpected exception immediately, not at join.
+*)
 
 val document :
   t -> documents:Documents.t -> Documents.event * Documents.document -> unit

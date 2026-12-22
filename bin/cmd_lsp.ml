@@ -1,11 +1,20 @@
 open Cmdliner
 
+(* The editor can be waiting for a reply while the protocol domain waits for
+   input. Don't wait for shutdown or flush a potentially blocked stdout. *)
+let on_worker_error exn =
+  Fun.protect ~finally:(fun () -> Unix._exit Cmd.Exit.internal_error)
+  @@ fun () ->
+  Printf.eprintf "midnite lsp: checker failed: %s\n%s%!"
+    (Printexc.to_string exn)
+    (Printexc.get_backtrace ())
+
 let run () =
   In_channel.set_binary_mode stdin true;
   Out_channel.set_binary_mode stdout true;
   match
     Midnite_lsp.Server.run ~library:Standard_library.modules ~files:Cli.files
-      ~project:Source_files.project ~input:stdin ~output:stdout
+      ~project:Source_files.project ~on_worker_error ~input:stdin ~output:stdout
   with
   | Ok Normal -> Ok ()
   | Ok Exit_without_shutdown -> exit 1
