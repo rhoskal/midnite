@@ -2791,7 +2791,7 @@ two functions made into one.
    3 | main = numbers.take(2)
      |                ^^^^
   
-  hint: write `List.take(numbers, ~count = …)` or `numbers |> List.take(~count = …)`
+  hint: write `List.take(numbers, ~count = 2)` or `numbers |> List.take(~count = 2)`
   
   midnite: could not compile method.nite
   [123]

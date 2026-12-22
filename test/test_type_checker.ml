@@ -7165,9 +7165,12 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a number is told how a function is called" `Quick
             (hints "write `Int.to_string(n)` or `n |> Int.to_string()`"
                "fun f(n : Int) = n.to_string\nmain = 1");
-          test_case "a value that is not a name is left out of the hint" `Quick
-            (hints "write `List.length(…)` or `… |> List.length()`"
+          test_case "a short list literal fits in the hint" `Quick
+            (hints "write `List.length([1, 2])` or `[1, 2] |> List.length()`"
                "main = [1, 2].length");
+          test_case "a longer expression is left out of the hint" `Quick
+            (hints "write `List.length(…)` or `… |> List.length()`"
+               "main = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].length");
           test_case "a method that takes a function" `Quick
             (rejects "1:28: `xs` is a List<Int>, not a record"
                "fun f(xs : List<Int>) = xs.map(fn (x) -> x + 1)\nmain = 1");
@@ -7177,9 +7180,30 @@ main = outer(Box(step = fn () -> 1))|}
                "fun f(xs : List<Int>) = xs.map(fn (x) -> x + 1)\nmain = 1");
           test_case "a method is told the arguments that have a name" `Quick
             (hints
+               "write `List.take(xs, ~count = 2)` or `xs |> List.take(~count = \
+                2)`"
+               "fun f(xs : List<Int>) = xs.take(2)\nmain = 1");
+          test_case "an argument passed through a pipe keeps its name" `Quick
+            (hints
+               "write `List.take(xs, ~count = n)` or `xs |> List.take(~count = \
+                n)`"
+               "fun f(xs : List<Int>, n : Int) = n |> xs.take()\nmain = 1");
+          test_case "a delayed field read still has the arguments" `Quick
+            (hints
+               "write `List.take(xs, ~count = 2)` or `xs |> List.take(~count = \
+                2)`"
+               "fun f(xs) = let v = xs.take(2) in Pair(v, List.length(xs))\n\
+                main = 1");
+          test_case "don't repeat a literal with the wrong type" `Quick
+            (hints
                "write `List.take(xs, ~count = …)` or `xs |> List.take(~count = \
                 …)`"
-               "fun f(xs : List<Int>) = xs.take(2)\nmain = 1");
+               "fun f(xs : List<Int>) = xs.take(\"many\")\nmain = 1");
+          test_case "don't copy an argument under a different label" `Quick
+            (hints
+               "write `List.take(xs, ~count = …)` or `xs |> List.take(~count = \
+                …)`"
+               "fun f(xs : List<Int>) = xs.take(~other = 2)\nmain = 1");
           test_case "a chain of methods is told the first" `Quick
             (hints "write `List.filter(xs, …)` or `xs |> List.filter(…)`"
                "fun f(xs : List<Int>) =\n\
@@ -7187,8 +7211,7 @@ main = outer(Box(step = fn () -> 1))|}
                 main = 1");
           test_case "a method on a value that is not a name" `Quick
             (hints
-               "write `List.join(…, ~separator = …)` or `… |> \
-                List.join(~separator = …)`"
+               {|write `List.join(["a", "b"], ~separator = ", ")` or `["a", "b"] |> List.join(~separator = ", ")`|}
                "main = [\"a\", \"b\"].join(\", \")");
           test_case "List.range takes an Int, not a list" `Quick
             (has_no_hint "main = [1, 2].range(2)");
@@ -11006,8 +11029,8 @@ main = twice("a")|});
           test_case "a method of a String is told the arguments with a name"
             `Quick
             (hints
-               "write `String.pad_start(text, ~width = …, ~fill = …)` or `text \
-                |> String.pad_start(~width = …, ~fill = …)`"
+               "write `String.pad_start(text, ~width = 3, ~fill = '0')` or \
+                `text |> String.pad_start(~width = 3, ~fill = '0')`"
                "fun f(text : String) = text.pad_start(3, \"0\")\nmain = 1");
           test_case "a slice" `Quick
             (rejects "1:15: the module `String` has no value named `slice`"
@@ -11093,8 +11116,7 @@ main = twice("a")|});
           test_case "a method that splits is told the function and its name"
             `Quick
             (hints
-               "write `String.split(text, ~separator = …)` or `text |> \
-                String.split(~separator = …)`"
+               {|write `String.split(text, ~separator = ",")` or `text |> String.split(~separator = ",")`|}
                "fun f(text : String) = text.split(\",\")\nmain = 1");
           test_case "String.lines" `Quick
             (rejects "1:15: the module `String` has no value named `lines`"
@@ -11728,7 +11750,7 @@ main = [identity, record, "other"]|}
             (rejects "1:1: `main` needs a type for `a` in `List<List<a>>`"
                "main = [[]]");
           test_case "a list of empty lists is only told to annotate" `Quick
-            (hints "try `main : List<List<Int>> = …`" "main = [[]]");
+            (hints "try `main : List<List<Int>> = [[]]`" "main = [[]]");
           test_case "a call that returns an empty list is only told to annotate"
             `Quick
             (hints "try `main : List<Int> = …`"

@@ -288,6 +288,8 @@ type asker =
       effects : Effects.scope;  (** Where the read was written. *)
       value : Ast.expr;
       field : string Ast.located;
+      called_with : Ast.argument list;
+          (** Arguments to keep in a suggested module call, if any. *)
       value_type : Types.t;
           (** The type of [value], which nothing had said at the dot. *)
       result : Types.t;
@@ -2576,13 +2578,20 @@ let needs_types name show ty variables =
     (listed names) (show ty)
 
 (* Keep short expressions in example annotations and calls. *)
-let short_expression (expr : Ast.expr) =
+let rec short_expression (expr : Ast.expr) =
+  let short = expr.location.span.stop - expr.location.span.start <= 24 in
   match expr.node with
   | Int n -> Int64.to_string n
-  | Char c -> Token.char_literal c
+  | Char c when Uchar.to_int c <> Char.code '`' -> Token.char_literal c
+  | String text when short && not (String.contains text '`') ->
+      Token.string_literal text
   | Var name | Constructor name -> name
   | QualifiedVar name | QualifiedConstructor name -> Ast.qualified_source name
   | List [] -> "[]"
+  | List elements when short ->
+      let elements = List.map short_expression elements in
+      if List.mem "…" elements then "…"
+      else "[" ^ String.concat ", " elements ^ "]"
   | _ -> "…"
 
 (* A function's type comes from its definition alone. Direct the reader there,
@@ -2677,27 +2686,44 @@ let library_function env module_name name =
       else found)
     env.modules.imports None
 
-(* How a call of the function [name] is written, as far as the names of its
-   arguments go: [pad(…, ~width = …, ~fill = …)]. [first] is what to write for
-   the first argument, when that is known. *)
-let call_shape ?first name (parameters : parameters) =
+(* [pad(…, ~width = …, ~fill = …)]. Supply the known parts when rewriting
+   a method-style call. *)
+let call_shape ?(values = []) name (parameters : parameters) =
   let written =
-    List.map
-      (fun (parameter, by_name) ->
-        if by_name then Printf.sprintf "~%s = …" parameter else "…")
+    List.mapi
+      (fun i (parameter, by_name) ->
+        let value = Option.value (List.nth_opt values i) ~default:"…" in
+        if by_name then Printf.sprintf "~%s = %s" parameter value else value)
       parameters
   in
-  Printf.sprintf "%s(%s)" name
-    (String.concat ", "
-       (match (first, written) with
-       | Some first, _ :: rest -> first :: rest
-       | _ -> written))
+  Printf.sprintf "%s(%s)" name (String.concat ", " written)
+
+(* These arguments haven't been checked yet. Keep names and simple literals
+   that fit the parameter, without running inference inside a diagnostic. *)
+let method_argument ((name, named), ty) (arg : Ast.argument) =
+  match arg with
+  | (Named (label, _) | Field (label, _)) when (not named) || label.node <> name
+    ->
+      "…"
+  | _ -> (
+      let value = Ast.argument_value arg in
+      match (resolve ty, value.node) with
+      | _, (Var _ | QualifiedVar _)
+      | Int, Int _
+      | Char, Char _
+      | String, String _ ->
+          short_expression value
+      | Char, String text when String.length text <= 4 -> (
+          match characters_of text with
+          | [ c ] -> short_expression { value with node = Char c }
+          | _ -> "…")
+      | _ -> "…")
 
 (* The type of the field that a dot reads in [value], whose type [ty] is known
    at least to its name. The place of the field goes to the backend. [level]
    is where the type variables of the field's type live, if it has any. *)
-let read_field env ~level (value : Ast.expr) (field : string Ast.located) ty :
-    Types.t =
+let read_field env ~level ~called_with (value : Ast.expr)
+    (field : string Ast.located) ty : Types.t =
   let it =
     match value.node with Var name -> Printf.sprintf "`%s`" name | _ -> "this"
   in
@@ -2713,13 +2739,19 @@ let read_field env ~level (value : Ast.expr) (field : string Ast.located) ty :
           _;
         } -> (
         match fst (Types.instantiate ~level (Effects.typ scheme)) with
-        | Function (first :: _, _, _)
+        | Function (first :: rest, _, _)
           when Types.can_unify ~requirements:(requirements env) first ty ->
             let written = short_expression value in
+            let values =
+              if List.compare_lengths rest called_with = 0 then
+                List.map2 method_argument (List.combine after rest) called_with
+              else []
+            in
             Some
               (Printf.sprintf "write `%s` or `%s |> %s`"
-                 (call_shape name parameters ~first:written)
-                 written (call_shape name after))
+                 (call_shape name parameters ~values:(written :: values))
+                 written
+                 (call_shape name after ~values))
         | _ -> None)
     | _ -> None
   in
@@ -2865,10 +2897,11 @@ let settle_reads env ~owners ~are_functions =
   (* The type of the value is known: look the field up in it. *)
   let look_up (waiting : waiting) =
     match waiting.asker with
-    | Read { whole; effects; value; field; value_type; result } ->
+    | Read { whole; effects; value; field; called_with; value_type; result } ->
         let env = { env with effects } in
         let field_type =
-          read_field env ~level:(Effects.level effects) value field value_type
+          read_field env ~level:(Effects.level effects) ~called_with value field
+            value_type
         in
         unify_at env whole ~expected:result ~actual:field_type
           ~otherwise:(fun unmet ->
@@ -4119,8 +4152,10 @@ let check_answer env name state (answer : Ast.expr) ~actual ~expected =
    never decides whether a program is accepted: whoever passes [expected] still
    unifies it with the result, and words the mismatch. It is here for the
    messages, so that an [fn] with the wrong number of parameters, or one
-   written where no function belongs, is reported as that. *)
-let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
+   written where no function belongs, is reported as that. [called_with]
+   lets a field error show a corrected call before its arguments are checked. *)
+let rec infer ?expected ?(called_with = []) (env : env) (expr : Ast.expr) :
+    Types.t =
   let expr = unqualified env expr in
   match expr.node with
   | Int _ -> Int
@@ -4229,6 +4264,7 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
                     effects = env.effects;
                     value;
                     field;
+                    called_with;
                     value_type;
                     result;
                   };
@@ -4236,7 +4272,8 @@ let rec infer ?expected (env : env) (expr : Ast.expr) : Types.t =
             }
             :: !(env.waiting);
           result
-      | _ -> read_field env ~level:env.level value field value_type)
+      | _ -> read_field env ~level:env.level ~called_with value field value_type
+      )
   | Update { constructor; from; changes } ->
       infer_update env expr constructor from changes
   | If (condition, then_branch, else_branch) ->
@@ -4598,6 +4635,13 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
         (* What the call is expected to build says which constructors there
            are to choose from. *)
         unknown_constructor env (Ast.mk callee.location name) ~matched:expected
+    | Access _ ->
+        let called_with =
+          match piped with
+          | None -> arguments
+          | Some value -> Ast.Positional value :: arguments
+        in
+        infer ~called_with env callee
     | _ -> infer env callee
   in
   let not_a_function () =
