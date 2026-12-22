@@ -1,22 +1,22 @@
 module Library.CollectionsTest exposing
-    ( sort_visits_in_input_order
-    , filter_map_visits_in_input_order
-    , update_present
-    , update_missing
-    , nan_last_and_stable
-    , last_nan_value
-    , absent_key
+    ( absent_key
     , empty_map
-    , values_in_key_order
-    , signed_zero_and_nan
-    , nan_membership
-    , non_reflexive_set
-    , remove_nan
+    , filter_map_visits_in_input_order
+    , fuzz_insert_twice
+    , fuzz_last_write_wins
     , fuzz_reverse_twice
     , fuzz_sort_twice
     , fuzz_stable_sort
-    , fuzz_insert_twice
-    , fuzz_last_write_wins
+    , last_nan_value
+    , nan_last_and_stable
+    , nan_membership
+    , non_reflexive_set
+    , remove_nan
+    , signed_zero_and_nan
+    , sort_visits_in_input_order
+    , update_missing
+    , update_present
+    , values_in_key_order
     )
 
 import Map

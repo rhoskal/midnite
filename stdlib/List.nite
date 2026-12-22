@@ -8,31 +8,31 @@
 ## first to last. `List.find` and `List.any?` stop at the first `True`,
 ## and `List.all?` at the first `False`.
 module List exposing
-    ( empty?
-    , length
-    , first
-    , last
+    ( all?
+    , any?
     , at
     , contains?
-    , find
-    , any?
-    , all?
-    , map
+    , drop
+    , empty?
     , filter
     , filter_map
-    , partition
+    , find
+    , first
+    , flatten
     , fold
+    , join
+    , last
+    , length
+    , map
+    , partition
+    , range
+    , reverse
     , sort
     , sort_by
-    , reverse
     , take
-    , drop
-    , flatten
-    , zip
-    , unzip
-    , range
-    , join
     , to_string
+    , unzip
+    , zip
     )
 
 import Char

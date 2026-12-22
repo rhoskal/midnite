@@ -5,15 +5,15 @@
 ## reads a clock or uses the system time zone. The examples also use
 ## `Date`, `Time` and `Timestamp`.
 module TimeZone exposing
-    ( TimeZone
+    ( Error(..)
     , Local(..)
     , Resolution(..)
-    , Error(..)
+    , TimeZone
     , lookup
     , name
-    , version
-    , to_local
     , resolve
+    , to_local
+    , version
     )
 
 import Date exposing (Date)

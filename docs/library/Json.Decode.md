@@ -11,19 +11,19 @@ reader. Readers can check fields in any order and stop at the first
 failure with `<-`.
 
 - `Error`: A syntax failure carries a source location. A reader failure says what was missing, repeated or expected. Each enclosing field or array adds its key or zero-based index as the error comes back up.
+- `Fields`: The members of one object. Only requested keys are checked for duplicates. Each lookup can walk all the members.
+- `array`: Read an array in order. Stop at the first failing element.
+- `bool`: Read only `true` or `false`, not strings or numeric flags.
+- `defaulted`: Use `fallback` only when the key is absent, never when reading failed.
 - `describe`: Show a source position for a syntax error or a path from `$` for a reader error. Quote keys that could look like paths.
 - `expected`: Fail a custom reader. Give the words after "expected". The enclosing readers supply the path.
-- `parse`: Check the whole document with `Json.parse`. Only then call `read` on the top-level value. A syntax error anywhere takes precedence.
-- `text`: Read a string without trimming it or interpreting its contents.
-- `bool`: Read only `true` or `false`, not strings or numeric flags.
+- `fields`: Check once that a value is an object before reading its fields.
 - `int`: Read a signed 64-bit integer. Don't round or accept fractions, exponents or strings, even when they denote whole numbers.
 - `nullable`: Read `null` as `None` and pass any other value to `read`.
-- `array`: Read an array in order. Stop at the first failing element.
-- `Fields`: The members of one object. Only requested keys are checked for duplicates. Each lookup can walk all the members.
-- `fields`: Check once that a value is an object before reading its fields.
-- `required`: Read exactly one occurrence of `key`. All three field readers reject a repeated key before calling `read`, even if the first value is bad.
 - `optional`: Only an absent key gives `None`. A present `null` goes to `read`. Pass a reader that uses `nullable` to accept both absence and `null`.
-- `defaulted`: Use `fallback` only when the key is absent, never when reading failed.
+- `parse`: Check the whole document with `Json.parse`. Only then call `read` on the top-level value. A syntax error anywhere takes precedence.
+- `required`: Read exactly one occurrence of `key`. All three field readers reject a repeated key before calling `read`, even if the first value is bad.
+- `text`: Read a string without trimming it or interpreting its contents.
 
 ## `Error`
 
@@ -45,6 +45,63 @@ its key or zero-based index as the error comes back up.
 Json.Decode.parse("null", Json.Decode.text) == Err(Json.Decode.Expected("a string"))
 Json.Decode.parse("[", Json.Decode.text) ==
   Err(Json.Decode.Syntax(Json.Error(line = 1, column = 2, message = "expected a JSON value")))
+```
+
+## `Fields`
+
+```midnite
+type Fields
+```
+
+The members of one object. Only requested keys are checked for
+duplicates. Each lookup can walk all the members.
+
+```
+(let
+   Ok(user) <- Json.Decode.fields(Json.Object([Pair("name", Json.Text("Sam"))]))
+   Ok(name) <- Json.Decode.required(user, "name", Json.Decode.text)
+   Ok(age) <- Json.Decode.optional(user, "age", Json.Decode.int)
+ in Ok(Pair(name, age))) == Ok(Pair("Sam", None))
+```
+
+## `array`
+
+```midnite
+fun array(value : Json.Value, read : (Json.Value) -> Result<a, Error>) : Result<List<a>, Error>
+```
+
+Read an array in order. Stop at the first failing element.
+
+```
+(let fun names(value) = Json.Decode.array(value, Json.Decode.text) in
+   Json.Decode.parse("[\"Sam\",0]", names) |> Result.map_error(Json.Decode.describe)) ==
+  Err("$[1]: expected a string")
+```
+
+## `bool`
+
+```midnite
+fun bool(value : Json.Value) : Result<Bool, Error>
+```
+
+Read only `true` or `false`, not strings or numeric flags.
+
+```
+Json.Decode.parse("false", Json.Decode.bool) == Ok(False)
+Json.Decode.parse("1", Json.Decode.bool) == Json.Decode.expected("a boolean")
+```
+
+## `defaulted`
+
+```midnite
+fun defaulted(object : Fields, key : String, read : (Json.Value) -> Result<a, Error>, ~fallback : a) : Result<a, Error>
+```
+
+Use `fallback` only when the key is absent, never when reading failed.
+
+```
+(let Ok(settings) <- Json.Decode.fields(Json.Object([])) in
+   Json.Decode.defaulted(settings, "port", Json.Decode.int, ~fallback = 8080)) == Ok(8080)
 ```
 
 ## `describe`
@@ -78,44 +135,16 @@ readers supply the path.
  in Json.Decode.parse("0", port)) == Err(Json.Decode.Expected("a port number"))
 ```
 
-## `parse`
+## `fields`
 
 ```midnite
-fun parse(source : String, read : (Json.Value) -> Result<a, Error>) : Result<a, Error>
+fun fields(value : Json.Value) : Result<Fields, Error>
 ```
 
-Check the whole document with `Json.parse`. Only then call `read` on
-the top-level value. A syntax error anywhere takes precedence.
+Check once that a value is an object before reading its fields.
 
 ```
-Json.Decode.parse("42", Json.Decode.int) == Ok(42)
-Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
-```
-
-## `text`
-
-```midnite
-fun text(value : Json.Value) : Result<String, Error>
-```
-
-Read a string without trimming it or interpreting its contents.
-
-```
-Json.Decode.text(Json.Text(" 42 ")) == Ok(" 42 ")
-Json.Decode.text(Json.int(42)) == Json.Decode.expected("a string")
-```
-
-## `bool`
-
-```midnite
-fun bool(value : Json.Value) : Result<Bool, Error>
-```
-
-Read only `true` or `false`, not strings or numeric flags.
-
-```
-Json.Decode.parse("false", Json.Decode.bool) == Ok(False)
-Json.Decode.parse("1", Json.Decode.bool) == Json.Decode.expected("a boolean")
+Json.Decode.fields(Json.Array([])) == Json.Decode.expected("an object")
 ```
 
 ## `int`
@@ -148,47 +177,33 @@ Json.Decode.nullable(Json.Null, Json.Decode.text) == Ok(None)
 Json.Decode.nullable(Json.Text("Sam"), Json.Decode.text) == Ok(Some("Sam"))
 ```
 
-## `array`
+## `optional`
 
 ```midnite
-fun array(value : Json.Value, read : (Json.Value) -> Result<a, Error>) : Result<List<a>, Error>
+fun optional(object : Fields, key : String, read : (Json.Value) -> Result<a, Error>) : Result<Option<a>, Error>
 ```
 
-Read an array in order. Stop at the first failing element.
+Only an absent key gives `None`. A present `null` goes to `read`.
+Pass a reader that uses `nullable` to accept both absence and `null`.
 
 ```
-(let fun names(value) = Json.Decode.array(value, Json.Decode.text) in
-   Json.Decode.parse("[\"Sam\",0]", names) |> Result.map_error(Json.Decode.describe)) ==
-  Err("$[1]: expected a string")
+(let Ok(user) <- Json.Decode.fields(Json.Object([Pair("name", Json.Null)])) in
+   Json.Decode.optional(user, "name", Json.Decode.text)) ==
+  Err(Json.Decode.Field("name", Json.Decode.Expected("a string")))
 ```
 
-## `Fields`
+## `parse`
 
 ```midnite
-type Fields
+fun parse(source : String, read : (Json.Value) -> Result<a, Error>) : Result<a, Error>
 ```
 
-The members of one object. Only requested keys are checked for
-duplicates. Each lookup can walk all the members.
+Check the whole document with `Json.parse`. Only then call `read` on
+the top-level value. A syntax error anywhere takes precedence.
 
 ```
-(let
-   Ok(user) <- Json.Decode.fields(Json.Object([Pair("name", Json.Text("Sam"))]))
-   Ok(name) <- Json.Decode.required(user, "name", Json.Decode.text)
-   Ok(age) <- Json.Decode.optional(user, "age", Json.Decode.int)
- in Ok(Pair(name, age))) == Ok(Pair("Sam", None))
-```
-
-## `fields`
-
-```midnite
-fun fields(value : Json.Value) : Result<Fields, Error>
-```
-
-Check once that a value is an object before reading its fields.
-
-```
-Json.Decode.fields(Json.Array([])) == Json.Decode.expected("an object")
+Json.Decode.parse("42", Json.Decode.int) == Ok(42)
+Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
 ```
 
 ## `required`
@@ -208,30 +223,15 @@ a repeated key before calling `read`, even if the first value is bad.
  in Json.Decode.parse("{}", name)) == Err(Json.Decode.Field("name", Json.Decode.Missing))
 ```
 
-## `optional`
+## `text`
 
 ```midnite
-fun optional(object : Fields, key : String, read : (Json.Value) -> Result<a, Error>) : Result<Option<a>, Error>
+fun text(value : Json.Value) : Result<String, Error>
 ```
 
-Only an absent key gives `None`. A present `null` goes to `read`.
-Pass a reader that uses `nullable` to accept both absence and `null`.
+Read a string without trimming it or interpreting its contents.
 
 ```
-(let Ok(user) <- Json.Decode.fields(Json.Object([Pair("name", Json.Null)])) in
-   Json.Decode.optional(user, "name", Json.Decode.text)) ==
-  Err(Json.Decode.Field("name", Json.Decode.Expected("a string")))
-```
-
-## `defaulted`
-
-```midnite
-fun defaulted(object : Fields, key : String, read : (Json.Value) -> Result<a, Error>, ~fallback : a) : Result<a, Error>
-```
-
-Use `fallback` only when the key is absent, never when reading failed.
-
-```
-(let Ok(settings) <- Json.Decode.fields(Json.Object([])) in
-   Json.Decode.defaulted(settings, "port", Json.Decode.int, ~fallback = 8080)) == Ok(8080)
+Json.Decode.text(Json.Text(" 42 ")) == Ok(" 42 ")
+Json.Decode.text(Json.int(42)) == Json.Decode.expected("a string")
 ```

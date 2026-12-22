@@ -10,19 +10,19 @@
 ## program.
 module Bitwise exposing
     ( band
+    , bnot
     , bor
     , bxor
-    , bnot
+    , count_ones
+    , count_zeros
+    , hamming_distance
+    , leading_zeros
+    , rotate_left
+    , rotate_right
     , shift_left
     , shift_right
     , shift_right_logical
-    , rotate_left
-    , rotate_right
-    , count_ones
-    , count_zeros
-    , leading_zeros
     , trailing_zeros
-    , hamming_distance
     )
 
 

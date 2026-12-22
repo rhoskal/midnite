@@ -1,13 +1,13 @@
 module Library.TimeTest exposing
     ( every_whole_second
-    , malformed_times
+    , excessive_precision
+    , fuzz_fraction_widths
+    , fuzz_fractional_round_trip
     , invalid_clock_readings
     , invalid_nanoseconds
+    , malformed_times
     , one_nanosecond
     , padded_fraction
-    , excessive_precision
-    , fuzz_fractional_round_trip
-    , fuzz_fraction_widths
     )
 
 import Support.Fuzz as Fuzz

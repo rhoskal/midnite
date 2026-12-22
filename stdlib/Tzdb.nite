@@ -5,12 +5,12 @@
 ## Lookups don't read files or consult the host. Using `Date`, `Time` or
 ## `Timestamp` alone doesn't add these tables to the program.
 module Tzdb exposing
-    ( Snapshot
+    ( Period(..)
+    , Snapshot
+    , periods
     , v2026c
     , v2026f
     , version
-    , Period(..)
-    , periods
     )
 
 import List

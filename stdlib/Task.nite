@@ -8,12 +8,12 @@ module Task exposing
     ( Concurrent(..)
     , Wait(..)
     , both
+    , ensure
     , map
     , race
+    , simulate
     , timeout
     , yield
-    , ensure
-    , simulate
     )
 
 import Option exposing (Option(..))

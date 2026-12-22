@@ -1,26 +1,26 @@
 module Library.JsonTest exposing
-    ( number_spellings_and_repeated_keys
+    ( character_columns
     , compact_round_trip
-    , pretty_round_trip
-    , escapes_and_surrogate_pairs
-    , escaped_text
-    , escaped_object_key
-    , nested_layout
-    , zero_indent
-    , negative_indent
-    , rejects_invalid_documents
-    , rejects_malformed_containers
-    , rejects_bad_strings
-    , rejects_lone_surrogates
-    , rejects_bad_numbers
-    , character_columns
-    , escape_columns
-    , mixed_newlines
-    , end_of_input
     , deepest_object
-    , mixed_nesting_limit
+    , end_of_input
+    , escape_columns
+    , escaped_object_key
+    , escaped_text
+    , escapes_and_surrogate_pairs
     , fuzz_text_round_trip
     , fuzz_unescaped_controls
+    , mixed_nesting_limit
+    , mixed_newlines
+    , negative_indent
+    , nested_layout
+    , number_spellings_and_repeated_keys
+    , pretty_round_trip
+    , rejects_bad_numbers
+    , rejects_bad_strings
+    , rejects_invalid_documents
+    , rejects_lone_surrogates
+    , rejects_malformed_containers
+    , zero_indent
     )
 
 import Json exposing (Value(..))

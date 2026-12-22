@@ -4,10 +4,10 @@
 ## has `Result`, `Ok` and `Err` without an import.
 module Result exposing
     ( Result(..)
-    , with_default
-    , map
     , and_then
+    , map
     , map_error
+    , with_default
     )
 
 

@@ -4,11 +4,11 @@
 ## `*.`, `/.` and `^.`. Converting a `Float` to an `Int` stops the program
 ## if it is infinite or not a number, or the answer does not fit an `Int`.
 module Float exposing
-    ( round
+    ( ceiling
     , floor
-    , ceiling
-    , truncate
+    , round
     , to_string
+    , truncate
     )
 
 

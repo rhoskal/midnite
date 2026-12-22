@@ -5,9 +5,9 @@
 ## `Some` and `None` without an import.
 module Option exposing
     ( Option(..)
-    , with_default
-    , map
     , and_then
+    , map
+    , with_default
     )
 
 

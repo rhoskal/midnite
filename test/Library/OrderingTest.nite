@@ -1,24 +1,24 @@
 module Library.OrderingTest exposing
     ( Relations
-    , leap_day_before_march
-    , earlier_date
-    , sort_dates
     , date_keys
-    , find_leap_day
+    , difference_by_key
     , distinct_instants
-    , stable_by_date
-    , stable_by_time
+    , distinct_sensors
+    , earlier_date
     , equal_instants
+    , find_leap_day
+    , find_nan_reading
+    , leap_day_before_march
+    , left_values_win
+    , nested_comparison
     , one_nanosecond_later
-    , unordered_nan
+    , operand_order
     , reading_with_nan
     , sensor_then_value
-    , find_nan_reading
-    , left_values_win
-    , difference_by_key
-    , distinct_sensors
-    , nested_comparison
-    , operand_order
+    , sort_dates
+    , stable_by_date
+    , stable_by_time
+    , unordered_nan
     )
 
 import Date

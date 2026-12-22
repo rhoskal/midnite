@@ -7,15 +7,15 @@
 ## This API may change. The parser builds a list of all the characters
 ## and a tree of the whole document. Limit the size of untrusted inputs.
 module Json exposing
-    ( Value(..)
-    , Decimal
-    , spelling
-    , int
+    ( Decimal
     , Error(..)
+    , Value(..)
     , describe
+    , int
     , parse
-    , to_string
     , pretty
+    , spelling
+    , to_string
     )
 
 import Char

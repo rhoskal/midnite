@@ -1,20 +1,20 @@
 module Library.TimestampTest exposing
-    ( from_clock
-    , to_milliseconds
-    , fuzz_clock_round_trip
-    , same_instant
-    , leap_day_in_utc
-    , inexact_milliseconds
-    , nanosecond_order
-    , midnight_order
-    , chronological_text
-    , zero_offsets
+    ( chronological_text
+    , clock_outside_calendar
     , every_minute_offset
+    , excessive_precision
+    , from_clock
+    , fuzz_clock_round_trip
+    , inexact_milliseconds
     , invalid_offsets
     , invalid_readings
-    , excessive_precision
-    , clock_outside_calendar
+    , leap_day_in_utc
+    , midnight_order
+    , nanosecond_order
     , offset_outside_calendar
+    , same_instant
+    , to_milliseconds
+    , zero_offsets
     )
 
 import Clock

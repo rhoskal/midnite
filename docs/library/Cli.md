@@ -6,46 +6,12 @@ Programs for the command line.
 Importing the module does not make that call. Write `import Cli` to use
 this module.
 
-- `Program`: A program that keeps its action until it is run.
-- `Exit`: What the command should report when it finishes.
 - `Arguments`: Read the arguments given to a command. A handler can supply them when testing the command with `Cli.run`.
 - `arguments`: The command's arguments in order, without the source file or options of `midnite run`. Use `--` before arguments that begin with `-`: `midnite run greet.nite -- --name Ada` gives `["--name", "Ada"]`.
+- `Exit`: What the command should report when it finishes.
+- `Program`: A program that keeps its action until it is run.
 - `program`: Make a program without calling `start`.
 - `run`: Call the action with the caller's handlers and return its exit as data.
-
-## `Program`
-
-```midnite
-type Program<action>
-```
-
-A program that keeps its action until it is run.
-
-The type of the action says what running it needs. For example, a
-`Cli.Program<() -> Cli.Exit>` needs no operations.
-
-```
-let app : Cli.Program<() -> Cli.Exit> = Cli.program(fn () -> Cli.Success) in Cli.run(app) == Cli.Success
-```
-
-## `Exit`
-
-```midnite
-type Exit =
-  | Success
-  | Failure(String)
-```
-
-What the command should report when it finishes.
-
-`Cli.Success` says nothing and gives status 0. `Cli.Failure(message)`
-writes the message and a newline to standard error and gives status 1.
-Only the exit of a program does this: a `main` of type `Cli.Exit` is
-printed like any other value.
-
-```
-Cli.Failure("stale") /= Cli.Success
-```
 
 ## `Arguments`
 
@@ -76,6 +42,40 @@ of `midnite run`. Use `--` before arguments that begin with `-`:
 handle Cli.arguments() with
   | Cli.arguments() -> ["--name", "Ada"]
   end == ["--name", "Ada"]
+```
+
+## `Exit`
+
+```midnite
+type Exit =
+  | Success
+  | Failure(String)
+```
+
+What the command should report when it finishes.
+
+`Cli.Success` says nothing and gives status 0. `Cli.Failure(message)`
+writes the message and a newline to standard error and gives status 1.
+Only the exit of a program does this: a `main` of type `Cli.Exit` is
+printed like any other value.
+
+```
+Cli.Failure("stale") /= Cli.Success
+```
+
+## `Program`
+
+```midnite
+type Program<action>
+```
+
+A program that keeps its action until it is run.
+
+The type of the action says what running it needs. For example, a
+`Cli.Program<() -> Cli.Exit>` needs no operations.
+
+```
+let app : Cli.Program<() -> Cli.Exit> = Cli.program(fn () -> Cli.Success) in Cli.run(app) == Cli.Success
 ```
 
 ## `program`

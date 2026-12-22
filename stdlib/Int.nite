@@ -5,9 +5,9 @@
 ## answer does not fit stops the program. For operations on the bits of
 ## an `Int`, write `import Bitwise`.
 module Int exposing
-    ( to_float
+    ( to_char
+    , to_float
     , to_string
-    , to_char
     )
 
 import Option exposing (Option(..))

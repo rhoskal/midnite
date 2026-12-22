@@ -11,12 +11,12 @@ running, even after a timeout. Write `import Task` to use this module.
 - `Wait`: Waiting for a length of time. Waiting alone needs no `Task.Concurrent`.
 - `sleep`: Wait for `milliseconds` without holding up other jobs. A value of zero or less asks for no delay.
 - `both`: Call `left` and `right` concurrently. Give their answers in that order, whichever finished first. An `Err` is an answer like any other.
+- `ensure`: Call `job`, then `cleanup`, and give the answer of `job`. Once the job starts, cleanup runs once even on cancellation. An enclosing cancellation waits for cleanup rather than interrupting it. Keep cleanup short.
 - `map`: Apply `f` to each element, with up to `limit` calls in progress at once. A limit of one or less takes one at a time. Give the answers in list order, not necessarily the order of the operations that produced them.
 - `race`: Give the first answer from `left` and `right`, even an `Err` or `None`. Cancel the other job and wait for it to stop before returning. It may have done some work already. Cancellation does not undo it.
+- `simulate`: Run `job` with a deterministic scheduler and simulated time. Answer any other operations inside the job. Nothing waits for real time.
 - `timeout`: Give `Some` of the answer if `job` finishes before the wait, or cancel the job and give `None`. With zero or fewer milliseconds the job never starts. The wait uses `Task.sleep` with the caller's handlers.
 - `yield`: Give other jobs a turn. In a long computation that does not wait for anything else, `Task.yield()` also gives cancellation a chance to stop it.
-- `ensure`: Call `job`, then `cleanup`, and give the answer of `job`. Once the job starts, cleanup runs once even on cancellation. An enclosing cancellation waits for cleanup rather than interrupting it. Keep cleanup short.
-- `simulate`: Run `job` with a deterministic scheduler and simulated time. Answer any other operations inside the job. Nothing waits for real time.
 
 ## `Concurrent`
 
@@ -74,6 +74,20 @@ whichever finished first. An `Err` is an answer like any other.
 Task.simulate(fn () -> Task.both(fn () -> "a", fn () -> 2)) == Pair("a", 2)
 ```
 
+## `ensure`
+
+```midnite
+fun ensure(job : () uses e -> a, cleanup : () uses e -> Unit) uses e : a
+```
+
+Call `job`, then `cleanup`, and give the answer of `job`. Once the job
+starts, cleanup runs once even on cancellation. An enclosing cancellation
+waits for cleanup rather than interrupting it. Keep cleanup short.
+
+```
+Task.simulate(fn () -> Task.ensure(fn () -> 42, Task.yield)) == 42
+```
+
 ## `map`
 
 ```midnite
@@ -100,6 +114,23 @@ have done some work already. Cancellation does not undo it.
 
 ```
 Task.simulate(fn () -> Task.race(fn () -> let Unit = Task.sleep(10) in 1, fn () -> 2)) == 2
+```
+
+## `simulate`
+
+```midnite
+fun simulate(job : () uses Concurrent, Wait -> a) : a
+```
+
+Run `job` with a deterministic scheduler and simulated time. Answer any
+other operations inside the job. Nothing waits for real time.
+
+Ready jobs take turns in queue order, starting on the left. When none
+is ready, time advances to the next timer. Timers due together wake in
+the order they were set. `Task.timeout` starts its wait first.
+
+```
+Task.simulate(fn () -> Task.timeout(fn () -> Task.sleep(5), ~milliseconds = 5)) == None
 ```
 
 ## `timeout`
@@ -132,35 +163,4 @@ anything else, `Task.yield()` also gives cancellation a chance to stop it.
 
 ```
 Task.simulate(Task.yield) == Unit
-```
-
-## `ensure`
-
-```midnite
-fun ensure(job : () uses e -> a, cleanup : () uses e -> Unit) uses e : a
-```
-
-Call `job`, then `cleanup`, and give the answer of `job`. Once the job
-starts, cleanup runs once even on cancellation. An enclosing cancellation
-waits for cleanup rather than interrupting it. Keep cleanup short.
-
-```
-Task.simulate(fn () -> Task.ensure(fn () -> 42, Task.yield)) == 42
-```
-
-## `simulate`
-
-```midnite
-fun simulate(job : () uses Concurrent, Wait -> a) : a
-```
-
-Run `job` with a deterministic scheduler and simulated time. Answer any
-other operations inside the job. Nothing waits for real time.
-
-Ready jobs take turns in queue order, starting on the left. When none
-is ready, time advances to the next timer. Timers due together wake in
-the order they were set. `Task.timeout` starts its wait first.
-
-```
-Task.simulate(fn () -> Task.timeout(fn () -> Task.sleep(5), ~milliseconds = 5)) == None
 ```

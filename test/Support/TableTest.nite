@@ -1,7 +1,7 @@
 module Support.TableTest exposing
-    ( first_difference
+    ( empty
+    , first_difference
     , message
-    , empty
     )
 
 import Support.Table as Table

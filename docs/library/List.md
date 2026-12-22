@@ -10,82 +10,56 @@ A function applied to the elements is called once per element, from
 first to last. `List.find` and `List.any?` stop at the first `True`,
 and `List.all?` at the first `False`.
 
-- `empty?`: Whether the list has no elements.
-- `length`: The number of elements.
-- `first`: The first element, or `None` when the list is empty.
-- `last`: The last element, or `None` when the list is empty.
+- `all?`: Whether `f` is `True` for every element of the list.
+- `any?`: Whether `f` is `True` for an element of the list.
 - `at`: The element at a position, counted from 0, or `None` when the list has no such position.
 - `contains?`: Whether an element of the list is equal to `element`.
-- `find`: The first element that `f` is `True` for, or `None` when there is none.
-- `any?`: Whether `f` is `True` for an element of the list.
-- `all?`: Whether `f` is `True` for every element of the list.
-- `map`: What `f` makes of each element, in the same order.
+- `drop`: The list without its first `count` elements, or the empty list when it has no more.
+- `empty?`: Whether the list has no elements.
 - `filter`: The elements that `f` is `True` for, in the same order.
 - `filter_map`: The values inside the `Some`s that `f` gives back, in order. Skip each `None`.
-- `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
+- `find`: The first element that `f` is `True` for, or `None` when there is none.
+- `first`: The first element, or `None` when the list is empty.
+- `flatten`: The elements of every list, as one list.
 - `fold`: One value made of the whole list. `f` takes the value so far and an element, and gives the next value: it starts with `initial` and the first element, and goes on to the last.
+- `join`: The `String`s of a list as one `String`, with `separator` between each two.
+- `last`: The last element, or `None` when the list is empty.
+- `length`: The number of elements.
+- `map`: What `f` makes of each element, in the same order.
+- `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
+- `range`: The whole numbers from `from` through `through`, both of them included, and the empty list when `from` is above `through`.
+- `reverse`: The same elements, from the last to the first.
 - `sort`: The elements in ascending order. Elements that tie keep their order. For `Float`s, any `NaN`s come last.
 - `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie, and put any `NaN` keys last.
-- `reverse`: The same elements, from the last to the first.
 - `take`: The first `count` elements, or the whole list when it has no more.
-- `drop`: The list without its first `count` elements, or the empty list when it has no more.
-- `flatten`: The elements of every list, as one list.
-- `zip`: The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list.
-- `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
-- `range`: The whole numbers from `from` through `through`, both of them included, and the empty list when `from` is above `through`.
-- `join`: The `String`s of a list as one `String`, with `separator` between each two.
 - `to_string`: The `String` of the characters of a list, in order.
+- `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
+- `zip`: The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list.
 
-## `empty?`
-
-```midnite
-fun empty?(list : List<a>) : Bool
-```
-
-Whether the list has no elements.
-
-```
-List.empty?([])
-not List.empty?([1])
-```
-
-## `length`
+## `all?`
 
 ```midnite
-fun length(list : List<a>) : Int
+fun all?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool
 ```
 
-The number of elements.
+Whether `f` is `True` for every element of the list.
 
 ```
-List.length([1, 2, 3]) == 3
-List.length([]) == 0
+List.all?([1, 2, 3], fn (n) -> n > 0)
+List.all?([], fn (n) -> n > 0)
 ```
 
-## `first`
+## `any?`
 
 ```midnite
-fun first(list : List<a>) : Option<a>
+fun any?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool
 ```
 
-The first element, or `None` when the list is empty.
+Whether `f` is `True` for an element of the list.
 
 ```
-List.first([1, 2, 3]) == Some(1)
-Option.with_default(List.first([]), ~fallback = 0) == 0
-```
-
-## `last`
-
-```midnite
-fun last(list : List<a>) : Option<a>
-```
-
-The last element, or `None` when the list is empty.
-
-```
-List.last([1, 2, 3]) == Some(3)
-Option.with_default(List.last([]), ~fallback = 0) == 0
+List.any?([1, 2, 3], fn (n) -> n > 2)
+not List.any?([], fn (n) -> n > 2)
 ```
 
 ## `at`
@@ -116,56 +90,32 @@ List.contains?([1, 2, 3], ~element = 2)
 not List.contains?([1, 2, 3], ~element = 4)
 ```
 
-## `find`
+## `drop`
 
 ```midnite
-fun find(list : List<a>, f : (a) uses e -> Bool) uses e : Option<a>
+fun drop(list : List<a>, ~count : Int) : List<a>
 ```
 
-The first element that `f` is `True` for, or `None` when there is none.
+The list without its first `count` elements, or the empty list when it has
+no more.
 
 ```
-List.find([1, 2, 3], fn (n) -> n > 1) == Some(2)
-List.find([1, 2, 3], fn (n) -> n > 3) == None
+List.drop([1, 2, 3], ~count = 2) == [3]
+List.drop([1, 2, 3], ~count = 5) == []
+List.drop([1, 2, 3], ~count = 0) == [1, 2, 3]
 ```
 
-## `any?`
+## `empty?`
 
 ```midnite
-fun any?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool
+fun empty?(list : List<a>) : Bool
 ```
 
-Whether `f` is `True` for an element of the list.
+Whether the list has no elements.
 
 ```
-List.any?([1, 2, 3], fn (n) -> n > 2)
-not List.any?([], fn (n) -> n > 2)
-```
-
-## `all?`
-
-```midnite
-fun all?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool
-```
-
-Whether `f` is `True` for every element of the list.
-
-```
-List.all?([1, 2, 3], fn (n) -> n > 0)
-List.all?([], fn (n) -> n > 0)
-```
-
-## `map`
-
-```midnite
-fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
-```
-
-What `f` makes of each element, in the same order.
-
-```
-List.map([1, 2, 3], fn (n) -> n * 2) == [2, 4, 6]
-List.map([1, 2], Int.to_string) == ["1", "2"]
+List.empty?([])
+not List.empty?([1])
 ```
 
 ## `filter`
@@ -194,17 +144,42 @@ List.filter_map(["3", "?", "-2"], String.to_int) == [3, -2]
 List.filter_map(["?"], String.to_int) == []
 ```
 
-## `partition`
+## `find`
 
 ```midnite
-fun partition(list : List<a>, f : (a) uses e -> Bool) uses e : Pair<List<a>, List<a>>
+fun find(list : List<a>, f : (a) uses e -> Bool) uses e : Option<a>
 ```
 
-The elements that `f` is `True` for and the others, as a pair of lists,
-each in the same order.
+The first element that `f` is `True` for, or `None` when there is none.
 
 ```
-List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
+List.find([1, 2, 3], fn (n) -> n > 1) == Some(2)
+List.find([1, 2, 3], fn (n) -> n > 3) == None
+```
+
+## `first`
+
+```midnite
+fun first(list : List<a>) : Option<a>
+```
+
+The first element, or `None` when the list is empty.
+
+```
+List.first([1, 2, 3]) == Some(1)
+Option.with_default(List.first([]), ~fallback = 0) == 0
+```
+
+## `flatten`
+
+```midnite
+fun flatten(lists : List<List<a>>) : List<a>
+```
+
+The elements of every list, as one list.
+
+```
+List.flatten([[1, 2], [], [3]]) == [1, 2, 3]
 ```
 
 ## `fold`
@@ -221,6 +196,98 @@ element, and goes on to the last.
 List.fold([1, 2, 3], fn (sum, n) -> sum + n, ~initial = 0) == 6
 List.fold(["a", "b"], fn (all, s) -> all <> s, ~initial = ">") == ">ab"
 List.fold([], fn (sum, n) -> sum + n, ~initial = 0) == 0
+```
+
+## `join`
+
+```midnite
+fun join(list : List<String>, ~separator : String) : String
+```
+
+The `String`s of a list as one `String`, with `separator` between each
+two.
+
+```
+List.join(["a", "b", "c"], ~separator = ", ") == "a, b, c"
+List.join([], ~separator = ", ") == ""
+```
+
+## `last`
+
+```midnite
+fun last(list : List<a>) : Option<a>
+```
+
+The last element, or `None` when the list is empty.
+
+```
+List.last([1, 2, 3]) == Some(3)
+Option.with_default(List.last([]), ~fallback = 0) == 0
+```
+
+## `length`
+
+```midnite
+fun length(list : List<a>) : Int
+```
+
+The number of elements.
+
+```
+List.length([1, 2, 3]) == 3
+List.length([]) == 0
+```
+
+## `map`
+
+```midnite
+fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
+```
+
+What `f` makes of each element, in the same order.
+
+```
+List.map([1, 2, 3], fn (n) -> n * 2) == [2, 4, 6]
+List.map([1, 2], Int.to_string) == ["1", "2"]
+```
+
+## `partition`
+
+```midnite
+fun partition(list : List<a>, f : (a) uses e -> Bool) uses e : Pair<List<a>, List<a>>
+```
+
+The elements that `f` is `True` for and the others, as a pair of lists,
+each in the same order.
+
+```
+List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
+```
+
+## `range`
+
+```midnite
+fun range(from : Int, ~through : Int) : List<Int>
+```
+
+The whole numbers from `from` through `through`, both of them included, and
+the empty list when `from` is above `through`.
+
+```
+List.range(1, ~through = 4) == [1, 2, 3, 4]
+List.range(4, ~through = 1) == []
+```
+
+## `reverse`
+
+```midnite
+fun reverse(list : List<a>) : List<a>
+```
+
+The same elements, from the last to the first.
+
+```
+List.reverse([1, 2, 3]) == [3, 2, 1]
 ```
 
 ## `sort`
@@ -251,18 +318,6 @@ among keys that tie, and put any `NaN` keys last.
 List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]
 ```
 
-## `reverse`
-
-```midnite
-fun reverse(list : List<a>) : List<a>
-```
-
-The same elements, from the last to the first.
-
-```
-List.reverse([1, 2, 3]) == [3, 2, 1]
-```
-
 ## `take`
 
 ```midnite
@@ -278,44 +333,17 @@ List.take([1, 2, 3], ~count = 0) == []
 List.take([1, 2, 3], ~count = -1) == []
 ```
 
-## `drop`
+## `to_string`
 
 ```midnite
-fun drop(list : List<a>, ~count : Int) : List<a>
+fun to_string(chars : List<Char>) : String
 ```
 
-The list without its first `count` elements, or the empty list when it has
-no more.
+The `String` of the characters of a list, in order.
 
 ```
-List.drop([1, 2, 3], ~count = 2) == [3]
-List.drop([1, 2, 3], ~count = 5) == []
-List.drop([1, 2, 3], ~count = 0) == [1, 2, 3]
-```
-
-## `flatten`
-
-```midnite
-fun flatten(lists : List<List<a>>) : List<a>
-```
-
-The elements of every list, as one list.
-
-```
-List.flatten([[1, 2], [], [3]]) == [1, 2, 3]
-```
-
-## `zip`
-
-```midnite
-fun zip(left : List<a>, right : List<b>) : List<Pair<a, b>>
-```
-
-The first elements of the two lists as a pair, then the second ones, and so
-on to the end of the shorter list.
-
-```
-List.zip([1, 2, 3], ["a", "b"]) == [Pair(1, "a"), Pair(2, "b")]
+List.to_string(['h', 'i']) == "hi"
+List.to_string([]) == ""
 ```
 
 ## `unzip`
@@ -331,43 +359,15 @@ each in the same order.
 List.unzip([Pair(1, "a"), Pair(2, "b")]) == Pair([1, 2], ["a", "b"])
 ```
 
-## `range`
+## `zip`
 
 ```midnite
-fun range(from : Int, ~through : Int) : List<Int>
+fun zip(left : List<a>, right : List<b>) : List<Pair<a, b>>
 ```
 
-The whole numbers from `from` through `through`, both of them included, and
-the empty list when `from` is above `through`.
+The first elements of the two lists as a pair, then the second ones, and so
+on to the end of the shorter list.
 
 ```
-List.range(1, ~through = 4) == [1, 2, 3, 4]
-List.range(4, ~through = 1) == []
-```
-
-## `join`
-
-```midnite
-fun join(list : List<String>, ~separator : String) : String
-```
-
-The `String`s of a list as one `String`, with `separator` between each
-two.
-
-```
-List.join(["a", "b", "c"], ~separator = ", ") == "a, b, c"
-List.join([], ~separator = ", ") == ""
-```
-
-## `to_string`
-
-```midnite
-fun to_string(chars : List<Char>) : String
-```
-
-The `String` of the characters of a list, in order.
-
-```
-List.to_string(['h', 'i']) == "hi"
-List.to_string([]) == ""
+List.zip([1, 2, 3], ["a", "b"]) == [Pair(1, "a"), Pair(2, "b")]
 ```

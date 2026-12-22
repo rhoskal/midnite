@@ -8,21 +8,21 @@
 ## repeated `insert`s.
 module Map exposing
     ( Map
+    , contains?
+    , difference
     , empty
     , empty?
-    , size
-    , get
-    , contains?
-    , insert
-    , remove
-    , update
     , from_list
-    , to_list
-    , keys
-    , values
-    , union
+    , get
+    , insert
     , intersection
-    , difference
+    , keys
+    , remove
+    , size
+    , to_list
+    , union
+    , update
+    , values
     )
 
 import List

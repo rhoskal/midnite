@@ -3,26 +3,26 @@
 ## The text comes first, and every other value is given by name. Everything
 ## here counts characters, and never what a backend stores a `String` in.
 module String exposing
-    ( length
-    , at
-    , take
-    , drop
-    , pad_start
-    , pad_end
-    , to_list
-    , split
-    , replace
-    , trim
-    , trim_start
-    , trim_end
-    , to_upper
-    , to_lower
-    , to_int
-    , to_float
+    ( at
     , contains?
-    , starts_with?
+    , drop
     , ends_with?
+    , length
+    , pad_end
+    , pad_start
     , repeat
+    , replace
+    , split
+    , starts_with?
+    , take
+    , to_float
+    , to_int
+    , to_list
+    , to_lower
+    , to_upper
+    , trim
+    , trim_end
+    , trim_start
     )
 
 import Char

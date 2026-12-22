@@ -4,9 +4,9 @@
 ## Importing the module does not make that call. Write `import Cli` to use
 ## this module.
 module Cli exposing
-    ( Program
+    ( Arguments(..)
     , Exit(..)
-    , Arguments(..)
+    , Program
     , program
     , run
     )

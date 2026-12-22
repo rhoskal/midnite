@@ -1,12 +1,12 @@
 module Support.FuzzTest exposing
-    ( replay
+    ( bounded_shrinking
     , count
-    , zero_seed
     , empty_sample
-    , shrink_list
     , keep_mismatch
     , no_shrinking_without_a_difference
-    , bounded_shrinking
+    , replay
+    , shrink_list
+    , zero_seed
     )
 
 import Support.Fuzz as Fuzz

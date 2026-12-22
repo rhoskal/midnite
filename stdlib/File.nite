@@ -6,16 +6,16 @@
 ## in the working directory of the command. A `handle` can answer the
 ## operations instead, without a grant.
 module File exposing
-    ( Error(..)
-    , error_path
-    , describe
+    ( Create(..)
     , CreateError(..)
-    , Kind(..)
+    , Error(..)
     , Inspect(..)
+    , Kind(..)
+    , Publish(..)
     , Read(..)
     , Write(..)
-    , Create(..)
-    , Publish(..)
+    , describe
+    , error_path
     )
 
 import List

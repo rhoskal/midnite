@@ -5,17 +5,17 @@
 ## set. Prefer `from_list` to a series of `insert`s.
 module Set exposing
     ( Set
+    , contains?
+    , difference
     , empty
     , empty?
-    , size
-    , contains?
-    , insert
-    , remove
     , from_list
+    , insert
+    , intersection
+    , remove
+    , size
     , to_list
     , union
-    , intersection
-    , difference
     )
 
 import List

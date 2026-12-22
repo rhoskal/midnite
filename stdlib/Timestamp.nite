@@ -6,15 +6,15 @@
 ## too and write `Clock.now() |> Timestamp.from_unix_milliseconds()`.
 ## To see an instant in a named zone, use `TimeZone.to_local`.
 module Timestamp exposing
-    ( Timestamp
-    , Error(..)
-    , from_utc
-    , date_utc
-    , time_utc
-    , parse
-    , to_string
+    ( Error(..)
+    , Timestamp
     , before?
+    , date_utc
     , from_unix_milliseconds
+    , from_utc
+    , parse
+    , time_utc
+    , to_string
     , to_unix_milliseconds
     )
 

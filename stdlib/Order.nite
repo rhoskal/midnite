@@ -4,8 +4,8 @@
 ## `Float`s this order puts all `NaN`s last, even though `<=` and `==`
 ## are both false for two `NaN`s.
 module Order exposing
-    ( Order(..)
-    , Comparable(..)
+    ( Comparable(..)
+    , Order(..)
     )
 
 

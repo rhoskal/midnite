@@ -1,21 +1,21 @@
 module Library.DateTest exposing
     ( ConversionError
-    , to_epoch_day
-    , from_epoch_day
-    , malformed_dates
-    , invalid_years
-    , invalid_months
-    , invalid_days
-    , outside_calendar
-    , days_between_limits
-    , forward
     , backward
-    , no_shift
-    , shifts_outside_calendar
     , before
     , chronological_order
-    , fuzz_round_trip
+    , days_between_limits
+    , forward
+    , from_epoch_day
     , fuzz_non_ascii_character
+    , fuzz_round_trip
+    , invalid_days
+    , invalid_months
+    , invalid_years
+    , malformed_dates
+    , no_shift
+    , outside_calendar
+    , shifts_outside_calendar
+    , to_epoch_day
     )
 
 import Date

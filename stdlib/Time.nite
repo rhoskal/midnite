@@ -4,13 +4,13 @@
 ## the hour a shop opens, not for how long it stays open. A `Timestamp`
 ## identifies an instant instead.
 module Time exposing
-    ( Time
-    , Error(..)
-    , parse
-    , to_string
+    ( Error(..)
+    , Time
     , before?
     , from_nanoseconds
+    , parse
     , to_nanoseconds
+    , to_string
     )
 
 import Char

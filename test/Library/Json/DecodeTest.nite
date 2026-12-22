@@ -1,23 +1,23 @@
 module Library.Json.DecodeTest exposing
     ( Edit
-    , missing_optional_fields
-    , explicit_null
-    , supplied_values
-    , invalid_optional_field
-    , null_is_not_a_default
-    , missing_id_comes_first
-    , equivalent_keys_are_duplicates
-    , repeated_optional_field
-    , repeated_defaulted_field
-    , ignored_duplicates
-    , nested_error
     , dotted_key_in_path
-    , quote_in_path
-    , syntax_before_reader
     , duplicate_before_reader
+    , equivalent_keys_are_duplicates
+    , explicit_null
     , first_bad_element
-    , syntax_before_field_error
     , fuzz_int_round_trip
+    , ignored_duplicates
+    , invalid_optional_field
+    , missing_id_comes_first
+    , missing_optional_fields
+    , nested_error
+    , null_is_not_a_default
+    , quote_in_path
+    , repeated_defaulted_field
+    , repeated_optional_field
+    , supplied_values
+    , syntax_before_field_error
+    , syntax_before_reader
     )
 
 import Json

@@ -1,32 +1,32 @@
 module Library.TimeZoneTest exposing
     ( Hit
-    , unknown_names
-    , link_name
+    , after_spring_jump
+    , before_spring_jump
     , distinct_link
-    , repeat_lookup
-    , link_rules
-    , versions
+    , end_of_repeat
+    , first_after_gap
+    , first_local_day
+    , first_occurrence
+    , half_hour_gap
+    , half_hour_repeat
     , havana_2026c
     , havana_2026f
     , havana_offset
-    , before_spring_jump
-    , after_spring_jump
-    , spring_gap
-    , first_after_gap
-    , first_occurrence
-    , second_occurrence
-    , repeated_hour
-    , end_of_repeat
-    , half_hour_repeat
-    , half_hour_gap
-    , skipped_date
-    , quarter_hour_offset
-    , historical_offset
     , historical_fraction
-    , first_local_day
+    , historical_offset
     , last_local_day
+    , link_name
+    , link_rules
     , outside_local_calendar
     , outside_utc_rules
+    , quarter_hour_offset
+    , repeat_lookup
+    , repeated_hour
+    , second_occurrence
+    , skipped_date
+    , spring_gap
+    , unknown_names
+    , versions
     )
 
 import Date

@@ -9,19 +9,19 @@
 ## failure with `<-`.
 module Json.Decode exposing
     ( Error(..)
+    , Fields
+    , array
+    , bool
+    , defaulted
     , describe
     , expected
-    , parse
-    , text
-    , bool
+    , fields
     , int
     , nullable
-    , array
-    , Fields
-    , fields
-    , required
     , optional
-    , defaulted
+    , parse
+    , required
+    , text
     )
 
 import Char

@@ -6,14 +6,14 @@
 module Date exposing
     ( Date
     , Error(..)
+    , add_days
+    , before?
+    , days_since
+    , from_epoch_day
     , from_parts
     , parse
-    , to_string
-    , add_days
-    , days_since
-    , before?
-    , from_epoch_day
     , to_epoch_day
+    , to_string
     )
 
 import Char

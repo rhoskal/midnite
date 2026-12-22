@@ -5,39 +5,26 @@ Text: how long it is, the parts of it, and what it reads as.
 The text comes first, and every other value is given by name. Everything
 here counts characters, and never what a backend stores a `String` in.
 
-- `length`: The number of characters.
 - `at`: The character at a position, counted from 0, or `None` when the text has no such position.
-- `take`: The first `count` characters, or the whole text when it has no more.
-- `drop`: The text without its first `count` characters.
-- `pad_start`: The text with as many `fill` in front of it as bring it to `width` characters. A text that is that long already comes back as it is.
-- `pad_end`: The same with the `fill` after the text.
-- `to_list`: The characters, in order.
-- `split`: The parts of the text between the places where `separator` is found, from the left. There is one part more than the times it is found, so the list is never empty, and `""` is found before every character and at the end.
-- `replace`: The text with `by` in the place of every `each`.
-- `trim`: The text without the white space at its start and at its end. White space is what `Char.whitespace?` says it is.
-- `trim_start`: The text without the white space at its start.
-- `trim_end`: The text without the white space at its end.
-- `to_upper`: The text in uppercase, using the default rules of Unicode 18.0.0, not the machine's language. One character can become several.
-- `to_lower`: The text in lowercase, using the default rules of Unicode 18.0.0, not the machine's language. The letters around a Greek `Σ` decide its form.
-- `to_int`: The `Int` that the text writes, or `None` if the number does not fit or the text is not a number. A `-` or none, then one decimal digit or more, and nothing else.
-- `to_float`: The `Float` nearest to the number that the text writes, or `None` when it writes none: what an `Int` is written as, then a point with digits after it or none, then an exponent or none.
 - `contains?`: Whether `part` is somewhere in the text. `""` is in every `String`.
-- `starts_with?`: Whether the text begins with `prefix`.
+- `drop`: The text without its first `count` characters.
 - `ends_with?`: Whether the text ends with `suffix`.
+- `length`: The number of characters.
+- `pad_end`: The same with the `fill` after the text.
+- `pad_start`: The text with as many `fill` in front of it as bring it to `width` characters. A text that is that long already comes back as it is.
 - `repeat`: The text `times` times over, and `""` when `times` is 0 or less.
-
-## `length`
-
-```midnite
-fun length(text : String) : Int
-```
-
-The number of characters.
-
-```
-String.length("héllo") == 5
-String.length("") == 0
-```
+- `replace`: The text with `by` in the place of every `each`.
+- `split`: The parts of the text between the places where `separator` is found, from the left. There is one part more than the times it is found, so the list is never empty, and `""` is found before every character and at the end.
+- `starts_with?`: Whether the text begins with `prefix`.
+- `take`: The first `count` characters, or the whole text when it has no more.
+- `to_float`: The `Float` nearest to the number that the text writes, or `None` when it writes none: what an `Int` is written as, then a point with digits after it or none, then an exponent or none.
+- `to_int`: The `Int` that the text writes, or `None` if the number does not fit or the text is not a number. A `-` or none, then one decimal digit or more, and nothing else.
+- `to_list`: The characters, in order.
+- `to_lower`: The text in lowercase, using the default rules of Unicode 18.0.0, not the machine's language. The letters around a Greek `Σ` decide its form.
+- `to_upper`: The text in uppercase, using the default rules of Unicode 18.0.0, not the machine's language. One character can become several.
+- `trim`: The text without the white space at its start and at its end. White space is what `Char.whitespace?` says it is.
+- `trim_end`: The text without the white space at its end.
+- `trim_start`: The text without the white space at its start.
 
 ## `at`
 
@@ -54,18 +41,17 @@ String.at("abc", ~index = 3) == None
 String.at("abc", ~index = -1) == None
 ```
 
-## `take`
+## `contains?`
 
 ```midnite
-fun take(text : String, ~count : Int) : String
+fun contains?(text : String, ~part : String) : Bool
 ```
 
-The first `count` characters, or the whole text when it has no more.
+Whether `part` is somewhere in the text. `""` is in every `String`.
 
 ```
-String.take("hello", ~count = 2) == "he"
-String.take("hi", ~count = 5) == "hi"
-String.take("hello", ~count = 0) == ""
+String.contains?("hello", ~part = "ell")
+not String.contains?("hello", ~part = "L")
 ```
 
 ## `drop`
@@ -82,18 +68,29 @@ String.drop("hi", ~count = 5) == ""
 String.drop("hello", ~count = 0) == "hello"
 ```
 
-## `pad_start`
+## `ends_with?`
 
 ```midnite
-fun pad_start(text : String, ~width : Int, ~fill : Char) : String
+fun ends_with?(text : String, ~suffix : String) : Bool
 ```
 
-The text with as many `fill` in front of it as bring it to `width`
-characters. A text that is that long already comes back as it is.
+Whether the text ends with `suffix`.
 
 ```
-String.pad_start("7", ~width = 3, ~fill = '0') == "007"
-String.pad_start("1234", ~width = 3, ~fill = '0') == "1234"
+String.ends_with?("photo.png", ~suffix = ".png")
+```
+
+## `length`
+
+```midnite
+fun length(text : String) : Int
+```
+
+The number of characters.
+
+```
+String.length("héllo") == 5
+String.length("") == 0
 ```
 
 ## `pad_end`
@@ -108,17 +105,43 @@ The same with the `fill` after the text.
 String.pad_end("7", ~width = 3, ~fill = '.') == "7.."
 ```
 
-## `to_list`
+## `pad_start`
 
 ```midnite
-fun to_list(text : String) : List<Char>
+fun pad_start(text : String, ~width : Int, ~fill : Char) : String
 ```
 
-The characters, in order.
+The text with as many `fill` in front of it as bring it to `width`
+characters. A text that is that long already comes back as it is.
 
 ```
-String.to_list("hi") == ['h', 'i']
-String.to_list("") == []
+String.pad_start("7", ~width = 3, ~fill = '0') == "007"
+String.pad_start("1234", ~width = 3, ~fill = '0') == "1234"
+```
+
+## `repeat`
+
+```midnite
+fun repeat(text : String, ~times : Int) : String
+```
+
+The text `times` times over, and `""` when `times` is 0 or less.
+
+```
+String.repeat("ab", ~times = 3) == "ababab"
+String.repeat("ab", ~times = 0) == ""
+```
+
+## `replace`
+
+```midnite
+fun replace(text : String, ~each : String, ~by : String) : String
+```
+
+The text with `by` in the place of every `each`.
+
+```
+String.replace("a-b-c", ~each = "-", ~by = "+") == "a+b+c"
 ```
 
 ## `split`
@@ -138,82 +161,46 @@ String.split("abc", ~separator = ",") == ["abc"]
 String.split("ab", ~separator = "") == ["", "a", "b", ""]
 ```
 
-## `replace`
+## `starts_with?`
 
 ```midnite
-fun replace(text : String, ~each : String, ~by : String) : String
+fun starts_with?(text : String, ~prefix : String) : Bool
 ```
 
-The text with `by` in the place of every `each`.
+Whether the text begins with `prefix`.
 
 ```
-String.replace("a-b-c", ~each = "-", ~by = "+") == "a+b+c"
+String.starts_with?("https://midnite", ~prefix = "https")
 ```
 
-## `trim`
+## `take`
 
 ```midnite
-fun trim(text : String) : String
+fun take(text : String, ~count : Int) : String
 ```
 
-The text without the white space at its start and at its end. White space
-is what `Char.whitespace?` says it is.
+The first `count` characters, or the whole text when it has no more.
 
 ```
-String.trim("  hi \n") == "hi"
+String.take("hello", ~count = 2) == "he"
+String.take("hi", ~count = 5) == "hi"
+String.take("hello", ~count = 0) == ""
 ```
 
-## `trim_start`
+## `to_float`
 
 ```midnite
-fun trim_start(text : String) : String
+fun to_float(text : String) : Option<Float>
 ```
 
-The text without the white space at its start.
+The `Float` nearest to the number that the text writes, or `None` when
+it writes none: what an `Int` is written as, then a point with digits
+after it or none, then an exponent or none.
 
 ```
-String.trim_start("  hi ") == "hi "
-```
-
-## `trim_end`
-
-```midnite
-fun trim_end(text : String) : String
-```
-
-The text without the white space at its end.
-
-```
-String.trim_end("  hi ") == "  hi"
-```
-
-## `to_upper`
-
-```midnite
-fun to_upper(text : String) : String
-```
-
-The text in uppercase, using the default rules of Unicode 18.0.0, not
-the machine's language. One character can become several.
-
-```
-String.to_upper("Hello!") == "HELLO!"
-String.to_upper("Straße") == "STRASSE"
-```
-
-## `to_lower`
-
-```midnite
-fun to_lower(text : String) : String
-```
-
-The text in lowercase, using the default rules of Unicode 18.0.0, not
-the machine's language. The letters around a Greek `Σ` decide its form.
-
-```
-String.to_lower("Hello!") == "hello!"
-String.to_lower("ΟΣ ΟΣΑ") == "ος οσα"
-String.to_lower("İ") == "i\u{307}"
+String.to_float("2.5") == Some(2.5)
+String.to_float("1e3") == Some(1000.0)
+String.to_float("two") == None
 ```
 
 ## `to_int`
@@ -234,68 +221,81 @@ String.to_int("4.2") == None
 String.to_int("") == None
 ```
 
-## `to_float`
+## `to_list`
 
 ```midnite
-fun to_float(text : String) : Option<Float>
+fun to_list(text : String) : List<Char>
 ```
 
-The `Float` nearest to the number that the text writes, or `None` when
-it writes none: what an `Int` is written as, then a point with digits
-after it or none, then an exponent or none.
+The characters, in order.
 
 ```
-String.to_float("2.5") == Some(2.5)
-String.to_float("1e3") == Some(1000.0)
-String.to_float("two") == None
+String.to_list("hi") == ['h', 'i']
+String.to_list("") == []
 ```
 
-## `contains?`
+## `to_lower`
 
 ```midnite
-fun contains?(text : String, ~part : String) : Bool
+fun to_lower(text : String) : String
 ```
 
-Whether `part` is somewhere in the text. `""` is in every `String`.
+The text in lowercase, using the default rules of Unicode 18.0.0, not
+the machine's language. The letters around a Greek `Σ` decide its form.
 
 ```
-String.contains?("hello", ~part = "ell")
-not String.contains?("hello", ~part = "L")
+String.to_lower("Hello!") == "hello!"
+String.to_lower("ΟΣ ΟΣΑ") == "ος οσα"
+String.to_lower("İ") == "i\u{307}"
 ```
 
-## `starts_with?`
+## `to_upper`
 
 ```midnite
-fun starts_with?(text : String, ~prefix : String) : Bool
+fun to_upper(text : String) : String
 ```
 
-Whether the text begins with `prefix`.
+The text in uppercase, using the default rules of Unicode 18.0.0, not
+the machine's language. One character can become several.
 
 ```
-String.starts_with?("https://midnite", ~prefix = "https")
+String.to_upper("Hello!") == "HELLO!"
+String.to_upper("Straße") == "STRASSE"
 ```
 
-## `ends_with?`
+## `trim`
 
 ```midnite
-fun ends_with?(text : String, ~suffix : String) : Bool
+fun trim(text : String) : String
 ```
 
-Whether the text ends with `suffix`.
+The text without the white space at its start and at its end. White space
+is what `Char.whitespace?` says it is.
 
 ```
-String.ends_with?("photo.png", ~suffix = ".png")
+String.trim("  hi \n") == "hi"
 ```
 
-## `repeat`
+## `trim_end`
 
 ```midnite
-fun repeat(text : String, ~times : Int) : String
+fun trim_end(text : String) : String
 ```
 
-The text `times` times over, and `""` when `times` is 0 or less.
+The text without the white space at its end.
 
 ```
-String.repeat("ab", ~times = 3) == "ababab"
-String.repeat("ab", ~times = 0) == ""
+String.trim_end("  hi ") == "  hi"
+```
+
+## `trim_start`
+
+```midnite
+fun trim_start(text : String) : String
+```
+
+The text without the white space at its start.
+
+```
+String.trim_start("  hi ") == "hi "
 ```
