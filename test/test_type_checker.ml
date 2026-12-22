@@ -1404,7 +1404,8 @@ let box_type = "type Box<a> = Box(value : a, label : String)\n"
 (* A function that takes two of its arguments by name, and a module that
    exposes it beside one that takes none that way. *)
 let pad_function =
-  "fun pad(text : String, ~width : Int, ~fill : String) : String = text\n"
+  "fun pad(text : String, ~width : Int, ~fill : String) : String = \
+   String.repeat(fill, ~times = width - String.length(text)) <> text\n"
 
 let text_module =
   ( "Text.nite",
@@ -7690,9 +7691,7 @@ main = outer(Box(step = fn () -> 1))|}
               ^ "fun f(text, width) = pad(text, width, \"0\")\nmain = 1"));
           test_case "a value on its own after the first name" `Quick
             (rejects "2:17: the argument `fill` of `pad` is passed by name"
-               "fun pad(text : String, ~width : Int, ~fill : String) : String \
-                = text\n\
-                main = pad(\"7\", \"0\", ~width = 3)");
+               (pad_function ^ "main = pad(\"7\", \"0\", ~width = 3)"));
           test_case "an argument that is left out" `Quick
             (rejects "2:8: this call leaves out `~fill` of `pad`"
                (pad_function ^ "main = pad(\"7\", ~width = 3)"));

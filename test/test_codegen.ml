@@ -4269,7 +4269,8 @@ export { main };
                [
                  ( "Text.nite",
                    "module Text exposing (pad)\n\
-                    fun pad(text : String, ~width : Int) = text" );
+                    fun pad(text : String, ~width : Int) = \
+                    String.pad_start(text, ~width, ~fill = ' ')" );
                  ("main.nite", "import Text\nmain = Text.pad(\"7\", ~width = 3)");
                ]);
           test_case "a field of a type of another module" `Quick
