@@ -1000,10 +1000,12 @@ let parse_branches parser (keyword : Token.token) ~shape branch =
              (found tok))
     | _ ->
         Diagnostics.fail tok.location
-          ~hint:
-            (Printf.sprintf
-               "the `%s` on line %d is still open; a `%s` ends with `end`"
-               keyword.lexeme keyword.location.position.line keyword.lexeme)
+          ~related:
+            [
+              Diagnostics.related keyword.location
+                (Printf.sprintf "this `%s` is still open" keyword.lexeme);
+            ]
+          ~hint:(Printf.sprintf "close the `%s` with `end`" keyword.lexeme)
           (Printf.sprintf "expected `|` or `end`, but found %s" (found tok))
   in
   more []
@@ -3830,9 +3832,13 @@ let program parser : Ast.program =
         match header with
         | Some (header : Ast.header) ->
             Diagnostics.fail tok.location
+              ~related:
+                [
+                  Diagnostics.related header.module_name.location
+                    "module declared here";
+                ]
               ~hint:"a file holds one module; put this one in a file of its own"
-              (Printf.sprintf "this file already has a header, on line %d"
-                 header.location.position.line)
+              "this file already has a header"
         | None ->
             Diagnostics.fail tok.location
               ~hint:

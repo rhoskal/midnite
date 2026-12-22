@@ -1526,8 +1526,40 @@ A type error is reported with the offending source, and nothing is run.
   midnite: could not compile type_error.nite
   [123]
 
-So is a comparison of a type that nothing in the program settles, with what
-to write.
+Two definitions can share a line. The new one is underlined first.
+
+  $ cat > shadow.nite <<'EOF'
+  > fun process(items, count) = let count = List.length(items) in count
+  > EOF
+  $ midnite check shadow.nite 2> shadow.txt
+  [123]
+  $ grep . shadow.txt
+  shadow.nite:1:33: error: `count` is already defined
+   1 | fun process(items, count) = let count = List.length(items) in count
+     |                                 ^^^^^
+     |                    ^^^^^ defined here
+  hint: give this definition a different name
+  midnite: could not compile shadow.nite
+
+A conflicting import points back to the name the first import brought in.
+
+  $ cat > clash.nite <<'EOF'
+  > import Int exposing (to_string)
+  > import Float exposing (to_string)
+  > main = 0
+  > EOF
+  $ midnite check clash.nite 2> clash.txt
+  [123]
+  $ grep . clash.txt
+  clash.nite:2:24: error: `to_string` is already imported
+   2 | import Float exposing (to_string)
+     |                        ^^^^^^^^^
+   1 | import Int exposing (to_string)
+     |                      ^^^^^^^^^ imports `to_string` from `Int`
+  hint: leave it out of this list and write `Float.to_string` for this one
+  midnite: could not compile clash.nite
+
+A comparison of a type that nothing in the program settles, with what to write.
 
   $ midnite run compare.nite
   compare.nite:1:11: error: `==` needs to know the type of what it compares, but nothing in `main` says what `a` is in `Option<a>`
@@ -2489,16 +2521,16 @@ starts covers every `String`, and only a literal can stand on the left.
   >   end
   > main = scheme("https://midnite.dev")
   > EOF
-  $ midnite run scheme.nite
+  $ midnite run scheme.nite 2> scheme.txt
+  [123]
+  $ grep . scheme.txt
   scheme.nite:4:5: error: this branch can never be chosen
-  
    4 |   | "https:" <> _ -> "safe web"
      |     ^^^^^^^^^^^^^
-  
-  hint: `"http" <> _` on line 3 comes first and already matches everything this pattern does
-  
+   3 |   | "http" <> _ -> "web"
+     |     ^^^^^^^^^^^ already matches everything this pattern matches
+  hint: put the more specific pattern first
   midnite: could not compile scheme.nite
-  [123]
   $ cat > starts.nite << EOF
   > fun kind(line) =
   >   match line with
@@ -3010,6 +3042,53 @@ what they need. Storing the operation in a list needs nothing.
   fun timed(step : () uses e -> Int) uses e : Int where e fits (Time)
   fun twice(step : () uses e -> Int) uses e : Int where e fits (Time)
   main : List<() uses Time -> Int>
+
+An invocation error points first to the call, then to the promise it breaks.
+
+  $ cat > stamp.nite <<'EOF'
+  > effect Time = fun now() : Int end
+  > fun timestamp() : Int =
+  >     now()
+  > EOF
+  $ midnite check stamp.nite 2> stamp.txt
+  [123]
+  $ grep . stamp.txt
+  stamp.nite:3:5: error: this call needs `Time`
+   3 |     now()
+     |     ^^^^^
+   2 | fun timestamp() : Int =
+     |                   ^^^ this signature promises a pure call
+  hint: to pass this requirement on to the caller, write `uses Time` after the parameters
+  midnite: could not compile stamp.nite
+
+A callback can break a promise in a different source file.
+
+  $ cat > invocation/Policy.nite <<'EOF'
+  > module Policy exposing (run)
+  > fun run(job : () uses e -> Int) uses e : Int where e fits () = job()
+  > EOF
+  $ cat > invocation/reject.nite <<'EOF'
+  > import Policy
+  > import Device.Clock as C
+  > fun fail() = Policy.run(C.now)
+  > EOF
+  $ midnite check invocation/reject.nite 2> reject.txt
+  [123]
+  $ grep . reject.txt
+  invocation/reject.nite:3:25: error: this needs `C.Time`
+   3 | fun fail() = Policy.run(C.now)
+     |                         ^^^^^
+  invocation/Policy.nite:2:52:
+   2 | fun run(job : () uses e -> Int) uses e : Int where e fits () = job()
+     |                                                    ^^^^^^^^^ this `fits` bound does not allow it
+  midnite: could not compile invocation/reject.nite
+
+Lint reports the same compiler error, including the imported source.
+
+  $ midnite lint invocation/reject.nite 2> lint-reject.txt
+  [123]
+  $ grep -v '^midnite: ' reject.txt > expected.txt
+  $ grep -v '^midnite: ' lint-reject.txt | cmp expected.txt -
 
 Loading the module and printing `main` call no operation. Supply clocks to
 its functions from the test. Only `snapshot` remembers the first reading;

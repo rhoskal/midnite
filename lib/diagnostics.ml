@@ -1,9 +1,29 @@
-type t = { location : Location.t; message : string; hint : string option }
+type related = { location : Location.t; message : string }
+
+type t = {
+  location : Location.t;
+  message : string;
+  related : related list;
+  hint : string option;
+}
 
 exception Error of t
 
-let fail ?hint location message = raise (Error { location; message; hint })
+let related location message = { location; message }
+
+let fail ?(related = []) ?hint location message =
+  raise (Error { location; message; related; hint })
+
 let catch f = try Ok (f ()) with Error diagnostic -> Result.Error diagnostic
+
+let map_messages f { location; message; related; hint } =
+  let map (r : related) = { r with message = f r.message } in
+  {
+    location;
+    message = f message;
+    related = List.map map related;
+    hint = Option.map f hint;
+  }
 
 (* The line of [source] that contains byte offset [offset], without its line
    terminator. *)
@@ -32,14 +52,7 @@ let characters text =
     (fun count c -> if Char.code c land 0xC0 = 0x80 then count else count + 1)
     0 text
 
-let render ?(label = "error") ~source diagnostic =
-  let { location; message; hint } = diagnostic in
-  let buffer = Buffer.create 256 in
-  Printf.bprintf buffer "%s: %s: %s\n"
-    (Location.to_string location)
-    label message;
-
-  let line = line_at source location.span.start in
+let underline source line (location : Location.t) =
   let column = location.position.column in
   (* Underline the part of the span that sits on its first line. A column is
      a character, so the underline is measured in characters too. *)
@@ -50,14 +63,49 @@ let render ?(label = "error") ~source diagnostic =
     String.sub source start (stop - start)
   in
   let width = max 1 (min (characters spanned) available) in
-  let gutter = string_of_int location.position.line in
-  let padding = String.make (String.length gutter) ' ' in
-  (* Tabs would throw off the underline, so show them as single spaces. *)
-  let shown = String.map (fun c -> if c = '\t' then ' ' else c) line in
-  Printf.bprintf buffer "\n %s | %s\n" gutter shown;
-  Printf.bprintf buffer " %s | %s%s\n" padding
-    (String.make (column - 1) ' ')
-    (String.make width '^');
+  String.make (column - 1) ' ' ^ String.make width '^'
 
-  Option.iter (fun hint -> Printf.bprintf buffer "\nhint: %s\n" hint) hint;
+let render_with ?(label = "error") ~source { location; message; related; hint }
+    =
+  let buffer = Buffer.create 256 in
+  let print fmt = Printf.bprintf buffer fmt in
+  print "%s: %s: %s\n" (Location.to_string location) label message;
+  let largest =
+    List.fold_left
+      (fun n (r : related) -> max n r.location.position.line)
+      location.position.line related
+  in
+  let gutter = String.length (string_of_int largest) in
+  let primary = source location.filename in
+  let previous = ref (location.filename, 0) in
+  let show (at : Location.t) label =
+    let text =
+      if at.filename = location.filename then primary else source at.filename
+    in
+    let file, number = !previous in
+    previous := (at.filename, at.position.line);
+    match text with
+    | None -> Option.iter (print "\n%s: %s\n" (Location.to_string at)) label
+    | Some source ->
+        let line = line_at source at.span.start in
+        if at.filename <> file || at.position.line <> number then begin
+          print "\n";
+          if at.filename <> file then print "%s:\n" (Location.to_string at);
+          (* Tabs would throw off the underline, so show them as single spaces. *)
+          let shown = String.map (fun c -> if c = '\t' then ' ' else c) line in
+          print " %*d | %s\n" gutter at.position.line shown
+        end;
+        print " %*s | %s" gutter "" (underline source line at);
+        Option.iter (print " %s") label;
+        print "\n"
+  in
+  show location None;
+  List.iter (fun (r : related) -> show r.location (Some r.message)) related;
+  Option.iter (print "\nhint: %s\n") hint;
   Buffer.contents buffer
+
+let render ?label ~source diagnostic =
+  let lookup file =
+    if file = diagnostic.location.filename then Some source else None
+  in
+  render_with ?label ~source:lookup diagnostic

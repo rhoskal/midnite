@@ -4,6 +4,11 @@ open Requirements
 
 type limit = { parameter : group; allowance : group list; at : Location.t }
 
+(* A requirement can come from passing a function, not just calling it.
+   Likewise a pure result annotation and a pure arrow are different promises:
+   only the former can be relaxed by adding [uses] to the enclosing [fun]. *)
+type site = Location.t * [ `Call | `Use | `Result | `Arrow | `Uses | `Fits ]
+
 type scope = {
   mutable given : limit list;
   level : int;
@@ -13,7 +18,7 @@ type scope = {
   covariant : string -> int -> bool;
   mutable locals : (unit -> unit) list;
   mutable pending : (Location.t * Types.t * Types.t) list;
-  mutable conditions : Location.t condition list;
+  mutable conditions : site condition list;
   mutable captures : row list;
 }
 
@@ -80,10 +85,16 @@ let pass scope at source ~except ~inside =
   match inside with
   | Row target -> flow scope ~except source (note scope target)
   | Uses (groups, promise) ->
-      add scope
-        (At_most (source, except @ groups, Option.value promise ~default:at))
+      let limit =
+        match (promise, groups, snd at) with
+        | None, _, _ -> at
+        | Some location, [], `Call -> (location, `Result)
+        | Some location, [], _ -> (location, `Arrow)
+        | Some location, _, _ -> (location, `Uses)
+      in
+      add scope (At_most (source, except @ groups, limit))
 
-let call scope at actual ~inside =
+let contribute scope at actual ~inside =
   match (actual, inside) with
   | Uses ([], _), _ -> ()
   | Row source, _ -> pass scope at (note scope source) ~except:[] ~inside
@@ -93,10 +104,12 @@ let call scope at actual ~inside =
       require scope at source needed;
       pass scope at source ~except:[] ~inside
 
+let call scope at = contribute scope (at, `Call)
+
 let handling scope at ~groups ~inside =
   let target = new_row scope ~level:scope.level in
   let except = List.map (fun name -> Group name) groups in
-  pass scope at target.id ~except ~inside;
+  pass scope (at, `Call) target.id ~except ~inside;
   Row target
 
 (* Do not descend into a shared ordinary type when recording the check. In
@@ -108,8 +121,8 @@ let settle scope =
     if actual != expected then
       match (expose scope actual, expose scope expected) with
       | Function (args, needs, result), Function (params, allowance, answer) ->
-          call scope at needs ~inside:allowance;
-          if invariant then call scope at allowance ~inside:needs;
+          contribute scope (at, `Use) needs ~inside:allowance;
+          if invariant then contribute scope (at, `Use) allowance ~inside:needs;
           List.iter2 (compare ~invariant at) params args;
           compare ~invariant at result answer
       | Named (name, parts), Named (_, others) ->
@@ -236,6 +249,7 @@ let boundary scope ty =
    arrow retains its identity; the remaining arrows get new identities at
    each use, even if there are no ordinary type variables at all. *)
 let reinstate scope at copy scheme =
+  let at = (at, `Use) in
   (* An instance chooses a fresh set for each of its own written parameters,
      shared by the signature, its bounds and any inferred arrows. An outer
      parameter is still rigid here. *)
@@ -257,18 +271,18 @@ let reinstate scope at copy scheme =
     require scope at target fixed;
     List.iter (fun group -> flow scope (variable group).id target) variables
   in
-  let upper at source (variables, fixed) =
+  let upper ((location, _) as at) source (variables, fixed) =
     match variables with
     | [] -> add scope (At_most (source, fixed, at))
     | [ group ] -> flow scope ~except:fixed source (variable group).id
     | _ ->
-        Diagnostics.fail at
+        Diagnostics.fail location
           "a callback allowance cannot split a requirement between two unknown \
            sets"
   in
   List.iter
     (fun { parameter; allowance; at } ->
-      upper at (variable parameter).id (split allowance))
+      upper (at, `Fits) (variable parameter).id (split allowance))
     scheme.limits;
   let rows =
     List.map
@@ -443,7 +457,9 @@ let describe ~avoid ~show scheme =
   ( with_requirements (fun id -> List.assoc id uses) scheme.ty,
     List.map named limits )
 
-let conflict initializing { group; required_at; limited_at } =
+let conflict initializing
+    { group; required_at = required_at, source; limited_at = limited_at, limit }
+    =
   let needed =
     match group with
     | Group name -> Printf.sprintf "`%s`" name
@@ -457,16 +473,32 @@ let conflict initializing { group; required_at; limited_at } =
            "this needs %s, but computing the top-level value `%s` must be pure"
            needed name.node)
   | _ ->
+      let what = if source = `Call then "this call" else "this" in
+      let message = Printf.sprintf "%s needs %s" what needed in
+      (* A projected allowance can have only the use itself as its origin. *)
+      if required_at = limited_at then
+        Diagnostics.fail required_at
+          (message ^ ", which the signature does not allow");
+      let explanation =
+        match limit with
+        | `Result -> "this signature promises a pure call"
+        | `Arrow -> "this function type promises a pure call"
+        | `Uses -> "this `uses` list does not allow it"
+        | `Fits -> "this `fits` bound does not allow it"
+        | `Use | `Call -> "the function used here does not allow it"
+      in
+      let hint =
+        if limit = `Result then
+          Some
+            (Printf.sprintf
+               "to pass this requirement on to the caller, write `uses %s` \
+                after the parameters"
+               (Requirements.name group))
+        else None
+      in
       Diagnostics.fail required_at
-        ~hint:
-          (if required_at.filename = limited_at.filename then
-             Printf.sprintf "the promise is on line %d, column %d"
-               limited_at.position.line limited_at.position.column
-           else
-             Printf.sprintf "the promise is at %s"
-               (Location.to_string limited_at))
-        (Printf.sprintf "this needs %s, which the signature does not allow"
-           needed)
+        ~related:[ Diagnostics.related limited_at explanation ]
+        ?hint message
 
 let solve initializing ~keep conditions =
   match project ~keep conditions with
@@ -516,7 +548,7 @@ let check_promises ~parent ~owners ~captures ~given ~paths conditions =
                         require parent required_at source groups;
                         flow parent ~except:stopped source target
                     | None ->
-                        Diagnostics.fail required_at
+                        Diagnostics.fail (fst required_at)
                           ~hint:
                             "a captured value has one type, but a local \
                              function can be called with different \
@@ -597,7 +629,8 @@ let contract scope ~parent ~owners ~captures ~inputs conditions =
   let limits =
     List.filter_map
       (fun { parameter; allowance; at } ->
-        if introduced owners parameter then bound (id parameter) allowance at
+        if introduced owners parameter then
+          bound (id parameter) allowance (at, `Fits)
         else None)
       scope.given
   in

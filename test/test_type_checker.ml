@@ -63,9 +63,32 @@ let accepts expected source () =
   check string source expected
     (Type_checker.string_of_ty (Option.get (checked source).main_type))
 
+(* Check the actual text of each span as well as its position and label. *)
+let check_related files expected related =
+  let describe (r : Common.Diagnostics.related) =
+    let { Common.Location.filename; span; _ } = r.location in
+    let text =
+      String.sub (List.assoc filename files) span.start (span.stop - span.start)
+    in
+    (Common.Location.to_string r.location, text, r.message)
+  in
+  check
+    (list (triple string string string))
+    "related locations" expected
+    (List.map describe related)
+
+let in_test (position, text, message) = ("test.nite:" ^ position, text, message)
+
 (* [source] is rejected with [expected], written "line:column: message". *)
-let rejects expected source () =
+let rejects ?related expected source () =
   let diagnostic = diagnostic source in
+  Option.iter
+    (fun other ->
+      check_related
+        [ ("test.nite", source) ]
+        [ in_test other ]
+        diagnostic.related)
+    related;
   check string source expected
     (Printf.sprintf "%d:%d: %s" diagnostic.location.position.line
        diagnostic.location.position.column diagnostic.message)
@@ -956,6 +979,14 @@ let files_hint ?library ?runs expected files () =
 
 let files_have_no_hint files () =
   check (option string) "hint" None (files_diagnostic files).hint
+
+let files_related expected files () =
+  check_related files expected (files_diagnostic files).related
+
+let related position text message source =
+  files_related [ in_test (position, text, message) ] [ ("test.nite", source) ]
+
+let has_no_related source = files_related [] [ ("test.nite", source) ]
 
 (* The declarations of the entry, as [midnite check] prints them. *)
 let files_have_signatures ?library ?runs expected files () =
@@ -3002,9 +3033,15 @@ main = 1|});
                "main = if 1 then 2 else 3");
           test_case "branches must agree" `Quick
             (rejects
+               ~related:("1:21", "1", "the `then` branch is an Int")
                "1:28: both branches of an `if` must have the same type, but \
-                the `then` branch is an Int and the `else` branch is a Bool"
+                the `else` branch is a Bool"
                "main = if True then 1 else False");
+          test_case
+            "the else branch can settle the parameter in the then branch" `Quick
+            (has_no_related
+               {|fun choose(x, b) = if b then x else let doubled = x * 2 in "text"
+main = 0|});
         ] );
       ( "functions",
         [
@@ -3259,9 +3296,12 @@ main = 1|});
               ^ "main = 1"));
           test_case "branches of different function types" `Quick
             (rejects
+               ~related:
+                 ( "2:22",
+                   "square",
+                   "the `then` branch is a function of type `(Int) -> Int`" )
                "2:34: both branches of an `if` must have the same type, but \
-                the `then` branch is a function of type `(Int) -> Int` and the \
-                `else` branch is a function of type `(Float) -> Int`"
+                the `else` branch is a function of type `(Float) -> Int`"
                (square ^ "main = (if True then square else Float.round)(1)"));
           test_case "unknown type inside a function type" `Quick
             (rejects "1:20: there is no type named `Foo`"
@@ -3586,9 +3626,9 @@ main = 1|});
                "fun f(x : a) : a = 1\nmain = f(1)");
           test_case "cannot be mixed with a type in an if" `Quick
             (rejects
+               ~related:("1:42", "x", "the `then` branch is a value of type `a`")
                "1:49: both branches of an `if` must have the same type, but \
-                the `then` branch is a value of type `a` and the `else` branch \
-                is an Int"
+                the `else` branch is an Int"
                "fun f(x : a, y : Int) : a = if True then x else y\nmain = 1");
           test_case "two of them are two types" `Quick
             (rejects
@@ -4528,8 +4568,7 @@ main = handle now() with n = 1 | now() -> step(n) end|}
                (clock
               ^ "main = handle 1 with n = 0 | now() -> Pair(n, now()) end"));
           test_case "the final state has to fit the signature" `Quick
-            (rejects
-               "3:79: this needs `Time`, which the signature does not allow"
+            (rejects "3:79: this needs `Time`"
                (clock
               ^ {|fun zero() = 0
 fun fail() : Pair<Int, () -> Int> = handle 1 with n = zero | now() -> Pair(1, now) end
@@ -4545,8 +4584,7 @@ main = handle now() with f = zero | now() -> Pair(f(), now) end|}
                ));
           test_case "a state passed as an answer has to fit the operation"
             `Quick
-            (rejects
-               "3:31: this needs `Time`, which the signature does not allow"
+            (rejects "3:31: this needs `Time`"
                (clock
               ^ {|effect Action = fun read() : () -> Int end
 main = handle read() with f = now | read() -> Pair(f, f) end|}
@@ -4584,7 +4622,8 @@ main = handle 1 with n = 0 | now() -> Pair(n, n) end|}
                   "import Device.Clock as C exposing (now)\n\
                    main = handle now() with | C.now() -> 1 | now() -> 2 end"));
           test_case "where the duplicate was first answered" `Quick
-            (files_hint "the first answer is on line 2, column 28"
+            (files_related
+               [ ("test.nite:2:28", "now", "first answered here") ]
                (using_clock
                   "import Device.Clock as C exposing (now)\n\
                    main = handle now() with | now() -> 1 | C.now() -> 2 end"));
@@ -4693,30 +4732,25 @@ main = handle 1 with n = 0 | now() -> Pair(n, n) end|}
                 `main` must be pure"
                (clock ^ "main = handle now with | now() -> 0 end()"));
           test_case "the promise on a returned function" `Quick
-            (rejects
-               "2:27: this needs `Time`, which the signature does not allow"
+            (rejects "2:27: this needs `Time`"
                (clock
               ^ "fun later() : () -> Int = handle now with | now() -> 0 end\n\
                  main = 0"));
           test_case "a function in an answer must fit the operation's promise"
             `Quick
-            (rejects
-               "3:40: this needs `Time`, which the signature does not allow"
+            (rejects "3:40: this needs `Time`"
                (clock
               ^ "effect Source = fun next() : () -> Int end\n\
                  main = [handle next() with | next() -> now | now() -> 0 end]"));
           test_case "a mask cannot discharge a whole parameter" `Quick
-            (rejects
-               "2:48: this needs whatever `e` includes, which the signature \
-                does not allow"
+            (rejects "2:48: this call needs whatever `e` includes"
                (clock
               ^ "fun run(job : () uses e -> Int) : Int = handle job() with | \
                  now() -> 0 end\n\
                  main = 0"));
           test_case
             "a mask does not relax the callback type of another function" `Quick
-            (rejects
-               "4:20: this needs `Time`, which the signature does not allow"
+            (rejects "4:20: this needs `Time`"
                (clock_and_dice
               ^ "fun pure(f : () -> Int) : Int = f()\n\
                  main = handle pure(now) with | now() -> 0 end"));
@@ -4885,12 +4919,21 @@ main = Timer.cap(fn () -> 42)|}));
                ]);
           test_case "a cap from another module does not accept the local Time"
             `Quick
-            (files_reject
-               "test.nite:3:24: this needs `Time`, which the signature does \
-                not allow"
+            (files_reject "test.nite:3:24: this needs `Time`"
                (using_timer
                   ("import Timer\n" ^ clock
                  ^ "fun test() = Timer.cap(now)\nmain = 0")));
+          test_case "a promise in another module keeps its source spelling"
+            `Quick
+            (files_related
+               [
+                 ( "Timer.nite:5:21",
+                   "Time",
+                   "this `uses` list does not allow it" );
+               ]
+               (using_timer
+                  ("import Timer\n" ^ clock
+                 ^ "fun test() = Timer.run(now)\nmain = 0")));
           test_case
             "a group and an operation are not interchangeable in an import"
             `Quick
@@ -4980,9 +5023,7 @@ main = Timer.cap(fn () -> 42)|}));
                   "fun test() = Layer.preview(timed, C.now)\n\
                    main = Layer.preview(timed, fn () -> 0)"));
           test_case "a job has to fit the adapter, even across modules" `Quick
-            (files_reject
-               "test.nite:7:35: this needs `Time`, which the signature does \
-                not allow"
+            (files_reject "test.nite:7:35: this needs `Time`"
                (using_adapter
                   (clock ^ "fun test() = Layer.preview(timed, now)\nmain = 0")));
           test_case "a group can stop between inputs but reach the call" `Quick
@@ -5033,6 +5074,16 @@ end|}
             (files_reject "test.nite:1:41: `now` is listed twice"
                (using_clock
                   "import Device.Clock exposing (Time(..), now)\nmain = 0"));
+          test_case "the group brings in the first occurrence of the operation"
+            `Quick
+            (files_related
+               [
+                 ( "test.nite:1:31",
+                   "Time(..)",
+                   "imports `now` from `Device.Clock`" );
+               ]
+               (using_clock
+                  "import Device.Clock exposing (Time(..), now)\nmain = 0"));
           test_case "an operation clashes with a value imported first" `Quick
             (files_reject "test.nite:2:31: `now` is already imported"
                [
@@ -5064,9 +5115,8 @@ end|}
                 operation is not exposed on its own"
                [ ("Watch.nite", "module Watch exposing (now)\n" ^ clock) ]);
           test_case "the header cannot expose an operation twice" `Quick
-            (files_hint
-               "`Time(..)` already exposes `now`; leave its separate listing \
-                out"
+            (files_related
+               [ ("Watch.nite:1:24", "Time(..)", "already exposes `now`") ]
                [
                  ( "Watch.nite",
                    "module Watch exposing (Time(..), now)\n" ^ clock );
@@ -5366,54 +5416,46 @@ main = 0|}
                  (Time) = 0 in inner()\n\
                  main = 0"));
           test_case "the empty choice must work too" `Quick
-            (rejects
-               "2:47: this needs `Time`, which the signature does not allow"
+            (rejects "2:47: this call needs `Time`"
                (clock
               ^ "fun test() uses e : Int where e fits (Time) = now()\nmain = 0"
                ));
           test_case "a mixed allowance does not put the group in the variable"
             `Quick
-            (rejects
-               "2:70: this needs whatever `e` includes, which the signature \
-                does not allow"
+            (rejects "2:70: this call needs whatever `e` includes"
                (clock
               ^ "fun test(f : () uses e -> Int) uses h : Int where e fits \
                  (Time, h) = f()\n\
                  main = 0"));
           test_case "the direction of a bound matters" `Quick
-            (rejects
-               "1:64: this needs whatever `e` includes, which the signature \
-                does not allow"
+            (rejects "1:64: this call needs whatever `e` includes"
                "fun test(f : () uses e -> Int) uses h : Int where h fits (e) = \
                 f()\n\
                 main = 0");
           test_case "the body has to cover the whole allowance" `Quick
-            (rejects
-               "3:76: this needs whatever `e` includes, which the signature \
-                does not allow"
+            (rejects "3:76: this call needs whatever `e` includes"
                (clock_and_dice
               ^ "fun test(f : () uses e -> Int) uses Time : Int where e fits \
                  (Time, Dice) = f()\n\
                  main = 0"));
           test_case "a call exceeding a written cap points to the argument"
             `Quick
-            (rejects
-               "4:18: this needs `Dice`, which the signature does not allow"
+            (rejects "4:18: this needs `Dice`"
                (clock_and_dice
               ^ "fun cap(f : () uses e -> Int) uses e : Int where e fits \
                  (Time) = f()\n\
                  fun test() = cap(roll)\n\
                  main = 0"));
           test_case "the promise is the bound at its definition" `Quick
-            (hints "the promise is on line 3, column 50"
+            (related "3:50" "e fits (Time)"
+               "this `fits` bound does not allow it"
                (clock_and_dice
               ^ "fun cap(f : () uses e -> Int) uses e : Int where e fits \
                  (Time) = f()\n\
                  fun test() = cap(roll)\n\
                  main = 0"));
           test_case "recursive calls have to meet the same cap" `Quick
-            (rejects
-               "3:116: this needs `Dice`, which the signature does not allow"
+            (rejects "3:116: this needs `Dice`"
                (clock_and_dice
               ^ "fun loop(n : Int, f : () uses e -> Int) uses Time, e : Int \
                  where e fits (Time) = if n == 0 then f() else loop(n-1, roll)\n\
@@ -5470,38 +5512,41 @@ main = 0|}
               ^ "fun outer(f) = let fun get() = f fun use() = get()() in use()\n\
                  main = outer(now)"));
           test_case "a pure result annotation" `Quick
-            (rejects
-               "2:20: this needs `Time`, which the signature does not allow"
+            (rejects "2:20: this call needs `Time`"
                (clock ^ "fun test() : Int = now()\nmain = 0"));
           test_case "point to the promise as well" `Quick
-            (hints "the promise is on line 2, column 14"
+            (related "2:14" "Int" "this signature promises a pure call"
                (clock ^ "fun test() : Int = now()\nmain = 0"));
           test_case "the wrong group" `Quick
-            (rejects
-               "3:30: this needs `Time`, which the signature does not allow"
+            (rejects "3:30: this call needs `Time`"
                (clock_and_dice ^ "fun test() uses Dice : Int = now()\nmain = 0"));
           test_case "no smuggling through a returned closure" `Quick
-            (rejects
-               "2:35: this needs `Time`, which the signature does not allow"
+            (rejects "2:35: this call needs `Time`"
                (clock ^ "fun test() : () -> Int = fn () -> now()\nmain = 0"));
           test_case "a pure callback promise applies even if unused" `Quick
-            (rejects
-               "3:21: this needs `Time`, which the signature does not allow"
+            (rejects "3:21: this needs `Time`"
+               (clock
+              ^ "fun ignore(f : () -> Int) = 1\n\
+                 fun test() = ignore(now)\n\
+                 main = 0"));
+          test_case
+            "a callback promise is on the arrow, not the enclosing function"
+            `Quick
+            (related "2:16" "() -> Int"
+               "this function type promises a pure call"
                (clock
               ^ "fun ignore(f : () -> Int) = 1\n\
                  fun test() = ignore(now)\n\
                  main = 0"));
           test_case "a callback's arguments are contravariant" `Quick
-            (rejects
-               "4:20: this needs `Time`, which the signature does not allow"
+            (rejects "4:20: this needs `Time`"
                (clock
               ^ "fun demand(f : () -> Int) = f()\n\
                  fun takes(k : (() uses Time -> Int) -> Int) = k(now)\n\
                  fun test() = takes(demand)\n\
                  main = 0"));
           test_case "a callback's arguments inside a declared type" `Quick
-            (rejects
-               "5:8: this needs `Time`, which the signature does not allow"
+            (rejects "5:8: this needs `Time`"
                (clock
               ^ {|type Consumer<a> = Consumer((a) -> Int)
 fun test(c) = let Consumer(k) = c in k(now)
@@ -5510,14 +5555,16 @@ main = test(Consumer(pure))|}
                ));
           test_case "a variable is not permission to use a concrete group"
             `Quick
-            (rejects
-               "2:27: this needs `Time`, which the signature does not allow"
+            (rejects "2:27: this call needs `Time`"
                (clock ^ "fun test() uses e : Int = now()\nmain = 0"));
           test_case "one universal variable is not another" `Quick
-            (rejects
-               "1:47: this needs whatever `e` includes, which the signature \
-                does not allow"
+            (rejects "1:47: this call needs whatever `e` includes"
                "fun test(f : () uses e -> Int) uses h : Int = f()\nmain = 0");
+          test_case "the whole allowance limits a rigid variable" `Quick
+            (related "2:37" "Time, h" "this `uses` list does not allow it"
+               (clock
+              ^ "fun test(f : () uses e -> Int) uses Time, h : Int = f()\n\
+                 main = 0"));
           test_case "a variable cannot be introduced on a value" `Quick
             (rejects "2:17: there is no effect variable named `e` in scope"
                (clock ^ "saved : () uses e -> Int = now\nmain = 0"));
@@ -5546,8 +5593,7 @@ main = test(Consumer(pure))|}
   send(x)
 main = 0|});
           test_case "an enclosing union does not permit a concrete group" `Quick
-            (rejects
-               "4:8: this needs `Time`, which the signature does not allow"
+            (rejects "4:8: this needs `Time`"
                (clock
               ^ {|fun outer(k : (() uses e, h -> Int) -> Int) : Int =
   let fun send(step) = k(step) in
@@ -5579,6 +5625,9 @@ main = 0|});
                  main = stored(now)"));
           test_case "a group cannot be repeated" `Quick
             (rejects "2:8: the effect group `Time` is already defined"
+               (clock ^ "effect Time = fun later() : Int end\nmain = 0"));
+          test_case "the first effect declaration" `Quick
+            (related "1:8" "Time" "defined here"
                (clock ^ "effect Time = fun later() : Int end\nmain = 0"));
           test_case "an operation is a top-level name" `Quick
             (rejects "2:5: `now` is already defined"
@@ -5941,10 +5990,16 @@ main = outer(Box(step = fn () -> 1))|}
                (twice
               ^ "main = twice(fn (x) -> x + 1, 1) + twice(fn (x) -> x * 2, 5)"));
           test_case "says where the other definition is" `Quick
-            (hints
-               "`a` is also defined on line 1, and a name cannot be redefined \
-                while another definition of it is in scope"
-               "a = 1\na = 2\nmain = a");
+            (related "1:1" "a" "defined here" "a = 1\na = 2\nmain = a");
+          test_case "a top-level name can be in scope before its definition"
+            `Quick
+            (related "2:1" "count" "defined here"
+               "fun process(count) = count + 1\ncount = 0\nmain = 0");
+          test_case "the parameter hidden by a local definition" `Quick
+            (related "1:20" "count" "defined here"
+               "fun process(items, count) =\n\
+               \  let count = List.length(items) in count\n\
+                main = 0");
         ] );
       ( "top-level values",
         [
@@ -6052,9 +6107,7 @@ main = outer(Box(step = fn () -> 1))|}
             (rejects "2:6: the type `A` is already defined"
                "type A = A1\ntype A = A2\nmain = 1");
           test_case "a type declared twice is told where" `Quick
-            (hints
-               "`A` is also defined on line 1, and a file can declare a type \
-                only once"
+            (related "1:6" "A" "defined here"
                "type A = A1\ntype A = A2\nmain = 1");
           test_case "a parameter that spells a type" `Quick
             (rejects "1:11: the parameter `int` spells a type in lowercase"
@@ -6101,14 +6154,13 @@ main = outer(Box(step = fn () -> 1))|}
             (rejects "1:14: the constructor `X` is already defined"
                "type A = X | X\nmain = 1");
           test_case "a constructor listed twice is told so" `Quick
-            (hints "`X` is listed twice in `A`" "type A = X | X\nmain = 1");
+            (related "1:10" "X" "already a constructor of `A`"
+               "type A = X | X\nmain = 1");
           test_case "a constructor of two types" `Quick
             (rejects "2:10: the constructor `X` is already defined"
                "type A = X\ntype B = X\nmain = 1");
           test_case "a constructor of two types is told where" `Quick
-            (hints
-               "`X` is also a constructor of `A`, on line 1, and a constructor \
-                belongs to one type"
+            (related "1:10" "X" "already a constructor of `A`"
                "type A = X\ntype B = X\nmain = 1");
           test_case "a constructor named True" `Quick
             (rejects "1:10: the constructor `True` is already defined"
@@ -6628,9 +6680,8 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a field twice in a declaration" `Quick
             (rejects "1:31: `Point` already has a field named `x`"
                "type Point = Point(x : Float, x : Float)\nmain = 1");
-          test_case "a field twice in a declaration is told the rule" `Quick
-            (hints
-               "a constructor uses each name once; give this one another name"
+          test_case "a field twice in a declaration points at the first" `Quick
+            (related "1:20" "x" "defined here"
                "type Point = Point(x : Float, x : Float)\nmain = 1");
           test_case "a field of a type that does not exist" `Quick
             (rejects "1:24: there is no type named `Flaot`"
@@ -6733,10 +6784,7 @@ main = outer(Box(step = fn () -> 1))|}
                  main = 1"));
           test_case "a field on its own that is in scope can get another name"
             `Quick
-            (hints
-               "`x` is also defined on line 2, and a field on its own gives \
-                its value the name of the field; give it another name here, as \
-                in `x = other`"
+            (hints "give the field's value another name, as in `x = other`"
                (point_type
               ^ "x = 1.0\n\
                  fun f(point) = match point with | Point(x, y) -> y end\n\
@@ -8249,17 +8297,28 @@ main = outer(Box(step = fn () -> 1))|}
                 main = f(fn (x) -> x + 1)");
           test_case "branches of different types" `Quick
             (rejects
+               ~related:("1:38", "1", "this branch is an Int")
                "1:50: the branches of a `match` must have the same type, but \
-                the first branch is an Int and this one is a Float"
+                this one is a Float"
                "fun f(o) = match o with | Some(x) -> 1 | None -> 1.5 end\n\
                 main = 1");
-          test_case "a later branch is compared with the first" `Quick
+          test_case "the second branch settled the first" `Quick
             (rejects
+               ~related:("1:50", "1.5", "this branch is a Float")
                "1:67: the branches of a `match` must have the same type, but \
-                the first branch is a Float and this one is a Bool"
+                this one is a Bool"
                "fun f(o) = match o with | Some(x) -> x | None -> 1.5 | Some(y) \
                 -> True end\n\
                 main = 1");
+          test_case "None does not decide the type inside Some" `Quick
+            (related "4:12" "Some(3)" "this branch is an Option<Int>"
+               {|fun show(m) =
+    match m with
+    | 0 -> None
+    | 1 -> Some(3)
+    | _ -> Some("a")
+    end
+main = 0|});
           test_case "a branch that is the whole value where a part is meant"
             `Quick
             (rejects
@@ -8451,19 +8510,15 @@ main = outer(Box(step = fn () -> 1))|}
                 main = 1");
           test_case "a parameter is not compared with" `Quick
             (hints
-               "`x` is also defined on line 1, and a name in a pattern always \
-                introduces a new value; to test for being equal to `x`, match \
-                another name and compare the two in the branch"
+               "to test for equality with `x`, match another name and compare \
+                the two in the branch"
                "fun f(x, o) = match o with | Some(x) -> x | None -> 0 end\n\
                 main = 1");
           test_case "a top-level value" `Quick
             (rejects "2:27: `limit` is already defined"
                "limit = 3\nfun f(n) = match n with | limit -> 1 end\nmain = 1");
           test_case "a top-level value is told where" `Quick
-            (hints
-               "`limit` is also defined on line 1, and a name in a pattern \
-                always introduces a new value; to test for being equal to \
-                `limit`, match another name and compare the two in the branch"
+            (related "1:1" "limit" "defined here"
                "limit = 3\nfun f(n) = match n with | limit -> 1 end\nmain = 1");
           test_case "the function itself" `Quick
             (rejects "1:27: `f` is already defined"
@@ -8474,11 +8529,7 @@ main = outer(Box(step = fn () -> 1))|}
                 fun f(n) = match n with | round -> 1 end\n\
                 main = 1");
           test_case "a function that an import lists is told where" `Quick
-            (hints
-               "`round` is imported from `Float` on line 1, and a name in a \
-                pattern always introduces a new value; to test for being equal \
-                to `round`, match another name and compare the two in the \
-                branch"
+            (related "1:24" "round" "imports `round` from `Float`"
                "import Float exposing (round)\n\
                 fun f(n) = match n with | round -> 1 end\n\
                 main = 1");
@@ -8598,20 +8649,17 @@ main = outer(Box(step = fn () -> 1))|}
                 | - 9223372036854775808 -> 2\n\
                 | _ -> 0 end\n\
                 main = 1");
-          test_case "the earlier minimum is shown in decimal" `Quick
-            (hints
-               "`-9223372036854775808` on line 2 comes first and already \
-                matches everything this pattern does"
+          test_case "the earlier minimum retains its source spelling" `Quick
+            (related "2:3" "-0x8000_0000_0000_0000"
+               "matches exactly the same values"
                "fun f(n) = match n with\n\
                 | -0x8000_0000_0000_0000 -> 1\n\
                 | - 9223372036854775808 -> 2\n\
                 | _ -> 0 end\n\
                 main = 1");
-          test_case "a message writes an Int in decimal, however it is written"
+          test_case "two spellings of the same Int are duplicate branches"
             `Quick
-            (hints
-               "`65` on line 1 comes first and already matches everything this \
-                pattern does"
+            (hints "remove one of these branches"
                "fun f(n) = match n with | 0x41 -> 1 | 65 -> 2 | _ -> 3 end\n\
                 main = 1");
           test_case "Ints are never all listed" `Quick
@@ -8642,9 +8690,8 @@ main = outer(Box(step = fn () -> 1))|}
                  main = 1"));
           test_case "a branch after a wildcard is told which one hides it"
             `Quick
-            (hints
-               "`_` on line 2 comes first and already matches everything this \
-                pattern does"
+            (related "2:41" "_"
+               "already matches everything this pattern matches"
                (shape_type
               ^ "fun f(s : Shape) : Int = match s with | _ -> 1 | Circle(r) -> \
                  2 end\n\
@@ -8663,9 +8710,7 @@ main = outer(Box(step = fn () -> 1))|}
                 main = 1");
           test_case "the same constructor twice is told where the first is"
             `Quick
-            (hints
-               "`None` on line 3 comes first and already matches everything \
-                this pattern does"
+            (related "3:5" "None" "matches exactly the same values"
                "fun f(o) =\n\
                \  match o with\n\
                \  | None -> 1\n\
@@ -8678,9 +8723,8 @@ main = outer(Box(step = fn () -> 1))|}
                "fun f(n) = match n with | 0 -> 1 | 0 -> 2 | _ -> 3 end\n\
                 main = 1");
           test_case "a pattern inside one that came first" `Quick
-            (hints
-               "`Some(x)` on line 2 comes first and already matches everything \
-                this pattern does"
+            (related "2:27" "Some(x)"
+               "already matches everything this pattern matches"
                (shape_type
               ^ "fun f(o) = match o with | Some(x) -> 1 | Some(Circle(r)) -> 2 \
                  | None -> 3 end\n\
@@ -8692,15 +8736,20 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a wildcard after every constructor is hidden by them all"
             `Quick
             (hints
-               "between them, the branches above already match everything this \
-                pattern does"
+               "remove this branch; the branches above already match \
+                everything it does"
+               "fun f(b) = match b with | True -> 1 | False -> 2 | _ -> 3 end\n\
+                main = 1");
+          test_case "no single location for collective coverage" `Quick
+            (has_no_related
                "fun f(b) = match b with | True -> 1 | False -> 2 | _ -> 3 end\n\
                 main = 1");
           test_case "a branch of another type is reported before coverage"
             `Quick
             (rejects
+               ~related:("1:35", "1", "this branch is an Int")
                "1:47: the branches of a `match` must have the same type, but \
-                the first branch is an Int and this one is a Float"
+                this one is a Float"
                "fun f(b) = match b with | True -> 1 | True -> 2.0 end\nmain = 1");
         ] );
       ( "patterns in a let",
@@ -9130,9 +9179,7 @@ main = 0|});
             (rejects "1:27: `a` is already defined"
                "fun f(pair) = let Pair(a, a) = pair in a\nmain = 1");
           test_case "a name twice in one pattern gets a hint" `Quick
-            (hints
-               "`a` is also defined on line 1, and a name in a pattern always \
-                introduces a new value; give this part another name"
+            (hints "give this part another name"
                "fun f(pair) = let Pair(a, a) = pair in a\nmain = 1");
           test_case "the name of a parameter" `Quick
             (rejects "1:27: `a` is already defined"
@@ -9148,9 +9195,7 @@ main = 0|});
             (rejects "1:37: `a` is already defined"
                "fun f(pair) = let Pair(a, b) = pair a = 1 in a\nmain = 1");
           test_case "a binding below gets the hint of a binding" `Quick
-            (hints
-               "`a` is also defined on line 1, and a name cannot be redefined \
-                while another definition of it is in scope"
+            (hints "give this definition a different name"
                "fun f(pair) = let Pair(a, b) = pair a = 1 in a\nmain = 1");
           test_case "the name of a top-level value" `Quick
             (rejects "2:24: `total` is already defined"
@@ -9163,10 +9208,7 @@ main = 0|});
                 fun f(point, x) = let Point(x, y) = point in x +. y\n\
                 main = 1");
           test_case "a field on its own gets the hint of a field" `Quick
-            (hints
-               "`x` is also defined on line 2, and a field on its own gives \
-                its value the name of the field; give it another name here, as \
-                in `x = other`"
+            (hints "give the field's value another name, as in `x = other`"
                "type Point = Point(x : Float, y : Float)\n\
                 fun f(point, x) = let Point(x, y) = point in x +. y\n\
                 main = 1");
@@ -9746,7 +9788,7 @@ main = 0|});
             (rejects "1:35: `a` already has this constraint"
                "fun f(x : a) : Bool where a : Eq, a : Eq = True\nmain = 1");
           test_case "a constraint stated twice gets a hint" `Quick
-            (hints "`a : Eq` is stated twice"
+            (hints "remove one of the two"
                "fun f(x : a) : Bool where a : Eq, a : Eq = True\nmain = 1");
           test_case "two constraints on one type variable" `Quick
             (hints "`Comparable` includes `Eq`; keep `a : Comparable`"
@@ -9919,7 +9961,8 @@ main = 0|});
                (label_constraint
               ^ "fun test(x : a) where a : Label = x == x\nmain = 1"));
           test_case "the same constraint twice, through an alias" `Quick
-            (files_hint "`a : Label` is stated twice"
+            (files_related
+               [ ("main.nite:2:23", "a : Label", "earlier constraint") ]
                [
                  labels_module;
                  ( "main.nite",
@@ -9981,6 +10024,9 @@ main = 0|});
           test_case "only one for each pair" `Quick
             (rejects "4:21: `Int` already implements `Label`"
                (int_label ^ "implement Label for Int = text\nmain=1"));
+          test_case "a duplicate points to the first implementation" `Quick
+            (related "2:21" "Int" "first implemented here"
+               (int_label ^ "implement Label for Int = text\nmain=1"));
           test_case "no blanket implementation" `Quick
             (rejects "2:21: an implementation is for an entire named type"
                (label_constraint ^ "implement Label for a = text\nmain=1"));
@@ -10031,6 +10077,14 @@ main = 0|});
                  fun text(x) = apply(Clock.now)\n\
                  fun apply(f) = Int.to_string(f())\n\
                  main=1"));
+          test_case
+            "an implicit promise at the use itself has no second location"
+            `Quick
+            (has_no_related
+               ("import Clock\n" ^ label_constraint
+              ^ "implement Label for Int = text\n\
+                 fun text(x) = Int.to_string(Clock.now())\n\
+                 main=1"));
           test_case "a comparator is pure too" `Quick
             (rejects
                "4:32: this needs `Clock.Read`, which the signature does not \
@@ -10052,7 +10106,7 @@ main = 0|});
                  main = 1"));
           test_case "Order.Comparable and Comparable name the same constraint"
             `Quick
-            (hints "`a : Comparable` is stated twice"
+            (related "2:23" "a : O.Comparable" "earlier constraint"
                "import Order as O\n\
                 fun test(x : a) where a : O.Comparable, a : Comparable = x < x\n\
                 main=1");
@@ -10472,8 +10526,8 @@ main = 0|});
           test_case "the branches of an if" `Quick
             (rejects
                "2:40: both branches of an `if` must have the same type, but \
-                the `then` branch is a value whose type implements \
-                `Comparable` and the `else` branch is a Bool"
+                the `else` branch is a Bool, not a value whose type implements \
+                `Comparable`"
                (generic_max
               ^ "fun f(x) = if True then max(x, x) else True\nmain = 1"));
           test_case "a comparison of something ordered with a Bool" `Quick
@@ -11631,13 +11685,15 @@ main = Team("a", ["b", "c"])|});
         [
           test_case "elements of two types" `Quick
             (rejects
-               "1:12: the elements of a list must have the same type, but the \
-                first is an Int and this one is a String"
+               ~related:("1:9", "1", "this element is an Int")
+               "1:12: the elements of a list must have the same type, but this \
+                one is a String"
                {|main = [1, "a"]|});
           test_case "the first element that differs is reported" `Quick
             (rejects
-               "1:15: the elements of a list must have the same type, but the \
-                first is an Int and this one is a Float"
+               ~related:("1:9", "1", "this element is an Int")
+               "1:15: the elements of a list must have the same type, but this \
+                one is a Float"
                {|main = [1, 2, 3.0, "a"]|});
           test_case "a Float among Ints is told how to convert" `Quick
             (hints
@@ -11648,19 +11704,41 @@ main = Team("a", ["b", "c"])|});
             (hints "write this number as `2.0`" "main = [1.0, 2]");
           test_case "lists of two types in a list" `Quick
             (rejects
-               "1:14: the elements of a list must have the same type, but the \
-                first is a List<Int> and this one is a List<String>"
+               ~related:("1:9", "[1]", "this element is a List<Int>")
+               "1:14: the elements of a list must have the same type, but this \
+                one is a List<String>"
                {|main = [[1], ["a"]]|});
+          test_case "an empty list does not decide the element type" `Quick
+            (related "1:13" "[1]" "this element is a List<Int>"
+               {|main = [[], [1], ["hello"]]|});
+          test_case "no one element decided both halves of the pair" `Quick
+            (has_no_related
+               {|main = [Pair(Some(1), None), Pair(None, Some(1)), Pair(None, Some("hi"))]|});
           test_case "an element and a list of them" `Quick
             (rejects
-               "1:12: the elements of a list must have the same type, but the \
-                first is an Int and this one is a List<Int>"
+               ~related:("1:9", "1", "this element is an Int")
+               "1:12: the elements of a list must have the same type, but this \
+                one is a List<Int>"
                "main = [1, [2]]");
+          test_case "the earlier function keeps its own requirements" `Quick
+            (related "4:19" "record"
+               "this element is a function of type `(Int) uses Time -> Int`"
+               (clock
+              ^ {|fun record(x : Int) uses Time : Int = x + now()
+fun identity(x) = x
+main = [identity, record, "other"]|}
+               ));
+          test_case "no label for a function whose requirements are still open"
+            `Quick
+            (has_no_related (clock ^ "fun use() = now()\nmain = [use, 1]"));
           test_case "functions of two types" `Quick
             (rejects
-               "1:22: the elements of a list must have the same type, but the \
-                first is a function of type `(Float) -> Int` and this one is a \
-                function of type `(Int) -> Float`"
+               ~related:
+                 ( "1:9",
+                   "Float.round",
+                   "this element is a function of type `(Float) -> Int`" )
+               "1:22: the elements of a list must have the same type, but this \
+                one is a function of type `(Int) -> Float`"
                "main = [Float.round, Int.to_float]");
           test_case "something that is not a list after ::" `Quick
             (rejects
@@ -12293,9 +12371,8 @@ main = f('a')|});
                 main = f([1])");
           test_case "a branch after the two colons is told which comes first"
             `Quick
-            (hints
-               "`_ :: _` on line 1 comes first and already matches everything \
-                this pattern does"
+            (related "1:37" "_ :: _"
+               "already matches everything this pattern matches"
                "fun f(n) = match n with | [] -> 0 | _ :: _ -> 1 | [_] -> 2 end\n\
                 main = f([1])");
           test_case "the empty list twice" `Quick
@@ -12303,9 +12380,7 @@ main = f('a')|});
                "fun f(n) = match n with | [] -> 0 | [] -> 1 | _ -> 2 end\n\
                 main = f([1])");
           test_case "the empty list twice is told which comes first" `Quick
-            (hints
-               "`[]` on line 1 comes first and already matches everything this \
-                pattern does"
+            (related "1:27" "[]" "matches exactly the same values"
                "fun f(n) = match n with | [] -> 0 | [] -> 1 | _ -> 2 end\n\
                 main = f([1])");
         ] );
@@ -12346,9 +12421,7 @@ main = f('a')|});
                "fun f(n) = match n with | \"a\" -> 0 | \"a\" -> 1 | _ -> 2 end\n\
                 main = f(\"\")");
           test_case "a String twice is told which comes first" `Quick
-            (hints
-               "`\"a\"` on line 1 comes first and already matches everything \
-                this pattern does"
+            (related "1:27" "\"a\"" "matches exactly the same values"
                "fun f(n) = match n with | \"a\" -> 0 | \"a\" -> 1 | _ -> 2 end\n\
                 main = f(\"\")");
           test_case "the same String written with an escape" `Quick
@@ -12403,9 +12476,8 @@ main = f('a')|});
                 rest -> 1 | _ -> 2 end\n\
                 main = f(\"\")");
           test_case "a longer start is told which comes first" `Quick
-            (hints
-               "`\"http\" <> _` on line 1 comes first and already matches \
-                everything this pattern does"
+            (related "1:27" "\"http\" <> _"
+               "already matches everything this pattern matches"
                "fun f(n) = match n with | \"http\" <> _ -> 0 | \"https:\" <> \
                 rest -> 1 | _ -> 2 end\n\
                 main = f(\"\")");
@@ -12517,9 +12589,7 @@ main = f('a')|});
                "fun f(n) = match n with | 'a' -> 0 | 'a' -> 1 | _ -> 2 end\n\
                 main = f('a')");
           test_case "a Char twice is told which comes first" `Quick
-            (hints
-               "`'a'` on line 1 comes first and already matches everything \
-                this pattern does"
+            (related "1:27" "'a'" "matches exactly the same values"
                "fun f(n) = match n with | 'a' -> 0 | 'a' -> 1 | _ -> 2 end\n\
                 main = f('a')");
           test_case "the same Char written with an escape" `Quick
@@ -13178,9 +13248,7 @@ main = f('a')|});
                (with_shape
                   "import Shape exposing (area)\nfun area(x) = x\nmain = 1"));
           test_case "a declaration gets a hint" `Quick
-            (files_hint
-               "`area` is imported from `Shape` on line 1, and a name cannot \
-                be redefined while another definition of it is in scope"
+            (files_hint "give this definition a different name"
                (with_shape
                   "import Shape exposing (area)\nfun area(x) = x\nmain = 1"));
           test_case "a value" `Quick
@@ -13207,10 +13275,8 @@ main = f('a')|});
                    main = match 1 with | area -> area end"));
           test_case "a name in a pattern gets a hint" `Quick
             (files_hint
-               "`area` is imported from `Shape` on line 1, and a name in a \
-                pattern always introduces a new value; to test for being equal \
-                to `area`, match another name and compare the two in the \
-                branch"
+               "to test for equality with `area`, match another name and \
+                compare the two in the branch"
                (with_shape
                   "import Shape exposing (area)\n\
                    main = match 1 with | area -> area end"));
@@ -13220,9 +13286,8 @@ main = f('a')|});
                   "import Shape exposing (Shape)\ntype Shape = A\nmain = 1"));
           test_case "a type gets a hint" `Quick
             (files_hint
-               "`Shape` is imported from `Shape` on line 1, and a file has one \
-                type of a name; leave it out of that list, and write \
-                `Shape.Shape` for that one"
+               "leave `Shape` out of the import and write `Shape.Shape` for \
+                the imported type"
                (with_shape
                   "import Shape exposing (Shape)\ntype Shape = A\nmain = 1"));
           test_case "a constructor" `Quick
@@ -13232,10 +13297,8 @@ main = f('a')|});
                   "import Shape exposing (Shape(..))\ntype T = Circle\nmain = 1"));
           test_case "a constructor gets a hint" `Quick
             (files_hint
-               "`Circle` is a constructor of `Shape`, which is imported from \
-                `Shape` on line 1, and a constructor belongs to one type; \
-                import `Shape` without its `(..)`, and write `Shape.Circle` \
-                for that one"
+               "import `Shape` without its `(..)` and write `Shape.Circle` for \
+                the imported constructor"
                (with_shape
                   "import Shape exposing (Shape(..))\ntype T = Circle\nmain = 1"));
           test_case "a constructor of a type listed without them is free" `Quick
@@ -13254,9 +13317,7 @@ main = f('a')|});
                    "import A exposing (f)\nimport B exposing (f)\nmain = f" );
                ]);
           test_case "a value that two imports list gets a hint" `Quick
-            (files_hint
-               "`f` is also imported from `A`, on line 1; leave it out of one \
-                of the two lists, and write `B.f` for this one"
+            (files_hint "leave it out of this list and write `B.f` for this one"
                [
                  ("A.nite", "module A exposing (f)\nf = 1");
                  ("B.nite", "module B exposing (f)\nf = 2");
@@ -13284,9 +13345,8 @@ main = f('a')|});
                ]);
           test_case "a constructor that two imports bring gets a hint" `Quick
             (files_hint
-               "`Zero` is also a constructor of a type that is imported from \
-                `A`, on line 1; write `U` without the `(..)` here, and \
-                `B.Zero` for this one"
+               "write `U` without the `(..)` here and write `B.Zero` for this \
+                one"
                [
                  ("A.nite", "module A exposing (T(..))\ntype T = Zero | A1");
                  ("B.nite", "module B exposing (U(..))\ntype U = Zero | B1");
@@ -14100,18 +14160,14 @@ main = f('a')|});
                    main = 1"));
           test_case "a name that two imports list gets a hint" `Quick
             (files_hint
-               "`area` is also imported from `Geometry.Shape`, on line 1; \
-                leave it out of one of the two lists, and write `D.area` for \
-                this one"
+               "leave it out of this list and write `D.area` for this one"
                (with_geometry
                   "import Geometry.Shape as S exposing (area)\n\
                    import Drawing.Shape as D exposing (area)\n\
                    main = 1"));
           test_case "a type that two imports list gets a hint" `Quick
             (files_hint
-               "`Shape` is also imported from `Geometry.Shape`, on line 1; \
-                leave it out of one of the two lists, and write `D.Shape` for \
-                this one"
+               "leave it out of this list and write `D.Shape` for this one"
                (with_geometry
                   "import Geometry.Shape as S exposing (Shape)\n\
                    import Drawing.Shape as D exposing (Shape)\n\
@@ -14119,6 +14175,8 @@ main = f('a')|});
         ] );
       ( "names that every file has",
         [
+          test_case "no synthetic location for a default import" `Quick
+            (has_no_related "type Other = None\nmain = 1");
           test_case "Option" `Quick (accepts "Option<Int>" "main = Some(1)");
           test_case "Result" `Quick
             (accepts "Result<Int, String>" "main : Result<Int, String> = Ok(1)");
@@ -14425,17 +14483,13 @@ main = f('a')|});
                 | Task.sleep(_) -> Unit end");
           test_case "a simulation cannot read a file, even over an empty list"
             `Quick
-            (rejects
-               "3:44: this needs `File.Read`, which the signature does not \
-                allow"
+            (rejects "3:44: this needs `File.Read`"
                "import Task\n\
                 import File\n\
                 main = Task.simulate(fn () -> Task.map([], File.read, ~limit = \
                 1))");
           test_case "cleanup contributes requirements too" `Quick
-            (rejects
-               "3:72: this needs `File.Read`, which the signature does not \
-                allow"
+            (rejects "3:72: this call needs `File.Read`"
                "import Task\n\
                 import File\n\
                 main = Task.simulate(fn () -> Task.ensure(Task.yield, fn () -> \
@@ -14524,9 +14578,7 @@ main = Cli.program(start)|}
                 `main` must be pure"
                "import File\nmain = File.list(\".\")");
           test_case "File.Read does not supply File.Inspect" `Quick
-            (rejects
-               "3:3: this needs `File.Inspect`, which the signature does not \
-                allow"
+            (rejects "3:3: this call needs `File.Inspect`"
                "import File\n\
                 fun inspect() uses File.Read : Result<File.Kind, File.Error> =\n\
                \  File.kind(\"a\")\n\
@@ -14546,17 +14598,13 @@ main = Cli.program(start)|}
                 name"
                "import File\nfun save() = File.publish(\"a\", \"b\")\nmain = 1");
           test_case "a publish-only signature excludes ordinary creation" `Quick
-            (rejects
-               "3:3: this needs `File.Create`, which the signature does not \
-                allow"
+            (rejects "3:3: this call needs `File.Create`"
                "import File\n\
                 fun save() uses File.Publish : Result<Unit, File.CreateError> =\n\
                \  File.create(\"a\", ~contents = \"b\")\n\
                 main = 1");
           test_case "a create-only signature excludes replacement" `Quick
-            (rejects
-               "3:3: this needs `File.Write`, which the signature does not \
-                allow"
+            (rejects "3:3: this call needs `File.Write`"
                "import File\n\
                 fun save() uses File.Create : Result<Unit, File.Error> =\n\
                \  File.write(\"a\", ~contents = \"b\")\n\
@@ -14694,8 +14742,7 @@ main = Cli.Failure("no")|}) ]);
               ^ "fun start() = Cli.Failure(Int.to_string(now()))\n\
                  main = Cli.run(Cli.program(start))"));
           test_case "the requirements cannot be hidden by an annotation" `Quick
-            (rejects
-               "4:50: this needs `Time`, which the signature does not allow"
+            (rejects "4:50: this needs `Time`"
                ("import Cli\n" ^ clock
               ^ "fun start() = Cli.Failure(Int.to_string(now()))\n\
                  main : Cli.Program<() -> Cli.Exit> = Cli.program(start)"));

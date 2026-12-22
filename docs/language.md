@@ -42,8 +42,12 @@ For individual functions, see the [standard library reference](library/index.md)
 ## Source text
 
 Source files are UTF-8 text with the extension `.nite`. Diagnostics count
-columns in characters, not bytes. Indentation and line breaks don't group
-expressions. `#` starts a comment to the end of the line. A [doc comment](#doc-comments)
+columns in characters, not bytes. The first underline marks the error. A
+labelled underline can show why, for example by pointing to a callback's
+signature in another file.
+
+Indentation and line breaks don't group expressions. `#` starts a comment
+to the end of the line. A [doc comment](#doc-comments)
 starts with `##` and belongs directly above a declaration.
 
 Names use ASCII letters, digits and `_`, never a digit first. Values,

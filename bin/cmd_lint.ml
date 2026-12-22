@@ -4,20 +4,19 @@ module Lint = Semantics.Lint
 
 type report = { location : Location.t; rule : Lint.rule option; text : string }
 
-let report ?rule ~source (diagnostic : Diagnostics.t) =
-  let label = Option.map (fun rule -> "lint[" ^ Lint.id rule ^ "]") rule in
-  let text = Diagnostics.render ?label ~source diagnostic in
-  { location = diagnostic.location; rule; text }
-
 let check path original =
   let source = Host.Replacement.contents original in
   match Cli.check_source ~source path with
   | Error (Input message) -> raise (Source_files.Problem message)
-  | Error (Diagnostic { source; diagnostic }) -> [ report ~source diagnostic ]
+  | Error (Diagnostic { source; diagnostic }) ->
+      let text = Diagnostics.render_with ~source diagnostic in
+      [ { location = diagnostic.location; rule = None; text } ]
   | Ok file ->
       Lint.check file
-      |> List.map (fun (f : Lint.finding) ->
-          report ~rule:f.rule ~source f.diagnostic)
+      |> List.map (fun ({ rule; diagnostic } : Lint.finding) ->
+          let label = "lint[" ^ Lint.id rule ^ "]" in
+          let text = Diagnostics.render ~label ~source diagnostic in
+          { location = diagnostic.location; rule = Some rule; text })
 
 let run paths =
   let reports, problems = Source_files.collect paths check in

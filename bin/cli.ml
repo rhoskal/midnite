@@ -101,14 +101,20 @@ let tree_path ~testing path =
 
 type problem =
   | Input of string
-  | Diagnostic of { source : string; diagnostic : Common.Diagnostics.t }
+  | Diagnostic of {
+      source : string -> string option;
+      diagnostic : Common.Diagnostics.t;
+    }
+
+let report_with ~source diagnostic =
+  prerr_endline (Common.Diagnostics.render_with ~source diagnostic)
 
 let compile_file ?source ?runs ?(refuses = fun _ -> None) ~emit path =
   if not (Filename.check_suffix path extension) then
     Error (Input (Printf.sprintf "%s is not a %s file" path extension))
   else
-    (* The text of every file that is read, by its path: a diagnostic shows a
-       line of the file it is about, which is not always the entry. *)
+    (* A diagnostic can point into several files. Show the sources that were
+       checked, including an entry supplied by the caller. *)
     let sources = Hashtbl.create 8 in
     let read file =
       try
@@ -143,14 +149,10 @@ let compile_file ?source ?runs ?(refuses = fun _ -> None) ~emit path =
             with
             | Ok output -> Ok output
             | Error diagnostic ->
-                let about = diagnostic.location.filename in
-                let source =
-                  match Hashtbl.find_opt sources about with
-                  | Some source -> source
-                  | None ->
-                      Option.value
-                        (Loader.standard_source ~library about)
-                        ~default:source
+                let source file =
+                  match Hashtbl.find_opt sources file with
+                  | Some _ as text -> text
+                  | None -> Loader.standard_source ~library file
                 in
                 Error (Diagnostic { source; diagnostic })))
 
@@ -166,7 +168,7 @@ let compile ?source ?runs ?refuses ~emit path =
   | Ok output -> Ok output
   | Error (Input message) -> Error message
   | Error (Diagnostic { source; diagnostic }) ->
-      prerr_endline (Common.Diagnostics.render ~source diagnostic);
+      report_with ~source diagnostic;
       Error (Printf.sprintf "could not compile %s" path)
 
 let source path =
@@ -177,14 +179,7 @@ let source path =
       | exception Sys_error _ -> None
       | source -> Some source)
 
-let report (diagnostic : Common.Diagnostics.t) =
-  (match source diagnostic.location.filename with
-  | Some source -> prerr_string (Common.Diagnostics.render ~source diagnostic)
-  | None ->
-      Printf.eprintf "%s: error: %s\n"
-        (Common.Location.to_string diagnostic.location)
-        diagnostic.message);
-  prerr_newline ()
+let report = report_with ~source
 
 let missing_node =
   "could not run `node`; is Node.js installed and on your PATH?"

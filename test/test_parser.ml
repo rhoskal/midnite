@@ -427,10 +427,20 @@ let fails_with expected source () =
   check string source expected (program_error source)
 
 (* The hint of the diagnostic for [source] parsed as a whole file. *)
-let hints expected source () =
+let hints ?related expected source () =
   match Parser.parse_program ~filename:"test.nite" source with
   | Ok _ -> fail ("expected a parse error for: " ^ source)
   | Error diagnostic ->
+      Option.iter
+        (fun expected ->
+          check
+            (list (pair string string))
+            "related" [ expected ]
+            (List.map
+               (fun (r : Common.Diagnostics.related) ->
+                 (Common.Location.to_string r.location, r.message))
+               diagnostic.related))
+        related;
       check (option string) source (Some expected) diagnostic.hint
 
 (* [source], parsed as a whole file, is rejected without a hint. *)
@@ -4414,8 +4424,8 @@ let () =
                "main = handle x with n = 0 end");
           test_case "no end" `Quick
             (hints
-               "the `handle` on line 2 is still open; a `handle` ends with \
-                `end`"
+               ~related:("test.nite:2:3", "this `handle` is still open")
+               "close the `handle` with `end`"
                "main =\n  handle x with | f() -> 1");
           test_case "no parentheses" `Quick
             (fails_with
@@ -4493,14 +4503,16 @@ let () =
                "main =\n  match x with\n  | A -> 1\nother = 2");
           test_case "no end is told which match is open" `Quick
             (hints
-               "the `match` on line 2 is still open; a `match` ends with `end`"
+               ~related:("test.nite:2:3", "this `match` is still open")
+               "close the `match` with `end`"
                "main =\n  match x with\n  | A -> 1\nother = 2");
           test_case "no end before a parenthesis" `Quick
             (fails_with "1:31: expected `|` or `end`, but found `)`"
                "main = f(match x with | A -> 1)");
           test_case "the inner match takes the end" `Quick
             (hints
-               "the `match` on line 1 is still open; a `match` ends with `end`"
+               ~related:("test.nite:1:8", "this `match` is still open")
+               "close the `match` with `end`"
                "main = match a with\n  | A -> match b with\n    | B -> 1\n  end");
           test_case "an end too many" `Quick
             (fails_with "1:34: expected a declaration, but found `end`"
@@ -5304,10 +5316,12 @@ let () =
             (fails_with "1:29: unexpected character `.`"
                "module Shape exposing (Other.area)");
           test_case "a second header" `Quick
-            (fails_with "2:1: this file already has a header, on line 1"
+            (fails_with "2:1: this file already has a header"
                "module Foo exposing (a)\nmodule Bar exposing (b)");
           test_case "a second header gets a hint" `Quick
-            (hints "a file holds one module; put this one in a file of its own"
+            (hints
+               ~related:("test.nite:1:8", "module declared here")
+               "a file holds one module; put this one in a file of its own"
                "module Foo exposing (a)\nmodule Bar exposing (b)");
           test_case "a header after a declaration" `Quick
             (fails_with

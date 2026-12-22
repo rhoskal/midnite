@@ -3,6 +3,7 @@ open Types
 
 type instance = {
   head : string;
+  declared_at : Location.t;
   need : need;
   parameters : need list list;
   provider : string;

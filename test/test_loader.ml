@@ -94,10 +94,20 @@ let fails_with expected ?directory ?typed ?library entry texts () =
            diagnostic.location.position.line diagnostic.location.position.column
            diagnostic.message)
 
-let hints expected ?directory ?typed ?library entry texts () =
+let hints ?related expected ?directory ?typed ?library entry texts () =
   match load ?directory ?typed ?library entry texts with
   | Ok _ -> fail ("expected an error for " ^ entry)
   | Error diagnostic ->
+      Option.iter
+        (fun expected ->
+          check
+            (list (pair string string))
+            "related" [ expected ]
+            (List.map
+               (fun (r : Common.Diagnostics.related) ->
+                 (Common.Location.to_string r.location, r.message))
+               diagnostic.related))
+        related;
       check (option string) entry (Some expected) diagnostic.hint
 
 let has_no_hint ?directory ?library entry texts () =
@@ -823,9 +833,9 @@ let () =
                ]);
           test_case "a module imported twice gets a hint" `Quick
             (hints
-               "`Shape` is also imported on line 1, and a file imports a \
-                module once; one `exposing (…)` lists every name to use \
-                without `Shape.` in front"
+               ~related:("main.nite:1:8", "first imported here")
+               "keep one import and list any unqualified names in a single \
+                `exposing (…)`"
                "main.nite"
                [
                  ( "main.nite",
@@ -1273,9 +1283,9 @@ let () =
                ]);
           test_case "a module twice gets a hint" `Quick
             (hints
-               "`Geometry.Shape` is also imported on line 1, and a file \
-                imports a module once; one `exposing (…)` lists every name to \
-                use without `Geometry.Shape.` in front"
+               ~related:("main.nite:1:8", "first imported here")
+               "keep one import and list any unqualified names in a single \
+                `exposing (…)`"
                "main.nite"
                [
                  ( "main.nite",
@@ -1553,9 +1563,8 @@ let () =
                ]);
           test_case "a name that another import gave gets a hint" `Quick
             (hints
-               "`Shape` is the name of `Geometry.Shape` in this file, from \
-                line 1; choose another name after `as`"
-               "main.nite"
+               ~related:("main.nite:1:26", "alias for `Geometry.Shape`")
+               "choose another name after `as`" "main.nite"
                [
                  ( "main.nite",
                    "import Geometry.Shape as Shape\n\
@@ -1605,9 +1614,9 @@ let () =
                ]);
           test_case "the name of a module of the program gets a hint" `Quick
             (hints
-               "`Shape` is the module in `src/Shape.nite`, and a name stands \
-                for one module in a file, whether the file imports the other \
-                or not; choose another name after `as`"
+               ~related:("src/Shape.nite:1:8", "module declared here")
+               "choose another name after `as`, even if this file does not \
+                import that module"
                ~directory:"src" "main.nite"
                [
                  ( "main.nite",

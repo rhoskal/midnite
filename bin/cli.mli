@@ -36,11 +36,14 @@ val tree_path : testing:bool -> string -> string
     [testing] also keeps [src/] for companion suite discovery and uses the
     spelling of test directories on disk to match suite names. *)
 
-(** An input error or a compiler diagnostic paired with the text it refers to,
-    which may belong to an import. *)
+(** An input error or a compiler diagnostic paired with the sources checked.
+    [source filename] looks up the entry, an import or a standard module. *)
 type problem =
   | Input of string
-  | Diagnostic of { source : string; diagnostic : Common.Diagnostics.t }
+  | Diagnostic of {
+      source : string -> string option;
+      diagnostic : Common.Diagnostics.t;
+    }
 
 val check_source :
   source:string -> string -> (Semantics.Type_checker.checked, problem) result
@@ -65,8 +68,8 @@ val compile :
     it is the [Error], and the program is not checked.
 
     If the program has a problem, the diagnostic is printed to standard error,
-    with the line it is about from the file it is about, and the result is a
-    short [Error] saying that compilation failed. *)
+    with the relevant lines of the files checked, and the result is a short
+    [Error] saying that compilation failed. *)
 
 val source : string -> string option
 (** [source path] is the text of the file that a diagnostic names as [path]: a
@@ -74,8 +77,8 @@ val source : string -> string option
     can be read. *)
 
 val report : Common.Diagnostics.t -> unit
-(** [report diagnostic] prints a diagnostic to standard error, with the line it
-    is about from the file it is about, and an empty line after it. *)
+(** [report diagnostic] prints a diagnostic to standard error, with the source
+    at each location if available, and an empty line after it. *)
 
 val run_node :
   ?allow_read:string list ->
