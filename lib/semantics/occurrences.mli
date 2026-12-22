@@ -26,7 +26,6 @@ val inside : t -> string -> Types.t -> t
 
 type target =
   | Binding of Location.t
-  | Recursive of Location.t
   | Module of string
   | Member of string option
   | Constructor of string option
@@ -36,18 +35,25 @@ type target =
           namespaces. A field belongs to a particular constructor, a parameter
           to the function resolved at the given callee token. *)
 
+type obligations =
+  | Plain
+  | At of Location.t * (Types.t * Types.need) list
+      (** Requirements of an instantiation or a local function declaration. The
+          instantiation site includes any qualifier and parentheses. *)
+  | Recursive
+      (** An unfinished function shares its definition's requirements. *)
+
 val record :
   ?typ:Types.t ->
-  ?asked:(Types.t * Types.need) list ->
+  ?obligations:obligations ->
   ?shorthand:bool ->
   t ->
   string Ast.located ->
   target ->
   unit
-(** Associate a token with its definition. The type is still being inferred.
-    [asked] is what this use asks of its type variables, not everything the
-    surrounding definition requires. A [shorthand] label shares its token with a
-    variable; retain both identities without changing navigation. *)
+(** Associate a token with its definition. The type is still being inferred. A
+    [shorthand] label shares its token with a variable; retain both identities
+    without changing navigation. *)
 
 val declare : ?typ:Types.t -> t -> string Ast.located -> unit
 (** A binding at its own token. An underscore declares nothing. *)
@@ -68,10 +74,7 @@ type item = {
   name : string Ast.located;
   definition : Location.t;
   typ : Types.t option;
-  asked : (Types.t * Types.need) list;
-  recursive : bool;
-      (** A use within an unfinished group. Its needs are those of the
-          definition, not yet known when the use was checked. *)
+  obligations : obligations;
   params : Ast.param list option;
   enclosing : (string * Types.t) list;  (** Innermost function first. *)
 }

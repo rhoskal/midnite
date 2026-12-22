@@ -74,12 +74,16 @@ let sources programs =
   List.iter file programs;
   sites
 
+type obligations =
+  | Plain
+  | At of Location.t * (Types.t * Types.need) list
+  | Recursive
+
 type item = {
   name : string Ast.located;
   definition : Location.t;
   typ : Types.t option;
-  asked : (Types.t * Types.need) list;
-  recursive : bool;
+  obligations : obligations;
   params : Ast.param list option;
   enclosing : (string * Types.t) list;
 }
@@ -102,7 +106,6 @@ let inside t name ty =
 
 type target =
   | Binding of Location.t
-  | Recursive of Location.t
   | Module of string
   | Member of string option
   | Constructor of string option
@@ -129,8 +132,8 @@ let constructor_at t ~from name =
       Hashtbl.find_opt c.sources.constructors
         (owner c.own from, unqualified name))
 
-let record ?typ ?(asked = []) ?(shorthand = false) t (name : string Ast.located)
-    target =
+let record ?typ ?(obligations = Plain) ?(shorthand = false) t
+    (name : string Ast.located) target =
   match t with
   | None -> ()
   | Some { sources; own; items; enclosing; labels } ->
@@ -138,7 +141,7 @@ let record ?typ ?(asked = []) ?(shorthand = false) t (name : string Ast.located)
       let label at = Hashtbl.find_opt sources.fields (at, key) in
       let definition =
         match target with
-        | Binding at | Recursive at -> Some at
+        | Binding at -> Some at
         | Module id -> Hashtbl.find_opt sources.headers id
         | Member from -> Hashtbl.find_opt sources.members (owner own from, key)
         | Constructor from -> constructor_at t ~from key
@@ -164,11 +167,8 @@ let record ?typ ?(asked = []) ?(shorthand = false) t (name : string Ast.located)
               | Module _ -> name
               | _ -> { name with node = key }
             in
-            let recursive =
-              match target with Recursive _ -> true | _ -> false
-            in
             Hashtbl.replace items name.location
-              { name; definition; typ; asked; recursive; params; enclosing })
+              { name; definition; typ; obligations; params; enclosing })
         definition
 
 let declare ?typ t (name : string Ast.located) =

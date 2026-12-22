@@ -75,13 +75,8 @@ val rename : (string -> string) -> scheme -> scheme
     including the groups in the projected bounds and paths. *)
 
 val instantiate :
-  scope ->
-  name:Location.t ->
-  Location.t ->
-  scheme ->
-  Types.t * (Types.t * Types.need) list
-(** Fresh ordinary variables and requirements for one use. [name] is its token,
-    distinct from the whole expression used in diagnostics. A captured variable
+  scope -> Location.t -> scheme -> Types.t * (Types.t * Types.need) list
+(** Fresh ordinary variables and requirements for one use. A captured variable
     stays shared between all uses. *)
 
 type definition = {
@@ -130,5 +125,5 @@ val observed :
   (Requirements.variable -> Requirements.group list)
   * (Location.t -> (string * string list) list)
 (** After describing a file's signatures, the requirements of individual arrows
-    and the [fits] bounds at particular names, in the same vocabulary as those
-    signatures. Only for a scope created with [observe]. *)
+    and the [fits] bounds at each instantiation or local definition, in the same
+    vocabulary as those signatures. Only for a scope created with [observe]. *)

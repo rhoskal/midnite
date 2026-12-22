@@ -148,7 +148,7 @@ await session(async ({ request, notify }) => {
     "fun custom(x : b) : String where b : A.Show = A.show(id(x))",
     "fun local(x) = let fun render(y) = A.show(y) in render(x)",
     "main = A.show(1)",
-    "fun run(step) = A.timed(step) + A.twice(step)",
+    "fun run(step) = ((A.timed))(step) + A.twice(step)",
     "fun bound(step : () uses h -> Int) uses h : Int where h fits (A.Clock) = A.timed(step) + A.twice(step)",
     "fun other(step) = let fun within(f) = A.timed(f) in within(step)",
     "fun pure() = A.timed(fn () -> 1) + A.twice(fn () -> 1)",

@@ -191,6 +191,11 @@ type entry = {
 let imported_from entry =
   match entry.source with Local _ -> None | Imported name -> Some name
 
+let value_target entry =
+  match entry.source with
+  | Local token -> Occurrences.Binding token
+  | Imported from -> Member (Some from)
+
 (* What a module that has been checked offers to the files that are checked
    after it. A type of a module is known to the whole program as [Shape.Shape],
    its module and then its own name, which no two types share; that is how the
@@ -1928,15 +1933,15 @@ let ensure_new ?(in_pattern = false) ?(in_binding = false) ?(as_field = false)
            else "give this definition a different name")
         (Printf.sprintf "`%s` is already defined" name.node)
 
-(* Bring [name] into scope with a type. *)
-let bind_scheme ?parameters ?defined_at (env : env) (name : string Ast.located)
-    ty origin =
+(* The exact binding token need not span the whole pattern used in messages. *)
+let bind_name ?parameters ?defined_at (env : env) (name : string Ast.located)
+    binding origin =
   {
     env with
     names =
       Names.add name.node
         {
-          binding = Value ty;
+          binding;
           defined_at = Option.value ~default:name.location defined_at;
           origin;
           source = Local name.location;
@@ -1948,16 +1953,7 @@ let bind_scheme ?parameters ?defined_at (env : env) (name : string Ast.located)
 let bind ?parameters ?defined_at env (name : string Ast.located) ty origin =
   if Option.is_none parameters then
     Occurrences.declare env.modules.occurrences name ~typ:ty;
-  bind_scheme ?parameters ?defined_at env name (Effects.plain ty) origin
-
-let use_value ?asked env name (entry : entry) typ =
-  let target =
-    match (entry.source, entry.origin) with
-    | Local token, In_progress _ -> Occurrences.Recursive token
-    | Local token, _ -> Binding token
-    | Imported from, _ -> Member (Some from)
-  in
-  Occurrences.record env.modules.occurrences name ~typ ?asked target
+  bind_name ?parameters ?defined_at env name (Value (Effects.plain ty)) origin
 
 let bind_parameter env (name : string Ast.located) ty origin =
   if name.node = Ast.unused then env
@@ -4126,8 +4122,10 @@ let handler_branches env keyword branches =
       | Some
           ({ origin = Operation { name; members }; binding = Value scheme; _ }
            as entry) ->
-          use_value env token entry (Effects.typ scheme);
-          (name, members, Effects.typ scheme)
+          let typ = Effects.typ scheme in
+          Occurrences.record env.modules.occurrences token ~typ
+            (value_target entry);
+          (name, members, typ)
       | Some _ ->
           Diagnostics.fail head.location
             ~hint:
@@ -4247,6 +4245,31 @@ let check_answer env name state (answer : Ast.expr) ~actual ~expected =
                    "the branch for `%s` must give %s, but this is %s" name
                    (a expected) (a actual))))
 
+(* Each use of a generic function gets its own copy of the type. Within an
+   unfinished group the uses share the definition's type and requirements. *)
+let use_value env ~at (name : string Ast.located) (entry : entry) scheme =
+  let typ, asked = Effects.instantiate env.effects at scheme in
+  let recursive =
+    match entry.origin with In_progress _ -> true | _ -> false
+  in
+  Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside at
+    (if recursive then Recursive entry.defined_at else Use asked);
+  if asked <> [] then
+    env.waiting :=
+      {
+        asker = Use { name = Ast.mk at name.node; used_as = typ; asked };
+        written_in = env.inside;
+      }
+      :: !(env.waiting);
+  let occurrences = env.modules.occurrences in
+  if Occurrences.enabled occurrences then begin
+    let obligations =
+      if recursive then Occurrences.Recursive else At (at, asked)
+    in
+    Occurrences.record occurrences name ~typ ~obligations (value_target entry)
+  end;
+  typ
+
 (* The type of [expr]. Anything not known yet is a variable that later uses
    solve.
 
@@ -4302,32 +4325,10 @@ let rec infer ?expected ?(called_with = []) (env : env) (expr : Ast.expr) :
           unknown_constructor env (Ast.mk expr.location name) ~matched:expected)
   | Var written -> (
       let name = written.node in
-      match lookup env name with
-      | Some (Value ty) ->
-          (* Each use of a generic function gets its own copy of the type.
-             What the function asks of its type variables, this use has to
-             answer for by the end of the declaration it is in. *)
-          let ty, asked =
-            Effects.instantiate env.effects ~name:written.location expr.location
-              ty
-          in
-          let entry = Names.find name env.names in
-          use_value ~asked env written entry ty;
-          Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside
-            expr.location
-            (match entry.origin with
-            | In_progress _ -> Recursive entry.defined_at
-            | _ -> Use asked);
-          if asked <> [] then
-            env.waiting :=
-              {
-                asker =
-                  Use { name = Ast.mk expr.location name; used_as = ty; asked };
-                written_in = env.inside;
-              }
-              :: !(env.waiting);
-          ty
-      | Some Unresolved ->
+      match Names.find_opt name env.names with
+      | Some ({ binding = Value scheme; _ } as entry) ->
+          use_value env ~at:expr.location written entry scheme
+      | Some { binding = Unresolved; _ } ->
           (* Declarations are checked after the ones they mention, so this is
              unreachable unless that ordering is wrong. *)
           Diagnostics.fail expr.location
@@ -5304,7 +5305,7 @@ and check_functions env (declarations : Ast.decl list) : env =
         if env.level > 0 then
           Occurrences.parameters env.modules.occurrences fn.name.location
             fn.params;
-        bind_scheme env fn.name fn.own_scheme fn.own_origin
+        bind_name env fn.name (Value fn.own_scheme) fn.own_origin
           ~parameters:(parameters_of fn.params))
       env functions
   in
@@ -5314,10 +5315,13 @@ and check_functions env (declarations : Ast.decl list) : env =
   List.iter
     (fun (fn : unfinished) ->
       let modules =
-        let occurrences =
-          Occurrences.inside env.modules.occurrences fn.name.node (body_type fn)
-        in
-        { env.modules with occurrences }
+        if not (Occurrences.enabled env.modules.occurrences) then env.modules
+        else
+          let occurrences =
+            Occurrences.inside env.modules.occurrences fn.name.node
+              (body_type fn)
+          in
+          { env.modules with occurrences }
       in
       let env =
         {
@@ -5390,8 +5394,9 @@ and check_functions env (declarations : Ast.decl list) : env =
     (fun (fn : unfinished) ->
       let typ = body_type fn in
       let asked = Types.needs ~above:env.level typ in
-      if env.level > 0 then
-        Occurrences.record env.modules.occurrences fn.name ~typ ~asked
+      if env.level > 0 && Occurrences.enabled env.modules.occurrences then
+        Occurrences.record env.modules.occurrences fn.name ~typ
+          ~obligations:(At (fn.name.location, asked))
           (Binding fn.name.location);
       Evidence.bind env.evidence fn.name.location asked)
     functions;
@@ -5413,7 +5418,7 @@ and check_functions env (declarations : Ast.decl list) : env =
         env.local_results :=
           (fn.name.location, fn.result) :: !(env.local_results);
       Types.generalize ~level:env.level (Effects.typ scheme);
-      bind_scheme env fn.name scheme Stated
+      bind_name env fn.name (Value scheme) Stated
         ~parameters:(parameters_of fn.params))
     { env with effects = parent }
     functions schemes
@@ -5762,7 +5767,7 @@ let check_group env (group : Ast.decl list) : env =
               (Printf.sprintf "Midnite can't tell what type `%s` should have"
                  name.node)
       in
-      bind_scheme { env with effects = parent } name scheme Stated
+      bind_name { env with effects = parent } name (Value scheme) Stated
   | functions ->
       if List.exists is_value functions then
         invalid_arg "Type_checker: a value in a group of declarations";
@@ -7217,7 +7222,7 @@ let check_instance (env : env) (program : Ast.program)
   let parent = env.effects in
   let env = { env with effects = Effects.enter parent } in
   let actual, asked =
-    Effects.instantiate env.effects ~name:at at (scheme provider.node)
+    Effects.instantiate env.effects at (scheme provider.node)
   in
   (match Types.unify ~requirements:(requirements env) expected actual with
   | Ok () -> Effects.fits env.effects at ~actual ~expected
@@ -7246,7 +7251,8 @@ let check_instance (env : env) (program : Ast.program)
   ignore
     (Effects.close ~parent env.effects
        [ { name = provider; params = []; typ = expected } ]);
-  Occurrences.record env.modules.occurrences provider ~typ:actual ~asked
+  Occurrences.record env.modules.occurrences provider ~typ:actual
+    ~obligations:(At (at, asked))
     (Member None);
   Evidence.bind env.evidence at (Types.needs target);
   Evidence.ask env.evidence ~enclosing:[ at ] ~inside:[ instance.provider ] at
@@ -7256,8 +7262,8 @@ let check_instance (env : env) (program : Ast.program)
    with the type of each declaration, and the top-level values in the order
    they are computed. [interfaces] is what the modules checked before this
    file offer. *)
-let check_declarations ?example_of ?(occurrences = Occurrences.disabled)
-    ?(progress = fun _ _ -> ()) ~standard ~interfaces (program : Ast.program) =
+let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~occurrences
+    ~standard ~interfaces (program : Ast.program) =
   let opened =
     open_imports ?example_of ~occurrences ~standard ~interfaces program
   in
@@ -7356,26 +7362,16 @@ let check_declarations ?example_of ?(occurrences = Occurrences.disabled)
             (Some foreign.return_type) foreign.constraints
         with
         | Some ty ->
-            (match Effects.typ ty with
-            | Function (params, _, _) ->
-                List.iter2
-                  (fun (p : Ast.param) typ ->
-                    Occurrences.declare occurrences p.name ~typ)
-                  foreign.params params
-            | _ -> assert false);
-            {
-              env with
-              names =
-                Names.add foreign.name.node
-                  {
-                    binding = Value ty;
-                    defined_at = foreign.name.location;
-                    origin = Stated;
-                    source = Local foreign.name.location;
-                    parameters = Some (parameters_of foreign.params);
-                  }
-                  env.names;
-            }
+            (if Occurrences.enabled occurrences then
+               match Effects.typ ty with
+               | Function (params, _, _) ->
+                   List.iter2
+                     (fun (p : Ast.param) typ ->
+                       Occurrences.declare occurrences p.name ~typ)
+                     foreign.params params
+               | _ -> assert false);
+            bind_name env foreign.name (Value ty) Stated
+              ~parameters:(parameters_of foreign.params)
         | None ->
             invalid_arg
               "Type_checker: a foreign function without its whole signature")
@@ -7427,19 +7423,7 @@ let check_declarations ?example_of ?(occurrences = Occurrences.disabled)
                 | _ -> Unresolved),
                 Some (parameters_of params) )
         in
-        {
-          env with
-          names =
-            Names.add name.node
-              {
-                binding;
-                defined_at = name.location;
-                origin = Stated;
-                source = Local name.location;
-                parameters;
-              }
-              env.names;
-        })
+        bind_name ?parameters env name binding Stated)
       with_operations program.declarations
   in
   List.iter
@@ -7687,6 +7671,61 @@ let export_as ?(requirements = fun _ -> []) show (ty : Types.t) : ty =
   convert ty
 
 let export ty = export_as (Types.printer [ ty ]) ty
+
+let export_occurrences ~value (env : env) =
+  Occurrences.map
+    (fun ~shorthand (item : Occurrences.item) ->
+      {
+        name = item.name;
+        definition = item.definition;
+        shorthand;
+        value = value item;
+      })
+    env.modules.occurrences
+
+(* Freeze uses only after naming the variables of the enclosing signatures.
+   In [fun pair(x, y) = Pair(x, y)], [y] has type [b], not [a]. *)
+let typed_occurrences (env : env) ~effect_bounds =
+  let occurrences = env.modules.occurrences in
+  if not (Occurrences.enabled occurrences) then []
+  else
+    let instance_needs =
+      Types.instance_needs ~requirements:(requirements env)
+    in
+    let requirements, bounds = Effects.observed env.effects in
+    let freeze (item : Occurrences.item) ty =
+      let enclosing = List.rev item.enclosing in
+      let avoid =
+        match enclosing with
+        | [] -> fun _ -> false
+        | (name, _) :: _ -> avoid_local env name
+      in
+      let show =
+        Types.printer ~avoid:(avoid_type env avoid)
+          (List.map snd enclosing @ [ ty ])
+      in
+      let needs, effect_bounds =
+        match item.obligations with
+        | Plain -> ([], [])
+        | At (site, asked) -> (instance_needs asked, bounds site)
+        | Recursive -> (
+            (* A local helper generalizes only the variables it doesn't capture. *)
+            match Occurrences.find occurrences item.definition with
+            | Some { obligations = At (site, asked); _ } -> (asked, bounds site)
+            | _ ->
+                ( Types.needs ty,
+                  Option.value ~default:[]
+                    (List.assoc_opt item.name.node effect_bounds) ))
+      in
+      {
+        typ = export_as ~requirements show ty;
+        params = item.params;
+        constraints = List.map (fun (v, need) -> (show v, need)) needs;
+        effect_bounds;
+      }
+    in
+    export_occurrences env ~value:(fun item ->
+        Option.map (freeze item) item.typ)
 
 (* The types that the arguments of a constructor have, written out. *)
 let exported_arguments (constructor : constructor) =
@@ -8055,54 +8094,6 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
   let types =
     List.map (fun (name, (ty, show)) -> (name, export_as show ty)) signatures
   in
-  let occurrences =
-    let instance_needs =
-      Types.instance_needs ~requirements:(requirements env)
-    in
-    let requirements, bounds = Effects.observed env.effects in
-    let freeze (item : Occurrences.item) ty =
-      (* In [fun pair(x, y) = Pair(x, y)], [y] has type [b], not [a].
-         Name variables in the enclosing signatures first, outermost first. *)
-      let enclosing = List.rev item.enclosing in
-      let avoid =
-        match enclosing with
-        | [] -> fun _ -> false
-        | (name, _) :: _ -> avoid_local env name
-      in
-      let show =
-        Types.printer ~avoid:(avoid_type env avoid)
-          (List.map snd enclosing @ [ ty ])
-      in
-      let needs, effect_bounds =
-        if not item.recursive then
-          (instance_needs item.asked, bounds item.name.location)
-        else
-          (* An unfinished function shares its type with its recursive uses.
-             A local helper generalizes only the variables it doesn't capture. *)
-          match Occurrences.find occurrences item.definition with
-          | Some fn -> (fn.asked, bounds item.definition)
-          | None ->
-              ( Types.needs ty,
-                Option.value ~default:[]
-                  (List.assoc_opt item.name.node effect_bounds) )
-      in
-      {
-        typ = export_as ~requirements show ty;
-        params = item.params;
-        constraints = List.map (fun (v, need) -> (show v, need)) needs;
-        effect_bounds;
-      }
-    in
-    Occurrences.map
-      (fun ~shorthand (item : Occurrences.item) ->
-        {
-          name = item.name;
-          definition = item.definition;
-          shorthand;
-          value = Option.map (freeze item) item.typ;
-        })
-      occurrences
-  in
   let type_declarations =
     List.map
       (fun (decl : Ast.type_decl) ->
@@ -8342,7 +8333,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
   in
   ( {
       syntax = Some program;
-      occurrences;
+      occurrences = typed_occurrences env ~effect_bounds;
       name =
         Option.map
           (fun (header : Ast.header) -> header.module_name.node)
@@ -8713,18 +8704,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
         {
           syntax = None;
           occurrences =
-            List.concat_map
-              (fun (env : env) ->
-                Occurrences.map
-                  (fun ~shorthand (item : Occurrences.item) ->
-                    {
-                      name = item.name;
-                      definition = item.definition;
-                      shorthand;
-                      value = None;
-                    })
-                  env.modules.occurrences)
-              envs;
+            List.concat_map (export_occurrences ~value:(fun _ -> None)) envs;
           name = None;
           standard = false;
           imports;

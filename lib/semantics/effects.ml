@@ -290,8 +290,8 @@ let ambiguous_callback ?(callback = "this callback") ?example at variables =
 (* Reinstate the projected graph, not the work that led to it. A captured
    arrow retains its identity; the remaining arrows get new identities at
    each use, even if there are no ordinary type variables at all. *)
-let reinstate scope ~name at copy scheme =
-  let at = (at, `Use) in
+let reinstate scope site copy scheme =
+  let at = (site, `Use) in
   (* An instance chooses a fresh set for each of its own written parameters,
      shared by the signature, its bounds and any inferred arrows. An outer
      parameter is still rigid here. *)
@@ -320,7 +320,7 @@ let reinstate scope ~name at copy scheme =
            the name, or even the module aliases, of the original signature. *)
         Option.iter
           (fun observed ->
-            Hashtbl.add observed.bounds_at name (`Row source, fixed))
+            Hashtbl.add observed.bounds_at site (`Row source, fixed))
           scope.observations;
         add scope (At_most (source, fixed, at))
     | [ group ] -> flow scope ~except:fixed source (variable group).id
@@ -384,10 +384,10 @@ let reinstate scope ~name at copy scheme =
   in
   copy ~invocation scheme.ty
 
-let instantiate scope ~name at scheme =
+let instantiate scope at scheme =
   let copy = Types.instance ~level:scope.level in
   match scheme.local with
-  | None -> reinstate scope ~name at copy scheme
+  | None -> reinstate scope at copy scheme
   | Some local ->
       (* The ordinary variables must be fresh now, but a capture may acquire
          arrows later. Give this use its own arrows, then check the finished
@@ -395,7 +395,7 @@ let instantiate scope ~name at scheme =
       let ty, needs = copy ~invocation:Fun.id scheme.ty in
       let expected = Types.distinct ~level:scope.level ty in
       before_closing scope (fun () ->
-          let actual, _ = reinstate scope ~name at copy (Lazy.force local) in
+          let actual, _ = reinstate scope at copy (Lazy.force local) in
           fits scope at ~actual ~expected);
       (expected, needs)
 
