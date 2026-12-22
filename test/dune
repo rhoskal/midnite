@@ -35,6 +35,11 @@
  (libraries common midnite_lsp jsonrpc lsp alcotest))
 
 (test
+ (name test_live)
+ (modules test_live)
+ (libraries frontend standard_library midnite_lsp lsp alcotest))
+
+(test
  (name test_formatter)
  (modules test_formatter)
  (libraries common frontend formatter standard_library alcotest))

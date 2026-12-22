@@ -35,7 +35,7 @@ async function checking(exercise, publishDiagnostics = supported) {
 // the canonical escaping a file path would produce.
 const root = "file:///work%20tree/%c3%a9/src/";
 const main = root + "Main.nite";
-await checking(async ({ open, change, save, publication, quiet }) => {
+await checking(async ({ open, change, save, publication }) => {
   open("untitled:/Main.nite", "main = )");
   open(root + "README.md", "not a program");
   const argument = range(1, 14, 21);
@@ -48,9 +48,43 @@ await checking(async ({ open, change, save, publication, quiet }) => {
     }],
   });
   change(main, 3, { range: argument, text: "21" });
-  await quiet();
   save(main);
   assert.deepEqual(await publication(), { uri: main, version: 3, diagnostics: [] });
+});
+
+// A burst of incomplete expressions ends with a type error, then a fix.
+// Neither the diagnostic nor its removal needs a save.
+await checking(async ({ open, change, publication }) => {
+  open(main, "main = 1");
+  for (let version = 2; version < 50; version++) {
+    change(main, version, { text: `main = ${version} +` });
+  }
+  change(main, 50, { text: 'main = 1 + "x"' });
+  const error = await publication();
+  assert.equal(error.version, 50);
+  assert.deepEqual(error.diagnostics[0].range, range(0, 11, 14));
+  change(main, 51, { range: error.diagnostics[0].range, text: "41" });
+  assert.deepEqual(await publication(), { uri: main, version: 51, diagnostics: [] });
+});
+
+// No saves: editing only an unsaved import must update the unchanged caller.
+await checking(async ({ open, change, publication }) => {
+  const shape = root + "Geometry/Shape.nite";
+  const area = value => `module Geometry.Shape exposing (area)\narea = ${value}\n`;
+  open(shape, area("41"));
+  open(main, "import Geometry.Shape as Shape\nmain = 1 + Shape.area\n");
+  change(shape, 2, { range: range(1, 7, 9), text: '"x"' });
+  assert.deepEqual(await publication(), {
+    uri: main, version: 1,
+    diagnostics: [{
+      range: range(1, 11, 21), severity: 1, source: "midnite",
+      message: "`+` needs an Int on each side, but this is a String\n\n" +
+        "hint: `+` works on Ints; use `<>` to join Strings",
+    }],
+  });
+  change(shape, 3, { text: area("(") });
+  change(shape, 4, { text: area("41") });
+  assert.deepEqual(await publication(), { uri: main, version: 1, diagnostics: [] });
 });
 
 // The lexer can continue past both bad operators, but checking stops at the

@@ -1,12 +1,7 @@
 open Lsp.Types
 
 type termination = Normal | Exit_without_shutdown
-
-type session = {
-  client : ClientCapabilities.t;
-  documents : Documents.t;
-  published : Diagnostics.t;
-}
+type session = { documents : Documents.t; worker : Worker.t }
 
 type state =
   | Before_initialize
@@ -77,7 +72,9 @@ let request state (request : Jsonrpc.Request.t) =
           if state = Before_initialize then
             reply (Initializing params.capabilities) method_ initialize
           else reject InvalidRequest "The server is already initialized"
-      | Ok (E Shutdown) -> reply Shut_down Shutdown ()
+      | Ok (E Shutdown) ->
+          (match state with Ready s -> Worker.cancel s.worker | _ -> ());
+          reply Shut_down Shutdown ()
       | Ok (E (TextDocumentFormatting params as method_)) -> (
           match state with
           | Ready session ->
@@ -87,45 +84,65 @@ let request state (request : Jsonrpc.Request.t) =
       | Ok _ -> reject MethodNotFound ("Unsupported method: " ^ request.method_)
       )
 
-let synchronize ~library ~files { client; documents; published } message =
-  let documents, event = Documents.notify documents message in
-  let published, changes =
-    match event with
-    | Some ((Opened | Saved | Closed), { path = Some path; _ })
-      when Filename.check_suffix path Frontend.Loader.extension ->
-        Diagnostics.refresh ~library ~files ~client ~documents published
-    | _ -> (published, [])
-  in
-  ({ client; documents; published }, changes)
+let watch (client : ClientCapabilities.t) =
+  match client.workspace with
+  | Some
+      { didChangeWatchedFiles = Some { dynamicRegistration = Some true; _ }; _ }
+    ->
+      let watcher =
+        FileSystemWatcher.create
+          ~globPattern:(`Pattern ("**/*" ^ Frontend.Loader.extension))
+          ()
+      in
+      let registerOptions =
+        DidChangeWatchedFilesRegistrationOptions.yojson_of_t
+          { watchers = [ watcher ] }
+      in
+      let id = "midnite.files" in
+      let registration =
+        Registration.create ~id ~method_:"workspace/didChangeWatchedFiles"
+          ~registerOptions ()
+      in
+      Some
+        (Lsp.Server_request.to_jsonrpc_request
+           (ClientRegisterCapability { registrations = [ registration ] })
+           ~id:(`String id))
+  | _ -> None
+
+let synchronize ({ worker; documents } as session)
+    (message : Jsonrpc.Notification.t) =
+  if message.method_ = "workspace/didChangeWatchedFiles" then begin
+    (match Lsp.Client_notification.of_jsonrpc message with
+    | Ok (DidChangeWatchedFiles { changes }) ->
+        Worker.watched worker ~documents changes
+    | _ -> ());
+    session
+  end
+  else
+    let documents, event = Documents.notify documents message in
+    Option.iter (Worker.document worker ~documents) event;
+    { worker; documents }
 
 let run ~library ~files ~input ~output =
+  let writer = Mutex.create () in
+  let send packet = Mutex.protect writer (fun () -> Wire.write output packet) in
+  let publish message = send (Notification message) in
   let rec loop state =
     match Wire.read input with
     | None -> Ok Normal
     | Some (Request message) ->
         let state, response = request state message in
-        Wire.write output (Response response);
+        send (Response response);
         loop state
     | Some (Notification message) -> (
         match (state, message.method_) with
         | Shut_down, "exit" -> Ok Normal
         | _, "exit" -> Ok Exit_without_shutdown
         | Initializing client, "initialized" ->
-            loop
-              (Ready
-                 {
-                   client;
-                   documents = Documents.empty;
-                   published = Diagnostics.empty;
-                 })
-        | Ready session, _ ->
-            let session, changes =
-              synchronize ~library ~files session message
-            in
-            List.iter
-              (fun change -> Wire.write output (Notification change))
-              changes;
-            loop (Ready session)
+            Option.iter (fun r -> send (Request r)) (watch client);
+            Worker.with_worker ~library ~files ~client ~publish (fun worker ->
+                loop (Ready { documents = Documents.empty; worker }))
+        | Ready session, _ -> loop (Ready (synchronize session message))
         | _ -> loop state)
     | Some (Response _ | Batch_call _ | Batch_response _) -> loop state
   in

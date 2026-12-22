@@ -17,9 +17,10 @@ let cmd =
     [
       `S Manpage.s_description;
       `P
-        "For use by a Language Server Protocol client. Check open .nite files \
-         when a file is opened, saved or closed, using unsaved text for \
-         imports. Report compiler errors and lint warnings without running the \
+        "For use by a Language Server Protocol client. Check affected open \
+         .nite files after a pause in typing and on open, save or close. Use \
+         unsaved text for imports and respond to file changes reported by the \
+         editor. Report compiler errors and lint warnings without running the \
          program or writing any files.";
       `P
         "Format the current document on request, as with $(b,midnite fmt \

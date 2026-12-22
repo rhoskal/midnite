@@ -7,6 +7,14 @@ Diagnostics use the checked buffers and disk imports, and are replaced per URI.
 
   $ node diagnostics.mjs
 
+A client that supports file watching can report changes to unopened imports.
+
+  $ node watch.mjs
+
+Formatting and shutdown need not wait for a blocked import. Cancel old results.
+
+  $ node busy.mjs
+
 Applying formatting edits to the current buffer matches midnite fmt --stdin.
 
   $ node formatting.mjs

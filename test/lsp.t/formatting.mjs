@@ -27,7 +27,7 @@ await session(async ({ request, notify, publication }) => {
   assert.equal(result.capabilities.documentFormattingProvider, true);
   notify("initialized", {});
 
-  const uri = "file:///unsaved%20project/src/Main.nite";
+  const uri = "untitled:Untitled-1";
   const textDocument = { uri };
   // The CLI has one style. Even a client requesting generic whitespace
   // trimming must not change the value of a multiline string.
@@ -46,8 +46,11 @@ await session(async ({ request, notify, publication }) => {
     assert.equal(reply.error, undefined);
     return reply.result;
   }
+  const expected = input => execFileSync("midnite", ["fmt", "--stdin"], {
+    input, encoding: "utf8",
+  });
   async function compare(text) {
-    const cli = execFileSync("midnite", ["fmt", "--stdin"], { input: text, encoding: "utf8" });
+    const cli = expected(text);
     assert.notEqual(text, cli);
     const edits = await format();
     assert.equal(apply(text, edits), cli);
@@ -58,12 +61,22 @@ await session(async ({ request, notify, publication }) => {
     return cli;
   }
 
+  // An actual compiler error must not prevent formatting.
   const text = 'fun double(x)=x*2\r\nmain=double("😀")';
+  const file = { uri: "file:///unsaved%20project/src/Main.nite" };
+  notify("textDocument/didOpen", {
+    textDocument: { ...file, languageId: "midnite", version: 0, text },
+  });
+  assert.equal((await publication()).diagnostics[0].severity, 1);
+  assert.equal(apply(text, await format(file)), expected(text));
+  notify("textDocument/didClose", { textDocument: file });
+  assert.deepEqual((await publication()).diagnostics, []);
+  assert.equal(await format(file), null);
+
+  // Exercise unsaved edits without a path or a race against live diagnostics.
   notify("textDocument/didOpen", {
     textDocument: { uri, languageId: "midnite", version, text },
   });
-  assert.equal((await publication()).diagnostics[0].severity, 1);
-  // Format the latest unsaved text despite the type error, before any save.
   change({ range: range(1, 15, 15), text: "é" });
   await compare(text.replace("😀", "😀é"));
 
@@ -76,14 +89,7 @@ await session(async ({ request, notify, publication }) => {
   change({ text: "main=42" });
   await compare("main=42");
   notify("textDocument/didClose", { textDocument });
-  assert.deepEqual((await publication()).diagnostics, []);
   assert.equal(await format(), null);
-  // Formatting needs neither a filesystem path nor a compiler snapshot.
-  const untitled = { uri: "untitled:Untitled-1" };
-  notify("textDocument/didOpen", {
-    textDocument: { ...untitled, languageId: "midnite", version: 0, text: "main=42" },
-  });
-  assert.equal(apply("main=42", await format(untitled)), "main = 42\n");
   assert.equal((await request(id++, "shutdown")).result, null);
   notify("exit");
 });

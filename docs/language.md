@@ -47,11 +47,13 @@ labelled underline can show why, for example by pointing to a callback's
 signature in another file.
 
 If your editor supports the Language Server Protocol, configure it to run
-`midnite lsp` over standard input and output. Opening, saving or closing a
-`.nite` file checks the open files, using unsaved text even for imports.
+`midnite lsp` over standard input and output. In Zed, the
+[Midnite extension](https://github.com/rhoskal/zed-midnite) starts it for you.
+The server checks open `.nite` files when you pause typing, open, save or close
+a file. Editing an import can update errors in its callers before you save.
+If your editor watches project files, changes to unopened imports count too.
 Each check reports the first compiler error or, if the file passes, its lint
-warnings. It never runs your code. In Zed, the [Midnite extension](https://github.com/rhoskal/zed-midnite)
-starts the server for you.
+warnings. It never runs your code.
 
 Indentation and line breaks don't group expressions. `#` starts a comment
 to the end of the line. A [doc comment](#doc-comments)

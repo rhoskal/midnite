@@ -12,6 +12,10 @@ type t
 val empty : t
 val find : t -> Lsp.Uri.t -> document option
 
+val local_path : ?original:string -> Lsp.Uri.t -> string option
+(** A path for a local file URI. Supply the client's [original] spelling to rule
+    out implicit schemes when opening a document. *)
+
 val unsaved : t -> (string * string) list
 (** Local paths and current text for the compiler, including empty buffers. *)
 

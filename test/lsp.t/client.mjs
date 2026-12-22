@@ -51,6 +51,13 @@ export async function session(exercise, status = 0) {
     assert.equal(value.id, id, `unexpected reply: ${JSON.stringify(value)}`);
     return value;
   }
+  async function serverRequest(method, result) {
+    const value = await receive(method);
+    assert.equal(value.method, method);
+    assert.ok(["number", "string"].includes(typeof value.id));
+    child.stdin.write(frame({ id: value.id, result }));
+    return value.params;
+  }
   async function publication() {
     const value = await receive("diagnostic notification");
     assert.equal(value.method, "textDocument/publishDiagnostics");
@@ -58,7 +65,7 @@ export async function session(exercise, status = 0) {
     return value.params;
   }
   try {
-    await exercise({ request, notify, publication, end: () => child.stdin.end() });
+    await exercise({ request, notify, serverRequest, publication, end: () => child.stdin.end() });
     assert.ok((await replies.next()).done, "unexpected message");
     assert.deepEqual(await exit, [status, null]);
   } finally {

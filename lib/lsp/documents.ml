@@ -62,8 +62,11 @@ let offset document (position : Lsp.Position.t) =
 
 (* Uri.to_path accepts non-file schemes and ignores queries and fragments.
    A virtual document must not shadow a local file with the same path. *)
-let local_path original uri =
-  if not (String.starts_with ~prefix:"file:/" original) then None
+let local_path ?original uri =
+  let spelling =
+    match original with Some s -> s | None -> Lsp.Uri.to_string uri
+  in
+  if not (String.starts_with ~prefix:"file:/" spelling) then None
   else
     let path = Lsp.Uri.to_path uri in
     if
@@ -106,7 +109,7 @@ let event documents message =
   | Ok (TextDocumentDidOpen params)
     when not (By_uri.mem params.textDocument.uri documents) ->
       let uri = original_uri message in
-      let path = local_path uri params.textDocument.uri in
+      let path = local_path ~original:uri params.textDocument.uri in
       Some (Opened, { uri; path; contents = make_text params })
   | Ok (TextDocumentDidChange { textDocument; contentChanges }) ->
       let* document = find documents textDocument.uri in
