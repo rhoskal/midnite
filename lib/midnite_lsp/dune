@@ -1,0 +1,3 @@
+(library
+ (name midnite_lsp)
+ (libraries common jsonrpc lsp yojson))

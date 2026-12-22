@@ -1,0 +1,24 @@
+open Cmdliner
+
+let run () =
+  In_channel.set_binary_mode stdin true;
+  Out_channel.set_binary_mode stdout true;
+  match Midnite_lsp.Server.run ~input:stdin ~output:stdout with
+  | Ok Normal -> Ok ()
+  | Ok Exit_without_shutdown -> exit 1
+  | Error message -> Error message
+
+let cmd =
+  let doc = "Run the Midnite language server over standard input and output" in
+  let man =
+    [
+      `S Manpage.s_description;
+      `P
+        "For use by a Language Server Protocol client. Currently synchronizes \
+         open documents only; no diagnostics are published.";
+    ]
+  in
+  let exits =
+    Cmd.Exit.(info 1 ~doc:"The client sent exit without shutdown." :: defaults)
+  in
+  Cmd.make (Cmd.info "lsp" ~doc ~exits ~man) Term.(const run $ const ())

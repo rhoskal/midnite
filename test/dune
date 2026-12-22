@@ -30,6 +30,11 @@
  (libraries common frontend semantics analysis standard_library alcotest))
 
 (test
+ (name test_lsp)
+ (modules test_lsp)
+ (libraries common midnite_lsp jsonrpc lsp alcotest))
+
+(test
  (name test_formatter)
  (modules test_formatter)
  (libraries common frontend formatter standard_library alcotest))

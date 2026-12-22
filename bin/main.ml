@@ -19,6 +19,7 @@ let cmds =
     Cmd_format.cmd;
     Cmd_init.cmd;
     Cmd_lint.cmd;
+    Cmd_lsp.cmd;
     Cmd_repl.cmd;
     Cmd_run.cmd;
     Cmd_test.cmd;

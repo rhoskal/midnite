@@ -28,11 +28,14 @@
 
  (depends
   ocaml
-  dune
+  (dune (>= 3.24))
   (alcotest :with-test)
   cmarkit
   cmdliner
-  (uucp (and :build (= 18.0.0))))
+  (jsonrpc (>= 1.28.1))
+  (lsp (>= 1.28.1))
+  (uucp (and :build (= 18.0.0)))
+  yojson)
 
  (tags
   ("compiler" "language" "elm" "elixir" "ocaml" "functional" "type-system")))

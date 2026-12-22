@@ -1,0 +1,10 @@
+A client must get each response while stdin is still open. No banners,
+compiler messages or other unframed output may appear on stdout.
+
+  $ node client.mjs
+
+An EOF in a message body is a transport error, not a clean disconnect.
+
+  $ printf 'Content-Length: 10\r\n\r\n{' | midnite lsp >out 2>err
+  [123]
+  $ test ! -s out && test -s err
