@@ -74,8 +74,17 @@ try {
       assert.equal(reply.error, undefined);
       return reply.result;
     };
+    const complete = async (uri, line, character) => {
+      const reply = await request("members", "textDocument/completion", {
+        textDocument: { uri }, position: { line, character },
+      });
+      assert.equal(reply.error, undefined);
+      return reply.result;
+    };
     const table = uri("List.nite.inc");
     open(table, "# π😀\r\nhelper = length([1])\r\n");
+    const lengthItem = (await complete(table, 1, 12)).find(i => i.label === "length");
+    assert.deepEqual(lengthItem.textEdit, { range: range(1, 9, 15), newText: "length" });
     const listLines = lists.split("\n");
     const length = listLines.findIndex(line => line.startsWith("fun length("));
     assert.deepEqual(await definition(table, 1, 10), { uri: list, range: range(length, 4, 10) });
@@ -119,6 +128,9 @@ try {
     const extra = lists.replace(/(module List exposing\s*\()/, "$1 extra,") + "\nextra = helper\n";
     change(list, 2, extra);
     assert.deepEqual(await publication(), { uri: decode, version: 3, diagnostics: [] });
+    const visible = await complete(decode, decoders.split("\n").length, 17);
+    assert.equal(visible.find(i => i.label === "extra").detail, "extra : Int");
+    assert.ok(!visible.some(i => i.label === "helper"));
     const added = listLines.length;
     assert.deepEqual(await definition(decode, decoders.split("\n").length, 18), {
       uri: list, range: range(added, 0, 5),
@@ -128,6 +140,7 @@ try {
     const app = uri("../src/Main.nite");
     open(app, "main = List.length([1])");
     assert.equal(await definition(app, 0, 13), null);
+    assert.ok(!(await complete(app, 0, 12)).some(i => i.label === "extra"));
     change(app, 1, "main = List.extra");
     const embedded = await publication();
     assert.equal(embedded.uri, app);

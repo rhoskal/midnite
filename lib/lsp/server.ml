@@ -24,7 +24,13 @@ let initialize =
     ServerCapabilities.create ~positionEncoding:UTF16
       ~textDocumentSync:(`TextDocumentSyncOptions sync)
       ~documentFormattingProvider:(`Bool true) ~hoverProvider:(`Bool true)
-      ~documentSymbolProvider:(`Bool true) ~definitionProvider:(`Bool true) ()
+      ~documentSymbolProvider:(`Bool true) ~definitionProvider:(`Bool true)
+      ~completionProvider:
+        (CompletionOptions.create ~triggerCharacters:[ "."; "~" ] ())
+      ~signatureHelpProvider:
+        (SignatureHelpOptions.create ~triggerCharacters:[ "("; "," ]
+           ~retriggerCharacters:[ ")" ] ())
+      ()
   in
   let serverInfo = ServerInfo.create ~name:"midnite" () in
   InitializeResult.create ~capabilities ~serverInfo ()
@@ -103,7 +109,7 @@ let format documents uri =
       in
       Some [ TextEdit.create ~range ~newText ]
 
-let query { documents; worker; _ } id uri position ~cancel ~present send =
+let query ask { documents; worker; _ } id uri position ~cancel ~present send =
   let query =
     let ( let* ) = Option.bind in
     let* document = Documents.find documents uri in
@@ -114,7 +120,7 @@ let query { documents; worker; _ } id uri position ~cancel ~present send =
   match query with
   | None -> send None
   | Some (path, offset, present) ->
-      Worker.query worker ~id ~path ~offset (function
+      ask worker ~id ~path ~offset (function
         | `Cancelled -> cancel ()
         | `Resolved item -> send (Option.bind item present))
 
@@ -154,10 +160,21 @@ let request ~library ~files ~respond state (request : Jsonrpc.Request.t) =
           Shut_down
       | Ready session, Ok (E method_) ->
           let cancel () = fail RequestCancelled "Request cancelled" in
+          let assist = Worker.assist ~documents:session.documents in
           (match method_ with
+          | TextDocumentCompletion params ->
+              query assist session request.id params.textDocument.uri
+                params.position ~cancel
+                ~present:(Presentation.completion ~client:session.client)
+                (reply method_)
+          | SignatureHelp params ->
+              query assist session request.id params.textDocument.uri
+                params.position ~cancel
+                ~present:(Presentation.signature ~client:session.client)
+                (reply method_)
           | TextDocumentHover params ->
-              query session request.id params.textDocument.uri params.position
-                ~cancel
+              query Worker.query session request.id params.textDocument.uri
+                params.position ~cancel
                 ~present:(Presentation.hover ~client:session.client)
                 (reply method_)
           | TextDocumentDefinition params ->
@@ -171,8 +188,8 @@ let request ~library ~files ~respond state (request : Jsonrpc.Request.t) =
                 | Some document -> document.uri
                 | None -> value
               in
-              query session request.id params.textDocument.uri params.position
-                ~cancel ~present
+              query Worker.query session request.id params.textDocument.uri
+                params.position ~cancel ~present
                 (reply ~map:(Documents.restore_uris ~spelling) method_)
           | DocumentSymbol params -> (
               match

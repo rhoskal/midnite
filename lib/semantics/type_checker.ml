@@ -64,6 +64,8 @@ type declared = {
   readable : readable;
 }
 
+let builtin_constructor_names = [ "True"; "False" ]
+
 (* A list is a value of a type with two constructors, as if a program could
    write [type List<a> = [] | a :: List<a>]. Neither has a name that a program
    can spell as a constructor, so everything that goes by the constructors of
@@ -73,7 +75,7 @@ let builtin_declarations =
   |> Names.add "Bool"
        {
          parameters = [];
-         constructors = [ "True"; "False" ];
+         constructors = builtin_constructor_names;
          defined_at = None;
          holds_function = None;
          from_module = None;
@@ -91,6 +93,10 @@ let builtin_declarations =
          readable = Several;
        }
 
+let builtin_type_names =
+  List.map fst primitive_types
+  @ List.map fst (Names.bindings builtin_declarations)
+
 let builtin_constructors =
   let element = Types.quantified "a" in
   let list = Types.list element in
@@ -106,7 +112,7 @@ let builtin_constructors =
           from_module = None;
         }
         constructors)
-    Names.empty [ "True"; "False" ]
+    Names.empty builtin_constructor_names
   |> Names.add Coverage.empty_list
        {
          of_type = "List";
@@ -7238,7 +7244,7 @@ let check_instance (env : env) (program : Ast.program)
    they are computed. [interfaces] is what the modules checked before this
    file offer. *)
 let check_declarations ?example_of ?(occurrences = Occurrences.disabled)
-    ~standard ~interfaces (program : Ast.program) =
+    ?(progress = fun _ _ -> ()) ~standard ~interfaces (program : Ast.program) =
   let opened =
     open_imports ?example_of ~occurrences ~standard ~interfaces program
   in
@@ -7318,6 +7324,7 @@ let check_declarations ?example_of ?(occurrences = Occurrences.disabled)
       waiting = ref [];
     }
   in
+  progress empty [];
   let empty =
     List.fold_left (declare_capability program) empty program.capabilities
   in
@@ -7437,6 +7444,7 @@ let check_declarations ?example_of ?(occurrences = Occurrences.disabled)
           | _ -> assert false)
       | _ -> assert false)
     program.capabilities;
+  progress top_level [];
   Option.iter (check_exposed_names top_level program) program.header;
   (* The order of the declarations is decided among the ones of this file:
      what another module declares is finished. *)
@@ -7467,7 +7475,12 @@ let check_declarations ?example_of ?(occurrences = Occurrences.disabled)
       (Names.find name mentions)
   in
   let groups = dependency_groups ~needs program.declarations in
-  let env = List.fold_left check_group top_level groups in
+  let check env group =
+    progress env group;
+    check_group env group
+  in
+  let env = List.fold_left check top_level groups in
+  progress env [];
   List.iter (check_instance env program) implementations;
   Option.iter (check_exposed_types env program) program.header;
   let mentions =
@@ -7918,14 +7931,15 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
    before it offer, by name. The result comes with what this file offers in
    turn, if it is a module. Only for the entry do we ask how to run [main]
    or its tests and how to write every declared type of the program. *)
-let check_file ?(runs = false) ~occurrences ~library
+let check_file ?(runs = false) ?progress ~occurrences ~library
     ~(interfaces : interface Names.t) (file : Loader.file) :
     checked
     * interface option
     * (unit -> action option * printed_type list * test list) =
   let standard = file.origin = Standard and program = file.program in
   let env, values, evidence, local =
-    check_declarations ~occurrences ~standard:library ~interfaces program
+    check_declarations ?progress ~occurrences ~standard:library ~interfaces
+      program
   in
   let functions =
     List.filter (fun decl -> not (is_value decl)) program.declarations
@@ -8377,35 +8391,25 @@ let check_file ?(runs = false) ~occurrences ~library
     interface,
     entry )
 
-let check_files ~runs ~occurrences ~library (files : Loader.file list) : program
-    =
+let check_files ~occurrences ~library (files : Loader.file list) finish =
   let library = Name_set.of_list (List.map fst library) in
   let sources = lazy (Occurrences.sources files) in
-  let check_file ?runs ~interfaces file =
-    let occurrences =
-      if occurrences file then Occurrences.create (Lazy.force sources) file
-      else Occurrences.disabled
-    in
-    check_file ?runs ~occurrences ~library ~interfaces file
+  let collect ~entry file =
+    if occurrences ~entry file then Occurrences.create (Lazy.force sources) file
+    else Occurrences.disabled
   in
   let rec check interfaces checked = function
     | [] -> invalid_arg "Type_checker: a program has at least one file"
     | [ entry ] ->
-        let entry, interface, as_entry = check_file ~runs ~interfaces entry in
-        let action, printed, tests = as_entry () in
-        {
-          modules = List.rev (entry :: checked);
-          tests;
-          action;
-          printed;
-          interfaces =
-            (match interface with
-            | Some interface ->
-                Names.add interface.module_name interface interfaces
-            | None -> interfaces);
-        }
+        finish ~library ~interfaces
+          ~occurrences:(collect ~entry:true entry)
+          checked entry
     | file :: rest ->
-        let file, interface, _ = check_file ~interfaces file in
+        let file, interface, _ =
+          check_file
+            ~occurrences:(collect ~entry:false file)
+            ~library ~interfaces file
+        in
         check
           (match interface with
           | Some interface ->
@@ -8423,7 +8427,90 @@ let check_files ~runs ~occurrences ~library (files : Loader.file list) : program
 
 let check_program ?(runs = false) ?(occurrences = fun _ -> false) ~library files
     =
-  Diagnostics.catch (fun () -> check_files ~runs ~occurrences ~library files)
+  Diagnostics.catch @@ fun () ->
+  check_files ~occurrences:(fun ~entry:_ -> occurrences) ~library files
+  @@ fun ~library ~interfaces ~occurrences checked entry ->
+  let entry, interface, as_entry =
+    check_file ~runs ~occurrences ~library ~interfaces entry
+  in
+  let action, printed, tests = as_entry () in
+  {
+    modules = List.rev (entry :: checked);
+    tests;
+    action;
+    printed;
+    interfaces =
+      (match interface with
+      | Some interface -> Names.add interface.module_name interface interfaces
+      | None -> interfaces);
+  }
+
+type scope = {
+  syntax : Ast.program;
+  imported : (import * checked) list;
+  bindings : (string * value_type) list;
+  constructor_arguments : (Location.t * ty list) list;
+  uses : occurrence list;
+}
+
+(* A broken expression doesn't invalidate the modules imported by this file,
+   or earlier, finished groups. Never read a scheme inside [check_group]: a
+   recursive function there can still lack constraints or requirements. *)
+let scope ?incomplete ~library files =
+  Diagnostics.catch @@ fun () ->
+  check_files ~occurrences:(fun ~entry _ -> entry) ~library files
+  @@ fun ~library ~interfaces ~occurrences checked file ->
+  let exception Incomplete of env in
+  let latest = ref None in
+  let progress env next =
+    latest := Some env;
+    match incomplete with
+    | Some name when List.exists (fun d -> (Ast.decl_name d).node = name) next
+      ->
+        raise_notrace (Incomplete env)
+    | _ -> ()
+  in
+  let env, uses =
+    match check_file ~occurrences ~progress ~library ~interfaces file with
+    | entry, _, _ -> (Option.get !latest, entry.occurrences)
+    | exception Incomplete env -> (env, [])
+    | exception (Diagnostics.Error _ as error) -> (
+        match !latest with Some env -> (env, []) | None -> raise error)
+  in
+  let imported =
+    List.map
+      (fun (i : import) ->
+        (i, List.find (fun (c : checked) -> c.name = Some i.module_name) checked))
+      (imported_by env file.program.imports)
+  in
+  let binding (name, (entry : entry)) =
+    match entry.binding with
+    | Unresolved -> None
+    | Value scheme ->
+        let ty, effect_bounds, show = describe_scheme env name scheme in
+        let constraints =
+          List.map (fun (v, n) -> (show v, n)) (Types.needs ty)
+        in
+        let params =
+          Occurrences.declared_parameters occurrences
+            ~from:(imported_from entry) name
+        in
+        Some
+          (name, { typ = export_as show ty; params; constraints; effect_bounds })
+  in
+  let arguments (name, (c : constructor)) =
+    Option.map
+      (fun at -> (at, exported_arguments c))
+      (Occurrences.constructor_at occurrences ~from:c.from_module name)
+  in
+  {
+    syntax = file.program;
+    imported;
+    bindings = List.filter_map binding (Names.bindings env.names);
+    constructor_arguments =
+      List.filter_map arguments (Names.bindings env.constructors);
+    uses;
+  }
 
 type example_check =
   | Is_true of string
@@ -8677,16 +8764,16 @@ let where constraints bounds =
   | [] -> ""
   | clauses -> " where " ^ String.concat ", " clauses
 
+let parameter_signature (param : Ast.param) ty =
+  Printf.sprintf "%s%s : %s"
+    (if param.named then "~" else "")
+    param.name.node (string_of_ty ty)
+
 let write_value name params (ty : ty) =
   match (params, ty) with
   | Some params, Function (param_types, groups, result) ->
-      let param (param : Ast.param) ty =
-        Printf.sprintf "%s%s : %s"
-          (if param.named then "~" else "")
-          param.name.node (string_of_ty ty)
-      in
       Printf.sprintf "fun %s(%s)%s : %s" name
-        (String.concat ", " (List.map2 param params param_types))
+        (String.concat ", " (List.map2 parameter_signature params param_types))
         (Types.uses groups) (string_of_ty result)
   | _, ty -> Printf.sprintf "%s : %s" name (string_of_ty ty)
 

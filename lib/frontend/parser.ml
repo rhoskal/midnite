@@ -3824,7 +3824,7 @@ let header parser =
       Some (module_header ~doc parser)
   | _ -> None
 
-let program parser : Ast.program =
+let prelude parser =
   let header = header parser in
   let rec imports parsed =
     match (peek parser).kind with
@@ -3838,7 +3838,10 @@ let program parser : Ast.program =
         imports (parse_import parser :: parsed)
     | _ -> List.rev parsed
   in
-  let imports = imports [] in
+  (header, imports [])
+
+let program parser : Ast.program =
+  let header, imports = prelude parser in
   let rec loop types effects capabilities implementations foreign declarations =
     let tok = peek parser in
     match tok.kind with
@@ -4002,6 +4005,9 @@ let expression parser : Ast.expr =
 
 let parse_header ~filename source =
   Diagnostics.catch (fun () -> header (create (Lexer.create source filename)))
+
+let parse_prelude ~filename source =
+  Diagnostics.catch (fun () -> prelude (create (Lexer.create source filename)))
 
 let parse_program ~filename source =
   Diagnostics.catch (fun () -> program (create (Lexer.create source filename)))

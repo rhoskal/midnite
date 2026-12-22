@@ -471,6 +471,37 @@ val check_program :
     [Test.Check] of a concrete type. This follows ordinary inference and does
     not change what any import exposes. *)
 
+val builtin_type_names : string list
+(** Types available without a declaration or import, even in the library. *)
+
+val builtin_constructor_names : string list
+(** Built-in constructors that have names. List syntax is not a name. *)
+
+type scope = {
+  syntax : Ast.program;  (** The entry, after adding its default imports. *)
+  imported : (import * checked) list;
+      (** Each direct import and the checked module it came from. *)
+  bindings : (string * value_type) list;
+      (** The top-level signatures available in the entry, including imported
+          values under their qualified names and any bare names. *)
+  constructor_arguments : (Location.t * ty list) list;
+      (** Visible constructors by declaration token, with argument types as
+          written in the entry. *)
+  uses : occurrence list;
+      (** Resolved names inside the entry only when its declarations checked. *)
+}
+
+val scope :
+  ?incomplete:string ->
+  library:(string * string) list ->
+  Loader.file list ->
+  (scope, Diagnostics.t) result
+(** Check the imports of the last file as for {!check_program}. If one of its
+    declarations fails, retain only declared signatures and results from
+    completed groups. If [incomplete] names a declaration with an unfinished
+    body, stop before inferring its group. This is not a successful check of the
+    entry. *)
+
 type example_check =
   | Is_true of string  (** Call the named function and check its [Bool]. *)
   | Are_equal of { left : string; right : string; compared : ty }
@@ -524,6 +555,9 @@ val check_examples :
     author could change, so a hint says how to write a name and nothing about an
     import. And it is no declaration, so a message that would name the
     declaration it is in says "this example". *)
+
+val parameter_signature : Ast.param -> ty -> string
+(** One parameter as written in {!value_signature}, including a leading [~]. *)
 
 val value_signature : string -> value_type -> string
 (** Write a name at the type of a particular use or binding. *)

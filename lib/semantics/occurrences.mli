@@ -50,6 +50,15 @@ val record :
 val declare : ?typ:Types.t -> t -> string Ast.located -> unit
 (** A binding at its own token. An underscore declares nothing. *)
 
+val declared_parameters :
+  t -> from:string option -> string -> Ast.param list option
+(** The parameters of a top-level function from its declaring module, or the
+    current file for [None]. *)
+
+val constructor_at : t -> from:string option -> string -> Location.t option
+(** The constructor token in its declaring module. Qualified and bare names lead
+    to the same token. Built-in constructors have none. *)
+
 val parameters : t -> Location.t -> Ast.param list -> unit
 (** Remember the labels of a local function. *)
 

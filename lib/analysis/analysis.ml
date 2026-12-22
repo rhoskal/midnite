@@ -51,25 +51,33 @@ let rec child directory path =
   else if parent = directory then Some (Filename.basename path)
   else child directory parent
 
-let capture ~(files : Loader.files) ~unsaved ~entry ~library_sources check =
-  let reads = ref [] and listings = ref [] in
+let overlay ~(files : Loader.files) ~unsaved =
   let read path =
-    let result =
-      match List.assoc_opt path unsaved with
-      | Some text -> Ok text
-      | None -> files.read path
-    in
-    reads := (path, result) :: !reads;
-    result
+    match List.assoc_opt path unsaved with
+    | Some text -> Ok text
+    | None -> files.read path
   in
   let list directory =
-    listings := directory :: !listings;
     let add names (path, _) =
       match child directory path with
       | Some name when not (List.mem name names) -> name :: names
       | _ -> names
     in
     List.fold_left add (files.list directory) unsaved
+  in
+  { Loader.read; list }
+
+let capture ~files ~unsaved ~entry ~library_sources check =
+  let files = overlay ~files ~unsaved in
+  let reads = ref [] and listings = ref [] in
+  let read path =
+    let result = files.read path in
+    reads := (path, result) :: !reads;
+    result
+  in
+  let list directory =
+    listings := directory :: !listings;
+    files.list directory
   in
   let library, result = check { Loader.read; list } in
   let sources = !reads in
@@ -175,6 +183,38 @@ let lint snapshot =
   Result.map
     (fun program -> List.concat_map Lint.check (entries snapshot program))
     snapshot.result
+
+module Assist = Assist
+
+let assist ~sources ~library ~files ~unsaved ~path ~offset =
+  let ( let* ) = Option.bind in
+  let files = overlay ~files ~unsaved in
+  let* source = Result.to_option (files.read path) in
+  if offset < 0 || offset > String.length source then None
+  else
+    match sources with
+    | Some sources when in_library sources path ->
+        let* name, file =
+          List.find_opt
+            (fun (_, p) -> p = path || Library_source.table p = path)
+            sources.paths
+        in
+        let read p = if p = path then Ok source else files.read p in
+        let* library =
+          Result.to_option (read_library { files with read } sources)
+        in
+        let combined = List.assoc name library in
+        let start =
+          if file = path then 0
+          else String.length combined - String.length source
+        in
+        let filename = Loader.standard_path name in
+        Assist.inspect ~library ~entry:`Standard ~filename ~source:combined
+          ~start ~offset
+    | _ when Filename.check_suffix path Loader.extension ->
+        Assist.inspect ~library ~entry:(`File files) ~filename:path ~source
+          ~start:0 ~offset
+    | _ -> None
 
 module Outline = Outline
 

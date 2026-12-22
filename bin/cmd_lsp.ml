@@ -23,6 +23,10 @@ let cmd =
          editor. Report compiler errors and lint warnings without running the \
          program or writing any files.";
       `P
+        "Complete names in scope, public module members and named arguments, \
+         even in unfinished expressions. Signature help accounts for the first \
+         argument supplied by a pipe.";
+      `P
         "Hover over a name to see its type and doc comment. Go to its \
          definition in this file or an imported module. These requests use the \
          current successful check. Document symbols only need the file to \

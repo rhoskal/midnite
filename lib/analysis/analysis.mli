@@ -77,6 +77,21 @@ val lint : t -> (Lint.finding list, error) result
     standard modules, not their synthetic client. If checking failed, return the
     original error instead of lint findings. *)
 
+module Assist = Assist
+
+val assist :
+  sources:library_sources option ->
+  library:(string * string) list ->
+  files:Loader.files ->
+  unsaved:(string * string) list ->
+  path:string ->
+  offset:int ->
+  Assist.t option
+(** Names and call signatures at a byte offset, including in an unfinished
+    expression. Use the current overlay and the compiler's normal import rules.
+    Only a member of [sources] uses the library under development. This separate
+    query never changes a check or its diagnostics. *)
+
 module Outline = Outline
 
 type occurrence = {

@@ -138,6 +138,17 @@ val standard_source : library:(string * string) list -> string -> string option
 (** [standard_source ~library path] is the text of the module of [library] whose
     file is at [path], as {!standard_path} names it. *)
 
+val load_parsed :
+  library:(string * string) list ->
+  entry:[ `File of files | `Standard ] ->
+  Ast.program ->
+  (file list, Diagnostics.t) result
+(** Load the imports of an already parsed entry, returning the entry last. Pass
+    the syntax as parsed, before adding any default imports. Its filename is the
+    entry path. [`File files] follows the same rules as {!load}; for a module of
+    [library] parsed at its {!standard_path}, [`Standard] only follows that
+    module's explicit imports in [library]. *)
+
 val load :
   library:(string * string) list ->
   files:files ->

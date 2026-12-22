@@ -31,6 +31,76 @@ let hover ~client document =
     let contents = `MarkupContent (MarkupContent.create ~kind ~value) in
     Some (Hover.create ~range ~contents ())
 
+let documentation formats text =
+  if Lsp.Capabilities.supports_markdown formats then
+    `MarkupContent (MarkupContent.create ~kind:Markdown ~value:text)
+  else `String text
+
+let completion ~client document =
+  let position = Documents.positions document in
+  let doc =
+    documentation (Lsp.Capabilities.completion_documentation_format client)
+  in
+  let kind : Analysis.Assist.kind -> CompletionItemKind.t = function
+    | Module -> Module
+    | Type -> Class
+    | Constructor -> Constructor
+    | Function -> Function
+    | Value -> Variable
+    | Parameter | Field -> Field
+  in
+  fun (result : Analysis.Assist.t) ->
+    let* { replace; items } = result.completion in
+    let* start = position replace.start in
+    let* end_ = position replace.stop in
+    let range = Range.create ~start ~end_ in
+    let item (i : Analysis.Assist.item) =
+      let textEdit = `TextEdit (TextEdit.create ~range ~newText:i.insert) in
+      CompletionItem.create ~label:i.name ~kind:(kind i.kind) ?detail:i.detail
+        ?documentation:(Option.map doc i.doc) ~textEdit ()
+    in
+    Some (`List (List.map item items))
+
+let signature ~client _ (result : Analysis.Assist.t) =
+  let* { label; parameters; active; doc } = result.signature in
+  let formats = Lsp.Capabilities.signature_documentation_format client in
+  let offsets = Lsp.Capabilities.signature_label_offset_support client in
+  (* Signatures consist of ASCII names and punctuation. Give clients that
+     support offsets unambiguous ranges even for repeated parameter types. *)
+  let parameter start text =
+    let stop = start + String.length text in
+    let label = if offsets then `Offset (start, stop) else `String text in
+    (stop + 2, ParameterInformation.create ~label ())
+  in
+  let _, parameters =
+    List.fold_left_map parameter (String.index label '(' + 1) parameters
+  in
+  let options =
+    let* document = client.textDocument in
+    let* help = document.signatureHelp in
+    help.signatureInformation
+  in
+  (* Before 3.18 an absent active parameter could only be omitted. A client
+     can also support an active parameter on each individual signature. *)
+  let activeParameter =
+    match (active, options) with
+    | None, Some { noActiveParameterSupport = Some true; _ } -> Some None
+    | _ -> Option.map Option.some active
+  in
+  let individual =
+    match options with
+    | Some { activeParameterSupport = Some true; _ } -> activeParameter
+    | _ -> None
+  in
+  let info =
+    SignatureInformation.create ~label ~parameters ?activeParameter:individual
+      ?documentation:(Option.map (documentation formats) doc)
+      ()
+  in
+  Some
+    (SignatureHelp.create ~activeSignature:0 ?activeParameter
+       ~signatures:[ info ] ())
+
 let kind : Outline.kind -> SymbolKind.t = function
   | Module -> Module
   | Type -> Enum

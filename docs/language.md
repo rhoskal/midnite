@@ -55,6 +55,13 @@ If your editor watches project files, changes to unopened imports count too.
 Each check reports the first compiler error or, if the file passes, its lint
 warnings. It never runs your code.
 
+Completion suggests names in scope, even while an expression is unfinished.
+Type `List.` to see public names such as `map` and `empty?`, or `Span.` after
+`import Timer.Span as Span`. In a call, signature help shows which argument
+comes next. For example, in `values |> List.take(` the [pipe](#the-pipe-operator)
+already supplies the list, so completion offers `~count`. Type `~` to ask for
+a [named argument](#named-arguments).
+
 When a file checks, hover over a name to see its type at that use and any
 [doc comment](#doc-comments). For example, if `fun id(x) = x`, hovering over
 `id` at its declaration shows `fun id(x : a) : a`, but at `id(42)` it shows

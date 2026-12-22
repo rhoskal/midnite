@@ -163,6 +163,12 @@ val parse_header :
 (** The same optional header as {!parse_program}, without parsing the imports or
     declarations. [None] means the file does not start with [module]. *)
 
+val parse_prelude :
+  filename:string ->
+  string ->
+  (Ast.header option * Ast.import list, Diagnostics.t) result
+(** The header and all imports, without parsing any declarations. *)
+
 val parse_program :
   filename:string -> string -> (Ast.program, Diagnostics.t) result
 (** [parse_program ~filename source] parses a whole source file: a header if

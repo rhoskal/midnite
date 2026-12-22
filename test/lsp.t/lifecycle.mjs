@@ -16,6 +16,8 @@ await session(async ({ request, notify }) => {
     documentFormattingProvider: true,
     hoverProvider: true,
     definitionProvider: true,
+    completionProvider: { triggerCharacters: [".", "~"] },
+    signatureHelpProvider: { triggerCharacters: ["(", ","], retriggerCharacters: [")"] },
     documentSymbolProvider: true,
     textDocumentSync: { openClose: true, change: 2, save: { includeText: true } },
   });

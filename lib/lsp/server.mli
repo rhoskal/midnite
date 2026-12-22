@@ -12,7 +12,9 @@ val run :
   (termination, string) result
 (** Synchronize documents until exit or EOF. Hover and definition requests can
     wait for the current check without delaying document symbols or formatting.
-    One background domain checks programs using [library] and [files] and is
-    joined before returning. The [standardLibrarySources] initialization option
-    selects a separate library source tree for compiler development. Only framed
-    JSON-RPC messages go to [output]. The caller owns both channels. *)
+    Completion and signature help can inspect unfinished expressions separately
+    without changing diagnostics. One background domain uses [library] and
+    [files] and is joined before returning. The [standardLibrarySources]
+    initialization option selects a separate library source tree for compiler
+    development. Only framed JSON-RPC messages go to [output]. The caller owns
+    both channels. *)

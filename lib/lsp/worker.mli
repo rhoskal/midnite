@@ -31,6 +31,17 @@ val query :
 (** Answer immediately or once the scheduled check completes. The callback can
     run on either domain. A superseding edit gives an empty answer. *)
 
+val assist :
+  t ->
+  documents:Documents.t ->
+  id:Jsonrpc.Id.t ->
+  path:string ->
+  offset:int ->
+  ([ `Cancelled | `Resolved of Analysis.Assist.t option ] -> unit) ->
+  unit
+(** Inspect a possibly incomplete expression on the checker domain using the
+    synchronized buffers. Supersession and cancellation are as for {!query}. *)
+
 val cancel_query : t -> Jsonrpc.Id.t -> unit
 (** Cancel a waiting request without cancelling the shared check. *)
 

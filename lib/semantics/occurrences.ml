@@ -114,25 +114,35 @@ let unqualified key =
   | None -> key
   | Some i -> String.sub key (i + 1) (String.length key - i - 1)
 
+let owner own = function None -> own | Some _ as from -> from
+
+let declared_parameters t ~from name =
+  let ( let* ) = Option.bind in
+  let* c = t in
+  let* at =
+    Hashtbl.find_opt c.sources.members (owner c.own from, unqualified name)
+  in
+  Hashtbl.find_opt c.sources.params at
+
+let constructor_at t ~from name =
+  Option.bind t (fun c ->
+      Hashtbl.find_opt c.sources.constructors
+        (owner c.own from, unqualified name))
+
 let record ?typ ?(asked = []) t (name : string Ast.located) target =
   match t with
   | None -> ()
   | Some { sources; own; items; enclosing } ->
-      let owner = function None -> own | Some _ as from -> from in
       let key = unqualified name.node in
       let label at = Hashtbl.find_opt sources.fields (at, key) in
       let definition =
         match target with
         | Binding at | Recursive at -> Some at
         | Module id -> Hashtbl.find_opt sources.headers id
-        | Member from -> Hashtbl.find_opt sources.members (owner from, key)
-        | Constructor from ->
-            Hashtbl.find_opt sources.constructors (owner from, key)
+        | Member from -> Hashtbl.find_opt sources.members (owner own from, key)
+        | Constructor from -> constructor_at t ~from key
         | Field (from, constructor) ->
-            Option.bind
-              (Hashtbl.find_opt sources.constructors
-                 (owner from, unqualified constructor))
-              label
+            Option.bind (constructor_at t ~from constructor) label
         | Parameter at ->
             let ( let* ) = Option.bind in
             let* callee = Hashtbl.find_opt items at in

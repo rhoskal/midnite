@@ -207,8 +207,9 @@ let directory_names ~list ~root directory =
   in
   relative directory []
 
-let load ~library ~files ~path ~source =
+let load_parsed ~library ~entry (entry_program : Ast.program) =
   Diagnostics.catch @@ fun () ->
+  let path = entry_program.eof.filename in
   let parse path source =
     match Parser.parse_program ~filename:path source with
     | Ok program -> program
@@ -220,7 +221,11 @@ let load ~library ~files ~path ~source =
     match Hashtbl.find_opt listings directory with
     | Some names -> names
     | None ->
-        let names = files.list directory in
+        let names =
+          match entry with
+          | `File files -> files.list directory
+          | `Standard -> []
+        in
         Hashtbl.replace listings directory names;
         names
   in
@@ -228,7 +233,6 @@ let load ~library ~files ~path ~source =
      program is. A module with dots in its name is as many directories down
      from the directory that holds the program, and every other module is
      looked for from there. *)
-  let entry_program = parse path source in
   let entry_directory = Filename.dirname path in
   let entry_stem =
     let actual = listed_as listing path in
@@ -240,8 +244,9 @@ let load ~library ~files ~path ~source =
     match tree entry_directory with Some (Test, root) -> Some root | _ -> None
   in
   let directory, entry_name =
-    match (test_root, entry_program.header) with
-    | Some root, _ ->
+    match (entry, test_root, entry_program.header) with
+    | `Standard, _, _ -> (entry_directory, entry_stem)
+    | `File _, Some root, _ ->
         (* A test entry has a known root even if its header leaves out a
            directory. A suite must be a module, not a runnable script. *)
         let names =
@@ -270,8 +275,8 @@ let load ~library ~files ~path ~source =
               "the dots in a module name stand for directories"
         | _ -> ());
         (root, stem)
-    | None, Some { module_name = name; _ } when String.contains name.node '.'
-      -> (
+    | `File _, None, Some { module_name = name; _ }
+      when String.contains name.node '.' -> (
         let misplaced () =
           Diagnostics.fail name.location
             ~hint:
@@ -303,7 +308,7 @@ let load ~library ~files ~path ~source =
                 String.concat "." (List.rev (entry_stem :: directories)) )
             else (above entry_directory directories, name.node)
         | [] -> (entry_directory, entry_stem))
-    | None, (Some _ | None) -> (entry_directory, entry_stem)
+    | `File _, None, _ -> (entry_directory, entry_stem)
   in
   (* The files of the library that are loaded, by the name of their module. *)
   let standard_programs : (string, Ast.program) Hashtbl.t = Hashtbl.create 8 in
@@ -314,9 +319,10 @@ let load ~library ~files ~path ~source =
     else Filename.concat root relative
   in
   let entry_origin, application =
-    match test_root with
-    | None -> (Application, directory)
-    | Some tests ->
+    match (entry, test_root) with
+    | `Standard, _ -> (Standard, directory)
+    | `File _, None -> (Application, directory)
+    | `File _, Some tests ->
         let project = Filename.dirname tests in
         let source =
           if List.mem "src" (listing project) then under project "src"
@@ -477,7 +483,7 @@ let load ~library ~files ~path ~source =
           "only the standard library can declare a foreign function"
     | _ -> ());
     (match (program.header, imported_at) with
-    | None, Some _ when standard ->
+    | None, _ when standard ->
         (* The importing file can be a synthetic client of the library. *)
         Diagnostics.fail (start_of_file path)
           ~hint:
@@ -693,6 +699,11 @@ let load ~library ~files ~path ~source =
       | None ->
           if not (Hashtbl.mem finished (origin, name.node)) then begin
             let source =
+              let files =
+                match entry with
+                | `File files -> files
+                | `Standard -> assert false
+              in
               match files.read path with
               | Ok source -> source
               | Error reason ->
@@ -803,3 +814,8 @@ let load ~library ~files ~path ~source =
         file.program.imports)
     loaded;
   loaded
+
+let load ~library ~files ~path ~source =
+  Result.bind
+    (Parser.parse_program ~filename:path source)
+    (load_parsed ~library ~entry:(`File files))

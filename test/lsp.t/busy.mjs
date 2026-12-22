@@ -71,6 +71,37 @@ await session(async ({ request, notify, publication }) => {
     assert.equal(current.version, 2);
     assert.match(current.diagnostics[0].message, /needs an Int/);
     assert.equal((await definition("broken")).result, null);
+    // Broken syntax stops ordinary checking before Slow. Only the cursor
+    // request reads it; even a disk change absent from the check's inputs
+    // must supersede that answer. A cancelled ID can be reused immediately.
+    const incomplete = "import Slow\nmain = Slow.";
+    notify("textDocument/didSave", { textDocument: { uri }, text: incomplete });
+    assert.equal((await publication()).diagnostics.length, 1);
+    const complete = () => request("members", "textDocument/completion", {
+      textDocument: { uri }, position: { line: 1, character: 12 },
+    });
+    const reading = complete();
+    await blockImport(slow, async () => {
+      notify("workspace/didChangeWatchedFiles", {
+        changes: [{ uri: pathToFileURL(slow).href, type: 2 }],
+      });
+      assert.equal((await reading).result, null);
+    });
+    const cancelled = complete();
+    await blockImport(slow, async () => {
+      notify("$/cancelRequest", { id: "members" });
+      assert.equal((await cancelled).error.code, -32800);
+      const stale = complete();
+      const help = request("call", "textDocument/signatureHelp", {
+        textDocument: { uri }, position: { line: 1, character: 12 },
+      });
+      notify("textDocument/didChange", {
+        textDocument: { uri, version: 3 }, contentChanges: [{ text: "main = 42" }],
+      });
+      assert.equal((await stale).result, null);
+      assert.equal((await help).result, null);
+    });
+    assert.deepEqual((await publication()).diagnostics, []);
     notify("textDocument/didSave", { textDocument: { uri }, text });
     await blockImport(slow, async () => {
       const pending = hover(3);

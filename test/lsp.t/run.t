@@ -27,6 +27,10 @@ Definitions and hovers on uses follow the checked binding across modules.
 
   $ node navigation.mjs
 
+Completion and signature help work before the current expression is finished.
+
+  $ node completion.mjs
+
 Applying formatting edits to the current buffer matches midnite fmt --stdin.
 
   $ node formatting.mjs
