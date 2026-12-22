@@ -25,6 +25,34 @@
   %{project_root}/docs/library/dune))
 
 (test
+ (name test_analysis)
+ (modules test_analysis)
+ (libraries common frontend semantics analysis standard_library alcotest)
+ (deps
+  (glob_files %{project_root}/stdlib/*.nite)
+  (glob_files %{project_root}/stdlib/*.nite.inc)
+  (glob_files_rec *.nite))
+ (action
+  (chdir
+   %{workspace_root}
+   (run %{test}))))
+
+(tests
+ (names test_assist test_refactor)
+ (modules test_assist test_refactor)
+ (libraries common frontend semantics analysis standard_library alcotest))
+
+(test
+ (name test_lsp)
+ (modules test_lsp)
+ (libraries common midnite_lsp jsonrpc lsp alcotest))
+
+(test
+ (name test_live)
+ (modules test_live)
+ (libraries frontend standard_library analysis midnite_lsp lsp unix alcotest))
+
+(test
  (name test_formatter)
  (modules test_formatter)
  (libraries common frontend formatter standard_library alcotest))
@@ -64,6 +92,14 @@
   %{bin:midnite}
   %{project_root}/docs/library/index.md
   (glob_files %{project_root}/stdlib/*.nite)))
+
+(cram
+ (applies_to lsp)
+ (deps
+  cli.t/library/requirements.nite
+  testing.t/src/Timer/Command.nite
+  testing.t/src/Timer/Span.nite
+  (glob_files %{project_root}/stdlib/*.nite.inc)))
 
 (cram
  (applies_to formatter)

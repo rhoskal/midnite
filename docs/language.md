@@ -46,6 +46,58 @@ columns in characters, not bytes. The first underline marks the error. A
 labelled underline can show why, for example by pointing to a callback's
 signature in another file.
 
+If your editor supports the Language Server Protocol, configure it to run
+`midnite lsp` over standard input and output. In Zed, the
+[Midnite extension](https://github.com/rhoskal/zed-midnite) starts it for you.
+The server checks open `.nite` files when you pause typing, open, save or close
+a file. Editing an import can update errors in its callers before you save.
+If your editor watches project files, changes to unopened imports count too.
+Each check reports the first compiler error or, if the file passes, its lint
+warnings. It never runs your code.
+
+Completion suggests names in scope, even while an expression is unfinished.
+Type `List.` to see public names such as `map` and `empty?`, or `Span.` after
+`import Timer.Span as Span`. In a call, signature help shows which argument
+comes next. For example, in `values |> List.take(` the [pipe](#the-pipe-operator)
+already supplies the list, so completion offers `~count`. Type `~` to ask for
+a [named argument](#named-arguments).
+
+When a file checks, hover over a name to see its type at that use and any
+[doc comment](#doc-comments). For example, if `fun id(x) = x`, hovering over
+`id` at its declaration shows `fun id(x : a) : a`, but at `id(42)` it shows
+`fun id(x : Int) : Int`. In an `exposing` list you see the public signature:
+an opaque type doesn't show its constructors there.
+
+**Go to Definition** follows a name to its declaration, including local
+bindings and names from other files. In `Span.parse`, select `Span` for the
+module or `parse` for the function. The editor can also list document symbols
+in any file that parses, even if it has a type error.
+
+**Find References** follows the binding, not the spelling. It includes
+`exposing` lists and checked [examples](#examples-in-a-doc-comment), not
+ordinary comments or strings. In `Span.parse`, select `Span` to find uses of
+that file's alias or `parse` to find uses of the function. Open the project
+root in your editor to include unopened callers in the same source and test trees
+as [the formatter](#formatting-source-files). Otherwise the server can only
+show references it can check from open files and their imports.
+
+**Rename** checks the proposed change before offering edits. For example,
+renaming a local `width` to `size` turns the shorthand `~width` into
+`~width = size` without changing the function's parameter. If the search is
+incomplete, a caller fails to check or a name would refer to something else,
+the server declines the rename. It doesn't rename modules, the `main` entry
+or public standard-library names.
+
+Editors that support versioned edits can also offer **Quick Fixes** for lint
+warnings. Replace an unused positional parameter with `_`, or add `?` to a
+predicate's name and update its uses. Keep every file that needs an edit
+open so the editor can check its version. The server never writes the files.
+
+Applications use the compiler's embedded standard library. Its signatures and
+docs are available on hover, but there are no files to jump to. If you're
+[editing the library itself](../README.md#editing-the-standard-library), you
+can opt into checking and navigating its sources separately.
+
 Indentation and line breaks don't group expressions. `#` starts a comment
 to the end of the line. A [doc comment](#doc-comments)
 starts with `##` and belongs directly above a declaration.
@@ -113,8 +165,13 @@ Midnite parses every selected file and verifies and stages changes before
 replacing any file. A syntax error leaves the entire selection alone.
 Replacement is atomic **per file**, not across a project. If publication
 fails partway through, already replaced files are reported and stay
-formatted. For unsaved editor buffers use `--stdin` rather than writing
-to a file another process may be editing.
+formatted.
+
+With `midnite lsp`, **Format Document** formats the current editor buffer,
+even if it has type errors. A syntax error leaves the buffer alone. For editors
+without a language server, use `midnite fmt --stdin` instead. In either case,
+turn off automatic trailing whitespace removal on save: those spaces can be
+part of a multiline string.
 
 ## Declarations
 

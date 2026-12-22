@@ -56,3 +56,51 @@ and [file permissions](docs/language.md#files-and-permissions).
   sets its own seed and sample count, so `--exact` replays the same cases.
 - `just run test --library` runs the examples in the standard library's docs.
 - `just run test test/testing.t --verbose` runs the [sample timer's tests](test/testing.t/test/Integration/CommandTest.nite).
+
+### Editor setup
+
+Make sure your editor can find `midnite` on `PATH`. The
+[Zed extension](https://github.com/rhoskal/zed-midnite) starts `midnite lsp`
+for you. In Neovim 0.11 or later, add this to `init.lua`:
+
+```lua
+vim.filetype.add({ extension = { nite = 'midnite' } })
+vim.lsp.config('midnite', {
+  cmd = { 'midnite', 'lsp' },
+  filetypes = { 'midnite' },
+  root_markers = { 'src', '.git' },
+  flags = { debounce_text_changes = 0 },
+})
+vim.lsp.enable('midnite')
+```
+
+Midnite already waits for a pause before checking. Sending edits immediately
+keeps unsaved changes in other buffers available for completion. Try typing
+`List.` and pressing `Ctrl-X Ctrl-O` in insert mode. See the
+[language reference](docs/language.md#source-text) for navigation and rename.
+
+### Editing the standard library
+
+To check changes in `stdlib/` as you type, set the `midnite lsp` initialization
+option `standardLibrarySources` to the directory containing this compiler's
+standard modules. Use an absolute path or one relative to the workspace root.
+In Zed, open the compiler repository and merge this into its **project**
+settings (`.zed/settings.json`), then restart the language server:
+
+```json
+{
+  "lsp": {
+    "midnite": {
+      "initialization_options": { "standardLibrarySources": "stdlib" }
+    }
+  }
+}
+```
+
+The directory must contain this compiler's standard modules, including
+`Json.Decode.nite` with the dot. While any of them is open, the server checks
+the whole library, including unsaved edits and generated `.nite.inc` files.
+It checks the types of doc examples without running them.
+
+Applications and tests still use the embedded library. To use your library
+changes in them, save the files, run `just build` and restart the server.

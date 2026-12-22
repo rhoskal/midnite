@@ -9,7 +9,18 @@ type limit = { parameter : group; allowance : group list; at : Location.t }
    only the former can be relaxed by adding [uses] to the enclosing [fun]. *)
 type site = Location.t * [ `Call | `Use | `Result | `Arrow | `Uses | `Fits ]
 
+(* The public contract need not mention an arrow inside a definition. For
+   source occurrences keep its flows separately, never enlarging the projection
+   that generalization or checking a caller sees. Row IDs are local to a file. *)
+type observations = {
+  mutable flows : unit condition list;
+  visible : (variable, group list) Hashtbl.t;
+  bounds_at :
+    (Location.t, [ `Named of group | `Row of variable ] * group list) Hashtbl.t;
+}
+
 type scope = {
+  observations : observations option;
   mutable given : limit list;
   level : int;
   next : int ref;
@@ -22,8 +33,17 @@ type scope = {
   mutable captures : row list;
 }
 
-let create ~covariant =
+let create ~observe ~covariant =
   {
+    observations =
+      (if observe then
+         Some
+           {
+             flows = [];
+             visible = Hashtbl.create 16;
+             bounds_at = Hashtbl.create 16;
+           }
+       else None);
     level = 0;
     given = [];
     next = ref 0;
@@ -270,8 +290,8 @@ let ambiguous_callback ?(callback = "this callback") ?example at variables =
 (* Reinstate the projected graph, not the work that led to it. A captured
    arrow retains its identity; the remaining arrows get new identities at
    each use, even if there are no ordinary type variables at all. *)
-let reinstate scope at copy scheme =
-  let at = (at, `Use) in
+let reinstate scope site copy scheme =
+  let at = (site, `Use) in
   (* An instance chooses a fresh set for each of its own written parameters,
      shared by the signature, its bounds and any inferred arrows. An outer
      parameter is still rigid here. *)
@@ -295,7 +315,14 @@ let reinstate scope at copy scheme =
   in
   let upper ((location, _) as at) source (variables, fixed) =
     match variables with
-    | [] -> add scope (At_most (source, fixed, at))
+    | [] ->
+        (* A bound applies to the row chosen for this use. It need not have
+           the name, or even the module aliases, of the original signature. *)
+        Option.iter
+          (fun observed ->
+            Hashtbl.add observed.bounds_at site (`Row source, fixed))
+          scope.observations;
+        add scope (At_most (source, fixed, at))
     | [ group ] -> flow scope ~except:fixed source (variable group).id
     | _ -> ambiguous_callback location variables
   in
@@ -428,7 +455,7 @@ let specialize scheme =
 
 (* Preserve written names. Keep fresh effect variables distinct from each
    other and from the variables of the ordinary type. *)
-let describe ~avoid ~show scheme =
+let name_arrows ~scope ~avoid ~show scheme =
   let reserved = ref [] in
   let rec reserve ty =
     match resolve ty with
@@ -467,11 +494,56 @@ let describe ~avoid ~show scheme =
            scheme.limits)
       scheme.bounds
   in
-  let named (p, groups) =
-    (Requirements.name p, List.map Requirements.name groups)
-  in
+  Option.iter
+    (fun observed ->
+      List.iter
+        (fun (id, groups) ->
+          (* Input variables contribute to internal arrows too. A local output
+             may still depend on a capture in the enclosing signature. *)
+          if List.mem id scheme.inputs then
+            List.iter
+              (fun g ->
+                observed.flows <- Requires (id, g, ()) :: observed.flows)
+              groups;
+          if scope.level = 0 then Hashtbl.replace observed.visible id groups)
+        uses)
+    scope.observations;
+  (uses, limits)
+
+let named (p, groups) = (Requirements.name p, List.map Requirements.name groups)
+
+let describe ~scope ~avoid ~show scheme =
+  let uses, limits = name_arrows ~scope ~avoid ~show scheme in
   ( with_requirements (fun id -> List.assoc id uses) scheme.ty,
     List.map named limits )
+
+let observed scope =
+  match scope.observations with
+  | None -> ((fun _ -> []), fun _ -> [])
+  | Some { flows; visible; bounds_at } ->
+      let internal = implied flows in
+      let groups id =
+        match Hashtbl.find_opt visible id with
+        | Some groups -> groups
+        | None -> internal id
+      in
+      let bounds at =
+        let add found (subject, allowed) =
+          let parameters =
+            match subject with `Named p -> [ p ] | `Row id -> groups id
+          in
+          List.fold_left
+            (fun found -> function
+              | Group _ -> found
+              | Parameter _ as p ->
+                  let bound = named (p, allowed) in
+                  if List.mem p allowed || List.mem bound found then found
+                  else bound :: found)
+            found parameters
+        in
+        List.fold_left add [] (Hashtbl.find_all bounds_at at)
+      in
+      (groups, bounds)
 
 let conflict initializing
     { group; required_at = required_at, source; limited_at = limited_at, limit }
@@ -736,6 +808,16 @@ let finish ?initializing ~parent scope declarations =
          declarations schemes)
   in
   let conditions = List.rev scope.conditions in
+  Option.iter
+    (fun observed ->
+      List.iter
+        (function
+          | Requires (id, group, _) ->
+              observed.flows <- Requires (id, group, ()) :: observed.flows
+          | Flow edge -> observed.flows <- Flow edge :: observed.flows
+          | At_most _ -> ())
+        conditions)
+    scope.observations;
   let mentions_parameter = function
     | Requires (_, p, _) -> is_parameter p
     | At_most (_, groups, _) -> List.exists is_parameter groups
@@ -811,7 +893,24 @@ let finish ?initializing ~parent scope declarations =
           (fun limit -> introduced [ name.node ] limit.parameter)
           scope.given
       in
-      { scheme with owners; limits; parameters; captured; bounds })
+      let scheme =
+        { scheme with owners; limits; parameters; captured; bounds }
+      in
+      (match scope.observations with
+      | Some observed
+        when parent.level > 0 && (scheme.inputs <> [] || limits <> []) ->
+          let _, bounds =
+            name_arrows ~scope
+              ~avoid:(fun _ -> false)
+              ~show:(Types.printer [ scheme.ty ])
+              scheme
+          in
+          List.iter
+            (fun (p, allowed) ->
+              Hashtbl.add observed.bounds_at name.location (`Named p, allowed))
+            bounds
+      | _ -> ());
+      scheme)
     names schemes
 
 let close ~parent scope declarations =

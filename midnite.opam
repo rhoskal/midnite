@@ -15,11 +15,14 @@ homepage: "https://github.com/rhoskal/midnite"
 bug-reports: "https://github.com/rhoskal/midnite/issues"
 depends: [
   "ocaml"
-  "dune" {>= "3.20"}
+  "dune" {>= "3.20" & >= "3.24"}
   "alcotest" {with-test}
   "cmarkit"
   "cmdliner"
+  "jsonrpc" {>= "1.28.1"}
+  "lsp" {>= "1.28.1"}
   "uucp" {build & = "18.0.0"}
+  "yojson"
   "odoc" {with-doc}
 ]
 build: [

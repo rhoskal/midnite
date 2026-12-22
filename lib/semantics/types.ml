@@ -365,6 +365,27 @@ let needs ?above ty =
       | Quantified (_, needs) when above = None -> found needs
       | _ -> [])
 
+(* The parameters of one instance can end up standing for the same variable,
+   or for types that in turn ask something of that variable. Its own needs may
+   also include unrelated constraints from other uses in the caller. *)
+let instance_needs ~requirements = function
+  | [] -> []
+  | asked ->
+      let rec add v need = function
+        | [] -> [ (v, [ need ]) ]
+        | (w, held) :: rest when v == w -> (v, including held need) :: rest
+        | first :: rest -> first :: add v need rest
+      in
+      let found = ref [] in
+      let reduce visit = function
+        | Variable v, need -> found := add v need !found
+        | part, need -> Option.iter (List.iter visit) (requirements need part)
+      in
+      List.iter (memoize_needs reduce) asked;
+      List.concat_map
+        (fun (v, needs) -> List.map (fun need -> (Variable v, need)) needs)
+        !found
+
 let add_need ty need =
   match resolve ty with
   | Variable ({ contents = Unsolved (level, held) } as variable) ->

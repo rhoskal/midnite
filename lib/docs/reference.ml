@@ -35,7 +35,7 @@ let pages ~standard (program : Type_checker.program) =
 let of_program = pages ~standard:false
 let of_library = pages ~standard:true
 
-let library_program ~library =
+let library_files ~library =
   (* A program that reaches every module of the library: each file has some
      of them without an import, and this one imports the others. *)
   let imports =
@@ -53,7 +53,9 @@ let library_program ~library =
       }
     ~path:("library" ^ Loader.extension)
     ~source:(String.concat "" imports ^ "main = 0")
-  |> Fun.flip Result.bind (Type_checker.check_program ~library)
+
+let library_program ~library =
+  Result.bind (library_files ~library) (Type_checker.check_program ~library)
 
 let examples (page : page) =
   let ( let* ) = Result.bind in
@@ -96,7 +98,7 @@ let no_examples_of_what_it_keeps (page : page) =
                    name page.name)))
     (Ok ()) page.keeps
 
-let check_examples ~library program pages =
+let check_examples ?occurrences ~library program pages =
   let ( let* ) = Result.bind in
   List.fold_left
     (fun checked page ->
@@ -112,8 +114,8 @@ let check_examples ~library program pages =
           (Ok []) examples
       in
       let* of_page =
-        Type_checker.check_examples ~library program ~module_name:page.name
-          (List.rev expressions)
+        Type_checker.check_examples ?occurrences ~library program
+          ~module_name:page.name (List.rev expressions)
       in
       Ok (if of_page.each = [] then checked else of_page :: checked))
     (Ok []) pages

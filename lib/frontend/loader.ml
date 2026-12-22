@@ -120,18 +120,45 @@ let listed = function
    capitalised name. *)
 let is_module_name stem = stem <> "" && String.capitalize_ascii stem = stem
 
+(* How to make a header agree with its file. In the standard library a dot
+   belongs to the filename; elsewhere it stands for a directory. *)
+let header_hint ~standard ~stem name =
+  if standard then
+    Printf.sprintf
+      "write `module %s`: a standard module has the name of its file, dots \
+       included"
+      stem
+  else
+    let reason, action =
+      if String.contains stem '.' || String.contains name '.' then
+        ( "a module has the name of its file, after the names of the \
+           directories it is in",
+          "move" )
+      else ("a module has the name of its file", "rename")
+    in
+    let rename =
+      Printf.sprintf "%s the file to `%s`" action (module_path name)
+    in
+    let fix =
+      if List.for_all is_module_name (parts stem) then
+        Printf.sprintf "write `module %s`, or %s" stem rename
+      else rename
+    in
+    reason ^ ": " ^ fix
+
+let start_of_file filename : Location.t =
+  {
+    filename;
+    span = { start = 0; stop = 0 };
+    position = { line = 1; column = 1 };
+  }
+
 (* The default imports of a file of the program: the ones of {!defaults}
    that the library has, with every type they list and its constructors.
    Nothing in the source says them, so their locations point at the start of
    the file. *)
 let default_imports ~library path : Ast.import list =
-  let nowhere : Location.t =
-    {
-      filename = path;
-      span = { start = 0; stop = 0 };
-      position = { line = 1; column = 1 };
-    }
-  in
+  let nowhere = start_of_file path in
   List.filter_map
     (fun (module_name, types) ->
       if List.mem_assoc module_name library then
@@ -180,8 +207,9 @@ let directory_names ~list ~root directory =
   in
   relative directory []
 
-let load ~library ~files ~path ~source =
+let load_parsed ~library ~entry (entry_program : Ast.program) =
   Diagnostics.catch @@ fun () ->
+  let path = entry_program.eof.filename in
   let parse path source =
     match Parser.parse_program ~filename:path source with
     | Ok program -> program
@@ -193,7 +221,11 @@ let load ~library ~files ~path ~source =
     match Hashtbl.find_opt listings directory with
     | Some names -> names
     | None ->
-        let names = files.list directory in
+        let names =
+          match entry with
+          | `File files -> files.list directory
+          | `Standard -> []
+        in
         Hashtbl.replace listings directory names;
         names
   in
@@ -201,7 +233,6 @@ let load ~library ~files ~path ~source =
      program is. A module with dots in its name is as many directories down
      from the directory that holds the program, and every other module is
      looked for from there. *)
-  let entry_program = parse path source in
   let entry_directory = Filename.dirname path in
   let entry_stem =
     let actual = listed_as listing path in
@@ -213,8 +244,9 @@ let load ~library ~files ~path ~source =
     match tree entry_directory with Some (Test, root) -> Some root | _ -> None
   in
   let directory, entry_name =
-    match (test_root, entry_program.header) with
-    | Some root, _ ->
+    match (entry, test_root, entry_program.header) with
+    | `Standard, _, _ -> (entry_directory, entry_stem)
+    | `File _, Some root, _ ->
         (* A test entry has a known root even if its header leaves out a
            directory. A suite must be a module, not a runnable script. *)
         let names =
@@ -243,8 +275,8 @@ let load ~library ~files ~path ~source =
               "the dots in a module name stand for directories"
         | _ -> ());
         (root, stem)
-    | None, Some { module_name = name; _ } when String.contains name.node '.'
-      -> (
+    | `File _, None, Some { module_name = name; _ }
+      when String.contains name.node '.' -> (
         let misplaced () =
           Diagnostics.fail name.location
             ~hint:
@@ -276,7 +308,7 @@ let load ~library ~files ~path ~source =
                 String.concat "." (List.rev (entry_stem :: directories)) )
             else (above entry_directory directories, name.node)
         | [] -> (entry_directory, entry_stem))
-    | None, (Some _ | None) -> (entry_directory, entry_stem)
+    | `File _, None, _ -> (entry_directory, entry_stem)
   in
   (* The files of the library that are loaded, by the name of their module. *)
   let standard_programs : (string, Ast.program) Hashtbl.t = Hashtbl.create 8 in
@@ -287,9 +319,10 @@ let load ~library ~files ~path ~source =
     else Filename.concat root relative
   in
   let entry_origin, application =
-    match test_root with
-    | None -> (Application, directory)
-    | Some tests ->
+    match (entry, test_root) with
+    | `Standard, _ -> (Standard, directory)
+    | `File _, None -> (Application, directory)
+    | `File _, Some tests ->
         let project = Filename.dirname tests in
         let source =
           if List.mem "src" (listing project) then under project "src"
@@ -450,33 +483,22 @@ let load ~library ~files ~path ~source =
           "only the standard library can declare a foreign function"
     | _ -> ());
     (match (program.header, imported_at) with
+    | None, _ when standard ->
+        (* The importing file can be a synthetic client of the library. *)
+        Diagnostics.fail (start_of_file path)
+          ~hint:
+            (Printf.sprintf "start this file with `module %s exposing (…)`" stem)
+          "a standard library module needs a header"
     | None, Some import -> has_no_header path import
     | None, None -> ()
     | Some header, _ ->
         let name = header.module_name in
-        if name.node <> stem then begin
-          let in_directories =
-            String.contains stem '.' || String.contains name.node '.'
-          in
+        if name.node <> stem then
           Diagnostics.fail name.location
-            ~hint:
-              (Printf.sprintf "%s: %s"
-                 (if in_directories then
-                    "a module has the name of its file, after the names of the \
-                     directories it is in"
-                  else "a module has the name of its file")
-                 (let rename =
-                    Printf.sprintf "%s the file to `%s`"
-                      (if in_directories then "move" else "rename")
-                      (module_path name.node)
-                  in
-                  if List.for_all is_module_name (parts stem) then
-                    Printf.sprintf "write `module %s`, or %s" stem rename
-                  else rename))
+            ~hint:(header_hint ~standard ~stem name.node)
             (Printf.sprintf
                "this header names the module `%s`, but the file is `%s`"
-               name.node file)
-        end;
+               name.node file);
         if List.mem (List.hd (parts name.node)) reserved && not standard then
           kept_for_the_library name;
         if origin = Test && imported_at = None then
@@ -677,6 +699,11 @@ let load ~library ~files ~path ~source =
       | None ->
           if not (Hashtbl.mem finished (origin, name.node)) then begin
             let source =
+              let files =
+                match entry with
+                | `File files -> files
+                | `Standard -> assert false
+              in
               match files.read path with
               | Ok source -> source
               | Error reason ->
@@ -787,3 +814,8 @@ let load ~library ~files ~path ~source =
         file.program.imports)
     loaded;
   loaded
+
+let load ~library ~files ~path ~source =
+  Result.bind
+    (Parser.parse_program ~filename:path source)
+    (load_parsed ~library ~entry:(`File files))

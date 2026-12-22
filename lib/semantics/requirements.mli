@@ -54,6 +54,11 @@ val project :
     original conditions. A caller can bring groups that do not occur in
     [conditions]. *)
 
+val implied : 'a condition list -> variable -> group list
+(** Propagate the [Requires] along [Flow] paths, including to variables hidden
+    by projection. For displaying already checked types, not checking promises:
+    this ignores [At_most]. *)
+
 val paths : 'a condition list -> variable -> variable -> group list option
 (** [paths conditions source] follows [Flow]s from [source] once. For each
     target it gives the groups stopped on every path, or [None] when there is no

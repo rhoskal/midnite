@@ -514,7 +514,7 @@ let implementation context (expr : Ast.expr) =
   | Constructor _ | QualifiedConstructor _ -> Pure
   | QualifiedVar { qualifier; name } ->
       known context (Some (module_called context qualifier.node)) name.node
-  | Var identifier ->
+  | Var { node = identifier; _ } ->
       let owner =
         match Hashtbl.find_opt context.elsewhere identifier with
         | Some _ as imported -> imported
@@ -598,7 +598,8 @@ let called (expr : Ast.expr) : (Ast.expr * Ast.expr list) option =
    can only mean the function. *)
 let calls callee (expr : Ast.expr) : Ast.expr list option =
   match called expr with
-  | Some ({ node = Var identifier; _ }, arguments) when identifier = callee ->
+  | Some ({ node = Var identifier; _ }, arguments) when identifier.node = callee
+    ->
       Some arguments
   | _ -> None
 
@@ -622,7 +623,7 @@ let rec tail_calls callee (expr : Ast.expr) : Ast.expr list list =
 (* Add every name that [expr] mentions to [names]. *)
 let rec note_names names (expr : Ast.expr) =
   match expr.node with
-  | Var identifier -> Hashtbl.replace names identifier ()
+  | Var identifier -> Hashtbl.replace names identifier.node ()
   | _ -> List.iter (note_names names) (Ast.children expr)
 
 (* The names that [expr] mentions inside an [fn] or a local [fun]: what a
@@ -653,7 +654,7 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
     Js.expr list * Js.stmt list =
   match pattern.node with
   | PatternWildcard -> ([], [])
-  | PatternName identifier -> ([], [ Js.Const (name identifier, target) ])
+  | PatternName identifier -> ([], [ Js.Const (name identifier.node, target) ])
   | PatternInt n -> ([ Js.Binary (Js.StrictEqual, target, integer n) ], [])
   | PatternChar character ->
       ( [
@@ -761,13 +762,15 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       match foreign_function context expr with
       | Some foreign -> foreign_value context foreign
       | None ->
-          bind_evidence (reference context identifier) (implicit context expr))
-  | Constructor "True" -> Js.Bool true
-  | Constructor "False" -> Js.Bool false
+          bind_evidence
+            (reference context identifier.node)
+            (implicit context expr))
+  | Constructor { node = "True"; _ } -> Js.Bool true
+  | Constructor { node = "False"; _ } -> Js.Bool false
   | Constructor identifier ->
       (* A function when it takes arguments and a value when it does not, as
          in Midnite. *)
-      reference context identifier
+      reference context identifier.node
   | Unary (Negate, operand) ->
       checked context (Js.Unary (Js.Negate, expression context operand))
   | Unary (NegateFloat, operand) ->
@@ -831,7 +834,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
          keep their order, which comparing two values goes by. *)
       let key =
         match constructor.node with
-        | Constructor identifier -> constructor_key context identifier
+        | Constructor identifier -> constructor_key context identifier.node
         | QualifiedConstructor { qualifier; name } ->
             module_called context qualifier.node ^ "." ^ name.node
         | _ -> invalid_arg "Codegen: an update without a constructor"
@@ -854,7 +857,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
               | Field (written, value) ->
                   (place written.node, expression context value)
               | Positional ({ node = Var written; _ } as value) ->
-                  (place written, expression context value)
+                  (place written.node, expression context value)
               | Positional _ | Named _ ->
                   invalid_arg "Codegen: a change without the name of its field")
             changes )
@@ -887,7 +890,8 @@ and call context ~tail expr =
   let direct args =
     let fn, supplied =
       match callee.node with
-      | Var identifier -> (reference context identifier, implicit context callee)
+      | Var identifier ->
+          (reference context identifier.node, implicit context callee)
       | QualifiedVar { qualifier; name } ->
           ( exported_by context (module_called context qualifier.node) name.node,
             implicit context callee )
@@ -1065,7 +1069,7 @@ and turn context (loop : loop) supplied (arguments : Ast.expr list) :
     List.filter
       (fun ((slot : slot), (argument : Ast.expr)) ->
         match argument.node with
-        | Var identifier -> identifier <> slot.parameter
+        | Var identifier -> identifier.node <> slot.parameter
         | _ -> true)
       (List.combine loop.slots arguments)
   in
@@ -1107,7 +1111,7 @@ and taken_apart context (subject : Ast.expr) : Js.expr * Js.stmt list =
   | Var identifier
     when foreign_function context subject = None
          && not (Hashtbl.mem context.implicit_arguments subject.location) ->
-      (reference context identifier, [])
+      (reference context identifier.node, [])
   | _ ->
       incr context.temporaries;
       let temporary = Printf.sprintf "$m%d" !(context.temporaries) in
@@ -1178,7 +1182,7 @@ and declaration context (decl : Ast.decl) : Js.stmt =
               List.iteri
                 (fun index ((param : Ast.param), (argument : Ast.expr)) ->
                   match argument.node with
-                  | Var identifier when identifier = param.name.node -> ()
+                  | Var identifier when identifier.node = param.name.node -> ()
                   | _ -> changes.(index) <- true)
                 (List.combine params arguments))
             calls;

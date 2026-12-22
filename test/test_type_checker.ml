@@ -6012,6 +6012,10 @@ main = outer(Box(step = fn () -> 1))|}
             `Quick
             (related "2:1" "count" "defined here"
                "fun process(count) = count + 1\ncount = 0\nmain = 0");
+          test_case "a related pattern still includes its parentheses" `Quick
+            (related "1:34" "(n)" "defined here"
+               "main = match Some(1) with | Some((n)) -> let n = 1 in n | _ -> \
+                0 end");
           test_case "the parameter hidden by a local definition" `Quick
             (related "1:20" "count" "defined here"
                "fun process(items, count) =\n\

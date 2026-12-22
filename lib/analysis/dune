@@ -1,0 +1,3 @@
+(library
+ (name analysis)
+ (libraries common frontend semantics docs))

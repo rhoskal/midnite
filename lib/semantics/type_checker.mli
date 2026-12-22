@@ -253,7 +253,37 @@ type implementation = {
 (** A checked implementation. A public one accompanies the type or constraint
     named by [public_on]; the implementing function can itself be private. *)
 
+type value_type = {
+  typ : ty;
+  params : Ast.param list option;
+      (** The declared parameters of a directly named function or operation. *)
+  constraints : (string * need) list;
+      (** Constraints on variables left open at this use. *)
+  effect_bounds : (string * string list) list;
+      (** Bounds on the effect variables of this use. *)
+}
+(** A binding or a use at the type inferred for it, in the names of this file.
+*)
+
+type occurrence = {
+  name : string Ast.located;  (** Just the name, without the qualifier. *)
+  definition : Location.t;
+      (** The declaration token in the defining file, never the import. *)
+  shorthand : Location.t option;
+      (** In [~x] or a named field written as [Box(x)], the declaration of the
+          label in addition to the binding of [x] itself. *)
+  value : value_type option;
+      (** The type at this use after inference, for a term or a binding. *)
+}
+(** A resolved name. The definition location identifies the same binding across
+    uses, including when an import gives the module another name. *)
+
 type checked = {
+  occurrences : occurrence list;
+      (** Resolved names when requested by {!check_program}, empty otherwise. *)
+  syntax : Ast.program option;
+      (** The input with its original declaration and import sites. Only the
+          synthetic file made from doc examples has no syntax of its own. *)
   name : string option;
       (** The name of the module, or [None] for a file without a header. *)
   standard : bool;  (** Whether it is a file of the standard library. *)
@@ -341,6 +371,10 @@ type checked = {
 (** A file that passed type checking. Every type in it is named the way the file
     would write it. *)
 
+val bool_functions : checked -> string list
+(** Top-level functions with an immediate [Bool] result, including operations
+    and foreign functions. See [bool_locals] for local helpers. *)
+
 type printed_constructor = {
   carried : string;
       (** The name it has in its own module, which is what a value built by it
@@ -419,6 +453,7 @@ type program = {
 
 val check_program :
   ?runs:bool ->
+  ?occurrences:(Loader.file -> bool) ->
   library:(string * string) list ->
   Loader.file list ->
   (program, Diagnostics.t) result
@@ -428,6 +463,9 @@ val check_program :
     returns for the same [library]. Of [library] only the names of its modules
     are read: a module that it has and a file does not import is reported as not
     imported, and one that it does not have yet as not existing.
+
+    [occurrences] selects the files for which to retain individual name
+    resolutions and inferred types. By default no file retains them.
 
     [runs] says that the program is going to be run, and defaults to [false]. An
     entry with a header then has to define a [main] and list it. An entry
@@ -439,6 +477,37 @@ val check_program :
     must name a pure [fun] taking no arguments and returning the standard
     [Test.Check] of a concrete type. This follows ordinary inference and does
     not change what any import exposes. *)
+
+val builtin_type_names : string list
+(** Types available without a declaration or import, even in the library. *)
+
+val builtin_constructor_names : string list
+(** Built-in constructors that have names. List syntax is not a name. *)
+
+type scope = {
+  syntax : Ast.program;  (** The entry, after adding its default imports. *)
+  imported : (import * checked) list;
+      (** Each direct import and the checked module it came from. *)
+  bindings : (string * value_type) list;
+      (** The top-level signatures available in the entry, including imported
+          values under their qualified names and any bare names. *)
+  constructor_arguments : (Location.t * ty list) list;
+      (** Visible constructors by declaration token, with argument types as
+          written in the entry. *)
+  uses : occurrence list;
+      (** Resolved names inside the entry only when its declarations checked. *)
+}
+
+val scope :
+  ?incomplete:string ->
+  library:(string * string) list ->
+  Loader.file list ->
+  (scope, Diagnostics.t) result
+(** Check the imports of the last file as for {!check_program}. If one of its
+    declarations fails, retain only declared signatures and results from
+    completed groups. If [incomplete] names a declaration with an unfinished
+    body, stop before inferring its group. This is not a successful check of the
+    entry. *)
 
 type example_check =
   | Is_true of string  (** Call the named function and check its [Bool]. *)
@@ -470,6 +539,7 @@ type examples = {
     checking. *)
 
 val check_examples :
+  ?occurrences:bool ->
   library:(string * string) list ->
   program ->
   module_name:string ->
@@ -478,7 +548,8 @@ val check_examples :
 (** [check_examples ~library program ~module_name examples] type checks the
     examples of the doc comments of a module of [program], each an expression,
     in order, and gives them back as a file that can be compiled. [library] is
-    the one that the program was checked with.
+    the one that the program was checked with. With [~occurrences:true] the file
+    includes resolved names in the original doc comments, without types.
 
     An example is checked the way a file that uses the module would have it:
     with what every file has without an import, and with the module itself as a
@@ -493,6 +564,12 @@ val check_examples :
     author could change, so a hint says how to write a name and nothing about an
     import. And it is no declaration, so a message that would name the
     declaration it is in says "this example". *)
+
+val parameter_signature : Ast.param -> ty -> string
+(** One parameter as written in {!value_signature}, including a leading [~]. *)
+
+val value_signature : string -> value_type -> string
+(** Write a name at the type of a particular use or binding. *)
 
 val signatures : checked -> string list
 (** [signatures checked] is every top-level declaration as it would be written
@@ -511,13 +588,18 @@ val signatures : checked -> string list
     ["where a : Eq, e fits (Time)"]. A foreign function is not among them. *)
 
 type documented = {
-  name : string;  (** The exposed name. *)
+  name : string;  (** The declared name. *)
   declaration : string;
       (** Its declaration as {!signatures} writes one, or the signature of an
           operation with its [uses] as a caller sees it. *)
   doc : Ast.doc option;  (** Its doc comment, if it has one. *)
 }
-(** Something that a module exposes, as a reference of the module shows it. *)
+(** A named declaration with its checked signature. *)
+
+val declarations : checked -> documented list
+(** Named declarations as seen inside the file, including private names, foreign
+    functions, operations and constraint members. Types include all
+    constructors. For the public view, use {!reference} instead. *)
 
 val reference : checked -> documented list option
 (** [reference checked] is what the header of a module exposes, in the order of

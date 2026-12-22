@@ -1,0 +1,12 @@
+(library
+ (name midnite_lsp)
+ (libraries
+  common
+  frontend
+  semantics
+  analysis
+  formatter
+  jsonrpc
+  lsp
+  unix
+  yojson))

@@ -9,6 +9,7 @@
   backend
   docs
   host
+  midnite_lsp
   standard_library
   cmdliner
   unix)
@@ -24,6 +25,7 @@
   cmd_format
   cmd_init
   cmd_lint
+  cmd_lsp
   cmd_repl
   cmd_run
   cmd_test))

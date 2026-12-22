@@ -1,6 +1,7 @@
 (executable
  (name embed)
- (modules embed))
+ (modules embed)
+ (libraries frontend))
 
 (rule
  (targets standard_library.ml)

@@ -16,9 +16,10 @@ val assume : scope -> limit list -> unit
 (** Check the definition for every choice satisfying these written bounds. They
     stay in scope through nested definitions. *)
 
-val create : covariant:(string -> int -> bool) -> scope
+val create : observe:bool -> covariant:(string -> int -> bool) -> scope
 (** The root of a file. [covariant name i] says whether requirements can grow
-    through argument [i] of the named type, counting from zero. *)
+    through argument [i] of the named type, counting from zero. [observe]
+    retains internal flows for {!observed} without changing inference. *)
 
 val enter : scope -> scope
 (** Start a group. Requirements of captured values still belong to the
@@ -109,6 +110,7 @@ val pure_locals : scope -> Location.t list
     functions whose own invocation is known to need no groups at any use. *)
 
 val describe :
+  scope:scope ->
   avoid:(string -> bool) ->
   show:(Types.t -> string) ->
   scheme ->
@@ -117,3 +119,11 @@ val describe :
     documentation. Skip the names of local variables ([avoid]) and those that
     [show] gives to ordinary type variables. The checker uses the projection
     itself, never the printed form. *)
+
+val observed :
+  scope ->
+  (Requirements.variable -> Requirements.group list)
+  * (Location.t -> (string * string list) list)
+(** After describing a file's signatures, the requirements of individual arrows
+    and the [fits] bounds at each instantiation or local definition, in the same
+    vocabulary as those signatures. Only for a scope created with [observe]. *)

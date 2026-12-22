@@ -28,7 +28,7 @@ let rec typ t =
   at
     (match t.node with
     | TypeVariable _ as t -> t
-    | TypeName (n, args) -> TypeName (n, List.map typ args)
+    | TypeName (n, args) -> TypeName (name n, List.map typ args)
     | TypeQualified (q, args) -> TypeQualified (qualified q, List.map typ args)
     | TypeFunction (ps, uses, result) ->
         TypeFunction (List.map typ ps, List.map requirement uses, typ result))
@@ -57,9 +57,9 @@ let bound = function
 let rec pattern p =
   at
     (match p.node with
-    | ( PatternWildcard | PatternName _ | PatternInt _ | PatternString _
-      | PatternChar _ ) as p ->
+    | (PatternWildcard | PatternInt _ | PatternString _ | PatternChar _) as p ->
         p
+    | PatternName n -> PatternName (name n)
     | PatternPrefix (s, rest) -> PatternPrefix (s, pattern rest)
     | PatternList ps -> PatternList (List.map pattern ps)
     | PatternCons (a, b) -> PatternCons (pattern a, pattern b)
@@ -75,7 +75,9 @@ and part = function
 let rec expr e =
   at
     (match e.node with
-    | (Int _ | Float _ | String _ | Char _ | Var _ | Constructor _) as e -> e
+    | (Int _ | Float _ | String _ | Char _) as e -> e
+    | Var n -> Var (name n)
+    | Constructor n -> Constructor (name n)
     | QualifiedVar q -> QualifiedVar (qualified q)
     | QualifiedConstructor q -> QualifiedConstructor (qualified q)
     | List es -> List (List.map expr es)
@@ -191,7 +193,7 @@ let type_decl (t : type_decl) =
     { name = Option.map name f.name; field_type = typ f.field_type }
   in
   let constructor (c : constructor_decl) =
-    { name = name c.name; fields = List.map field c.fields }
+    { name = name c.name; fields = List.map field c.fields; location }
   in
   {
     doc = docs t.doc;

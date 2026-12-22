@@ -684,7 +684,10 @@ let rec parse_type ?(ends = false) ?(lenient = false) parser : Ast.type_expr =
               qualified.name.location,
               fun arguments -> Ast.TypeQualified (qualified, arguments) )
         | _ ->
-            (name, tok.location, fun arguments -> Ast.TypeName (name, arguments))
+            ( name,
+              tok.location,
+              fun arguments -> Ast.TypeName (Ast.mk tok.location name, arguments)
+            )
       in
       let nothing_between (close : Token.token) =
         Diagnostics.fail
@@ -881,7 +884,7 @@ let not_piped_into parser left (right : Ast.expr) =
   let value = in_hint parser left in
   let name_of (expr : Ast.expr) =
     match expr.node with
-    | Var name | Constructor name -> Some name
+    | Var name | Constructor name -> Some name.node
     | QualifiedVar name | QualifiedConstructor name ->
         Some (Ast.qualified_source name)
     | _ -> None
@@ -1109,9 +1112,9 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       (* [sum [1, 2]], as Elm and OCaml call a function. *)
       let name, what =
         match left.node with
-        | Constructor name -> (name, "constructor")
+        | Constructor name -> (name.node, "constructor")
         | QualifiedConstructor name -> (Ast.qualified_source name, "constructor")
-        | Var name -> (name, "function")
+        | Var name -> (name.node, "function")
         | QualifiedVar name -> (Ast.qualified_source name, "function")
         | _ -> ("f", "function")
       in
@@ -1122,7 +1125,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       ignore (advance parser);
       let constructor =
         match left.node with
-        | Constructor name -> Some name
+        | Constructor name -> Some name.node
         | QualifiedConstructor name -> Some (Ast.qualified_source name)
         | _ -> None
       in
@@ -1404,7 +1407,7 @@ and parse_prefix parser : Ast.expr =
            name)
   | LowerIdent name ->
       ignore (advance parser);
-      Ast.mk tok.location (Ast.Var name)
+      Ast.mk tok.location (Ast.Var (Ast.mk tok.location name))
   | UpperIdent _ when (peek_second parser).kind = Token.Dot -> (
       (* A name of another module: [Shape.area], [Shape.Circle]. *)
       ignore (advance parser);
@@ -1418,7 +1421,7 @@ and parse_prefix parser : Ast.expr =
   | UpperIdent name ->
       ignore (advance parser);
       not_side_by_side parser name;
-      Ast.mk tok.location (Ast.Constructor name)
+      Ast.mk tok.location (Ast.Constructor (Ast.mk tok.location name))
   | Match -> parse_match parser
   | Handle -> parse_handle parser
   | LParen ->
@@ -1568,7 +1571,7 @@ and parse_arguments parser ~constructs : Ast.argument list =
                     "an argument is given its value with `=`, not `:`"
               | _ ->
                   (* The variable of that name. *)
-                  Ast.Named (name, Ast.mk name.location (Ast.Var name.node)))
+                  Ast.Named (name, Ast.mk name.location (Ast.Var name)))
           | _ when Option.is_some (Token.keyword name_tok.lexeme) ->
               (* [String.replace(text, ~each = "a", ~with = "b")]. No
                  parameter has the name of a keyword, so this is a guess at a
@@ -1910,7 +1913,7 @@ and parse_handle parser : Ast.expr =
       match tok.kind with
       | LowerIdent name when name <> Ast.unused ->
           ignore (advance parser);
-          Ast.mk tok.location (Ast.Var name)
+          Ast.mk tok.location (Ast.Var (Ast.mk tok.location name))
       | UpperIdent _ when (peek_second parser).kind = Dot ->
           ignore (advance parser);
           let name, upper = qualified_name parser tok in
@@ -1992,7 +1995,7 @@ and parse_pattern_start parser : Ast.pattern =
           let rest =
             Ast.mk tok.location
               (if name = Ast.unused then Ast.PatternWildcard
-               else Ast.PatternName name)
+               else Ast.PatternName (Ast.mk tok.location name))
           in
           let whole = Location.merge left.location tok.location in
           if text = "" then
@@ -2115,7 +2118,7 @@ and parse_pattern_operand parser : Ast.pattern =
   | LowerIdent name ->
       no_question_mark tok "a name in a pattern";
       ignore (advance parser);
-      Ast.mk tok.location (Ast.PatternName name)
+      Ast.mk tok.location (Ast.PatternName (Ast.mk tok.location name))
   | UpperIdent name -> (
       ignore (advance parser);
       (* A constructor of another module, [Shape.Circle]. From here on [name]
@@ -2916,16 +2919,19 @@ let no_doc_yet parser ~type_name what =
          type_name)
     (Printf.sprintf "a %s has no doc comment of its own yet" what)
 
-(* A constructor in the declaration of the type [type_name], and where it
-   ends. *)
-let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
+(* A constructor in the declaration of the type [type_name]. *)
+let parse_constructor parser ~type_name : Ast.constructor_decl =
   no_doc_yet parser ~type_name "constructor";
   let tok = peek parser in
   match tok.kind with
   | UpperIdent name -> (
       ignore (advance parser);
-      let constructor fields : Ast.constructor_decl =
-        { name = Ast.mk tok.location name; fields }
+      let constructor fields last : Ast.constructor_decl =
+        {
+          name = Ast.mk tok.location name;
+          fields;
+          location = Location.merge tok.location last;
+        }
       in
       (* [Circle Float], as Elm writes it, and [Circle of float * float], as
          OCaml does. A lowercase name can also be the next declaration. The
@@ -2989,7 +2995,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
                     Diagnostics.fail tok.location
                       ~hint:
                         (Printf.sprintf "write `%s : …`"
-                           (String.uncapitalize_ascii field))
+                           (String.uncapitalize_ascii field.node))
                       "the name of a field starts with a lowercase letter"
                 | _ -> ());
                 ({ name = None; field_type = ty }, tok.location)
@@ -3017,7 +3023,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
                 (Printf.sprintf "`%s` names some of its data and not the rest"
                    name)
           | None -> ());
-          (constructor (List.map fst fields), close.location)
+          constructor (List.map fst fields) close.location
       | Less | LessGreater ->
           (* [type Names = List<String>], which reads as an alias, and
              [type Shape = Circle<Float>]. Whatever is wrong between the
@@ -3073,7 +3079,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl * Location.t =
             ~hint:
               (Printf.sprintf "write `%s(%s)`" name (String.concat ", " fields))
             "the data of a constructor goes in parentheses"
-      | _ -> (constructor [], tok.location))
+      | _ -> constructor [] tok.location)
   | LowerIdent next when not (starts_a_declaration parser next) ->
       Diagnostics.fail tok.location
         "constructor names start with an uppercase letter"
@@ -3193,7 +3199,7 @@ let parse_type_declaration ~doc parser : Ast.type_decl =
     match (peek parser).kind with Bar -> Some (bar ()) | _ -> None
   in
   let rec constructors parsed =
-    let constructor, last = parse_constructor parser ~type_name:name in
+    let constructor = parse_constructor parser ~type_name:name in
     let tok = peek parser in
     match (tok.kind, leading, parsed) with
     | Bar, _, _ ->
@@ -3212,7 +3218,7 @@ let parse_type_declaration ~doc parser : Ast.type_decl =
                name constructor.name.node
                (match constructor.fields with [] -> "" | _ -> "(…)"))
           "the constructor of a type with one has no `|` in front of it"
-    | _ -> (List.rev (constructor :: parsed), last)
+    | _ -> (List.rev (constructor :: parsed), constructor.location)
   in
   let constructors, last = constructors [] in
   {
@@ -3818,7 +3824,7 @@ let header parser =
       Some (module_header ~doc parser)
   | _ -> None
 
-let program parser : Ast.program =
+let prelude parser =
   let header = header parser in
   let rec imports parsed =
     match (peek parser).kind with
@@ -3832,7 +3838,10 @@ let program parser : Ast.program =
         imports (parse_import parser :: parsed)
     | _ -> List.rev parsed
   in
-  let imports = imports [] in
+  (header, imports [])
+
+let program parser : Ast.program =
+  let header, imports = prelude parser in
   let rec loop types effects capabilities implementations foreign declarations =
     let tok = peek parser in
     match tok.kind with
@@ -3996,6 +4005,9 @@ let expression parser : Ast.expr =
 
 let parse_header ~filename source =
   Diagnostics.catch (fun () -> header (create (Lexer.create source filename)))
+
+let parse_prelude ~filename source =
+  Diagnostics.catch (fun () -> prelude (create (Lexer.create source filename)))
 
 let parse_program ~filename source =
   Diagnostics.catch (fun () -> program (create (Lexer.create source filename)))
