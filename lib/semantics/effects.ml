@@ -245,6 +245,28 @@ let boundary scope ty =
   let ty = visit ~invariant:false true ty in
   { (plain ty) with inputs = List.rev !inputs; outputs = List.rev !outputs }
 
+(* An inferred callback type can meet several variables in the enclosing
+   signature. The user needs to choose one, not change the result's [uses]. *)
+let ambiguous_callback ?(callback = "this callback") ?example at variables =
+  let choices prefix =
+    List.map
+      (fun variable ->
+        Printf.sprintf "`%s%s`" prefix (Requirements.name variable))
+      variables
+    |> String.concat " or "
+  in
+  let hint =
+    match example with
+    | Some text ->
+        Printf.sprintf "choose %s, for example `%s`" (choices "") text
+    | None ->
+        Printf.sprintf "give the callback a type with %s before `->`"
+          (choices "uses ")
+  in
+  Diagnostics.fail at ~hint
+    (Printf.sprintf "Midnite can't tell which effect variable to use for %s"
+       callback)
+
 (* Reinstate the projected graph, not the work that led to it. A captured
    arrow retains its identity; the remaining arrows get new identities at
    each use, even if there are no ordinary type variables at all. *)
@@ -275,10 +297,7 @@ let reinstate scope at copy scheme =
     match variables with
     | [] -> add scope (At_most (source, fixed, at))
     | [ group ] -> flow scope ~except:fixed source (variable group).id
-    | _ ->
-        Diagnostics.fail location
-          "a callback allowance cannot split a requirement between two unknown \
-           sets"
+    | _ -> ambiguous_callback location variables
   in
   List.iter
     (fun { parameter; allowance; at } ->
@@ -387,7 +406,8 @@ let additional scheme (output, except) groups =
    by the first call. A finite cap supplies an input allowance only if
    varying the input cannot vary any output. Never use the display of a
    generic signature to specialize a value. *)
-let specialize (name : string Frontend.Ast.located) scheme =
+let specialize scheme =
+  let exception Undecided in
   let choose id =
     let bounds = List.assoc id scheme.bounds in
     if not (List.mem id scheme.inputs) then bounds.required
@@ -398,17 +418,13 @@ let specialize (name : string Frontend.Ast.located) scheme =
                (fun path -> additional scheme path groups = [])
                (contributions scheme id) ->
           groups
-      | _ ->
-          Diagnostics.fail name.location
-            ~hint:
-              "a value has one type: annotate it with the requirements it \
-               allows, or declare a `fun`"
-            (Printf.sprintf
-               "nothing in the definition of `%s` says what its callback can \
-                need"
-               name.node)
+      | _ -> raise Undecided
   in
-  plain (with_requirements choose scheme.ty)
+  try Ok (plain (with_requirements choose scheme.ty))
+  with Undecided ->
+    (* One possible annotation, not a choice to make on the user's behalf. *)
+    let least id = (List.assoc id scheme.bounds).required in
+    Error (with_requirements least scheme.ty)
 
 (* Preserve written names. Keep fresh effect variables distinct from each
    other and from the variables of the ordinary type. *)
@@ -521,7 +537,7 @@ let check_promises ~parent ~owners ~captures ~given ~paths conditions =
   in
   List.iter
     (function
-      | Requires (source, (Parameter _ as group), required_at) ->
+      | Requires (source, (Parameter (name, owner) as group), required_at) ->
           let reaches = paths source in
           List.iter
             (fun (target, allowed, limited_at) ->
@@ -550,16 +566,57 @@ let check_promises ~parent ~owners ~captures ~given ~paths conditions =
                     | None ->
                         Diagnostics.fail (fst required_at)
                           ~hint:
-                            "a captured value has one type, but a local \
-                             function can be called with different \
-                             requirements each time"
+                            (Printf.sprintf
+                               "limit `%s` in the `where` clause of `%s`, for \
+                                example with `%s fits ()` to allow no effects"
+                               name owner name)
                           (Printf.sprintf
-                             "the requirements of a captured value cannot \
-                              depend on `%s`"
-                             (Requirements.name group))))
+                             "`%s` can change on each call to `%s`, but a \
+                              value from outside the function needs one fixed \
+                              type"
+                             name owner)))
               captures
       | _ -> ())
     conditions
+
+type definition = {
+  name : string Frontend.Ast.located;
+  params : Frontend.Ast.param list;
+  typ : Types.t;
+}
+
+(* An input may be nested inside a type. Only name a parameter if its own
+   arrow is the one in question. Don't print a nested open arrow as pure. *)
+let ambiguous_input fn input variables fixed =
+  let rec direct (params : Frontend.Ast.param list) types =
+    match (params, types) with
+    | { name; annotation = None; _ } :: _, Function (args, Row row, result) :: _
+      when row.id = input && name.node <> Frontend.Ast.unused ->
+        Some (name, args, result)
+    | _ :: rest, _ :: types -> direct rest types
+    | _ -> None
+  in
+  let callback =
+    match fn.typ with
+    | Function (types, _, _) -> direct fn.params types
+    | _ -> None
+  in
+  match callback with
+  | None ->
+      ambiguous_callback
+        ~callback:(Printf.sprintf "a callback of `%s`" fn.name.node)
+        fn.name.location variables
+  | Some (name, args, result) ->
+      let groups = List.sort_uniq compare fixed @ [ List.hd variables ] in
+      let ty = Function (args, Uses (groups, None), result) in
+      let example =
+        if Types.fully_known ty then
+          Some (Printf.sprintf "%s : %s" name.node (Types.printer [ ty ] ty))
+        else None
+      in
+      ambiguous_callback
+        ~callback:(Printf.sprintf "`%s`" name.node)
+        ?example name.location variables
 
 (* A use, unlike the definition, gets to choose the parameters. Give each
    one a node of its own, shared with the written parts of the type. Thus a
@@ -609,15 +666,7 @@ let contract scope ~parent ~owners ~captures ~inputs conditions =
                 let row = new_row parent ~level:parent.level in
                 add parent (At_most (row.id, groups, at));
                 Some (Flow { source; except = []; target = note scope row })
-            | Some ((fn : string Frontend.Ast.located), _) ->
-                Diagnostics.fail fn.location
-                  ~hint:
-                    "write the type of the callback with one effect variable \
-                     to say which requirements it passes on"
-                  (Printf.sprintf
-                     "a callback of `%s` would need an allowance with more \
-                      than one effect variable"
-                     fn.node)))
+            | Some (fn, input) -> ambiguous_input fn input variables except))
   in
   let for_caller = function
     | Requires (target, (Parameter _ as p), _) ->
@@ -666,7 +715,7 @@ let pure_locals scope =
     !(scope.local_sources)
 
 let finish ?initializing ~parent scope declarations =
-  let names, types = List.split declarations in
+  let names = List.map (fun def -> def.name) declarations in
   let owners =
     match initializing with
     | None ->
@@ -674,16 +723,17 @@ let finish ?initializing ~parent scope declarations =
     | Some _ -> []
   in
   settle scope;
-  let schemes = List.map (boundary scope) types in
+  let schemes = List.map (fun def -> boundary scope def.typ) declarations in
   let captures = List.map (fun row -> row.id) scope.captures in
   let inputs =
     List.concat
       (List.map2
-         (fun name scheme ->
+         (fun def scheme ->
+           let def = { def with typ = scheme.ty } in
            List.filter_map
-             (fun id -> if List.mem id captures then None else Some (name, id))
+             (fun id -> if List.mem id captures then None else Some (def, id))
              scheme.inputs)
-         names schemes)
+         declarations schemes)
   in
   let conditions = List.rev scope.conditions in
   let mentions_parameter = function
@@ -761,12 +811,7 @@ let finish ?initializing ~parent scope declarations =
           (fun limit -> introduced [ name.node ] limit.parameter)
           scope.given
       in
-      let scheme =
-        { scheme with owners; limits; parameters; captured; bounds }
-      in
-      match initializing with
-      | None -> scheme
-      | Some (name, _) -> specialize name scheme)
+      { scheme with owners; limits; parameters; captured; bounds })
     names schemes
 
 let close ~parent scope declarations =
@@ -780,10 +825,13 @@ let close ~parent scope declarations =
     let checked = lazy (finish ~parent scope declarations) in
     before_closing parent (fun () -> ignore (Lazy.force checked));
     List.mapi
-      (fun i (_, ty) ->
-        let scheme = boundary scope ty in
+      (fun i def ->
+        let scheme = boundary scope def.typ in
         { scheme with local = Some (lazy (List.nth (Lazy.force checked) i)) })
       declarations
 
 let initialize ~parent ~hint scope name ty =
-  List.hd (finish ~initializing:(name, hint) ~parent scope [ (name, ty) ])
+  List.hd
+    (finish ~initializing:(name, hint) ~parent scope
+       [ { name; params = []; typ = ty } ])
+  |> specialize

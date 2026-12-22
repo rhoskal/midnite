@@ -151,11 +151,12 @@ let rec skip_trivia lexer =
           skip_trivia lexer)
   | _ -> ()
 
+let text lexer { Location.start; stop } =
+  String.sub lexer.source start (stop - start)
+
 let take_comments lexer =
   let line ((location : Location.t), after_code) : comment =
-    let { Location.start; stop } = location.span in
-    let text = String.sub lexer.source start (stop - start) in
-    { text; location; after_code }
+    { text = text lexer location.span; location; after_code }
   in
   let comments = List.rev_map line lexer.comments in
   lexer.comments <- [];

@@ -851,14 +851,34 @@ let not_side_by_side parser name =
       "the arguments of a constructor go in parentheses"
   end
 
-(* What a [|>] is for, as a hint says it. *)
-let pipes_into_a_call =
-  "a `|>` passes the value before it to a call, as the first argument of that \
-   call: `value |> f()`"
+(* Keep the programmer's spelling in a fix, but don't quote a whole block or
+   break the backticks around an example. *)
+let excerpt parser (at : Location.t) =
+  if at.span.stop - at.span.start > 48 then None
+  else
+    let text = Lexer.text parser.lexer at.span in
+    if String.exists (fun c -> c < ' ' || c = '`' || c = '\127') text then None
+    else Some text
 
-(* Fail because [right], what was read on the right of a [|>], is not a call.
-   An [fn] never gets here: it is reported before it is read. *)
-let not_piped_into (right : Ast.expr) =
+let in_hint parser (expr : Ast.expr) =
+  Option.value (excerpt parser expr.location) ~default:"…"
+
+(* Replace [part] inside a short expression, keeping e.g. the rest of the
+   arguments, their labels and any parentheses. *)
+let replacing parser (whole : Location.t) (part : Location.t) ~by =
+  Option.map
+    (fun text ->
+      let before = part.span.start - whole.span.start in
+      let after = part.span.stop - whole.span.start in
+      String.sub text 0 before ^ by
+      ^ String.sub text after (String.length text - after))
+    (excerpt parser whole)
+
+let pipes_into_a_call = "write `value |> f()` to call `f(value)`"
+
+(* The right side of a [|>] parsed successfully but isn't a call. *)
+let not_piped_into parser left (right : Ast.expr) =
+  let value = in_hint parser left in
   let name_of (expr : Ast.expr) =
     match expr.node with
     | Var name | Constructor name -> Some name
@@ -869,52 +889,57 @@ let not_piped_into (right : Ast.expr) =
   (* In [f() + 1], the [+] and the call that it took for its left side. *)
   let rec taken (expr : Ast.expr) =
     match expr.node with
-    | Binary (op, { node = Call (callee, arguments); _ }, _) ->
-        Some (op, callee, arguments)
+    | Binary (op, ({ node = Call (callee, _); _ } as call), _) ->
+        Some (op, call, callee)
     | Binary (_, left, _) -> taken left
     | _ -> None
+  in
+  let needs_call ~hint =
+    Diagnostics.fail right.location ~hint
+      (match excerpt parser right.location with
+      | Some text ->
+          Printf.sprintf "`|>` needs a call on the right, not `%s`" text
+      | None -> "the right side of `|>` must be a call")
   in
   match (name_of right, taken right, right.node) with
   | Some name, _, _ ->
       Diagnostics.fail right.location
         ~hint:
           (Printf.sprintf
-             "write `|> %s()`: the value before the `|>` is its first argument"
+             "write `%s |> %s()`; the pipe supplies the first argument" value
              name)
-        "what stands on the right of a `|>` is a call, with its parentheses"
-  | None, Some (op, callee, arguments), _ ->
+        (Printf.sprintf "`%s` needs parentheses after `|>`" name)
+  | None, Some (op, call, callee), _ ->
       let symbol = Ast.binary_op_symbol op in
-      let call =
-        Printf.sprintf "%s(%s)"
-          (Option.value (name_of callee) ~default:"f")
-          (match arguments with [] -> "" | _ -> "…")
+      let written =
+        match excerpt parser call.location with
+        | Some text -> text
+        | None -> Option.value (name_of callee) ~default:"…" ^ "(…)"
       in
-      Diagnostics.fail right.location
+      let pipeline = Printf.sprintf "(%s |> %s)" value written in
+      let example =
+        match replacing parser right.location call.location ~by:pipeline with
+        | Some fixed -> fixed
+        | None -> Printf.sprintf "%s %s …" pipeline symbol
+      in
+      needs_call
         ~hint:
-          (Printf.sprintf
-             "to go on with what the pipeline gives, put the pipeline in \
-              parentheses: `(… |> %s) %s …`"
-             call symbol)
-        (Printf.sprintf
-           "`%s` binds more tightly than `|>`, so this is what the value is \
-            piped into, and it is not a call"
-           symbol)
-  | None, None, Update _ ->
-      Diagnostics.fail right.location
-        ~hint:
-          "the value that an update copies stands after its `..`, as in \
-           `Point(..point, x = 1.0)`"
-        "what stands on the right of a `|>` is a call, and this copies a value"
-  | None, None, _ ->
-      Diagnostics.fail right.location ~hint:pipes_into_a_call
-        "what stands on the right of a `|>` is a call, and this is not one"
+          (Printf.sprintf "put the pipeline in parentheses before `%s`: `%s`"
+             symbol example)
+  | None, None, Update { from; _ } ->
+      let hint =
+        match replacing parser right.location from.location ~by:value with
+        | Some fixed ->
+            Printf.sprintf "put the value after `..` instead: `%s`" fixed
+        | None -> "put the value you want to copy after `..` instead"
+      in
+      Diagnostics.fail right.location ~hint
+        "you can't pipe into a record update"
+  | None, None, _ -> needs_call ~hint:pipes_into_a_call
 
-(* The [_] that is a whole argument of the call that starts at the current
-   token, which is how Gleam says where the value before a [|>] goes:
-   [x |> f(a, _)]. The result says whether it is the first argument that is
-   written. The tokens are read from a copy of the lexer, up to the end of the
-   arguments or to the first one that is invalid. *)
-let hole_in_call parser : (Token.token * bool) option =
+(* Look for a [_] that marks where to pass the piped value, as in Gleam's
+   [x |> f(a, _)]. Only a whole argument of the outer call counts. *)
+let no_pipe_hole parser left =
   let lexer = Lexer.copy parser.lexer in
   (* [before] is the token in front of [tok], and [depth] counts the
      parentheses and brackets that are open: the arguments are at 1. *)
@@ -922,16 +947,38 @@ let hole_in_call parser : (Token.token * bool) option =
     let next = Lexer.next_token lexer in
     let go_on depth = scan depth tok.kind next in
     match tok.kind with
-    | EOF | Error _ -> None
+    | EOF | Error _ -> ()
     | LowerIdent name
       when name = Ast.unused && depth = 1
            && (match before with LParen | Comma | Equals -> true | _ -> false)
            && match next.kind with Comma | RParen -> true | _ -> false ->
-        Some (tok, before = Token.LParen)
+        if before = LParen then
+          Diagnostics.fail tok.location
+            ~hint:
+              (if next.kind = Comma then "remove `_` and the comma after it"
+               else "remove `_` but keep the parentheses")
+            "`|>` already supplies the first argument";
+        let value = in_hint parser left in
+        let call =
+          if before = Equals && next.kind = RParen then
+            replacing parser
+              (Location.merge parser.current.location next.location)
+              tok.location ~by:value
+          else None
+        in
+        Diagnostics.fail tok.location
+          ~hint:
+            (match call with
+            | Some call ->
+                Printf.sprintf "call the function directly: `%s`" call
+            | None ->
+                Printf.sprintf "remove the pipe and pass `%s` in place of `_`"
+                  value)
+          "`|>` passes the first argument, not the one marked `_`"
     | LParen | LBracket -> go_on (depth + 1)
-    | RParen | RBracket -> if depth <= 1 then None else go_on (depth - 1)
+    | RParen | RBracket -> if depth > 1 then go_on (depth - 1)
     | (LowerIdent _ | UpperIdent _ | Dot) when depth = 0 -> go_on depth
-    | _ when depth = 0 -> None
+    | _ when depth = 0 -> ()
     | _ -> go_on depth
   in
   scan 0 Token.Pipe parser.current
@@ -1053,14 +1100,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
         "`:` is not an operator in Midnite; write `::` to put an element in \
          front of a list"
   | LBracket when left.location.span.stop = tok.location.span.start ->
-      (* [list[0]]. Nothing that follows an expression is a [[]. *)
-      Diagnostics.fail tok.location
-        ~hint:
-          "write `List.at(list, ~index = 0)` for the first element, \
-           `List.at(list, ~index = 1)` for the second and so on, and \
-           `String.at(text, ~index = 0)` for a character of a String; each is \
-           an `Option`, and `None` where there is no such position"
-        "an element of a list is not taken with brackets"
+      no_index parser left
   | LBracket
     when match left.node with
          | Var _ | Constructor _ | QualifiedVar _ | QualifiedConstructor _ ->
@@ -1226,14 +1266,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       ignore (advance parser);
       let next = parser.current in
       (match next.kind with
-      | Fn ->
-          Diagnostics.fail next.location
-            ~hint:
-              "pipe into a function that has a name, as in `value |> \
-               double()`, or give the value a name in a `let` and write the \
-               body of the `fn` with it"
-            "what stands on the right of a `|>` is a call, and an `fn` is not \
-             one"
+      | Fn -> no_piped_fn parser left
       | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _
       | LBracket | LParen | Minus | MinusDot | Not | If | Let | Match | Handle
       | Tilde | MinIntMagnitude _ | Error _ ->
@@ -1242,19 +1275,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
           Diagnostics.fail next.location ~hint:pipes_into_a_call
             (Printf.sprintf "expected a call after `|>`, but found %s"
                (found next)));
-      (match hole_in_call parser with
-      | Some (hole, is_first) ->
-          Diagnostics.fail hole.location
-            ~hint:
-              (if is_first then
-                 "leave the `_` out: the value is passed in front of the \
-                  arguments that are written"
-               else
-                 "write the call without the `|>`, with the value where the \
-                  `_` is")
-            "`_` does not mark where the value before a `|>` goes: that value \
-             is always the first argument"
-      | None -> ());
+      no_pipe_hole parser left;
       let right = parse_expr parser (pipe_power + 1) in
       match right.node with
       | Call (callee, arguments) ->
@@ -1265,7 +1286,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
                  { value = left; callee; arguments; call = right.location })
           in
           parse_infix parser pipe min_power ~after_comparison:false
-      | _ -> not_piped_into right)
+      | _ -> not_piped_into parser left right)
   | kind -> (
       match infix_operator kind with
       | Some (op, left_power, right_power) when left_power >= min_power ->
@@ -1283,6 +1304,58 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
           parse_infix parser binary min_power
             ~after_comparison:(is_comparison op)
       | _ -> left)
+
+(* A single parameter can often become a local binding. Don't suggest a
+   binding that would shadow its input or name an anonymous function. *)
+and no_piped_fn parser (left : Ast.expr) =
+  let at = parser.current.location in
+  let value = in_hint parser left in
+  let can_bind name =
+    match left.node with
+    | Lambda _ -> false
+    | _ -> name <> Ast.unused && not (Ast.mentions name left)
+  in
+  let hint =
+    match Diagnostics.catch (fun () -> parse_lambda parser) with
+    | Ok { node = Lambda ([ { name; annotation; _ } ], body); _ }
+      when can_bind name.node ->
+        let binding =
+          match annotation with
+          | None -> name.node
+          | Some ty -> name.node ^ " : " ^ Ast.type_expr_source ty
+        in
+        Printf.sprintf "give the value a name with `let`: `let %s = %s in %s`"
+          binding value (in_hint parser body)
+    | _ -> Printf.sprintf "pipe into a named call, as in `%s |> f()`" value
+  in
+  Diagnostics.fail at ~hint "`fn` defines a function, but `|>` needs a call"
+
+(* [xs[i + 1]]. Read the index only to suggest a call. Even a malformed
+   index should leave the diagnostic at the opening bracket. *)
+and no_index parser (value : Ast.expr) =
+  let at = parser.current.location in
+  let read_index () =
+    ignore (advance parser);
+    parse_expr parser 0
+  in
+  let index =
+    match Diagnostics.catch read_index with
+    | Ok index when parser.current.kind = RBracket -> in_hint parser index
+    | _ -> "…"
+  in
+  let module_name, other =
+    match value.node with
+    | String _ -> ("String", "")
+    | List _ -> ("List", "")
+    | _ -> ("List", " for a list or `String.at` for text")
+  in
+  Diagnostics.fail at
+    ~hint:
+      (Printf.sprintf
+         "use `%s.at(%s, ~index = %s)`%s. The first index is 0; an invalid \
+          index gives `None`"
+         module_name (in_hint parser value) index other)
+    "Midnite doesn't support indexing with brackets"
 
 (* The start of an expression: a literal, a name, a parenthesized expression,
    a prefix operator, or a keyword form. *)

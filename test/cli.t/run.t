@@ -1154,16 +1154,16 @@ says what a `user` is.
   main : Report
   type Report = Report(place : Point, boss : String, labels : List<String>, count : Int)
 
-A field that two types have does not say which of them a value is, and how
-the function is called does not count.
+When two records share a field name, the annotation goes in the definition,
+not at the call site.
 
   $ midnite run shared.nite
-  shared.nite:5:19: error: nothing in `name_of` says what `it` is, and `Company` and `User` each have a field named `name`
+  shared.nite:5:19: error: the `name` field could belong to `Company` or `User`
   
    5 | fun name_of(it) = it.name
      |                   ^^^^^^^
   
-  hint: how `name_of` is called does not count; write `it : Company`, for example
+  hint: give `it` a type in `name_of`, for example `it : Company`
   
   midnite: could not compile shared.nite
   [123]
@@ -1559,15 +1559,29 @@ A conflicting import points back to the name the first import brought in.
   hint: leave it out of this list and write `Float.to_string` for this one
   midnite: could not compile clash.nite
 
-A comparison of a type that nothing in the program settles, with what to write.
+If the signature promises any type, show the constraint the comparison needs.
+
+  $ cat > same.nite <<'EOF'
+  > fun same(left : a, right : a) = left == right
+  > EOF
+  $ midnite check same.nite 2> same.txt
+  [123]
+  $ grep . same.txt
+  same.nite:1:33: error: `a` can be any type, but `==` needs `Eq`
+   1 | fun same(left : a, right : a) = left == right
+     |                                 ^^^^
+  hint: add `where a : Eq` to the signature of `same`
+  midnite: could not compile same.nite
+
+If the type is unknown, show an annotation for one side instead.
 
   $ midnite run compare.nite
-  compare.nite:1:11: error: `==` needs to know the type of what it compares, but nothing in `main` says what `a` is in `Option<a>`
+  compare.nite:1:11: error: `==` needs a type for `a` in `Option<a>`
   
    1 | main = if None == None then 1 else 0
      |           ^^^^
   
-  hint: use `match` instead of comparing, or compare with a value whose type is known
+  hint: give one side a type, for example `x : Option<Int> = None`, or use `match` instead
   
   midnite: could not compile compare.nite
   [123]
@@ -1600,29 +1614,28 @@ with `::` or with a name to cover the longer ones.
   midnite: could not compile rest.nite
   [123]
 
-An empty list on its own does not say what it is a list of, and a value has
-one type.
+An empty list at the top level needs an element type.
 
   $ midnite run empty.nite
-  empty.nite:1:1: error: `empty` is a List<a>, but nothing says what `a` is
+  empty.nite:1:1: error: the empty list `empty` needs an element type
   
    1 | empty = []
      | ^^^^^
   
-  hint: a value has one type: annotate it, as in `empty : List<Int> = …`, or write `[]` where it is needed
+  hint: try `empty : List<Int> = []`, or write `[]` where you need it
   
   midnite: could not compile empty.nite
   [123]
 
-A type that carries a function cannot be tested for being equal.
+Equality is unavailable even if only one constructor can hold a function.
 
   $ midnite run handlers.nite
-  handlers.nite:3:45: error: `==` cannot compare functions, but this is a Handler, which holds one
+  handlers.nite:3:45: error: `==` can't compare values of type `Handler`
   
    3 | fun same(a : Handler, b : Handler) : Bool = a == b
      |                                             ^
   
-  hint: the constructor `Handler` of `Handler` carries a function, and two functions cannot be tested for being the same
+  hint: the `Handler` constructor can hold functions; compare their results instead
   
   midnite: could not compile handlers.nite
   [123]
@@ -2237,12 +2250,12 @@ A `String` is not a list, and neither has methods.
   > main = long?("abc")
   > EOF
   $ midnite run method.nite
-  method.nite:1:33: error: a dot reads a field of a type with one constructor, and `text` is a String
+  method.nite:1:33: error: `text` is a String, not a record
   
    1 | fun long?(text : String) = text.length > 80
      |                                 ^^^^^^
   
-  hint: a function is called with its module in front and the value between its parentheses: write `String.length(text)`, or pipe the value into the call, `text |> String.length()`
+  hint: write `String.length(text)` or `text |> String.length()`
   
   midnite: could not compile method.nite
   [123]
@@ -2705,34 +2718,34 @@ calls itself through a pipe as the last thing it does goes round a loop.
     }
   }
 
-What stands after a `|>` is a call, with its parentheses.
+The call after `|>` needs parentheses, even with no other arguments.
 
   $ cat > bare.nite << EOF
   > main = [1, 2, 3] |> List.length
   > EOF
   $ midnite run bare.nite
-  bare.nite:1:21: error: what stands on the right of a `|>` is a call, with its parentheses
+  bare.nite:1:21: error: `List.length` needs parentheses after `|>`
   
    1 | main = [1, 2, 3] |> List.length
      |                     ^^^^^^^^^^^
   
-  hint: write `|> List.length()`: the value before the `|>` is its first argument
+  hint: write `[1, 2, 3] |> List.length()`; the pipe supplies the first argument
   
   midnite: could not compile bare.nite
   [123]
 
-An operator that binds more tightly than `|>` would take the call for itself.
+Show how to put the pipeline in parentheses before adding to its result.
 
   $ cat > after.nite << EOF
   > main = [1, 2, 3] |> List.length() + 1
   > EOF
   $ midnite run after.nite
-  after.nite:1:21: error: `+` binds more tightly than `|>`, so this is what the value is piped into, and it is not a call
+  after.nite:1:21: error: `|>` needs a call on the right, not `List.length() + 1`
   
    1 | main = [1, 2, 3] |> List.length() + 1
      |                     ^^^^^^^^^^^^^^^^^
   
-  hint: to go on with what the pipeline gives, put the pipeline in parentheses: `(… |> List.length()) + …`
+  hint: put the pipeline in parentheses before `+`: `([1, 2, 3] |> List.length()) + 1`
   
   midnite: could not compile after.nite
   [123]
@@ -2773,12 +2786,12 @@ two functions made into one.
   > main = numbers.take(2)
   > EOF
   $ midnite run method.nite
-  method.nite:3:16: error: a dot reads a field of a type with one constructor, and `numbers` is a List<Int>
+  method.nite:3:16: error: `numbers` is a List<Int>, not a record
   
    3 | main = numbers.take(2)
      |                ^^^^
   
-  hint: a function is called with its module in front and the value between its parentheses: write `List.take(numbers, ~count = …)`, or pipe the value into the call, `numbers |> List.take(~count = …)`
+  hint: write `List.take(numbers, ~count = 2)` or `numbers |> List.take(~count = 2)`
   
   midnite: could not compile method.nite
   [123]
@@ -2819,12 +2832,12 @@ The value before a `|>` is the first argument, and nothing moves it.
   > main = 2 |> List.take([1, 2, 3], ~count = _)
   > EOF
   $ midnite run mark.nite
-  mark.nite:1:43: error: `_` does not mark where the value before a `|>` goes: that value is always the first argument
+  mark.nite:1:43: error: `|>` passes the first argument, not the one marked `_`
   
    1 | main = 2 |> List.take([1, 2, 3], ~count = _)
      |                                           ^
   
-  hint: write the call without the `|>`, with the value where the `_` is
+  hint: call the function directly: `List.take([1, 2, 3], ~count = 2)`
   
   midnite: could not compile mark.nite
   [123]
@@ -3060,6 +3073,47 @@ An invocation error points first to the call, then to the promise it breaks.
      |                   ^^^ this signature promises a pure call
   hint: to pass this requirement on to the caller, write `uses Time` after the parameters
   midnite: could not compile stamp.nite
+
+The callback needs one effect variable. Keep its parameter, result and
+qualified group in the example.
+
+  $ cat > invocation/choose.nite <<'EOF'
+  > import Device.Clock as C
+  > fun run(job : (Int) uses C.Time, read, write -> Bool) = job(0)
+  > main = 0
+  > EOF
+  $ midnite check invocation/choose.nite 2> choose.txt
+  [123]
+  $ grep . choose.txt
+  invocation/choose.nite:2:40: error: Midnite can't tell whether this callback's requirements belong to `read` or `write`
+   2 | fun run(job : (Int) uses C.Time, read, write -> Bool) = job(0)
+     |                                        ^^^^^
+  hint: use one effect variable here, as in `(Int) uses C.Time, read -> Bool`
+  midnite: could not compile invocation/choose.nite
+
+With no type on the callback, point at its name and show the annotation.
+
+  $ cat > invocation/infer.nite <<'EOF'
+  > import Device.Clock as C
+  > fun run(n : Int, job) uses C.Time, read, write : Bool = job(n)
+  > main = 0
+  > EOF
+  $ midnite check invocation/infer.nite 2> infer.txt
+  [123]
+  $ grep . infer.txt
+  invocation/infer.nite:2:18: error: Midnite can't tell which effect variable to use for `job`
+   2 | fun run(n : Int, job) uses C.Time, read, write : Bool = job(n)
+     |                  ^^^
+  hint: choose `read` or `write`, for example `job : (Int) uses C.Time, read -> Bool`
+  midnite: could not compile invocation/infer.nite
+  $ cat > invocation/annotated.nite <<'EOF'
+  > import Device.Clock as C
+  > fun run(n : Int, job : (Int) uses C.Time, read -> Bool) uses C.Time, read, write : Bool = job(n)
+  > main = 0
+  > EOF
+  $ midnite check invocation/annotated.nite
+  fun run(n : Int, job : (Int) uses C.Time, read -> Bool) uses C.Time, read, write : Bool
+  main : Int
 
 A callback can break a promise in a different source file.
 
@@ -3348,12 +3402,12 @@ told `List.at`.
   midnite: could not compile library/length.nite
   [123]
   $ midnite run library/position.nite
-  library/position.nite:3:15: error: an element of a list is not taken with brackets
+  library/position.nite:3:15: error: Midnite doesn't support indexing with brackets
   
    3 | main = letters[1]
      |               ^
   
-  hint: write `List.at(list, ~index = 0)` for the first element, `List.at(list, ~index = 1)` for the second and so on, and `String.at(text, ~index = 0)` for a character of a String; each is an `Option`, and `None` where there is no such position
+  hint: use `List.at(letters, ~index = 1)` for a list or `String.at` for text. The first index is 0; an invalid index gives `None`
   
   midnite: could not compile library/position.nite
   [123]

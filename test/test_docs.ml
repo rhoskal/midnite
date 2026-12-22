@@ -1116,9 +1116,13 @@ let () =
                (with_example "T.hidden == 0"));
           test_case "a type that nothing settles" `Quick
             (examples_fail_with
-               "T.nite:6:4: `==` needs to know the type of what it compares, \
-                but nothing in this example says what `a` is in `Option<a>`"
+               "T.nite:6:4: `==` needs a type for `a` in `Option<a>`"
                (with_example "List.first([]) == None"));
+          test_case "the example has no top-level name to annotate" `Quick
+            (examples_hint
+               "give the value a type with `let x : List<Int> = [] in …` and \
+                finish the example with a Bool"
+               (with_example "[]"));
           test_case "a call that the function does not take" `Quick
             (examples_fail_with
                "T.nite:6:4: this call leaves out `~count` of `List.take`"

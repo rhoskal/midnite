@@ -34,6 +34,9 @@ type need =
       (** Its values have an order. A type with an order has [Eq] as well. *)
   | Custom of string  (** A constraint declared in Midnite, by name. *)
 
+val constraint_name : need -> string
+(** The name of a built-in or declared constraint in a signature. *)
+
 type row = { id : Requirements.variable; level : int }
 (** A requirement to be inferred. Like an ordinary variable it lives at the
     level of the declaration it belongs to. *)
@@ -122,6 +125,10 @@ val resolve : t -> t
     parameters and the result of a function type, and the arguments of a named
     type, may still be solved variables. *)
 
+val fully_known : t -> bool
+(** No unsolved variables or inferred invocation rows remain, including inside
+    nested functions. Rigid and quantified variables count as known. *)
+
 val distinct : level:int -> t -> t
 (** [distinct ~level ty] has the same ordinary type as [ty], but can have
     different invocation requirements. *)
@@ -176,6 +183,10 @@ val unify : requirements:requirements -> t -> t -> (unit, failure) result
     types cannot be made the same, every variable is left as it was before the
     call, so both types can still be shown as they were. *)
 
+val can_unify : requirements:requirements -> t -> t -> bool
+(** Whether {!unify} would succeed. Leaves both types unchanged even on success,
+    so checking a suggested call can't affect the reported types. *)
+
 val generalize : level:int -> t -> unit
 (** [generalize ~level ty] turns every unsolved or rigid variable of [ty] that
     lives deeper than [level] into a quantified one with the same needs. [level]
@@ -223,3 +234,7 @@ val printer : ?owner:string -> ?avoid:(string -> bool) -> t list -> t -> string
     first appear in [types], and one variable gets one name in everything the
     printer writes. [avoid] rules out fresh names that would mean something else
     if copied into this signature. *)
+
+val example : default:t -> t -> string
+(** Print an example with [default] in place of unsolved variables. This does
+    not solve them or check that [default] satisfies their constraints. *)
