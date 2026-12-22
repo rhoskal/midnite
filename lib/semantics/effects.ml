@@ -245,6 +245,25 @@ let boundary scope ty =
   let ty = visit ~invariant:false true ty in
   { (plain ty) with inputs = List.rev !inputs; outputs = List.rev !outputs }
 
+(* An inferred callback type can meet several variables in the enclosing
+   signature. The user needs to choose one, not change the result's [uses]. *)
+let ambiguous_callback ?owner at variables =
+  let callback =
+    match owner with
+    | Some name -> Printf.sprintf "a callback of `%s`" name
+    | None -> "this callback"
+  in
+  let choices =
+    List.map
+      (fun variable -> Printf.sprintf "`uses %s`" (Requirements.name variable))
+      variables
+    |> String.concat " or "
+  in
+  Diagnostics.fail at
+    ~hint:(Printf.sprintf "write %s before `->` in the callback's type" choices)
+    (Printf.sprintf "Midnite can't tell which effect variable to use for %s"
+       callback)
+
 (* Reinstate the projected graph, not the work that led to it. A captured
    arrow retains its identity; the remaining arrows get new identities at
    each use, even if there are no ordinary type variables at all. *)
@@ -275,10 +294,7 @@ let reinstate scope at copy scheme =
     match variables with
     | [] -> add scope (At_most (source, fixed, at))
     | [ group ] -> flow scope ~except:fixed source (variable group).id
-    | _ ->
-        Diagnostics.fail location
-          "a callback allowance cannot split a requirement between two unknown \
-           sets"
+    | _ -> ambiguous_callback location variables
   in
   List.iter
     (fun { parameter; allowance; at } ->
@@ -399,13 +415,19 @@ let specialize (name : string Frontend.Ast.located) scheme =
                (contributions scheme id) ->
           groups
       | _ ->
+          (* Show one choice, using just the effects the definition requires. *)
+          let least id = (List.assoc id scheme.bounds).required in
+          let example = with_requirements least scheme.ty in
           Diagnostics.fail name.location
             ~hint:
-              "a value has one type: annotate it with the requirements it \
-               allows, or declare a `fun`"
+              (Printf.sprintf
+                 "try `%s : %s = …`, or use `fun` if the effects should vary \
+                  from call to call"
+                 name.node
+                 (Types.printer [ example ] example))
             (Printf.sprintf
-               "nothing in the definition of `%s` says what its callback can \
-                need"
+               "Midnite can't tell which effects to allow for the callback in \
+                `%s`"
                name.node)
   in
   plain (with_requirements choose scheme.ty)
@@ -521,7 +543,7 @@ let check_promises ~parent ~owners ~captures ~given ~paths conditions =
   in
   List.iter
     (function
-      | Requires (source, (Parameter _ as group), required_at) ->
+      | Requires (source, (Parameter (name, owner) as group), required_at) ->
           let reaches = paths source in
           List.iter
             (fun (target, allowed, limited_at) ->
@@ -550,13 +572,15 @@ let check_promises ~parent ~owners ~captures ~given ~paths conditions =
                     | None ->
                         Diagnostics.fail (fst required_at)
                           ~hint:
-                            "a captured value has one type, but a local \
-                             function can be called with different \
-                             requirements each time"
+                            (Printf.sprintf
+                               "limit `%s` in the `where` clause of `%s`, for \
+                                example with `%s fits ()` to allow no effects"
+                               name owner name)
                           (Printf.sprintf
-                             "the requirements of a captured value cannot \
-                              depend on `%s`"
-                             (Requirements.name group))))
+                             "`%s` can change on each call to `%s`, but a \
+                              value from outside the function needs one fixed \
+                              type"
+                             name owner)))
               captures
       | _ -> ())
     conditions
@@ -610,14 +634,7 @@ let contract scope ~parent ~owners ~captures ~inputs conditions =
                 add parent (At_most (row.id, groups, at));
                 Some (Flow { source; except = []; target = note scope row })
             | Some ((fn : string Frontend.Ast.located), _) ->
-                Diagnostics.fail fn.location
-                  ~hint:
-                    "write the type of the callback with one effect variable \
-                     to say which requirements it passes on"
-                  (Printf.sprintf
-                     "a callback of `%s` would need an allowance with more \
-                      than one effect variable"
-                     fn.node)))
+                ambiguous_callback ~owner:fn.node fn.location variables))
   in
   let for_caller = function
     | Requires (target, (Parameter _ as p), _) ->

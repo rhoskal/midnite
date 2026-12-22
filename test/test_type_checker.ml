@@ -5385,16 +5385,24 @@ main = 0|}
                 main = 0");
           test_case "a type variable does not have a fits bound" `Quick
             (hints
-               "`a` is a type variable; `fits` is about an effect variable \
-                named in `uses`"
+               "`a` is a type variable; use `fits` with an effect variable \
+                from `uses`"
                "fun test(value : a) : a where a fits () = value\nmain = 0");
           test_case "no choice between two unknown allowances" `Quick
             (rejects
-               "1:65: a `fits` allowance cannot split a requirement between \
-                two unknown sets"
+               "1:65: the right side of `fits` can't include both `h` and `k`"
                "fun test(f : () uses e -> Int) uses h, k : Int where e fits \
                 (h, k) = f()\n\
                 main = 0");
+          test_case "the suggested bound keeps the group and its alias" `Quick
+            (files_hint
+               "use at most one effect variable here, as in `work fits \
+                (C.Time, read)`"
+               (using_clock
+                  {|import Device.Clock as C
+fun run(job : () uses work -> Int) uses C.Time, read, write : Int
+    where work fits (C.Time, read, write) = job()
+main = 0|}));
           test_case "a group cannot occur twice in a bound" `Quick
             (rejects "2:45: `Time` is listed twice in this `fits`"
                (clock
@@ -5409,8 +5417,7 @@ main = 0|}
                  main = 0"));
           test_case "a local function cannot restrict an outer choice" `Quick
             (rejects
-               "2:51: `e` is an effect variable of `outer`, so `inner` cannot \
-                state a bound for it"
+               "2:51: the effect variable `e` belongs to `outer`, not `inner`"
                (clock
               ^ "fun outer() uses e = let fun inner() uses e where e fits \
                  (Time) = 0 in inner()\n\
@@ -5462,8 +5469,8 @@ main = 0|}
                  main = 0"));
           test_case "an invariant result needs a choice for a value" `Quick
             (rejects
-               "4:1: nothing in the definition of `stored` says what its \
-                callback can need"
+               "4:1: Midnite can't tell which effects to allow for the \
+                callback in `stored`"
                (clock
               ^ "type Runner<a> = Runner((a) uses Time -> Int)\n\
                  fun make() = Runner(fn (run) -> run())\n\
@@ -5576,18 +5583,24 @@ main = test(Consumer(pure))|}
                (clock ^ "fun test() uses Time, Time : Int = now()\nmain = 0"));
           test_case "an unknown union cannot be a callback allowance" `Quick
             (rejects
-               "1:23: a callback allowance cannot split a requirement between \
-                two unknown sets"
+               "1:23: Midnite can't tell whether this callback's requirements \
+                belong to `e` or `h`"
                "fun test(f: () uses e,h -> Int) uses e, h : Int = f()\nmain = 0");
           test_case "the same when the allowance is inferred" `Quick
             (rejects
-               "1:5: a callback of `amb` would need an allowance with more \
-                than one effect variable"
+               "1:5: Midnite can't tell which effect variable to use for a \
+                callback of `amb`"
                "fun amb(f) uses e, h : Int = f()\nmain = 0");
+          test_case "the inferred choices go on the callback, not the result"
+            `Quick
+            (hints
+               "write `uses read` or `uses write` before `->` in the \
+                callback's type"
+               "fun run(job) uses read, write : Int = job()\nmain = 0");
           test_case "a callback cannot mix outer and new choices" `Quick
             (rejects
-               "2:34: a callback allowance cannot split a requirement between \
-                two unknown sets"
+               "2:34: Midnite can't tell whether this callback's requirements \
+                belong to `e` or `h`"
                {|fun outer(x : () uses e -> Int) =
   let fun send(step : () uses e, h -> Int) = step() in
   send(x)
@@ -5602,22 +5615,23 @@ main = 0|}
                ));
           test_case "a local helper cannot split an outer input either" `Quick
             (rejects
-               "1:5: a callback of `outer` would need an allowance with more \
-                than one effect variable"
+               "1:5: Midnite can't tell which effect variable to use for a \
+                callback of `outer`"
                {|fun outer(k : (() uses e, h -> Int) -> Int, f) : Int =
   let fun send(step) = k(step) in
   send(f)
 main = 0|});
           test_case "a local parameter cannot escape into a capture" `Quick
             (rejects
-               "1:54: the requirements of a captured value cannot depend on `e`"
+               "1:54: `e` can change on each call to `use`, but a value from \
+                outside the function needs one fixed type"
                "fun outer(x) = let fun use(f : () uses e -> Int) = x(f) in 0\n\
                 main = 0");
           test_case "an open but capped callback does not specialize itself"
             `Quick
             (rejects
-               "4:1: nothing in the definition of `stored` says what its \
-                callback can need"
+               "4:1: Midnite can't tell which effects to allow for the \
+                callback in `stored`"
                (clock
               ^ "fun grant(step : () uses Time -> Int) : Unit = Unit\n\
                  fun cap(step) = let Unit = grant(step) in step()\n\
@@ -5633,10 +5647,17 @@ main = 0|});
             (rejects "2:5: `now` is already defined"
                (clock ^ "fun now() = 1\nmain = 0"));
           test_case "a fixed operation signature" `Quick
-            (rejects
-               "1:28: the operation `int` has a fixed signature, so it cannot \
-                introduce `a`"
+            (rejects "1:28: the operation `int` can't use the type variable `a`"
                "effect Thing = fun int(x : a) : a end\nmain = 0");
+          test_case "an operation needs a particular type" `Quick
+            (hints "replace `a` with a specific type, such as `Int`"
+               "effect Thing = fun int(x : a) : a end\nmain = 0");
+          test_case "an operation's callback needs particular effects" `Quick
+            (hints
+               "list effect groups after `uses`, or leave out `uses` for a \
+                pure function"
+               "effect Batch = fun run(task : () uses work -> Int) : Int end\n\
+                main = 0");
           test_case "a predicate operation" `Quick
             (rejects
                "1:37: `test?` ends in `?`, so it returns a Bool, but it is \
@@ -5786,11 +5807,24 @@ main = outer(Box(step = fn () -> 1))|}
                "fun test?(f) : Bool = f(1)\nmain = 0");
           test_case "an open allowance alone leaves a value ambiguous" `Quick
             (rejects
-               "2:1: nothing in the definition of `go` says what its callback \
-                can need"
+               "2:1: Midnite can't tell which effects to allow for the \
+                callback in `go`"
                "fun invoke(step) = step(1) + 1\n\
                 go = invoke\n\
                 main = go(fn (n) -> n)");
+          test_case
+            "the example fixes the callback without dropping a required group"
+            `Quick
+            (hints
+               "try `saved : (() -> Int) uses Time -> Int = …`, or use `fun` \
+                if the effects should vary from call to call"
+               (clock ^ "fun run(f) = f() + now()\nsaved = run\nmain = 0"));
+          test_case "the suggested type works" `Quick
+            (accepts "Int"
+               (clock
+              ^ "fun run(f) = f() + now()\n\
+                 saved : (() -> Int) uses Time -> Int = run\n\
+                 main = 0"));
           test_case "one specialization is a value" `Quick
             (accepts "Int"
                "fun invoke(step) = step(1) + 1\n\
@@ -9716,8 +9750,8 @@ main = 0|});
             "a type variable that the signature does not mention gets a hint"
             `Quick
             (hints
-               "a constraint is about a type variable that a parameter or the \
-                return type of `f` mentions"
+               "use `b` in a parameter type or the return type of `f`, or \
+                remove this constraint"
                "fun f(x : a) : Bool where b : Eq = True\nmain = 1");
           test_case "a signature without type variables" `Quick
             (rejects
@@ -9732,26 +9766,21 @@ main = 0|});
                 main = 1");
           test_case "a type variable of the function around" `Quick
             (rejects
-               "1:61: `a` is a type variable of `outer`, so `inner` cannot \
-                state a constraint for it"
+               "1:61: the type variable `a` belongs to `outer`, not `inner`"
                "fun outer(x : a) : Bool = let fun inner(y : a) : Bool where a \
                 : Eq = y == x in inner(x)\n\
                 main = 1");
           test_case
             "a type variable of the function around is told where to state it"
             `Quick
-            (hints
-               "a constraint is stated where its type variable is introduced: \
-                add `where a : Eq` to the signature of `outer`"
+            (hints "add `where a : Eq` to the signature of `outer`"
                "fun outer(x : a) : Bool = let fun inner(y : a) : Bool where a \
                 : Eq = y == x in inner(x)\n\
                 main = 1");
           test_case
             "a type variable of a function around that has a where clause"
             `Quick
-            (hints
-               "a constraint is stated where its type variable is introduced: \
-                add `a : Eq` to the `where` clause of `outer`"
+            (hints "add `a : Eq` to the `where` clause of `outer`"
                "fun outer(x : a, z : b) : Bool where b : Eq = let fun inner(y \
                 : a) : Bool where a : Eq = y == x in inner(x)\n\
                 main = 1");
@@ -9765,13 +9794,10 @@ main = 0|});
                "fun f(x : a) : Bool where a : Foo = True\nmain = 1");
           test_case "Ord is Comparable" `Quick
             (hints
-               "the constraint for a type whose values have an order is \
-                `Comparable`"
+               "use `Comparable` to compare values with `<`, `<=`, `>` or `>=`"
                "fun f(x : a) : Bool where a : Ord = True\nmain = 1");
           test_case "PartialEq is Eq" `Quick
-            (hints
-               "the constraint for a type whose values can be tested for being \
-                equal is `Eq`"
+            (hints "use `Eq` to test values for equality"
                "fun f(x : a) : Bool where a : PartialEq = True\nmain = 1");
           test_case "a built-in type is not a constraint" `Quick
             (hints

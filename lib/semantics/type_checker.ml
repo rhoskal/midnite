@@ -1227,6 +1227,40 @@ let group_in_scope modules groups name =
    would not have a least answer. *)
 let resolve_requirements ~modules ~groups ~types ~owner_of ~effect_variable
     ~context uses =
+  (* In a suggested fix keep the groups as written, including module aliases. *)
+  let with_one_variable name =
+    List.filter
+      (function
+        | Ast.EffectVariable variable -> variable.node = name
+        | Group _ | QualifiedGroup _ -> true)
+      uses
+  in
+  let check_pair (name : string Ast.located) (previous, _) =
+    match (previous, context) with
+    | Requirements.Group _, _ | _, `Output -> ()
+    | Parameter (other, _), `Bound parameter ->
+        Diagnostics.fail name.location
+          ~hint:
+            (Printf.sprintf
+               "use at most one effect variable here, as in `%s fits (%s)`"
+               parameter
+               (Ast.requirements_source (with_one_variable other)))
+          (Printf.sprintf
+             "the right side of `fits` can't include both `%s` and `%s`" other
+             name.node)
+    | Parameter (other, _), `Input (enclosing, show) ->
+        (* A local signature can name a union fixed entirely by the
+           enclosing call. It makes no choice of its own. *)
+        if not (Names.mem other enclosing && Names.mem name.node enclosing) then
+          Diagnostics.fail name.location
+            ~hint:
+              (Printf.sprintf "use one effect variable here, as in `%s`"
+                 (show (with_one_variable other)))
+            (Printf.sprintf
+               "Midnite can't tell whether this callback's requirements belong \
+                to `%s` or `%s`"
+               other name.node)
+  in
   let add earlier item =
     let group, location =
       match item with
@@ -1255,36 +1289,8 @@ let resolve_requirements ~modules ~groups ~types ~owner_of ~effect_variable
             Location.merge name.qualifier.location name.name.location )
       | Ast.EffectVariable name ->
           let group = effect_variable name in
-          let would_split = function
-            | Requirements.Group _ -> false
-            | Parameter (previous, _) -> (
-                match context with
-                | `Output -> false
-                | `Bound -> true
-                | `Input enclosing ->
-                    (* A local signature can name a union fixed entirely by
-                       the enclosing call. It makes no choice of its own. *)
-                    not
-                      (Names.mem previous enclosing
-                      && Names.mem name.node enclosing))
-          in
-          if
-            (not (List.mem_assoc group earlier))
-            && List.exists (fun (group, _) -> would_split group) earlier
-          then (
-            if context = `Bound then
-              Diagnostics.fail name.location
-                ~hint:
-                  "list any number of groups and at most one effect variable, \
-                   as in `e fits (Time, rest)`"
-                "a `fits` allowance cannot split a requirement between two \
-                 unknown sets";
-            Diagnostics.fail name.location
-              ~hint:
-                "use one variable for this callback; several can be combined \
-                 in the requirements of a result"
-              "a callback allowance cannot split a requirement between two \
-               unknown sets");
+          if not (List.mem_assoc group earlier) then
+            List.iter (check_pair name) earlier;
           (group, name.location)
     in
     (match List.assoc_opt group earlier with
@@ -1294,7 +1300,7 @@ let resolve_requirements ~modules ~groups ~types ~owner_of ~effect_variable
           ~hint:"remove one of the two"
           (Printf.sprintf "`%s` is listed twice in this `%s`"
              (Requirements.name group)
-             (if context = `Bound then "fits" else "uses"))
+             (match context with `Bound _ -> "fits" | _ -> "uses"))
     | None -> ());
     (group, location) :: earlier
   in
@@ -1318,7 +1324,11 @@ let resolve_uses ~modules ~groups ~types ~owner_of ~effect_variable ~context at
 
 let unknown_effect_variable (name : string Ast.located) =
   Diagnostics.fail name.location
-    ~hint:"only the signature of a `fun` introduces an effect variable"
+    ~hint:
+      (Printf.sprintf
+         "name an effect group here, or introduce `%s` in the signature of a \
+          `fun`"
+         name.node)
     (Printf.sprintf "there is no effect variable named `%s` in scope" name.node)
 
 (* The type an annotation spells. [variable] says what a type variable means
@@ -1425,13 +1435,18 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
         (Printf.sprintf "expected a type, but found the name `%s`" name)
   | TypeVariable name -> variable (Ast.mk annotation.location name)
   | TypeFunction (params, uses, result) ->
+      let show uses =
+        Ast.type_expr_source
+          { annotation with node = TypeFunction (params, uses, result) }
+      in
       let params =
         List.map (resolve ~invariant ~positive:(not positive)) params
       in
       let invocation =
         resolve_uses ~modules ~types ~owner_of ~groups ~effect_variable
           ~context:
-            (if positive && not invariant then `Output else `Input enclosing)
+            (if positive && not invariant then `Output
+             else `Input (enclosing, show))
           annotation.location uses
       in
       Function (params, invocation, resolve_type result)
@@ -1548,11 +1563,9 @@ let resolve_constraint env (name : Ast.constraint_name) : Types.need =
         ~hint:
           (match other with
           | "Ord" | "PartialOrd" | "Ordered" | "Orderable" ->
-              "the constraint for a type whose values have an order is \
-               `Comparable`"
+              "use `Comparable` to compare values with `<`, `<=`, `>` or `>=`"
           | "Equal" | "PartialEq" | "Equatable" | "Eql" ->
-              "the constraint for a type whose values can be tested for being \
-               equal is `Eq`"
+              "use `Eq` to test values for equality"
           | _
             when List.mem_assoc other primitive_types
                  || Names.mem other env.types ->
@@ -1592,16 +1605,23 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
     (constraints : Ast.constraint_decl list) =
   let scope = ref env.type_variables in
   let effects = ref env.effect_variables in
-  let introduce (written : string Ast.located) =
-    if operation then
-      Diagnostics.fail written.location
-        ~hint:
-          "give every parameter and the result a concrete type, including the \
-           requirements of any function they hold"
-        (Printf.sprintf
-           "the operation `%s` has a fixed signature, so it cannot introduce \
-            `%s`"
-           name.node written.node);
+  let introduce kind (written : string Ast.located) =
+    if operation then begin
+      let kind, hint =
+        match kind with
+        | `Type ->
+            ( "type",
+              Printf.sprintf "replace `%s` with a specific type, such as `Int`"
+                written.node )
+        | `Effect ->
+            ( "effect",
+              "list effect groups after `uses`, or leave out `uses` for a pure \
+               function" )
+      in
+      Diagnostics.fail written.location ~hint
+        (Printf.sprintf "the operation `%s` can't use the %s variable `%s`"
+           name.node kind written.node)
+    end;
     match List.rev env.inside with
     | [] -> ()
     | outer :: _ ->
@@ -1616,7 +1636,7 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
     match Names.find_opt written.node !effects with
     | Some group -> group
     | None ->
-        introduce written;
+        introduce `Effect written;
         let group = Requirements.Parameter (written.node, name.node) in
         effects := Names.add written.node group !effects;
         group
@@ -1625,7 +1645,7 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
     match Names.find_opt written.node !scope with
     | Some { variable; _ } -> variable
     | None ->
-        introduce written;
+        introduce `Type written;
         let variable = Types.rigid ~level ~owner:name.node written.node in
         scope :=
           Names.add written.node
@@ -1680,10 +1700,13 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
           ~hint:
             (if Names.mem written.node !scope then
                Printf.sprintf
-                 "`%s` is a type variable; `fits` is about an effect variable \
-                  named in `uses`"
+                 "`%s` is a type variable; use `fits` with an effect variable \
+                  from `uses`"
                  written.node
-             else "name an effect variable in `uses` before giving it a bound")
+             else
+               Printf.sprintf
+                 "list `%s` in a `uses` clause before using it in `fits`"
+                 written.node)
           (Printf.sprintf
              "there is no effect variable named `%s` in the signature of `%s`"
              written.node name.node)
@@ -1697,17 +1720,16 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
     | Requirements.Parameter (_, owner) when owner <> name.node ->
         Diagnostics.fail written.location
           ~hint:
-            (Printf.sprintf "state the bound in the `where` clause of `%s`"
-               owner)
-          (Printf.sprintf
-             "`%s` is an effect variable of `%s`, so `%s` cannot state a bound \
-              for it"
+            (Printf.sprintf
+               "move this `fits` bound to the `where` clause of `%s`" owner)
+          (Printf.sprintf "the effect variable `%s` belongs to `%s`, not `%s`"
              written.node owner name.node)
     | _ -> ());
     let allowance =
       resolve_requirements ~modules:env.modules ~types:env.types
         ~owner_of:(owner_in env) ~groups:env.groups
-        ~effect_variable:bound_variable ~context:`Bound allowance.node
+        ~effect_variable:bound_variable ~context:(`Bound written.node)
+        allowance.node
       |> List.map fst
     in
     match
@@ -1739,22 +1761,18 @@ let signature ?(operation = false) env ~level (name : string Ast.located)
                   callers, and nothing here can add to it. *)
                    Diagnostics.fail written.location
                      ~hint:
-                       (Printf.sprintf
-                          "a constraint is stated where its type variable is \
-                           introduced: %s"
-                          (where_advice env written.node
-                             (resolve_constraint env named)))
+                       (where_advice env written.node
+                          (resolve_constraint env named))
                      (Printf.sprintf
-                        "`%s` is a type variable of `%s`, so `%s` cannot state \
-                         a constraint for it"
+                        "the type variable `%s` belongs to `%s`, not `%s`"
                         written.node owner name.node)
                | None ->
                    Diagnostics.fail written.location
                      ~hint:
                        (Printf.sprintf
-                          "a constraint is about a type variable that a \
-                           parameter or the return type of `%s` mentions"
-                          name.node)
+                          "use `%s` in a parameter type or the return type of \
+                           `%s`, or remove this constraint"
+                          written.node name.node)
                      (Printf.sprintf
                         "there is no type variable named `%s` in the signature \
                          of `%s`"

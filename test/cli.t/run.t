@@ -3061,6 +3061,22 @@ An invocation error points first to the call, then to the promise it breaks.
   hint: to pass this requirement on to the caller, write `uses Time` after the parameters
   midnite: could not compile stamp.nite
 
+The callback needs one effect variable. Keep its parameter, result and
+qualified group in the example.
+
+  $ cat > invocation/choose.nite <<'EOF'
+  > import Device.Clock as C
+  > fun run(job : (Int) uses C.Time, read, write -> Bool) = job(0)
+  > EOF
+  $ midnite check invocation/choose.nite 2> choose.txt
+  [123]
+  $ grep . choose.txt
+  invocation/choose.nite:2:40: error: Midnite can't tell whether this callback's requirements belong to `read` or `write`
+   2 | fun run(job : (Int) uses C.Time, read, write -> Bool) = job(0)
+     |                                        ^^^^^
+  hint: use one effect variable here, as in `(Int) uses C.Time, read -> Bool`
+  midnite: could not compile invocation/choose.nite
+
 A callback can break a promise in a different source file.
 
   $ cat > invocation/Policy.nite <<'EOF'
