@@ -104,37 +104,45 @@ let test_stale_import () =
   close s main;
   publications "last caller closed" [ (main, 0) ] (settle s)
 
-let test_hover () =
+let test_resolution () =
   let s = session () in
-  let hover () = Checks.hover s.checks ~path:main ~offset:22 in
+  let resolve offset = Checks.resolve s.checks ~path:main ~offset in
+  let use = String.length "import Geometry.Shape\nmain = Geometry.Shape." in
   let pending () =
-    check bool "no answer from an earlier check" true (hover () = `Pending)
+    check bool "no answer from an earlier check" true
+      (resolve 22 = `Pending && resolve use = `Pending)
   in
-  let signature expected =
-    match hover () with
-    | `Hover (Some h) -> check string "checked signature" expected h.declaration
-    | _ -> fail "missing hover"
+  let answer line expected =
+    (match resolve 22 with
+    | `Resolved (Some h) ->
+        check string "checked signature" expected h.occurrence.declaration
+    | _ -> fail "missing hover");
+    match resolve use with
+    | `Resolved (Some { target = Some { uri; range }; _ }) ->
+        check string "actual module" shape (Lsp.Uri.to_path uri);
+        check int "current declaration line" line range.start.line
+    | _ -> fail "missing definition"
   in
   open_ s shape (area "1");
   open_ s main "import Geometry.Shape\nmain = Geometry.Shape.area";
   pending ();
   publications "initial check" [] (settle s);
-  signature "main : Int";
-  edit s shape 2 (area "True");
+  answer 1 "main : Int";
+  edit s shape 2 ("\n" ^ area "True");
   pending ();
   let obsolete = run (job ~delayed:true s) in
-  edit s shape 3 (area "\"new\"");
+  edit s shape 3 ("\n\n" ^ area "\"new\"");
   publications "no stale results" [] (finish s obsolete);
   pending ();
   publications "new generation" [] (finish s (run (job ~delayed:true s)));
-  signature "main : String";
+  answer 3 "main : String";
   open_ s other "main = 0";
   publications "other file" [] (settle s);
   edit s other 2 "main = 1";
-  signature "main : String";
+  answer 3 "main : String";
   close s main;
   publications "closed" [] (settle s);
-  check bool "closed text forgotten" true (hover () = `Hover None)
+  check bool "closed text forgotten" true (resolve use = `Resolved None)
 
 let test_affected_entries () =
   let s = session () in
@@ -298,8 +306,8 @@ let () =
       ( "checks",
         [
           test_case "stale errors and clears" `Quick test_stale_import;
-          test_case "hover follows unsaved imports and rejects stale checks"
-            `Quick test_hover;
+          test_case "hovers and definitions reject stale checks of imports"
+            `Quick test_resolution;
           test_case "dependencies and directory lookups" `Quick
             test_affected_entries;
           test_case "watched files and failed reads" `Quick test_watched;

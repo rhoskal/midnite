@@ -223,6 +223,80 @@ let test_lint_entry () =
       check_location snapshot "src/Main.nite:3:5" "positive" diagnostic.location
   | _ -> fail "expected only the entry's predicate warning"
 
+(* The same three spellings refer to different types, constructors and
+   fields. The first read even precedes the pattern that settles its type. *)
+let test_binding_identity () =
+  let other = "src/Other.nite" in
+  let boxes =
+    "module Geometry.Shape exposing (Box(..), choose)\n\
+     ## A box.\n\
+     type Box<a> = Box(value : a, size : Int)\n\
+     fun choose(x, ~fallback) = if True then x else fallback"
+  in
+  let others =
+    "module Other exposing (Box(..), choose)\n\
+     type Box<a> = Box(value : a)\n\
+     fun choose(x, ~fallback) = if False then x else fallback"
+  in
+  let lines =
+    [
+      "import Geometry.Shape as S exposing (Box(..), choose)";
+      "import Other as O";
+      "fun read(box) = let early = box.value in";
+      "match box with | S.Box(value = n, _) -> early + n end";
+      "fun other(box : O.Box<String>) = box.value";
+      "fun use(value) = let fallback = 42 in choose(value, ~fallback)";
+      "fun custom(x) = x |> O.choose(~fallback = 2)";
+      "fun copy(b : Box<Int>) = Box(..b, value = b.value + 1)";
+      "main = Pair(Box(value = 2, size = 1), O.Box(value = \"x\"))";
+    ]
+  in
+  let unsaved =
+    [ (shape, boxes); (other, others); (main, String.concat "\n" lines) ]
+  in
+  let snapshot = analyze ~unsaved main in
+  let checked = (program snapshot).modules in
+  List.iter
+    (fun (file : Type_checker.checked) ->
+      check bool "only collect uses in the requested file" (file.name = None)
+        (file.occurrences <> []))
+    checked;
+  let items = Analysis.occurrences snapshot in
+  let jump line column name target =
+    let preceding = List.take (line - 1) lines in
+    let offset =
+      List.fold_left
+        (fun start text -> start + String.length text + 1)
+        (column - 1) preceding
+    in
+    let position = Printf.sprintf "%s:%d:%d" main line column in
+    match Analysis.resolve items ~path:main ~offset with
+    | Some item ->
+        check_location snapshot position name item.location;
+        check_location snapshot target name item.definition;
+        item
+    | None -> failf "no binding for %s at %s" name position
+  in
+  let field = jump 3 33 "value" "src/Geometry/Shape.nite:3:19" in
+  check string "settled read" "value : Int" field.declaration;
+  check (option string) "field docs" (Some "A box.") field.doc;
+  let other_field = jump 5 38 "value" "src/Other.nite:2:19" in
+  check string "other field" "value : String" other_field.declaration;
+  let target line col name at = ignore (jump line col name at) in
+  target 1 38 "Box" "src/Geometry/Shape.nite:3:6";
+  target 4 20 "Box" "src/Geometry/Shape.nite:3:15";
+  target 4 24 "value" "src/Geometry/Shape.nite:3:19";
+  target 5 19 "Box" "src/Other.nite:2:6";
+  target 6 39 "choose" "src/Geometry/Shape.nite:4:5";
+  target 6 54 "fallback" "src/Main.nite:6:22";
+  target 7 24 "choose" "src/Other.nite:3:5";
+  target 7 32 "fallback" "src/Other.nite:3:16";
+  target 8 14 "Box" "src/Geometry/Shape.nite:3:6";
+  target 8 26 "Box" "src/Geometry/Shape.nite:3:15";
+  target 8 35 "value" "src/Geometry/Shape.nite:3:19";
+  target 9 13 "Box" "src/Geometry/Shape.nite:3:15";
+  target 9 41 "Box" "src/Other.nite:2:15"
+
 let test_standard_source () =
   let library = [ ("Int", "module Int exposing (zero)\nzero = 1 + \"é\"") ] in
   let snapshot = analyze ~library main in
@@ -294,9 +368,9 @@ let test_library_hover () =
   let doc = "## A number 😀.\r\n" in
   let table = doc ^ "one = 1\nforeign fun twice(n : Int) : Int" in
   let snapshot = analyze_library [ (path, table) ] in
-  let items = Analysis.declarations snapshot in
+  let items = Analysis.occurrences snapshot in
   let hover path offset =
-    match Analysis.hover items ~path ~offset with
+    match Analysis.resolve items ~path ~offset with
     | Some h -> h
     | None -> failf "no declaration at byte %d in %s" offset path
   in
@@ -308,14 +382,25 @@ let test_library_hover () =
     hover path (String.length doc + String.length "one = 1\nforeign fun ")
   in
   check string "foreign function" "fun twice(n : Int) : Int" twice.declaration;
+  let use =
+    hover decode_path
+      (String.length
+         "module Json.Decode exposing (two)\nimport List\ntwo = 1 + List.")
+  in
+  check_location snapshot "/work/stdlib/List.nite.inc:2:1" "one" use.definition;
+  check (option string) "cross-module docs" one.doc use.doc;
+  let argument =
+    hover path (String.length doc + String.length "one = 1\nforeign fun twice(")
+  in
+  check string "foreign parameter" "n : Int" argument.declaration;
   let header = hover decode_path 12 in
   check_location snapshot "/work/stdlib/Json.Decode.nite:1:8" "Json.Decode"
     header.location;
   check string "module" "module Json.Decode" header.declaration;
   check bool "no synthetic or overlapping location" true
-    (Option.is_none (Analysis.hover items ~path:"midnite/List.nite" ~offset:0)
+    (Option.is_none (Analysis.resolve items ~path:"midnite/List.nite" ~offset:0)
     && Option.is_none
-         (Analysis.hover items ~path ~offset:(String.length doc + 3)))
+         (Analysis.resolve items ~path ~offset:(String.length doc + 3)))
 
 let test_library_examples () =
   let doc = "## ```\n## Json.Decode.two == \"2\"\n## ```\n" in
@@ -385,6 +470,8 @@ let () =
             test_unsaved_dependency;
           test_case "a new import below a new directory" `Quick test_new_module;
           test_case "a dotted entry without main" `Quick test_module_entry;
+          test_case "resolve fields, constructors, types and labels by binding"
+            `Quick test_binding_identity;
           test_case "lint only the selected entry" `Quick test_lint_entry;
           test_case "unsaved directories keep their case" `Quick
             test_case_mismatch;

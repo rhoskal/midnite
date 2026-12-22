@@ -15,6 +15,7 @@ await session(async ({ request, notify }) => {
     positionEncoding: "utf-16",
     documentFormattingProvider: true,
     hoverProvider: true,
+    definitionProvider: true,
     documentSymbolProvider: true,
     textDocumentSync: { openClose: true, change: 2, save: { includeText: true } },
   });

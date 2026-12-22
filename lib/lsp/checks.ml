@@ -15,7 +15,8 @@ type contribution = {
   reads : string list;
   listings : string list;
   findings : Diagnostics.findings;
-  declarations : Analysis.declarations;
+  occurrences : Analysis.occurrence list;
+  targets : (Common.Location.t, Location.t) Hashtbl.t;
 }
 
 (* Only the active and most recent pending job can own input text. Capture it
@@ -59,16 +60,29 @@ let entry t path =
       Some (Entry.File path)
   | _ -> None
 
-let hover t ~path ~offset =
+type resolution = {
+  occurrence : Analysis.occurrence;
+  target : Location.t option;
+}
+
+let resolve t ~path ~offset =
   match entry t path with
-  | None -> `Hover None
+  | None -> `Resolved None
   | Some key -> (
       match Entries.find_opt key t.valid with
-      | Some c -> `Hover (Analysis.hover c.declarations ~path ~offset)
+      | Some c ->
+          let resolve (occurrence : Analysis.occurrence) =
+            {
+              occurrence;
+              target = Hashtbl.find_opt c.targets occurrence.definition;
+            }
+          in
+          `Resolved
+            (Option.map resolve (Analysis.resolve c.occurrences ~path ~offset))
       | None -> (
           match t.plan with
           | (Ready job | Debounce job) when List.mem key job.entries -> `Pending
-          | _ -> `Hover None))
+          | _ -> `Resolved None))
 
 (* Adding a new Geometry/Solid/Cube.nite can resolve a lookup that stopped
    at Geometry, without the loader ever having tried to read Cube.nite. *)
@@ -169,12 +183,22 @@ let run ~library ~files ~client ~cancelled (job : job) =
           in
           if cancelled () then None
           else
+            (* A target can be in an unopened file. Convert each definition
+               once, in source order, before dropping the captured inputs. *)
+            let occurrences = Analysis.occurrences snapshot in
+            let locate = Documents.location ~source:snapshot.source in
+            let targets = Hashtbl.create 64 in
+            List.map (fun (o : Analysis.occurrence) -> o.definition) occurrences
+            |> List.sort_uniq compare
+            |> List.iter (fun at ->
+                Option.iter (Hashtbl.add targets at) (locate at));
             let contribution =
               {
                 reads = snapshot.reads;
                 listings = snapshot.listings;
                 findings = Diagnostics.findings ~client snapshot;
-                declarations = Analysis.declarations snapshot;
+                occurrences;
+                targets;
               }
             in
             loop ((entry, contribution) :: contributions) rest

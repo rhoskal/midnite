@@ -13,15 +13,14 @@ let findings ~client (snapshot : Analysis.t) =
     Lsp.Capabilities.publish_diagnostics_related_information_support client
   in
   let ( let* ) = Option.bind in
-  let locate at =
-    Documents.location ~source:snapshot.source (Analysis.location snapshot at)
-  in
+  let physical = Analysis.location snapshot in
+  let locate = Documents.location ~source:snapshot.source in
   let information (item : Common.Diagnostics.related) =
-    let* location = locate item.location in
+    let* location = locate (physical item.location) in
     Some (DiagnosticRelatedInformation.create ~location ~message:item.message)
   in
   let convert ?code severity (d : Common.Diagnostics.t) =
-    let* { Location.uri; range } = locate d.location in
+    let* { Location.uri; range } = locate (physical d.location) in
     let message =
       match d.hint with
       | None -> d.message

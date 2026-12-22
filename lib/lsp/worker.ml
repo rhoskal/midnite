@@ -1,8 +1,8 @@
-type hover = {
+type query = {
   id : Jsonrpc.Id.t;
   path : string;
   offset : int;
-  reply : [ `Cancelled | `Hover of Analysis.hover option ] -> unit;
+  reply : [ `Cancelled | `Resolved of Checks.resolution option ] -> unit;
 }
 
 type t = {
@@ -12,7 +12,7 @@ type t = {
   mutable signalled : bool;
   mutable stopped : bool;
   mutable checks : Checks.t;
-  mutable waiting : hover list;
+  mutable waiting : query list;
 }
 
 (* The pipe is an interruptible timer wakeup, not a work queue. At most one
@@ -23,17 +23,17 @@ let signal t =
     t.signalled <- true
   end
 
-(* A hover can arrive immediately after didOpen or during the typing pause.
+(* A query can arrive immediately after didOpen or during the typing pause.
    Share the scheduled check without blocking the protocol loop. *)
 let answer t request =
-  match Checks.hover t.checks ~path:request.path ~offset:request.offset with
+  match Checks.resolve t.checks ~path:request.path ~offset:request.offset with
   | `Pending -> t.waiting <- request :: t.waiting
-  | `Hover _ as result -> request.reply result
+  | `Resolved _ as result -> request.reply result
 
-let hover t ~id ~path ~offset reply =
+let query t ~id ~path ~offset reply =
   Mutex.protect t.lock (fun () -> answer t { id; path; offset; reply })
 
-let cancel_hover t id =
+let cancel_query t id =
   Mutex.protect t.lock (fun () ->
       let cancelled, waiting =
         List.partition (fun h -> Jsonrpc.Id.equal h.id id) t.waiting
@@ -52,7 +52,7 @@ let update t change =
       if checks != t.checks then begin
         t.checks <- checks;
         (* Never interpret an old position against a replacement job. *)
-        List.iter (fun h -> h.reply (`Hover None)) (take_waiting t);
+        List.iter (fun h -> h.reply (`Resolved None)) (take_waiting t);
         signal t
       end)
 

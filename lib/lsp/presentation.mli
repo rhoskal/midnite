@@ -5,7 +5,7 @@ open Lsp.Types
 val hover :
   client:ClientCapabilities.t ->
   Documents.document ->
-  Analysis.hover ->
+  Checks.resolution ->
   Hover.t option
 (** Capture this document's text on the protocol domain. The returned function
     can present the checked signature and docs on either domain. *)

@@ -221,6 +221,12 @@ val needs : ?above:int -> t -> (t * need) list
 (** The variables with each of their needs, in the order they first appear. With
     [above], only variables about to be generalized at that level. *)
 
+val instance_needs :
+  requirements:requirements -> (t * need) list -> (t * need) list
+(** Reduce the needs of one checked use, as returned by {!instantiate}, to the
+    needs on its remaining variables. Unlike {!needs}, this doesn't include
+    other constraints the caller imposes on those variables. *)
+
 val add_need : t -> need -> unit
 (** [add_need variable need] makes sure that [variable] has [need], or a need
     that covers it. For an unsolved variable, that is something found out about

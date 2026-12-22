@@ -1,0 +1,72 @@
+(** Source identities during one check. The checker supplies the binding in
+    scope or the actual module and namespace that supplied it. An import site
+    used for a diagnostic is not a definition. *)
+
+open Common
+open Frontend
+
+type sources
+
+val sources : Loader.file list -> sources
+(** Declaration tokens of the loaded modules, including the embedded library.
+    Built only if a file asks for occurrences. *)
+
+type t
+
+val disabled : t
+
+val create : sources -> Loader.file -> t
+(** Collect occurrences in one file, starting with its header and imports. *)
+
+val enabled : t -> bool
+
+val inside : t -> string -> Types.t -> t
+(** Record names inside a function, in the context of its parameter and result
+    types. The variables in the body need not be those of its public scheme. *)
+
+type target =
+  | Binding of Location.t
+  | Recursive of Location.t
+  | Module of string
+  | Member of string option
+  | Constructor of string option
+  | Field of string option * string
+  | Parameter of Location.t
+      (** [None] means the current file. Members and constructors have separate
+          namespaces. A field belongs to a particular constructor, a parameter
+          to the function resolved at the given callee token. *)
+
+val record :
+  ?typ:Types.t ->
+  ?asked:(Types.t * Types.need) list ->
+  t ->
+  string Ast.located ->
+  target ->
+  unit
+(** Associate a token with its definition. The type is still being inferred.
+    [asked] is what this use asks of its type variables, not everything the
+    surrounding definition requires. *)
+
+val declare : ?typ:Types.t -> t -> string Ast.located -> unit
+(** A binding at its own token. An underscore declares nothing. *)
+
+val parameters : t -> Location.t -> Ast.param list -> unit
+(** Remember the labels of a local function. *)
+
+type item = {
+  name : string Ast.located;
+  definition : Location.t;
+  typ : Types.t option;
+  asked : (Types.t * Types.need) list;
+  recursive : bool;
+      (** A use within an unfinished group. Its needs are those of the
+          definition, not yet known when the use was checked. *)
+  params : Ast.param list option;
+  enclosing : (string * Types.t) list;  (** Innermost function first. *)
+}
+
+val find : t -> Location.t -> item option
+(** The item recorded at a token, for example a local helper's binding. *)
+
+val map : (item -> 'a) -> t -> 'a list
+(** Freeze each item once, after inference has finished. *)

@@ -253,7 +253,31 @@ type implementation = {
 (** A checked implementation. A public one accompanies the type or constraint
     named by [public_on]; the implementing function can itself be private. *)
 
+type value_type = {
+  typ : ty;
+  params : Ast.param list option;
+      (** The declared parameters of a directly named function or operation. *)
+  constraints : (string * need) list;
+      (** Constraints on variables left open at this use. *)
+  effect_bounds : (string * string list) list;
+      (** Bounds on the effect variables of this use. *)
+}
+(** A binding or a use at the type inferred for it, in the names of this file.
+*)
+
+type occurrence = {
+  name : string Ast.located;  (** Just the name, without the qualifier. *)
+  definition : Location.t;
+      (** The declaration token in the defining file, never the import. *)
+  value : value_type option;
+      (** The type at this use after inference, for a term or a binding. *)
+}
+(** A resolved name. The definition location identifies the same binding across
+    uses, including when an import gives the module another name. *)
+
 type checked = {
+  occurrences : occurrence list;
+      (** Resolved names when requested by {!check_program}, empty otherwise. *)
   syntax : Ast.program option;
       (** The input with its original declaration and import sites. Only the
           synthetic file made from doc examples has no syntax of its own. *)
@@ -422,6 +446,7 @@ type program = {
 
 val check_program :
   ?runs:bool ->
+  ?occurrences:(Loader.file -> bool) ->
   library:(string * string) list ->
   Loader.file list ->
   (program, Diagnostics.t) result
@@ -431,6 +456,9 @@ val check_program :
     returns for the same [library]. Of [library] only the names of its modules
     are read: a module that it has and a file does not import is reported as not
     imported, and one that it does not have yet as not existing.
+
+    [occurrences] selects the files for which to retain individual name
+    resolutions and inferred types. By default no file retains them.
 
     [runs] says that the program is going to be run, and defaults to [false]. An
     entry with a header then has to define a [main] and list it. An entry
@@ -496,6 +524,9 @@ val check_examples :
     author could change, so a hint says how to write a name and nothing about an
     import. And it is no declaration, so a message that would name the
     declaration it is in says "this example". *)
+
+val value_signature : string -> value_type -> string
+(** Write a name at the type of a particular use or binding. *)
 
 val signatures : checked -> string list
 (** [signatures checked] is every top-level declaration as it would be written

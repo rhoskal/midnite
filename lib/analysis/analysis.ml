@@ -95,7 +95,8 @@ let check ~library ~files ~unsaved ~entry =
     | Ok source ->
         Result.bind
           (Loader.load ~library ~files ~path:entry ~source)
-          (Type_checker.check_program ~library)
+          (Type_checker.check_program ~library ~occurrences:(fun file ->
+               file.path = entry))
         |> Result.map_error (fun d -> Diagnostic d)
   in
   (library, result)
@@ -131,24 +132,36 @@ let check_library ~sources ~files ~unsaved =
       let open Docs.Reference in
       let ( let* ) = Result.bind in
       let result =
-        let* program = library_program ~library in
+        let* files = library_files ~library in
+        let* program =
+          Type_checker.check_program ~library
+            ~occurrences:(fun file -> file.origin = Standard)
+            files
+        in
         let* _ = check_examples ~library program (of_library program) in
         Ok program
       in
       (library, Result.map_error (fun d -> Diagnostic d) result)
 
-let location snapshot (at : Location.t) =
+let location snapshot =
   match snapshot.library_sources with
-  | None -> at
-  | Some sources ->
-      let resolve (name, path) =
-        if Loader.standard_path name <> at.filename then None
-        else
-          Option.map
-            (fun source -> Library_source.location ~path ~source at)
-            (snapshot.source path)
-      in
-      Option.value (List.find_map resolve sources.paths) ~default:at
+  | None -> Fun.id
+  | Some sources -> (
+      (* Prepare the split once per module, not once per name in a table. *)
+      let translate = Hashtbl.create (List.length sources.paths) in
+      List.iter
+        (fun (name, path) ->
+          Option.iter
+            (fun source ->
+              Hashtbl.add translate
+                (Loader.standard_path name)
+                (Library_source.location ~path ~source))
+            (snapshot.source path))
+        sources.paths;
+      fun (at : Location.t) ->
+        match Hashtbl.find_opt translate at.filename with
+        | None -> at
+        | Some physical -> physical at)
 
 let entries snapshot (program : Type_checker.program) =
   match snapshot.library_sources with
@@ -165,102 +178,118 @@ let lint snapshot =
 
 module Outline = Outline
 
-type hover = {
+type occurrence = {
   location : Location.t;
+  definition : Location.t;
   declaration : string;
   doc : string option;
 }
 
-type declarations = hover list
-
-let describe snapshot (name : string Ast.located) declaration doc =
-  {
-    location = location snapshot name.location;
-    declaration;
-    doc = Option.map Doc_comment.text doc;
-  }
-
-(* Within a checked file each top-level name has one declaration. Never look
-   up an arbitrary token (or a local helper) in this table. *)
-let named snapshot items =
-  let table = Hashtbl.create 16 in
+(* Match signatures to declarations within one file. Only a resolved definition
+   location can select one of these descriptions at a use. *)
+let descriptions (file : Type_checker.checked) syntax items =
+  let names = Hashtbl.create 16 and sites = Hashtbl.create 16 in
   List.iter
-    (fun (item : Type_checker.documented) ->
-      Hashtbl.replace table item.name item)
+    (fun (d : Type_checker.documented) ->
+      Hashtbl.replace names d.name
+        (d.declaration, Option.map Doc_comment.text d.doc))
     items;
-  fun (name : string Ast.located) ->
-    Option.map
-      (fun (d : Type_checker.documented) ->
-        describe snapshot name d.declaration d.doc)
-      (Hashtbl.find_opt table name.node)
-
-(* Headers and explicit imports name the public interface, not the private
-   representation of a type. An alias names the same module. *)
-let interface snapshot (file : Type_checker.checked) ?alias
-    (name : string Ast.located) exposing =
-  let title = "module " ^ name.node in
-  let names =
-    List.map
-      (fun n -> describe snapshot n title file.module_doc)
-      (name :: Option.to_list alias)
-  in
-  match exposing with
-  | [] -> names
-  | _ ->
-      let public = Option.value ~default:[] (Type_checker.reference file) in
-      let lookup = named snapshot public in
-      names
-      @ List.filter_map (fun item -> lookup (Ast.exposed_name item)) exposing
-
-let definitions snapshot file syntax =
-  let local = named snapshot (Type_checker.declarations file) in
-  let own (s : Outline.symbol) = local s.name in
-  (* A constructor or field can share a spelling with another declaration.
-     Show the enclosing type at each of its names without a second lookup. *)
-  let rec members description (s : Outline.symbol) =
-    { description with location = location snapshot s.name.location }
-    :: List.concat_map (members description) s.children
-  in
-  let declaration (s : Outline.symbol) =
+  let rec add description (s : Outline.symbol) =
+    Hashtbl.replace sites s.name.location description;
+    (* Constructors and fields share their type's documentation, not that
+       of an unrelated declaration with the same spelling. *)
     match s.kind with
-    | Module | Implementation -> []
-    | Effect | Constraint -> List.filter_map own (s :: s.children)
-    | Type -> Option.fold ~none:[] ~some:(fun d -> members d s) (own s)
-    | Function | Value -> Option.to_list (own s)
-    | Operation | Constructor | Field -> []
+    | Type | Constructor -> List.iter (add description) s.children
+    | _ -> ()
   in
-  List.concat_map declaration (Outline.of_program syntax)
+  let own (s : Outline.symbol) =
+    Option.iter (fun d -> add d s) (Hashtbl.find_opt names s.name.node)
+  in
+  List.iter
+    (fun (s : Outline.symbol) ->
+      match s.kind with
+      | Module ->
+          add
+            ( "module " ^ s.name.node,
+              Option.map Doc_comment.text file.module_doc )
+            s
+      | Implementation -> ()
+      | Effect | Constraint ->
+          own s;
+          List.iter own s.children
+      | _ -> own s)
+    (Outline.of_program syntax);
+  sites
 
-let declarations snapshot =
+let occurrences snapshot =
   match snapshot.result with
   | Error _ -> []
   | Ok program ->
-      let import (i : Ast.import) =
-        if i.by_default then []
-        else
-          let imported (m : Type_checker.checked) =
-            m.name = Some i.module_name.node
-          in
-          match List.find_opt imported program.modules with
-          | None -> []
-          | Some m ->
-              interface snapshot m ?alias:i.alias i.module_name i.exposing
+      let interfaces = Hashtbl.create 16 in
+      List.iter
+        (fun (file : Type_checker.checked) ->
+          Option.iter
+            (fun (syntax : Ast.program) ->
+              Hashtbl.replace interfaces syntax.eof.filename
+                (lazy
+                  (descriptions file syntax
+                     (Option.value ~default:[] (Type_checker.reference file)))))
+            file.syntax)
+        program.modules;
+      let physical = location snapshot in
+      let make at definition declaration doc =
+        {
+          location = physical at;
+          definition = physical definition;
+          declaration;
+          doc;
+        }
       in
       let file (checked : Type_checker.checked) =
         match checked.syntax with
         | None -> []
         | Some syntax ->
-            let header (h : Ast.header) =
-              interface snapshot checked h.module_name h.exposing
+            let local =
+              descriptions checked syntax (Type_checker.declarations checked)
             in
-            List.concat_map header (Option.to_list syntax.header)
-            @ List.concat_map import syntax.imports
-            @ definitions snapshot checked syntax
+            let own =
+              Hashtbl.fold
+                (fun at (text, doc) acc -> make at at text doc :: acc)
+                local []
+            in
+            let in_header (at : Location.t) =
+              Option.fold ~none:false
+                ~some:(fun (h : Ast.header) ->
+                  at.span.start < h.location.span.stop)
+                syntax.header
+            in
+            let use (item : Type_checker.occurrence) =
+              let at = item.name.location and target = item.definition in
+              (* A module's own exposing list, like an import, shows only
+                 its public view. In particular an opaque type stays opaque. *)
+              let view =
+                if target.filename = at.filename && not (in_header at) then
+                  local
+                else Lazy.force (Hashtbl.find interfaces target.filename)
+              in
+              let general, doc =
+                Option.value
+                  (Hashtbl.find_opt view target)
+                  ~default:(item.name.node, None)
+              in
+              let signature =
+                match item.value with
+                | None -> general
+                | Some v -> Type_checker.value_signature item.name.node v
+              in
+              make at target signature doc
+            in
+            List.rev_append (List.map use checked.occurrences) own
       in
       List.concat_map file (entries snapshot program)
 
-let hover declarations ~path ~offset =
+let resolve occurrences ~path ~offset =
   List.find_opt
     (fun { location = { filename; span; _ }; _ } ->
       filename = path && span.start <= offset && offset < span.stop)
-    declarations
+    occurrences

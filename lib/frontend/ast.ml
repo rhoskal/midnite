@@ -40,7 +40,7 @@ type requirement =
   | EffectVariable of string located
 
 type type_expr_node =
-  | TypeName of string * type_expr list
+  | TypeName of string located * type_expr list
   | TypeQualified of qualified * type_expr list
   | TypeVariable of string
   | TypeFunction of type_expr list * requirement list * type_expr
@@ -49,7 +49,7 @@ and type_expr = type_expr_node located
 
 type pattern_node =
   | PatternWildcard
-  | PatternName of string
+  | PatternName of string located
   | PatternInt of int64
   | PatternString of string
   | PatternChar of Uchar.t
@@ -71,8 +71,8 @@ type expr_node =
   | String of string
   | Char of Uchar.t
   | List of expr list
-  | Var of string
-  | Constructor of string
+  | Var of string located
+  | Constructor of string located
   | QualifiedVar of qualified
   | QualifiedConstructor of qualified
   | Unary of unary_op * expr
@@ -327,7 +327,7 @@ let children (expr : expr) : expr list =
 
 let rec mentions name (expr : expr) =
   match expr.node with
-  | Var other -> other = name
+  | Var other -> other.node = name
   | _ -> List.exists (mentions name) (children expr)
 
 let unused = "_"
@@ -377,7 +377,7 @@ let uses_source = function
 let rec type_expr_source (ty : type_expr) =
   match ty.node with
   | TypeName (name, arguments) ->
-      applied_type name (List.map type_expr_source arguments)
+      applied_type name.node (List.map type_expr_source arguments)
   | TypeQualified (name, arguments) ->
       applied_type (qualified_source name) (List.map type_expr_source arguments)
   | TypeVariable name -> name
@@ -389,7 +389,7 @@ let rec type_expr_source (ty : type_expr) =
 let rec pattern_source (pattern : pattern) =
   match pattern.node with
   | PatternWildcard -> unused
-  | PatternName name -> name
+  | PatternName name -> name.node
   | PatternInt n -> Int64.to_string n
   | PatternString text -> Token.string_literal text
   | PatternChar character -> Token.char_literal character

@@ -24,10 +24,13 @@ let staged () =
   let paths = list (pair int (list label)) in
   check paths "f" [ (now, []); (later, []) ] (signature f).passes_to;
   check paths "g" [ (later, []) ] (signature g).passes_to;
-  let call =
-    solve ~keep:[ now; later ]
-      (Requires (f, clock, ()) :: Requires (g, dice, ()) :: conditions)
+  let instantiated =
+    Requires (f, clock, ()) :: Requires (g, dice, ()) :: conditions
   in
+  let call = solve ~keep:[ now; later ] instantiated in
+  let observed = implied instantiated in
+  check (list label) "internal call" [ clock; dice ] (observed both);
+  check (list label) "not a requirement of g" [ dice ] (observed g);
   check (list label) "now" [ clock ] (call now).required;
   check (list label) "later" [ clock; dice ] (call later).required
 

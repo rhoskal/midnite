@@ -15,11 +15,14 @@ val watched : documents:Documents.t -> Lsp.Types.FileEvent.t list -> t -> t
 (** Invalidate entries affected by external file changes, unless shadowed by
     open documents. Creation and deletion can also affect directory lookups. *)
 
-val hover :
-  t ->
-  path:string ->
-  offset:int ->
-  [ `Hover of Analysis.hover option | `Pending ]
+type resolution = {
+  occurrence : Analysis.occurrence;
+  target : Lsp.Types.Location.t option;
+}
+(** The name and its definition, if the latter has a file URI. *)
+
+val resolve :
+  t -> path:string -> offset:int -> [ `Resolved of resolution option | `Pending ]
 (** An answer from the current check only. [`Pending] means this entry is
     scheduled and the caller can wait for the current generation to finish. *)
 

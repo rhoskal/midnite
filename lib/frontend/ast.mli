@@ -73,7 +73,7 @@ type requirement =
 
 (** A type as written in an annotation. *)
 type type_expr_node =
-  | TypeName of string * type_expr list
+  | TypeName of string located * type_expr list
       (** A named type with the types it is applied to: [Int] has none,
           [Option<a>] has one. *)
   | TypeQualified of qualified * type_expr list
@@ -92,7 +92,7 @@ and type_expr = type_expr_node located
     has a pattern on its left. *)
 type pattern_node =
   | PatternWildcard  (** [_]: matches anything and names nothing. *)
-  | PatternName of string  (** A name: matches anything and names it. *)
+  | PatternName of string located  (** A name: matches anything and names it. *)
   | PatternInt of int64  (** An [Int] literal, such as [0] or [-1]. *)
   | PatternString of string
       (** A [String] literal, given as the text it stands for. *)
@@ -138,8 +138,8 @@ type expr_node =
   | Char of Uchar.t
       (** A character literal, given as the character it stands for. *)
   | List of expr list  (** A list literal: [[]], [[1, 2, 3]]. *)
-  | Var of string  (** A reference to a value, parameter or function. *)
-  | Constructor of string
+  | Var of string located  (** A reference to a value, parameter or function. *)
+  | Constructor of string located
       (** A constructor such as [True] or [Some]. One that carries data is
           applied with a [Call]. *)
   | QualifiedVar of qualified
@@ -191,7 +191,8 @@ type expr_node =
           answer operations while [target] is evaluated. *)
 
 and expr = expr_node located
-(** An expression annotated with its source [location]. *)
+(** An expression annotated with its source [location]. As in patterns, the
+    location of a name itself excludes parentheses around the expression. *)
 
 (** What stands between the parentheses of a call. *)
 and argument =

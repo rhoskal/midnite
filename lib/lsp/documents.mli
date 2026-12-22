@@ -45,7 +45,8 @@ val location :
   Common.Location.t ->
   Lsp.Types.Location.t option
 (** Locate a compiler span in the exact source captured during checking, even
-    for unopened imports. Only absolute file paths have locations. *)
+    for unopened imports. Only absolute file paths have locations. Use the
+    returned function in source order to convert a whole file in one pass. *)
 
 val offset : document -> Lsp.Types.Position.t -> int option
 (** Convert a UTF-16 position in the same version back to a UTF-8 byte offset.

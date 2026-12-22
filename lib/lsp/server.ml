@@ -24,7 +24,7 @@ let initialize =
     ServerCapabilities.create ~positionEncoding:UTF16
       ~textDocumentSync:(`TextDocumentSyncOptions sync)
       ~documentFormattingProvider:(`Bool true) ~hoverProvider:(`Bool true)
-      ~documentSymbolProvider:(`Bool true) ()
+      ~documentSymbolProvider:(`Bool true) ~definitionProvider:(`Bool true) ()
   in
   let serverInfo = ServerInfo.create ~name:"midnite" () in
   InitializeResult.create ~capabilities ~serverInfo ()
@@ -103,20 +103,20 @@ let format documents uri =
       in
       Some [ TextEdit.create ~range ~newText ]
 
-let hover { client; documents; worker } id (params : HoverParams.t) send =
+let query { documents; worker; _ } id uri position ~cancel ~present send =
   let query =
     let ( let* ) = Option.bind in
-    let* document = Documents.find documents params.textDocument.uri in
+    let* document = Documents.find documents uri in
     let* path = document.path in
-    let* offset = Documents.offset document params.position in
-    Some (path, offset, Presentation.hover ~client document)
+    let* offset = Documents.offset document position in
+    Some (path, offset, present document)
   in
   match query with
-  | None -> send (`Hover None)
+  | None -> send None
   | Some (path, offset, present) ->
-      Worker.hover worker ~id ~path ~offset (function
-        | `Cancelled -> send `Cancelled
-        | `Hover item -> send (`Hover (Option.bind item present)))
+      Worker.query worker ~id ~path ~offset (function
+        | `Cancelled -> cancel ()
+        | `Resolved item -> send (Option.bind item present))
 
 let request ~library ~files ~respond state (request : Jsonrpc.Request.t) =
   let open Jsonrpc.Response in
@@ -153,11 +153,27 @@ let request ~library ~files ~respond state (request : Jsonrpc.Request.t) =
           reply Shutdown ();
           Shut_down
       | Ready session, Ok (E method_) ->
+          let cancel () = fail RequestCancelled "Request cancelled" in
           (match method_ with
           | TextDocumentHover params ->
-              hover session request.id params (function
-                | `Cancelled -> fail RequestCancelled "Hover cancelled"
-                | `Hover item -> reply method_ item)
+              query session request.id params.textDocument.uri params.position
+                ~cancel
+                ~present:(Presentation.hover ~client:session.client)
+                (reply method_)
+          | TextDocumentDefinition params ->
+              let present _ (item : Checks.resolution) =
+                Option.map (fun loc -> `SingleLocation loc) item.target
+              in
+              let spelling value =
+                match
+                  Documents.find session.documents (Lsp.Uri.of_string value)
+                with
+                | Some document -> document.uri
+                | None -> value
+              in
+              query session request.id params.textDocument.uri params.position
+                ~cancel ~present
+                (reply ~map:(Documents.restore_uris ~spelling) method_)
           | DocumentSymbol params -> (
               match
                 Documents.find session.documents params.textDocument.uri
@@ -214,7 +230,7 @@ let synchronize ({ worker; documents; _ } as session)
   match message.method_ with
   | "workspace/didChangeWatchedFiles" | "$/cancelRequest" ->
       (match Lsp.Client_notification.of_jsonrpc message with
-      | Ok (CancelRequest id) -> Worker.cancel_hover worker id
+      | Ok (CancelRequest id) -> Worker.cancel_query worker id
       | Ok (DidChangeWatchedFiles { changes }) ->
           Worker.watched worker ~documents changes
       | _ -> ());

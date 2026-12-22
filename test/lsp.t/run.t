@@ -23,6 +23,10 @@ Hover uses checked declarations. Document symbols only require a successful pars
 
   $ node declarations.mjs
 
+Definitions and hovers on uses follow the checked binding across modules.
+
+  $ node navigation.mjs
+
 Applying formatting edits to the current buffer matches midnite fmt --stdin.
 
   $ node formatting.mjs

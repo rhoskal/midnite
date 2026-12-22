@@ -67,6 +67,25 @@ try {
     change(list, 1, lists);
     assert.deepEqual(await publication(), { uri: list, version: 1, diagnostics: [] });
 
+    const definition = async (uri, line, character) => {
+      const reply = await request("jump", "textDocument/definition", {
+        textDocument: { uri }, position: { line, character },
+      });
+      assert.equal(reply.error, undefined);
+      return reply.result;
+    };
+    const table = uri("List.nite.inc");
+    open(table, "# π😀\r\nhelper = length([1])\r\n");
+    const listLines = lists.split("\n");
+    const length = listLines.findIndex(line => line.startsWith("fun length("));
+    assert.deepEqual(await definition(table, 1, 10), { uri: list, range: range(length, 4, 10) });
+    // The constraint needs no explicit import, but Order declares it.
+    const sort = listLines.findIndex(line => line.startsWith("fun sort("));
+    const order = read("Order.nite").split("\n").findIndex(line => line.startsWith("constraint Comparable"));
+    assert.deepEqual(await definition(list, sort, listLines[sort].indexOf("Comparable")), {
+      uri: uri("Order.nite"), range: range(order, 11, 21),
+    });
+
     // Dots in library names aren't directories. Check the example in its
     // original comment, and don't run it: the corrected assertion is false.
     const example = arg => [
@@ -97,12 +116,19 @@ try {
     const missing = await publication();
     assert.equal(missing.uri, decode);
     assert.match(missing.diagnostics[0].message, /`extra`/);
-    const extra = lists.replace(/(module List exposing\s*\()/, "$1 extra,") + "\nextra = 41\n";
+    const extra = lists.replace(/(module List exposing\s*\()/, "$1 extra,") + "\nextra = helper\n";
     change(list, 2, extra);
     assert.deepEqual(await publication(), { uri: decode, version: 3, diagnostics: [] });
-    // The same name is not available to application code, even in this workspace.
+    const added = listLines.length;
+    assert.deepEqual(await definition(decode, decoders.split("\n").length, 18), {
+      uri: list, range: range(added, 0, 5),
+    });
+    assert.deepEqual(await definition(list, added, 9), { uri: table, range: range(1, 0, 6) });
+    // Applications neither navigate to nor import the checkout's definitions.
     const app = uri("../src/Main.nite");
-    open(app, "main = List.extra");
+    open(app, "main = List.length([1])");
+    assert.equal(await definition(app, 0, 13), null);
+    change(app, 1, "main = List.extra");
     const embedded = await publication();
     assert.equal(embedded.uri, app);
     assert.match(embedded.diagnostics[0].message, /`extra`/);

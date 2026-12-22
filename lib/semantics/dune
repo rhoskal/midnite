@@ -1,3 +1,4 @@
 (library
  (name semantics)
+ (private_modules occurrences)
  (libraries common frontend))

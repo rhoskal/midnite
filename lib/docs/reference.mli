@@ -30,6 +30,11 @@ val of_library : Type_checker.program -> page list
 (** [of_library program] is a page for each module of the standard library that
     [program] reaches, by name. *)
 
+val library_files :
+  library:(string * string) list ->
+  (Frontend.Loader.file list, Diagnostics.t) result
+(** Files of the synthetic client used by {!library_program}, in check order. *)
+
 val library_program :
   library:(string * string) list -> (Type_checker.program, Diagnostics.t) result
 (** [library_program ~library] is a program that reaches every module of the

@@ -41,17 +41,25 @@ await session(async ({ request, notify, publication }) => {
     const hover = id => request(id, "textDocument/hover", {
       textDocument: { uri }, position: { line: 1, character: 1 },
     });
+    const definition = id => request(id, "textDocument/definition", {
+      textDocument: { uri }, position: { line: 1, character: 13 },
+    });
     await blockImport(slow, async () => {
       const outline = await request("outline", "textDocument/documentSymbol", { textDocument: { uri } });
       assert.deepEqual(outline.result.map(s => s.name), ["main"]);
       const cancelled = hover("first");
       notify("$/cancelRequest", { id: "first" });
       assert.equal((await cancelled).error.code, -32800);
+      const lookup = definition("lookup");
+      notify("$/cancelRequest", { id: "lookup" });
+      assert.equal((await lookup).error.code, -32800);
       const stale = hover("second");
+      const moved = definition("moved");
       notify("textDocument/didChange", {
         textDocument: { uri, version: 2 }, contentChanges: [{ text: 'main=1+"bad"' }],
       });
       assert.equal((await stale).result, null);
+      assert.equal((await moved).result, null);
       const reply = await request(1, "textDocument/formatting", {
         textDocument: { uri }, options: { tabSize: 4, insertSpaces: true },
       });
@@ -62,6 +70,7 @@ await session(async ({ request, notify, publication }) => {
     assert.equal(current.uri, uri);
     assert.equal(current.version, 2);
     assert.match(current.diagnostics[0].message, /needs an Int/);
+    assert.equal((await definition("broken")).result, null);
     notify("textDocument/didSave", { textDocument: { uri }, text });
     await blockImport(slow, async () => {
       const pending = hover(3);

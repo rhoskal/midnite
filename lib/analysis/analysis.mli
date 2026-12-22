@@ -79,18 +79,17 @@ val lint : t -> (Lint.finding list, error) result
 
 module Outline = Outline
 
-type hover = {
+type occurrence = {
   location : Location.t;  (** Just the name, in the physical source. *)
-  declaration : string;  (** A checked Midnite signature. *)
+  definition : Location.t;  (** Where the binding itself is declared. *)
+  declaration : string;  (** The checked signature at this occurrence. *)
   doc : string option;  (** The Markdown of its doc comment, without [##]. *)
 }
 
-type declarations
+val occurrences : t -> occurrence list
+(** The checked entry's declarations and resolved uses. Embedded definitions
+    have synthetic paths but still provide signatures and docs. Retains neither
+    the program nor its source buffers. A failed check has no occurrences. *)
 
-val declarations : t -> declarations
-(** The checked entry's declaration sites, including public names in headers and
-    explicit imports. Retains neither the program nor its source buffers. A
-    failed check has no declarations. *)
-
-val hover : declarations -> path:string -> offset:int -> hover option
+val resolve : occurrence list -> path:string -> offset:int -> occurrence option
 (** Look up the name covering the byte [offset] in [path]. *)

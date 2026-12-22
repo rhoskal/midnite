@@ -70,15 +70,7 @@ let paths conditions =
     let stopped = stopped_on_way edges source in
     fun target -> Option.map Groups.elements (Hashtbl.find_opt stopped target)
 
-let project ~keep conditions =
-  let edges = edges conditions and limits = Hashtbl.create 16 in
-  (* [find_all] gives the last entry first. Keep promises in source order. *)
-  List.iter
-    (function
-      | At_most (v, groups, at) ->
-          Hashtbl.add limits v (Groups.of_list groups, at)
-      | Requires _ | Flow _ -> ())
-    (List.rev conditions);
+let propagate edges limits conditions =
   (* Follow each required group once through each invocation, keeping its
      origin. Even a path that never reaches a visible variable can break a
      promise. *)
@@ -111,6 +103,24 @@ let project ~keep conditions =
     | Requires (v, group, at) -> propagate group at [ v ]
     | At_most _ | Flow _ -> None
   in
+  (required, List.find_map conflict conditions)
+
+let implied conditions =
+  let required, _ =
+    propagate (edges conditions) (Hashtbl.create 0) conditions
+  in
+  fun id -> Groups.elements (required id)
+
+let project ~keep conditions =
+  let edges = edges conditions and limits = Hashtbl.create 16 in
+  (* [find_all] gives the last entry first. Keep promises in source order. *)
+  List.iter
+    (function
+      | At_most (v, groups, at) ->
+          Hashtbl.add limits v (Groups.of_list groups, at)
+      | Requires _ | Flow _ -> ())
+    (List.rev conditions);
+  let required, conflict = propagate edges limits conditions in
   (* Only a visible variable can receive new groups from a caller. *)
   let bounds source =
     let stopped = stopped_on_way edges source in
@@ -152,7 +162,7 @@ let project ~keep conditions =
         passes_to;
       } )
   in
-  match List.find_map conflict conditions with
+  match conflict with
   | Some problem -> Error problem
   | None -> Ok (List.map bounds keep)
 

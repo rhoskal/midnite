@@ -16,7 +16,7 @@ let hover ~client document =
     Lsp.Capabilities.supports_markdown
       (Lsp.Capabilities.hover_content_format client)
   in
-  fun (item : Analysis.hover) ->
+  fun ({ occurrence = item; _ } : Checks.resolution) ->
     let* range = range position item.location in
     let kind, signature =
       if markdown then

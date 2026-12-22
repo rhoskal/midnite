@@ -35,8 +35,7 @@ let range document = range_of_contents document.contents
 (* Text.range_of_utf8_offsets scans from the start for each endpoint. When
    walking all the declarations of a file that makes an outline quadratic.
    Keep one cursor for that walk, never an index across document versions. *)
-let positions document =
-  let text = Text.text document.contents in
+let positions_in text =
   let last = ref 0 and point = ref Lsp.Position.zero in
   fun target ->
     let rec advance byte line character =
@@ -63,21 +62,29 @@ let positions document =
     else if target < !last then advance 0 0 0
     else advance !last !point.line !point.character
 
-let location ~source (at : Common.Location.t) =
+let positions document = positions_in (Text.text document.contents)
+
+let location ~source =
   let open Lsp.Types in
   let ( let* ) = Option.bind in
-  (* Embedded modules have synthetic, relative paths, not file URIs. *)
-  if Filename.is_relative at.filename then None
-  else
-    let* text = source at.filename in
-    let uri = Lsp.Uri.of_path at.filename in
-    let textDocument =
-      TextDocumentItem.create ~uri ~text ~languageId:(Other "midnite")
-        ~version:0
-    in
-    let contents = make_text { textDocument } in
-    let* range = range_of_contents contents at.span in
-    Some (Location.create ~uri ~range)
+  let previous = ref None in
+  let file path =
+    match !previous with
+    | Some (name, cursor) when name = path -> Some cursor
+    | _ ->
+        let* text = source path in
+        let cursor = (Lsp.Uri.of_path path, positions_in text) in
+        previous := Some (path, cursor);
+        Some cursor
+  in
+  fun (at : Common.Location.t) ->
+    (* Embedded modules have synthetic, relative paths, not file URIs. *)
+    if Filename.is_relative at.filename then None
+    else
+      let* uri, position = file at.filename in
+      let* start = position at.span.start in
+      let* end_ = position at.span.stop in
+      Some (Location.create ~uri ~range:(Range.create ~start ~end_))
 
 let offset document (position : Lsp.Position.t) =
   if position.line < 0 || position.character < 0 then None

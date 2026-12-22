@@ -171,9 +171,10 @@ let test_multiple_unary () =
 
 let rec show_type (annotation : Ast.type_expr) =
   match annotation.node with
-  | Ast.TypeName (name, []) | Ast.TypeVariable name -> name
+  | Ast.TypeName (name, []) -> name.node
+  | Ast.TypeVariable name -> name
   | Ast.TypeName (name, arguments) ->
-      Printf.sprintf "%s<%s>" name
+      Printf.sprintf "%s<%s>" name.node
         (String.concat ", " (List.map show_type arguments))
   | Ast.TypeQualified (name, []) -> Ast.qualified_source name
   | Ast.TypeQualified (name, arguments) ->
@@ -193,7 +194,7 @@ let rec show (expr : Ast.expr) =
   | Ast.Char character -> Token.char_literal character
   | Ast.List elements ->
       Printf.sprintf "[%s]" (String.concat " " (List.map show elements))
-  | Ast.Var name | Ast.Constructor name -> name
+  | Ast.Var name | Ast.Constructor name -> name.node
   | Ast.QualifiedVar name | Ast.QualifiedConstructor name ->
       Ast.qualified_source name
   | Ast.Unary (op, operand) ->
@@ -782,6 +783,31 @@ let test_module_locations () =
       match palette.alias with None -> () | Some _ -> fail "expected no alias")
   | Ok _ -> fail "expected a header and two imports"
 
+let test_name_locations () =
+  let source = "match (Box) with | ((item)) -> ((item)) end" in
+  let text (at : Common.Location.t) =
+    String.sub source at.span.start (at.span.stop - at.span.start)
+  in
+  match (parse source).node with
+  | Ast.Match
+      {
+        subject = { node = Constructor box; _ };
+        branches =
+          [
+            {
+              pattern = { node = PatternName binding; location };
+              body = { node = Var use; _ };
+            };
+          ];
+        _;
+      } ->
+      check string "whole pattern" "((item))" (text location);
+      check string "constructor" "Box" (text box.location);
+      check string "binding" "item" (text binding.location);
+      check string "reference" "item" (text use.location);
+      check bool "distinct tokens" true (binding.location <> use.location)
+  | _ -> fail "expected parenthesized names"
+
 let test_qualified_locations () =
   let expr = parse "Geometry.Shape.area(Shape.Circle)" in
   match expr.node with
@@ -813,6 +839,10 @@ let test_angle_bracket_locations () =
       } ->
       check (pair int int) "a type closed by the `>` of a `>=`" (4, 13)
         (span list.location);
+      (match list.node with
+      | TypeName (name, _) ->
+          check (pair int int) "just the name" (4, 8) (span name.location)
+      | _ -> fail "expected a type name");
       check (pair int int) "what follows the `=`" (15, 17) (span body.location)
   | Ok _ -> fail "expected one value with an annotation"
   | Error diagnostic -> fail diagnostic.message);
@@ -2593,10 +2623,17 @@ let () =
                                       node =
                                         PatternPrefix
                                           ( "--",
-                                            { node = PatternName "flag"; _ } );
+                                            {
+                                              node =
+                                                PatternName { node = "flag"; _ };
+                                              _;
+                                            } );
                                       _;
                                     },
-                                    { node = PatternName "rest"; _ } );
+                                    {
+                                      node = PatternName { node = "rest"; _ };
+                                      _;
+                                    } );
                               _;
                             };
                           _;
@@ -6561,6 +6598,8 @@ let () =
       ( "locations",
         [
           test_case "spans cover the whole node" `Quick test_locations;
+          test_case "identifier tokens exclude parentheses" `Quick
+            test_name_locations;
           test_case "an fn runs to the end of its body" `Quick test_fn_location;
           test_case "a list covers its brackets and a string its quotes" `Quick
             test_list_and_string_locations;

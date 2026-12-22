@@ -55,15 +55,21 @@ If your editor watches project files, changes to unopened imports count too.
 Each check reports the first compiler error or, if the file passes, its lint
 warnings. It never runs your code.
 
-Hover over a top-level name where it's declared to see its inferred signature
-and [doc comment](#doc-comments). In an `exposing` list you see the public
-signature: for example, an opaque type doesn't show its constructors there.
-The editor can also list the file's declarations as document symbols, even
-when the file parses but doesn't type check.
+When a file checks, hover over a name to see its type at that use and any
+[doc comment](#doc-comments). For example, if `fun id(x) = x`, hovering over
+`id` at its declaration shows `fun id(x : a) : a`, but at `id(42)` it shows
+`fun id(x : Int) : Int`. In an `exposing` list you see the public signature:
+an opaque type doesn't show its constructors there.
 
-Applications always use the compiler's embedded standard library. If you're
+**Go to Definition** follows a name to its declaration, including local
+bindings and names from other files. In `Span.parse`, select `Span` for the
+module or `parse` for the function. The editor can also list document symbols
+in any file that parses, even if it has a type error.
+
+Applications use the compiler's embedded standard library. Its signatures and
+docs are available on hover, but there are no files to jump to. If you're
 [editing the library itself](../README.md#editing-the-standard-library), you
-can opt into checking its sources and doc examples separately.
+can opt into checking and navigating its sources separately.
 
 Indentation and line breaks don't group expressions. `#` starts a comment
 to the end of the line. A [doc comment](#doc-comments)
