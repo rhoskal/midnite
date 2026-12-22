@@ -55,11 +55,8 @@ import Pair exposing (Pair(..))
 ## ```
 fun empty?(list : List<a>) : Bool =
     match list with
-    | [] ->
-        True
-
-    | _ :: _ ->
-        False
+    | [] -> True
+    | _ :: _ -> False
     end
 
 
@@ -75,11 +72,8 @@ fun length(list : List<a>) : Int =
 
 fun length_from(list : List<a>, ~count : Int) : Int =
     match list with
-    | [] ->
-        count
-
-    | _ :: tail ->
-        length_from(tail, ~count = count + 1)
+    | [] -> count
+    | _ :: tail -> length_from(tail, ~count = count + 1)
     end
 
 
@@ -91,11 +85,8 @@ fun length_from(list : List<a>, ~count : Int) : Int =
 ## ```
 fun first(list : List<a>) : Option<a> =
     match list with
-    | [] ->
-        None
-
-    | head :: _ ->
-        Some(head)
+    | [] -> None
+    | head :: _ -> Some(head)
     end
 
 
@@ -107,14 +98,9 @@ fun first(list : List<a>) : Option<a> =
 ## ```
 fun last(list : List<a>) : Option<a> =
     match list with
-    | [] ->
-        None
-
-    | [only] ->
-        Some(only)
-
-    | _ :: tail ->
-        last(tail)
+    | [] -> None
+    | [only] -> Some(only)
+    | _ :: tail -> last(tail)
     end
 
 
@@ -129,7 +115,6 @@ fun last(list : List<a>) : Option<a> =
 fun at(list : List<a>, ~index : Int) : Option<a> =
     if index < 0 then
         None
-
     else
         list
         |> drop(~count = index)
@@ -144,11 +129,8 @@ fun at(list : List<a>, ~index : Int) : Option<a> =
 ## ```
 fun contains?(list : List<a>, ~element : a) : Bool where a : Eq =
     match list with
-    | [] ->
-        False
-
-    | head :: tail ->
-        head == element or contains?(tail, ~element)
+    | [] -> False
+    | head :: tail -> head == element or contains?(tail, ~element)
     end
 
 
@@ -160,13 +142,10 @@ fun contains?(list : List<a>, ~element : a) : Bool where a : Eq =
 ## ```
 fun find(list : List<a>, f : (a) uses e -> Bool) uses e : Option<a> =
     match list with
-    | [] ->
-        None
-
+    | [] -> None
     | head :: tail ->
         if f(head) then
             Some(head)
-
         else
             find(tail, f)
     end
@@ -180,11 +159,8 @@ fun find(list : List<a>, f : (a) uses e -> Bool) uses e : Option<a> =
 ## ```
 fun any?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool =
     match list with
-    | [] ->
-        False
-
-    | head :: tail ->
-        f(head) or any?(tail, f)
+    | [] -> False
+    | head :: tail -> f(head) or any?(tail, f)
     end
 
 
@@ -196,11 +172,8 @@ fun any?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool =
 ## ```
 fun all?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool =
     match list with
-    | [] ->
-        True
-
-    | head :: tail ->
-        f(head) and all?(tail, f)
+    | [] -> True
+    | head :: tail -> f(head) and all?(tail, f)
     end
 
 
@@ -218,11 +191,8 @@ fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b> =
 
 fun map_onto(list : List<a>, f : (a) uses e -> b, ~mapped : List<b>) uses e : List<b> =
     match list with
-    | [] ->
-        mapped
-
-    | head :: tail ->
-        map_onto(tail, f, ~mapped = f(head) :: mapped)
+    | [] -> mapped
+    | head :: tail -> map_onto(tail, f, ~mapped = f(head) :: mapped)
     end
 
 
@@ -243,13 +213,10 @@ fun filter_onto(
     ~kept : List<a>
 ) uses e : List<a> =
     match list with
-    | [] ->
-        kept
-
+    | [] -> kept
     | head :: tail ->
         if f(head) then
             filter_onto(tail, f, ~kept = head :: kept)
-
         else
             filter_onto(tail, f, ~kept)
     end
@@ -266,11 +233,8 @@ fun filter_map(list : List<a>, f : (a) uses e -> Option<b>) uses e : List<b> =
     let
         fun add(kept, element) =
             match f(element) with
-            | Some(value) ->
-                value :: kept
-
-            | None ->
-                kept
+            | Some(value) -> value :: kept
+            | None -> kept
             end
     in
     list
@@ -295,13 +259,10 @@ fun partition_onto(
     ~others : List<a>
 ) uses e : Pair<List<a>, List<a>> =
     match list with
-    | [] ->
-        Pair(reverse(kept), reverse(others))
-
+    | [] -> Pair(reverse(kept), reverse(others))
     | head :: tail ->
         if f(head) then
             partition_onto(tail, f, ~kept = head :: kept, ~others)
-
         else
             partition_onto(tail, f, ~kept, ~others = head :: others)
     end
@@ -318,11 +279,8 @@ fun partition_onto(
 ## ```
 fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
     match list with
-    | [] ->
-        initial
-
-    | head :: tail ->
-        fold(tail, f, ~initial = f(initial, head))
+    | [] -> initial
+    | head :: tail -> fold(tail, f, ~initial = f(initial, head))
     end
 
 
@@ -360,12 +318,8 @@ fun merge_runs(
     runs : List<List<Pair<key, a>>>
 ) : List<Pair<key, a>> where key : Comparable =
     match runs with
-    | [] ->
-        []
-
-    | [run] ->
-        run
-
+    | [] -> []
+    | [run] -> run
     | _ ->
         runs
         |> merge_pairs(~merged = [])
@@ -380,9 +334,7 @@ fun merge_pairs(
     match runs with
     | left :: right :: rest ->
         merge_pairs(rest, ~merged = merge(left, right, ~taken = []) :: merged)
-
-    | _ ->
-        reverse_onto(merged, ~reversed = runs)
+    | _ -> reverse_onto(merged, ~reversed = runs)
     end
 
 
@@ -392,22 +344,15 @@ fun merge(
     ~taken : List<Pair<key, a>>
 ) : List<Pair<key, a>> where key : Comparable =
     match Pair(left, right) with
-    | Pair([], _) ->
-        reverse_onto(taken, ~reversed = right)
-
-    | Pair(_, []) ->
-        reverse_onto(taken, ~reversed = left)
-
+    | Pair([], _) -> reverse_onto(taken, ~reversed = right)
+    | Pair(_, []) -> reverse_onto(taken, ~reversed = left)
     | Pair(x :: xs, y :: ys) ->
         let
             key = Pair.first(x)
         in
         match Order.compare(key, ~other = Pair.first(y)) with
-        | Order.Greater ->
-            merge(left, ys, ~taken = y :: taken)
-
-        | _ ->
-            merge(xs, right, ~taken = x :: taken)
+        | Order.Greater -> merge(left, ys, ~taken = y :: taken)
+        | _ -> merge(xs, right, ~taken = x :: taken)
         end
     end
 
@@ -423,11 +368,8 @@ fun reverse(list : List<a>) : List<a> =
 
 fun reverse_onto(list : List<a>, ~reversed : List<a>) : List<a> =
     match list with
-    | [] ->
-        reversed
-
-    | head :: tail ->
-        reverse_onto(tail, ~reversed = head :: reversed)
+    | [] -> reversed
+    | head :: tail -> reverse_onto(tail, ~reversed = head :: reversed)
     end
 
 
@@ -448,14 +390,10 @@ fun take(list : List<a>, ~count : Int) : List<a> =
 fun take_onto(list : List<a>, ~count : Int, ~taken : List<a>) : List<a> =
     if count <= 0 then
         taken
-
     else
         match list with
-        | [] ->
-            taken
-
-        | head :: tail ->
-            take_onto(tail, ~count = count - 1, ~taken = head :: taken)
+        | [] -> taken
+        | head :: tail -> take_onto(tail, ~count = count - 1, ~taken = head :: taken)
         end
 
 
@@ -470,14 +408,10 @@ fun take_onto(list : List<a>, ~count : Int, ~taken : List<a>) : List<a> =
 fun drop(list : List<a>, ~count : Int) : List<a> =
     if count <= 0 then
         list
-
     else
         match list with
-        | [] ->
-            []
-
-        | _ :: tail ->
-            drop(tail, ~count = count - 1)
+        | [] -> []
+        | _ :: tail -> drop(tail, ~count = count - 1)
         end
 
 
@@ -510,16 +444,11 @@ fun zip_onto(
     ~zipped : List<Pair<a, b>>
 ) : List<Pair<a, b>> =
     match left with
-    | [] ->
-        zipped
-
+    | [] -> zipped
     | l :: ls ->
         match right with
-        | [] ->
-            zipped
-
-        | r :: rs ->
-            zip_onto(ls, rs, ~zipped = Pair(l, r) :: zipped)
+        | [] -> zipped
+        | r :: rs -> zip_onto(ls, rs, ~zipped = Pair(l, r) :: zipped)
         end
     end
 
@@ -540,9 +469,7 @@ fun unzip_onto(
     ~rights : List<b>
 ) : Pair<List<a>, List<b>> =
     match pairs with
-    | [] ->
-        Pair(reverse(lefts), reverse(rights))
-
+    | [] -> Pair(reverse(lefts), reverse(rights))
     | Pair(left, right) :: tail ->
         unzip_onto(tail, ~lefts = left :: lefts, ~rights = right :: rights)
     end
@@ -562,10 +489,8 @@ fun range(from : Int, ~through : Int) : List<Int> =
 fun range_onto(low : Int, ~high : Int, ~numbers : List<Int>) : List<Int> =
     if high < low then
         numbers
-
     else if high == low then
         high :: numbers
-
     else
         range_onto(low, ~high = high - 1, ~numbers = high :: numbers)
 
@@ -579,9 +504,7 @@ fun range_onto(low : Int, ~high : Int, ~numbers : List<Int>) : List<Int> =
 ## ```
 fun join(list : List<String>, ~separator : String) : String =
     match list with
-    | [] ->
-        ""
-
+    | [] -> ""
     | head :: tail ->
         fold(tail, fn (joined, text) -> joined <> separator <> text, ~initial = head)
     end

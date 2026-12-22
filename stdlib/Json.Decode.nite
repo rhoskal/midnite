@@ -62,16 +62,12 @@ fun key_path(key : String) : String =
 
         simple =
             match String.to_list(key) with
-            | [] ->
-                False
-
-            | c :: rest ->
-                initial?(c) and List.all?(rest, next?)
+            | [] -> False
+            | c :: rest -> initial?(c) and List.all?(rest, next?)
             end
     in
     if simple then
         "." <> key
-
     else
         "[" <> Json.to_string(Json.Text(key)) <> "]"
 
@@ -90,22 +86,12 @@ fun describe(problem : Error) : String =
             | Syntax(info) ->
                 if path == "$" then
                     Json.describe(info)
-
                 else
                     path <> ": " <> Json.describe(info)
-
-            | Missing ->
-                path <> ": missing required field"
-
-            | Repeated ->
-                path <> ": duplicate field"
-
-            | Expected(what) ->
-                path <> ": expected " <> what
-
-            | Field(key, reason) ->
-                at(reason, ~path = path <> key_path(key))
-
+            | Missing -> path <> ": missing required field"
+            | Repeated -> path <> ": duplicate field"
+            | Expected(what) -> path <> ": expected " <> what
+            | Field(key, reason) -> at(reason, ~path = path <> key_path(key))
             | Element(index, reason) ->
                 at(reason, ~path = path <> "[" <> Int.to_string(index) <> "]")
             end
@@ -152,11 +138,8 @@ fun parse(source : String, read : (Json.Value) -> Result<a, Error>) : Result<a, 
 ## ```
 fun text(value : Json.Value) : Result<String, Error> =
     match value with
-    | Json.Text(raw) ->
-        Ok(raw)
-
-    | _ ->
-        expected("a string")
+    | Json.Text(raw) -> Ok(raw)
+    | _ -> expected("a string")
     end
 
 
@@ -168,11 +151,8 @@ fun text(value : Json.Value) : Result<String, Error> =
 ## ```
 fun bool(value : Json.Value) : Result<Bool, Error> =
     match value with
-    | Json.Boolean(flag) ->
-        Ok(flag)
-
-    | _ ->
-        expected("a boolean")
+    | Json.Boolean(flag) -> Ok(flag)
+    | _ -> expected("a boolean")
     end
 
 
@@ -196,15 +176,10 @@ fun int(value : Json.Value) : Result<Int, Error> =
             raw = Json.spelling(token)
         in
         match String.to_int(raw) with
-        | Some(n) ->
-            Ok(n)
-
-        | None ->
-            invalid
+        | Some(n) -> Ok(n)
+        | None -> invalid
         end
-
-    | _ ->
-        invalid
+    | _ -> invalid
     end
 
 
@@ -219,9 +194,7 @@ fun nullable(
     read : (Json.Value) -> Result<a, Error>
 ) : Result<Option<a>, Error> =
     match value with
-    | Json.Null ->
-        Ok(None)
-
+    | Json.Null -> Ok(None)
     | _ ->
         value
         |> read()
@@ -243,9 +216,7 @@ fun array(
     let
         fun collect(items, ~index, ~taken) =
             match items with
-            | [] ->
-                Ok(List.reverse(taken))
-
+            | [] -> Ok(List.reverse(taken))
             | head :: rest ->
                 let
                     Ok(item) <-
@@ -257,11 +228,8 @@ fun array(
             end
     in
     match value with
-    | Json.Array(items) ->
-        collect(items, ~index = 0, ~taken = [])
-
-    | _ ->
-        expected("an array")
+    | Json.Array(items) -> collect(items, ~index = 0, ~taken = [])
+    | _ -> expected("an array")
     end
 
 
@@ -285,11 +253,8 @@ type Fields = Fields(List<Pair<String, Json.Value>>)
 ## ```
 fun fields(value : Json.Value) : Result<Fields, Error> =
     match value with
-    | Json.Object(entries) ->
-        Ok(Fields(entries))
-
-    | _ ->
-        expected("an object")
+    | Json.Object(entries) -> Ok(Fields(entries))
+    | _ -> expected("an object")
     end
 
 
@@ -307,24 +272,16 @@ fun field(
             match remaining with
             | [] ->
                 match found with
-                | None ->
-                    absent
-
-                | Some(value) ->
-                    read(value)
+                | None -> absent
+                | Some(value) -> read(value)
                 end
-
             | Pair(label, value) :: rest ->
                 if label /= key then
                     lookup(rest, ~found)
-
                 else
                     match found with
-                    | Some(_) ->
-                        Err(Repeated)
-
-                    | None ->
-                        lookup(rest, ~found = Some(value))
+                    | Some(_) -> Err(Repeated)
+                    | None -> lookup(rest, ~found = Some(value))
                     end
             end
     in

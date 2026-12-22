@@ -52,7 +52,6 @@ fun whitespace?(char : Char) : Bool =
             or char == ' '
             or char == '\u{85}'
             or char == '\u{A0}'
-
     else
         char == '\u{1680}'
             or ('\u{2000}' <= char and char <= '\u{200A}')

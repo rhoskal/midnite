@@ -137,9 +137,7 @@ fun outside_calendar() =
 fun endpoints(check) =
     let
         Ok(first) <- Date.parse("0001-01-01")
-
         Ok(epoch) <- Date.from_epoch_day(0)
-
         Ok(last) <- Date.parse("9999-12-31")
     in
     Ok(check(first, epoch, last))
@@ -245,11 +243,8 @@ fun fuzz_non_ascii_character() =
         fun corrupt() =
             let
                 date = "2000-02-29"
-
                 index = Fuzz.int() mod 10
-
                 code = 0x80 + Fuzz.int() mod (0x110000 - 0x80)
-
                 # Use an en dash for code points in the surrogate range.
                 char =
                     Int.to_char(code)

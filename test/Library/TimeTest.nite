@@ -111,7 +111,6 @@ fun fuzz_fraction_widths() =
         fun generate() =
             let
                 width = Fuzz.int() mod 13
-
                 digits =
                     Int.to_string(Fuzz.int() mod 1_000_000_000_000)
                     |> String.pad_start(~width = 12, ~fill = '0')
@@ -121,14 +120,11 @@ fun fuzz_fraction_widths() =
         fun check(text) =
             let
                 width = String.length(text) - String.length(prefix)
-
                 expected =
                     if width == 0 then
                         Err(Time.InvalidFormat)
-
                     else if width > 9 then
                         Err(Time.UnsupportedPrecision)
-
                     else
                         Ok(text <> String.repeat("0", ~times = 9 - width))
             in

@@ -36,7 +36,6 @@ fun identifier(value) =
     in
     if n > 0 then
         Ok(n)
-
     else
         Decode.expected("a positive ID")
 
@@ -47,11 +46,8 @@ fun edit(value) =
             Decode.nullable(item, Decode.text)
 
         Ok(fields) <- Decode.fields(value)
-
         Ok(id) <- Decode.required(fields, "id", identifier)
-
         Ok(nickname) <- Decode.optional(fields, "nickname", name)
-
         Ok(notify) <- Decode.defaulted(fields, "notify", Decode.bool, ~fallback = False)
     in
     Ok(Edit(id, nickname, notify))

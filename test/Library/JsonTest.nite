@@ -45,11 +45,8 @@ fun number_spellings_and_repeated_keys() =
 
 fun round_trip(write) =
     match Json.parse(source) with
-    | Err(error) ->
-        Test.Fail(Json.describe(error))
-
-    | Ok(value) ->
-        Test.equal(Json.parse(write(value)), ~expected = Ok(value))
+    | Err(error) -> Test.Fail(Json.describe(error))
+    | Ok(value) -> Test.equal(Json.parse(write(value)), ~expected = Ok(value))
     end
 
 
@@ -110,11 +107,8 @@ fun rejects(inputs) =
     let
         fun accepted?(input) =
             match Json.parse(input) with
-            | Ok(_) ->
-                True
-
-            | Err(_) ->
-                False
+            | Ok(_) -> True
+            | Err(_) -> False
             end
     in
     List.filter(inputs, accepted?)
@@ -194,7 +188,6 @@ fun mixed_nesting_limit() =
     let
         too_deep =
             String.repeat("[", ~times = 256) <> "{}" <> String.repeat("]", ~times = 256)
-
         error =
             Json.Error(line = 1, column = 257, message = "nesting exceeds 256 levels")
     in
@@ -212,15 +205,9 @@ fun sample_text() =
     let
         fun character() =
             match Fuzz.int() mod 6 with
-            | 0 ->
-                '"'
-
-            | 1 ->
-                '\\'
-
-            | 2 ->
-                control()
-
+            | 0 -> '"'
+            | 1 -> '\\'
+            | 2 -> control()
             | _ ->
                 Int.to_char(Fuzz.int() mod 0x110000)
                 |> Option.with_default(~fallback = '🌙')
@@ -266,7 +253,6 @@ fun fuzz_unescaped_controls() =
             in
             if size > 3 then
                 ["\"" <> String.drop(input, ~count = size - 2)]
-
             else
                 []
 

@@ -100,11 +100,9 @@ foreign fun shift_right_logical(n : Int, ~by : Int) : Int
 fun rotate_left(n : Int, ~by : Int) : Int =
     if by == 0 then
         n
-
     else
         let
             shifted = shift_left(n, ~by)
-
             wrapped = shift_right_logical(n, ~by = 64 - by)
         in
         bor(shifted, ~mask = wrapped)
@@ -121,11 +119,9 @@ fun rotate_left(n : Int, ~by : Int) : Int =
 fun rotate_right(n : Int, ~by : Int) : Int =
     if by == 0 then
         n
-
     else
         let
             shifted = shift_right_logical(n, ~by)
-
             wrapped = shift_left(n, ~by = 64 - by)
         in
         bor(shifted, ~mask = wrapped)
@@ -145,7 +141,6 @@ fun count_ones(n : Int) : Int =
 fun count_ones_from(n : Int, ~count : Int) : Int =
     if n == 0 then
         count
-
     else
         let
             low_bit = band(n, ~mask = 1)
@@ -177,7 +172,6 @@ fun count_zeros(n : Int) : Int =
 fun leading_zeros(n : Int) : Int =
     if n == 0 then
         64
-
     else
         leading_zeros_from(n, ~count = 0)
 
@@ -185,7 +179,6 @@ fun leading_zeros(n : Int) : Int =
 fun leading_zeros_from(n : Int, ~count : Int) : Int =
     if n < 0 then
         count
-
     else
         n
         |> shift_left(~by = 1)
@@ -202,7 +195,6 @@ fun leading_zeros_from(n : Int, ~count : Int) : Int =
 fun trailing_zeros(n : Int) : Int =
     if n == 0 then
         64
-
     else
         trailing_zeros_from(n, ~count = 0)
 
@@ -210,7 +202,6 @@ fun trailing_zeros(n : Int) : Int =
 fun trailing_zeros_from(n : Int, ~count : Int) : Int =
     if band(n, ~mask = 1) == 1 then
         count
-
     else
         n
         |> shift_right_logical(~by = 1)

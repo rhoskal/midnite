@@ -46,7 +46,6 @@ type Check<a> =
 fun equal(actual : a, ~expected : a) : Check<a> where a : Eq =
     if actual == expected then
         Pass
-
     else
         Different(actual, expected)
 
@@ -62,6 +61,5 @@ fun equal(actual : a, ~expected : a) : Check<a> where a : Eq =
 fun expect(condition : Bool, ~message : String) : Check<Bool> =
     if condition then
         Pass
-
     else
         Fail(message)

@@ -43,10 +43,8 @@ foreign fun to_string(n : Int) : String
 fun to_char(n : Int) : Option<Char> =
     if n < 0 or n > 1114111 then
         None
-
     else if 55296 <= n and n <= 57343 then
         None
-
     else
         Some(as_char(n))
 

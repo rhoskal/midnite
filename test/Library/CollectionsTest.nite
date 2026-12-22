@@ -70,7 +70,6 @@ fun filter_map_visits_in_input_order() =
         fun even(n) =
             if key(n) == 0 then
                 Some(n)
-
             else
                 None
     in
@@ -271,7 +270,6 @@ fun fuzz_last_write_wins() =
         fun check(xs) =
             let
                 entries = List.zip(xs, List.range(1, ~through = List.length(xs)))
-
                 newest = List.reverse(entries)
 
                 fun position(n) =

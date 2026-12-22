@@ -21,14 +21,12 @@ fun replay() =
         fun generate() =
             let
                 first = Fuzz.int() mod 100
-
                 second = Fuzz.int() mod 100
             in
             Pair(
                 first,
                 if first == 62 then
                     1 div 0
-
                 else
                     second
             )
@@ -40,7 +38,6 @@ fun replay() =
             Test.equal(a - b, ~expected = 19)
 
         input = Pair(38, 36)
-
         mismatch =
             Test.Different(
                 actual = Table.Row(index = 1, input, output = 2),
@@ -114,7 +111,6 @@ fun keep_mismatch() =
         fun positive(n) =
             if n == 0 then
                 Test.Fail("not positive")
-
             else
                 Test.equal(n, ~expected = 1)
 
@@ -151,12 +147,10 @@ fun bounded_shrinking() =
         fun smaller(n) =
             if n > 0 then
                 [n - 1]
-
             else
                 []
 
         input = 1_074 - 512
-
         mismatch =
             Test.Different(
                 actual = Table.Row(index = 0, input, output = input),

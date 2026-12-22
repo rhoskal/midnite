@@ -111,9 +111,7 @@ fun build_index(periods : List<Tzdb.Period>) : Index =
         middle = List.length(periods) div 2
     in
     match List.drop(periods, ~count = middle) with
-    | [] ->
-        Empty
-
+    | [] -> Empty
     | period :: later ->
         let
             earlier = List.take(periods, ~count = middle)
@@ -132,13 +130,10 @@ fun build_index(periods : List<Tzdb.Period>) : Index =
 ## ```
 fun lookup(id : String, ~rules : Tzdb.Snapshot) : Result<TimeZone, Error> =
     match Tzdb.periods(id, ~rules) with
-    | None ->
-        Err(UnknownZone(id))
-
+    | None -> Err(UnknownZone(id))
     | Some(periods) ->
         let
             index = build_index(periods)
-
             # Subtracting the largest offset gives the earliest candidate.
             offsets =
                 periods
@@ -173,16 +168,12 @@ fun version(zone : TimeZone) : String =
 
 fun offset_at(index : Index, ~at : Int) : Option<Int> =
     match index with
-    | Empty ->
-        None
-
+    | Empty -> None
     | Node(earlier, period, later) ->
         if at < period.start then
             offset_at(earlier, ~at)
-
         else if at >= period.stop then
             offset_at(later, ~at)
-
         else
             Some(period.offset_seconds)
     end
@@ -206,9 +197,7 @@ fun fields(value : Int, ~fraction : Int) : Result<Pair<Date, Time>, Error> =
         Ok(date) <-
             Date.from_epoch_day(value div seconds_per_day)
             |> Result.map_error(fn (_) -> InvalidRules)
-
         nanos = value mod seconds_per_day * nanoseconds_per_second + fraction
-
         Ok(time) <-
             Time.from_nanoseconds(nanos)
             |> Result.map_error(fn (_) -> InvalidRules)
@@ -234,19 +223,15 @@ fun fields(value : Int, ~fraction : Int) : Result<Pair<Date, Time>, Error> =
 fun to_local(instant : Timestamp, ~zone : TimeZone) : Result<Local, Error> =
     let
         utc = Timestamp.time_utc(instant)
-
         at =
             Timestamp.date_utc(instant)
             |> seconds(~time = utc)
     in
     match offset_at(zone.index, ~at) with
-    | None ->
-        Err(OutsideCoverage)
-
+    | None -> Err(OutsideCoverage)
     | Some(offset_seconds) ->
         let
             fraction = Time.to_nanoseconds(utc) mod nanoseconds_per_second
-
             Ok(Pair(date, time)) <- fields(at + offset_seconds, ~fraction)
         in
         Ok(Local(date, time, offset_seconds))
@@ -281,7 +266,6 @@ fun resolve(date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Er
         fun instant(offset) =
             let
                 fraction = Time.to_nanoseconds(time) mod nanoseconds_per_second
-
                 Ok(Pair(day, clock)) <- fields(reading - offset, ~fraction)
             in
             Ok(Timestamp.from_utc(day, ~time = clock))
@@ -289,24 +273,17 @@ fun resolve(date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Er
     # 1970-01-01 inclusive to 2100-01-01 exclusive, before applying an offset.
     if reading < 0 or reading >= 4_102_444_800 then
         Err(OutsideCoverage)
-
     else
         match List.filter(zone.offsets, applies?) with
-        | [] ->
-            Ok(Gap)
-
+        | [] -> Ok(Gap)
         | [only] ->
             instant(only)
             |> Result.map(Unique)
-
         | [first, second] ->
             let
                 Ok(earlier) <- instant(first)
-
                 Ok(later) <- instant(second)
             in
             Ok(Ambiguous(earlier, later))
-
-        | _ ->
-            Err(InvalidRules)
+        | _ -> Err(InvalidRules)
         end

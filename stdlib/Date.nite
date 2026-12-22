@@ -70,13 +70,10 @@ fun month_length(month : Int, ~year : Int) : Int =
         in
         if leap then
             29
-
         else
             28
-
     else if month == 4 or month == 6 or month == 9 or month == 11 then
         30
-
     else
         31
 
@@ -97,7 +94,6 @@ fun day_number(year : Int, ~month : Int, ~day : Int) : Int =
         Pair(years, months) =
             if month <= 2 then
                 Pair(year - 1, month + 9)
-
             else
                 Pair(year, month - 3)
     in
@@ -123,13 +119,10 @@ last = day_number(9999, ~month = 12, ~day = 31) - epoch
 fun from_parts(~year : Int, ~month : Int, ~day : Int) : Result<Date, Error> =
     if year < 1 or year > 9999 then
         Err(InvalidYear)
-
     else if month < 1 or month > 12 then
         Err(InvalidMonth)
-
     else if day < 1 or day > month_length(month, ~year) then
         Err(InvalidDay)
-
     else
         Ok(Date(days = day_number(year, ~month, ~day) - epoch))
 
@@ -141,7 +134,6 @@ fun number(digits : List<Char>) : Result<Int, Error> =
                 n * 10 + Char.to_int(digit) - Char.to_int('0')
         in
         Ok(List.fold(digits, append, ~initial = 0))
-
     else
         Err(InvalidFormat)
 
@@ -166,15 +158,11 @@ fun parse(text : String) : Result<Date, Error> =
     | [y1, y2, y3, y4, '-', m1, m2, '-', d1, d2] ->
         let
             Ok(year) <- number([y1, y2, y3, y4])
-
             Ok(month) <- number([m1, m2])
-
             Ok(day) <- number([d1, d2])
         in
         from_parts(~year, ~month, ~day)
-
-    | _ ->
-        Err(InvalidFormat)
+    | _ -> Err(InvalidFormat)
     end
 
 
@@ -198,19 +186,13 @@ fun year_in_cycle(day : Int) : Int =
 fun to_string(date : Date) : String =
     let
         days = date.days + epoch
-
         years = 400 * (days div 146_097) + year_in_cycle(days mod 146_097)
-
         since_march = days - days_before_year(years)
-
         months = (5 * since_march + 2) div 153
-
         day = since_march - days_before_month(months) + 1
-
         Pair(year, month) =
             if months < 10 then
                 Pair(years, months + 3)
-
             else
                 Pair(years + 1, months - 9)
     in
@@ -235,7 +217,6 @@ fun add_days(date : Date, ~count : Int) : Result<Date, Error> =
     # Check before adding: count can be either extreme of Int.
     if count < first - date.days or count > last - date.days then
         Err(OutOfRange)
-
     else
         Ok(Date(days = date.days + count))
 
@@ -272,7 +253,6 @@ fun before?(date : Date, ~other : Date) : Bool =
 fun from_epoch_day(days : Int) : Result<Date, Error> =
     if days < first or days > last then
         Err(OutOfRange)
-
     else
         Ok(Date(days))
 

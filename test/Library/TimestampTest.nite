@@ -33,8 +33,7 @@ fun now() =
 
 fun at(ms) =
     handle now() with
-    | Clock.now() ->
-        ms
+    | Clock.now() -> ms
     end
 
 
@@ -99,17 +98,12 @@ fun instants(observe) =
         Ok(date) <-
             Date.parse("2000-02-29")
             |> Result.map_error(Timestamp.BadDate)
-
         Ok(time) <-
             Time.parse("18:30:00.000000001")
             |> Result.map_error(Timestamp.BadTime)
-
         utc = Timestamp.from_utc(date, ~time)
-
         Ok(same) <- Timestamp.parse(local)
-
         Ok(next) <- Timestamp.parse("2000-02-29T18:30:00.000000002Z")
-
         Ok(tomorrow) <- Timestamp.parse("2000-02-29T23:59:00-00:01")
     in
     Ok(observe(utc, same, next, tomorrow))
@@ -198,7 +192,6 @@ fun every_minute_offset() =
                 Pair(sign, magnitude) =
                     if minutes < 0 then
                         Pair("-", -minutes)
-
                     else
                         Pair("+", minutes)
             in

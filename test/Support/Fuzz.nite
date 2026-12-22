@@ -21,7 +21,6 @@ end
 fun advance(state) =
     let
         a = Bits.bxor(state, ~mask = Bits.shift_left(state, ~by = 13))
-
         b = Bits.bxor(a, ~mask = Bits.shift_right_logical(a, ~by = 7))
     in
     Bits.bxor(b, ~mask = Bits.shift_left(b, ~by = 17))
@@ -37,7 +36,6 @@ fun check(
         fun loop(state, ~index) =
             if index == count then
                 Test.Pass
-
             else
                 let
                     Pair(input, next) =
@@ -50,19 +48,14 @@ fun check(
                         end
                 in
                 match Table.row(input, property, ~index) with
-                | Test.Pass ->
-                    loop(next, ~index = index + 1)
-
-                | failure ->
-                    failure
+                | Test.Pass -> loop(next, ~index = index + 1)
+                | failure -> failure
                 end
     in
     if seed == 0 then
         Test.Fail("use a nonzero seed")
-
     else if count <= 0 then
         Test.Fail("generate at least one input")
-
     else
         loop(seed, ~index = 0)
 
@@ -80,12 +73,9 @@ fun check_and_shrink(generate, property, ~smaller : (a) -> List<a>, ~seed, ~coun
             fun search(inputs, ~best, ~left) =
                 if left == 0 then
                     best
-
                 else
                     match inputs with
-                    | [] ->
-                        best
-
+                    | [] -> best
                     | input :: rest ->
                         let
                             candidate =
@@ -94,16 +84,12 @@ fun check_and_shrink(generate, property, ~smaller : (a) -> List<a>, ~seed, ~coun
                         match candidate with
                         | Test.Different(_, _) ->
                             search(smaller(input), ~best = candidate, ~left = left - 1)
-
-                        | _ ->
-                            search(rest, ~best, ~left = left - 1)
+                        | _ -> search(rest, ~best, ~left = left - 1)
                         end
                     end
         in
         search(smaller(actual.input), ~best = first, ~left = 512)
-
-    | _ ->
-        first
+    | _ -> first
     end
 
 

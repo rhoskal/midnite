@@ -26,8 +26,7 @@ type Pair<a, b> = Pair(a, b)
 ## ```
 fun first(pair : Pair<a, b>) : a =
     match pair with
-    | Pair(value, _) ->
-        value
+    | Pair(value, _) -> value
     end
 
 
@@ -38,6 +37,5 @@ fun first(pair : Pair<a, b>) : a =
 ## ```
 fun second(pair : Pair<a, b>) : b =
     match pair with
-    | Pair(_, value) ->
-        value
+    | Pair(_, value) -> value
     end

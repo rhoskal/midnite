@@ -45,11 +45,8 @@ implement Comparable for Timestamp = compare
 
 fun compare(timestamp : Timestamp, ~other : Timestamp) : Order =
     match Order.compare(timestamp.date, ~other = other.date) with
-    | Order.Equal ->
-        Order.compare(timestamp.time, ~other = other.time)
-
-    | days ->
-        days
+    | Order.Equal -> Order.compare(timestamp.time, ~other = other.time)
+    | days -> days
     end
 
 
@@ -123,7 +120,6 @@ fun from_counts(day : Int, ~nanoseconds : Int) : Result<Timestamp, Error> =
         Ok(date) <-
             Date.from_epoch_day(day)
             |> Result.map_error(fn (_) -> OutOfRange)
-
         Ok(time) <-
             Time.from_nanoseconds(nanoseconds)
             |> Result.map_error(BadTime)
@@ -137,13 +133,10 @@ fun offset_start(text : String) : Int =
     let
         fun after_digits(chars, ~index) =
             match chars with
-            | [] ->
-                index
-
+            | [] -> index
             | digit :: rest ->
                 if Char.digit?(digit) then
                     after_digits(rest, ~index = index + 1)
-
                 else
                     index
             end
@@ -153,9 +146,7 @@ fun offset_start(text : String) : Int =
         rest
         |> String.to_list()
         |> after_digits(~index = 9)
-
-    | _ ->
-        8
+    | _ -> 8
     end
 
 
@@ -166,7 +157,6 @@ fun parse_offset(text : String) : Result<Int, Error> =
         fun signed(fields, ~sign) =
             if String.length(fields) /= 5 then
                 Err(InvalidOffset)
-
             else
                 let
                     Ok(magnitude) <-
@@ -176,17 +166,10 @@ fun parse_offset(text : String) : Result<Int, Error> =
                 Ok(sign * Time.to_nanoseconds(magnitude))
     in
     match text with
-    | "Z" ->
-        Ok(0)
-
-    | "+" <> fields ->
-        signed(fields, ~sign = 1)
-
-    | "-" <> fields ->
-        signed(fields, ~sign = -1)
-
-    | _ ->
-        Err(InvalidOffset)
+    | "Z" -> Ok(0)
+    | "+" <> fields -> signed(fields, ~sign = 1)
+    | "-" <> fields -> signed(fields, ~sign = -1)
+    | _ -> Err(InvalidOffset)
     end
 
 
@@ -217,7 +200,6 @@ fun parse(text : String) : Result<Timestamp, Error> =
             or String.at(clock, ~index = 5) /= Some(':')
     then
         Err(InvalidFormat)
-
     else
         let
             Ok(date) <-
@@ -225,24 +207,19 @@ fun parse(text : String) : Result<Timestamp, Error> =
                 |> String.take(~count = 10)
                 |> Date.parse()
                 |> Result.map_error(BadDate)
-
             start = offset_start(clock)
-
             Ok(time) <-
                 clock
                 |> String.take(~count = start)
                 |> Time.parse()
                 |> Result.map_error(BadTime)
-
             Ok(offset) <-
                 clock
                 |> String.drop(~count = start)
                 |> parse_offset()
-
             # A positive offset can put UTC on the previous day. Floor division
             # carries the day and mod leaves a nonnegative clock reading.
             nanos = Time.to_nanoseconds(time) - offset
-
             day = Date.to_epoch_day(date) + nanos div nanoseconds_per_day
         in
         from_counts(day, ~nanoseconds = nanos mod nanoseconds_per_day)
@@ -282,7 +259,6 @@ fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error> =
     # Split before scaling, even for the smallest Int.
     let
         day = milliseconds div milliseconds_per_day
-
         within_day = milliseconds mod milliseconds_per_day
     in
     from_counts(day, ~nanoseconds = within_day * nanoseconds_per_millisecond)
@@ -303,7 +279,6 @@ fun to_unix_milliseconds(timestamp : Timestamp) : Result<Int, Error> =
     in
     if nanos mod nanoseconds_per_millisecond /= 0 then
         Err(InexactMilliseconds)
-
     else
         let
             days = Date.to_epoch_day(timestamp.date)

@@ -118,7 +118,6 @@ fun timeout(
     in
     if milliseconds <= 0 then
         None
-
     else
         race(expired, fn () -> Some(job()))
 
@@ -160,8 +159,7 @@ fun simulate(job : () uses Concurrent, Wait -> a) : a =
     let
         fun run() =
             handle job() with
-            | sleep(milliseconds) ->
-                delay(milliseconds, ~answer = Unit)
+            | sleep(milliseconds) -> delay(milliseconds, ~answer = Unit)
             end
     in
     schedule(run)

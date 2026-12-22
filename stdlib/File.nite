@@ -57,26 +57,13 @@ type Error =
 ## ```
 fun error_path(error : Error) : String =
     match error with
-    | Denied(path) ->
-        path
-
-    | Missing(path) ->
-        path
-
-    | NotDirectory(path) ->
-        path
-
-    | IsDirectory(path) ->
-        path
-
-    | InvalidUtf8(path) ->
-        path
-
-    | ReadFailed(path) ->
-        path
-
-    | WriteFailed(path) ->
-        path
+    | Denied(path) -> path
+    | Missing(path) -> path
+    | NotDirectory(path) -> path
+    | IsDirectory(path) -> path
+    | InvalidUtf8(path) -> path
+    | ReadFailed(path) -> path
+    | WriteFailed(path) -> path
     end
 
 
@@ -96,26 +83,13 @@ fun error_path(error : Error) : String =
 ## ```
 fun describe(error : Error) : String =
     match error with
-    | Denied(_) ->
-        "permission denied"
-
-    | Missing(_) ->
-        "no such file or directory"
-
-    | NotDirectory(_) ->
-        "not a directory"
-
-    | IsDirectory(_) ->
-        "expected a file, not a directory"
-
-    | InvalidUtf8(_) ->
-        "invalid UTF-8"
-
-    | ReadFailed(_) ->
-        "read failed"
-
-    | WriteFailed(_) ->
-        "write failed"
+    | Denied(_) -> "permission denied"
+    | Missing(_) -> "no such file or directory"
+    | NotDirectory(_) -> "not a directory"
+    | IsDirectory(_) -> "expected a file, not a directory"
+    | InvalidUtf8(_) -> "invalid UTF-8"
+    | ReadFailed(_) -> "read failed"
+    | WriteFailed(_) -> "write failed"
     end
 
 

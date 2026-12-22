@@ -50,7 +50,6 @@ foreign fun length(text : String) : Int
 fun at(text : String, ~index : Int) : Option<Char> =
     if index < 0 then
         None
-
     else
         text
         |> drop(~count = index)
@@ -107,7 +106,6 @@ fun padding(text : String, ~width : Int, ~fill : Char) : String =
     in
     if width <= size then
         ""
-
     else
         fill
         |> Char.to_string()
@@ -210,7 +208,6 @@ foreign fun to_lower(text : String) : String
 fun to_int(text : String) : Option<Int> =
     if int?(text) then
         Some(as_int(text))
-
     else
         None
 
@@ -235,7 +232,6 @@ foreign fun as_int(text : String) : Int
 fun to_float(text : String) : Option<Float> =
     if float?(text) then
         Some(as_float(text))
-
     else
         None
 
@@ -288,6 +284,5 @@ fun repeat(text : String, ~times : Int) : String =
 fun repeat_onto(text : String, ~times : Int, ~repeated : String) : String =
     if times <= 0 then
         repeated
-
     else
         repeat_onto(text, ~times = times - 1, ~repeated = repeated <> text)

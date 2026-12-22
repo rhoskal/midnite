@@ -32,7 +32,6 @@ import Timestamp
 fun earlier(x, y) =
     if x < y then
         x
-
     else
         y
 
@@ -40,7 +39,6 @@ fun earlier(x, y) =
 fun dates(observe) =
     let
         Ok(february) <- Date.parse("2024-02-29")
-
         Ok(march) <- Date.parse("2024-03-01")
     in
     Ok(observe(february, march))
@@ -105,11 +103,8 @@ tomorrow = "2026-01-02T00:00:00.000000001Z"
 fun instants(observe) =
     let
         Ok(x) <- Timestamp.parse(first)
-
         Ok(y) <- Timestamp.parse(next)
-
         Ok(z) <- Timestamp.parse(tomorrow)
-
         Ok(same) <- Timestamp.parse("2025-12-31T19:00:00.000000001-05:00")
     in
     Ok(observe(x, y, z, same))
@@ -169,7 +164,6 @@ implement Comparable for Reading = compare
 fun compare(x, y) =
     if x.sensor == y.sensor then
         Order.compare(x.value, ~other = y.value)
-
     else
         Order.compare(x.sensor, ~other = y.sensor)
 
@@ -252,7 +246,6 @@ fun by_item(x, y) =
 fun wrapped(x : a, n : Int) : Order.Order where a : Comparable =
     if n == 0 then
         Order.compare(x, ~other = x)
-
     else
         wrapped(Box(item = x), n - 1)
 
@@ -271,8 +264,7 @@ fun operand_order() =
     let
         calls =
             handle take() > take() with count = 0
-            | take() ->
-                Pair(Reading(sensor = count, value = 1.0), count + 1)
+            | take() -> Pair(Reading(sensor = count, value = 1.0), count + 1)
             end
     in
     Test.equal(calls, ~expected = Pair(False, 2))

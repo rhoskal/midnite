@@ -23,10 +23,8 @@ fun first_difference() =
 
         observed =
             handle Table.each([2, 4, 5, 7], even) with seen = []
-            | visit(n) ->
-                Pair(Unit, n :: seen)
+            | visit(n) -> Pair(Unit, n :: seen)
             end
-
         mismatch =
             Test.Different(
                 actual = Table.Row(index = 2, input = 5, output = 1),

@@ -56,11 +56,8 @@ v2026f = Release2026f
 ## ```
 fun version(rules : Snapshot) : String =
     match rules with
-    | Release2026c ->
-        "2026c"
-
-    | Release2026f ->
-        "2026f"
+    | Release2026c -> "2026c"
+    | Release2026f -> "2026f"
     end
 
 
@@ -84,13 +81,10 @@ type Span = Span(Int, Int)
 
 fun expand(remaining : List<Span>, ~start : Int, ~taken : List<Period>) : List<Period> =
     match remaining with
-    | [] ->
-        List.reverse(taken)
-
+    | [] -> List.reverse(taken)
     | Span(length, offset_seconds) :: rest ->
         let
             stop = start + length
-
             period = Period(start, stop, offset_seconds)
         in
         expand(rest, ~start = stop, ~taken = period :: taken)

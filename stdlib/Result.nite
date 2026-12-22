@@ -30,11 +30,8 @@ type Result<value, error> =
 ## ```
 fun with_default(result : Result<a, error>, ~fallback : a) : a =
     match result with
-    | Ok(value) ->
-        value
-
-    | Err(_) ->
-        fallback
+    | Ok(value) -> value
+    | Err(_) -> fallback
     end
 
 
@@ -46,11 +43,8 @@ fun with_default(result : Result<a, error>, ~fallback : a) : a =
 ## ```
 fun map(result : Result<a, error>, f : (a) uses e -> b) uses e : Result<b, error> =
     match result with
-    | Ok(value) ->
-        Ok(f(value))
-
-    | Err(error) ->
-        Err(error)
+    | Ok(value) -> Ok(f(value))
+    | Err(error) -> Err(error)
     end
 
 
@@ -70,11 +64,8 @@ fun and_then(
     f : (a) uses e -> Result<b, error>
 ) uses e : Result<b, error> =
     match result with
-    | Ok(value) ->
-        f(value)
-
-    | Err(error) ->
-        Err(error)
+    | Ok(value) -> f(value)
+    | Err(error) -> Err(error)
     end
 
 
@@ -89,9 +80,6 @@ fun map_error(
     f : (a) uses e -> b
 ) uses e : Result<value, b> =
     match result with
-    | Ok(value) ->
-        Ok(value)
-
-    | Err(error) ->
-        Err(f(error))
+    | Ok(value) -> Ok(value)
+    | Err(error) -> Err(f(error))
     end

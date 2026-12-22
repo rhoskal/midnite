@@ -48,9 +48,7 @@ fun reading(date, time) =
 
 fun project(id, text, ~expected) =
     match Timestamp.parse(text) with
-    | Err(_) ->
-        Test.Fail("invalid instant: " <> text)
-
+    | Err(_) -> Test.Fail("invalid instant: " <> text)
     | Ok(instant) ->
         lookup(id)
         |> Result.and_then(fn (zone) -> TimeZone.to_local(instant, ~zone))
@@ -68,14 +66,9 @@ type Hit = Hit(utc : String, local : Result<String, TimeZone.Error>)
 
 fun instants(answer) =
     match answer with
-    | TimeZone.Gap ->
-        []
-
-    | TimeZone.Unique(only) ->
-        [only]
-
-    | TimeZone.Ambiguous(earlier, later) ->
-        [earlier, later]
+    | TimeZone.Gap -> []
+    | TimeZone.Unique(only) -> [only]
+    | TimeZone.Ambiguous(earlier, later) -> [earlier, later]
     end
 
 
@@ -107,9 +100,7 @@ fun resolve(candidate, day, clock, ~expected) =
         |> Test.equal(
             ~expected = Result.map(expected, fn (times) -> List.map(times, back))
         )
-
-    | _ ->
-        Test.Fail("invalid local reading: " <> day <> " " <> clock)
+    | _ -> Test.Fail("invalid local reading: " <> day <> " " <> clock)
     end
 
 
@@ -140,7 +131,6 @@ fun distinct_link() =
         fun distinct() =
             let
                 Ok(zone) <- lookup(ny)
-
                 Ok(link) <- lookup("US/Eastern")
             in
             Ok(zone /= link)
@@ -150,11 +140,8 @@ fun distinct_link() =
 
 fun repeat_lookup() =
     match lookup(ny) with
-    | Err(_) ->
-        Test.Fail("could not look up " <> ny)
-
-    | Ok(zone) ->
-        Test.equal(lookup(ny), ~expected = Ok(zone))
+    | Err(_) -> Test.Fail("could not look up " <> ny)
+    | Ok(zone) -> Test.equal(lookup(ny), ~expected = Ok(zone))
     end
 
 

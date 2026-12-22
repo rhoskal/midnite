@@ -60,10 +60,8 @@ nanoseconds_per_second = 1_000_000_000
 fun number(digits : List<Char>) : Result<Int, Error> =
     if List.empty?(digits) or not List.all?(digits, Char.digit?) then
         Err(InvalidFormat)
-
     else if List.length(digits) > 9 then
         Err(UnsupportedPrecision)
-
     else
         let
             fun append(n, digit) =
@@ -74,40 +72,30 @@ fun number(digits : List<Char>) : Result<Int, Error> =
 
 fun fraction(chars : List<Char>) : Result<Int, Error> =
     match chars with
-    | [] ->
-        Ok(0)
-
+    | [] -> Ok(0)
     | '.' :: digits ->
         let
             Ok(value) <- number(digits)
         in
         Ok(value * 10 ^ (9 - List.length(digits)))
-
-    | _ ->
-        Err(InvalidFormat)
+    | _ -> Err(InvalidFormat)
     end
 
 
 # The part after hh:mm, in nanoseconds.
 fun seconds(chars : List<Char>) : Result<Int, Error> =
     match chars with
-    | [] ->
-        Ok(0)
-
+    | [] -> Ok(0)
     | ':' :: s1 :: s2 :: rest ->
         let
             Ok(second) <- number([s1, s2])
-
             Ok(nanoseconds) <- fraction(rest)
         in
         if second >= 60 then
             Err(InvalidTime)
-
         else
             Ok(second * nanoseconds_per_second + nanoseconds)
-
-    | _ ->
-        Err(InvalidFormat)
+    | _ -> Err(InvalidFormat)
     end
 
 
@@ -135,14 +123,11 @@ fun parse(text : String) : Result<Time, Error> =
     | h1 :: h2 :: ':' :: m1 :: m2 :: rest ->
         let
             Ok(hour) <- number([h1, h2])
-
             Ok(minute) <- number([m1, m2])
-
             Ok(remainder) <- seconds(rest)
         in
         if hour >= 24 or minute >= 60 then
             Err(InvalidTime)
-
         else
             let
                 whole_minutes = hour * 60 + minute
@@ -153,9 +138,7 @@ fun parse(text : String) : Result<Time, Error> =
                         whole_minutes * 60 * nanoseconds_per_second + remainder
                 )
             )
-
-    | _ ->
-        Err(InvalidFormat)
+    | _ -> Err(InvalidFormat)
     end
 
 
@@ -206,7 +189,6 @@ fun before?(time : Time, ~other : Time) : Bool =
 fun from_nanoseconds(nanoseconds : Int) : Result<Time, Error> =
     if nanoseconds < 0 or nanoseconds >= 86_400 * nanoseconds_per_second then
         Err(InvalidTime)
-
     else
         Ok(Time(nanoseconds))
 
