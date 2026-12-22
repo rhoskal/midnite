@@ -24,7 +24,12 @@ let piece (item : Source.item) =
     | notes ->
         let note acc (n : Source.note) =
           let gap = if n.blank then paragraph else line in
-          D.(acc ^^ gap ^^ if n.doc then margin n.text else text n.text)
+          let comment =
+            match n.text with
+            | Plain text -> D.text text
+            | Docs { align; lines } -> D.block ~align lines
+          in
+          D.(acc ^^ gap ^^ comment)
         in
         let gap = if item.separated then paragraph else line in
         Some D.(List.fold_left note empty notes ^^ gap)

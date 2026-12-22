@@ -2,9 +2,15 @@
 
 open Frontend
 
-type note = { blank : bool; doc : bool; text : string }
-(** A standalone comment or a whole doc block including its left margin. [blank]
-    records an empty line above it. *)
+type comment =
+  | Plain of string
+  | Docs of { align : bool; lines : string list }
+      (** Documentation lines start at [##] when they can align with the
+          declaration. Otherwise they include their original margins. *)
+
+type note = { blank : bool; text : comment }
+(** A standalone comment or a whole doc block. [blank] records an empty line
+    above it. *)
 
 type item = {
   token : Token.token;
@@ -27,5 +33,6 @@ val parse : filename:string -> string -> (t, Common.Diagnostics.t) result
     type, keeping comments before the first constructor before its bar. *)
 
 val same_spelling : t -> t -> bool
-(** Compare token bytes, order, comment gaps and roles, and raw documentation.
-    The second source must actually contain any required initial bars. *)
+(** Compare token bytes, order, comment gaps and roles, and documentation
+    including protected margins. The second source must actually contain any
+    required initial bars. *)

@@ -15,8 +15,9 @@ val empty : t
 val text : string -> t
 (** A token or comment. Interior lines, if any, are verbatim. *)
 
-val margin : string -> t
-(** A documentation block, including its original left margin. *)
+val block : align:bool -> string list -> t
+(** Whole lines split at LF, followed by a required break. With [align], indent
+    each line at the current nesting; otherwise keep its own margin. *)
 
 val trailing : string -> t
 (** A suffix with its own line ending. Its length never forces a break in the

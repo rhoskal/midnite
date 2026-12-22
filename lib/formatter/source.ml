@@ -1,7 +1,8 @@
 open Common
 open Frontend
 
-type note = { blank : bool; doc : bool; text : string }
+type comment = Plain of string | Docs of { align : bool; lines : string list }
+type note = { blank : bool; text : comment }
 
 type item = {
   token : Token.token;
@@ -43,24 +44,37 @@ let utf8 ~filename source =
   in
   if not (String.is_valid_utf_8 source) then loop 0 1 1
 
-(* The column of a ## inside a multiline example is significant. The lexer
-   supplies the extent of each line's text, not its leading or trailing
-   blanks. Keep the entire block, including interior line endings. *)
-let doc_block source (first : Lexer.doc_line) (last : Lexer.doc_line) =
-  let start =
-    match String.rindex_from_opt source first.location.span.start '\n' with
-    | None -> 0
-    | Some i -> i + 1
+(* Shifting all markers by the same amount preserves the indentation of a
+   multiline string relative to its closing quotes. With uneven margins and
+   a possible opening delimiter, keep the original columns instead. *)
+let doc_block source (first : Lexer.doc_line) rest =
+  let same_column (line : Lexer.doc_line) =
+    line.location.position.column = first.location.position.column
   in
-  let finish =
-    match String.index_from_opt source last.location.span.stop '\n' with
-    | Some i -> i
-    | None -> String.length source
+  let opens_string (line : Lexer.doc_line) =
+    String.ends_with ~suffix:"\"\"\"" line.text
   in
-  let finish =
-    if finish > start && source.[finish - 1] = '\r' then finish - 1 else finish
+  let docs = first :: rest in
+  let align =
+    List.for_all same_column rest || not (List.exists opens_string docs)
   in
-  String.sub source start (finish - start)
+  let last = List.fold_left (fun _ line -> line) first rest in
+  (* Every doc line precedes a declaration. Keep trailing blanks and interior
+     line endings from the source, not the lexer's trimmed text. *)
+  let row (line : Lexer.doc_line) =
+    let { Location.span; position; _ } = line.location in
+    let start =
+      if align then span.start else span.start - (position.column - 1)
+    in
+    let stop = String.index_from source span.stop '\n' in
+    let stop =
+      if position.line = last.location.position.line && source.[stop - 1] = '\r'
+      then stop - 1
+      else stop
+    in
+    String.sub source start (stop - start)
+  in
+  (last.location.position.line, Docs { align; lines = List.map row docs })
 
 let split (written : Parser.written) =
   match written.comments with
@@ -71,17 +85,16 @@ let item source previous (written : Parser.written) trailing =
   let _, leading = split written in
   let note previous (comment : Lexer.comment) =
     let line = comment.location.position.line in
-    (line, { blank = line > previous + 1; doc = false; text = comment.text })
+    (line, { blank = line > previous + 1; text = Plain comment.text })
   in
   let previous, leading = List.fold_left_map note previous leading in
   let previous, leading =
     match written.docs with
     | [] -> (previous, leading)
     | first :: rest ->
-        let last = List.fold_left (fun _ line -> line) first rest in
         let blank = first.location.position.line > previous + 1 in
-        let doc = { blank; doc = true; text = doc_block source first last } in
-        (last.location.position.line, leading @ [ doc ])
+        let last, text = doc_block source first rest in
+        (last, leading @ [ { blank; text } ])
   in
   let token = written.token in
   let separated = token.location.position.line > previous + 1 in
@@ -134,7 +147,7 @@ let parse ~filename source =
   Ok (collect source program tokens)
 
 let same_spelling original candidate =
-  let same_note a b = a.doc = b.doc && a.text = b.text in
+  let same_note a b = a.text = b.text in
   let same_item a b =
     a.token.kind = b.token.kind
     && a.token.lexeme = b.token.lexeme

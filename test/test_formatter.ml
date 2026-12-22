@@ -400,7 +400,60 @@ fun f(x) =
 # still here
 |}
 
+let doc_margins () =
+  expect
+    {|  ## Read the arguments.
+effect Arguments =
+  ## The arguments in order.
+  ##
+  ## ```
+  ## handle Cli.arguments() with
+  ##   | Cli.arguments() -> ["--name", "Ada"]
+  ##   end == ["--name", "Ada"]
+  ## ```
+    fun arguments() : List<String>
+end
+constraint Code<a> =
+## Encode a value.
+      ##   Keep this indentation.
+fun encode(value:a):String
+end|}
+    {|## Read the arguments.
+effect Arguments =
+    ## The arguments in order.
+    ##
+    ## ```
+    ## handle Cli.arguments() with
+    ##   | Cli.arguments() -> ["--name", "Ada"]
+    ##   end == ["--name", "Ada"]
+    ## ```
+    fun arguments() : List<String>
+end
+
+
+constraint Code<a> =
+    ## Encode a value.
+    ##   Keep this indentation.
+    fun encode(value : a) : String
+end
+|};
+  expect "\t## Text.  \r\n ##\r\n  ## More.\t\r\nx=1"
+    "## Text.  \r\n##\r\n## More.\t\r\nx = 1\r\n"
+
 let protected_text () =
+  let uniform =
+    [
+      "## A page.";
+      "## ```";
+      {|## """|};
+      "##   leaf";
+      {|##   """ == "leaf"|};
+      "## ```";
+    ]
+  in
+  expect
+    ("  " ^ String.concat "\n  " uniform ^ "\ntext=1")
+    (String.concat "\n" uniform ^ "\ntext = 1\n");
   let docs =
     "  ## An example.  \r\n\
      ## ```\r\n\
@@ -480,7 +533,23 @@ let refuse () =
       ("a=1 # hi", "a = 1\n# hi\n");
       ("a=[1, # first\n2]", "a =\n    [ 1 # first\n    , 2\n    ]\n");
       ("a=1 type T=T", "type T = T\n\n\na = 1\n");
-      ("  ## Text.\nx=1", "## Text.\nx = 1\n");
+      ("  ## Text.  \nx=1", "## Text.\nx = 1\n");
+      ( {|## A page.
+## ```
+## """
+  ##   leaf
+##   """ == "  leaf"
+## ```
+x=1|},
+        {|## A page.
+## ```
+## """
+##   leaf
+##   """ == "  leaf"
+## ```
+x = 1
+|}
+      );
       ("type T=|A|B", "type T =\n    A\n    | B\n");
     ];
   List.iter
@@ -586,6 +655,7 @@ let () =
       ( "safety",
         [
           test "comments" comments;
+          test "doc comments follow their declaration" doc_margins;
           test "verbatim regions" protected_text;
           test "refuse unsafe output" refuse;
           test "legal token gaps" variants;

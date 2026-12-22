@@ -10,7 +10,8 @@ type t = { shape : shape; flat : int; prefix : int; whole : bool }
 
 and shape =
   | Empty
-  | Text of { bytes : string; margin : bool; last : int }
+  | Text of { bytes : string; last : int }
+  | Block of { align : bool; rows : string list }
   | Space
   | Lines of int
   | Join of t * t
@@ -25,10 +26,10 @@ let empty = single Empty 0
 let space = single Space 1
 let lines n = { shape = Lines n; flat = overflow; prefix = 0; whole = false }
 
-let literal ~margin bytes =
+let text bytes =
   let rec measure i first column =
     if i = String.length bytes then
-      let shape = Text { bytes; margin; last = column } in
+      let shape = Text { bytes; last = column } in
       match first with
       | None -> single shape (min overflow column)
       | Some prefix -> { shape; flat = overflow; prefix; whole = false }
@@ -41,8 +42,8 @@ let literal ~margin bytes =
   in
   if bytes = "" then empty else measure 0 None 0
 
-let text = literal ~margin:false
-let margin = literal ~margin:true
+let block ~align rows =
+  { shape = Block { align; rows }; flat = overflow; prefix = 0; whole = false }
 
 let ( ^^ ) a b =
   match (a.shape, b.shape) with
@@ -106,10 +107,17 @@ let render ~newline doc =
         | Lines n ->
             pending := max !pending n;
             draw rest
-        | Text { bytes; margin; last } ->
-            flush (if margin then 0 else indent);
+        | Text { bytes; last } ->
+            flush indent;
             Buffer.add_string out bytes;
             column := if d.whole then !column + last else last;
+            draw rest
+        | Block { align; rows } ->
+            let indent = if align then indent else 0 in
+            flush indent;
+            let between = "\n" ^ String.make indent ' ' in
+            Buffer.add_string out (String.concat between rows);
+            pending := 1;
             draw rest
         | Join (left, right) ->
             let after =

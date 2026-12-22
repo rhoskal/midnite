@@ -1155,7 +1155,7 @@ module Margin exposing (text)
 text = "  leaf"
 ````
 
-Moving that `##` to column one, **without changing any text after it**, makes the example fail: the left side becomes `"leaf"`. The example reader preserves source columns; the closing quotes set the amount of indent removed. Comparing just the doc strings in the AST would miss this. Keep the original lines of a `##` block together, directly above its owner, including their margins. Don't format Markdown or example code inside them.
+Moving that `##` to column one, **without changing any text after it**, makes the example fail: the left side becomes `"leaf"`. The example reader preserves source columns; the closing quotes set the amount of indent removed. Comparing just the doc strings in the AST would miss this. Normally the formatter aligns every `##` with its declaration. Here the markers start in different columns and a line could open a multiline string, so it keeps the original margins. In either case, everything from `##` onwards stays as written.
 
 Likewise, in a program, the lines from the opening `"""` through the closing `"""` are one literal, including indentation, escapes, empty lines and apparent comments. Prefer an occasional odd margin to silently changing a string. Format around that token.
 
