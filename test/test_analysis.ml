@@ -34,12 +34,12 @@ let program (snapshot : Analysis.t) =
   match snapshot.result with
   | Ok program -> program
   | Error (Diagnostic d) -> fail d.message
-  | Error (Input message) -> fail message
+  | Error (Input { message; _ }) -> fail message
 
 let diagnostic (snapshot : Analysis.t) =
   match snapshot.result with
   | Error (Diagnostic d) -> d
-  | Error (Input message) -> fail message
+  | Error (Input { message; _ }) -> fail message
   | Ok _ -> fail "expected a diagnostic"
 
 let check_main snapshot =
@@ -231,10 +231,106 @@ let test_standard_source () =
   check (list string) "library files need no read" [ main; shape ]
     snapshot.reads
 
+let library_root = "/work/stdlib"
+let list_path = library_root ^ "/List.nite"
+let decode_path = library_root ^ "/Json.Decode.nite"
+
+let library_files =
+  let list = "# π😀\r\nmodule List exposing (one)\r\n" in
+  let decode =
+    "module Json.Decode exposing (two)\nimport List\ntwo = 1 + List.one"
+  in
+  let library = [ ("List", list ^ "\none = 1"); ("Json.Decode", decode) ] in
+  let files : Loader.files =
+    {
+      list =
+        (fun dir ->
+          if dir = library_root then
+            [ "List.nite"; "List.nite.inc"; "Json.Decode.nite" ]
+          else []);
+      read =
+        (fun path ->
+          if path = list_path then Ok list
+          else if path = list_path ^ ".inc" then Ok "one = 1"
+          else if path = decode_path then Ok decode
+          else failf "unexpected library read of %s" path);
+    }
+  in
+  (library, files)
+
+let analyze_library unsaved =
+  let library, files = library_files in
+  match Analysis.library_sources ~library ~files ~directory:library_root with
+  | Error message -> fail message
+  | Ok sources -> Analysis.check_library ~sources ~files ~unsaved
+
+let test_library () =
+  let snapshot = analyze_library [] in
+  let modules =
+    List.filter_map
+      (fun (m : Type_checker.checked) -> if m.standard then m.name else None)
+      (program snapshot).modules
+  in
+  check (list string) "library, not application" [ "List"; "Json.Decode" ]
+    modules;
+  check (list string) "every input"
+    [ list_path; list_path ^ ".inc"; decode_path ]
+    snapshot.reads;
+  check (list string) "optional files" [ library_root ] snapshot.listings;
+  check (option string) "combined source"
+    (List.assoc_opt "List" (fst library_files))
+    (snapshot.source "midnite/List.nite");
+  let broken = analyze_library [ (list_path ^ ".inc", "one = 1 + \"é\"") ] in
+  check_location broken "/work/stdlib/List.nite.inc:1:11" "\"é\""
+    (Analysis.location broken (diagnostic broken).location);
+  let changed = analyze_library [ (list_path ^ ".inc", "one = \"one\"") ] in
+  check_location changed "/work/stdlib/Json.Decode.nite:3:11" "List.one"
+    (Analysis.location changed (diagnostic changed).location);
+  check (option string) "earlier table" (Some "one = 1")
+    (snapshot.source (list_path ^ ".inc"))
+
+let test_library_examples () =
+  let doc = "## ```\n## Json.Decode.two == \"2\"\n## ```\n" in
+  let source = "module Json.Decode exposing (two)\n" ^ doc ^ "two = 2" in
+  let bad = analyze_library [ (decode_path, source) ] in
+  let d = diagnostic bad in
+  check_location bad "/work/stdlib/Json.Decode.nite:3:23" "\"2\""
+    (Analysis.location bad d.location);
+  let valid =
+    analyze_library
+      [
+        ( decode_path,
+          "module Json.Decode exposing (two)\ntwo = 2\nfun unused(n) = 0" );
+      ]
+  in
+  match Analysis.lint valid with
+  | Ok [ { rule = Unused_parameter; diagnostic } ] ->
+      check_location valid "/work/stdlib/Json.Decode.nite:3:12" "n"
+        (Analysis.location valid diagnostic.location)
+  | _ -> fail "lint the module, not the synthetic client"
+
+let test_embedded_docs () =
+  let snapshot =
+    analyze ~unsaved:[ (list_path, "module List exposing (broken)") ] main
+  in
+  check_main snapshot;
+  let list =
+    List.find
+      (fun (m : Type_checker.checked) -> m.standard && m.name = Some "List")
+      (program snapshot).modules
+  in
+  let doc = List.assoc "map" list.docs in
+  check string "embedded doc, not a local link" "midnite/List.nite"
+    (Analysis.location snapshot doc.location).filename;
+  check (option string) "no source override"
+    (List.assoc_opt "List" Standard_library.modules)
+    (snapshot.source doc.location.filename)
+
 let test_missing_entry () =
   let snapshot = analyze ~files:empty main in
   (match snapshot.result with
-  | Error (Input message) ->
+  | Error (Input { path; message }) ->
+      check string "unreadable path" main path;
       check string "reason" "No such file or directory" message
   | _ -> fail "expected an input failure");
   check string "entry" main snapshot.entry;
@@ -267,6 +363,13 @@ let () =
           test_case "a shared directory is listed once" `Quick
             test_shared_directory;
           test_case "only tests can import from both trees" `Quick test_roots;
+        ] );
+      ( "standard library",
+        [
+          test_case "physical modules and generated tables" `Quick test_library;
+          test_case "examples and lint" `Quick test_library_examples;
+          test_case "applications keep the embedded docs" `Quick
+            test_embedded_docs;
         ] );
       ( "failures",
         [

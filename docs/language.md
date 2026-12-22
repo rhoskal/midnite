@@ -55,6 +55,10 @@ If your editor watches project files, changes to unopened imports count too.
 Each check reports the first compiler error or, if the file passes, its lint
 warnings. It never runs your code.
 
+Applications always use the compiler's embedded standard library. If you're
+[editing the library itself](../README.md#editing-the-standard-library), you
+can opt into checking its sources and doc examples separately.
+
 Indentation and line breaks don't group expressions. `#` starts a comment
 to the end of the line. A [doc comment](#doc-comments)
 starts with `##` and belongs directly above a declaration.

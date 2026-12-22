@@ -37,7 +37,7 @@
 (test
  (name test_live)
  (modules test_live)
- (libraries frontend standard_library midnite_lsp lsp alcotest))
+ (libraries frontend standard_library analysis midnite_lsp lsp alcotest))
 
 (test
  (name test_formatter)
@@ -79,6 +79,11 @@
   %{bin:midnite}
   %{project_root}/docs/library/index.md
   (glob_files %{project_root}/stdlib/*.nite)))
+
+(cram
+ (applies_to lsp)
+ (deps
+  (glob_files %{project_root}/stdlib/*.nite.inc)))
 
 (cram
  (applies_to formatter)

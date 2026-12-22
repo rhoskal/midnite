@@ -4,18 +4,36 @@ open Common
 open Frontend
 open Semantics
 
+type library_sources
+(** The physical sources of the standard modules known to this compiler. *)
+
+val library_sources :
+  library:(string * string) list ->
+  files:Loader.files ->
+  directory:string ->
+  (library_sources, string) result
+(** Require all the modules of [library] under [directory], with their exact
+    names. Dots in a standard module name are part of its filename. *)
+
+val in_library : library_sources -> string -> bool
+(** True only for a known module or its optional generated table, directly in
+    the configured directory. *)
+
 type error =
-  | Input of string  (** The entry could not be read. *)
+  | Input of { path : string; message : string }
+      (** The entry or one of the files that make up the library could not be
+          read. *)
   | Diagnostic of Diagnostics.t
       (** A problem loading or checking the program. An unreadable import is
           reported at the import, as for any other loader diagnostic. *)
 
 type t = private {
-  entry : string;
+  entry : string;  (** The file checked, or the standard library directory. *)
+  library_sources : library_sources option;
   result : (Type_checker.program, error) result;
   reads : string list;
-      (** File paths requested, starting with the entry. Includes unsaved files
-          and failed reads, but not the embedded library. *)
+      (** File paths requested, in order. Includes unsaved files and failed
+          reads, but not the embedded library. *)
   listings : string list;
       (** Directories consulted, including those where an import was missing. *)
   source : string -> string option;
@@ -40,6 +58,21 @@ val check :
     directory, with exact case and no aliases such as [..]. Paths are not
     resolved through the file system. *)
 
+val check_library :
+  sources:library_sources ->
+  files:Loader.files ->
+  unsaved:(string * string) list ->
+  t
+(** Check the library as a single program, including the types of its doc
+    examples. Nothing is run. The same unsaved overlay applies to modules and
+    their optional [.nite.inc] files. This never changes what {!check} uses. *)
+
+val location : t -> Location.t -> Location.t
+(** Translate a compiler location back to a physical library source or table for
+    {!check_library}. For ordinary programs, embedded library locations stay
+    synthetic and their documentation remains available in [result]. *)
+
 val lint : t -> (Lint.finding list, error) result
-(** Lint just the checked entry, not its imports. If checking failed, return the
+(** Lint just the checked entry, not its imports. For {!check_library}, lint the
+    standard modules, not their synthetic client. If checking failed, return the
     original error instead of lint findings. *)

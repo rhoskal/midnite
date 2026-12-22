@@ -120,18 +120,45 @@ let listed = function
    capitalised name. *)
 let is_module_name stem = stem <> "" && String.capitalize_ascii stem = stem
 
+(* How to make a header agree with its file. In the standard library a dot
+   belongs to the filename; elsewhere it stands for a directory. *)
+let header_hint ~standard ~stem name =
+  if standard then
+    Printf.sprintf
+      "write `module %s`: a standard module has the name of its file, dots \
+       included"
+      stem
+  else
+    let reason, action =
+      if String.contains stem '.' || String.contains name '.' then
+        ( "a module has the name of its file, after the names of the \
+           directories it is in",
+          "move" )
+      else ("a module has the name of its file", "rename")
+    in
+    let rename =
+      Printf.sprintf "%s the file to `%s`" action (module_path name)
+    in
+    let fix =
+      if List.for_all is_module_name (parts stem) then
+        Printf.sprintf "write `module %s`, or %s" stem rename
+      else rename
+    in
+    reason ^ ": " ^ fix
+
+let start_of_file filename : Location.t =
+  {
+    filename;
+    span = { start = 0; stop = 0 };
+    position = { line = 1; column = 1 };
+  }
+
 (* The default imports of a file of the program: the ones of {!defaults}
    that the library has, with every type they list and its constructors.
    Nothing in the source says them, so their locations point at the start of
    the file. *)
 let default_imports ~library path : Ast.import list =
-  let nowhere : Location.t =
-    {
-      filename = path;
-      span = { start = 0; stop = 0 };
-      position = { line = 1; column = 1 };
-    }
-  in
+  let nowhere = start_of_file path in
   List.filter_map
     (fun (module_name, types) ->
       if List.mem_assoc module_name library then
@@ -450,33 +477,22 @@ let load ~library ~files ~path ~source =
           "only the standard library can declare a foreign function"
     | _ -> ());
     (match (program.header, imported_at) with
+    | None, Some _ when standard ->
+        (* The importing file can be a synthetic client of the library. *)
+        Diagnostics.fail (start_of_file path)
+          ~hint:
+            (Printf.sprintf "start this file with `module %s exposing (…)`" stem)
+          "a standard library module needs a header"
     | None, Some import -> has_no_header path import
     | None, None -> ()
     | Some header, _ ->
         let name = header.module_name in
-        if name.node <> stem then begin
-          let in_directories =
-            String.contains stem '.' || String.contains name.node '.'
-          in
+        if name.node <> stem then
           Diagnostics.fail name.location
-            ~hint:
-              (Printf.sprintf "%s: %s"
-                 (if in_directories then
-                    "a module has the name of its file, after the names of the \
-                     directories it is in"
-                  else "a module has the name of its file")
-                 (let rename =
-                    Printf.sprintf "%s the file to `%s`"
-                      (if in_directories then "move" else "rename")
-                      (module_path name.node)
-                  in
-                  if List.for_all is_module_name (parts stem) then
-                    Printf.sprintf "write `module %s`, or %s" stem rename
-                  else rename))
+            ~hint:(header_hint ~standard ~stem name.node)
             (Printf.sprintf
                "this header names the module `%s`, but the file is `%s`"
-               name.node file)
-        end;
+               name.node file);
         if List.mem (List.hd (parts name.node)) reserved && not standard then
           kept_for_the_library name;
         if origin = Test && imported_at = None then

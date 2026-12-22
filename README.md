@@ -56,3 +56,29 @@ and [file permissions](docs/language.md#files-and-permissions).
   sets its own seed and sample count, so `--exact` replays the same cases.
 - `just run test --library` runs the examples in the standard library's docs.
 - `just run test test/testing.t --verbose` runs the [sample timer's tests](test/testing.t/test/Integration/CommandTest.nite).
+
+### Editing the standard library
+
+To check changes in `stdlib/` as you type, set the `midnite lsp` initialization
+option `standardLibrarySources` to the directory containing this compiler's
+standard modules. Use an absolute path or one relative to the workspace root.
+In Zed, open the compiler repository and merge this into its **project**
+settings (`.zed/settings.json`), then restart the language server:
+
+```json
+{
+  "lsp": {
+    "midnite": {
+      "initialization_options": { "standardLibrarySources": "stdlib" }
+    }
+  }
+}
+```
+
+The directory must contain this compiler's standard modules, including
+`Json.Decode.nite` with the dot. While any of them is open, the server checks
+the whole library, including unsaved edits and generated `.nite.inc` files.
+It checks the types of doc examples without running them.
+
+Applications and tests still use the embedded library. To use your library
+changes in them, save the files, run `just build` and restart the server.

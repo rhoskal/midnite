@@ -5,7 +5,7 @@ type session = { documents : Documents.t; worker : Worker.t }
 
 type state =
   | Before_initialize
-  | Initializing of ClientCapabilities.t
+  | Initializing of ClientCapabilities.t * Analysis.library_sources option
   | Ready of session
   | Shut_down
 
@@ -36,6 +36,51 @@ let decode (request : Jsonrpc.Request.t) =
         { request with params = Some (`Assoc fields) }
   | _ -> Lsp.Client_request.of_jsonrpc request
 
+(* This is an explicit compiler-development option, not project discovery.
+   A relative directory belongs to the client's workspace, never the server's
+   working directory. Keep the client's spelling through symlinks. *)
+let library_sources ~library ~files (params : InitializeParams.t) =
+  let configured =
+    match params.initializationOptions with
+    | Some (`Assoc fields) -> List.assoc_opt "standardLibrarySources" fields
+    | _ -> None
+  in
+  let invalid reason =
+    Error ("initializationOptions.standardLibrarySources " ^ reason)
+  in
+  match configured with
+  | None | Some `Null -> Ok None
+  | Some (`String path) when path <> "" && not (String.contains path '\000')
+    -> (
+      let absolute =
+        if not (Filename.is_relative path) then Some path
+        else
+          match (params.rootUri, params.workspaceFolders) with
+          | Some uri, _ | None, Some (Some [ { uri; _ } ]) ->
+              Option.map
+                (fun root -> Filename.concat root path)
+                (Documents.local_path uri)
+          | _ -> None
+      in
+      let step dir = function
+        | "" | "." -> dir
+        | name -> Filename.concat dir name
+      in
+      match absolute with
+      | None ->
+          invalid
+            "must be an absolute path when the client has no local workspace \
+             root"
+      | Some absolute ->
+          let parts = String.split_on_char '/' absolute in
+          if List.mem ".." parts then
+            invalid "must not contain `..`; use an absolute path instead"
+          else
+            let directory = List.fold_left step Filename.dir_sep parts in
+            Result.map Option.some
+              (Analysis.library_sources ~library ~files ~directory))
+  | _ -> invalid "must be a directory path"
+
 (* The formatter verifies the whole result and owns whitespace, including
    significant spaces in strings. Never apply the client's generic trimming. *)
 let format documents uri =
@@ -52,7 +97,7 @@ let format documents uri =
       in
       Some [ TextEdit.create ~range ~newText ]
 
-let request state (request : Jsonrpc.Request.t) =
+let request ~library ~files state (request : Jsonrpc.Request.t) =
   let open Jsonrpc.Response in
   let reject code message =
     (state, error request.id (Error.make ~code ~message ()))
@@ -68,10 +113,16 @@ let request state (request : Jsonrpc.Request.t) =
       match decode request with
       | Error _ ->
           reject InvalidParams ("Invalid parameters for " ^ request.method_)
-      | Ok (E (Initialize params as method_)) ->
-          if state = Before_initialize then
-            reply (Initializing params.capabilities) method_ initialize
-          else reject InvalidRequest "The server is already initialized"
+      | Ok (E (Initialize params as method_)) -> (
+          if state <> Before_initialize then
+            reject InvalidRequest "The server is already initialized"
+          else
+            match library_sources ~library ~files params with
+            | Error message -> reject InvalidParams message
+            | Ok sources ->
+                reply
+                  (Initializing (params.capabilities, sources))
+                  method_ initialize)
       | Ok (E Shutdown) ->
           (match state with Ready s -> Worker.cancel s.worker | _ -> ());
           reply Shut_down Shutdown ()
@@ -84,19 +135,23 @@ let request state (request : Jsonrpc.Request.t) =
       | Ok _ -> reject MethodNotFound ("Unsupported method: " ^ request.method_)
       )
 
-let watch (client : ClientCapabilities.t) =
+let watch ~sources (client : ClientCapabilities.t) =
   match client.workspace with
   | Some
       { didChangeWatchedFiles = Some { dynamicRegistration = Some true; _ }; _ }
     ->
-      let watcher =
-        FileSystemWatcher.create
-          ~globPattern:(`Pattern ("**/*" ^ Frontend.Loader.extension))
-          ()
+      let watcher pattern =
+        FileSystemWatcher.create ~globPattern:(`Pattern pattern) ()
+      in
+      let pattern = "**/*" ^ Frontend.Loader.extension in
+      let watchers =
+        match sources with
+        | None -> [ watcher pattern ]
+        | Some _ ->
+            [ watcher pattern; watcher (Frontend.Library_source.table pattern) ]
       in
       let registerOptions =
-        DidChangeWatchedFilesRegistrationOptions.yojson_of_t
-          { watchers = [ watcher ] }
+        DidChangeWatchedFilesRegistrationOptions.yojson_of_t { watchers }
       in
       let id = "midnite.files" in
       let registration =
@@ -131,16 +186,17 @@ let run ~library ~files ~input ~output =
     match Wire.read input with
     | None -> Ok Normal
     | Some (Request message) ->
-        let state, response = request state message in
+        let state, response = request ~library ~files state message in
         send (Response response);
         loop state
     | Some (Notification message) -> (
         match (state, message.method_) with
         | Shut_down, "exit" -> Ok Normal
         | _, "exit" -> Ok Exit_without_shutdown
-        | Initializing client, "initialized" ->
-            Option.iter (fun r -> send (Request r)) (watch client);
-            Worker.with_worker ~library ~files ~client ~publish (fun worker ->
+        | Initializing (client, sources), "initialized" ->
+            Option.iter (fun r -> send (Request r)) (watch ~sources client);
+            Worker.with_worker ?sources ~library ~files ~client ~publish
+              (fun worker ->
                 loop (Ready { documents = Documents.empty; worker }))
         | Ready session, _ -> loop (Ready (synchronize session message))
         | _ -> loop state)

@@ -4,6 +4,7 @@
 type t
 
 val with_worker :
+  ?sources:Analysis.library_sources ->
   library:(string * string) list ->
   files:Frontend.Loader.files ->
   client:Lsp.Types.ClientCapabilities.t ->

@@ -2,7 +2,9 @@
 
 type t
 
-val empty : t
+val create : ?sources:Analysis.library_sources -> unit -> t
+(** Start with no publications. When supplied, [sources] selects one additional
+    entry for the library while any of its source files are open. *)
 
 val document :
   documents:Documents.t -> Documents.event * Documents.document -> t -> t

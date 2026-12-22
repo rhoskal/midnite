@@ -16,7 +16,8 @@ let files : Frontend.Loader.files =
    In particular the next input can arrive before a worker result is accepted. *)
 type session = { mutable documents : Documents.t; mutable checks : Checks.t }
 
-let session () = { documents = Documents.empty; checks = Checks.empty }
+let session ?sources () =
+  { documents = Documents.empty; checks = Checks.create ?sources () }
 
 let send s notification =
   let message = Lsp.Client_notification.to_jsonrpc notification in
@@ -56,12 +57,8 @@ let job ?(delayed = false) s =
   | Ready _ -> fail "expected a pause before checking"
   | Debounce _ -> fail "expected an immediate check"
 
-let run ?(files = files) job =
-  match
-    Checks.run ~library:Standard_library.modules ~files ~client
-      ~cancelled:(fun () -> false)
-      job
-  with
+let run ?(library = Standard_library.modules) ?(files = files) job =
+  match Checks.run ~library ~files ~client ~cancelled:(fun () -> false) job with
   | Some result -> result
   | None -> fail "unexpected cancellation"
 
@@ -163,6 +160,64 @@ let test_watched () =
   watched s Deleted shape;
   check bool "open text shadows disk" true (Checks.current s.checks pending)
 
+let test_library_entry () =
+  let directory = "/work/core" in
+  let list_path = directory ^ "/List.nite"
+  and decode = directory ^ "/Json.Decode.nite" in
+  let lists value = "module List exposing (one)\none = " ^ value in
+  let decoder =
+    "module Json.Decode exposing (n)\nimport List\nn = 1 + List.one"
+  in
+  let library = [ ("List", lists "1"); ("Json.Decode", decoder) ] in
+  let listed = ref [] in
+  let listing path =
+    listed := path :: !listed;
+    if path = directory then [ "List.nite"; "Json.Decode.nite" ] else []
+  in
+  let files = { files with list = listing } in
+  let sources =
+    match Analysis.library_sources ~library ~files ~directory with
+    | Error message -> fail message
+    | Ok sources -> sources
+  in
+  let s = session ~sources () in
+  let batch ?delayed expected =
+    listed := [];
+    let messages = finish s (run ~library ~files (job ?delayed s)) in
+    check (list string) "checks performed" expected
+      (List.sort String.compare !listed);
+    messages
+  in
+  open_ s list_path (lists "1");
+  open_ s decode decoder;
+  open_ s main "main = 1 + List.one";
+  publications "two modules share one check" []
+    (batch [ directory; "/work/src" ]);
+  edit s list_path 2 (lists "\"one\"");
+  publications "only the physical library sees the change"
+    [ (decode, 1) ]
+    (batch ~delayed:true [ directory ]);
+  edit s main 2 "main = 2 + List.one";
+  publications "application still uses embedded code" []
+    (batch ~delayed:true [ "/work/src" ]);
+  watched s Created (directory ^ "/Other.nite.inc");
+  watched s Created (directory ^ "/Other.nite");
+  check bool "ignore unrelated files beside modules" true
+    (Checks.next s.checks = Idle);
+  watched s Created (list_path ^ ".inc");
+  publications "new table rechecks the library" [] (batch [ directory ]);
+  (* The read of List fails before the checker can read the open decoder.
+     If the client has no watcher, the next edit must still retry List. *)
+  close s list_path;
+  publications "disk read failed"
+    [ (decode, 0); (list_path, 1) ]
+    (batch [ directory ]);
+  let files = { files with read = (fun _ -> Ok (lists "1")) } in
+  edit s decode 2 (decoder ^ "\n");
+  publications "retry all members"
+    [ (list_path, 0) ]
+    (finish s (run ~library ~files (job ~delayed:true s)))
+
 let test_cancel () =
   let s = session () in
   open_ s main "main = 1";
@@ -214,6 +269,8 @@ let () =
           test_case "dependencies and directory lookups" `Quick
             test_affected_entries;
           test_case "watched files and failed reads" `Quick test_watched;
+          test_case "one library check, separate from applications" `Quick
+            test_library_entry;
           test_case "cancel between entries" `Quick test_cancel;
           test_case "release old texts" `Quick test_release;
         ] );

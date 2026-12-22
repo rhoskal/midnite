@@ -13,7 +13,9 @@ let findings ~client (snapshot : Analysis.t) =
     Lsp.Capabilities.publish_diagnostics_related_information_support client
   in
   let ( let* ) = Option.bind in
-  let locate = Documents.location ~source:snapshot.source in
+  let locate at =
+    Documents.location ~source:snapshot.source (Analysis.location snapshot at)
+  in
   let information (item : Common.Diagnostics.related) =
     let* location = locate item.location in
     Some (DiagnosticRelatedInformation.create ~location ~message:item.message)
@@ -39,7 +41,18 @@ let findings ~client (snapshot : Analysis.t) =
     Some (uri, diagnostic)
   in
   match Analysis.lint snapshot with
-  | Error (Input _) -> [] (* Every entry comes from an open buffer. *)
+  | Error (Input { path; _ }) when Filename.is_relative path -> []
+  | Error (Input { path; message }) ->
+      (* A source can disappear from the library while another one is open.
+         There are no source bytes from which to select a range. *)
+      let range =
+        Range.create ~start:Lsp.Position.zero ~end_:Lsp.Position.zero
+      in
+      let diagnostic =
+        Diagnostic.create ~source:"midnite" ~range ~severity:Error
+          ~message:(`String message) ()
+      in
+      [ (Lsp.Uri.of_path path, diagnostic) ]
   | Error (Diagnostic d) -> Option.to_list (convert Error d)
   | Ok warnings ->
       List.filter_map

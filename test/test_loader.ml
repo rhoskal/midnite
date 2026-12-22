@@ -881,6 +881,21 @@ let () =
                "Float.nite:1:8: `Float` is the name of a standard module"
                "Float.nite"
                [ ("Float.nite", "module Float exposing (main)\nmain = 1") ]);
+          test_case
+            "a missing header belongs to the module, not a synthetic import"
+            `Quick
+            (fails_with
+               ~library:[ ("List", "") ]
+               "midnite/List.nite:1:1: a standard library module needs a header"
+               "library.nite"
+               [ ("library.nite", "main = 0") ]);
+          test_case "a dotted name in a flat library directory" `Quick
+            (hints
+               ~library:[ ("Json.Decode", "module Decode exposing (n)\nn = 1") ]
+               "write `module Json.Decode`: a standard module has the name of \
+                its file, dots included"
+               "library.nite"
+               [ ("library.nite", "import Json.Decode\nmain = 0") ]);
           test_case "its files import each other" `Quick
             test_library_files_import_each_other;
           test_case "its files import nothing else" `Quick

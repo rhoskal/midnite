@@ -12,5 +12,6 @@ val run :
   (termination, string) result
 (** Synchronize documents and answer requests in order until exit or EOF. One
     background domain checks programs using [library] and [files] and is joined
-    before returning. Only framed JSON-RPC messages go to [output]. The caller
-    owns both channels. *)
+    before returning. The [standardLibrarySources] initialization option selects
+    a separate library source tree for compiler development. Only framed
+    JSON-RPC messages go to [output]. The caller owns both channels. *)

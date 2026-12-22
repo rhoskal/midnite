@@ -15,6 +15,10 @@ Formatting and shutdown need not wait for a blocked import. Cancel old results.
 
   $ node busy.mjs
 
+Only configured compiler sources are checked as standard library modules.
+
+  $ node library.mjs
+
 Applying formatting edits to the current buffer matches midnite fmt --stdin.
 
   $ node formatting.mjs

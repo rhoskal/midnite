@@ -25,6 +25,12 @@ let cmd =
       `P
         "Format the current document on request, as with $(b,midnite fmt \
          --stdin). Formatting does not require the program to type check.";
+      `P
+        "For compiler development, set \
+         $(b,initializationOptions.standardLibrarySources) to the matching \
+         standard library directory, absolute or relative to the workspace \
+         root. This checks the library and its doc examples separately. \
+         Applications still use the embedded library.";
     ]
   in
   let exits =

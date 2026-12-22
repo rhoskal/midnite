@@ -75,7 +75,7 @@ let work t ~library ~files ~client ~publish =
   in
   loop ()
 
-let with_worker ~library ~files ~client ~publish run =
+let with_worker ?sources ~library ~files ~client ~publish run =
   let reader, writer = Unix.pipe ~cloexec:true () in
   Fun.protect ~finally:(fun () ->
       Unix.close reader;
@@ -88,7 +88,7 @@ let with_worker ~library ~files ~client ~publish run =
       writer;
       signalled = false;
       stopped = false;
-      checks = Checks.empty;
+      checks = Checks.create ?sources ();
     }
   in
   let domain =

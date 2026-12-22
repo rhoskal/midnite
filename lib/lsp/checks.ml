@@ -1,5 +1,14 @@
 open Lsp.Types
-module Entries = Map.Make (String)
+
+(* All the files of the standard library share one compiler invocation, even
+   when several of them are open. Applications always use the embedded copy. *)
+module Entry = struct
+  type t = File of string | Library of Analysis.library_sources
+
+  let compare = Stdlib.compare
+end
+
+module Entries = Map.Make (Entry)
 module Paths = Set.Make (String)
 
 type contribution = {
@@ -14,12 +23,13 @@ type job = {
   generation : int;
   documents : Documents.t;
   unsaved : (string * string) list;
-  entries : string list;
+  entries : Entry.t list;
 }
 
 type plan = Idle | Debounce of job | Ready of job
 
 type t = {
+  sources : Analysis.library_sources option;
   generation : int;
   plan : plan;
   (* Missing entries need checking. Keep the old publications until every
@@ -28,8 +38,9 @@ type t = {
   published : Diagnostics.t;
 }
 
-let empty =
+let create ?sources () =
   {
+    sources;
     generation = 0;
     plan = Idle;
     valid = Entries.empty;
@@ -38,7 +49,14 @@ let empty =
 
 let next t = t.plan
 let current t (job : job) = t.generation = job.generation && t.plan <> Idle
-let midnite path = Filename.check_suffix path Frontend.Loader.extension
+
+let entry t path =
+  match t.sources with
+  | Some sources when Analysis.in_library sources path ->
+      Some (Entry.Library sources)
+  | _ when Filename.check_suffix path Frontend.Loader.extension ->
+      Some (Entry.File path)
+  | _ -> None
 
 (* Adding a new Geometry/Solid/Cube.nite can resolve a lookup that stopped
    at Geometry, without the loader ever having tried to read Cube.nite. *)
@@ -48,23 +66,31 @@ let rec parents directories path =
   else parents (Paths.add parent directories) parent
 
 let unaffected_by paths directories valid =
-  let unaffected _ contribution =
-    not
-      (List.exists (fun path -> Paths.mem path paths) contribution.reads
-      || List.exists
-           (fun dir -> Paths.mem dir directories)
-           contribution.listings)
+  let unaffected entry contribution =
+    match entry with
+    | Entry.Library sources ->
+        (* The inputs are known even if a missing module stopped the check
+           before it reached the file being edited. *)
+        not (Paths.exists (Analysis.in_library sources) paths)
+    | File _ ->
+        not
+          (List.exists (fun path -> Paths.mem path paths) contribution.reads
+          || List.exists
+               (fun dir -> Paths.mem dir directories)
+               contribution.listings)
   in
   Entries.filter unaffected valid
 
 let schedule ~documents ~typing valid t =
-  let unsaved =
-    Documents.unsaved documents |> List.filter (fun (path, _) -> midnite path)
+  let entries, unsaved =
+    Documents.unsaved documents
+    |> List.filter_map (fun ((path, _) as file) ->
+        Option.map (fun key -> (key, file)) (entry t path))
+    |> List.split
   in
   let entries =
-    List.filter_map
-      (fun (path, _) -> if Entries.mem path valid then None else Some path)
-      unsaved
+    List.filter (fun key -> not (Entries.mem key valid)) entries
+    |> List.sort_uniq Entry.compare
   in
   let generation = t.generation + 1 in
   let job = { generation; documents; unsaved; entries } in
@@ -73,7 +99,7 @@ let schedule ~documents ~typing valid t =
 
 let document ~documents (event, (document : Documents.document)) t =
   match document.path with
-  | Some path when midnite path ->
+  | Some path when Option.is_some (entry t path) ->
       let directories =
         match event with
         | Documents.Opened | Closed -> parents Paths.empty path
@@ -87,7 +113,8 @@ let watched ~documents changes t =
   let add (paths, directories) ({ uri; type_ } : FileEvent.t) =
     match Documents.local_path uri with
     | Some path
-      when midnite path && Option.is_none (Documents.find documents uri) ->
+      when Option.is_some (entry t path)
+           && Option.is_none (Documents.find documents uri) ->
         let directories =
           match type_ with
           | Created | Deleted -> parents directories path
@@ -111,7 +138,7 @@ let watched ~documents changes t =
 
 type completion = {
   started : int;
-  contributions : (string * contribution) list;
+  contributions : (Entry.t * contribution) list;
 }
 
 let run ~library ~files ~client ~cancelled (job : job) =
@@ -122,7 +149,11 @@ let run ~library ~files ~client ~cancelled (job : job) =
       | [] -> Some { started = job.generation; contributions }
       | entry :: rest ->
           let snapshot =
-            Analysis.check ~library ~files ~unsaved:job.unsaved ~entry
+            match entry with
+            | Entry.File path ->
+                Analysis.check ~library ~files ~unsaved:job.unsaved ~entry:path
+            | Library sources ->
+                Analysis.check_library ~sources ~files ~unsaved:job.unsaved
           in
           if cancelled () then None
           else
@@ -144,7 +175,7 @@ let finish ~client t result =
   | Ready job | Debounce job ->
       let valid =
         List.fold_left
-          (fun m (path, c) -> Entries.add path c m)
+          (fun m (entry, c) -> Entries.add entry c m)
           t.valid result.contributions
       in
       let findings = Entries.fold (fun _ c acc -> c.findings :: acc) valid [] in
