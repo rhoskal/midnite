@@ -179,6 +179,10 @@ val unify : requirements:requirements -> t -> t -> (unit, failure) result
     types cannot be made the same, every variable is left as it was before the
     call, so both types can still be shown as they were. *)
 
+val can_unify : requirements:requirements -> t -> t -> bool
+(** Whether {!unify} would succeed. Leaves both types unchanged even on success,
+    so checking a suggested call can't affect the reported types. *)
+
 val generalize : level:int -> t -> unit
 (** [generalize ~level ty] turns every unsolved or rigid variable of [ty] that
     lives deeper than [level] into a quantified one with the same needs. [level]

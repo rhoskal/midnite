@@ -1154,16 +1154,16 @@ says what a `user` is.
   main : Report
   type Report = Report(place : Point, boss : String, labels : List<String>, count : Int)
 
-A field that two types have does not say which of them a value is, and how
-the function is called does not count.
+When two records share a field name, the annotation goes in the definition,
+not at the call site.
 
   $ midnite run shared.nite
-  shared.nite:5:19: error: nothing in `name_of` says what `it` is, and `Company` and `User` each have a field named `name`
+  shared.nite:5:19: error: the `name` field could belong to `Company` or `User`
   
    5 | fun name_of(it) = it.name
      |                   ^^^^^^^
   
-  hint: how `name_of` is called does not count; write `it : Company`, for example
+  hint: give `it` a type in `name_of`, for example `it : Company`
   
   midnite: could not compile shared.nite
   [123]
@@ -2250,12 +2250,12 @@ A `String` is not a list, and neither has methods.
   > main = long?("abc")
   > EOF
   $ midnite run method.nite
-  method.nite:1:33: error: a dot reads a field of a type with one constructor, and `text` is a String
+  method.nite:1:33: error: `text` is a String, not a record
   
    1 | fun long?(text : String) = text.length > 80
      |                                 ^^^^^^
   
-  hint: a function is called with its module in front and the value between its parentheses: write `String.length(text)`, or pipe the value into the call, `text |> String.length()`
+  hint: write `String.length(text)` or `text |> String.length()`
   
   midnite: could not compile method.nite
   [123]
@@ -2786,12 +2786,12 @@ two functions made into one.
   > main = numbers.take(2)
   > EOF
   $ midnite run method.nite
-  method.nite:3:16: error: a dot reads a field of a type with one constructor, and `numbers` is a List<Int>
+  method.nite:3:16: error: `numbers` is a List<Int>, not a record
   
    3 | main = numbers.take(2)
      |                ^^^^
   
-  hint: a function is called with its module in front and the value between its parentheses: write `List.take(numbers, ~count = …)`, or pipe the value into the call, `numbers |> List.take(~count = …)`
+  hint: write `List.take(numbers, ~count = …)` or `numbers |> List.take(~count = …)`
   
   midnite: could not compile method.nite
   [123]

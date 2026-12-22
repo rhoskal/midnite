@@ -182,7 +182,7 @@ let outstanding ~requirements need ty =
     Ok (List.rev !pending)
   with Missing (need, lacking) -> Error (need, lacking)
 
-let unify ~requirements expected actual =
+let unification ~commit ~requirements expected actual =
   (* Every change made so far, most recent first, with what it replaced. *)
   let trail = ref [] in
   let set variable state =
@@ -252,10 +252,17 @@ let unify ~requirements expected actual =
         same result other_result
     | _ -> raise (Failed Mismatch)
   in
-  try Ok (same expected actual)
-  with Failed failure ->
+  let result =
+    try Ok (same expected actual) with Failed failure -> Error failure
+  in
+  if (not commit) || Result.is_error result then
     List.iter (fun (variable, state) -> variable := state) !trail;
-    Error failure
+  result
+
+let unify = unification ~commit:true
+
+let can_unify ~requirements expected actual =
+  Result.is_ok (unification ~commit:false ~requirements expected actual)
 
 let rec visit_variables f ty =
   match resolve ty with

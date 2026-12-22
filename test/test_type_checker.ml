@@ -2822,15 +2822,10 @@ main = 1|});
           test_case "one value has nothing more to say" `Quick
             (has_no_hint "main = Pair(1)");
           test_case "a part read with a dot" `Quick
-            (rejects
-               "1:19: `Pair` does not name its data, so it has no field named \
-                `first`"
+            (rejects "1:19: `Pair` has no named fields"
                "main = Pair(1, 2).first");
           test_case "a part read with a dot is told the function" `Quick
-            (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `Pair.first(…)`, or pipe the \
-                value into the call, `… |> Pair.first()`"
+            (hints "write `Pair.first(…)` or `… |> Pair.first()`"
                "main = Pair(1, 2).first");
           test_case "fst, as in OCaml and Haskell" `Quick
             (rejects "1:8: there is no function named `fst` in scope"
@@ -6979,9 +6974,7 @@ main = outer(Box(step = fn () -> 1))|}
                 as an Int"
                (point_type ^ "fun next(point) = point.x + 1\nmain = 1"));
           test_case "a value that turns out to be something else" `Quick
-            (rejects
-               "2:41: a dot reads a field of a type with one constructor, and \
-                `it` is an Int"
+            (rejects "2:41: `it` is an Int, not a record"
                (point_type
               ^ "fun f(it) = if it == 1 then 0.0 else it.x\nmain = 1"));
         ] );
@@ -7039,13 +7032,10 @@ main = outer(Box(step = fn () -> 1))|}
         [
           test_case "a name that two types share" `Quick
             (rejects
-               "3:19: nothing in `name_of` says what `it` is, and `Company` \
-                and `User` each have a field named `name`"
+               "3:19: the `name` field could belong to `Company` or `User`"
                (user_type ^ company_type ^ "fun name_of(it) = it.name\nmain = 1"));
           test_case "a name that two types share gets the annotation" `Quick
-            (hints
-               "how `name_of` is called does not count; write `it : Company`, \
-                for example"
+            (hints "give `it` a type in `name_of`, for example `it : Company`"
                (user_type ^ company_type ^ "fun name_of(it) = it.name\nmain = 1"));
           test_case "an annotation settles it" `Quick
             (has_signature "name_of" "fun name_of(it : User) : String"
@@ -7053,21 +7043,17 @@ main = outer(Box(step = fn () -> 1))|}
               ^ "fun name_of(it : User) = it.name\nmain = 1"));
           test_case "how the function is called does not count" `Quick
             (rejects
-               "3:19: nothing in `name_of` says what `it` is, and `Company` \
-                and `User` each have a field named `name`"
+               "3:19: the `name` field could belong to `Company` or `User`"
                (user_type ^ company_type
               ^ "fun name_of(it) = it.name\n\
                  main = name_of(Company(name = \"Acme\", count = 1))"));
           test_case "what the field is used as does not count" `Quick
             (rejects
-               "3:17: nothing in `even?` says what `it` is, and `Company` and \
-                `User` each have a field named `count`"
+               "3:17: the `count` field could belong to `Company` or `User`"
                (user_type ^ company_type
               ^ "fun even?(it) = it.count mod 2 == 0\nmain = 1"));
           test_case "each field decides alone" `Quick
-            (rejects
-               "4:13: nothing in `f` says what `it` is, and `A` and `C` each \
-                have a field named `x`"
+            (rejects "4:13: the `x` field could belong to `A` or `C`"
                "type A = A(x : Int, y : Int)\n\
                 type B = B(y : Int, z : Int)\n\
                 type C = C(x : Int, z : Int)\n\
@@ -7075,53 +7061,39 @@ main = outer(Box(step = fn () -> 1))|}
                 main = 1");
           test_case "a new type can leave an old function without an answer"
             `Quick
-            (rejects
-               "4:22: nothing in `label` says what `user` is, and `Flag` and \
-                `User` each have a field named `active`"
+            (rejects "4:22: the `active` field could belong to `Flag` or `User`"
                (user_type ^ company_type
               ^ "type Flag = Flag(active : Bool)\n\
                  fun label(user) = if user.active then user.name else \"\"\n\
                  main = 1"));
           test_case "a generic type gets its parameters in the annotation"
             `Quick
-            (hints
-               "how `f` is called does not count; write `it : Box<a>`, for \
-                example"
+            (hints "give `it` a type in `f`, for example `it : Box<Int>`"
                (box_type
               ^ "type Crate = Crate(value : Int)\n\
                  fun f(it) = it.value\n\
                  main = 1"));
           test_case "a name that no type has" `Quick
-            (rejects
-               "2:13: nothing in `f` says what `it` is, and no type in scope \
-                has a field named `nmae`"
+            (rejects "2:13: no record in scope has a field named `nmae`"
                (user_type ^ "fun f(it) = it.nmae\nmain = 1"));
           test_case "a name that no type has gets a hint" `Quick
-            (hints
-               "how `f` is called does not count; the name of a field says \
-                what its value is only for a type that the file declares, or \
-                that an import lists with `(..)`; for any other type, write \
-                `it : Type`"
+            (hints "check the spelling or import the record type with `(..)`"
                (user_type ^ "fun f(it) = it.nmae\nmain = 1"));
           test_case "a type with several constructors has no say" `Quick
-            (rejects
-               "2:13: nothing in `f` says what `it` is, and no type in scope \
-                has a field named `radius`"
+            (rejects "2:13: no record in scope has a field named `radius`"
                (named_shape_type ^ "fun f(it) = it.radius\nmain = 1"));
           test_case "a value that is not a name" `Quick
             (rejects
-               "3:15: nothing in `f` says what this value is, and `Company` \
-                and `User` each have a field named `name`"
+               "3:15: the `name` field could belong to `Company` or `User`"
                (user_type ^ company_type ^ "fun f(g, x) = g(x).name\nmain = 1"));
           test_case "a value that is not a name gets a hint" `Quick
             (hints
-               "how `f` is called does not count; an annotation has to say, as \
-                in `x : Company` on a parameter"
+               "give this value a type in `f`, for example `let item : Company \
+                = … in item.name`"
                (user_type ^ company_type ^ "fun f(g, x) = g(x).name\nmain = 1"));
           test_case "a local value" `Quick
             (rejects
-               "3:25: nothing in `f` says what `b` is, and `Company` and \
-                `User` each have a field named `name`"
+               "3:25: the `name` field could belong to `Company` or `User`"
                (user_type ^ company_type
               ^ "fun f(a) = let b = a in b.name\nmain = 1"));
         ] );
@@ -7146,118 +7118,91 @@ main = outer(Box(step = fn () -> 1))|}
                  fun f(it) = if it.active then it.name else it.owner\n\
                  main = 1"));
           test_case "a type with several constructors" `Quick
-            (rejects
-               "2:30: a dot reads a field of a type with one constructor, and \
-                `shape` is a Shape"
+            (rejects "2:30: `shape` is a Shape, not a record"
                (named_shape_type
               ^ "fun f(shape : Shape) = shape.radius\nmain = 1"));
           test_case "a type with several constructors is sent to match" `Quick
-            (hints
-               "`Shape` has more than one constructor; take the value apart \
-                with `match`"
+            (hints "use `match` to handle `Circle` and `Rectangle` separately"
                (named_shape_type
               ^ "fun f(shape : Shape) = shape.radius\nmain = 1"));
           test_case "an Option" `Quick
-            (hints
-               "`Option` has more than one constructor; take the value apart \
-                with `match`"
+            (hints "use `match` to handle `Some` and `None` separately"
                (point_type ^ "fun f(point : Option<Point>) = point.x\nmain = 1"));
           test_case "a type that does not name its data" `Quick
-            (rejects
-               "2:25: `Meters` does not name its data, so it has no field \
-                named `value`"
+            (rejects "2:25: `Meters` has no named fields"
                "type Meters = Meters(Float)\n\
                 fun f(it : Meters) = it.value\n\
                 main = 1");
           test_case "a type that does not name its data gets a hint" `Quick
             (hints
-               "take the value apart with `match`, or give the data a name \
-                where `Meters` is declared, as in `Meters(value : …)`"
+               "use `match` to unpack the value, or name the field in the \
+                declaration: `Meters(value : …)`"
                "type Meters = Meters(Float)\n\
                 fun f(it : Meters) = it.value\n\
                 main = 1");
           test_case "a list, as a language with methods finds its length" `Quick
-            (rejects
-               "1:28: a dot reads a field of a type with one constructor, and \
-                `xs` is a List<Int>"
+            (rejects "1:28: `xs` is a List<Int>, not a record"
                "fun f(xs : List<Int>) = xs.length\nmain = 1");
           test_case "a list is told how a function is called" `Quick
-            (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `List.length(xs)`, or pipe the \
-                value into the call, `xs |> List.length()`"
+            (hints "write `List.length(xs)` or `xs |> List.length()`"
                "fun f(xs : List<Int>) = xs.length\nmain = 1");
           test_case "a number is told how a function is called" `Quick
-            (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `Int.to_string(n)`, or pipe the \
-                value into the call, `n |> Int.to_string()`"
+            (hints "write `Int.to_string(n)` or `n |> Int.to_string()`"
                "fun f(n : Int) = n.to_string\nmain = 1");
           test_case "a value that is not a name is left out of the hint" `Quick
-            (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `List.length(…)`, or pipe the \
-                value into the call, `… |> List.length()`"
+            (hints "write `List.length(…)` or `… |> List.length()`"
                "main = [1, 2].length");
           test_case "a method that takes a function" `Quick
-            (rejects
-               "1:28: a dot reads a field of a type with one constructor, and \
-                `xs` is a List<Int>"
+            (rejects "1:28: `xs` is a List<Int>, not a record"
                "fun f(xs : List<Int>) = xs.map(fn (x) -> x + 1)\nmain = 1");
           test_case "a method is told the arguments that the function takes"
             `Quick
-            (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `List.map(xs, …)`, or pipe the \
-                value into the call, `xs |> List.map(…)`"
+            (hints "write `List.map(xs, …)` or `xs |> List.map(…)`"
                "fun f(xs : List<Int>) = xs.map(fn (x) -> x + 1)\nmain = 1");
           test_case "a method is told the arguments that have a name" `Quick
             (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `List.take(xs, ~count = …)`, or \
-                pipe the value into the call, `xs |> List.take(~count = …)`"
+               "write `List.take(xs, ~count = …)` or `xs |> List.take(~count = \
+                …)`"
                "fun f(xs : List<Int>) = xs.take(2)\nmain = 1");
           test_case "a chain of methods is told the first" `Quick
-            (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `List.filter(xs, …)`, or pipe \
-                the value into the call, `xs |> List.filter(…)`"
+            (hints "write `List.filter(xs, …)` or `xs |> List.filter(…)`"
                "fun f(xs : List<Int>) =\n\
                \  xs.filter(fn (x) -> x > 1).map(fn (x) -> x + 1)\n\
                 main = 1");
           test_case "a method on a value that is not a name" `Quick
             (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `List.join(…, ~separator = …)`, \
-                or pipe the value into the call, `… |> List.join(~separator = \
-                …)`"
+               "write `List.join(…, ~separator = …)` or `… |> \
+                List.join(~separator = …)`"
                "main = [\"a\", \"b\"].join(\", \")");
+          test_case "List.range takes an Int, not a list" `Quick
+            (has_no_hint "main = [1, 2].range(2)");
+          test_case "List.to_string needs characters, not integers" `Quick
+            (has_no_hint "main = [1, 2].to_string()");
+          test_case "a suggestion can use an empty list" `Quick
+            (hints "write `List.to_string([])` or `[] |> List.to_string()`"
+               "main = [].to_string()");
+          test_case "trying the suggestion doesn't change the reported type"
+            `Quick
+            (rejects "1:11: this is a List<a>, not a record"
+               "main = [].to_string()");
           test_case "a name that is no function of the module" `Quick
             (has_no_hint "fun f(text : String) = text.size\nmain = 1");
           test_case "a String" `Quick
-            (rejects
-               "1:29: a dot reads a field of a type with one constructor, and \
-                `text` is a String"
+            (rejects "1:29: `text` is a String, not a record"
                "fun f(text : String) = text.size\nmain = 1");
           test_case "a Float, which is what a field of a field can be" `Quick
-            (rejects
-               "2:24: a dot reads a field of a type with one constructor, and \
-                this is a Float"
+            (rejects "2:24: this is a Float, not a record"
                (point_type ^ "fun f(p : Point) = p.x.y\nmain = 1"));
           test_case "a function" `Quick
             (rejects
-               "1:29: a dot reads a field of a type with one constructor, and \
-                `g` is a function of type `(Int) -> Int`"
+               "1:29: `g` is a function of type `(Int) -> Int`, not a record"
                "fun f(g : (Int) -> Int) = g.x\nmain = 1");
           test_case "a type variable" `Quick
             (rejects
-               "1:20: a dot reads a field of a type with one constructor, and \
-                `it` is a value of type `a`"
+               "1:20: `it` has type `a`, which might not have a `name` field"
                "fun f(it : a) = it.name\nmain = 1");
           test_case "a type variable gets a hint" `Quick
-            (hints
-               "`a` is a type variable of `f`, so it can stand for any type, \
-                and nothing can be assumed about it"
+            (hints "replace `a` with a record type that has this field"
                "fun f(it : a) = it.name\nmain = 1");
           test_case "a field that is called like a function" `Quick
             (rejects
@@ -7283,8 +7228,7 @@ main = outer(Box(step = fn () -> 1))|}
                  main = 1"));
           test_case "its own parameter is settled where it ends" `Quick
             (rejects
-               "5:21: nothing in `inner` says what `it` is, and `Company` and \
-                `User` each have a field named `name`"
+               "5:21: the `name` field could belong to `Company` or `User`"
                (user_type ^ company_type
               ^ "fun outer(user : User) =\n\
                 \  let\n\
@@ -7306,14 +7250,21 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a parameter of the function around it that nothing settles"
             `Quick
             (rejects
-               "5:25: nothing in `title` says what `company` is, and `Company` \
-                and `User` each have a field named `name`"
+               "5:25: the `name` field could belong to `Company` or `User`"
                (user_type ^ company_type
               ^ "fun title(company) =\n\
                 \  let\n\
                 \    fun named(suffix) = company.name <> suffix\n\
                 \  in\n\
                 \    named(\"!\")\n\
+                 main = 1"));
+          test_case "the annotation belongs in the enclosing function" `Quick
+            (hints
+               "give `company` a type in `title`, for example `company : \
+                Company`"
+               (user_type ^ company_type
+              ^ "fun title(company) = let fun named(suffix) = company.name <> \
+                 suffix in named(\"!\")\n\
                  main = 1"));
           test_case "the local function is still generic in what is its own"
             `Quick
@@ -7522,14 +7473,21 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "the name of a field does not say a type that is not listed"
             `Quick
             (files_reject
-               "main.nite:2:19: nothing in `x_of` says what `point` is, and no \
-                type in scope has a field named `x`"
+               "main.nite:2:19: Midnite can't tell the type of `point` from \
+                the field `x`"
                (with_points "import Points\nfun x_of(point) = point.x\nmain = 1"));
+          test_case
+            "an annotation can use a qualified record, including its alias"
+            `Quick
+            (files_hint
+               "give `point` a type in `x_of`, for example `point : P.Point`"
+               (with_points
+                  "import Points as P\nfun x_of(point) = point.x\nmain = 1"));
           test_case "a type that is listed without its constructor has no say"
             `Quick
             (files_reject
-               "main.nite:2:19: nothing in `x_of` says what `point` is, and no \
-                type in scope has a field named `x`"
+               "main.nite:2:19: Midnite can't tell the type of `point` from \
+                the field `x`"
                (with_points
                   "import Points exposing (Point)\n\
                    fun x_of(point) = point.x\n\
@@ -7544,8 +7502,8 @@ main = outer(Box(step = fn () -> 1))|}
                    main = 1"));
           test_case "a listed type and one of the file that share a name" `Quick
             (files_reject
-               "main.nite:3:19: nothing in `x_of` says what `point` is, and \
-                `Point` and `Vector` each have a field named `x`"
+               "main.nite:3:19: the `x` field could belong to `Point` or \
+                `Vector`"
                (with_points
                   "import Points exposing (Point(..))\n\
                    type Vector = Vector(x : Float, y : Float)\n\
@@ -7584,9 +7542,8 @@ main = outer(Box(step = fn () -> 1))|}
                (with_points "import Points\nmain = Points.hidden.value"));
           test_case "a type without its constructor gets a hint" `Quick
             (files_hint
-               "`Points` exposes the type without its constructors, so only \
-                `Points` can read what a value of it holds; use the functions \
-                that `Points` exposes for that"
+               "look for a public function in `Points` that returns the value \
+                you need"
                (with_points "import Points\nmain = Points.hidden.value"));
           test_case "a type without its constructor that is listed" `Quick
             (files_reject
@@ -7597,8 +7554,7 @@ main = outer(Box(step = fn () -> 1))|}
                    main = 1"));
           test_case "the fields of a type that is kept say nothing" `Quick
             (files_reject
-               "main.nite:2:13: nothing in `f` says what `it` is, and no type \
-                in scope has a field named `value`"
+               "main.nite:2:13: no record in scope has a field named `value`"
                (with_points
                   "import Points exposing (Hidden)\n\
                    fun f(it) = it.value\n\
@@ -11025,24 +10981,17 @@ main = twice("a")|});
           test_case "a list given to a function that only String has" `Quick
             (has_no_hint {|main = String.repeat([1], ~times = 2)|});
           test_case "the length of a String read with a dot" `Quick
-            (rejects
-               "1:29: a dot reads a field of a type with one constructor, and \
-                `text` is a String"
+            (rejects "1:29: `text` is a String, not a record"
                "fun f(text : String) = text.length\nmain = 1");
           test_case
             "the length of a String read with a dot is told the function" `Quick
-            (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `String.length(text)`, or pipe \
-                the value into the call, `text |> String.length()`"
+            (hints "write `String.length(text)` or `text |> String.length()`"
                "fun f(text : String) = text.length\nmain = 1");
           test_case "a method of a String is told the arguments with a name"
             `Quick
             (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `String.pad_start(text, ~width \
-                = …, ~fill = …)`, or pipe the value into the call, `text |> \
-                String.pad_start(~width = …, ~fill = …)`"
+               "write `String.pad_start(text, ~width = …, ~fill = …)` or `text \
+                |> String.pad_start(~width = …, ~fill = …)`"
                "fun f(text : String) = text.pad_start(3, \"0\")\nmain = 1");
           test_case "a slice" `Quick
             (rejects "1:15: the module `String` has no value named `slice`"
@@ -11123,17 +11072,12 @@ main = twice("a")|});
             (hints "the arguments that it takes by name are `~each` and `~by`"
                {|main = String.replace("a", ~from = "a", ~to = "b")|});
           test_case "a method that trims is told the function" `Quick
-            (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `String.trim(text)`, or pipe \
-                the value into the call, `text |> String.trim()`"
+            (hints "write `String.trim(text)` or `text |> String.trim()`"
                "fun f(text : String) = text.trim()\nmain = 1");
           test_case "a method that splits is told the function and its name"
             `Quick
             (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `String.split(text, ~separator \
-                = …)`, or pipe the value into the call, `text |> \
+               "write `String.split(text, ~separator = …)` or `text |> \
                 String.split(~separator = …)`"
                "fun f(text : String) = text.split(\",\")\nmain = 1");
           test_case "String.lines" `Quick
@@ -11491,15 +11435,9 @@ main = twice("a")|});
           test_case "a String given to Int.to_char gets no hint" `Quick
             (has_no_hint {|main = Int.to_char("a")|});
           test_case "a function of Char as a method" `Quick
-            (rejects
-               "1:12: a dot reads a field of a type with one constructor, and \
-                this is a Char"
-               "main = 'a'.to_int");
+            (rejects "1:12: this is a Char, not a record" "main = 'a'.to_int");
           test_case "a function of Char as a method is told the call" `Quick
-            (hints
-               "a function is called with its module in front and the value \
-                between its parentheses: write `Char.to_int(…)`, or pipe the \
-                value into the call, `… |> Char.to_int()`"
+            (hints "write `Char.to_int('a')` or `'a' |> Char.to_int()`"
                "main = 'a'.to_int");
           test_case "not on a Char" `Quick
             (rejects "1:12: `not` needs a Bool, but this is a Char"

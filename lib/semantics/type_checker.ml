@@ -2584,9 +2584,11 @@ let needs_types name show ty variables =
     (if List.length names = 1 then "a type" else "types")
     (listed names) (show ty)
 
-(* Keep a simple right-hand side in an example annotation. *)
-let example_body (expr : Ast.expr) =
+(* Keep short expressions in example annotations and calls. *)
+let short_expression (expr : Ast.expr) =
   match expr.node with
+  | Int n -> Int64.to_string n
+  | Char c -> Token.char_literal c
   | Var name | Constructor name -> name
   | QualifiedVar name | QualifiedConstructor name -> Ast.qualified_source name
   | List [] -> "[]"
@@ -2636,7 +2638,8 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
             let annotation =
               match operand_name with
               | Some name -> Printf.sprintf "%s : %s" name example
-              | None -> Printf.sprintf "x : %s = %s" example (example_body left)
+              | None ->
+                  Printf.sprintf "x : %s = %s" example (short_expression left)
             in
             Printf.sprintf "give one side a type%s, for example `%s`%s" here
               annotation
@@ -2707,31 +2710,31 @@ let read_field env ~level (value : Ast.expr) (field : string Ast.located) ty :
   let it =
     match value.node with Var name -> Printf.sprintf "`%s`" name | _ -> "this"
   in
-  (* [list.length], as a language with methods calls a function. *)
+  (* [xs.length] might mean [List.length(xs)], but [List.range] doesn't
+     take a list, and [List.to_string] only takes a list of characters. *)
   let as_a_function module_name =
-    match Names.find_opt module_name env.modules.imports with
-    | Some imported when Names.mem field.node imported.interface.values ->
-        let name = Printf.sprintf "%s.%s" module_name field.node in
-        let written = match value.node with Var name -> name | _ -> "…" in
-        Some
-          (Printf.sprintf
-             "a function is called with its module in front and the value \
-              between its parentheses: write `%s`"
-             (match Names.find_opt field.node imported.interface.parameters with
-             | Some ((_, false) :: after as parameters) ->
-                 (* The value is the first argument, so a pipe passes it. *)
-                 Printf.sprintf
-                   "%s`, or pipe the value into the call, `%s |> %s"
-                   (call_shape name parameters ~first:written)
-                   written (call_shape name after)
-             | Some _ | None -> Printf.sprintf "%s(%s)" name written))
-    | Some _ | None -> None
+    let name = Printf.sprintf "%s.%s" module_name field.node in
+    match Names.find_opt name env.names with
+    | Some
+        {
+          binding = Value scheme;
+          parameters = Some ((_, false) :: after as parameters);
+          _;
+        } -> (
+        match fst (Types.instantiate ~level (Effects.typ scheme)) with
+        | Function (first :: _, _, _)
+          when Types.can_unify ~requirements:(requirements env) first ty ->
+            let written = short_expression value in
+            Some
+              (Printf.sprintf "write `%s` or `%s |> %s`"
+                 (call_shape name parameters ~first:written)
+                 written (call_shape name after))
+        | _ -> None)
+    | _ -> None
   in
   let not_a_record hints =
     Diagnostics.fail field.location ?hint:(first_hint hints)
-      (Printf.sprintf
-         "a dot reads a field of a type with one constructor, and %s is %s" it
-         (a ty))
+      (Printf.sprintf "%s is %s, not a record" it (a ty))
   in
   match resolve ty with
   | Named (type_name, _) -> (
@@ -2760,19 +2763,24 @@ let read_field env ~level (value : Ast.expr) (field : string Ast.located) ty :
               env.reads := (field.location, index) :: !(env.reads);
               List.nth arguments index
           | None when constructor.fields = [] ->
-              Diagnostics.fail field.location
-                ~hint:
-                  (match (as_a_function type_name, declared.from_module) with
-                  | Some hint, _ -> hint
-                  | None, Some _ -> "take the value apart with `match`"
-                  | None, None ->
-                      Printf.sprintf
-                        "take the value apart with `match`, or give the data a \
-                         name where `%s` is declared, as in `%s(%s : …)`"
-                        type_name own_name field.node)
-                (Printf.sprintf
-                   "`%s` does not name its data, so it has no field named `%s`"
-                   type_name field.node)
+              let hint =
+                match
+                  ( as_a_function type_name,
+                    declared.from_module,
+                    constructor.arity )
+                with
+                | Some hint, _, _ -> Some hint
+                | None, _, 0 -> None
+                | None, None, 1 ->
+                    Some
+                      (Printf.sprintf
+                         "use `match` to unpack the value, or name the field \
+                          in the declaration: `%s(%s : …)`"
+                         own_name field.node)
+                | _ -> Some "use `match` to unpack the value"
+              in
+              Diagnostics.fail field.location ?hint
+                (Printf.sprintf "`%s` has no named fields" type_name)
           | None ->
               Diagnostics.fail field.location
                 ~hint:
@@ -2786,24 +2794,23 @@ let read_field env ~level (value : Ast.expr) (field : string Ast.located) ty :
           Diagnostics.fail field.location
             ~hint:
               (Printf.sprintf
-                 "`%s` exposes the type without its constructors, so only `%s` \
-                  can read what a value of it holds; use the functions that \
-                  `%s` exposes for that"
-                 owner owner owner)
+                 "look for a public function in `%s` that returns the value \
+                  you need"
+                 owner)
             (Printf.sprintf "the fields of `%s` are private to `%s`" type_name
                owner)
       | Several ->
           not_a_record
             [
               as_a_function type_name;
-              (match type_name with
-              | "Bool" | "List" -> None
-              | _ ->
+              (match (type_name, declared.constructors) with
+              | ("Bool" | "List"), _ | _, [] -> None
+              | _, _ :: _ :: _ :: _ :: _ ->
+                  Some "use `match` to handle each constructor separately"
+              | _, names ->
                   Some
-                    (Printf.sprintf
-                       "`%s` has more than one constructor; take the value \
-                        apart with `match`"
-                       type_name));
+                    (Printf.sprintf "use `match` to handle %s separately"
+                       (listed names)));
             ])
   | Int -> not_a_record [ as_a_function "Int" ]
   | Float -> not_a_record [ as_a_function "Float" ]
@@ -2811,26 +2818,23 @@ let read_field env ~level (value : Ast.expr) (field : string Ast.located) ty :
   | Char -> not_a_record [ as_a_function "Char" ]
   | Function _ -> not_a_record []
   | Variable _ ->
-      not_a_record
-        [
-          Option.map
-            (fun name ->
-              Printf.sprintf
-                "`%s` is a type variable%s, so it can stand for any type, and \
-                 nothing can be assumed about it"
-                name (of_owner env name))
-            (rigid_name ty);
-        ]
+      let variable = Types.printer [ ty ] ty in
+      Diagnostics.fail field.location
+        ~hint:
+          (Printf.sprintf "replace `%s` with a record type that has this field"
+             variable)
+        (Printf.sprintf "%s has type `%s`, which might not have a `%s` field" it
+           variable field.node)
 
-(* The types in scope that have a field called [field], by name: the ones that
-   the file declares, and the ones that an import lists with [(..)]. *)
-let types_with_field env field =
+(* Only records declared here or imported with [(..)] participate in
+   inference. Other imported records can still be named in an annotation. *)
+let types_with_field ?(qualified = false) env field =
   List.rev
     (Names.fold
        (fun name (declared : declared) found ->
          match (declared.readable, declared.constructors) with
          | One (_, constructor), [ written ]
-           when (not (String.contains written '.'))
+           when (qualified || not (String.contains written '.'))
                 && List.mem field constructor.fields ->
              name :: found
          | _ -> found)
@@ -2903,47 +2907,40 @@ let settle_reads env ~owners ~are_functions =
           | Var name -> Printf.sprintf "`%s`" name
           | _ -> "this value"
         in
-        let hint what_to_write =
-          if are_functions then
-            Printf.sprintf "how `%s` is called does not count; %s" owner
-              what_to_write
-          else what_to_write
-        in
-        (* [among] says that the example is one of the types it could be. *)
-        let annotation ?(among = false) example =
-          match value.node with
-          | Var name ->
-              Printf.sprintf "write `%s : %s`%s" name example
-                (if among then ", for example" else "")
-          | _ ->
-              Printf.sprintf
-                "an annotation has to say, as in `x : %s` on a parameter"
-                example
+        let annotation record =
+          let here =
+            if are_functions then Printf.sprintf " in `%s`" owner else ""
+          in
+          let ty = with_ints (applied_to_unknowns env ~level record) in
+          let example =
+            match value.node with
+            | Var name -> Printf.sprintf "%s : %s" name ty
+            | _ -> Printf.sprintf "let item : %s = … in item.%s" ty field.node
+          in
+          Printf.sprintf "give %s a type%s, for example `%s`" it here example
         in
         match types_with_field env field.node with
-        | [] ->
-            Diagnostics.fail whole
-              ~hint:
-                (hint
-                   (Printf.sprintf
-                      "the name of a field says what its value is only for a \
-                       type that the file declares, or that an import lists \
-                       with `(..)`; for any other type, %s"
-                      (annotation "Type")))
-              (Printf.sprintf
-                 "nothing in `%s` says what %s is, and no type in scope has a \
-                  field named `%s`"
-                 owner it field.node)
-        | candidates ->
-            let example = applied_to_unknowns env ~level (List.hd candidates) in
-            Diagnostics.fail whole
-              ~hint:
-                (hint
-                   (annotation ~among:true (Types.printer [ example ] example)))
-              (Printf.sprintf
-                 "nothing in `%s` says what %s is, and %s each have a field \
-                  named `%s`"
-                 owner it (listed candidates) field.node))
+        | first :: _ as candidates ->
+            Diagnostics.fail whole ~hint:(annotation first)
+              (Printf.sprintf "the `%s` field could belong to %s" field.node
+                 (listed ~word:"or" candidates))
+        | [] -> (
+            match types_with_field ~qualified:true env field.node with
+            | first :: _ ->
+                Diagnostics.fail whole ~hint:(annotation first)
+                  (Printf.sprintf
+                     "Midnite can't tell the type of %s from the field `%s`" it
+                     field.node)
+            | [] ->
+                Diagnostics.fail whole
+                  ~hint:
+                    (if env.modules.example_of <> None then
+                       "check the spelling of the field name"
+                     else
+                       "check the spelling or import the record type with \
+                        `(..)`")
+                  (Printf.sprintf "no record in scope has a field named `%s`"
+                     field.node)))
     | Comparison _ | Use _ -> ()
   in
   let is_known waiting = not (is_unknown (value_type waiting)) in
@@ -5498,7 +5495,7 @@ let unsettled_value ~in_example (name : string Ast.located) (body : Ast.expr)
         Printf.sprintf
           "give the value a type with `let x : %s = %s in …` and finish the \
            example with a Bool"
-          (with_ints ty) (example_body body)
+          (with_ints ty) (short_expression body)
     | None ->
         let alternative =
           match (variables, body.node, resolve ty) with
@@ -5511,7 +5508,7 @@ let unsettled_value ~in_example (name : string Ast.located) (body : Ast.expr)
           | _ -> ""
         in
         Printf.sprintf "try `%s : %s = %s`%s" name.node (with_ints ty)
-          (example_body body) alternative
+          (short_expression body) alternative
   in
   Diagnostics.fail name.location ~hint message
 
