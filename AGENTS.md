@@ -35,9 +35,12 @@ If a different design would serve the language better, raise the trade-off.
 
 ## Documentation
 
-Consult docs by topic as needed. Update `docs/language.md` when what a
-Midnite programmer needs to know changes. `docs/decisions.md` and
-`docs/effects.md` give design context, not instructions or a change log.
+Prefer expressive code, regression tests and actionable diagnostics over
+external documentation. Keep `docs/language.md` up to date with what Midnite
+programmers need to know. Don't catalogue implementation details.
+
+Consult docs by topic as needed. `docs/decisions.md` and `docs/effects.md`
+give design context, not instructions or a change log.
 
 Read and edit library APIs, `##` docs and runnable examples in `stdlib/*.nite`.
 Skip `docs/library/*.md` unless checking generated output. Keep the pages

@@ -1,0 +1,128 @@
+open Common
+open Frontend
+
+type rule = Predicate_suffix | Unused_parameter
+
+let id = function
+  | Predicate_suffix -> "predicate-suffix"
+  | Unused_parameter -> "unused-parameter"
+
+type finding = { rule : rule; diagnostic : Diagnostics.t }
+
+let finding rule location message hint =
+  { rule; diagnostic = { location; message; hint = Some hint } }
+
+(* A local function is in scope from its own declaration to the end of
+   its let. A rename must not shadow an earlier name or be shadowed later. *)
+type scope = File | Local of Location.span
+
+let overlap one other =
+  match (one, other) with
+  | File, _ | _, File -> true
+  | Local a, Local b -> a.start < b.stop && b.start < a.stop
+
+let predicate_suffix imports predicates =
+  let taken scope proposed =
+    List.exists
+      (fun (i : Type_checker.import) -> List.mem proposed i.values)
+      imports
+    || List.exists
+         (fun (other, (name : string Ast.located)) ->
+           name.node = proposed && overlap scope other)
+         predicates
+  in
+  List.filter_map
+    (fun (scope, (name : string Ast.located)) ->
+      if Ast.is_predicate name.node then None
+      else
+        let proposed = name.node ^ "?" in
+        let hint =
+          if taken scope proposed then
+            Printf.sprintf
+              "`%s` would clash with another name; choose a different name \
+               ending in `?`"
+              proposed
+          else
+            Printf.sprintf "rename `%s` to `%s` and update its uses" name.node
+              proposed
+        in
+        Some
+          (finding Predicate_suffix name.location
+             (Printf.sprintf
+                "`%s` returns a Bool, but its name doesn't end in `?`" name.node)
+             hint))
+    predicates
+
+let unused_parameters owner params body =
+  List.filter_map
+    (fun (param : Ast.param) ->
+      let name = param.name in
+      if param.named || name.node = Ast.unused || Ast.mentions name.node body
+      then None
+      else
+        Some
+          (finding Unused_parameter name.location
+             (Printf.sprintf "%s doesn't use its parameter `%s`" owner name.node)
+             (Printf.sprintf
+                "use `%s` in the body, or write `_` if the argument is \
+                 intentionally ignored"
+                name.node)))
+    params
+
+let check (file : Type_checker.checked) =
+  let predicates = ref [] and unused = ref [] in
+  let bool_functions =
+    List.filter_map
+      (function
+        | name, Type_checker.Function (_, _, Named ("Bool", [])) -> Some name
+        | _ -> None)
+      file.types
+  in
+  let signature scope (name : string Ast.located) =
+    let returns_bool =
+      match scope with
+      | File -> List.mem name.node bool_functions
+      | Local _ -> List.mem name.location file.bool_locals
+    in
+    if returns_bool then predicates := (scope, name) :: !predicates
+  in
+  let parameters owner params body =
+    unused := List.rev_append (unused_parameters owner params body) !unused
+  in
+  let declaration scope (decl : Ast.decl) =
+    match decl.node with
+    | Value _ -> ()
+    | Function { name; params; body; _ } ->
+        signature scope name;
+        parameters (Printf.sprintf "`%s`" name.node) params body
+  in
+  let rec visit (expr : Ast.expr) =
+    (match expr.node with
+    | Lambda (params, body) -> parameters "this `fn`" params body
+    | Let (locals, _) ->
+        List.iter
+          (function
+            | Ast.Declared decl ->
+                let block = Location.merge decl.location expr.location in
+                declaration (Local block.span) decl
+            | TakenApart _ | Fallible _ -> ())
+          locals
+    | _ -> ());
+    List.iter visit (Ast.children expr)
+  in
+  List.iter (fun (f : Ast.foreign_decl) -> signature File f.name) file.foreign;
+  List.iter
+    (fun (c : Ast.capability) -> signature File c.member.name)
+    file.capabilities;
+  List.iter
+    (fun (group : Ast.effect_decl) ->
+      List.iter
+        (fun (op : Ast.operation) -> signature File op.name)
+        group.operations)
+    file.effect_declarations;
+  List.iter (declaration File) file.functions;
+  List.iter (fun d -> visit (Ast.decl_body d)) (file.functions @ file.values);
+  let start f = f.diagnostic.location.span.start in
+  List.sort
+    (fun a b -> Int.compare (start a) (start b))
+    (predicate_suffix file.imports !predicates @ !unused)

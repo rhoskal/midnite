@@ -99,10 +99,13 @@ let tree_path ~testing path =
     | Some (Test, _) -> clean
     | _ -> path
 
-let compile ?source ?runs ?(refuses = fun _ -> None) ~emit path =
-  let path = tree_path ~testing:false path in
+type problem =
+  | Input of string
+  | Diagnostic of { source : string; diagnostic : Common.Diagnostics.t }
+
+let compile_file ?source ?runs ?(refuses = fun _ -> None) ~emit path =
   if not (Filename.check_suffix path extension) then
-    Error (Printf.sprintf "%s is not a %s file" path extension)
+    Error (Input (Printf.sprintf "%s is not a %s file" path extension))
   else
     (* The text of every file that is read, by its path: a diagnostic shows a
        line of the file it is about, which is not always the entry. *)
@@ -119,7 +122,7 @@ let compile ?source ?runs ?(refuses = fun _ -> None) ~emit path =
       with Sys_error message -> Error message
     in
     match read path with
-    | Error message -> Error message
+    | Error message -> Error (Input message)
     | Ok source -> (
         let library = Standard_library.modules in
         let loaded = Loader.load ~library ~files:{ read; list } ~path ~source in
@@ -131,7 +134,7 @@ let compile ?source ?runs ?(refuses = fun _ -> None) ~emit path =
           | Error _ -> None
         in
         match refused with
-        | Some message -> Error message
+        | Some message -> Error (Input message)
         | None -> (
             match
               Result.bind
@@ -149,9 +152,22 @@ let compile ?source ?runs ?(refuses = fun _ -> None) ~emit path =
                         (Loader.standard_source ~library about)
                         ~default:source
                 in
-                prerr_string (Common.Diagnostics.render ~source diagnostic);
-                prerr_newline ();
-                Error (Printf.sprintf "could not compile %s" path)))
+                Error (Diagnostic { source; diagnostic })))
+
+let check_source ~source path =
+  let emit (program : Type_checker.program) =
+    Ok (List.hd (List.rev program.modules))
+  in
+  compile_file ~source ~emit (tree_path ~testing:true path)
+
+let compile ?source ?runs ?refuses ~emit path =
+  let path = tree_path ~testing:false path in
+  match compile_file ?source ?runs ?refuses ~emit path with
+  | Ok output -> Ok output
+  | Error (Input message) -> Error message
+  | Error (Diagnostic { source; diagnostic }) ->
+      prerr_endline (Common.Diagnostics.render ~source diagnostic);
+      Error (Printf.sprintf "could not compile %s" path)
 
 let source path =
   match Loader.standard_source ~library:Standard_library.modules path with

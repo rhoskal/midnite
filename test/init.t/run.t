@@ -33,7 +33,9 @@ Check the commands in the project's quick reference against the actual CLI.
   midnite check src/Greeting.nite
   midnite fmt
   midnite fmt --check
+  midnite lint
   midnite test
+  $ PATH=/nowhere "$compiler" lint
   $ PATH=/nowhere "$compiler" fmt --check
   $ PATH=/nowhere "$compiler" fmt
   $ midnite run src/Main.nite

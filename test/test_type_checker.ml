@@ -1404,7 +1404,8 @@ let box_type = "type Box<a> = Box(value : a, label : String)\n"
 (* A function that takes two of its arguments by name, and a module that
    exposes it beside one that takes none that way. *)
 let pad_function =
-  "fun pad(text : String, ~width : Int, ~fill : String) : String = text\n"
+  "fun pad(text : String, ~width : Int, ~fill : String) : String = \
+   String.repeat(fill, ~times = width - String.length(text)) <> text\n"
 
 let text_module =
   ( "Text.nite",
@@ -7622,6 +7623,16 @@ main = outer(Box(step = fn () -> 1))|}
                 \  in\n\
                 \    pad(text, ~width, ~fill)\n\
                  main = 1"));
+          test_case "a nested function passes a captured name on its own" `Quick
+            (accepts "String"
+               "fun take(~count) = fn (text) -> String.take(text, ~count)\n\
+                main = take(~count = 2)(\"hello\")");
+          test_case
+            "a local function uses a named argument of its enclosing function"
+            `Quick
+            (accepts "Int"
+               "fun more(~n) = let fun add(m) = n + m in add(1)\n\
+                main = more(~n = 2)");
           test_case "every argument by name" `Quick
             (accepts "Int"
                "fun area(~width, ~height) = width * height\n\
@@ -7677,6 +7688,31 @@ main = outer(Box(step = fn () -> 1))|}
         ] );
       ( "named argument errors",
         [
+          test_case "an unused named parameter" `Quick
+            (rejects
+               "1:19: `prefix` requires a named argument `~count` but never \
+                uses it"
+               "fun prefix(text, ~count : Int) = text\n\
+                main = prefix(\"hello\", ~count = 2)");
+          test_case "an unused named parameter cannot be replaced with `_`"
+            `Quick
+            (hints
+               "use `count` in the body, or remove `~count` from `prefix` and \
+                its calls"
+               "fun prefix(text, ~count) = text\nmain = 0");
+          test_case
+            "a label at a call does not read the local function's parameter"
+            `Quick
+            (rejects
+               "2:13: `prefix` requires a named argument `~count` but never \
+                uses it"
+               "main = let\n\
+                fun prefix(~count) = String.take(\"hello\", ~count = 2)\n\
+                in prefix(~count = 1)");
+          test_case "a field name does not use a parameter" `Quick
+            (rejects
+               "2:11: `f` requires a named argument `~value` but never uses it"
+               (box_type ^ "fun f(b, ~value) = b.value\nmain = 0"));
           test_case "a value on its own where a name belongs" `Quick
             (rejects "2:17: the argument `width` of `pad` is passed by name"
                (pad_function ^ "main = pad(\"7\", 3, \"0\")"));
@@ -7690,9 +7726,7 @@ main = outer(Box(step = fn () -> 1))|}
               ^ "fun f(text, width) = pad(text, width, \"0\")\nmain = 1"));
           test_case "a value on its own after the first name" `Quick
             (rejects "2:17: the argument `fill` of `pad` is passed by name"
-               "fun pad(text : String, ~width : Int, ~fill : String) : String \
-                = text\n\
-                main = pad(\"7\", \"0\", ~width = 3)");
+               (pad_function ^ "main = pad(\"7\", \"0\", ~width = 3)"));
           test_case "an argument that is left out" `Quick
             (rejects "2:8: this call leaves out `~fill` of `pad`"
                (pad_function ^ "main = pad(\"7\", ~width = 3)"));

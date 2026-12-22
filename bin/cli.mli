@@ -36,6 +36,18 @@ val tree_path : testing:bool -> string -> string
     [testing] also keeps [src/] for companion suite discovery and uses the
     spelling of test directories on disk to match suite names. *)
 
+(** An input error or a compiler diagnostic paired with the text it refers to,
+    which may belong to an import. *)
+type problem =
+  | Input of string
+  | Diagnostic of { source : string; diagnostic : Common.Diagnostics.t }
+
+val check_source :
+  source:string -> string -> (Semantics.Type_checker.checked, problem) result
+(** Check an already read source and its imports, returning only the entry.
+    Unlike {!compile}, return problems without printing them so the caller can
+    report a batch of files together. *)
+
 val compile :
   ?source:string ->
   ?runs:bool ->

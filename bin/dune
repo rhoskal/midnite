@@ -15,6 +15,7 @@
  (modules
   main
   cli
+  source_files
   request_host
   test_plan
   cmd_build

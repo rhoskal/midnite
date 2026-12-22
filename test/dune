@@ -5,6 +5,7 @@
   test_loader
   test_requirements
   test_type_checker
+  test_lint
   test_codegen
   test_docs)
  (modules
@@ -13,6 +14,7 @@
   test_loader
   test_requirements
   test_type_checker
+  test_lint
   test_codegen
   test_docs)
  (libraries common frontend semantics backend docs standard_library alcotest)
@@ -33,7 +35,7 @@
 (rule
  (alias runtest)
  (deps
-  ; fmt rejects symbolic and multiple hard links, including sandbox links.
+  ; fmt and lint reject symbolic and multiple hard links, including sandbox links.
   (sandbox none)
   (glob_files %{project_root}/stdlib/*.nite)
   (source_tree Library)
@@ -41,7 +43,9 @@
  (action
   (chdir
    %{workspace_root}
-   (run %{bin:midnite} fmt --check stdlib test/Library test/Support))))
+   (progn
+    (run %{bin:midnite} fmt --check stdlib test/Library test/Support)
+    (run %{bin:midnite} lint test/Library test/Support)))))
 
 (rule
  (alias runtest)

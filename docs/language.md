@@ -15,7 +15,10 @@ main =
 
 `midnite run numbers.nite` prints `[2, 4, 6]`. `midnite check numbers.nite`
 shows the types: `double` takes and returns an `Int`, and `main` is a
-`List<Int>`. In the compiler repository, use `just run` in place of `midnite`.
+`List<Int>`. Run `midnite lint` for suggestions across the project or
+`midnite lint numbers.nite` for just this file.
+
+In the compiler repository, use `just run` in place of `midnite`.
 
 - **Writing code:** [Source text](#source-text) · [Formatting](#formatting-source-files) ·
   [Declarations](#declarations) ·
@@ -168,9 +171,9 @@ main = List.map([-2, 3, 14], digit)
 
 Every call supplies every argument in declaration order, in parentheses.
 There are no defaults. Parameters marked with `~` come last and must be
-named at direct calls. Write `~low : Int` in a declaration and `~low = 0`
-in a call, with no space after `~`. If a variable has the same name,
-`clamp(n, ~low, ~high)` suffices.
+named at direct calls. The function body must use every named parameter.
+Write `~low : Int` in a declaration and `~low = 0` in a call, with no space
+after `~`. If a variable has the same name, `clamp(n, ~low, ~high)` suffices.
 
 Names are checked when the call names the `fun` or operation, including
 through an import or a pipe. They aren't part of the function type. If

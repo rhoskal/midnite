@@ -32,10 +32,12 @@ let characters text =
     (fun count c -> if Char.code c land 0xC0 = 0x80 then count else count + 1)
     0 text
 
-let render ~source diagnostic =
+let render ?(label = "error") ~source diagnostic =
   let { location; message; hint } = diagnostic in
   let buffer = Buffer.create 256 in
-  Printf.bprintf buffer "%s: error: %s\n" (Location.to_string location) message;
+  Printf.bprintf buffer "%s: %s: %s\n"
+    (Location.to_string location)
+    label message;
 
   let line = line_at source location.span.start in
   let column = location.position.column in
