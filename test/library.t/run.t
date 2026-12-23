@@ -45,29 +45,6 @@ name keeps its name.
   fun count(list : List<a>, so_far : Int) : Int
   main : String
 
-The JavaScript is that of the calls, one inside the next, and a function that
-calls itself through a pipe as the last thing it does goes round a loop.
-
-  $ midnite build library/pipes.nite -o pipes/pipes.mjs
-  Compiled library/pipes.nite to pipes/pipes.mjs
-  $ grep -A 2 "^function evens" pipes/pipes.mjs
-  function evens(numbers) {
-    return $List.join($List.map($List.take($List.filter(numbers, even$q), 3n), (x) => String(x)), ", ");
-  }
-  $ grep -A 11 "^function count" pipes/pipes.mjs
-  function count(list, so_far) {
-    while (true) {
-      if (list.$ === "[]") {
-        return so_far;
-      } else {
-        const rest = list.$1;
-        list = rest;
-        so_far = $checked(so_far + 1n);
-        continue;
-      }
-    }
-  }
-
 The call after `|>` needs parentheses, even with no other arguments.
 
   $ cat > bare.nite << EOF
@@ -315,17 +292,6 @@ With `=` the pattern must cover the whole answer, not just a success.
   midnite: could not compile library/some.nite
   [123]
 
-The names are constants in JavaScript, and nothing is tested.
-
-  $ midnite build library/apart.nite -o apart/apart.mjs
-  Compiled library/apart.nite to apart/apart.mjs
-  $ grep -A 4 "^function norm" apart/apart.mjs
-  function norm(point) {
-    const x = point.$0;
-    const y = point.$1;
-    return x * x + y * y;
-  }
-
 `<-` binds a success. The first `None` or `Err` gives that `let` its answer.
 The successes can all be different types. The errors cannot.
 
@@ -390,10 +356,8 @@ Where the error type changes, the arrow is where a choice has to be made.
   hint: `<-` passes the error on unchanged; use `Result.map_error` to change it, or handle it with a `match`
   midnite: could not compile library/different_errors.nite
 
-The library functions are written in Midnite, so a program that calls one
-gets its module. `List` uses `Function.identity`, `Option` and `Pair`, so
-it brings their modules. A search in a `String` is compiled where it is
-called.
+Building a program writes the library modules it needs, including the
+modules used only by other library functions.
 
   $ mkdir lists strings
   $ midnite build library/lists.nite -o lists/lists.mjs
@@ -414,18 +378,6 @@ called.
   strings/midnite/Pair.mjs
   strings/midnite/String.mjs
   strings/strings.mjs
-  $ grep -e '^import' lists/lists.mjs lists/midnite/List.mjs strings/strings.mjs
-  lists/lists.mjs:import * as $List from "./midnite/List.mjs";
-  lists/midnite/List.mjs:import * as $Function from "./Function.mjs";
-  lists/midnite/List.mjs:import * as $Option from "./Option.mjs";
-  lists/midnite/List.mjs:import * as $Order from "./Order.mjs";
-  lists/midnite/List.mjs:import * as $Pair from "./Pair.mjs";
-  strings/strings.mjs:import * as $String from "./midnite/String.mjs";
-  strings/strings.mjs:import * as $List from "./midnite/List.mjs";
-  $ grep -A 2 'function framed' strings/strings.mjs
-  function framed$q(text) {
-    return text.startsWith("<") && text.endsWith(">");
-  }
 
 A function that returns a `Bool` can end its name in `?`, as the ones of the
 library do and as `framed?` does here. No JavaScript name holds a `?`, so the

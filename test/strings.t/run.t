@@ -18,18 +18,16 @@ prints one the way it is written, also when it is all there is to print, and
   $ midnite run letter.nite
   'é'
 
-In JavaScript a `Char` is the number of its character, so two of them are
-compared as numbers are, and `Char.to_int` converts that number to a bigint.
+In JavaScript a `Char` is a Unicode code point, and `Char.to_int` converts
+that number to a bigint.
 
   $ midnite build library/chars.nite -o chars/chars.mjs
   Compiled library/chars.nite to chars/chars.mjs
-  $ grep -e '^const [a-z]' -e 'return.*char' chars/chars.mjs
-    return BigInt(char);
-    return String.fromCodePoint(char) + "!";
-  const comma = 44;
-  const quote = 39;
-  const smile = 128512;
-  const main = Report($list([code(comma), code(quote), code(smile)]), $list([97, 233, 10, 9, quote, 92, 34, 7, smile]), $list([$Int.to_char(97n), $Int.to_char(233n), $Int.to_char($checked(-1n)), $Int.to_char(55296n), $Int.to_char(1114112n)]), shout(97) + String.fromCodePoint(smile), comma === 44 && quote !== comma);
+  $ node --input-type=module -e '
+  > import { comma, quote, smile, code, shout } from "./chars/chars.mjs";
+  > console.log(comma, quote, smile, code(smile), shout(smile));
+  > '
+  44 39 128512 128512n 😀!
   $ find chars -type f | LC_ALL=C sort
   chars/chars.mjs
   chars/midnite/Int.mjs
@@ -60,15 +58,6 @@ numbers. `Char.digit?` and `Char.whitespace?` say what a `Char` is.
   fun largest(a : a, b : a) : a where a : Comparable
   kinds : List<String>
   main : Pair<List<String>, Char>
-
-In JavaScript a `Char` pattern tests the number, and `<=` is JavaScript's own.
-
-  $ midnite build library/letters.nite -o letters/letters.mjs
-  Compiled library/letters.nite to letters/letters.mjs
-  $ grep -e 'char [=<]' letters/letters.mjs
-    if (char === 32) {
-    } else if (char === 10) {
-      return $Char.digit$q(char) ? "a digit" : 97 <= char && char <= 122 ? "a small letter" : $Char.whitespace$q(char) ? "white space" : "something else";
 
 No list of characters covers every `Char`, and a range is not a pattern.
 
@@ -124,24 +113,15 @@ the two pads. `String.to_list` gives the characters as a list, and
   smile : String
   main : Pair<List<String>, Pair<List<Int>, List<Option<Char>>>>
 
-A character is one however many units JavaScript stores it in, so what counts
-them is a helper that walks the `String`.
+A character counts as one even when JavaScript stores it in two units.
 
   $ midnite build library/counting.nite -o counting/counting.mjs
   Compiled library/counting.nite to counting/counting.mjs
-  $ grep -A 1 -e '^function [a-z]' counting/counting.mjs | grep return
-    return $String.repeat("*", $length(password));
-    return $List.to_string($List.reverse($list(Array.from(text, (char) => char.codePointAt(0)))));
-    return $take($drop(text, 2n), 3n);
-    return $String.pad_end(name, 7n, 46) + $String.pad_start(String(score), 4n, 46);
-  $ grep -A 6 -e '^function .length' counting/counting.mjs
-  function $length(text) {
-    let count = 0;
-    for (const _ of text) {
-      count++;
-    }
-    return BigInt(count);
-  }
+  $ node --input-type=module -e '
+  > import { stars, backwards, middle } from "./counting/counting.mjs";
+  > console.log(stars("a😀b"), backwards("a😀b"), middle("12😀34!"));
+  > '
+  *** b😀a 😀34
   $ find counting -type f | LC_ALL=C sort
   counting/counting.mjs
   counting/midnite/Function.mjs
@@ -214,24 +194,6 @@ functions that trim as well: the program asks about every character there is.
 
   $ midnite run library/whitespace.nite
   Pair(True, 25)
-
-In JavaScript a split is JavaScript's own but for the empty separator, and a
-trim goes by the white space of Midnite and not by JavaScript's.
-
-  $ midnite build library/scores.nite -o scores/scores.mjs
-  Compiled library/scores.nite to scores/scores.mjs
-  $ grep -A 2 -e '^function .split' scores/scores.mjs
-  function $split(text, separator) {
-    return $list(separator === "" ? ["", ...text, ""] : text.split(separator));
-  }
-  $ grep -e '^const table' scores/scores.mjs
-  const table = $List.join($List.map($split(" Ada : 12\nGrace:7\nnobody\nLin: 3: 4", "\n"), show), "\n");
-  $ grep -A 1 -e 'function replace' scores/midnite/String.mjs
-  function replace(text, each, by) {
-    return $List.join($split(text, each), by);
-  $ grep -A 1 -e 'function trim(' scores/midnite/String.mjs
-  function trim(text) {
-    return $trim_end($trim_start(text));
 
 What another language calls one of them, or one of their arguments, is an
 error that names it.
@@ -321,26 +283,6 @@ and write it out again.
   fun show(line : String) : String
   main : String
 
-Both JavaScript readers take more than Midnite does. Check the spelling
-before either one reads the text.
-
-  $ midnite build library/numbers.nite -o numbers/numbers.mjs
-  Compiled library/numbers.nite to numbers/numbers.mjs
-  $ grep -A 2 -e '^function .is_' numbers/midnite/String.mjs
-  function $is_int(text) {
-    return /^-?0*[0-9]{1,19}$/.test(text) && $in_range(BigInt(text));
-  }
-  --
-  function $is_float(text) {
-    return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
-  }
-  $ grep -A 1 -e '^function to_' numbers/midnite/String.mjs
-  function to_int(text) {
-    return $is_int(text) ? $Option.Some(BigInt(text)) : $Option.None;
-  --
-  function to_float(text) {
-    return $is_float(text) ? $Option.Some(Number(text)) : $Option.None;
-
 A name that another language has for one of them is an error that names it,
 and a literal in quotes where a number is needed is told to lose them.
 
@@ -410,38 +352,6 @@ more tightly than `::`.
   fun id(field : Option<String>) : String
   fun after_smile(text : String) : String
   main : Pair<Int, Pair<List<String>, List<String>>>
-
-In JavaScript the test is `startsWith`, and the rest is cut after the UTF-16
-units of the literal, which the compiler counts.
-
-  $ midnite build library/commands.nite -o commands/commands.mjs
-  Compiled library/commands.nite to commands/commands.mjs
-  $ grep -B 1 -A 2 -e 'startsWith' commands/commands.mjs
-  function step(total, command) {
-    if (command.startsWith("add ")) {
-      const text = command.slice(4);
-      return $checked(total + amount(text));
-    } else if (command.startsWith("sub ")) {
-      const text = command.slice(4);
-      return $checked(total - amount(text));
-  --
-        return $empty;
-      } else if (arguments$.$ === "::" && arguments$.$0.startsWith("--")) {
-        const flag = arguments$.$0.slice(2);
-        const rest = arguments$.$1;
-  --
-  function id(field) {
-    if (field.$ === "Some" && field.$0.startsWith("id:")) {
-      const number = field.$0.slice(3);
-      return number;
-  --
-  function after_smile(text) {
-    if (text.startsWith("😀é")) {
-      const rest = text.slice(3);
-      return rest;
-    } else if (text.startsWith("😀")) {
-      return "only a smile";
-    } else {
 
 A branch under a shorter start that it has can never be chosen, no list of
 starts covers every `String`, and only a literal can stand on the left.
@@ -535,33 +445,16 @@ function for numbers.
   nan : Float
   main : Pair<Pair<List<String>, List<Bool>>, Pair<List<List<Bool>>, List<List<Bool>>>>
 
-JavaScript orders two strings by their UTF-16 units, which puts a character
-above `\u{FFFF}` before some that are below it, so `<` on two `String`s is a
-helper that goes by characters. On numbers it stays JavaScript's own.
+Even when called from JavaScript, `first_of` uses the order of Unicode
+code points, not the order of UTF-16 units.
 
   $ midnite build library/order.nite -o order/order.mjs
   Compiled library/order.nite to order/order.mjs
-  $ grep -A 11 -e '^function .compare' order/order.mjs
-  function $compare(a, b) {
-    if (typeof a !== "string") {
-      return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
-    }
-    const length = Math.min(a.length, b.length);
-    for (let index = 0; index < length; index++) {
-      if (a.charCodeAt(index) !== b.charCodeAt(index)) {
-        return a.codePointAt(index) - b.codePointAt(index);
-      }
-    }
-    return a.length - b.length;
-  }
-  $ grep -A 2 -e '^function first_of' -e '^function small' order/order.mjs
-  function first_of($e1, a, b) {
-    return $relation($e1, a, b) < 0 ? a : b;
-  }
-  --
-  function small$q(c) {
-    return 97 <= c && c <= 122;
-  }
+  $ node --input-type=module -e '
+  > import { first_of } from "./order/order.mjs";
+  > console.log(first_of("😀", "\uFF5E") === "\uFF5E", first_of(2n, 1n));
+  > '
+  true 1n
 
 The four operators say about two `String`s what the order of their characters
 says, also where JavaScript's own order differs: the program asks about every

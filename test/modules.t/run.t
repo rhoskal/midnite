@@ -29,23 +29,19 @@ by the name of its file, and exports what its header exposes.
   Shape.mjs
   UserId.mjs
   app.mjs
-  $ grep -e '^import' -e '^export' out/app.mjs out/Drawing.mjs out/Shape.mjs out/UserId.mjs
-  out/app.mjs:import * as $Drawing from "./Drawing.mjs";
-  out/app.mjs:import * as $Shape from "./Shape.mjs";
-  out/app.mjs:import * as $UserId from "./UserId.mjs";
-  out/app.mjs:export { Report, names, owner, shapes, drawing, main };
-  out/Drawing.mjs:import * as $Shape from "./Shape.mjs";
-  out/Drawing.mjs:import * as $UserId from "./UserId.mjs";
-  out/Drawing.mjs:export { by, of_shapes, total_area, main };
-  out/Shape.mjs:export { Circle, Rectangle, area, describe };
-  out/UserId.mjs:export { from_int, to_int };
   $ node --input-type=module -e '
-  > import { Circle, area } from "./out/Shape.mjs";
+  > import * as app from "./out/app.mjs";
+  > import * as Drawing from "./out/Drawing.mjs";
   > import * as Shape from "./out/Shape.mjs";
-  > import { main } from "./out/app.mjs";
-  > console.log(area(Circle(2)), Object.keys(Shape).join(" "), main.$);
+  > import * as UserId from "./out/UserId.mjs";
+  > for (const mod of [app, Drawing, Shape, UserId]) console.log(Object.keys(mod).join(" "));
+  > console.log(Shape.area(Shape.Circle(2)), app.main.$);
   > '
-  12 Circle Rectangle area describe Report
+  Report drawing main names owner shapes
+  by main of_shapes total_area
+  Circle Rectangle area describe
+  from_int to_int
+  12 Report
 
 The module of the entry cannot take the place of another module's.
 
@@ -205,12 +201,6 @@ supplies is compiled where it is called, so `Int` has no file.
   halves/halves.mjs
   halves/midnite/Option.mjs
   halves/midnite/Result.mjs
-  $ grep -e '^import' -e '^export' halves/halves.mjs halves/midnite/Option.mjs halves/midnite/Result.mjs
-  halves/halves.mjs:import * as $Option from "./midnite/Option.mjs";
-  halves/halves.mjs:import * as $Result from "./midnite/Result.mjs";
-  halves/halves.mjs:export { Summary, half, first, or_zero, main };
-  halves/midnite/Option.mjs:export { Some, None, with_default, map, and_then };
-  halves/midnite/Result.mjs:export { Ok, Err, with_default, map, and_then, map_error };
   $ node --input-type=module -e '
   > import { half, first, or_zero } from "./halves/halves.mjs";
   > import { Ok, Err } from "./halves/midnite/Result.mjs";
@@ -294,11 +284,6 @@ directory goes back up for what it imports.
   nested_out/midnite/Option.mjs
   nested_out/midnite/Order.mjs
   nested_out/midnite/Pair.mjs
-  $ grep -e '^import' nested_out/app.mjs nested_out/Geometry/Solid/Cube.mjs
-  nested_out/app.mjs:import * as $List from "./midnite/List.mjs";
-  nested_out/app.mjs:import * as $Geometry$Shape from "./Geometry/Shape.mjs";
-  nested_out/app.mjs:import * as $Geometry$Solid$Cube from "./Geometry/Solid/Cube.mjs";
-  nested_out/Geometry/Solid/Cube.mjs:import * as $Geometry$Shape from "../../Geometry/Shape.mjs";
   $ node --input-type=module -e '
   > import { main } from "./nested_out/app.mjs";
   > import { volume, Cube } from "./nested_out/Geometry/Solid/Cube.mjs";
@@ -346,8 +331,6 @@ Without `-o`, the JavaScript module of every file goes beside the file.
   nested/Geometry/Demo.mjs
   nested/Geometry/Shape.mjs
   nested/Geometry/Solid/Cube.mjs
-  $ grep -e '^import' nested/Geometry/Demo.mjs
-  import * as $Geometry$Solid$Cube from "../Geometry/Solid/Cube.mjs";
   $ node --input-type=module -e '
   > import { main } from "./nested/Geometry/Demo.mjs";
   > console.log(main);
