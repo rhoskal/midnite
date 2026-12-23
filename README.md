@@ -41,6 +41,8 @@ and runs programs with Node.js.
 1. Enter the Nix shell with `nix develop`, or let `direnv` do it automatically.
    The shell sets up a local opam switch and installs the dependencies.
 2. Build the compiler with `just build` and run the tests with `just test`.
+   The [native loop experiment](docs/compiler.md#native-code) uses Dune's C
+   compiler (Clang or GCC).
 
 To refresh dependencies, run `opam update` followed by `just install`.
 The shell puts the built `midnite` on your `PATH`. From the repository

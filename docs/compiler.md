@@ -82,10 +82,10 @@ something easier to explain, verify or optimise.
    [`<-`](language.md#fallible-bindings) skips the rest of the nearest `let`,
    but the next argument still runs. The trace `[1, 3]` alone wouldn't tell
    us whether `Pair` got the right error. The answer is `Pair(Err(1), 3)`.
-3. **What does a second target actually need?** Try just `sum_to` from
-   [the loop tests](../test/cli.t/loop.nite) with checked arithmetic. Test
-   overflow as well as ten million turns. Compare results and failures, not
-   emitted code. This needn't decide how to represent a list or run a job.
+3. **What does a second target actually need?** `dune runtest test/native`
+   takes just `sum_to` from [the loop tests](../test/cli.t/loop.nite) through
+   [C to a native executable](#native-code). Check overflow as well as ten
+   million turns. This needn't decide how to represent a list or run a job.
 4. **Can the same model run an application?** Try shared data and closures,
    then waiting and cancellation under [simulated time](language.md#simulated-time).
    Run `midnite test test/http.t --filter ConcurrencyTest` before taking on
@@ -241,9 +241,23 @@ release mustn't depend on garbage collection.
 
 ## Native code
 
-Generated C could test the execution model cheaply. Sequence calls and
-implement checked arithmetic explicitly; don't inherit C evaluation order,
-signed overflow or assumptions about tail calls. Compare [Cranelift](https://cranelift.dev/)
+The [test emitter](../test/native/emit.ml) checks the whole loop fixture but
+compiles just `sum_to`. The executable starts in a [C driver](../test/native/driver.c),
+not the fixture's `main`. This isn't a `midnite build` target. Inspect
+`_build/default/test/native/sum_to.c` after the test, or run the executable:
+
+```sh
+dune runtest test/native
+_build/default/test/native/sum_to 10000000 0  # 50000005000000
+```
+
+`Control` identifies the next turn. Both arguments read the **old** `n`,
+so compute `n - 1` and `total + n` in that order before assigning either
+parameter. The [tests](../test/native/run.t) run with C optimisation and
+sibling-call elimination disabled. The loop is ours, as are the checks
+for integer overflow (using Clang/GCC builtins).
+
+Generated C is one inexpensive way to try the model. Compare [Cranelift](https://cranelift.dev/)
 or [QBE](https://c9x.me/compile/) for fast builds,
 [LLVM](https://llvm.org/docs/CodeGenerator.html) for optimisation and
 [direct code generation](https://ziglang.org/download/0.15.1/release-notes.html#x86-Backend)
