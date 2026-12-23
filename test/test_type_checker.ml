@@ -1641,6 +1641,14 @@ let checks_in_time source () =
   check bool "in less than five seconds" true
     (seconds (fun () -> Type_checker.signatures (checked source)) < 5.0)
 
+(* Each unused list has a distinct element type. Hashing variables by their
+   contents while freezing the types puts all of them in one bucket. *)
+let many_instances =
+  "fun id(x) = x\nfun big() = let\n"
+  ^ String.concat ""
+      (List.init 40_000 (fun index -> Printf.sprintf "v%d = id([])\n" index))
+  ^ "in 0\nmain = big()"
+
 let many_declarations =
   String.concat ""
     (List.init 40_000 (fun index -> Printf.sprintf "v%d = %d\n" index index))
@@ -11765,7 +11773,7 @@ main = [identity, record, "other"]|}
                "empty = []\nmain = 1");
           test_case "printing an example does not choose the element type"
             `Quick (fun () ->
-              let ty = Types.list (Types.fresh ~level:1) in
+              let ty = Types.list (Types.fresh (Types.supply ()) ~level:1) in
               check string "example" "List<Int>" (Types.example ~default:Int ty);
               check string "inferred" "List<a>" (Types.printer [ ty ] ty));
           test_case "a later use does not settle it" `Quick
@@ -14877,6 +14885,7 @@ main = Cli.Failure("no")|}) ]);
       ( "long programs",
         [
           test_case "many declarations" `Slow (checks_in_time many_declarations);
+          test_case "many generic uses" `Slow (checks_in_time many_instances);
           test_case "types that hold a function through one another" `Slow
             (checks_in_time chain_of_types);
         ] );

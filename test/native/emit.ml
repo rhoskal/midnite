@@ -16,8 +16,9 @@ let sum_to path =
   let entry = List.hd (List.rev program.modules) in
   let name = "sum_to" in
   let fn = List.find (fun d -> (Ast.decl_name d).node = name) entry.functions in
-  match (List.assoc name entry.types, fn.node) with
-  | Function ([ Int; Int ], [], Int), Function { params = [ a; b ]; body; _ } ->
+  let binding = Core.binding entry.core (Ast.decl_name fn) in
+  match (binding.typ, fn.node) with
+  | Arrow ([ Int; Int ], [], Int), Function { params = [ a; b ]; body; _ } ->
       let path, turns = Control.function_body ~name body in
       if turns = [] then failwith "expected a loop in sum_to";
       let id name = (Core.binding entry.core name).id in

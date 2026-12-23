@@ -649,7 +649,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       (* A [Char] is the number of its character. *)
       Js.Number (string_of_int (Uchar.to_int character))
   | Var _ | QualifiedVar _ -> (
-      let { Core.binding; evidence = supplied } =
+      let { Core.binding; evidence = supplied; _ } =
         Core.reference context.core expr
       in
       match binding.kind with
@@ -787,7 +787,7 @@ and call context ~tail (callee, arguments) =
     match target with
     | Named { binding = { kind = Foreign _; _ } as binding; _ } ->
         foreign_call context (foreign_key binding)
-    | Named { binding; evidence = supplied } ->
+    | Named { binding; evidence = supplied; _ } ->
         let fn = reference context binding in
         let supplied = List.map (evidence context) supplied in
         fun args -> Js.Call (fn, supplied @ args)

@@ -2,6 +2,16 @@ open Common
 open Frontend
 
 type id = { owner : string option; index : int }
+type variable = string option * int
+
+type ty =
+  | Int
+  | Float
+  | String
+  | Char
+  | Data of string * ty list
+  | Variable of variable
+  | Arrow of ty list * Requirements.group list * ty
 
 type kind =
   | Value
@@ -20,11 +30,17 @@ type binding = {
   name : string;
   location : Location.t;
   kind : kind;
+  typ : ty;
   invocation : invocation;
   parameters : int list;
 }
 
-type reference = { binding : binding; evidence : Evidence.argument list }
+type reference = {
+  binding : binding;
+  typ : ty;
+  evidence : Evidence.argument list;
+}
+
 type target = Named of reference | Constructor | Computed
 
 (* This index only connects the original parsed nodes to their resolutions.
@@ -45,10 +61,23 @@ module Expressions = Nodes (struct
   type t = Ast.expr_node
 end)
 
-type t = { bindings : binding Names.t; references : reference Expressions.t }
+type t = {
+  bindings : binding Names.t;
+  references : reference Expressions.t;
+  types : ty Expressions.t;
+}
 
 let binding file token = Names.find file.bindings token
 let reference file expr = Expressions.find file.references expr
+
+let type_of file (expr : Ast.expr) =
+  match expr.node with
+  | Int _ -> Int
+  | Float _ -> Float
+  | String _ -> String
+  | Char _ -> Char
+  | Var _ | QualifiedVar _ -> (reference file expr).typ
+  | _ -> Expressions.find file.types expr
 
 let callee file (expr : Ast.expr) =
   match expr.node with
@@ -61,15 +90,58 @@ let callee file (expr : Ast.expr) =
 type source = Local of string Ast.located | Imported of binding
 
 type pending = {
-  mutable definitions : (string Ast.located * kind) list;
-  mutable uses : (Ast.expr * source) list;
+  mutable definitions : (string Ast.located * kind * Types.t) list;
+  mutable uses : (Ast.expr * source * Types.t) list;
+  mutable expressions : (Ast.expr * Types.t) list;
 }
 
-let create () = { definitions = []; uses = [] }
-let define p name kind = p.definitions <- (name, kind) :: p.definitions
-let refer p expr source = p.uses <- (expr, source) :: p.uses
+let create () = { definitions = []; uses = []; expressions = [] }
+let define p name kind ty = p.definitions <- (name, kind, ty) :: p.definitions
+let refer p expr source ty = p.uses <- (expr, source, ty) :: p.uses
 
-let finish ~owner ~pure:immediate ~(evidence : Evidence.t) pending =
+let record p (expr : Ast.expr) ty =
+  match expr.node with
+  | Int _ | Float _ | String _ | Char _ | Var _ | QualifiedVar _ -> ()
+  | _ -> p.expressions <- (expr, ty) :: p.expressions
+
+let freeze ~owner ~known_as =
+  let constants = Hashtbl.create 16 in
+  let constant name =
+    match Hashtbl.find_opt constants name with
+    | Some ty -> ty
+    | None ->
+        let ty = Data (known_as name, []) in
+        Hashtbl.add constants name ty;
+        ty
+  in
+  fun requirements ->
+    let rec copy ty =
+      match Types.resolve ty with
+      | Int -> Int
+      | Float -> Float
+      | String -> String
+      | Char -> Char
+      | Variable
+          { contents = Unsolved (_, p) | Rigid (_, _, p) | Quantified (_, p) }
+        ->
+          Variable (owner, p.number)
+      | Variable _ -> assert false
+      | Named (name, []) -> constant name
+      | Named (name, arguments) -> Data (known_as name, List.map copy arguments)
+      | Function (params, invocation, result) ->
+          let groups =
+            match invocation with
+            | Uses (groups, _) -> groups
+            | Row row -> requirements row.id
+          in
+          let params = List.map copy params in
+          Arrow
+            (params, List.map (Requirements.rename known_as) groups, copy result)
+    in
+    copy
+
+let finish ~owner ~known_as ~pure:immediate ~(evidence : Evidence.t) pending =
+  let freeze = freeze ~owner ~known_as in
   let immediate =
     Names.of_seq (Seq.map (fun name -> (name, ())) (List.to_seq immediate))
   in
@@ -80,9 +152,13 @@ let finish ~owner ~pure:immediate ~(evidence : Evidence.t) pending =
   let parameters = lookup evidence.parameters in
   let arguments = lookup evidence.arguments in
   let file =
-    { bindings = Names.create 32; references = Expressions.create 32 }
+    {
+      bindings = Names.create 32;
+      references = Expressions.create 32;
+      types = Expressions.create 32;
+    }
   in
-  let declare ((name : string Ast.located), kind) =
+  let declare copy ((name : string Ast.located), kind, ty) =
     let id = { owner; index = Names.length file.bindings } in
     let location = name.location in
     let invocation = if Names.mem immediate name then pure else general in
@@ -92,20 +168,30 @@ let finish ~owner ~pure:immediate ~(evidence : Evidence.t) pending =
         name = name.node;
         location;
         kind;
+        typ = copy ty;
         invocation;
         parameters = parameters location;
       }
   in
-  let resolve ((expr : Ast.expr), source) =
+  let resolve copy ((expr : Ast.expr), source, ty) =
     let binding =
       match source with Local name -> binding file name | Imported b -> b
     in
+    let typ =
+      match binding.kind with
+      | Value | Operation _ -> binding.typ
+      | Function | Foreign _ -> copy ty
+    in
     Expressions.add file.references expr
-      { binding; evidence = arguments expr.location }
+      { binding; typ; evidence = arguments expr.location }
   in
   List.iter
-    (fun p ->
-      List.iter declare (List.rev p.definitions);
-      List.iter resolve p.uses)
+    (fun (p, requirements) ->
+      let copy = freeze requirements in
+      List.iter (declare copy) (List.rev p.definitions);
+      List.iter (resolve copy) p.uses;
+      List.iter
+        (fun (expr, ty) -> Expressions.add file.types expr (copy ty))
+        p.expressions)
     pending;
   file

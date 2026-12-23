@@ -77,6 +77,14 @@ main = 0|}
           let a, first = named file.core left
           and b, second = named file.core right in
           check bool "same implementation" true (a.binding.id = b.binding.id);
+          let apply uses : Core.ty =
+            Arrow ([ Arrow ([ Int ], uses, Int) ], uses, Int)
+          in
+          check bool "immediate instance" true (a.typ = apply []);
+          check bool "callback requirements pass through" true
+            (match b.typ with
+            | Arrow (_, ([ Parameter _ ] as uses), _) -> b.typ = apply uses
+            | _ -> false);
           check bool "no specialization from a single use" true
             (first.suspension = May_suspend && second.suspension = May_suspend)
       | _ -> fail "expected Pair")
@@ -104,16 +112,28 @@ main = both()|}
   in
   let op = List.nth group.operations 1 in
   let definition = Core.binding library.core op.name in
+  let path = Core.binding library.core (List.hd op.params).name in
+  check bool "operation parameter" true (path.typ = String);
   match (Ast.decl_body (fn file "both")).node with
   | Handle { target; branches = branch :: _; _ } ->
       let answer = Core.reference file.core branch.operation in
       check bool "operation slot" true
         (answer.binding.kind = Operation { group = "File.Read"; slot = 1 });
       check bool "handler" true (definition.id = answer.binding.id);
+      let result : Core.ty =
+        Data ("Result.Result", [ String; Data ("File.Error", []) ])
+      in
+      let read : Core.ty = Arrow ([ String ], [ Group "File.Read" ], result) in
+      check bool "declaring module" true (definition.typ = read);
+      check bool "handler head" true (answer.typ = read);
       List.iter
         (fun arg ->
           let use, call = named file.core arg in
           check bool "same operation" true (definition.id = use.binding.id);
+          check bool "aliases keep nominal types and groups" true
+            (use.typ = read);
+          check bool "operation result" true
+            (Core.type_of file.core arg = result);
           check bool "handled here, not pure here" true call.handlers)
         (snd (inputs target))
   | _ -> fail "expected a handler"
@@ -133,6 +153,63 @@ main = 0|}
       check bool "no handlers" false invoke.handlers
   | _ -> fail "expected a generic helper"
 
+let variables () =
+  let file =
+    entry
+      {|fun identity(x : a) : a = x
+fun inferred(x) = identity(x)
+main = Pair(identity(1), "two" |> identity())|}
+  in
+  let variable name =
+    let decl = fn file name in
+    let definition = Core.binding file.core (Ast.decl_name decl) in
+    let body = Ast.decl_body decl in
+    match (decl.node, definition.typ) with
+    | ( Function { params = [ param ]; _ },
+        Arrow ([ (Variable v as input) ], [], result) ) ->
+        check bool "parameter" true
+          ((Core.binding file.core param.name).typ = input);
+        check bool "body" true
+          (Core.type_of file.core body = input && result = input);
+        v
+    | _ -> fail "expected a polymorphic identity"
+  in
+  check bool "separate binders" false (variable "identity" = variable "inferred");
+  let pair = Ast.decl_body (List.hd file.values) in
+  let instance arg (typ : Core.ty) =
+    let use, _ = named file.core arg in
+    check bool "instantiated callee" true (use.typ = Arrow ([ typ ], [], typ));
+    check bool "call result" true (Core.type_of file.core arg = typ);
+    use.binding.id
+  in
+  match inputs pair with
+  | _, [ left; right ] ->
+      check bool "one function" true (instance left Int = instance right String);
+      check bool "constructor result" true
+        (Core.type_of file.core pair = Data ("Pair.Pair", [ Int; String ]))
+  | _ -> fail "expected Pair"
+
+let returned_callback () =
+  let file =
+    entry
+      {|effect Clock =
+    fun tick() : Int
+end
+fun select() = tick
+fun sample() = select()()
+main = 0|}
+  in
+  let outer = Ast.decl_body (fn file "sample") in
+  let inner, _ = inputs outer in
+  let select, call = named file.core inner in
+  let callback : Core.ty = Arrow ([], [ Group "Clock" ], Int) in
+  check bool "select is immediate" true
+    (call.suspension = Immediate && select.typ = Arrow ([], [], callback));
+  check bool "first call returns an operation" true
+    (Core.type_of file.core inner = callback);
+  check bool "second call returns its answer" true
+    (Core.type_of file.core outer = Int)
+
 let () =
   run "Core"
     [
@@ -142,5 +219,10 @@ let () =
           test_case "one definition, different instances" `Quick instances;
           test_case "aliases and handler heads" `Quick aliases;
           test_case "a parenthesized constrained callee" `Quick evidence;
+        ] );
+      ( "types",
+        [
+          test_case "separate variables and instantiations" `Quick variables;
+          test_case "the arrows of a returned callback" `Quick returned_callback;
         ] );
     ]

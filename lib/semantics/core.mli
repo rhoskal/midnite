@@ -1,6 +1,6 @@
-(** Resolved bindings and calls of a checked file. The original syntax still
-    gives the structure of the program. Look up a source node once when lowering
-    it; keep the binding, not a name or a source span, afterwards. *)
+(** Resolved bindings, types and calls of a checked file. The original syntax
+    still gives the structure of the program. Look up a source node once when
+    lowering it; keep the binding, not a name or a source span, afterwards. *)
 
 open Common
 open Frontend
@@ -8,6 +8,23 @@ open Frontend
 type id = private { owner : string option; index : int }
 (** A binding within a program. Imports, including aliases, keep the defining
     module's identity. The index is local to that file, not a source offset. *)
+
+type variable
+(** An ordinary type variable in a checked file. Variables can be compared by
+    equality, even when two different signatures print both as [a]. *)
+
+(** The shape of a value after inference, without links to unification cells.
+    Nominal types and groups have their program-wide names. Requirements on an
+    arrow describe this use in the vocabulary of its enclosing signature, not
+    the entry point of a generic implementation. *)
+type ty =
+  | Int
+  | Float
+  | String
+  | Char
+  | Data of string * ty list
+  | Variable of variable
+  | Arrow of ty list * Requirements.group list * ty
 
 type kind =
   | Value  (** Including a parameter or a function held in a value. *)
@@ -28,12 +45,14 @@ type binding = private {
   name : string;
   location : Location.t;
   kind : kind;
+  typ : ty;  (** At the definition, sharing variables with its body. *)
   invocation : invocation;
   parameters : int list;  (** Implicit evidence parameters. *)
 }
 
 type reference = private {
   binding : binding;
+  typ : ty;  (** At this use, after instantiation. *)
   evidence : Evidence.argument list;
 }
 (** A use can select fresh evidence even when referring to the enclosing
@@ -47,6 +66,10 @@ val binding : t -> string Ast.located -> binding
 
 val reference : t -> Ast.expr -> reference
 (** A [Var] or [QualifiedVar], including the operation named by a handler. *)
+
+val type_of : t -> Ast.expr -> ty
+(** The result of evaluating an expression. In particular, the type of a
+    function returned by a call is not the type of its callee. *)
 
 val callee : t -> Ast.expr -> target * invocation
 (** Pass the callee, not the entire call. A call through a computed value or a
@@ -64,17 +87,21 @@ type pending
 val create : unit -> pending
 (** Start recording a file or an individual documentation example. *)
 
-val define : pending -> string Ast.located -> kind -> unit
+val define : pending -> string Ast.located -> kind -> Types.t -> unit
 (** Record a binding once, not the temporary assumptions made for recursion. *)
 
-val refer : pending -> Ast.expr -> source -> unit
+val refer : pending -> Ast.expr -> source -> Types.t -> unit
 (** Keep the resolution from the checker's lexical environment. *)
+
+val record : pending -> Ast.expr -> Types.t -> unit
+(** Remember the type until the enclosing declarations have settled. *)
 
 val finish :
   owner:string option ->
+  known_as:(string -> string) ->
   pure:string Ast.located list ->
   evidence:Evidence.t ->
-  pending list ->
+  (pending * (Requirements.variable -> Requirements.group list)) list ->
   t
 (** Resolve uses after the requirements of captured values and all evidence have
     settled. The examples of one module form one synthetic file. *)

@@ -16,10 +16,10 @@ val assume : scope -> limit list -> unit
 (** Check the definition for every choice satisfying these written bounds. They
     stay in scope through nested definitions. *)
 
-val create : observe:bool -> covariant:(string -> int -> bool) -> scope
+val create :
+  variables:Types.supply -> covariant:(string -> int -> bool) -> scope
 (** The root of a file. [covariant name i] says whether requirements can grow
-    through argument [i] of the named type, counting from zero. [observe]
-    retains internal flows for {!observed} without changing inference. *)
+    through argument [i] of the named type, counting from zero. *)
 
 val enter : scope -> scope
 (** Start a group. Requirements of captured values still belong to the
@@ -126,4 +126,5 @@ val observed :
   * (Location.t -> (string * string list) list)
 (** After describing a file's signatures, the requirements of individual arrows
     and the [fits] bounds at each instantiation or local definition, in the same
-    vocabulary as those signatures. Only for a scope created with [observe]. *)
+    vocabulary as those signatures. These are for inspecting a checked use, not
+    for checking callers or specializing a generic implementation. *)

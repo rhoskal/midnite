@@ -323,8 +323,8 @@ type checked = {
       (** Which implementations to pass to generic functions and use at
           comparisons. *)
   core : Core.t;
-      (** Resolved bindings, calls and operation slots, available independently
-          of the editor's optional [occurrences]. *)
+      (** Resolved bindings, types and invocation contracts, available
+          independently of the editor's optional [occurrences]. *)
   foreign : Ast.foreign_decl list;
       (** The foreign functions the file declares, in source order. A backend
           supplies every one of them. *)
@@ -368,8 +368,8 @@ type checked = {
           nothing else to go by: which type the value has is not written there.
       *)
 }
-(** A file that passed type checking. Every type in it is named the way the file
-    would write it. *)
+(** A file that passed type checking. The signatures use the names as written in
+    this file. [core] uses the program-wide names. *)
 
 val bool_functions : checked -> string list
 (** Top-level functions with an immediate [Bool] result, including operations
@@ -464,8 +464,8 @@ val check_program :
     are read: a module that it has and a file does not import is reported as not
     imported, and one that it does not have yet as not existing.
 
-    [occurrences] selects the files for which to retain individual name
-    resolutions and inferred types. By default no file retains them.
+    [occurrences] selects the files for which to build the editor's index of
+    source names and their types. By default no file builds it.
 
     [runs] says that the program is going to be run, and defaults to [false]. An
     entry with a header then has to define a [main] and list it. An entry
