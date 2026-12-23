@@ -14,13 +14,19 @@ typedef struct Run Run;
 typedef struct Value Value;
 typedef Value (*Plain)(Run *, const Value *, const Value *);
 typedef Value (*General)(Run *, const Value *, const Value *, void *);
+/* Site zero takes captures and arguments. At a resume site those two
+   pointers supply just the saved locals and the answer. */
+typedef Value (*Resume)(Run *, const Value *, const Value *, void *, unsigned);
 typedef struct { Run *run; uint64_t turn; } Ticket;
 
+typedef enum { NUMBER, BOOLEAN, TEXT, PAIR, OK, ERR, PLAIN, GENERAL, WAIT } Kind;
+
 struct Value {
-    enum { NUMBER, TEXT, PAIR, PLAIN, GENERAL, WAIT } kind;
-    const Value *fields; /* Pair fields or a function's lexical captures. */
+    Kind kind;
+    const Value *fields; /* Constructor fields or lexical captures. */
     union {
         int64_t number;
+        bool boolean;
         const char *text;
         Plain plain;
         General general;
@@ -29,10 +35,11 @@ struct Value {
 };
 
 typedef struct {
-    General next;
+    Resume next;
+    unsigned site;
     void *handlers;
     size_t count;
-    Value saved[2];
+    Value saved[3];
 } Frame;
 
 typedef struct { size_t count; Frame items[2]; } Frames;
@@ -61,6 +68,18 @@ static inline Value number(int64_t n)
     return (Value){ .kind = NUMBER, .number = n };
 }
 
+static inline Value equal_numbers(Value a, Value b)
+{
+    CHECK(a.kind == NUMBER && b.kind == NUMBER);
+    return (Value){ .kind = BOOLEAN, .boolean = a.number == b.number };
+}
+
+static inline bool truth(Value test)
+{
+    CHECK(test.kind == BOOLEAN);
+    return test.boolean;
+}
+
 static inline Value text(const char *s)
 {
     return (Value){ .kind = TEXT, .text = s };
@@ -69,6 +88,18 @@ static inline Value text(const char *s)
 static inline Value pair(Run *run, Value a, Value b)
 {
     return (Value){ .kind = PAIR, .fields = store(run, 2, (Value[]){a, b}) };
+}
+
+static inline Value make_result(Run *run, Kind kind, Value payload)
+{
+    CHECK(kind == OK || kind == ERR);
+    return (Value){ .kind = kind, .fields = store(run, 1, &payload) };
+}
+
+static inline bool is_ok(Value result)
+{
+    CHECK(result.kind == OK || result.kind == ERR);
+    return result.kind == OK;
 }
 
 static inline Value add(Value a, Value b)
@@ -118,25 +149,30 @@ static inline Value park(Run *run)
     return (Value){ .kind = WAIT, .ticket = {run, ++run->turn} };
 }
 
-/* Continue immediately or attach the caller after the callee's frames.
-   A zero-input continuation still has a next instruction. */
-static inline Value after(Run *run, Value answer, General next, void *handlers,
-                          size_t count, const Value *saved)
-{
-    if (answer.kind != WAIT) return next(run, saved, &answer, handlers);
-    CHECK(answer.ticket.run == run && run->frames.count < LENGTH(run->frames.items));
-    Frame *frame = &run->frames.items[run->frames.count++];
-    CHECK(count <= LENGTH(frame->saved));
-    frame->next = next;
-    frame->handlers = handlers;
-    frame->count = count;
-    for (size_t i = 0; i < count; ++i) frame->saved[i] = saved[i];
-    return answer;
-}
-
 static inline bool current(Ticket ticket)
 {
     return ticket.run->waiting && ticket.run->turn == ticket.turn;
+}
+
+/* Attach the caller after the callee's frames, only on an actual wait. */
+static inline Frame *append(Run *run, Value wait)
+{
+    CHECK(wait.kind == WAIT && wait.ticket.run == run && current(wait.ticket));
+    CHECK(run->frames.count < LENGTH(run->frames.items));
+    return &run->frames.items[run->frames.count++];
+}
+
+static inline Value suspend(Run *run, Value wait, Resume next, unsigned site,
+                            void *handlers, size_t count, const Value *saved)
+{
+    Frame *frame = append(run, wait);
+    CHECK(site != 0 && count <= LENGTH(frame->saved));
+    frame->next = next;
+    frame->site = site;
+    frame->handlers = handlers;
+    frame->count = count;
+    for (size_t i = 0; i < count; ++i) frame->saved[i] = saved[i];
+    return wait;
 }
 
 static inline bool resume(Ticket ticket, Value answer, Value *result)
@@ -148,8 +184,9 @@ static inline bool resume(Ticket ticket, Value answer, Value *result)
     run->frames = (Frames){0};
     /* A fresh wait takes the remaining outer callers along with it. */
     for (size_t i = 0; i < pending.count; ++i) {
-        Frame *f = &pending.items[i];
-        answer = after(run, answer, f->next, f->handlers, f->count, f->saved);
+        const Frame *f = &pending.items[i];
+        if (answer.kind == WAIT) *append(run, answer) = *f;
+        else answer = f->next(run, f->saved, &answer, f->handlers, f->site);
     }
     *result = answer;
     return true;

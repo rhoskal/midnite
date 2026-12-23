@@ -32,7 +32,7 @@ static void start(Example *example, const char *const *answers, unsigned waits)
     CHECK(!example->run.waiting && !example->run.used);
     example->notes = (Notes){answers, waits, 0};
     Value callback = general(note, NULL);
-    example->result = entry(&example->run, NULL, &callback, &example->notes);
+    example->result = entry_piped_values(&example->run, NULL, &callback, &example->notes);
 }
 
 static Ticket pending(Example *example, size_t i)

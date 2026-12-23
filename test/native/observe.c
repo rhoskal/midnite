@@ -13,7 +13,7 @@ static Value observe(Run *run, const Value *env, const Value *args, void *handle
 static Value sample(Run *run, int64_t n, int64_t *now)
 {
     const Value args[] = {number(n), general(observe, NULL)};
-    return entry(run, NULL, args, now);
+    return entry_sample(run, NULL, args, now);
 }
 
 static void show(Value pair)
