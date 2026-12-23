@@ -10,30 +10,8 @@ fun snake_case?(name) =
         and List.all?(rest, fn (c) -> small?(c) or Char.digit?(c) or c == '_')
   end
 
-# What each of the four operators says about two values, in the order `<`,
-# `<=`, `>`, `>=`.
-fun order(a, b) = [a < b, a <= b, a > b, a >= b]
-
-nan = 0.0 /. 0.0
-
 main =
   Pair(
-    Pair(
-      [
-        first_of("pear", "peach"),
-        first_of("Zebra", "apple"),
-        first_of("a", "ab")
-      ],
-      [snake_case?("total_2"), snake_case?("2nd"), snake_case?("Total")]
-    ),
-    Pair(
-      [
-        order("", "a"),
-        order("ab", "ab"),
-        order("\u{1F600}", "\u{FF5E}"),
-        order("a\u{1F600}", "a\u{1F601}"),
-        ["\u{1F600}" < "\u{FF5E}", "é" > "z", "e\u{301}" < "é"]
-      ],
-      [order(1, 2), order('b', 'a'), order(nan, 1.0), order(1.5, 1.5)]
-    )
+    [first_of("pear", "peach"), first_of("Zebra", "apple"), first_of("a", "ab")],
+    [snake_case?("total_2"), snake_case?("2nd"), snake_case?("Total")]
   )

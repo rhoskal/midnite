@@ -1,13 +1,17 @@
 module Library.OrderingTest exposing
     ( Relations
+    , character_order
+    , code_point_order
     , date_keys
     , difference_by_key
     , distinct_instants
     , distinct_sensors
     , earlier_date
+    , equal_floats
     , equal_instants
     , find_leap_day
     , find_nan_reading
+    , integer_order
     , leap_day_before_march
     , left_values_win
     , nested_comparison
@@ -18,6 +22,8 @@ module Library.OrderingTest exposing
     , sort_dates
     , stable_by_date
     , stable_by_time
+    , string_literals
+    , string_order
     , unordered_nan
     )
 
@@ -25,6 +31,7 @@ import Date
 import Map
 import Order
 import Set
+import Support.Table as Table
 import Test
 import Timestamp
 
@@ -91,6 +98,102 @@ fun relations(x, y) =
     Relations(equal = x == y, lt = x < y, le = x <= y, gt = x > y, ge = x >= y)
 
 
+less_than = Relations(equal = False, lt = True, le = True, gt = False, ge = False)
+
+
+greater_than = Relations(equal = False, lt = False, le = False, gt = True, ge = True)
+
+
+equal_to = Relations(equal = True, lt = False, le = True, gt = False, ge = True)
+
+
+# The same generic function must use each type's order.
+fun integer_order() =
+    relations(1, 2)
+    |> Test.equal(~expected = less_than)
+
+
+fun character_order() =
+    relations('b', 'a')
+    |> Test.equal(~expected = greater_than)
+
+
+fun equal_floats() =
+    relations(1.5, 1.5)
+    |> Test.equal(~expected = equal_to)
+
+
+fun string_order() =
+    Table.examples(
+        [ Pair(Pair("", "a"), less_than)
+        , Pair(Pair("ab", "ab"), equal_to)
+        , Pair(Pair("😀", "\u{FF5E}"), greater_than)
+        , Pair(Pair("a😀", "a😁"), less_than)
+        ],
+        fn (pair) -> relations(Pair.first(pair), Pair.second(pair))
+    )
+
+
+fun string_literals() =
+    ["😀" < "\u{FF5E}", "é" > "z", "e\u{301}" < "é"]
+    |> Test.equal(~expected = [False, True, True])
+
+
+# Compare the characters independently of the backend's String representation.
+fun before?(left, right) =
+    match Pair(left, right) with
+    | Pair(_, []) -> False
+    | Pair([], _) -> True
+    | Pair(a :: xs, b :: ys) ->
+        if a == b then
+            before?(xs, ys)
+        else
+            a < b
+    end
+
+
+fun code_point_order() =
+    let
+        # Characters on both sides of the surrogate range and beyond the BMP.
+        singles =
+            ['a', '\u{D7FF}', '\u{E000}', '\u{FFFF}', '\u{10000}', '😀', '\u{10FFFF}']
+            |> List.map(Char.to_string)
+
+        fun pairs(items, combine) =
+            items
+            |> List.map(fn (a) -> List.map(items, fn (b) -> combine(a, b)))
+            |> List.flatten()
+
+        doubles = pairs(singles, fn (a, b) -> a <> b)
+        texts = "" :: singles ++ doubles
+
+        fun check(input) =
+            let
+                Pair(a, b) = input
+                left = String.to_list(a)
+                right = String.to_list(b)
+                less = before?(left, right)
+                greater = before?(right, left)
+                expected =
+                    Relations(
+                        equal = left == right,
+                        lt = less,
+                        le = not greater,
+                        gt = greater,
+                        ge = not less
+                    )
+            in
+            Relations(equal = a == b, lt = a < b, le = a <= b, gt = a > b, ge = a >= b)
+            |> Test.equal(~expected)
+
+        cases = pairs(texts, Pair)
+    in
+    if List.length(cases) /= 3_249 then
+        Test.Fail("expected all pairs of 57 strings")
+    else
+        Table.each(cases, check)
+
+
 first = "2026-01-01T00:00:00.000000001Z"
 
 
@@ -139,20 +242,13 @@ fun stable_by_time() =
 
 
 fun equal_instants() =
-    let
-        expected = Relations(equal = True, lt = False, le = True, gt = False, ge = True)
-    in
     instants(fn (x, _, _, same) -> relations(same, x))
-    |> Test.equal(~expected = Ok(expected))
+    |> Test.equal(~expected = Ok(equal_to))
 
 
 fun one_nanosecond_later() =
-    let
-        expected =
-            Relations(equal = False, lt = False, le = False, gt = True, ge = True)
-    in
     instants(fn (x, y, _, _) -> relations(y, x))
-    |> Test.equal(~expected = Ok(expected))
+    |> Test.equal(~expected = Ok(greater_than))
 
 
 type Reading = Reading(sensor : Int, value : Float)
@@ -181,11 +277,12 @@ finite = Reading(sensor = 1, value = 3.0)
 
 
 fun unordered_nan() =
-    relations(nan, nan)
-    |> Test.equal(
-        ~expected =
+    let
+        unordered =
             Relations(equal = False, lt = False, le = False, gt = False, ge = False)
-    )
+    in
+    [relations(nan, nan), relations(nan, 1.0)]
+    |> Test.equal(~expected = [unordered, unordered])
 
 
 fun reading_with_nan() =

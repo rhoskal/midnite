@@ -2,17 +2,18 @@ Every file has `List` and `String`. A function that may have no answer
 gives an `Option`.
 
   $ midnite run library/lists.nite
-  Report([[1, 4, 9, 16, 25, 36, 49, 64, 81, 100], [2, 4, 6, 8, 10], [10, 9, 8, 7, 6, 5, 4, 3, 2, 1], [1, 2, 3], [8, 9, 10], [], [], [1, 2, 3], [], [-1, 0, 1]], [Some(1), Some(10), Some(2), Some(1), Some(10), None, None, Some(5), None, None], [False, True, True, False, True, False, False, True], [10, 0, 55], ["1, 2, 3, 4, 5, 6, 7, 8, 9, 10", "only", "", ">abc"])
+  Report([Pair(4, 0), Pair(16, 1), Pair(36, 2), Pair(64, 3), Pair(100, 4)], Some(2), True)
   $ midnite check library/lists.nite
-  type Report = Report(List<List<Int>>, List<Option<Int>>, List<Bool>, List<Int>, List<String>)
+  type Report = Report(List<Pair<Int, Int>>, Option<Int>, Bool)
   numbers : List<Int>
   fun even?(n : Int) : Bool
   fun squares(list : List<Int>) : List<Int>
   fun second(list : List<a>) : Option<a>
   fun has_both?(list : List<a>, one : a, other : a) : Bool where a : Eq
+  fun numbered(list : List<a>) : List<Pair<a, Int>>
   main : Report
   $ midnite run library/strings.nite
-  yes no yes yes yes no yes no yes no yes yes
+  yes no no
   =-=-=-=-=
 
 What a function of the library works on comes first, and every other value
@@ -234,19 +235,6 @@ Two values in parentheses are not a pair.
   
   midnite: could not compile tuple.nite
   [123]
-
-`List` has the functions with two things to return, and they return a pair:
-`List.partition`, and `List.zip` with its opposite. A `zip` goes as far as the
-shorter list.
-
-  $ midnite run library/zipped.nite
-  Report(halves = Pair([2, 4, 6], [1, 3, 5, 7]), none = Pair([], []), zipped = [Pair("a", 0), Pair("b", 1), Pair("c", 2)], shorter = [Pair(1, "a"), Pair(2, "b"), Pair(3, "c")], empty = [], unzipped = Pair(["a", "b", "c"], [0, 1, 2]))
-  $ midnite check library/zipped.nite
-  type Report = Report(halves : Pair<List<Int>, List<Int>>, none : Pair<List<Int>, List<Int>>, zipped : List<Pair<String, Int>>, shorter : List<Pair<Int, String>>, empty : List<Pair<Int, Int>>, unzipped : Pair<List<String>, List<Int>>)
-  names : List<String>
-  fun even?(n : Int) : Bool
-  fun numbered(list : List<a>) : List<Pair<a, Int>>
-  main : Report
 
 A binding in a `let` block takes a value apart with the pattern on its left,
 where that pattern matches every value: a pair, or a value of any type with

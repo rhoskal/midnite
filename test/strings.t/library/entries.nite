@@ -24,6 +24,7 @@ main =
    Ada : 12
   Grace:7
   nobody
+  Lin: 3: 4
   Lin: x
   """
   |> String.split(~separator = "\n")

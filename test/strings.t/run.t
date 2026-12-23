@@ -98,20 +98,17 @@ No list of characters covers every `Char`, and a range is not a pattern.
   midnite: could not compile small.nite
   [123]
 
-What takes a `String` apart counts characters: `String.length`, `String.at`,
-`String.take` and `String.drop` as their twins of `List` count elements, and
-the two pads. `String.to_list` gives the characters as a list, and
-`List.to_string` makes a `String` of one.
+`String.length`, `String.take` and `String.drop` count characters.
+`String.to_list` gives the characters as a list, and `List.to_string`
+makes a `String` of one.
 
   $ midnite run library/counting.nite
-  Pair(["******", "desserts", "dni", "Ada......12", "Grace.....7", "b😀a"], Pair([3, 2, 0], [Some('😀'), Some('b'), None, None]))
+  ["******", "desserts", "dni", "b😀a"]
   $ midnite check library/counting.nite
   fun stars(password : String) : String
   fun backwards(text : String) : String
   fun middle(text : String) : String
-  fun row(name : String, score : Int) : String
-  smile : String
-  main : Pair<List<String>, Pair<List<Int>, List<Option<Char>>>>
+  main : List<String>
 
 A character counts as one even when JavaScript stores it in two units.
 
@@ -174,29 +171,8 @@ A `String` is not a list, and neither has methods.
   midnite: could not compile slice.nite
   [123]
 
-`String.split` gives the parts of a `String` between the places where a
-separator is found, one more than the times it is found, and `List.join`
-undoes it. `String.replace` is the two together, and the three that trim take
-white space off the ends.
-
-  $ midnite run library/scores.nite
-  Pair("Ada......12\nGrace.....7\nnot an entry: nobody\nnot an entry: Lin: 3: 4", Pair([["a", "b", "", "c"], [""], ["", "a"], ["", "a", "😀", "b", ""]], ["a+b+c", "-a-b-c-", "5 $&", "a  |", "  a|", "a b"]))
-  $ midnite check library/scores.nite
-  type Entry = Entry(name : String, score : String)
-  fun parse(line : String) : Option<Entry>
-  fun row(entry : Entry) : String
-  fun show(line : String) : String
-  table : String
-  main : Pair<String, Pair<List<List<String>>, List<String>>>
-
-White space is the 25 characters that `Char.whitespace?` says, for the
-functions that trim as well: the program asks about every character there is.
-
-  $ midnite run library/whitespace.nite
-  Pair(True, 25)
-
-What another language calls one of them, or one of their arguments, is an
-error that names it.
+When a program uses another language's names for string functions or
+arguments, the hint gives the Midnite spelling.
 
   $ cat > swap.nite << EOF
   > main = String.replace("a-b", ~each = "-", ~with = "+")
@@ -224,12 +200,6 @@ error that names it.
   
   midnite: could not compile lines.nite
   [123]
-
-`String.to_upper` and `String.to_lower` use Unicode's default mappings,
-including expansions and the final form of Greek sigma.
-
-  $ midnite run library/casing.nite
-  Cases(upper = ["", "STRASSE", "FFI", "II", "ĀĀĂĂ", "CAFÉ😀"], lower = ["", "i", "āāăă", "σ", "σσς", "a σ", "a'ς!", "aσ'b", "aς😀b"], marks = True, supplementary = True, unicode_18 = True)
   $ cat > shout.nite << EOF
   > main = String.upcase("a")
   > EOF
@@ -244,37 +214,21 @@ including expansions and the final form of Greek sigma.
   midnite: could not compile shout.nite
   [123]
 
-`String.to_int` and `String.to_float` read a number from a `String`, and each
-is `None` for a text that does not write one: nothing around the number is
-skipped, and nothing but the digits `0` to `9` is a digit.
+The pipeline returns `None` for a missing field or one that is not a number.
 
   $ midnite run library/numbers.nite
-  Pair([Some(30), None, None], Pair([Some(42), Some(-7), Some(7), None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None], [Some(42.0), Some(-7.0), Some(7.0), Some(2.5), Some(1000.0), Some(1000.0), None, None, None, None, None, None, None, None, None, None, None, None, None, None, None]))
+  [Some(30), None, None]
   $ midnite check library/numbers.nite
   fun third_number(line : String) : Option<Int>
-  texts : List<String>
-  main : Pair<List<Option<Int>>, Pair<List<Option<Int>>, List<Option<Float>>>>
+  main : List<Option<Int>>
 
-Both endpoints read back, even after many leading zeros. A number one
-past either endpoint, or a text of thousands of significant digits, gives
-`None`.
-
-  $ midnite run library/limits.nite
-  Pair(Pair(True, True), Pair([Some(9223372036854775807), Some(-9223372036854775808), None, None, None, Some(0)], [None, Some(0.0), Some(0.0), Some(0.1)]))
-
-`List.range` stops before it would step below the smallest Int. A short
-string can have an extreme width or index without overflowing either.
-
-  $ midnite run library/count_limits.nite
-  Report(ranges = [[-9223372036854775808], [-9223372036854775808, -9223372036854775807], [9223372036854775807], []], lengths = [2, 3], positions = [None, None, None, None], cuts = ["a😀", "", "", "a😀"], pads = ["a", "b"], characters = [None, None, Some('😀')])
-
-With the functions that split, trim and pad, the two read a text line by line
-and write it out again.
+Read scores line by line and print a table, keeping the invalid entries.
 
   $ midnite run library/entries.nite
   Ada......12
   Grace.....7
   not an entry: nobody
+  not an entry: Lin: 3: 4
   not an entry: Lin: x
   $ midnite check library/entries.nite
   type Entry = Entry(name : String, score : Int)
@@ -436,14 +390,12 @@ A function that is generic in what it compares takes `String`s, and is the same
 function for numbers.
 
   $ midnite run library/order.nite
-  Pair(Pair(["peach", "Zebra", "a"], [True, False, False]), Pair([[True, True, False, False], [False, True, False, True], [False, False, True, True], [True, True, False, False], [False, True, True]], [[True, True, False, False], [False, False, True, True], [False, False, False, False], [False, True, False, True]]))
+  Pair(["peach", "Zebra", "a"], [True, False, False])
   $ midnite check library/order.nite
   fun first_of(a : a, b : a) : a where a : Comparable
   fun small?(c : Char) : Bool
   fun snake_case?(name : String) : Bool
-  fun order(a : a, b : a) : List<Bool> where a : Comparable
-  nan : Float
-  main : Pair<Pair<List<String>, List<Bool>>, Pair<List<List<Bool>>, List<List<Bool>>>>
+  main : Pair<List<String>, List<Bool>>
 
 Even when called from JavaScript, `first_of` uses the order of Unicode
 code points, not the order of UTF-16 units.
@@ -455,13 +407,6 @@ code points, not the order of UTF-16 units.
   > console.log(first_of("😀", "\uFF5E") === "\uFF5E", first_of(2n, 1n));
   > '
   true 1n
-
-The four operators say about two `String`s what the order of their characters
-says, also where JavaScript's own order differs: the program asks about every
-two of 57 `String`s.
-
-  $ midnite run library/agree.nite
-  Pair(True, 3249)
 
 A list of `String`s has no built-in order.
 

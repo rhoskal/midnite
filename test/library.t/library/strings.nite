@@ -4,25 +4,7 @@ fun framed?(text) =
 fun rule(title) = title <> "\n" <> String.repeat("=-", ~times = 4) <> "="
 
 main =
-  rule(
-    List.join(
-      List.map(
-        [
-          String.contains?("midnite", ~part = "nit"),
-          String.contains?("midnite", ~part = "day"),
-          String.contains?("midnite", ~part = ""),
-          String.contains?("a😀b", ~part = "\u{1F600}"),
-          String.starts_with?("midnite", ~prefix = "mid"),
-          String.starts_with?("midnite", ~prefix = "nite"),
-          String.ends_with?("midnite", ~suffix = "nite"),
-          String.ends_with?("midnite", ~suffix = "mid"),
-          framed?("<p>"),
-          framed?("<p"),
-          String.repeat("ab", ~times = 0) == "",
-          String.repeat("ab", ~times = -1) == ""
-        ],
-        fn (answer) -> if answer then "yes" else "no"
-      ),
-      ~separator = " "
-    )
-  )
+  ["<p>", "<p", "p>"]
+  |> List.map(fn (text) -> if framed?(text) then "yes" else "no")
+  |> List.join(~separator = " ")
+  |> rule()

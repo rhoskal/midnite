@@ -1,5 +1,6 @@
 module Support.TableTest exposing
     ( empty
+    , example_difference
     , first_difference
     , message
     )
@@ -32,6 +33,18 @@ fun first_difference() =
             )
     in
     Test.equal(observed, ~expected = Pair(mismatch, [5, 4, 2]))
+
+
+fun example_difference() =
+    let
+        mismatch =
+            Test.Different(
+                actual = Table.Row(index = 1, input = "a😀b", output = 3),
+                expected = Table.Row(index = 1, input = "a😀b", output = 4)
+            )
+    in
+    Table.examples([Pair("", 0), Pair("a😀b", 4)], String.length)
+    |> Test.equal(~expected = mismatch)
 
 
 fun message() =

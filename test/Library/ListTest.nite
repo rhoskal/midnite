@@ -1,0 +1,122 @@
+module Library.ListTest exposing
+    ( any_and_all
+    , empty_partition
+    , index_limits
+    , join_with_separator
+    , partition_in_order
+    , range_limits
+    , range_through_zero
+    , slices
+    , take_at_limit
+    , unzip_numbered_items
+    , zip_empty
+    , zip_to_shorter
+    )
+
+import Support.Table as Table
+import Test
+
+
+low = -9223372036854775808
+
+
+high = 9223372036854775807
+
+
+# A step below the first element would underflow at the lower limit.
+fun range_limits() =
+    [ List.range(low, ~through = low)
+    , List.range(low, ~through = low + 1)
+    , List.range(high, ~through = high)
+    , List.range(high, ~through = low)
+    ]
+    |> Test.equal(~expected = [[low], [low, low + 1], [high], []])
+
+
+fun range_through_zero() =
+    List.range(-1, ~through = 1)
+    |> Test.equal(~expected = [-1, 0, 1])
+
+
+numbers = List.range(1, ~through = 10)
+
+
+fun slices() =
+    [ List.take(numbers, ~count = 3)
+    , List.drop(numbers, ~count = 7)
+    , List.take(numbers, ~count = -1)
+    , List.drop(numbers, ~count = 20)
+    ]
+    |> Test.equal(~expected = [[1, 2, 3], [8, 9, 10], [], []])
+
+
+fun take_at_limit() =
+    List.take([1, 2], ~count = high)
+    |> Test.equal(~expected = [1, 2])
+
+
+fun index_limits() =
+    Table.examples(
+        [ Pair(0, Some(1))
+        , Pair(9, Some(10))
+        , Pair(10, None)
+        , Pair(-1, None)
+        , Pair(low, None)
+        , Pair(high, None)
+        ],
+        fn (index) -> List.at(numbers, ~index)
+    )
+
+
+fun even?(n) =
+    n mod 2 == 0
+
+
+fun any_and_all() =
+    Table.examples(
+        [Pair([], Pair(False, True)), Pair(numbers, Pair(True, False))],
+        fn (xs) -> Pair(List.any?(xs, even?), List.all?(xs, even?))
+    )
+
+
+fun join_with_separator() =
+    Table.examples(
+        [ Pair([], "")
+        , Pair(["only"], "only")
+        , Pair(List.map(numbers, Int.to_string), "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")
+        ],
+        fn (texts) -> List.join(texts, ~separator = ", ")
+    )
+
+
+fun partition_in_order() =
+    List.partition(List.range(1, ~through = 7), even?)
+    |> Test.equal(~expected = Pair([2, 4, 6], [1, 3, 5, 7]))
+
+
+fun empty_partition() =
+    List.partition([], even?)
+    |> Test.equal(~expected = Pair([], []))
+
+
+names = ["a", "b", "c"]
+
+
+fun unzip_numbered_items() =
+    List.zip(names, [0, 1, 2])
+    |> List.unzip()
+    |> Test.equal(~expected = Pair(names, [0, 1, 2]))
+
+
+fun zip_to_shorter() =
+    Table.examples(
+        [ Pair([1, 2], [Pair(1, "a"), Pair(2, "b")])
+        , Pair([1, 2, 3, 4], [Pair(1, "a"), Pair(2, "b"), Pair(3, "c")])
+        ],
+        fn (xs) -> List.zip(xs, names)
+    )
+
+
+fun zip_empty() =
+    List.zip([1, 2], List.range(1, ~through = 0))
+    |> Test.equal(~expected = [])
