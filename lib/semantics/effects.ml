@@ -25,7 +25,7 @@ type scope = {
   level : int;
   next : int ref;
   empty_rows : (variable, unit) Hashtbl.t;
-  local_sources : (Location.t * variable list) list ref;
+  local_sources : (string Frontend.Ast.located * variable list) list ref;
   covariant : string -> int -> bool;
   mutable locals : (unit -> unit) list;
   mutable pending : (Location.t * Types.t * Types.t) list;
@@ -760,9 +760,9 @@ let contract scope ~parent ~owners ~captures ~inputs conditions =
 (* A local function with no fixed requirements can still receive groups
    from a callback, a written parameter or a capture. Count even sources on
    masked paths. Projection omits the path from an input to itself. *)
-let note_local scope projection at scheme =
+let note_local scope projection name scheme =
   let record sources =
-    scope.local_sources := (at, sources) :: !(scope.local_sources)
+    scope.local_sources := (name, sources) :: !(scope.local_sources)
   in
   match scheme.ty with
   | Function (_, Uses ([], _), _) -> record []
@@ -781,8 +781,8 @@ let note_local scope projection at scheme =
    its definition. *)
 let pure_locals scope =
   List.filter_map
-    (fun (at, sources) ->
-      if List.for_all (Hashtbl.mem scope.empty_rows) sources then Some at
+    (fun (name, sources) ->
+      if List.for_all (Hashtbl.mem scope.empty_rows) sources then Some name
       else None)
     !(scope.local_sources)
 
@@ -865,7 +865,7 @@ let finish ?initializing ~parent scope declarations =
   List.iter (fun row -> ignore (note parent row)) captured;
   List.map2
     (fun (name : string Frontend.Ast.located) scheme ->
-      if parent.level > 0 then note_local scope projection name.location scheme;
+      if parent.level > 0 then note_local scope projection name scheme;
       let written = mentioned scheme.ty in
       let parameters =
         if visible scheme = [] then []

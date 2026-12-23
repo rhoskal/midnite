@@ -322,6 +322,9 @@ type checked = {
   evidence : Evidence.t;
       (** Which implementations to pass to generic functions and use at
           comparisons. *)
+  core : Core.t;
+      (** Resolved bindings, calls and operation slots, available independently
+          of the editor's optional [occurrences]. *)
   foreign : Ast.foreign_decl list;
       (** The foreign functions the file declares, in source order. A backend
           supplies every one of them. *)
@@ -345,9 +348,6 @@ type checked = {
       (** The type of [main], which is never a function type and has no
           variables. A file with a header can do without a [main]; a file
           without one cannot. *)
-  pure_locals : Location.t list;
-      (** The name locations of local [fun]s whose invocation is known to be
-          pure. A function returned by one can still have requirements. *)
   bool_locals : Location.t list;
       (** The name locations of local [fun]s whose immediate result type is
           [Bool], regardless of invocation requirements. *)

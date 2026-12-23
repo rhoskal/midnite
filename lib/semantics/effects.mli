@@ -105,9 +105,9 @@ val initialize :
     undecided, [Error example] gives a possible annotation with the least
     required groups. Only [Ok] supplies a scheme to bind. *)
 
-val pure_locals : scope -> Location.t list
-(** After closing all declarations in a file, the name locations of local
-    functions whose own invocation is known to need no groups at any use. *)
+val pure_locals : scope -> string Frontend.Ast.located list
+(** After closing all declarations in a file, the name tokens of local functions
+    whose own invocation is known to need no groups at any use. *)
 
 val describe :
   scope:scope ->

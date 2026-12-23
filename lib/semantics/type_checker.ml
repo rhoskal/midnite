@@ -173,28 +173,26 @@ type origin =
           from a function that is checked with it: it has one type there. The
           list says which of its parameters are annotated. *)
 
-type source = Local of Location.t | Imported of string
-
 type entry = {
   binding : binding;
   defined_at : Location.t;
       (** For diagnostics: the whole binding pattern or where this file imports
           the name. *)
   origin : origin;
-  source : source;
-      (** The exact declaration token or the module that declares the name. *)
+  source : Core.source;
+      (** The exact declaration token or the definition in another file. *)
   parameters : parameters option;
       (** For a [fun] and a [foreign fun], what a call that names it goes by.
           Anything else that is a function is called by position. *)
 }
 
 let imported_from entry =
-  match entry.source with Local _ -> None | Imported name -> Some name
+  match entry.source with Local _ -> None | Imported b -> b.id.owner
 
 let value_target entry =
   match entry.source with
-  | Local token -> Occurrences.Binding token
-  | Imported from -> Member (Some from)
+  | Local token -> Occurrences.Binding token.location
+  | Imported b -> Member b.id.owner
 
 (* What a module that has been checked offers to the files that are checked
    after it. A type of a module is known to the whole program as [Shape.Shape],
@@ -206,7 +204,7 @@ type interface = {
   standard : bool;
       (** Whether it is a module of the standard library. What such a module
           keeps to itself is not there for a program: nobody can expose it. *)
-  values : Effects.scheme Names.t;
+  values : (Effects.scheme * Core.binding) Names.t;
       (** The values and functions it exposes, by name. Its [main] is never one
           of them. *)
   parameters : parameters Names.t;
@@ -366,6 +364,7 @@ type env = {
       (** Each constraint in scope with its function, as this file names it. *)
   instances : Evidence.instance list;
       (** All implementations that types in this file can have. *)
+  core : Core.pending;
   evidence : Evidence.pending;
   enclosing : Location.t list;
       (** The names of the enclosing functions, by location, innermost first. *)
@@ -1948,13 +1947,14 @@ let bind_name ?parameters ?defined_at (env : env) (name : string Ast.located)
           binding;
           defined_at = Option.value ~default:name.location defined_at;
           origin;
-          source = Local name.location;
+          source = Local name;
           parameters;
         }
         env.names;
   }
 
 let bind ?parameters ?defined_at env (name : string Ast.located) ty origin =
+  if env.level > 0 then Core.define env.core name Value;
   if Option.is_none parameters then
     Occurrences.declare env.modules.occurrences name ~typ:ty;
   bind_name ?parameters ?defined_at env name (Value (Effects.plain ty)) origin
@@ -4127,6 +4127,7 @@ let handler_branches env keyword branches =
           ({ origin = Operation { name; members }; binding = Value scheme; _ }
            as entry) ->
           let typ = Effects.typ scheme in
+          Core.refer env.core branch.operation entry.source;
           Occurrences.record env.modules.occurrences token ~typ
             (value_target entry);
           (name, members, typ)
@@ -4283,9 +4284,11 @@ let use_value env ~at (name : string Ast.located) (entry : entry) scheme =
    messages, so that an [fn] with the wrong number of parameters, or one
    written where no function belongs, is reported as that. [called_with]
    lets a field error show a corrected call before its arguments are checked. *)
-let rec infer ?expected ?(called_with = []) (env : env) (expr : Ast.expr) :
-    Types.t =
-  let expr = unqualified env expr in
+let rec infer ?expected env expr =
+  infer_resolved ?expected ~called_with:[] env expr (unqualified env expr)
+
+and infer_resolved ?expected ~called_with (env : env) original (expr : Ast.expr)
+    : Types.t =
   match expr.node with
   | Int _ -> Int
   | Float _ -> Float
@@ -4331,6 +4334,7 @@ let rec infer ?expected ?(called_with = []) (env : env) (expr : Ast.expr) :
       let name = written.node in
       match Names.find_opt name env.names with
       | Some ({ binding = Value scheme; _ } as entry) ->
+          Core.refer env.core original entry.source;
           use_value env ~at:expr.location written entry scheme
       | Some { binding = Unresolved; _ } ->
           (* Declarations are checked after the ones they mention, so this is
@@ -4731,8 +4735,8 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
    of [arguments], and the messages tell it from the ones that are written
    between the parentheses. *)
 and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
-    (callee : Ast.expr) (arguments : Ast.argument list) : Types.t =
-  let callee = unqualified env callee in
+    (original : Ast.expr) (arguments : Ast.argument list) : Types.t =
+  let callee = unqualified env original in
   let supplied = Ast.call_arguments ?piped arguments in
   (* Anything that is a function can be called. Messages name it when it has a
      name. *)
@@ -4757,8 +4761,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
         (* What the call is expected to build says which constructors there
            are to choose from. *)
         unknown_constructor env (Ast.mk callee.location name) ~matched:expected
-    | Access _ -> infer ~called_with:supplied env callee
-    | _ -> infer env callee
+    | _ -> infer_resolved ~called_with:supplied env original callee
   in
   let not_a_function () =
     Diagnostics.fail callee.location
@@ -4950,15 +4953,8 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
     match callee.node with
     | Var { node = written; _ } -> (
         match Names.find_opt written env.names with
-        | Some { source = Imported from; _ } ->
-            Some
-              ( from,
-                (match String.rindex_opt written '.' with
-                | Some dot ->
-                    String.sub written (dot + 1)
-                      (String.length written - dot - 1)
-                | None -> written),
-                written )
+        | Some { source = Imported binding; _ } ->
+            Some (Option.get binding.id.owner, binding.name, written)
         | _ -> None)
     | _ -> None
   in
@@ -5387,6 +5383,7 @@ and check_functions env (declarations : Ast.decl list) : env =
   List.iter
     (fun (fn : unfinished) ->
       let typ = body_type fn in
+      Core.define env.core fn.name Function;
       let asked = Types.needs ~above:env.level typ in
       if env.level > 0 && Occurrences.enabled env.modules.occurrences then
         Occurrences.record env.modules.occurrences fn.name ~typ
@@ -5761,6 +5758,7 @@ let check_group env (group : Ast.decl list) : env =
               (Printf.sprintf "Midnite can't tell what type `%s` should have"
                  name.node)
       in
+      if env.modules.example_of = None then Core.define env.core name Value;
       bind_name { env with effects = parent } name (Value scheme) Stated
   | functions ->
       if List.exists is_value functions then
@@ -6621,14 +6619,14 @@ let open_imports ?example_of ~occurrences ~standard
               else called ^ "." ^ name)
         in
         Names.fold
-          (fun name scheme names ->
+          (fun name (scheme, binding) names ->
             let entry defined_at =
               {
                 binding = Value (Effects.rename view scheme);
                 defined_at;
                 origin =
                   Option.value ~default:Stated (Names.find_opt name operations);
-                source = Imported imported.interface.module_name;
+                source = Imported binding;
                 parameters = Names.find_opt name imported.interface.parameters;
               }
             in
@@ -6737,8 +6735,8 @@ let check_exposed_names (env : env) (program : Ast.program)
                Diagnostics.fail name.location
                  ~hint:
                    (match Names.find_opt name.node env.names with
-                   | Some { source = Imported from; _ } ->
-                       only_what_it_declares from
+                   | Some { source = Imported binding; _ } ->
+                       only_what_it_declares (Option.get binding.id.owner)
                    | _ ->
                        Printf.sprintf
                          "a module exposes what it declares: declare `%s` in \
@@ -7063,6 +7061,7 @@ let declare_capability (program : Ast.program) (env : env)
     Types.Function (List.map Option.get params, pure, Option.get result)
   in
   Types.generalize ~level:0 ty;
+  Core.define env.core member.name Function;
   let env =
     bind env member.name ty Stated ~parameters:(parameters_of member.params)
   in
@@ -7316,6 +7315,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~occurrences
       constructors;
       capabilities = opened.capabilities;
       instances = opened.instances;
+      core = Core.create ();
       evidence = Evidence.create ();
       enclosing = [];
       effects =
@@ -7364,6 +7364,8 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~occurrences
                        Occurrences.declare occurrences p.name ~typ)
                      foreign.params params
                | _ -> assert false);
+            Core.define env.core foreign.name
+              (Foreign (List.length foreign.params));
             bind_name env foreign.name (Value ty) Stated
               ~parameters:(parameters_of foreign.params)
         | None ->
@@ -7377,8 +7379,13 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~occurrences
     List.concat_map
       (fun (group : Ast.effect_decl) ->
         let invocation = Uses ([ Requirements.Group group.name.node ], None) in
-        List.map
-          (fun (op : Ast.operation) ->
+        let full_name =
+          match opened.modules.own with
+          | None -> group.name.node
+          | Some owner -> owner ^ "." ^ group.name.node
+        in
+        List.mapi
+          (fun slot (op : Ast.operation) ->
             if op.name.node = "main" then
               Diagnostics.fail op.name.location
                 "`main` must be a value, not an operation";
@@ -7386,6 +7393,8 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~occurrences
               signature ~operation:true with_foreign ~level:1 op.name op.params
                 [] (Some op.return_type) []
             in
+            Core.define with_foreign.core op.name
+              (Operation { group = full_name; slot });
             (op, List.map Option.get params, invocation, Option.get result))
           group.operations)
       program.effects
@@ -7567,6 +7576,7 @@ type checked = {
   capabilities : Ast.capability list;
   implementations : implementation list;
   evidence : Evidence.t;
+  core : Core.t;
   foreign : Ast.foreign_decl list;
   functions : Ast.decl list;
   values : Ast.decl list;
@@ -7574,7 +7584,6 @@ type checked = {
   constraints : (string * (string * need) list) list;
   effect_bounds : (string * (string * string list) list) list;
   main_type : ty option;
-  pure_locals : Location.t list;
   bool_locals : Location.t list;
   structural_equalities : Location.t list;
   text_orderings : Location.t list;
@@ -8011,20 +8020,20 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
   in
   let type_of (name : string) =
     match Names.find_opt name env.names with
-    | Some { binding = Value scheme; defined_at; source = Local _; _ } ->
-        Some (scheme, defined_at)
+    | Some { binding = Value scheme; source = Local token; _ } ->
+        Some (scheme, token)
     | Some _ | None -> None
   in
   let main_type =
     match (type_of "main", program.header) with
-    | Some (scheme, defined_at), _ ->
+    | Some (scheme, token), _ ->
         let ty = Effects.typ scheme in
         main_is_a_value
           ~declared_with_fun:
             (List.exists
                (fun decl -> (Ast.decl_name decl).node = "main")
                functions)
-          defined_at ty;
+          token.location ty;
         Some (export ty)
     | None, None ->
         Diagnostics.fail program.eof
@@ -8079,14 +8088,19 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     |> List.sort (fun (first, _) (second, _) -> compare first second)
     |> List.map snd
   in
-  let signatures, constraints, effect_bounds =
+  let signatures, constraints, effect_bounds, pure =
     let include_if_any name parts rest =
       match parts with [] -> rest | _ -> (name, parts) :: rest
     in
     List.fold_right
-      (fun name (types, needs, bounds) ->
-        let scheme, _ = Option.get (type_of name) in
+      (fun name (types, needs, bounds, pure) ->
+        let scheme, token = Option.get (type_of name) in
         let ty, limits, show = describe_scheme env name scheme in
+        let pure =
+          match ty with
+          | Types.Function (_, Uses ([], _), _) -> token :: pure
+          | _ -> pure
+        in
         let constraints =
           List.map
             (fun (variable, need) -> (show variable, need))
@@ -8094,12 +8108,15 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
         in
         ( (name, (ty, show)) :: types,
           include_if_any name constraints needs,
-          include_if_any name limits bounds ))
-      declared ([], [], [])
+          include_if_any name limits bounds,
+          pure ))
+      declared
+      ([], [], [], Effects.pure_locals env.effects)
   in
   let types =
     List.map (fun (name, (ty, show)) -> (name, export_as show ty)) signatures
   in
+  let core = Core.finish ~owner:env.modules.own ~pure ~evidence [ env.core ] in
   let type_declarations =
     List.map
       (fun (decl : Ast.type_decl) ->
@@ -8239,8 +8256,10 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
                 Name_set.fold
                   (fun name values ->
                     match type_of name with
-                    | Some (ty, _) when name <> "main" ->
-                        Names.add name (Effects.rename known_as ty) values
+                    | Some (ty, token) when name <> "main" ->
+                        Names.add name
+                          (Effects.rename known_as ty, Core.binding core token)
+                          values
                     | Some _ | None -> values)
                   exposed_values Names.empty;
               parameters =
@@ -8311,7 +8330,8 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       match (main_type, Names.find_opt "Cli" interfaces) with
       | Some (Named (name, arguments)), Some { standard = true; _ }
         when known_as name = "Cli.Program" -> (
-          let _, main_at = Option.get (type_of "main") in
+          let _, main = Option.get (type_of "main") in
+          let main_at = main.location in
           match arguments with
           | [ Function ([], groups, Named (exit, [])) ]
             when known_as exit = "Cli.Exit" ->
@@ -8393,6 +8413,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       capabilities = program.capabilities;
       implementations;
       evidence;
+      core;
       foreign = program.foreign;
       functions;
       values;
@@ -8400,7 +8421,6 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       constraints;
       effect_bounds;
       main_type;
-      pure_locals = Effects.pure_locals env.effects;
       bool_locals = bool_locals env;
       structural_equalities;
       text_orderings;
@@ -8695,7 +8715,29 @@ let check_examples ?(occurrences = false) ~library (program : program)
     in
     let functions = List.concat_map snd each in
     let envs = List.map (fun (_, _, env, _) -> env) checked in
-    let evidence = List.map (fun (_, _, _, evidence) -> evidence) checked in
+    let all = List.map (fun (_, _, _, evidence) -> evidence) checked in
+    let evidence : Evidence.t =
+      {
+        parameters = List.concat_map (fun (e : Evidence.t) -> e.parameters) all;
+        arguments = List.concat_map (fun (e : Evidence.t) -> e.arguments) all;
+      }
+    in
+    let pure_locals =
+      List.concat_map (fun (env : env) -> Effects.pure_locals env.effects) envs
+    in
+    let thunks = Core.create () in
+    let pure =
+      List.map
+        (fun (decl, _) ->
+          let name = Ast.decl_name decl in
+          Core.define thunks name Function;
+          name)
+        functions
+    in
+    let core =
+      Core.finish ~owner:None ~pure:(pure @ pure_locals) ~evidence
+        (thunks :: List.map (fun (env : env) -> env.core) envs)
+    in
     let imports, printed =
       (* Every example of a module has the same imports. *)
       match checked with
@@ -8722,13 +8764,8 @@ let check_examples ?(occurrences = false) ~library (program : program)
           effect_declarations = [];
           capabilities = [];
           implementations = [];
-          evidence =
-            {
-              parameters =
-                List.concat_map (fun (e : Evidence.t) -> e.parameters) evidence;
-              arguments =
-                List.concat_map (fun (e : Evidence.t) -> e.arguments) evidence;
-            };
+          evidence;
+          core;
           foreign = [];
           functions = List.map fst functions;
           values = [];
@@ -8740,10 +8777,6 @@ let check_examples ?(occurrences = false) ~library (program : program)
           constraints = [];
           effect_bounds = [];
           main_type = None;
-          pure_locals =
-            List.concat_map
-              (fun (env : env) -> Effects.pure_locals env.effects)
-              envs;
           bool_locals = List.concat_map bool_locals envs;
           structural_equalities = List.concat_map compared_by_structure envs;
           text_orderings = List.concat_map ordered_as_text envs;

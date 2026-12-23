@@ -1521,10 +1521,27 @@ let orders_by_characters expected source () =
 
 (* Which local functions can be called without supplying any groups. *)
 let pure_locals expected source () =
-  let name (at : Common.Location.t) =
-    String.sub source at.span.start (at.span.stop - at.span.start)
+  let file = checked source in
+  let rec inside (expr : Ast.expr) =
+    let here =
+      match expr.node with
+      | Let (locals, _) ->
+          List.filter_map
+            (function
+              | Ast.Declared { node = Function { name; _ }; _ }
+                when not (Core.binding file.core name).invocation.handlers ->
+                  Some name.node
+              | _ -> None)
+            locals
+      | _ -> []
+    in
+    here @ List.concat_map inside (Ast.children expr)
   in
-  let names = List.map name (checked source).pure_locals in
+  let names =
+    List.concat_map
+      (fun decl -> inside (Ast.decl_body decl))
+      (file.functions @ file.values)
+  in
   check (list string) source expected (List.sort String.compare names)
 
 (* What the functions of [source] ask of their type variables, written the
