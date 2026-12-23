@@ -84,3 +84,77 @@ capturing closure must not affect the other invocation.
   Pair(red, Pair(green, blue))
   Pair(first!, Pair(input!, extra!))
   cancelled at each wait; late replies rejected even after reuse
+
+In nested_choices there are two ways to build the inner pair but one
+place to build the outer pair. In nested_argument both failures and the
+success path lead to the same fifth callback site.
+
+  $ grep -c 'pair(run,' nested_choices.inc
+  3
+  $ grep -c 'invoke(run,' nested_argument.inc
+  5
+
+Try every combination of immediate and delayed answers on each path. Count
+schedules with identical traces and results. A failed inner step still
+reaches note(4); all exits reach note(5). Shift the answers by ten to catch
+using an argument instead of an answer. In pending_caller the second wait
+keeps the outer caller in both arms, even when pick itself can forward.
+Finally, wrap one reply first under context 2, then under context 1.
+
+  $ for program in ./paths ./paths_opt; do
+  >   echo "$program:"
+  >   "$program" > answers || echo "exit $?"
+  >   uniq -c answers | awk '{$1=$1; print}'
+  > done
+  ./paths:
+  2 [0] -> Pair(Pair(0, 0), 6)
+  4 [0, 1] -> Pair(Pair(0, 5), 6)
+  8 [0, 1, 2] -> Pair(Pair(12, 5), 6)
+  4 [1, 5] -> Pair(Err(1), 5)
+  16 [1, 2, 4, 5] -> Pair(Ok(Pair(Err(2), 4)), 5)
+  32 [1, 2, 3, 4, 5] -> Pair(Ok(Pair(Ok(True), 4)), 5)
+  32 [1, 2, 13, 14, 5] -> Pair(Ok(Pair(Ok(False), 24)), 15)
+  4 [1, 2] -> Pair(12, 17)
+  4 [1, 3] -> Pair(13, 17)
+  1 contexts: Pair(1, Pair(2, 3))
+  ./paths_opt:
+  2 [0] -> Pair(Pair(0, 0), 6)
+  4 [0, 1] -> Pair(Pair(0, 5), 6)
+  8 [0, 1, 2] -> Pair(Pair(12, 5), 6)
+  4 [1, 5] -> Pair(Err(1), 5)
+  16 [1, 2, 4, 5] -> Pair(Ok(Pair(Err(2), 4)), 5)
+  32 [1, 2, 3, 4, 5] -> Pair(Ok(Pair(Ok(True), 4)), 5)
+  32 [1, 2, 13, 14, 5] -> Pair(Ok(Pair(Ok(False), 24)), 15)
+  4 [1, 2] -> Pair(12, 17)
+  4 [1, 3] -> Pair(13, 17)
+  1 contexts: Pair(1, Pair(2, 3))
+
+Nesting the rest of the let under each successful step made even the
+indentation quadratic. So did nesting a long chain of choices in the then
+arm. With fixed-size payloads, four times as many steps should produce
+well under eight times the C, whichever way the choices nest.
+
+  $ bytes() {
+  >   awk -v shape="$1" -v n="$2" 'BEGIN {
+  >     if (shape == "steps") {
+  >       print "fun many(f, x0) = Pair(let"
+  >       for (i = 1; i <= n; ++i) printf "  Ok(x%d) <- f(x%d)\n", i, i - 1
+  >       print "in Ok(x" n "), f(0))"
+  >     } else {
+  >       print "fun many(f, flag) = Pair("
+  >       for (i = 1; i <= n; ++i)
+  >         printf (shape == "then" ? "if flag then " : "if flag then f(1) else ")
+  >       printf "f(0)"
+  >       if (shape == "then") for (i = 1; i <= n; ++i) printf " else f(1)"
+  >       print ", f(2))"
+  >     }
+  >     print "main = 0"
+  >   }' > many.nite
+  >   ./emit.exe many.nite many > many.inc && wc -c < many.inc
+  > }
+  $ growth() {
+  >   small=$(bytes "$1" 64) && large=$(bytes "$1" 256) && test "$large" -lt "$((8 * small))"
+  > }
+  $ growth steps
+  $ growth then
+  $ growth else

@@ -30,6 +30,34 @@
    %{target}
    (run ./emit.exe %{dep:../Language/Evaluation.nite} piped_values))))
 
+(rule
+ (target nested_choices.inc)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ./emit.exe %{dep:../Language/Evaluation.nite} nested_choices))))
+
+(rule
+ (target nested_argument.inc)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ./emit.exe %{dep:../Language/Evaluation.nite} nested_argument))))
+
+(rule
+ (target pending_caller.inc)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ./emit.exe %{dep:../Language/Evaluation.nite} pending_caller))))
+
+(rule
+ (target request.inc)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ./emit.exe %{dep:request.nite} request))))
+
 ; Use the project's C compiler, but don't rely on it to turn recursion into a loop.
 
 (rule
@@ -86,6 +114,28 @@
  (action
   (run %{cc} -std=c11 -O2 %{dep:piped.c} -o %{target})))
 
+(rule
+ (target paths)
+ (deps
+  nested_choices.inc
+  nested_argument.inc
+  pending_caller.inc
+  request.inc
+  calls.h)
+ (action
+  (run %{cc} -std=c11 -O0 %{dep:paths.c} -o %{target})))
+
+(rule
+ (target paths_opt)
+ (deps
+  nested_choices.inc
+  nested_argument.inc
+  pending_caller.inc
+  request.inc
+  calls.h)
+ (action
+  (run %{cc} -std=c11 -O2 %{dep:paths.c} -o %{target})))
+
 (cram
  (deps
   sum_to
@@ -95,4 +145,9 @@
   sample
   sample_opt
   piped_values
-  piped_values_opt))
+  piped_values_opt
+  nested_choices.inc
+  nested_argument.inc
+  paths
+  paths_opt
+  emit.exe))
