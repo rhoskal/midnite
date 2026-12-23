@@ -1,3 +1,3 @@
-(** A second consumer of [Semantics.Control], just for the loop experiment.
-    Check the whole fixture but emit only [sum_to] as C. The test driver, rather
-    than Midnite's [main], calls the function with different inputs. *)
+(** Check a fixture and emit C for a loop or a sequence of calls. These test
+    drivers exercise [Semantics.Ordered] and [Semantics.Liveness], not a calling
+    convention for Midnite programs. *)
