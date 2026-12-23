@@ -116,50 +116,48 @@ let callee file (expr : Ast.expr) =
 type source = Local of string Ast.located | Imported of binding
 
 type pending = {
-  mutable definitions : (string Ast.located * kind * Types.t * int list) list;
-  mutable uses : (Ast.expr * source * Types.t * Evidence.use) list;
-  mutable orders : (Ast.expr * Evidence.use) list;
-  mutable implementations :
-    (string Ast.located * int list * source * Types.t * Evidence.use) list;
-  mutable constructions :
-    (string Ast.located * string option * bool * Types.t) list;
-  mutable expressions : (Ast.expr * Types.t) list;
-  mutable fields : (string Ast.located * int) list;
+  definitions : (string Ast.located * kind * Types.t * int list) Queue.t;
+  uses : (Ast.expr * source * Types.t * Evidence.use) Queue.t;
+  orders : (Ast.expr * Evidence.use) Queue.t;
+  implementations :
+    (string Ast.located * int list * source * Types.t * Evidence.use) Queue.t;
+  constructions : (string Ast.located * string option * bool * Types.t) Queue.t;
+  expressions : (Ast.expr * Types.t) Queue.t;
+  fields : (string Ast.located * int) Queue.t;
 }
 
 let create () =
   {
-    definitions = [];
-    uses = [];
-    expressions = [];
-    fields = [];
-    orders = [];
-    implementations = [];
-    constructions = [];
+    definitions = Queue.create ();
+    uses = Queue.create ();
+    expressions = Queue.create ();
+    fields = Queue.create ();
+    orders = Queue.create ();
+    implementations = Queue.create ();
+    constructions = Queue.create ();
   }
 
 let define ?(parameters = []) p name kind ty =
-  p.definitions <- (name, kind, ty, parameters) :: p.definitions
+  Queue.add (name, kind, ty, parameters) p.definitions
 
 let refer p expr source ty evidence =
-  p.uses <- (expr, source, ty, evidence) :: p.uses
+  Queue.add (expr, source, ty, evidence) p.uses
 
 let implement p name ~parameters source ty evidence =
-  p.implementations <-
-    (name, parameters, source, ty, evidence) :: p.implementations
+  Queue.add (name, parameters, source, ty, evidence) p.implementations
 
 let construct p name ~owner ~only ty =
-  p.constructions <- (name, owner, only, ty) :: p.constructions
+  Queue.add (name, owner, only, ty) p.constructions
 
-let order p expr evidence = p.orders <- (expr, evidence) :: p.orders
-let field p label index = p.fields <- (label, index) :: p.fields
+let order p expr evidence = Queue.add (expr, evidence) p.orders
+let field p label index = Queue.add (label, index) p.fields
 
 let record p (expr : Ast.expr) ty =
   match expr.node with
   | Int _ | Float _ | String _ | Char _ | Var _ | QualifiedVar _ | Constructor _
   | QualifiedConstructor _ ->
       ()
-  | _ -> p.expressions <- (expr, ty) :: p.expressions
+  | _ -> Queue.add (expr, ty) p.expressions
 
 let freeze ~owner ~known_as =
   let constants = Hashtbl.create 16 in
@@ -202,15 +200,25 @@ let finish ~owner ~known_as ~pure:immediate pending =
   let immediate =
     Names.of_seq (Seq.map (fun name -> (name, ())) (List.to_seq immediate))
   in
+  (* Size each index once. Release inference cells as we freeze them rather
+     than keeping two copies of the file live until the last use. *)
+  let count select =
+    List.fold_left (fun n (p, _, _) -> n + Queue.length (select p)) 0 pending
+  in
+  let consume f q =
+    while not (Queue.is_empty q) do
+      f (Queue.take q)
+    done
+  in
   let file =
     {
-      bindings = Names.create 32;
-      references = Expressions.create 32;
-      constructors = Names.create 16;
-      types = Expressions.create 32;
-      fields = Names.create 16;
-      orderings = Expressions.create 16;
-      providers = Names.create 8;
+      bindings = Names.create (count (fun p -> p.definitions));
+      references = Expressions.create (count (fun p -> p.uses));
+      constructors = Names.create (count (fun p -> p.constructions));
+      types = Expressions.create (count (fun p -> p.expressions));
+      fields = Names.create (count (fun p -> p.fields));
+      orderings = Expressions.create (count (fun p -> p.orders));
+      providers = Names.create (count (fun p -> p.implementations));
     }
   in
   let declare copy ((name : string Ast.located), kind, ty, parameters) =
@@ -243,31 +251,29 @@ let finish ~owner ~known_as ~pure:immediate pending =
     (fun (p, evidence, requirements) ->
       let copy = freeze requirements in
       let resolve = resolve copy evidence in
-      List.iter (declare copy) (List.rev p.definitions);
-      List.iter
+      consume (declare copy) p.definitions;
+      consume
         (fun (expr, source, ty, use) ->
           Expressions.add file.references expr (resolve source ty use))
         p.uses;
-      List.iter
+      consume
         (fun (name, parameters, source, ty, use) ->
           Names.add file.providers name (parameters, resolve source ty use))
         p.implementations;
-      List.iter
+      consume
         (fun (token, owner, only, ty) ->
           Names.add file.constructors token
             { owner; name = token.node; only; typ = copy ty })
         p.constructions;
-      List.iter
+      consume
         (fun (expr, use) ->
           match Evidence.arguments evidence use with
           | [] -> ()
           | [ order ] -> Expressions.add file.orderings expr order
           | _ -> invalid_arg "Core: multiple orders for one comparison")
         p.orders;
-      List.iter
-        (fun (label, index) -> Names.add file.fields label index)
-        p.fields;
-      List.iter
+      consume (fun (label, index) -> Names.add file.fields label index) p.fields;
+      consume
         (fun (expr, ty) -> Expressions.add file.types expr (copy ty))
         p.expressions)
     pending;

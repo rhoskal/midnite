@@ -6253,7 +6253,7 @@ let view (modules : imported Names.t) known =
    the name a file gives it. [own] is what this file declares.
    A script is no module, and its types keep their bare names: nothing else
    ever sees them. *)
-let known_as (modules : modules) ~(own : Name_set.t) name =
+let program_name (modules : modules) ~(own : Name_set.t) name =
   match String.rindex_opt name '.' with
   | Some dot -> (
       (* The module in front is one that the file imports, under the name it
@@ -6280,6 +6280,18 @@ let known_as (modules : modules) ~(own : Name_set.t) name =
         with
         | Some module_name -> module_name ^ "." ^ name
         | None -> name)
+
+(* Don't search the imports and build a new string for every occurrence of
+   the same type in Core. *)
+let known_as modules ~own =
+  let names = Hashtbl.create 16 in
+  fun name ->
+    match Hashtbl.find_opt names name with
+    | Some resolved -> resolved
+    | None ->
+        let resolved = program_name modules ~own name in
+        Hashtbl.add names name resolved;
+        resolved
 
 (* What the imports of a file bring into it. *)
 type opened = {

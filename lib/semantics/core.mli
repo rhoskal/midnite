@@ -167,5 +167,6 @@ val finish :
   (pending * Evidence.t * (Requirements.variable -> Requirements.group list))
   list ->
   t
-(** Resolve uses after the requirements of captured values and all evidence have
-    settled. The examples of one module form one synthetic file. *)
+(** Consume the pending entries once the requirements of captured values and all
+    evidence have settled. The examples of one module form one synthetic file.
+*)

@@ -508,11 +508,11 @@ let describe ~scope ~avoid ~show scheme =
 
 let observed scope =
   let { flows; visible; bounds_at } = scope.observations in
-  let internal = implied flows in
+  let internal = lazy (implied flows) in
   let groups id =
     match Hashtbl.find_opt visible id with
     | Some groups -> groups
-    | None -> internal id
+    | None -> Lazy.force internal id
   in
   let bounds at =
     let add found (subject, allowed) =
