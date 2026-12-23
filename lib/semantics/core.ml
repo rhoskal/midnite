@@ -13,6 +13,13 @@ type ty =
   | Variable of variable
   | Arrow of ty list * Requirements.group list * ty
 
+type constructor = {
+  owner : string option;
+  name : string;
+  only : bool;
+  typ : ty;
+}
+
 type kind =
   | Value
   | Function
@@ -41,7 +48,7 @@ type reference = {
   evidence : Evidence.argument list;
 }
 
-type target = Named of reference | Constructor | Computed
+type target = Named of reference | Constructor of constructor | Computed
 
 (* This index only connects the original parsed nodes to their resolutions.
    Two nodes at the same location need not be the same node. *)
@@ -64,6 +71,7 @@ end)
 type t = {
   bindings : binding Names.t;
   references : reference Expressions.t;
+  constructors : constructor Names.t;
   types : ty Expressions.t;
   fields : int Names.t;
   orderings : Evidence.argument Expressions.t;
@@ -72,6 +80,7 @@ type t = {
 
 let binding file token = Names.find file.bindings token
 let reference file expr = Expressions.find file.references expr
+let constructor file token = Names.find file.constructors token
 let field_index file label = Names.find file.fields label
 let ordering file expr = Expressions.find_opt file.orderings expr
 let provider file name = Names.find file.providers name
@@ -83,6 +92,8 @@ let type_of file (expr : Ast.expr) =
   | String _ -> String
   | Char _ -> Char
   | Var _ | QualifiedVar _ -> (reference file expr).typ
+  | Constructor name | QualifiedConstructor { name; _ } ->
+      (constructor file name).typ
   | _ -> Expressions.find file.types expr
 
 let callee file (expr : Ast.expr) =
@@ -90,7 +101,8 @@ let callee file (expr : Ast.expr) =
   | Var _ | QualifiedVar _ ->
       let use = reference file expr in
       (Named use, use.binding.invocation)
-  | Constructor _ | QualifiedConstructor _ -> (Constructor, pure)
+  | Constructor name | QualifiedConstructor { name; _ } ->
+      (Constructor (constructor file name), pure)
   | _ -> (Computed, general)
 
 type source = Local of string Ast.located | Imported of binding
@@ -101,6 +113,8 @@ type pending = {
   mutable orders : (Ast.expr * Evidence.use) list;
   mutable implementations :
     (string Ast.located * int list * source * Types.t * Evidence.use) list;
+  mutable constructions :
+    (string Ast.located * string option * bool * Types.t) list;
   mutable expressions : (Ast.expr * Types.t) list;
   mutable fields : (string Ast.located * int) list;
 }
@@ -113,6 +127,7 @@ let create () =
     fields = [];
     orders = [];
     implementations = [];
+    constructions = [];
   }
 
 let define ?(parameters = []) p name kind ty =
@@ -125,12 +140,17 @@ let implement p name ~parameters source ty evidence =
   p.implementations <-
     (name, parameters, source, ty, evidence) :: p.implementations
 
+let construct p name ~owner ~only ty =
+  p.constructions <- (name, owner, only, ty) :: p.constructions
+
 let order p expr evidence = p.orders <- (expr, evidence) :: p.orders
 let field p label index = p.fields <- (label, index) :: p.fields
 
 let record p (expr : Ast.expr) ty =
   match expr.node with
-  | Int _ | Float _ | String _ | Char _ | Var _ | QualifiedVar _ -> ()
+  | Int _ | Float _ | String _ | Char _ | Var _ | QualifiedVar _ | Constructor _
+  | QualifiedConstructor _ ->
+      ()
   | _ -> p.expressions <- (expr, ty) :: p.expressions
 
 let freeze ~owner ~known_as =
@@ -178,6 +198,7 @@ let finish ~owner ~known_as ~pure:immediate pending =
     {
       bindings = Names.create 32;
       references = Expressions.create 32;
+      constructors = Names.create 16;
       types = Expressions.create 32;
       fields = Names.create 16;
       orderings = Expressions.create 16;
@@ -223,6 +244,11 @@ let finish ~owner ~known_as ~pure:immediate pending =
         (fun (name, parameters, source, ty, use) ->
           Names.add file.providers name (parameters, resolve source ty use))
         p.implementations;
+      List.iter
+        (fun (token, owner, only, ty) ->
+          Names.add file.constructors token
+            { owner; name = token.node; only; typ = copy ty })
+        p.constructions;
       List.iter
         (fun (expr, use) ->
           match Evidence.arguments evidence use with

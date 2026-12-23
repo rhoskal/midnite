@@ -26,6 +26,15 @@ type ty =
   | Variable of variable
   | Arrow of ty list * Requirements.group list * ty
 
+type constructor = private {
+  owner : string option;
+  name : string;
+  only : bool;  (** The only constructor of its type. *)
+  typ : ty;
+}
+(** A constructor has the same module and name in expressions and patterns,
+    regardless of aliases. Its type is instantiated at each occurrence. *)
+
 type kind =
   | Value  (** Including a parameter or a function held in a value. *)
   | Function
@@ -58,7 +67,7 @@ type reference = private {
 (** A use can select fresh evidence even when referring to the enclosing
     function. *)
 
-type target = Named of reference | Constructor | Computed
+type target = Named of reference | Constructor of constructor | Computed
 type t
 
 val binding : t -> string Ast.located -> binding
@@ -66,6 +75,9 @@ val binding : t -> string Ast.located -> binding
 
 val reference : t -> Ast.expr -> reference
 (** A [Var] or [QualifiedVar], including the operation named by a handler. *)
+
+val constructor : t -> string Ast.located -> constructor
+(** A use of a constructor by its name token, without the qualifier. *)
 
 val ordering : t -> Ast.expr -> Evidence.argument option
 (** The order selected at a relational operator. [None] for the built-in order
@@ -120,6 +132,15 @@ val implement :
   Evidence.use ->
   unit
 (** Record the provider at the type required by the implementation. *)
+
+val construct :
+  pending ->
+  string Ast.located ->
+  owner:string option ->
+  only:bool ->
+  Types.t ->
+  unit
+(** Record a constructor use, including the head of a pattern or update. *)
 
 val order : pending -> Ast.expr -> Evidence.use -> unit
 (** Associate a relational operator with its request for an order. *)

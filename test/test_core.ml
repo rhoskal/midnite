@@ -254,6 +254,49 @@ main = Pair(identity(1), "two" |> identity())|}
         (Core.type_of file.core pair = Data ("Pair.Pair", [ Int; String ]))
   | _ -> fail "expected Pair"
 
+let constructors () =
+  let file =
+    entry
+      {|import Order as O exposing (Order(..))
+fun describe(order) =
+  match order with
+  | O.Less -> Pair(Less, O.Less)
+  | _ -> Pair(O.Equal, Greater)
+  end
+main = describe(Less)|}
+  in
+  let core = file.core in
+  match (Ast.decl_body (fn file "describe")).node with
+  | Match
+      {
+        branches =
+          { pattern = { node = PatternQualified (q, _); _ }; body } :: _;
+        _;
+      } -> (
+      let less = Core.constructor core q.name in
+      let order : Core.ty = Data ("Order.Order", []) in
+      check bool "pattern" true
+        (less.owner = Some "Order" && less.name = "Less" && (not less.only)
+       && less.typ = order);
+      match inputs body with
+      | ( pair,
+          [
+            { node = Constructor bare; _ };
+            { node = QualifiedConstructor qualified; _ };
+          ] ) ->
+          check bool "same constructor in both expressions" true
+            (Core.constructor core bare = less
+            && Core.constructor core qualified.name = less);
+          let result = Core.Data ("Pair.Pair", [ order; order ]) in
+          check bool "one constructor, instantiated here" true
+            (match Core.callee core pair with
+            | Constructor c, _ ->
+                c.only && c.owner = Some "Pair"
+                && c.typ = Arrow ([ order; order ], [], result)
+            | _ -> false)
+      | _ -> fail "expected Pair")
+  | _ -> fail "expected a qualified pattern"
+
 let fields () =
   let file =
     entry
@@ -331,5 +374,7 @@ let () =
           test_case "separate variables and instantiations" `Quick variables;
           test_case "the arrows of a returned callback" `Quick returned_callback;
           test_case "a delayed read and a shorthand update" `Quick fields;
+          test_case "constructors in patterns and expressions" `Quick
+            constructors;
         ] );
     ]

@@ -9,16 +9,6 @@ let state_parameter = "$state"
 type context = {
   helpers : Runtime.helper list ref;
       (** The runtime helpers the program needs. *)
-  alone : (string, unit) Hashtbl.t;
-      (** The constructors that are the only one of their type. A value of such
-          a type needs no test to know how it was built. A constructor of this
-          file is here by its name, and one of another module with the module in
-          front: [Shape.Circle]. *)
-  elsewhere : (string, string) Hashtbl.t;
-      (** Imported constructors written without a module name. *)
-  called : (string, string) Hashtbl.t;
-      (** The modules that the file imports, by what it calls them: the name
-          that an [as] gives one, and otherwise its own. *)
   own : string option;  (** The module that the file is, if it has a header. *)
   default_orders : (string option * string, int) Hashtbl.t;
       (** Functions with a primitive-order specialization for JavaScript
@@ -152,11 +142,6 @@ let module_file (file : Type_checker.checked) =
       String.concat "/" (String.split_on_char '.' module_name) ^ ".mjs"
   | None -> invalid_arg "Codegen: only the entry can be without a header"
 
-(* The module that the file means by [qualifier], which is what it writes in
-   front of a name of that module. *)
-let module_called context qualifier =
-  Option.value (Hashtbl.find_opt context.called qualifier) ~default:qualifier
-
 (* JavaScript callers of [max(x, y)] can still give two numbers or strings.
    Midnite callers use the generic entry, never a default implementation. *)
 let generic identifier = "$generic$" ^ exported identifier
@@ -188,16 +173,20 @@ let exported_by context module_name identifier =
   in
   Js.Member (Js.Ident (namespace module_name), key)
 
-let reference context (binding : Core.binding) =
-  match binding.id.owner with
-  | Some owner when binding.id.owner <> context.own ->
-      exported_by context owner binding.name
-  | _ -> Js.Ident (name binding.name)
+let resolved context owner identifier =
+  match owner with
+  | Some module_name when owner <> context.own ->
+      exported_by context module_name identifier
+  | _ -> Js.Ident (name identifier)
 
-let constructor_reference context identifier =
-  match Hashtbl.find_opt context.elsewhere identifier with
-  | Some module_name -> exported_by context module_name identifier
-  | None -> Js.Ident (name identifier)
+let reference context (binding : Core.binding) =
+  resolved context binding.id.owner binding.name
+
+let constructor_reference context (constructor : Core.constructor) =
+  match constructor.name with
+  | "True" -> Js.Bool true
+  | "False" -> Js.Bool false
+  | _ -> resolved context constructor.owner constructor.name
 
 (* Evidence precedes the written parameters. A direct call passes it along
    with them; a function used as a value closes over it, leaving just the
@@ -219,18 +208,8 @@ let rec evidence context (arg : Evidence.argument) =
       Js.Call (Js.Arrow ([], Js.Block body), [])
   | Primitive -> helper context Runtime.Order
   | Provided { from_module; provider; arguments } ->
-      let fn =
-        match from_module with
-        | None -> Js.Ident (name provider)
-        | Some owner -> exported_by context owner provider
-      in
+      let fn = resolved context from_module provider in
       bind_evidence fn (List.map (evidence context) arguments)
-
-(* The name of a constructor in {!field-alone}. *)
-let constructor_key context identifier =
-  match Hashtbl.find_opt context.elsewhere identifier with
-  | Some module_name -> module_name ^ "." ^ identifier
-  | None -> identifier
 
 (* A value of a declared type is an object: its constructor under [$], and the
    arguments of that constructor under [$0], [$1] and so on. A list is one of
@@ -571,22 +550,13 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
   | PatternConstructor ({ node = "True"; _ }, _) -> ([ target ], [])
   | PatternConstructor ({ node = "False"; _ }, _) ->
       ([ Js.Unary (Js.Not, target) ], [])
-  | PatternConstructor (constructor, arguments) ->
-      constructed context target
-        (if Hashtbl.mem context.alone (constructor_key context constructor.node)
-         then []
-         else [ built_by target constructor.node ])
-        arguments
-  | PatternQualified (constructor, arguments) ->
-      (* A value carries the name its constructor has in its own module. *)
-      constructed context target
-        (if
-           Hashtbl.mem context.alone
-             (module_called context constructor.qualifier.node
-             ^ "." ^ constructor.name.node)
-         then []
-         else [ built_by target constructor.name.node ])
-        arguments
+  | PatternConstructor (name, arguments)
+  | PatternQualified ({ name; _ }, arguments) ->
+      let constructor = Core.constructor context.core name in
+      let tests =
+        if constructor.only then [] else [ built_by target constructor.name ]
+      in
+      constructed context target tests arguments
   | PatternList [] -> ([ built_by target Coverage.empty_list ], [])
   | PatternList (first :: rest) ->
       (* A first element, and a list of the others. *)
@@ -640,8 +610,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
           bind_evidence
             (reference context binding)
             (List.map (evidence context) supplied))
-  | QualifiedConstructor { qualifier; name } ->
-      exported_by context (module_called context qualifier.node) name.node
+  | Constructor name | QualifiedConstructor { name; _ } ->
+      constructor_reference context (Core.constructor context.core name)
   | Float value -> Js.Number (float_literal value)
   | String text -> Js.String text
   | List [] -> helper context Runtime.Empty
@@ -649,12 +619,6 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       Js.Call
         ( helper context Runtime.List,
           [ Js.Array (List.map (expression context) elements) ] )
-  | Constructor { node = "True"; _ } -> Js.Bool true
-  | Constructor { node = "False"; _ } -> Js.Bool false
-  | Constructor identifier ->
-      (* A function when it takes arguments and a value when it does not, as
-         in Midnite. *)
-      constructor_reference context identifier.node
   | Unary (Negate, operand) ->
       checked context (Js.Unary (Js.Negate, expression context operand))
   | Unary (NegateFloat, operand) ->
@@ -742,7 +706,10 @@ and call context ~tail (callee, arguments) =
         let fn = reference context binding in
         let supplied = List.map (evidence context) supplied in
         fun args -> Js.Call (fn, supplied @ args)
-    | Computed | Constructor ->
+    | Constructor constructor ->
+        let fn = constructor_reference context constructor in
+        fun args -> Js.Call (fn, args)
+    | Computed ->
         let fn = expression context callee in
         fun args -> Js.Call (fn, args)
   in
@@ -805,7 +772,7 @@ and handle context ~tail target state branches =
          its final value only after the target returns, even on failure. *)
       let final =
         Js.Call
-          ( constructor_reference context "Pair",
+          ( resolved context (Some "Pair") "Pair",
             [ Js.Ident "$result"; Js.Ident state_parameter ] )
       in
       immediate context ~tail [ state_parameter ] [ initial ] (fun context ->
@@ -1153,29 +1120,15 @@ let operations context (group : Ast.effect_decl) =
       ))
     group.operations
 
-(* The constructors among [declarations] that are the only one of their
-   type. *)
-let only_constructors (declarations : Type_checker.type_declaration list) =
-  List.filter_map
-    (fun (declaration : Type_checker.type_declaration) ->
-      match declaration.constructors with
-      | [ only ] -> Some only.name
-      | _ -> None)
-    declarations
-
 (* The ES module for one file, and the modules whose ES modules it imports.
-   [others] is the files of its program, which say how the values it gets from
-   them are built. [down] is how many directories the ES module is written
-   below the one that holds the program, which is where its imports start
-   from. *)
+   [others] includes the indirect imports that can supply evidence. [down]
+   is how many directories the ES module is written below the one that holds
+   the program, which is where its imports start from. *)
 let program ~(others : Type_checker.checked list) ~default_orders ~down
     (checked : Type_checker.checked) : Js.stmt list * string list =
   let context =
     {
       helpers = ref [];
-      alone = Hashtbl.create 16;
-      elsewhere = Hashtbl.create 16;
-      called = Hashtbl.create 16;
       own = checked.name;
       core = checked.core;
       default_orders;
@@ -1185,27 +1138,6 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
       temporaries = ref 0;
     }
   in
-  List.iter
-    (fun only -> Hashtbl.replace context.alone only ())
-    (only_constructors checked.type_declarations);
-  List.iter
-    (fun (other : Type_checker.checked) ->
-      Option.iter
-        (fun module_name ->
-          List.iter
-            (fun only ->
-              Hashtbl.replace context.alone (module_name ^ "." ^ only) ())
-            (only_constructors other.type_declarations))
-        other.name)
-    others;
-  List.iter
-    (fun (import : Type_checker.import) ->
-      Hashtbl.replace context.called import.called import.module_name;
-      List.iter
-        (fun identifier ->
-          Hashtbl.replace context.elsewhere identifier import.module_name)
-        import.constructors)
-    checked.imports;
   let constructors =
     List.concat_map
       (fun (declaration : Type_checker.type_declaration) ->

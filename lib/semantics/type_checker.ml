@@ -3296,6 +3296,30 @@ let instantiate_constructor env (constructor : constructor) =
   | Function (arguments, _, result) -> (arguments, result)
   | _ -> invalid_arg "Type_checker: the type of a constructor is not a function"
 
+let constructor_token (expr : Ast.expr) =
+  match expr.node with
+  | Constructor name | QualifiedConstructor { name; _ } -> name
+  | _ -> invalid_arg "Type_checker: expected a constructor"
+
+let use_constructor env token (constructor : constructor) =
+  let arguments, result = instantiate_constructor env constructor in
+  let typ =
+    match arguments with [] -> result | _ -> Function (arguments, pure, result)
+  in
+  let owner =
+    match constructor.from_module with
+    | None when not (Names.mem constructor.of_type builtin_declarations) ->
+        env.modules.own
+    | from -> from
+  in
+  let only =
+    match (Names.find constructor.of_type env.types).constructors with
+    | [ _ ] -> true
+    | _ -> false
+  in
+  Core.construct env.core token ~owner ~only typ;
+  (arguments, result, typ)
+
 (* Fail because a constructor that carries nothing was given something, in a
    call or in a pattern. *)
 let takes_no_arguments (at : Location.t) name =
@@ -3815,10 +3839,10 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
       if unit_binding && not (declared_in env constructor "Unit") then
         Diagnostics.fail name.location
           "only the `Unit` of the standard library can stand alone in a binding";
-      let argument_types, result = instantiate_constructor env constructor in
       let token =
         match original.node with PatternQualified (q, _) -> q.name | _ -> name
       in
+      let argument_types, result, _ = use_constructor env token constructor in
       Occurrences.record env.modules.occurrences token ~typ:result
         (Constructor constructor.from_module);
       unify_at env pattern.location ~actual:matched ~expected:result
@@ -4344,12 +4368,9 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
       let name = written.node in
       match Names.find_opt name env.constructors with
       | Some constructor ->
-          let typ =
-            match instantiate_constructor env constructor with
-            | [], result -> result
-            | arguments, result -> Function (arguments, pure, result)
-          in
-          Occurrences.record env.modules.occurrences written ~typ
+          let token = constructor_token original in
+          let _, _, typ = use_constructor env token constructor in
+          Occurrences.record env.modules.occurrences token ~typ
             (Constructor constructor.from_module);
           typ
       | None ->
@@ -5120,12 +5141,8 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
 and infer_update env (update : Ast.expr) (original : Ast.expr) (from : Ast.expr)
     (changes : Ast.argument list) : Types.t =
   let callee = unqualified env original in
-  let token =
-    match callee.node with
-    | Constructor name -> name
-    | _ -> invalid_arg "Type_checker: an update without a constructor"
-  in
-  let name = token.node in
+  let token = constructor_token original in
+  let name = (constructor_token callee).node in
   let constructor =
     match Names.find_opt name env.constructors with
     | Some constructor -> constructor
@@ -5151,8 +5168,7 @@ and infer_update env (update : Ast.expr) (original : Ast.expr) (from : Ast.expr)
               the branch for `%s`"
              constructor.of_type (List.length constructors) name)
         "an update is for a type with one constructor");
-  let field_types, result = instantiate_constructor env constructor in
-  Core.record env.core original (Function (field_types, pure, result));
+  let field_types, result, _ = use_constructor env token constructor in
   Occurrences.record env.modules.occurrences token ~typ:result
     (Constructor constructor.from_module);
   (* The fields whose type is not the same for every value of the type, as
