@@ -1,6 +1,6 @@
 module Language.Evaluation exposing
-    ( Point
-    , Problem
+    ( Point(..)
+    , Problem(..)
     , bound
     , branches
     , callbacks
@@ -138,8 +138,9 @@ fun fallible_argument(note) =
     Pair(
         let
             Ok(n) <- Err(note(1))
+            next = note(n + 1)
         in
-        Ok(note(n + 1)),
+        Ok(note(next + 1)),
         note(3)
     )
 
