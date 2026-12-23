@@ -13,7 +13,7 @@ val hover :
 val completion :
   client:ClientCapabilities.t ->
   Documents.document ->
-  Analysis.Assist.t ->
+  Editor.Assist.t ->
   [ `List of CompletionItem.t list | `CompletionList of CompletionList.t ]
   option
 (** Capture positions on the protocol domain. Replace only the name or argument
@@ -22,7 +22,7 @@ val completion :
 val signature :
   client:ClientCapabilities.t ->
   Documents.document ->
-  Analysis.Assist.t ->
+  Editor.Assist.t ->
   SignatureHelp.t option
 (** The active call, with either label offsets or parameter text. *)
 

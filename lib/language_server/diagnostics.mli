@@ -4,7 +4,8 @@ type findings
 (** One entry's contribution, possibly on other files. No checked program or
     sources are retained. *)
 
-val findings : client:Lsp.Types.ClientCapabilities.t -> Analysis.t -> findings
+val findings :
+  client:Lsp.Types.ClientCapabilities.t -> Editor.Analysis.t -> findings
 (** Convert spans using the sources captured by this check. *)
 
 val has_warning : findings -> path:string -> range:Lsp.Types.Range.t -> bool

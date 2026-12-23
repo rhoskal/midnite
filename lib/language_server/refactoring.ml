@@ -1,5 +1,5 @@
 open Lsp.Types
-module Refactor = Analysis.Refactor
+open Editor
 
 let versioned (client : ClientCapabilities.t) =
   match client.workspace with

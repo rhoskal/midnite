@@ -1,6 +1,7 @@
 open Alcotest
 open Frontend
-open Analysis.Refactor
+open Editor
+open Refactor
 
 let main = "/project/src/Main.nite"
 let api = "/project/src/Geometry/Shape.nite"

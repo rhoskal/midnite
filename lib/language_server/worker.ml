@@ -1,3 +1,5 @@
+open Editor
+
 type 'a query = {
   id : Jsonrpc.Id.t;
   path : string;
@@ -6,11 +8,11 @@ type 'a query = {
 }
 
 type task =
-  | Assist of Analysis.Assist.t query
+  | Assist of Assist.t query
   | Refactor : {
       request : 'a query;
       warning : Lsp.Types.Range.t option;
-      run : Analysis.Refactor.t -> 'a option;
+      run : Refactor.t -> 'a option;
     }
       -> task
 

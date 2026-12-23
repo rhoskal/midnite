@@ -1,6 +1,6 @@
 open Alcotest
 open Lsp.Types
-open Midnite_lsp
+open Language_server
 
 let original = "file:///work%20tree/src/%c3%a9%2b%23.nite"
 let uri = Lsp.Uri.of_string original

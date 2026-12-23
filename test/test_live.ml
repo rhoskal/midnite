@@ -1,6 +1,7 @@
 open Alcotest
 open Lsp.Types
-open Midnite_lsp
+open Editor
+open Language_server
 
 let main = "/work/src/Main.nite"
 let shape = "/work/src/Geometry/Shape.nite"

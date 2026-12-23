@@ -1,3 +1,4 @@
 (library
- (name analysis)
+ (name editor)
+ (private_modules bindings cursor)
  (libraries common frontend semantics docs))

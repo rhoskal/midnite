@@ -2,6 +2,7 @@ open Alcotest
 open Common
 open Frontend
 open Semantics
+open Editor
 
 let main = "src/Main.nite"
 let shape = "src/Geometry/Shape.nite"

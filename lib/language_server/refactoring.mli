@@ -12,25 +12,25 @@ val quick_fixes : ClientCapabilities.t -> bool
 val references :
   include_declaration:bool ->
   offset:int ->
-  Analysis.Refactor.t ->
+  Editor.Refactor.t ->
   Location.t list option
 (** Only real source locations, never paths inside the compiler. *)
 
-val prepare : offset:int -> Analysis.Refactor.t -> PrepareRenameResult.t option
+val prepare : offset:int -> Editor.Refactor.t -> PrepareRenameResult.t option
 (** Select the exact token for an editable name. *)
 
 val rename :
   documents:Documents.t ->
   name:string ->
   offset:int ->
-  Analysis.Refactor.t ->
+  Editor.Refactor.t ->
   (WorkspaceEdit.t, string) result option
 (** Return one checked edit or the reason the rename cannot be performed. *)
 
 val actions :
   documents:Documents.t ->
   selection:Common.Location.span ->
-  Analysis.Refactor.t ->
+  Editor.Refactor.t ->
   CodeActionResult.t
 (** Compute fixes from the current check, not from client-supplied diagnostics.
 *)
