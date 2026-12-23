@@ -14,6 +14,7 @@ module Language.Evaluation exposing
     , ordered
     , parts
     , patterns
+    , pending_caller
     , piped
     , piped_values
     , plain
@@ -122,6 +123,19 @@ fun nested_choices(note, x, y) =
             Pair(0, 0),
         y
     )
+
+
+# If pick waits twice, its caller still needs x. Only one arm of pick has
+# work of its own after the second wait.
+fun pending_caller(note, x) =
+    let
+        fun pick() =
+            if note(1) == 1 then
+                note(2) + 10
+            else
+                note(3)
+    in
+    Pair(pick(), x)
 
 
 # inc can fail before observe runs. Its answer must survive a wait in observe.

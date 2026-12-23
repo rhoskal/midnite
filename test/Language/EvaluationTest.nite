@@ -8,13 +8,18 @@ module Language.EvaluationTest exposing
     , fallible_argument
     , loop
     , nested_choices
+    , nested_choices_inner
+    , nested_choices_outer
     , nested_inner_failure
     , nested_outer_failure
+    , nested_shifted
     , nested_success
     , options
     , ordered
     , parts
     , patterns
+    , pending_caller
+    , pending_forward
     , piped
     , piped_values
     , plain
@@ -166,10 +171,48 @@ fun patterns() =
     )
 
 
+# Change one answer without changing the argument seen by the callback.
+fun choices(change, ~expected) =
+    let
+        fun run(note) =
+            let
+                fun pick(n) =
+                    let
+                        answer = note(n)
+                    in
+                    if answer == change then
+                        answer + 10
+                    else
+                        answer
+            in
+            Example.nested_choices(pick, 5, 6)
+    in
+    numbers(run, ~expected)
+
+
+fun nested_choices_outer() =
+    choices(0, ~expected = Trace(calls = [0], answer = Pair(Pair(0, 0), 6)))
+
+
+fun nested_choices_inner() =
+    choices(1, ~expected = Trace(calls = [0, 1], answer = Pair(Pair(0, 5), 6)))
+
+
 fun nested_choices() =
+    choices(2, ~expected = Trace(calls = [0, 1, 2], answer = Pair(Pair(12, 5), 6)))
+
+
+fun pending_caller() =
     numbers(
-        fn (note) -> Example.nested_choices(note, 5, 6),
-        ~expected = Trace(calls = [0, 1, 2], answer = Pair(Pair(2, 5), 6))
+        fn (note) -> Example.pending_caller(note, 17),
+        ~expected = Trace(calls = [1, 2], answer = Pair(12, 17))
+    )
+
+
+fun pending_forward() =
+    numbers(
+        fn (note) -> Example.pending_caller(fn (i) -> note(i) + 10, 17),
+        ~expected = Trace(calls = [1, 3], answer = Pair(13, 17))
     )
 
 
@@ -217,38 +260,56 @@ fun fallible_argument() =
     )
 
 
-fun nested(stop, ~expected) =
+fun nested(~stop, ~shift, ~expected) =
     let
         fun run(note) =
             let
+                fun answer(n) =
+                    note(n) + shift
+
                 fun step(n) =
                     let
-                        value = note(n)
+                        value = answer(n)
                     in
-                    if value == stop then
+                    if n == stop then
                         Err(value)
                     else
                         Ok(value)
             in
-            Example.nested_argument(step, note)
+            Example.nested_argument(step, answer)
     in
     numbers(run, ~expected)
 
 
 fun nested_outer_failure() =
-    nested(1, ~expected = Trace(calls = [1, 5], answer = Pair(Err(1), 5)))
+    nested(
+        ~stop = 1,
+        ~shift = 0,
+        ~expected = Trace(calls = [1, 5], answer = Pair(Err(1), 5))
+    )
 
 
 fun nested_inner_failure() =
     nested(
-        2,
+        ~stop = 2,
+        ~shift = 0,
         ~expected = Trace(calls = [1, 2, 4, 5], answer = Pair(Ok(Pair(Err(2), 4)), 5))
+    )
+
+
+fun nested_shifted() =
+    nested(
+        ~stop = 0,
+        ~shift = 10,
+        ~expected =
+            Trace(calls = [1, 2, 13, 14, 5], answer = Pair(Ok(Pair(Ok(False), 24)), 15))
     )
 
 
 fun nested_success() =
     nested(
-        0,
+        ~stop = 0,
+        ~shift = 0,
         ~expected =
             Trace(calls = [1, 2, 3, 4, 5], answer = Pair(Ok(Pair(Ok(True), 4)), 5))
     )
