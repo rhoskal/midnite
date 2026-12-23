@@ -1658,13 +1658,21 @@ let checks_in_time source () =
   check bool "in less than five seconds" true
     (seconds (fun () -> Type_checker.signatures (checked source)) < 5.0)
 
+let many_bindings count declaration use =
+  declaration ^ "\nfun big() = let\n"
+  ^ String.concat ""
+      (List.init count (fun index -> Printf.sprintf "v%d = %s\n" index use))
+  ^ "in 0\nmain = big()"
+
 (* Each unused list has a distinct element type. Hashing variables by their
    contents while freezing the types puts all of them in one bucket. *)
-let many_instances =
-  "fun id(x) = x\nfun big() = let\n"
-  ^ String.concat ""
-      (List.init 40_000 (fun index -> Printf.sprintf "v%d = id([])\n" index))
-  ^ "in 0\nmain = big()"
+let many_instances = many_bindings 40_000 "fun id(x) = x" "id([])"
+
+(* Hashing just the first few parts of an arrow misses the only parameter
+   whose type differs between these instances. *)
+let wide_instances =
+  let fixed = String.concat "" (List.init 10 (fun _ -> "_ : Int, ")) in
+  many_bindings 20_000 ("fun wide(" ^ fixed ^ "_) = 0") "wide"
 
 let many_declarations =
   String.concat ""
@@ -14917,6 +14925,8 @@ main = Cli.Failure("no")|}) ]);
         [
           test_case "many declarations" `Slow (checks_in_time many_declarations);
           test_case "many generic uses" `Slow (checks_in_time many_instances);
+          test_case "only the last parameter varies" `Slow
+            (checks_in_time wide_instances);
           test_case "types that hold a function through one another" `Slow
             (checks_in_time chain_of_types);
         ] );

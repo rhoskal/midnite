@@ -159,41 +159,78 @@ let record p (expr : Ast.expr) ty =
       ()
   | _ -> Queue.add (expr, ty) p.expressions
 
+(* Share a type even when inference made separate copies. A key contains the
+   numbers of the immediate children, not their expanded types. The numbers
+   and the table are only needed while freezing this file. *)
+type shape =
+  | Parameter of int
+  | Applied of string * int list
+  | Signature of int list * Requirements.group list * int
+
+module Shapes = Hashtbl.Make (struct
+  type t = shape
+
+  let equal = ( = )
+
+  (* The default hash stops after a few components. Two long signatures can
+     differ only in their last parameter. *)
+  let hash = function
+    | Parameter n -> n
+    | Applied (name, args) ->
+        List.fold_left Hashtbl.seeded_hash (Hashtbl.hash name) args
+    | Signature (params, groups, result) ->
+        let hash = List.fold_left Hashtbl.seeded_hash result groups in
+        List.fold_left Hashtbl.seeded_hash hash params
+end)
+
 let freeze ~owner ~known_as =
-  let constants = Hashtbl.create 16 in
-  let constant name =
-    match Hashtbl.find_opt constants name with
-    | Some ty -> ty
+  let shapes = Shapes.create 64 and types = Dynarray.create () in
+  let get = Dynarray.get types in
+  let add ty =
+    let index = Dynarray.length types in
+    Dynarray.add_last types ty;
+    index
+  in
+  let int = add Int and float = add Float in
+  let string = add String and char = add Char in
+  let intern shape =
+    match Shapes.find_opt shapes shape with
+    | Some index -> index
     | None ->
-        let ty = Data (known_as name, []) in
-        Hashtbl.add constants name ty;
-        ty
+        let ty =
+          match shape with
+          | Parameter n -> Variable (owner, n)
+          | Applied (name, args) -> Data (known_as name, List.map get args)
+          | Signature (params, groups, result) ->
+              let groups = List.map (Requirements.rename known_as) groups in
+              Arrow (List.map get params, groups, get result)
+        in
+        let index = add ty in
+        Shapes.add shapes shape index;
+        index
   in
   fun requirements ->
-    let rec copy ty =
+    let rec index ty =
       match Types.resolve ty with
-      | Int -> Int
-      | Float -> Float
-      | String -> String
-      | Char -> Char
+      | Int -> int
+      | Float -> float
+      | String -> string
+      | Char -> char
       | Variable
           { contents = Unsolved (_, p) | Rigid (_, _, p) | Quantified (_, p) }
         ->
-          Variable (owner, p.number)
+          intern (Parameter p.number)
       | Variable _ -> assert false
-      | Named (name, []) -> constant name
-      | Named (name, arguments) -> Data (known_as name, List.map copy arguments)
+      | Named (name, args) -> intern (Applied (name, List.map index args))
       | Function (params, invocation, result) ->
           let groups =
             match invocation with
             | Uses (groups, _) -> groups
             | Row row -> requirements row.id
           in
-          let params = List.map copy params in
-          Arrow
-            (params, List.map (Requirements.rename known_as) groups, copy result)
+          intern (Signature (List.map index params, groups, index result))
     in
-    copy
+    fun ty -> get (index ty)
 
 let finish ~owner ~known_as ~pure:immediate pending =
   let freeze = freeze ~owner ~known_as in

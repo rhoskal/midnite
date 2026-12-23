@@ -273,6 +273,33 @@ main = Pair(identity(1), "two" |> identity())|}
         (Core.type_of file.core pair = Data ("Pair.Pair", [ Int; String ]))
   | _ -> fail "expected Pair"
 
+(* Keeping two copies of each child's type doubles the space at every level.
+   Check sharing, not just structural equality, even for a small tree. *)
+let shared_types () =
+  let file =
+    entry
+      {|fun tree(x) =
+  let leaf = Some(x)
+      branch = Pair(leaf, leaf)
+  in Pair(branch, branch)
+main = 0|}
+  in
+  let doubled child pair =
+    let binding = Core.binding file.core (Ast.decl_name child) in
+    match Core.type_of file.core pair with
+    | Data ("Pair.Pair", [ left; right ]) ->
+        check bool
+          ("share the type of " ^ binding.name)
+          true
+          (left == binding.typ && right == binding.typ)
+    | _ -> fail "expected a pair type"
+  in
+  match (Ast.decl_body (fn file "tree")).node with
+  | Let ([ Declared leaf; Declared branch ], tree) ->
+      doubled leaf (Ast.decl_body branch);
+      doubled branch tree
+  | _ -> fail "expected two bindings"
+
 let constructors () =
   let file =
     entry
@@ -437,6 +464,7 @@ let () =
       ( "types",
         [
           test_case "separate variables and instantiations" `Quick variables;
+          test_case "sharing in repeated pairs" `Quick shared_types;
           test_case "the arrows of a returned callback" `Quick returned_callback;
           test_case "a delayed read and a shorthand update" `Quick fields;
           test_case "constructors in patterns and expressions" `Quick
