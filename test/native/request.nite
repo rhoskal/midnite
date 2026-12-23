@@ -1,0 +1,7 @@
+# The driver starts a second request under a different handler context.
+# The question marks must survive C11 translation before string parsing.
+fun request(start, finish) =
+    finish(start("what??/"))
+
+
+main = 0

@@ -29,9 +29,10 @@ static Value note(Run *run, const Value *env, const Value *args, void *handlers)
 
 static void start(Example *example, const char *const *answers, unsigned waits)
 {
-    *example = (Example){ .notes = {answers, waits, 0} };
+    CHECK(!example->run.waiting && !example->run.used);
+    example->notes = (Notes){answers, waits, 0};
     Value callback = general(note, NULL);
-    example->result = entry(&example->run, NULL, &callback, &example->notes);
+    example->result = entry_piped_values(&example->run, NULL, &callback, &example->notes);
 }
 
 static Ticket pending(Example *example, size_t i)
@@ -75,18 +76,43 @@ static void done(const Example *example, bool print)
     if (print) printf("Pair(%s, Pair(%s, %s))\n", values[0].text, values[1].text, values[2].text);
 }
 
+static void cancel_at(size_t stop)
+{
+    Example first = {0}, second = {0};
+    start(&first, a, 7);
+    start(&second, b, 7);
+    for (size_t i = 0; i < stop; ++i) answer(&first, i);
+    Ticket ticket = pending(&first, stop);
+    CHECK(cancel(ticket));
+    CHECK(first.run.frames.count == 0 && first.run.used == 0);
+    CHECK(!resume(ticket, text("late"), &first.result));
+    CHECK(first.notes.calls == stop + 1);
+
+    /* The host still has the old ticket when the same Run is reused. */
+    start(&first, a, 7);
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK(!resume(ticket, text("late"), &first.result));
+        CHECK(!cancel(ticket));
+        answer(&first, i);
+        answer(&second, i);
+    }
+    done(&first, false);
+    done(&second, false);
+}
+
 int main(void)
 {
-    Example first, second;
     for (unsigned waits = 0; waits < 8; ++waits) {
-        start(&first, a, waits);
+        Example example = {0};
+        start(&example, a, waits);
         for (size_t i = 0; i < 3; ++i) {
-            if (waits & (1u << i)) answer(&first, i);
+            if (waits & (1u << i)) answer(&example, i);
         }
-        done(&first, false);
+        done(&example, false);
     }
     puts("8 combinations of immediate and delayed answers");
 
+    Example first = {0}, second = {0};
     start(&first, a, 7);
     start(&second, b, 7);
     for (size_t i = 0; i < 3; ++i) {
@@ -96,18 +122,7 @@ int main(void)
     done(&second, true);
     done(&first, true);
 
-    for (size_t stop = 0; stop < 3; ++stop) {
-        start(&first, a, 7);
-        start(&second, b, 7);
-        for (size_t i = 0; i < stop; ++i) answer(&first, i);
-        Ticket ticket = pending(&first, stop);
-        CHECK(cancel(ticket));
-        CHECK(first.run.frames.count == 0 && first.run.used == 0);
-        CHECK(!resume(ticket, text("late"), &first.result));
-        CHECK(first.notes.calls == stop + 1);
-        for (size_t i = 0; i < 3; ++i) answer(&second, i);
-        done(&second, false);
-    }
-    puts("cancelled at each wait; late replies rejected");
+    for (size_t stop = 0; stop < 3; ++stop) cancel_at(stop);
+    puts("cancelled at each wait; late replies rejected even after reuse");
     return 0;
 }

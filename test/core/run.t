@@ -80,16 +80,67 @@ be called with a callback that waits, and must resume at the addition.
   $ midnite run example.nite
   Pair(9, 3)
 
-A loop turn can change the types it passes and swap the evidence.
+A loop turn can change the types it passes and swap the evidence. Both
+orders must survive the wait in step before the transfer can take place.
 
   $ cat > example.nite <<'EOF'
-  > fun swap(x : a, y : b, n : Int) : Bool where a : Comparable, b : Comparable =
-  >   if n == 0 then x <= x and y <= y else y |> swap(x, n - 1)
-  > main = True
+  > import Task
+  > fun swap(x : a, y : b, n : Int, step : (Int) uses e -> Int) uses e : Bool
+  >     where a : Comparable, b : Comparable =
+  >   if n == 0 then x <= x and y <= y else y |> swap(x, step(n), step)
+  > fun later(n) = let Unit = Task.yield() in n - 1
+  > main = Task.simulate(fn () -> swap(5, "hello", 1, later))
   > EOF
   $ ./calls.exe example.nite swap
-  fun swap [#1, #2] : (t1, t2, Int) -> Bool
-    2:46  recur swap@1:5 [#2, #1] : (t2, t1, Int) -> Bool  (immediate)
+  fun swap [#1, #2] : (t1, t2, Int, (Int) uses e -> Int) uses e -> Bool
+    4:54  value step@2:33 : (Int) uses e -> Int  (handlers, may suspend)
+    4:46  recur swap@2:5 [#2, #1] : (t2, t1, Int, (Int) uses e -> Int) uses e -> Bool  (handlers, may suspend)
+  $ ./calls.exe --ordered example.nite swap
+  fun swap [#1, #2](x, y, n, step)  (handlers, may suspend)  captures []
+    %1 = n == 0
+    if %1
+      %2 = x <= x [#1]
+      if %2
+        return y <= y [#2]
+      else
+        return %2
+    else
+      %3 = step(n)  (handlers, resume [x, y, step, #1, #2])
+      recur swap [#2, #1](y, x, %3, step)
+  $ midnite run example.nite
+  True
+
+Once the arm has read rank (not id), neither the whole list nor its head
+is needed after find. Only limit survives. The comparison uses the selected
+highest-first order, not the primitive order of ranks.
+
+  $ cat > example.nite <<'EOF'
+  > import Order
+  > import Task
+  > type Entry = Entry(id : Int, rank : Int)
+  > implement Comparable for Entry = highest_first
+  > fun highest_first(x, y) = Order.compare(y.rank, ~other = x.rank)
+  > fun before(xs : List<Entry>, limit : Entry, find : (Int) uses e -> Entry) uses e : Bool =
+  >   match xs with
+  >   | x :: _ -> find(x.rank) < limit
+  >   | [] -> False
+  >   end
+  > fun later(n) = let Unit = Task.yield() in Entry(id = 0, rank = n)
+  > main =
+  >   let xs = [Entry(id = 1, rank = 3)] limit = Entry(id = 0, rank = 2)
+  >   in Task.simulate(fn () -> before(xs, limit, later))
+  > EOF
+  $ ./calls.exe --ordered example.nite before
+  fun before(xs, limit, find)  (handlers, may suspend)  captures []
+    match xs
+    | x :: _
+      %1 = x.1
+      %2 = find(%1)  (handlers, resume [limit])
+      return %2 < limit [$impl$1]
+    | []
+      return False
+  $ midnite run example.nite
+  True
 
 The closure keeps the old x and its old encoder. The next turn takes y first.
 

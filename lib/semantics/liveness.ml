@@ -56,18 +56,31 @@ type destination = Return | Continue of Values.t
    whatever comes after it. Extend both incrementally. A wait can share
    [all] as is, and joining branches only needs to add the other arm's
    [here], never merge two copies of the same large continuation. *)
-type inputs = { here : Values.t; all : Values.t }
+type inputs = { here : Values.t; all : Values.t; joins : int }
 
-let start = function
-  | Return -> { here = Values.empty; all = Values.empty }
-  | Continue all -> { here = Values.empty; all }
+let start destination =
+  let all =
+    match destination with Return -> Values.empty | Continue all -> all
+  in
+  { here = Values.empty; all; joins = 0 }
 
 let map f inputs =
   let here = f inputs.here in
   let all = if inputs.here == inputs.all then here else f inputs.all in
-  { here; all }
+  { inputs with here; all }
 
 let add_names inputs names = map (Values.union names) inputs
+
+(* Both arms already include the same destination. Keep the [all] of the
+   arm with more joins, so we don't repeatedly merge a growing [here] with
+   that destination along a chain of nested choices. Each time an arm is
+   added to another, its weight (joins + 1) at least doubles. Counting the
+   names themselves would require walking the sets. *)
+let join a b =
+  let inputs =
+    if a.joins >= b.joins then add_names a b.here else add_names b a.here
+  in
+  { inputs with joins = a.joins + b.joins + 1 }
 
 (* The inner paths already include the rest in [all]. Names bound on those
    paths are fresh, so removing them cannot remove an input of the rest. *)
@@ -76,7 +89,7 @@ let precede rest inner =
     if rest.here == rest.all then inner.all
     else Values.union rest.here inner.here
   in
-  { here; all = inner.all }
+  { here; all = inner.all; joins = rest.joins + inner.joins }
 
 let analyze definition =
   let t = { calls = Hashtbl.create 16; functions = Hashtbl.create 4 } in
@@ -98,7 +111,7 @@ let analyze definition =
     | Recur { callee; arguments; _ } ->
         let live = List.fold_left evidence caller.turn callee.evidence in
         let here = atoms live arguments in
-        { here; all = here }
+        { here; all = here; joins = 0 }
     | Define (binding, fn, rest) ->
         add_names (before (Source binding) rest) (named binding fn)
     | Unpack (p, value, rest)
@@ -106,10 +119,10 @@ let analyze definition =
         (* A failure needs only [value] and the shared destination. *)
         map (fun live -> atom live value) (branch (p, rest))
     | If (test, yes, no) ->
-        let inputs = add_names (next no) (next yes).here in
+        let inputs = join (next yes) (next no) in
         map (fun live -> atom live test) inputs
     | Match (value, branches) ->
-        let add inputs b = add_names inputs (branch b).here in
+        let add inputs b = join (branch b) inputs in
         let inputs = List.fold_left add (start destination) branches in
         map (fun live -> atom live value) inputs
   and operation caller ~tail inputs op =
