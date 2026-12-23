@@ -24,5 +24,10 @@
    -o
    %{target})))
 
+(rule
+ (target sum_to_opt)
+ (action
+  (run %{cc} -std=c11 -O2 %{dep:sum_to.c} %{dep:driver.c} -o %{target})))
+
 (cram
- (deps sum_to))
+ (deps sum_to sum_to_opt))
