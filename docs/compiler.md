@@ -1,0 +1,232 @@
+# Compiling Midnite
+
+Can we take one function, explain what it does without mentioning JavaScript,
+then follow it through the compiler and explain what it costs on each target?
+
+**Standalone native CLIs and servers come first.** Copy one executable to
+a compatible machine and run it without Node.js, the compiler or a separately
+installed language runtime. The binary can include runtime support. This
+doesn't decide which tools build it, whether to link system libraries
+statically or who emits instructions.
+
+JavaScript got Midnite running quickly. It's useful for trying compiler
+changes against working programs today. Whether to keep targeting Node.js
+long term and how to support browsers are separate questions for later.
+
+These are working notes, not a release plan. Keep settled behaviour in the
+[language reference](language.md) and tests. Use this page to find the
+example that distinguishes two designs:
+
+- [One call, from source to execution](#one-call) · [Where to start](#small-experiments)
+- [Typed Core, ANF and control flow](#intermediate-representations) · [Generics, evidence and layout](#generic-code)
+- [Numbers, equality and text](#portable-values) · [Tail calls, memory and ownership](#predictable-space)
+- [Handlers, suspension and cancellation](#effects-and-jobs) · [Host permissions and HTTP](#hosts)
+- [Native code generation and performance](#native-code)
+
+## One call
+
+In [the evaluation examples](../test/Language/Evaluation.nite), `note` records a
+string and returns it. `choose` records the name of the function it makes.
+The returned function ignores **both** arguments and records its call.
+
+```midnite
+fun piped(note) =
+    note("input") |> choose(note, "first")(note("extra"))
+```
+
+What has to happen? We can write the answer in Midnite:
+
+```midnite
+fun ordered(note) =
+    let
+        selected = choose(note, "first")
+        input = note("input")
+        extra = note("extra")
+    in
+    selected(input, extra)
+```
+
+A pipe supplies an argument. It doesn't move that argument ahead of the
+function. The [order](language.md#evaluation-order) is observable:
+
+```text
+direct:  first, input, extra, call first
+piped:   first, input, extra, call first
+ordered: first, input, extra, call first
+bound:   input, first, extra, call first
+```
+
+`bound` puts `let input = note("input")` before the pipe. If `note("input")`
+waits in `piped`, we still need the selected function afterwards.
+We mustn't run `choose` again. Nothing here requires a particular closure
+layout, a generator or even a temporary variable in the output.
+
+That's an independent execution model in miniature: a rule, a program that
+can tell if we broke it, and a way to express the decision **once** before
+generating code. Some rules, like how a job is cancelled, also need a
+contract between generated code and the runtime. Backends can honour the
+same contract without sharing a runtime or running a virtual machine.
+
+## Small experiments
+
+Every significant compiler transformation should earn its place by making
+something easier to explain, verify or optimise.
+
+1. **Can Midnite detect a change in order across a wait?** Run
+   `midnite test test/Language`. [Each test](../test/Language/EvaluationTest.nite)
+   checks both immediate answers and a yield at every operation against a
+   fixed trace. Both runs could otherwise agree on a wrong order. The
+   [CLI test](../test/cli.t/run.t) separately checks JavaScript callbacks.
+2. **Where does execution continue?** Compare `direct`, `piped` and `bound`
+   with the steps in `ordered`. Then try `fallible_argument`: the failed
+   [`<-`](language.md#fallible-bindings) skips the rest of the nearest `let`,
+   but the next argument still runs. Can we show both the order and the
+   exit from that block before generating code?
+3. **What does a second target actually need?** Try just `sum_to` from
+   [the loop tests](../test/cli.t/loop.nite) with checked arithmetic. Test
+   overflow as well as ten million turns. Compare results and failures, not
+   emitted code. This needn't decide how to represent a list or run a job.
+4. **Can the same model run an application?** Try shared data and closures,
+   then waiting and cancellation under [simulated time](language.md#simulated-time).
+   Run `midnite test test/http.t --filter ConcurrencyTest` before taking on
+   sockets. Real I/O needs lifetime tests, not identical wall-clock traces.
+
+## Intermediate representations
+
+Today [`Type_checker.checked`](../lib/semantics/type_checker.mli) keeps source
+syntax alongside facts such as field positions and selected implementations.
+For a pipe, [`Ast.children`](../lib/frontend/ast.mli) visits the input first
+as written. `Ast.call_inputs` gives the callee first as evaluated. These
+are two views of the same expressions, not two copies of the program. A
+single call doesn't tell us where to resume after a wait or a failed step.
+One possible division of work:
+
+```text
+checked source → resolved operations → ordered computations
+                                        ├─ JavaScript expressions and statements
+                                        └─ native layouts, calls and control flow
+```
+
+- A **typed Core** could name the resolved bindings, fields, operations and
+  evidence. Keep source locations through each transformation so we can
+  follow one function. Retain the original syntax for errors and editor tools.
+- **A-normal form (ANF)** names intermediate answers as above. A local join
+  point can name where branches continue without copying what follows.
+  See [Lean's LCNF](https://github.com/leanprover/lean4/blob/master/src/Lean/Compiler/LCNF/Basic.lean)
+  and [GHC on join points](https://www.microsoft.com/en-us/research/publication/compiling-without-continuations/).
+- **Static single assignment (SSA)** with block parameters might suit native
+  control flow. JavaScript needn't go through native layouts or memory
+  management.
+
+These are different questions, not a requirement to build three trees.
+A useful test for a compiler pass: can we inspect just `piped` before and
+after it? If the closure disappears, where is the call that records `first`?
+
+Purity alone doesn't justify reordering. The [CLI regression](../test/cli.t/run.t)
+`(1 div 0) |> add(2 ^ -1)()` stops at the negative exponent. Moving the
+input first gives division by zero. Neither expression needs a handler.
+
+## Generic code
+
+[`nested` and `swap`](../test/cli.t/evidence/functions.nite) are the tests
+for specialisation and closure conversion. `nested` calls itself at a new
+list depth on every turn. No finite set of concrete copies suffices.
+`swap` changes the [evidence](../lib/semantics/evidence.mli) it passes but a
+closure must keep the previous turn's selection. Keep a general way to run
+every definition; specialise and eliminate boxes or closures when profitable.
+Compare [Go's static dictionaries](https://github.com/golang/proposal/blob/master/design/generics-implementation-dictionaries-go1.18.md#non-monomorphisable-functions)
+with [Midnite's polymorphic recursion](decisions.md#inference-at-the-definition).
+
+## Portable values
+
+- Check [every `Int` intermediate](language.md#numbers) against the signed
+  64-bit range, even when a later operation would bring it back in range.
+  See [integer limits](../test/cli.t/integer_limits.mjs).
+- Aim for binary64 `Float`. Specify rounding, powers and printing where
+  differences matter; binary64 alone doesn't settle them. An ordering tie
+  doesn't imply [structural equality](language.md#comparing), even for two
+  references to the same [reading containing `NaN`](../test/Library/OrderingTest.nite).
+  JavaScript can inspect a generic value; native code may need an equality
+  function or layout information.
+- Keep [Unicode scalar semantics](decisions.md#equality-numbers-and-text).
+  Check construction costs separately. Copying the whole UTF-8 prefix at
+  every append in [`Json.quoted`](../stdlib/Json.nite) would copy about 20 GB
+  for the CLI test's 100,000 moons, just 400 KB of text.
+
+## Predictable space
+
+Strict evaluation tells us **when work happens**. For memory, ask **what
+still needs this value?** Aim for space that follows live work, not elapsed
+work. Don't promise a collection time or expose ownership in source types.
+
+- Make [today's direct self-tail calls](language.md#backend-limits) a portable
+  constant-stack target. In [the loop tests](../test/cli.t/loop.nite), `sum_to`
+  needs only its current arguments; `adders` deliberately builds a list of
+  functions remembering different turns. Both are loops. Only one should
+  keep more data as it goes. General tail calls are a separate question.
+- [Fifty thousand parked additions](../test/cli.t/tasks/long.nite) really do
+  have work left. Resume them and cancel deeply nested groups without a
+  machine stack frame per step. Check what remains **after** joining.
+- Compare [million-element collections](../test/cli.t/library/million.nite)
+  with repeated requests against a fixed store. Measure allocation, peak live
+  bytes, retention after cleanup and long pauses separately. A reservation
+  may outlive a request; that doesn't justify retaining its transport buffers.
+
+Choose a collector when we have layouts and workloads to measure. Compare
+[Perceus](https://www.microsoft.com/en-us/research/publication/perceus-garbage-free-reference-counting-with-reuse/)
+and [Lean](https://arxiv.org/abs/1908.05647) on reference counting and reuse
+with [Go's tracing GC cost model](https://go.dev/doc/gc-guide). Dropping the
+last reference to a large list can also pause a program. Check for cycles
+in job and handler queues before assuming reference counting suffices.
+
+## Effects and jobs
+
+Separate **who answers**, **what has to survive a wait** and **who runs
+next**. An operation can answer immediately. A pure `Task.simulate` can
+run jobs that wait. See [invocation requirements](effects.md#handlers-jobs-and-lifetimes)
+and today's [`Perform`, `Step` and `Scheduler`](../lib/backend/runtime.mli).
+
+- A closure keeps lexical values but uses [handlers at the call](language.md#handlers).
+  An answer runs under the answering handler's parent. A stateful handler
+  takes one turn at a time across all its groups, even while waiting. Only
+  the complete pair commits. An `Err` can commit; an interrupted, incomplete
+  turn cannot. See [snapshots and forwarding](../test/cli.t/tasks/state.nite).
+- [Cancellation](language.md#waiting-and-cancellation) isn't an `Err` or a
+  runtime defect. Join children and protected cleanup before returning.
+  In [the reservations tests](../test/http.t/test/ConcurrencyTest.nite),
+  `cancel_before_commit` and `cancel_after_commit` both see `None` and
+  finish cleanup before retry. Only the latter leaves Ada's claim in place.
+  Testing the timeout result alone misses the difference.
+
+Midnite doesn't hand the caller's continuation to the programmer. Investigate
+[direct dispatch like Koka's](https://koka-lang.github.io/koka/doc/book.html#sec-opfun)
+before converting every call to continuation-passing style (CPS). For actual
+waits compare [Rust's resumable frames](https://doc.rust-lang.org/stable/nightly-rustc/rustc_mir_transform/coroutine/index.html)
+with [OCaml's managed stacks](https://arxiv.org/abs/2104.00250).
+
+## Hosts
+
+A standalone program still needs an authority to grant access. Decide how
+it receives grants before porting [the managed host](../bin/request_host.ml);
+[requiring an operation isn't permission](decisions.md#managed-programs).
+Keep [server policy](../stdlib/Http.Server.nite), [exchange ownership](../lib/backend/serving.mjs)
+and [HTTP framing](../lib/backend/http1.mjs) separate. The [slot tests](../test/http.t/slots.mjs)
+ask when a slot can be reused, not which socket library to use. Resource
+release mustn't depend on garbage collection.
+
+## Native code
+
+Generated C could test the execution model cheaply. Sequence calls and
+implement checked arithmetic explicitly; don't inherit C evaluation order,
+signed overflow or assumptions about tail calls. Compare [Cranelift](https://cranelift.dev/)
+or [QBE](https://c9x.me/compile/) for fast builds,
+[LLVM](https://llvm.org/docs/CodeGenerator.html) for optimisation and
+[direct code generation](https://ziglang.org/download/0.15.1/release-notes.html#x86-Backend)
+if the benefit warrants maintaining platform backends.
+
+Measure check time, build and link time, startup, throughput and executable
+size separately. Keep the [compiler scaling tests](../test/test_codegen.ml)
+(`long_chain`, `long_else_if`, `many_comparisons`). Can we explain why a
+[small arithmetic program](../test/cli.t/math.nite) doesn't need HTTP, a
+scheduler or case tables? Account for [initialisation](language.md#main-in-a-module):
+even an unused top-level value can stop the program.

@@ -298,7 +298,8 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
 - **Portability.** Which tail calls should be guaranteed to run in constant
   stack space? Is binary64 part of the language? Should any arithmetic traps
   become values? The original aim was to emit native code directly rather
-  than through LLVM. A second backend would also test what a user-declared
+  than through LLVM. [Deploying one executable](compiler.md) leaves both
+  options open. A second backend would also test what a user-declared
   foreign function can safely promise.
 - **Diagnostics.** In `f(x) + f(1.5) + x`, the use that fixes `x`'s type
   doesn't mention `x`. Show that use or the whole chain? Neither side is
