@@ -599,34 +599,17 @@ and slot = {
    in it, and no helper is called anything that starts this way. *)
 let next_value parameter = "$next_" ^ parameter
 
-(* What [expr] calls and what it passes, in order, if it is a call. The value
-   before a [|>] is the first argument of the call on its right, and that is
-   all there is to a pipe here. *)
-let called (expr : Ast.expr) : (Ast.expr * Ast.expr list) option =
-  match expr.node with
-  | Call (callee, arguments) ->
-      Some (callee, List.map Ast.argument_value arguments)
-  | Pipe { value; callee; arguments; _ } ->
-      Some (callee, value :: List.map Ast.argument_value arguments)
-  | _ -> None
-
-(* The arguments of the call that [expr] makes to the function [callee] under
-   its own name, if it is such a call. Shadowing is not allowed, so the name
-   can only mean the function. *)
-let calls callee (expr : Ast.expr) : Ast.expr list option =
-  match called expr with
-  | Some ({ node = Var identifier; _ }, arguments) when identifier.node = callee
-    ->
-      Some arguments
-  | _ -> None
+(* Shadowing is not allowed, so the function's own name is unambiguous. *)
+let self_call name (callee : Ast.expr) =
+  match callee.node with Var identifier -> identifier.node = name | _ -> false
 
 (* The arguments of each call that [expr], whose value is returned, makes to
    [callee] as the last thing it does. The right side of [and] and of [or] is
    such a place too: once it is reached, its value is the value of the
    whole. *)
 let rec tail_calls callee (expr : Ast.expr) : Ast.expr list list =
-  match (calls callee expr, expr.node) with
-  | Some arguments, _ -> [ arguments ]
+  match (Ast.call_inputs expr, expr.node) with
+  | Some (fn, arguments), _ when self_call callee fn -> [ arguments ]
   | None, If (_, then_branch, else_branch) ->
       tail_calls callee then_branch @ tail_calls callee else_branch
   | None, Let (_, rest) -> tail_calls callee rest
@@ -635,7 +618,7 @@ let rec tail_calls callee (expr : Ast.expr) : Ast.expr list list =
         (fun (branch : Ast.branch) -> tail_calls callee branch.body)
         branches
   | None, Binary ((And | Or), _, right) -> tail_calls callee right
-  | None, _ -> []
+  | _ -> []
 
 (* Add every name that [expr] mentions to [names]. *)
 let rec note_names names (expr : Ast.expr) =
@@ -878,7 +861,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
               | Positional _ | Named _ ->
                   invalid_arg "Codegen: a change without the name of its field")
             changes )
-  | Call _ | Pipe _ -> call context ~tail:false expr
+  | Call _ | Pipe _ ->
+      call context ~tail:false (Option.get (Ast.call_inputs expr))
   | If (condition, then_branch, else_branch) ->
       Js.Conditional
         ( expression context condition,
@@ -893,34 +877,35 @@ let rec expression context (expr : Ast.expr) : Js.expr =
           body context None expr)
   | Lambda (params, definition) -> arrow context (parameters params) definition
 
-and call context ~tail expr =
-  let callee, arguments = Option.get (called expr) in
+and call context ~tail (callee, arguments) =
+  let kind = implementation context callee in
+  let apply =
+    match kind with
+    | Foreign (key, _, _) -> foreign_call context key
+    | Pure | General | Operation _ ->
+        let fn, supplied =
+          match callee.node with
+          | Var identifier ->
+              (reference context identifier.node, implicit context callee)
+          | QualifiedVar { qualifier; name } ->
+              ( exported_by context
+                  (module_called context qualifier.node)
+                  name.node,
+                implicit context callee )
+          | _ -> (expression context callee, [])
+        in
+        fun args -> Js.Call (fn, supplied @ args)
+  in
   let arguments = List.map (expression context) arguments in
-  let general apply =
-    let args =
-      match handlers context with
-      | None -> arguments
-      | Some parent -> arguments @ [ parent ]
-    in
-    waiting context ~tail (apply args)
-  in
-  let direct args =
-    let fn, supplied =
-      match callee.node with
-      | Var identifier ->
-          (reference context identifier.node, implicit context callee)
-      | QualifiedVar { qualifier; name } ->
-          ( exported_by context (module_called context qualifier.node) name.node,
-            implicit context callee )
-      | _ -> (expression context callee, [])
-    in
-    Js.Call (fn, supplied @ args)
-  in
-  match implementation context callee with
-  | Foreign (key, _, false) -> foreign_call context key arguments
-  | Foreign (key, _, true) -> general (foreign_call context key)
-  | Pure -> direct arguments
-  | General | Operation _ -> general direct
+  match kind with
+  | Pure | Foreign (_, _, false) -> apply arguments
+  | General | Operation _ | Foreign (_, _, true) ->
+      let args =
+        match handlers context with
+        | None -> arguments
+        | Some parent -> arguments @ [ parent ]
+      in
+      waiting context ~tail (apply args)
 
 (* A [handle] evaluates its target once with a new frame. Each answer is
    a function in its own right: [$perform] supplies the frame's parent when
@@ -1016,11 +1001,12 @@ and arrow context params definition =
    rest of a long chain of [else if] at every step of it would take a time
    that grows with the square of its length. *)
 and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
-  match (expr.node, loop) with
-  | (Call _ | Pipe _), Some loop when Option.is_some (calls loop.callee expr) ->
-      let callee, arguments = Option.get (called expr) in
-      turn context loop (implicit context callee) arguments
-  | (Call _ | Pipe _), _ -> [ Js.Return (call context ~tail:true expr) ]
+  match (expr.node, Ast.call_inputs expr) with
+  | _, Some ((callee, arguments) as inputs) -> (
+      match loop with
+      | Some loop when self_call loop.callee callee ->
+          turn context loop (implicit context callee) arguments
+      | _ -> [ Js.Return (call context ~tail:true inputs) ])
   | Handle { target; state; branches; _ }, _ ->
       [ Js.Return (handle context ~tail:true target state branches) ]
   | Let (locals, rest), _ ->
