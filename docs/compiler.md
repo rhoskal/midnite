@@ -152,13 +152,13 @@ dune exec test/core/calls.exe -- test/Language/Evaluation.nite piped
 dune exec test/core/calls.exe -- test/cli.t/evidence/functions.nite swap
 ```
 
-The [inspector](../test/core/calls.ml) shows the location of each callee,
-what it refers to (`@` points to a definition in this file), the type at
-that use and the invocation contract. It lists the calls **in** a callee
-and its arguments before the call itself. It's not a trace: it includes
-both branches and the bodies of closures. `#` numbers identify implicit
-arguments. In `swap`, compare the ones on `recur` with the one the `fn`
-keeps.
+The [inspector](../test/core/calls.ml) takes a top-level function or value.
+It shows the location of each callee, what it refers to (`@` points to a
+definition in this file), the type at that use and the invocation contract.
+It lists the calls **in** a callee and its arguments before the call itself.
+It's not a trace: it includes both branches and the bodies of closures. `#`
+numbers identify implicit arguments. In `swap`, compare the ones on `recur`
+with the one the `fn` keeps.
 
 The JavaScript backend used to emit `function inc(x)` but also
 `yield inc(n, $handlers)`. Now the definition and use agree: `Pair` gets
@@ -185,9 +185,23 @@ The [Core tests](../test/test_core.ml) distinguish three types: the one at
 calling it. The result can itself be a function. Its [requirements](effects.md)
 needn't be those of the call that returned it. And a pure instance of a
 [generic helper](../test/core/run.t) doesn't make its implementation pure.
-For a call through a parameter or computed value, assume the implementation
-can take handlers and might suspend. That's a conservative contract, not
-a prediction that this call will wait.
+
+```midnite
+fun apply(g, x) = g(x) + 1
+fun inc(n) = n + 1
+general : ((Int) -> Int, Int) -> Int = apply
+fun one() = general(inc, 1)
+```
+
+The annotation restricts what `general` can accept. It doesn't change the
+entry point of `apply`. Use the general calling convention through a value.
+Can we still prove that this particular call won't wait?
+
+Test any such proof against `runners` in the [inspector tests](../test/core/run.t).
+`Task.simulate` doesn't park its caller, but the `job()` inside it can wait.
+The allowance inferred for the list of functions must reach that inner call.
+Look for the proof in the checker, not in displayed effect variables: a
+local function's own input and a capture can both appear as `e`.
 
 After inference, Core keeps immutable types, including those of intermediate
 results. Aliases refer to the defining module's bindings, types and groups.
@@ -225,8 +239,8 @@ source + typed Core → ordered computations
 2. **Native calls.** Start with one calling convention for indirect calls.
    Caller and callee must agree on the closure environment, evidence,
    arguments, handlers and how a wait is returned. JavaScript ignoring extra
-   arguments isn't a convention we can reuse. Try leaner direct entries
-   where the target is known and the savings justify an adapter.
+   arguments isn't a convention we can reuse. Try `one` above, then leaner
+   direct entries where the target is known and the savings justify an adapter.
 3. **Liveness.** Test captures and generic equality with `adders` and
    `contains`, changing evidence with `swap`, then a call that waits. Use
    these to check what is still needed at each point, including on resumption,
@@ -357,7 +371,13 @@ size separately. Keep the [compiler scaling tests](../test/test_codegen.ml)
 memory as well: the syntax and its types coexist. In
 [`many_instances`](../test/test_type_checker.ml), 40,000 uses of `id([])`
 need distinct element types even though the unknowns look alike. Hashing
-them by their contents made freezing types quadratic.
+them by their contents made freezing types quadratic. In `wide_instances`,
+only the last parameter varies. Hashing a fixed prefix misses it.
+
+Measure what a checked file retains separately from what checking allocates.
+At each level of `Pair(v, v)` the two parts can [share one frozen type](../test/test_core.ml).
+Keeping separate copies doubles the space at every level. Sharing the final
+result doesn't stop inference from visiting both parts again.
 
 Can we explain why a [small arithmetic program](../test/cli.t/math.nite)
 doesn't need HTTP, a scheduler or case tables? Account for

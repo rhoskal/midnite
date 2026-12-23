@@ -6,17 +6,21 @@ open Common
 open Frontend
 
 type id = private { owner : string option; index : int }
-(** A binding within a program. Imports, including aliases, keep the defining
-    module's identity. The index is local to that file, not a source offset. *)
+(** A binding in one checked entry and its imports. Aliases keep the defining
+    module's identity. The index is local to the file, not a source offset.
+    [owner = None] denotes the current script or synthetic file of examples;
+    their local IDs cannot be compared across files or independent checks. *)
 
 type variable
 (** An ordinary type variable in a checked file. Variables can be compared by
     equality, even when two different signatures print both as [a]. *)
 
 (** The shape of a value after inference, without links to unification cells.
-    Nominal types and groups have their program-wide names. Requirements on an
-    arrow describe this use in the vocabulary of its enclosing signature, not
-    the entry point of a generic implementation. *)
+    Nominal types and concrete groups have their program-wide names. An arrow
+    describes this use, not the entry point of a generic implementation.
+    Inferred effect parameters are display names, not identities: a local
+    function's own input and a capture can both be printed as [e]. Don't use
+    these names for specialization or infer suspension from this display. *)
 type ty =
   | Int
   | Float
