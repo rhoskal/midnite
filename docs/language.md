@@ -1439,8 +1439,8 @@ This prints `Pair([7, 8, 9], 10)`.
 3. The handler gives `Pair(result, final_state)`. `None` and `Err` don't
    roll back changes, even if a fallible binding ends a block early.
 
-See the [in-memory filesystem](../test/cli.t/index/Memory.nite) and the
-[indexer tests](../test/cli.t/index/Example.nite) for a larger example.
+See the [in-memory filesystem](../test/docs.t/index/Memory.nite) and the
+[indexer tests](../test/docs.t/index/Example.nite) for a larger example.
 
 ## Command-line programs
 
@@ -1469,7 +1469,7 @@ supply the required groups, then calls the action once after initialisation.
   message and a newline to standard error and exits with status 1.
   `main = Cli.Failure("stale")` alone is ordinary data, not a program.
 - `Cli.run(app)` calls the action under the caller's handlers and returns
-  the exit as data. This lets [a test](../test/cli.t/command/Verify.nite)
+  the exit as data. This lets [a test](../test/process.t/command/Verify.nite)
   run a command without launching it at the host.
 - `Ctrl-C` requests cancellation, waits for cleanup and exits with status
   130. A second interrupt can force termination without cleanup.
@@ -1494,7 +1494,7 @@ A name must be nonempty UTF-8 without `=`. An ungranted read gives
 `Err(Env.Denied(name))` whether or not the variable is set. A granted name
 can be missing (`Err(Env.Missing(name))`), set to empty text (`Ok("")`)
 or contain invalid UTF-8 (`Err(Env.InvalidUtf8(name))`).
-See the [lookup command](../test/cli.t/command/lookup.nite).
+See the [lookup command](../test/process.t/command/lookup.nite).
 
 [`Clock.now()`](library/Clock.md) needs `Clock.Read` and gives the number
 of milliseconds since the Unix epoch as an `Int`. It needs no grant. The
@@ -1536,8 +1536,8 @@ main =
 ```
 
 This prints `Pair(Cli.Success, ["Hello, Midnite!"])`. Compare the
-[interactive greeting](../test/cli.t/command/Ask.nite) with its
-[recorded transcript](../test/cli.t/command/transcript.nite).
+[interactive greeting](../test/process.t/command/Ask.nite) with its
+[recorded transcript](../test/process.t/command/transcript.nite).
 
 Input is UTF-8, one line per call, without the final `\n` or `\r\n`. A lone
 `\r` and a byte order mark are data. A blank line gives `Ok("")`; end of
@@ -1554,7 +1554,7 @@ a handler, not permission to read any particular path. For example, from
 the repository root, with a text file named `original`:
 
 ```sh
-midnite run test/cli.t/files/Copy.nite --allow-read=original --allow-write=copy.txt
+midnite run test/files.t/files/Copy.nite --allow-read=original --allow-write=copy.txt
 ```
 
 - Repeat `--allow-read=PATH` and `--allow-write=PATH` independently. An
@@ -1615,8 +1615,8 @@ Cancellation doesn't undo a change: even a cancelled job may have published
 a complete file. Success doesn't guarantee that the data will survive a
 system crash.
 
-The [index checker](../test/cli.t/index/Check.nite) needs only read grants;
-the [updater](../test/cli.t/index/Update.nite) needs a write grant only
+The [index checker](../test/docs.t/index/Check.nite) needs only read grants;
+the [updater](../test/docs.t/index/Update.nite) needs a write grant only
 when it actually changes the index.
 
 `File.describe(error)` gives a short reason such as `"permission denied"`.

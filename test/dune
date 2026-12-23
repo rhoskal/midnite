@@ -29,6 +29,8 @@
  (modules test_analysis)
  (libraries common frontend semantics analysis standard_library alcotest)
  (deps
+  ; Walk the fixtures, not executables being relinked by parallel tests.
+  (sandbox always)
   (glob_files %{project_root}/stdlib/*.nite)
   (glob_files %{project_root}/stdlib/*.nite.inc)
   (glob_files_rec *.nite))
@@ -104,8 +106,11 @@
    (run %{bin:midnite} test --verbose))))
 
 (cram
+ (deps %{bin:midnite}))
+
+(cram
+ (applies_to docs)
  (deps
-  %{bin:midnite}
   %{project_root}/docs/library/index.md
   (glob_files %{project_root}/stdlib/*.nite)))
 
@@ -121,6 +126,7 @@
   cli.t/library/requirements.nite
   testing.t/src/Timer/Command.nite
   testing.t/src/Timer/Span.nite
+  (glob_files %{project_root}/stdlib/*.nite)
   (glob_files %{project_root}/stdlib/*.nite.inc)))
 
 (cram
@@ -132,7 +138,7 @@
  (deps %{project_root}/docs/getting-started.md))
 
 (cram
- (applies_to cli)
+ (applies_to library)
  (deps
   Library/TimestampTest.nite
   Library/TimeZoneTest.nite

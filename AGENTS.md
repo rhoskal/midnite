@@ -31,7 +31,11 @@ If a different design would serve the language better, raise the trade-off.
 - `lib/frontend/` — lexer, parser and module loading. `lib/semantics/` —
   inference and checking. `lib/backend/` — JavaScript generation.
 - `lib/docs/` — reference generation. `stdlib/` — Midnite sources embedded
-  in the compiler. `test/` — Alcotest suites and CLI cram tests in `cli.t/`.
+  in the compiler. `test/` — Alcotest suites, Midnite tests and cram tests.
+
+Test behavior at the lowest level that covers it fully. Use Alcotest for
+compiler and host behavior, `test/Library/` for standard library results,
+and the relevant `test/*.t/` suite for CLI behavior and end-to-end regressions.
 
 ## Documentation
 
