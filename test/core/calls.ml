@@ -93,6 +93,15 @@ let target own ~recur = function
       in
       kind ^ " " ^ name ^ supplied (List.map argument evidence)
 
+let contract (invocation : Core.invocation) wait =
+  "  (" ^ (if invocation.handlers then "handlers, " else "") ^ wait ^ ")"
+
+let entry_contract (invocation : Core.invocation) =
+  contract invocation
+    (match invocation.suspension with
+    | Immediate -> "immediate"
+    | May_suspend -> "may suspend")
+
 let inspect (file : Type_checker.checked) decl =
   let core = file.core and show = printer () in
   let rec definition indent decl =
@@ -113,17 +122,11 @@ let inspect (file : Type_checker.checked) decl =
       visit site.callee;
       List.iter visit site.arguments;
       let call, invocation = Core.callee core site.callee in
-      let wait =
-        match invocation.suspension with
-        | Immediate -> "immediate"
-        | May_suspend -> "may suspend"
-      in
-      Printf.printf "%s%s  %s : %s  (%s%s)\n" indent
+      Printf.printf "%s%s  %s : %s%s\n" indent
         (position site.callee.location)
         (target file.name ~recur call)
         (show (Core.type_of core site.callee))
-        (if invocation.handlers then "handlers, " else "")
-        wait
+        (entry_contract invocation)
     in
     match path with
     | Call call -> site ~recur:false call
@@ -154,15 +157,160 @@ let inspect (file : Type_checker.checked) decl =
   in
   definition "" decl
 
+let ordered (file : Type_checker.checked) decl =
+  let open Ordered in
+  let definition = lower file.core decl in
+  let live = Liveness.analyze definition and show = printer () in
+  let binding (b : Core.binding) =
+    if b.id.owner = file.name then b.name else qualified b.id.owner b.name
+  in
+  let constructor (c : Core.constructor) = qualified c.owner c.name in
+  let reference (r : Core.reference) =
+    binding r.binding ^ supplied (List.map argument r.evidence)
+  in
+  let name = function
+    | Source b -> binding b
+    | Temporary t -> Printf.sprintf "%%%d" t.index
+  in
+  let values set =
+    let item = function
+      | Liveness.Local n -> name n
+      | Evidence id -> evidence id
+    in
+    "["
+    ^ String.concat ", " (List.map item (Liveness.Values.elements set))
+    ^ "]"
+  in
+  let call_contract call =
+    let wait =
+      match Liveness.at_call live call with
+      | Immediate -> "immediate"
+      | Forward -> "forward"
+      | Resume set -> "resume " ^ values set
+    in
+    contract call.invocation wait
+  in
+  let list f xs = String.concat ", " (List.map f xs) in
+  let literal = function
+    | Int n -> Int64.to_string n
+    | Float n -> string_of_float n
+    | String s -> Printf.sprintf "%S" s
+    | Char c -> Printf.sprintf "U+%04X" (Uchar.to_int c)
+  in
+  let operand = function
+    | Literal x -> literal x
+    | Read n -> name n
+    | Constructor c -> constructor c
+  in
+  let atom a = operand a.node in
+  let callee = function
+    | Named r -> reference r
+    | Construct c -> constructor c
+    | Computed a -> atom a
+  in
+  let rec pattern = function
+    | Wildcard -> "_"
+    | Name b -> binding b
+    | Constant x -> literal x
+    | Prefix (s, rest) -> Printf.sprintf "%S <> %s" s (pattern rest)
+    | Cons (a, b) -> pattern a ^ " :: " ^ pattern b
+    | List_pattern xs -> "[" ^ list pattern xs ^ "]"
+    | Constructed (c, []) -> constructor c
+    | Constructed (c, xs) -> constructor c ^ "(" ^ list pattern xs ^ ")"
+  in
+  let line indent fmt =
+    Printf.ksprintf (fun s -> print_endline (indent ^ s)) fmt
+  in
+  let rec body indent finish path =
+    let next = body indent finish and inside = indent ^ "  " in
+    match path with
+    | Bind (n, step, rest) ->
+        operation indent (name n ^ " = ") step.node;
+        next rest
+    | Block (n, block, rest) ->
+        line indent "%s = block : %s" (name n) (show block.typ);
+        body inside "give" block.node;
+        next rest
+    | Finish step -> operation indent (finish ^ " ") step.node
+    | Recur { callee; arguments; _ } ->
+        line indent "recur %s(%s)" (reference callee) (list atom arguments)
+    | Define (b, fn, rest) ->
+        named indent b fn;
+        next rest
+    | Unpack (p, value, rest) ->
+        line indent "%s = %s" (pattern p) (atom value);
+        next rest
+    | On_success { value; success; payload; next = rest } ->
+        line indent "%s(%s) <- %s  (else %s failure)" (constructor success)
+          (pattern payload) (atom value) finish;
+        next rest
+    | If (test, yes, no) ->
+        line indent "if %s" (atom test);
+        body inside finish yes;
+        line indent "else";
+        body inside finish no
+    | Match (subject, branches) ->
+        line indent "match %s" (atom subject);
+        List.iter
+          (fun (p, arm) ->
+            line indent "| %s" (pattern p);
+            body inside finish arm)
+          branches
+  and operation indent prefix op =
+    let emit fmt = line (indent ^ prefix) fmt in
+    match op with
+    | Atom x -> emit "%s" (operand x)
+    | Bind_evidence r -> emit "bind %s" (reference r)
+    | Call call ->
+        emit "%s(%s)%s" (callee call.target) (list atom call.arguments)
+          (call_contract call)
+    | Unary (op, a) -> emit "%s %s" (Ast.unary_op_symbol op) (atom a)
+    | Binary (op, a, b, order) ->
+        emit "%s %s %s%s" (atom a) (Ast.binary_op_symbol op) (atom b)
+          (supplied (List.map argument (Option.to_list order)))
+    | List xs -> emit "[%s]" (list atom xs)
+    | Field (a, i) -> emit "%s.%d" (atom a) i
+    | Update (c, a, changes) ->
+        let field (i, value) = Printf.sprintf "%d = %s" i (atom value) in
+        emit "%s(..%s, %s)" (constructor c) (atom a) (list field changes)
+    | Lambda fn -> function_ indent (prefix ^ "fn") fn
+    | Handle { initial; target; answers } ->
+        (match initial with
+        | None -> emit "handle"
+        | Some (state, seed) ->
+            emit "handle with %s = %s" (binding state) (atom seed));
+        body (indent ^ "  ") "give" target.node;
+        List.iter
+          (fun (op, fn) -> function_ indent ("| " ^ reference op) fn)
+          answers
+  and function_ indent text fn =
+    let param = function None -> "_" | Some b -> binding b in
+    line indent "%s(%s)%s  captures %s" text (list param fn.params)
+      (entry_contract fn.entry)
+      (values (Liveness.captures live fn));
+    body (indent ^ "  ") "return" fn.result.node
+  and named indent b fn =
+    let text = "fun " ^ binding b ^ supplied (List.map evidence b.parameters) in
+    function_ indent text fn
+  in
+  match definition with
+  | Function (b, fn) -> named "" b fn
+  | Value (b, result) ->
+      line "" "value %s%s" (binding b) (entry_contract (entry definition));
+      body "  " "give" result.node
+
 let () =
-  match Sys.argv with
-  | [| _; path; name |] -> (
-      let file = check path in
-      match
-        List.find_opt
-          (fun decl -> (Ast.decl_name decl).node = name)
-          (file.functions @ file.values)
-      with
-      | Some decl -> inspect file decl
-      | None -> fail ("no top-level definition named " ^ name ^ " in " ^ path))
-  | _ -> fail "usage: calls FILE NAME"
+  let print, path, name =
+    match Sys.argv with
+    | [| _; path; name |] -> (inspect, path, name)
+    | [| _; "--ordered"; path; name |] -> (ordered, path, name)
+    | _ -> fail "usage: calls [--ordered] FILE NAME"
+  in
+  let file = check path in
+  match
+    List.find_opt
+      (fun decl -> (Ast.decl_name decl).node = name)
+      (file.functions @ file.values)
+  with
+  | Some decl -> print file decl
+  | None -> fail ("no top-level definition named " ^ name ^ " in " ^ path)

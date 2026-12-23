@@ -3,4 +3,10 @@
  (libraries common frontend semantics standard_library))
 
 (cram
- (deps calls.exe %{bin:midnite}))
+ (deps
+  calls.exe
+  %{bin:midnite}
+  ../Language/Evaluation.nite
+  ../cli.t/evidence/Codec.nite
+  ../cli.t/evidence/functions.nite
+  ../cli.t/tasks/long.nite))
