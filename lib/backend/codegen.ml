@@ -977,7 +977,9 @@ and declaration context (decl : Ast.decl) : Js.stmt =
       let evidence = List.map implicit_name binding.parameters in
       let variables = parameters params in
       let pure = not binding.invocation.handlers in
-      let path, calls = Control.function_body ~name:identifier definition in
+      let path, calls =
+        Control.function_body context.core ~self:binding.id definition
+      in
       match calls with
       | [] ->
           let params, statements =

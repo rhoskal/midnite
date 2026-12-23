@@ -51,6 +51,7 @@ type t = private
 val expression : Ast.expr -> t
 (** [expression expr] starts a fresh destination. It contains no [Recur]. *)
 
-val function_body : name:string -> Ast.expr -> t * call list
-(** [function_body ~name body] also identifies the [Recur] sites, returning them
-    in branch order. *)
+val function_body : Core.t -> self:Core.id -> Ast.expr -> t * call list
+(** [function_body core ~self body] also identifies the [Recur] sites, returning
+    them in branch order. Compare the binding, not the instantiated type or
+    evidence, which can change on the next turn. *)

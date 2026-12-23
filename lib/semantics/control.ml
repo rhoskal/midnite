@@ -55,12 +55,11 @@ let rec answer call (expr : Ast.expr) =
 
 let expression expr = answer (fun call -> Call call) expr
 
-let function_body ~name body =
+let function_body core ~self body =
   let turns = ref [] in
   let call site =
-    (* Midnite doesn't allow shadowing. *)
-    match site.callee.node with
-    | Var identifier when identifier.node = name ->
+    match Core.callee core site.callee with
+    | Named use, _ when use.binding.id = self ->
         turns := site :: !turns;
         Recur site
     | _ -> Call site

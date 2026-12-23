@@ -19,7 +19,9 @@ let sum_to path =
   let binding = Core.binding entry.core (Ast.decl_name fn) in
   match (binding.typ, fn.node) with
   | Arrow ([ Int; Int ], [], Int), Function { params = [ a; b ]; body; _ } ->
-      let path, turns = Control.function_body ~name body in
+      let path, turns =
+        Control.function_body entry.core ~self:binding.id body
+      in
       if turns = [] then failwith "expected a loop in sum_to";
       let id name = (Core.binding entry.core name).id in
       (entry.core, [ (id a.name, "n"); (id b.name, "total") ], path)

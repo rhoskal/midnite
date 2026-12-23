@@ -17,7 +17,8 @@ let checked ?(path = "main.nite") source =
 
 let inspect (entry : Type_checker.checked) name =
   let fn = List.find (fun d -> (Ast.decl_name d).node = name) entry.functions in
-  Control.function_body ~name (Ast.decl_body fn)
+  let self = (Core.binding entry.core (Ast.decl_name fn)).id in
+  Control.function_body entry.core ~self (Ast.decl_body fn)
 
 let text source (at : Common.Location.t) =
   String.sub source at.span.start (at.span.stop - at.span.start)
@@ -109,6 +110,23 @@ main = True|}
       | _ -> fail "expected two orders at the piped callee")
   | _ -> fail "expected one turn"
 
+let polymorphic () =
+  let file =
+    checked
+      {|fun nested(x : a, n : Int) : Int =
+  if n == 0 then n else nested([x], n - 1)
+main = 0|}
+  in
+  match inspect file "nested" with
+  | If (_, _, Recur site), [ _ ] -> (
+      let use = Core.reference file.core site.callee in
+      match use.binding.typ with
+      | Arrow ([ (Variable _ as input); Int ], [], Int) ->
+          check bool "a list deeper on the next turn" true
+            (use.typ = Arrow ([ Data ("List", [ input ]); Int ], [], Int))
+      | _ -> fail "expected a generic definition")
+  | _ -> fail "expected a loop turn at a new type"
+
 (* The numbers distinguish the call sites. We never run this function. *)
 let branches () =
   let source =
@@ -147,6 +165,7 @@ let () =
           test_case "only the call after the step is a loop" `Quick
             fallible_tail;
           test_case "a loop turn can swap its evidence" `Quick evidence;
+          test_case "a loop turn can change its type" `Quick polymorphic;
           test_case "branches share an answer, handlers do not" `Quick branches;
         ] );
     ]
