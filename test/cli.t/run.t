@@ -157,28 +157,20 @@ Float whose rounded value an Int cannot hold.
   cannot convert NaN to an Int
   cannot convert 1e+300 to an Int
 
-A call works out the function first, then its arguments from left to right,
-even the ones it does not use. A pipe is the same call. In a chain, the
-last function is chosen first but called last. A `let` can put the input
-first. A stateful handler and a plain callback must see the same calls,
-including the ones before a failed binding and in a loop. Suspending in
-every answer must not change the trace.
+A plain JavaScript callback sees the same calls as the handlers in
+Language.EvaluationTest. The caller doesn't supply any handlers itself.
 
-  $ midnite run evaluation.nite > handled.txt
-  $ midnite build evaluation.nite -o evaluation/evaluation.mjs
-  Compiled evaluation.nite to evaluation/evaluation.mjs
+  $ midnite build ../Language/Evaluation.nite -o evaluation.mjs
+  Compiled ../Language/Evaluation.nite to evaluation.mjs
   $ node --input-type=module -e '
-  > import * as test from "./evaluation/evaluation.mjs";
-  > if (test.suspended !== test.main) throw new Error(test.suspended);
+  > import * as examples from "./evaluation.mjs";
   > const calls = ["direct", "piped", "bound", "chain", "parts", "update", "branches"];
   > for (const name of [...calls, "callbacks", "searches", "options", "results", "loop"]) {
   >   const seen = [];
-  >   test[name](value => { seen.push(value); return value; });
+  >   examples[name](value => { seen.push(value); return value; });
   >   console.log(name + ":", seen.join(", "));
   > }
-  > ' > callbacks.txt
-  $ cmp callbacks.txt handled.txt
-  $ cat handled.txt
+  > '
   direct: first, input, extra, call first
   piped: first, input, extra, call first
   bound: input, first, extra, call first

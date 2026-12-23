@@ -77,6 +77,7 @@
   ; fmt and lint reject symbolic and multiple hard links, including sandbox links.
   (sandbox none)
   (glob_files %{project_root}/stdlib/*.nite)
+  (source_tree Language)
   (source_tree Library)
   (source_tree Support)
   (source_tree http.t/src)
@@ -90,6 +91,7 @@
      fmt
      --check
      stdlib
+     test/Language
      test/Library
      test/Support
      test/http.t/src
@@ -97,6 +99,7 @@
     (run
      %{bin:midnite}
      lint
+     test/Language
      test/Library
      test/Support
      test/http.t/src
@@ -105,6 +108,7 @@
 (rule
  (alias runtest)
  (deps
+  (source_tree Language)
   (source_tree Library)
   (source_tree Support))
  (action
@@ -114,6 +118,10 @@
 
 (cram
  (deps %{bin:midnite}))
+
+(cram
+ (applies_to cli)
+ (deps Language/Evaluation.nite))
 
 (cram
  (applies_to docs)
