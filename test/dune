@@ -6,6 +6,7 @@
   test_loader
   test_requirements
   test_type_checker
+  test_core
   test_lint
   test_codegen
   test_docs)
@@ -16,6 +17,7 @@
   test_loader
   test_requirements
   test_type_checker
+  test_core
   test_lint
   test_codegen
   test_docs)
@@ -24,9 +26,9 @@
   (glob_files %{project_root}/docs/library/*.md)
   %{project_root}/docs/library/dune))
 
-(tests
- (names test_control test_core)
- (modules test_control test_core)
+(test
+ (name test_control)
+ (modules test_control)
  (libraries common frontend semantics standard_library alcotest)
  (deps Language/Evaluation.nite))
 

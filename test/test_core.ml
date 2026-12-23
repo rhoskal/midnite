@@ -357,6 +357,50 @@ main = 0|}
   check bool "second call returns its answer" true
     (Core.type_of file.core outer = Int)
 
+(* No backend needs every intermediate type today. Check them even in the
+   synthetic functions that run a documentation example or one side of it. *)
+let library () =
+  let library = Standard_library.modules in
+  let program = get (Docs.Reference.library_program ~library) in
+  let examples =
+    get
+      (Docs.Reference.check_examples ~library program
+         (Docs.Reference.of_library program))
+  in
+  let inspect (file : Type_checker.checked) =
+    let core = file.core in
+    let type_of (expr : Ast.expr) =
+      try Core.type_of core expr
+      with Not_found ->
+        failf "no type at %s" (Common.Location.to_string expr.location)
+    in
+    let rec visit (expr : Ast.expr) =
+      let result = type_of expr in
+      (match expr.node with
+      | Var _ | QualifiedVar _ ->
+          let use = Core.reference core expr in
+          if List.compare_lengths use.evidence use.binding.parameters <> 0 then
+            failf "wrong number of implicit arguments at %s"
+              (Common.Location.to_string expr.location)
+      | Call _ | Pipe _ -> (
+          let callee, args = inputs expr in
+          match type_of callee with
+          | Arrow (params, _, answer)
+            when List.compare_lengths params args = 0 && result = answer ->
+              ()
+          | _ ->
+              failf "call disagrees with its callee at %s"
+                (Common.Location.to_string expr.location))
+      | _ -> ());
+      List.iter visit (Ast.children expr)
+    in
+    List.iter (fun d -> visit (Ast.decl_body d)) (file.functions @ file.values)
+  in
+  List.iter inspect program.modules;
+  List.iter
+    (fun (examples : Type_checker.examples) -> inspect examples.file)
+    examples
+
 let () =
   run "Core"
     [
@@ -376,5 +420,6 @@ let () =
           test_case "a delayed read and a shorthand update" `Quick fields;
           test_case "constructors in patterns and expressions" `Quick
             constructors;
+          test_case "calls in the library and its examples" `Quick library;
         ] );
     ]
