@@ -421,11 +421,19 @@ let additional scheme (output, except) groups =
     (fun group -> not (List.mem group except || List.mem group mandatory))
     groups
 
+(* An allowance on an input describes what its caller can supply. Propagate
+   it to uses inside the definition, whether the input is generalized by a
+   [fun] or fixed by a top-level value. *)
+let observe_input observed id groups =
+  List.iter
+    (fun group -> observed.flows <- Requires (id, group, ()) :: observed.flows)
+    groups
+
 (* A top-level value must have one monomorphic type, determined here, not
    by the first call. A finite cap supplies an input allowance only if
    varying the input cannot vary any output. Never use the display of a
    generic signature to specialize a value. *)
-let specialize scheme =
+let specialize observed scheme =
   let exception Undecided in
   let choose id =
     let bounds = List.assoc id scheme.bounds in
@@ -436,6 +444,7 @@ let specialize scheme =
         when List.for_all
                (fun path -> additional scheme path groups = [])
                (contributions scheme id) ->
+          observe_input observed id groups;
           groups
       | _ -> raise Undecided
   in
@@ -489,12 +498,8 @@ let name_arrows ~scope ~avoid ~show scheme =
   let observed = scope.observations in
   List.iter
     (fun (id, groups) ->
-      (* Input variables contribute to internal arrows too. A local output
-         may still depend on a capture in the enclosing signature. *)
-      if List.mem id scheme.inputs then
-        List.iter
-          (fun g -> observed.flows <- Requires (id, g, ()) :: observed.flows)
-          groups;
+      if List.mem id scheme.inputs then observe_input observed id groups;
+      (* A local output may still depend on a capture in the enclosing signature. *)
       if scope.level = 0 then Hashtbl.replace observed.visible id groups)
     uses;
   (uses, limits)
@@ -915,4 +920,4 @@ let initialize ~parent ~hint scope name ty =
   List.hd
     (finish ~initializing:(name, hint) ~parent scope
        [ { name; params = []; typ = ty } ])
-  |> specialize
+  |> specialize scope.observations

@@ -96,11 +96,16 @@ let target own ~recur = function
 let inspect (file : Type_checker.checked) decl =
   let core = file.core and show = printer () in
   let rec definition indent decl =
-    let fn = Core.binding core (Ast.decl_name decl) in
-    Printf.printf "%sfun %s%s : %s\n" indent fn.name
-      (supplied (List.map evidence fn.parameters))
-      (show fn.typ);
-    let path, _ = Control.function_body core ~self:fn.id (Ast.decl_body decl) in
+    let binding = Core.binding core (Ast.decl_name decl) in
+    let kind, path =
+      match decl.node with
+      | Function { body; _ } ->
+          ("fun", fst (Control.function_body core ~self:binding.id body))
+      | Value { body; _ } -> ("value", Control.expression body)
+    in
+    Printf.printf "%s%s %s%s : %s\n" indent kind binding.name
+      (supplied (List.map evidence binding.parameters))
+      (show binding.typ);
     body (indent ^ "  ") path
   and body indent path =
     let visit expr = body indent (Control.expression expr) in
@@ -154,8 +159,10 @@ let () =
   | [| _; path; name |] -> (
       let file = check path in
       match
-        List.find_opt (fun fn -> (Ast.decl_name fn).node = name) file.functions
+        List.find_opt
+          (fun decl -> (Ast.decl_name decl).node = name)
+          (file.functions @ file.values)
       with
-      | Some fn -> inspect file fn
-      | None -> fail ("no top-level function named " ^ name ^ " in " ^ path))
-  | _ -> fail "usage: calls FILE FUNCTION"
+      | Some decl -> inspect file decl
+      | None -> fail ("no top-level definition named " ^ name ^ " in " ^ path))
+  | _ -> fail "usage: calls FILE NAME"
