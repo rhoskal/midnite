@@ -18,7 +18,9 @@ type call = {
   arguments : Ast.expr list;
 }
 (** Evaluate the callee first, then each argument in order, including any
-    supplied by a pipe. *)
+    supplied by a pipe. These are the source arguments only. In the checked
+    file, {!Evidence.t} gives the implicit arguments at [callee.location], not
+    the location of the whole call. *)
 
 type t = private
   | Return of Ast.expr
@@ -26,13 +28,13 @@ type t = private
           place until its target has answered. *)
   | Call of call  (** Give the answer of a call directly. *)
   | Recur of call
-      (** A direct self-call. Evaluate all arguments with the current parameters
-          before entering the next turn with the new ones. *)
+      (** A direct self-call in tail position. Compute both ordinary arguments
+          and evidence using this turn's bindings. The next turn can change
+          either, even swapping two implementations. It keeps the handlers. *)
   | Define of Ast.decl * t  (** A local [fun] doesn't run its body here. *)
   | Unpack of Ast.pattern * Ast.expr * t  (** An irrefutable binding. *)
   | On_success of {
       value : Ast.expr;
-      arrow : Location.t;
       success : string Ast.located;
       payload : Ast.pattern;
       next : t;
@@ -51,5 +53,4 @@ val expression : Ast.expr -> t
 
 val function_body : name:string -> Ast.expr -> t * call list
 (** [function_body ~name body] also identifies the [Recur] sites, returning them
-    in branch order. Their arguments say which parameters can change between
-    turns of a loop. *)
+    in branch order. *)

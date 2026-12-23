@@ -15,7 +15,6 @@ type t =
   | Unpack of Ast.pattern * Ast.expr * t
   | On_success of {
       value : Ast.expr;
-      arrow : Location.t;
       success : string Ast.located;
       payload : Ast.pattern;
       next : t;
@@ -30,12 +29,12 @@ let binding (local : Ast.local) next =
   match local with
   | Declared decl -> Define (decl, next)
   | TakenApart { pattern; body } -> Unpack (pattern, body, next)
-  | Fallible { pattern; arrow; body } -> (
+  | Fallible { pattern; body; _ } -> (
       match pattern.node with
       | PatternConstructor (success, [ argument ])
       | PatternQualified ({ name = success; _ }, [ argument ]) ->
           let payload = Ast.pattern_argument_value argument in
-          On_success { value = body; arrow; success; payload; next }
+          On_success { value = body; success; payload; next }
       | _ -> invalid_arg "Control: unchecked fallible binding")
 
 let rec answer call (expr : Ast.expr) =

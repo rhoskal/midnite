@@ -995,7 +995,7 @@ and body context (loop : loop option) (path : Control.t) : Js.stmt list =
   | Unpack (pattern, value, next) ->
       let bound = unpack context pattern value in
       bound @ body context loop next
-  | On_success { value; success; payload; next; _ } ->
+  | On_success { value; success; payload; next } ->
       let target, named = taken_apart context value in
       (* A [None] or an [Err] contains nothing of the success type. Its
          object can be passed on even when that type changes. *)
