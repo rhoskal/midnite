@@ -2059,6 +2059,11 @@ Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 - a shift count outside `0` through `63`;
 - conversion to `Int` of a non-finite `Float` or a result outside the range.
 
+The first such failure in [evaluation order](#evaluation-order) stops the
+expression, even if its value is unused. `let unused = 1 div 0 in 2 ^ -1`
+fails at the division. The power never runs. This rule doesn't order
+separate jobs or skip [cleanup](#waiting-and-cancellation).
+
 Floating-point arithmetic itself doesn't trap: `1.0 /. 0.0` is `Infinity`
 and `0.0 /. 0.0` is `NaN`. A program can also exhaust memory, the stack or
 the backend's maximum string length.

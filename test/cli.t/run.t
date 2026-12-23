@@ -120,8 +120,19 @@ overflow. Only a branch that runs is checked.
   $ midnite run overflow.nite
   -9223372036854775808
 
-The same holds on resuming after a wait. The addition fails before the
-division, but not even that failure skips cleanup.
+A binding evaluates its right side even if nothing uses the answer.
+
+  $ cat > overflow.nite << EOF
+  > fun seven(n) = let unused = 9223372036854775807 + n in 7
+  > main = seven(1)
+  > EOF
+  $ midnite run overflow.nite
+  runtime error: integer overflow
+  midnite: the program exited with code 1
+  [123]
+
+After resuming from a wait, the addition still fails before the division.
+Even that failure doesn't skip cleanup.
 
   $ cat > overflow.nite << EOF
   > import Task
@@ -164,8 +175,11 @@ Language.EvaluationTest. The caller doesn't supply any handlers itself.
   Compiled ../Language/Evaluation.nite to evaluation.mjs
   $ node --input-type=module -e '
   > import * as examples from "./evaluation.mjs";
-  > const calls = ["direct", "piped", "bound", "chain", "parts", "update", "branches"];
-  > for (const name of [...calls, "callbacks", "searches", "options", "results", "loop"]) {
+  > const calls = [
+  >   "direct", "piped", "ordered", "bound", "chain", "parts", "update", "branches",
+  >   "callbacks", "searches", "options", "results", "fallible_argument", "loop"
+  > ];
+  > for (const name of calls) {
   >   const seen = [];
   >   examples[name](value => { seen.push(value); return value; });
   >   console.log(name + ":", seen.join(", "));
@@ -173,6 +187,7 @@ Language.EvaluationTest. The caller doesn't supply any handlers itself.
   > '
   direct: first, input, extra, call first
   piped: first, input, extra, call first
+  ordered: first, input, extra, call first
   bound: input, first, extra, call first
   chain: second, first, input, a, call first, b, call second
   parts: 1, 2, 3, 4, 5, 6, 7
@@ -182,6 +197,7 @@ Language.EvaluationTest. The caller doesn't supply any handlers itself.
   searches: 1, 2, 4, 6, 7
   options: 1, 2
   results: 1, 2, 3
+  fallible_argument: 1, 3
   loop: 2, 3, 1, 2, 0, 1
 
 Even without a callback, which expression stops the program tells the order.
