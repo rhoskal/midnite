@@ -15,6 +15,15 @@ let pure = Uses ([], None)
 let uses = function [] -> "" | names -> " uses " ^ String.concat ", " names
 
 type binder = { spelling : string; declared_by : string option }
+type supply = int ref
+type parameter = { number : int; needs : need list }
+
+let supply () = ref 0
+
+let parameter supply needs =
+  let number = !supply in
+  incr supply;
+  { number; needs }
 
 type t =
   | Int
@@ -26,28 +35,28 @@ type t =
   | Variable of variable ref
 
 and variable =
-  | Unsolved of int * need list
+  | Unsolved of int * parameter
   | Solved of int * t
   | Separate of t
-  | Rigid of binder * int * need list
-  | Quantified of binder option * need list
+  | Rigid of binder * int * parameter
+  | Quantified of binder option * parameter
 
 let bool = Named ("Bool", [])
 let list element = Named ("List", [ element ])
-let fresh ~level = Variable (ref (Unsolved (level, [])))
+let fresh supply ~level = Variable (ref (Unsolved (level, parameter supply [])))
 
 (* Moving an ordinary unknown out to the level of a capture does not move
    this occurrence's future arrows. A local parameter joined with a capture
    still gets its own invocation requirements at every use. *)
-let move ~level own need = Solved (own, Variable (ref (Unsolved (level, need))))
+let move ~level own p = Solved (own, Variable (ref (Unsolved (level, p))))
 
-let rigid ~level ~owner spelling =
+let rigid supply ~level ~owner spelling =
   let name = { spelling; declared_by = Some owner } in
-  Variable (ref (Rigid (name, level, [])))
+  Variable (ref (Rigid (name, level, parameter supply [])))
 
-let quantified spelling =
+let quantified supply spelling =
   let name = { spelling; declared_by = None } in
-  Variable (ref (Quantified (Some name, [])))
+  Variable (ref (Quantified (Some name, parameter supply [])))
 
 let covers held need =
   List.mem need held || (need = Eq && List.mem Comparable held)
@@ -120,15 +129,13 @@ let rename name ty =
   let copies = ref [] in
   let variable v =
     match !v with
-    | Quantified (binder, needs)
-      when List.exists (function Custom _ -> true | _ -> false) needs -> (
+    | Quantified (binder, p)
+      when List.exists (function Custom _ -> true | _ -> false) p.needs -> (
         match List.assq_opt v !copies with
         | Some copy -> copy
         | None ->
-            let copy =
-              Variable
-                (ref (Quantified (binder, List.map (rename_need name) needs)))
-            in
+            let needs = List.map (rename_need name) p.needs in
+            let copy = Variable (ref (Quantified (binder, { p with needs }))) in
             copies := (v, copy) :: !copies;
             copy)
     | _ -> Variable v
@@ -177,8 +184,8 @@ let outstanding ~requirements need ty =
     let unmet () = raise (Missing (need, part)) in
     match part with
     | Variable { contents = Unsolved _ } -> pending := (part, need) :: !pending
-    | Variable { contents = Rigid (_, _, held) | Quantified (_, held) } ->
-        if not (covers held need) then unmet ()
+    | Variable { contents = Rigid (_, _, p) | Quantified (_, p) } ->
+        if not (covers p.needs need) then unmet ()
     | Variable _ -> assert false
     | _ -> (
         match requirements need part with
@@ -197,13 +204,13 @@ let unification ~commit ~requirements expected actual =
     trail := (variable, !variable) :: !trail;
     variable := state
   in
-  (* Solve [variable], which lives at [level] and has [need], as [ty].
+  (* Solve [variable], which lives at [level] and has [p.needs], as [ty].
      Everything in [ty] is now reachable from wherever [variable] is, so its
      unsolved variables move up to [level]. A rigid variable from deeper down
      cannot follow them: it means something only inside its own [fun]. And
      [ty] has to meet the need, which is passed on to what is still unknown
      in it. *)
-  let solve variable level need ty =
+  let solve variable level p ty =
     let rec absorb part =
       match resolve part with
       | Int | Float | String | Char -> ()
@@ -215,9 +222,9 @@ let unification ~commit ~requirements expected actual =
           raise (Failed (Infinite (Variable variable, ty)))
       | Variable other -> (
           match !other with
-          | Unsolved (other_level, held) ->
+          | Unsolved (other_level, other_param) ->
               if other_level > level then
-                set other (move ~level other_level held)
+                set other (move ~level other_level other_param)
           | Rigid (_, rigid_level, _) ->
               if rigid_level > level then raise (Failed Mismatch)
           | Solved _ | Separate _ | Quantified _ ->
@@ -232,23 +239,24 @@ let unification ~commit ~requirements expected actual =
       | Ok pending ->
           List.iter
             (function
-              | Variable ({ contents = Unsolved (level, held) } as other), need
-                ->
-                  if not (covers held need) then
-                    set other (Unsolved (level, including held need))
+              | Variable ({ contents = Unsolved (level, p) } as other), need ->
+                  if not (covers p.needs need) then
+                    set other
+                      (Unsolved
+                         (level, { p with needs = including p.needs need }))
               | _ -> assert false)
             pending
     in
     absorb ty;
-    List.iter require need;
+    List.iter require p.needs;
     set variable (Solved (level, ty))
   in
   let rec same expected actual =
     match (resolve expected, resolve actual) with
     | Variable one, Variable other when one == other -> ()
-    | Variable ({ contents = Unsolved (level, need) } as variable), ty
-    | ty, Variable ({ contents = Unsolved (level, need) } as variable) ->
-        solve variable level need ty
+    | Variable ({ contents = Unsolved (level, p) } as variable), ty
+    | ty, Variable ({ contents = Unsolved (level, p) } as variable) ->
+        solve variable level p ty
     | Int, Int | Float, Float | String, String | Char, Char -> ()
     | Named (name, arguments), Named (other_name, other_arguments)
       when name = other_name
@@ -284,20 +292,18 @@ let rec visit_variables f ty =
 let generalize ~level =
   visit_variables (fun variable ->
       match !variable with
-      | Unsolved (own, need) when own > level ->
-          variable := Quantified (None, need)
-      | Rigid (name, own, need) when own > level ->
-          variable := Quantified (Some name, need)
+      | Unsolved (own, p) when own > level -> variable := Quantified (None, p)
+      | Rigid (name, own, p) when own > level ->
+          variable := Quantified (Some name, p)
       | _ -> ())
 
 let hold ~level =
   visit_variables (fun variable ->
       match !variable with
-      | Unsolved (own, need) when own > level ->
-          variable := move ~level own need
+      | Unsolved (own, p) when own > level -> variable := move ~level own p
       | _ -> ())
 
-let instance ~level =
+let instance supply ~level =
   (* The fresh variable that stands in for each quantified one, most recent
      first, and the need that it takes over. *)
   let replacements = ref [] in
@@ -313,13 +319,15 @@ let instance ~level =
           Function (params, invocation call, copy result)
       | Variable _ -> (
           match resolve ty with
-          | Variable ({ contents = Quantified (_, need) } as variable) -> (
+          | Variable ({ contents = Quantified (_, p) } as variable) -> (
               match List.assq_opt variable !replacements with
               | Some (replacement, _) -> replacement
               | None ->
-                  let replacement = Variable (ref (Unsolved (level, need))) in
+                  let replacement =
+                    Variable (ref (Unsolved (level, parameter supply p.needs)))
+                  in
                   replacements :=
-                    (variable, (replacement, need)) :: !replacements;
+                    (variable, (replacement, p.needs)) :: !replacements;
                   replacement)
           | _ -> ty)
     in
@@ -332,7 +340,7 @@ let instance ~level =
     in
     (copied, needing)
 
-let instantiate ~level ty = instance ~level ~invocation:Fun.id ty
+let instantiate supply ~level ty = instance supply ~level ~invocation:Fun.id ty
 
 (* The variables of [ty] that are not solved, added to [found], which holds the
    most recently found first. *)
@@ -359,10 +367,10 @@ let needs ?above ty =
         List.map (fun need -> (Variable variable, need)) needs
       in
       match !variable with
-      | (Unsolved (level, needs) | Rigid (_, level, needs))
+      | (Unsolved (level, p) | Rigid (_, level, p))
         when Option.fold ~none:true ~some:(fun outer -> level > outer) above ->
-          found needs
-      | Quantified (_, needs) when above = None -> found needs
+          found p.needs
+      | Quantified (_, p) when above = None -> found p.needs
       | _ -> [])
 
 (* The parameters of one instance can end up standing for the same variable,
@@ -388,10 +396,10 @@ let instance_needs ~requirements = function
 
 let add_need ty need =
   match resolve ty with
-  | Variable ({ contents = Unsolved (level, held) } as variable) ->
-      variable := Unsolved (level, including held need)
-  | Variable ({ contents = Rigid (name, level, held) } as variable) ->
-      variable := Rigid (name, level, including held need)
+  | Variable ({ contents = Unsolved (level, p) } as variable) ->
+      variable := Unsolved (level, { p with needs = including p.needs need })
+  | Variable ({ contents = Rigid (name, level, p) } as variable) ->
+      variable := Rigid (name, level, { p with needs = including p.needs need })
   | _ -> invalid_arg "Types.add_need: neither an unsolved nor a rigid variable"
 
 (* [a] to [z], then [a1] to [z1], and so on. *)

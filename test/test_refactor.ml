@@ -116,6 +116,11 @@ let test_predicate () =
       rejected t offset "identity?");
   inspect "fun $id?(x) = x\nmain = id?(True)" (fun t offset ->
       rejected t offset "identity");
+  (* The captured type is decided after checking the local helper. *)
+  inspect "fun get(x) = let fun $read() = x in read()\nmain = get(True)"
+    (fun t offset -> rejected t offset "read?");
+  change "fun get(x) = let fun $read() = x in not read()\nmain = get(True)"
+    "read?" "fun get(x) = let fun read?() = x in not read?()\nmain = get(True)";
   change "fun good?($n) = n > 0\nmain = good?(1)" "number"
     "fun good?(number) = number > 0\nmain = good?(1)";
   change "fun go$od?(n) = n > 0\nmain = good?(1)" "good"

@@ -1,0 +1,181 @@
+(** Resolved bindings, types and calls of a checked file. The original syntax
+    still gives the structure of the program. Look up a source node once when
+    lowering it; keep the binding, not a name or a source span, afterwards. *)
+
+open Common
+open Frontend
+
+type id = private { owner : string option; index : int }
+(** A binding in one checked entry and its imports. Aliases keep the defining
+    module's identity. The index is local to the file, not a source offset.
+    [owner = None] denotes the current script or synthetic file of examples;
+    their local IDs cannot be compared across files or independent checks. *)
+
+type variable
+(** An ordinary type variable in a checked file. Variables can be compared by
+    equality, even when two different signatures print both as [a]. *)
+
+(** The shape of a value after inference, without links to unification cells.
+    Nominal types and concrete groups have their program-wide names. An arrow
+    describes this use, not the entry point of a generic implementation.
+    Inferred effect parameters are display names, not identities: a local
+    function's own input and a capture can both be printed as [e]. Don't use
+    these names for specialization or infer suspension from this display. *)
+type ty =
+  | Int
+  | Float
+  | String
+  | Char
+  | Data of string * ty list
+  | Variable of variable
+  | Arrow of ty list * Requirements.group list * ty
+
+type constructor = private {
+  owner : string option;
+  name : string;
+  only : bool;  (** The only constructor of its type. *)
+  typ : ty;
+}
+(** A constructor has the same module and name in expressions and patterns,
+    regardless of aliases. Its type is instantiated at each occurrence. *)
+
+type kind =
+  | Value  (** Including a parameter or a function held in a value. *)
+  | Function
+  | Foreign of int  (** Arity before adding handlers. *)
+  | Operation of { group : string; slot : int }
+      (** Full group name and position in the declaring group. *)
+
+type suspension = Immediate | May_suspend
+
+type invocation = private { handlers : bool; suspension : suspension }
+(** Whether to supply the caller's handlers and whether the caller can have to
+    wait. Neither says that a call cannot fail, or anything about the cost of
+    evaluating the callee and arguments. *)
+
+type binding = private {
+  id : id;
+  name : string;
+  location : Location.t;
+  kind : kind;
+  typ : ty;  (** At the definition, sharing variables with its body. *)
+  has_plain_entry : bool;
+      (** Defines a function that needs no handler parameter. A [Value] never
+          defines an entry point, even when it holds such a function. Use
+          {!callee} for the contract of a call. *)
+  parameters : int list;  (** Implicit evidence parameters. *)
+}
+
+type reference = private {
+  binding : binding;
+  typ : ty;  (** At this use, after instantiation. *)
+  evidence : Evidence.argument list;
+}
+(** A use can select fresh evidence even when referring to the enclosing
+    function. *)
+
+type target = Named of reference | Constructor of constructor | Computed
+type t
+
+val binding : t -> string Ast.located -> binding
+(** A declaration, parameter or pattern variable by its original name token. A
+    discarded argument [_] doesn't bind a name. *)
+
+val bindings : t -> binding Seq.t
+(** All bindings defined in the file, including locals, in no particular order.
+*)
+
+val is_predicate : binding -> bool
+(** A named function, operation or foreign function whose immediate result is
+    [Bool], whether or not the name ends in [?]. *)
+
+val reference : t -> Ast.expr -> reference
+(** A [Var] or [QualifiedVar], including the operation named by a handler. *)
+
+val constructor : t -> string Ast.located -> constructor
+(** A use of a constructor by its name token, without the qualifier. *)
+
+val ordering : t -> Ast.expr -> Evidence.argument option
+(** The order selected at a relational operator. [None] for the built-in order
+    of numbers, characters and strings. A missing use raises [Not_found]; it
+    doesn't default to the built-in order. *)
+
+val provider : t -> string Ast.located -> int list * reference
+(** At [f] in [implement ... = f], the evidence parameters of the implementation
+    and the use of [f]. They need not take the same evidence. *)
+
+val field_index : t -> string Ast.located -> int
+(** The zero-based position of a field read or changed, by its label. In
+    [Box(..box, value)] the token [value] is both the label and a variable. *)
+
+val type_of : t -> Ast.expr -> ty
+(** The result of evaluating an expression. In particular, the type of a
+    function returned by a call is not the type of its callee. *)
+
+val callee : t -> Ast.expr -> target * invocation
+(** Pass the callee, not the entire call. A call through a value, even a
+    top-level one with a pure arrow, uses the general convention. For a named
+    [fun], use the contract of the definition, never just the requirements of
+    one instantiation. *)
+
+(** {1 During checking} *)
+
+(** An import already has a checked definition. For names within this file,
+    recursion and forward references can precede the final definition. *)
+type source = Local of string Ast.located | Imported of binding
+
+type pending
+
+val create : unit -> pending
+(** Start recording a file or an individual documentation example. *)
+
+val define :
+  ?parameters:int list ->
+  pending ->
+  string Ast.located ->
+  kind ->
+  Types.t ->
+  unit
+(** Record a binding once, not the temporary assumptions made for recursion. *)
+
+val refer : pending -> Ast.expr -> source -> Types.t -> Evidence.use -> unit
+(** Keep the resolution from the checker's lexical environment. *)
+
+val implement :
+  pending ->
+  string Ast.located ->
+  parameters:int list ->
+  source ->
+  Types.t ->
+  Evidence.use ->
+  unit
+(** Record the provider at the type required by the implementation. *)
+
+val construct :
+  pending ->
+  string Ast.located ->
+  owner:string option ->
+  only:bool ->
+  Types.t ->
+  unit
+(** Record a constructor use, including the head of a pattern or update. *)
+
+val order : pending -> Ast.expr -> Evidence.use -> unit
+(** Associate a relational operator with its request for an order. *)
+
+val field : pending -> string Ast.located -> int -> unit
+(** Record the position once the constructor is known. *)
+
+val record : pending -> Ast.expr -> Types.t -> unit
+(** Remember the type until the enclosing declarations have settled. *)
+
+val finish :
+  owner:string option ->
+  known_as:(string -> string) ->
+  pure:string Ast.located list ->
+  (pending * Evidence.t * (Requirements.variable -> Requirements.group list))
+  list ->
+  t
+(** Consume the pending entries once the requirements of captured values and all
+    evidence have settled. The examples of one module form one synthetic file.
+*)

@@ -200,6 +200,17 @@ Language.EvaluationTest. The caller doesn't supply any handlers itself.
   fallible_argument: 1, 3
   loop: 2, 3, 1, 2, 0, 1
 
+A pure local call can fail before the callback runs.
+
+  $ node --input-type=module -e '
+  > import { sample } from "./evaluation.mjs";
+  > const observe = n => { console.log("observed", n); return n; };
+  > sample(41n, observe);
+  > try { sample(9223372036854775807n, observe); } catch (error) { console.log(error.message); }
+  > '
+  observed 41n
+  integer overflow
+
 Even without a callback, which expression stops the program tells the order.
 
   $ cat > stop.nite << EOF

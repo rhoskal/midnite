@@ -23,8 +23,10 @@ let collect ~physical files =
   let sites = ref [] and declarations = Hashtbl.create 64 in
   let predicates = ref [] in
   let file (file : Type_checker.checked) =
-    let predicate loc = predicates := physical loc :: !predicates in
-    List.iter predicate file.bool_locals;
+    Core.bindings file.core
+    |> Seq.iter (fun binding ->
+        if Core.is_predicate binding then
+          predicates := physical binding.location :: !predicates);
     let aliases = Hashtbl.create 4 in
     let syntax (p : Ast.program) =
       (* Go to Definition follows an alias to its module. A rename of the
@@ -66,9 +68,7 @@ let collect ~physical files =
         sites :=
           { at; name = name.node; definition = at; shorthand = None } :: !sites
       in
-      let bool_functions = Type_checker.bool_functions file in
       let fn ?(editable = true) (name : string Ast.located) params =
-        if List.mem name.node bool_functions then predicate name.location;
         let public = exposed name.node in
         declare ~editable public name;
         List.iter

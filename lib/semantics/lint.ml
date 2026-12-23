@@ -71,14 +71,9 @@ let unused_parameters owner params body =
 
 let check (file : Type_checker.checked) =
   let predicates = ref [] and unused = ref [] in
-  let bool_functions = Type_checker.bool_functions file in
-  let signature scope (name : string Ast.located) =
-    let returns_bool =
-      match scope with
-      | File -> List.mem name.node bool_functions
-      | Local _ -> List.mem name.location file.bool_locals
-    in
-    if returns_bool then predicates := (scope, name) :: !predicates
+  let signature scope name =
+    if Core.is_predicate (Core.binding file.core name) then
+      predicates := (scope, name) :: !predicates
   in
   let parameters owner params body =
     unused := List.rev_append (unused_parameters owner params body) !unused

@@ -18,10 +18,10 @@ These are working notes, not a release plan. Keep settled behaviour in the
 example that distinguishes two designs:
 
 - [One call, from source to execution](#one-call) · [Where to start](#small-experiments)
-- [Control flow](#intermediate-representations) · [Next: typed Core](#what-should-survive-checking) · [Generics, evidence and layout](#generic-code)
-- [Numbers, equality and text](#portable-values) · [Tail calls, memory and ownership](#predictable-space)
-- [Handlers, suspension and cancellation](#effects-and-jobs) · [Host permissions and HTTP](#hosts)
-- [Native code generation and performance](#native-code)
+- [Control flow](#intermediate-representations) · [Inspect typed Core](#what-should-survive-checking) · [Next: ordering computations](#from-a-resolved-call-to-a-running-program)
+- [Generics, evidence and layout](#generic-code) · [Numbers, equality and text](#portable-values)
+- [Tail calls, memory and ownership](#predictable-space) · [Handlers, suspension and cancellation](#effects-and-jobs)
+- [Host permissions and HTTP](#hosts) · [Native code generation and performance](#native-code)
 
 ## One call
 
@@ -86,9 +86,9 @@ something easier to explain, verify or optimise.
    takes just `sum_to` from [the loop tests](../test/cli.t/loop.nite) through
    [C to a native executable](#native-code). Check overflow as well as ten
    million turns. This needn't decide how to represent a list or run a job.
-4. **Can we tell which calls might wait?** Start with a [pure local helper
-   in a caller that can wait](#what-should-survive-checking). The checker
-   knows the helper is pure. Can the call site use that fact?
+4. **Which calls might wait?** [Inspect `sample`](#what-should-survive-checking)
+   before generating code. Where might `sample` have to save its place?
+   Which result must still be there when it resumes?
 5. **Can the same model run an application?** Try shared data and closures,
    then waiting and cancellation under [simulated time](language.md#simulated-time).
    Run `midnite test test/http.t --filter ConcurrencyTest` before taking on
@@ -96,11 +96,11 @@ something easier to explain, verify or optimise.
 
 ## Intermediate representations
 
-Today [`Type_checker.checked`](../lib/semantics/type_checker.mli) keeps source
-syntax alongside facts such as field positions and selected implementations.
-For a pipe, [`Ast.children`](../lib/frontend/ast.mli) visits the input first
-as written. `Ast.call_inputs` gives the callee first as evaluated. These
-are two views of the same expressions, not two copies of the program.
+A [checked file](../lib/semantics/type_checker.mli) keeps the source tree.
+[Core](../lib/semantics/core.mli) gives its nodes types and resolves their
+names. For a pipe, [`Ast.children`](../lib/frontend/ast.mli) visits the input
+first as written. `Ast.call_inputs` gives the callee first as evaluated.
+Both views use the same nodes, so both see the same resolutions.
 
 [`Control`](../lib/semantics/control.mli) follows just the paths that give
 an answer to **the same place**. In `fallible_argument` both exits from
@@ -126,14 +126,14 @@ function's answer. A call on the right of `<-` still needs testing. The
 [control tests](../test/test_control.ml) inspect this distinction before
 generating code.
 
-Keep `Control` as a read-only analysis of checked source. Its operands are
-still syntax. The no-shadowing rule makes a name enough to recognise a
-self-call **in source**. It wouldn't be enough after inlining.
+`Control` is a read-only analysis, not a second program. At a tail call
+it compares the callee's **binding ID** with the enclosing function's.
+A match means another turn, even if the type arguments or the implementations
+passed to the function change. See [`nested` and `swap`](#generic-code).
 
 ### What should survive checking?
 
-**Resolve first, then order computations.** Try this before working out
-which values have to survive a wait:
+Try this [evaluation example](../test/Language/Evaluation.nite):
 
 ```midnite
 fun sample(n, observe) =
@@ -144,10 +144,25 @@ fun sample(n, observe) =
     Pair(inc(n), observe(n))
 ```
 
-The checker records that `inc` is pure. Today's JavaScript defines
-`function inc(x)` but calls it with `yield inc(n, $handlers)`. That
-`yield` doesn't park the job, but it sends an immediate answer through
-the machinery for waiting. Separate three questions:
+Ask the compiler about the calls without choosing a backend:
+
+```sh
+dune exec test/core/calls.exe -- test/Language/Evaluation.nite sample
+dune exec test/core/calls.exe -- test/Language/Evaluation.nite piped
+dune exec test/core/calls.exe -- test/cli.t/evidence/functions.nite swap
+```
+
+The [inspector](../test/core/calls.ml) takes a top-level function or value.
+It shows the location of each callee, what it refers to (`@` points to a
+definition in this file), the type at that use and the invocation contract.
+It lists the calls **in** a callee and its arguments before the call itself.
+It's not a trace: it includes both branches and the bodies of closures. `#`
+numbers identify implicit arguments. In `swap`, compare the ones on `recur`
+with the one the `fn` keeps.
+
+The JavaScript backend used to emit `function inc(x)` but also
+`yield inc(n, $handlers)`. Now the definition and use agree: `Pair` gets
+`inc(n)` and `(yield observe(n, $handlers))`. Separate three questions:
 
 - **Which function?** This particular `inc`, not another local with the
   same name. See the two `advance` definitions in the [invocation tests](../test/test_codegen.ml).
@@ -165,25 +180,54 @@ input first gives division by zero. This doesn't make every addition a
 barrier: `n + 0` can't overflow, and a range proof can justify removing
 other checks. Look for a real missed optimisation before weakening the rule.
 
-### From a resolved call to a running program
+The [Core tests](../test/test_core.ml) distinguish three types: the one at
+**the definition**, the instance at **this use** and **the result** of
+calling it. The result can itself be a function. Its [requirements](effects.md)
+needn't be those of the call that returned it. And a pure instance of a
+[generic helper](../test/core/run.t) doesn't make its implementation pure.
 
-```text
-checked source → typed Core → ordered computations
-                               ├─ JavaScript expressions and statements
-                               └─ native layouts, calls and control flow
+```midnite
+fun apply(g, x) = g(x) + 1
+fun inc(n) = n + 1
+general : ((Int) -> Int, Int) -> Int = apply
+fun one() = general(inc, 1)
 ```
 
-1. **Typed Core.** Resolve names to binding IDs. Freeze types for locals
-   and intermediate results once inference settles, including [invocation
-   requirements](effects.md). Keep field positions, operations and evidence
-   with their uses. For each call, distinguish the target from whether it
-   can suspend the caller. Assume it can if we don't know. Start by making
-   `inc` direct without misclassifying `observe`.
+The annotation restricts what `general` can accept. It doesn't change the
+entry point of `apply`. Use the general calling convention through a value.
+Can we still prove that this particular call won't wait?
 
-   A copied binding gets a fresh identity but keeps its source location for
-   diagnostics. If a second tree proves expensive, share nodes or use tables
-   keyed by identity. Don't look up meaning by source span after a rewrite.
-2. **Ordered computations.** Try **A-normal form (ANF)** for the calls in
+Test any such proof against `runners` in the [inspector tests](../test/core/run.t).
+`Task.simulate` doesn't park its caller, but the `job()` inside it can wait.
+The allowance inferred for the list of functions must reach that inner call.
+Look for the proof in the checker, not in displayed effect variables: a
+local function's own input and a capture can both appear as `e`.
+
+After inference, Core keeps immutable types, including those of intermediate
+results. Aliases refer to the defining module's bindings, types and groups.
+The checker records which constructor a pattern matches, which field a dot
+selects, which slot an operation occupies and which evidence a call needs.
+The backend decides how to represent those things. For example, JavaScript
+chooses its equality operation from the checked operand type.
+
+Core indexes **original nodes**, not source spans. Two comparisons at the
+same location can still need different orders. When lowering a node, carry
+its resolved facts forward. Give a copied binding a fresh identity but keep
+its location for diagnostics.
+
+### From a resolved call to a running program
+
+Today both JavaScript and the native experiment read Core and `Control`
+directly. The next question is whether to make the order of computations
+explicit before choosing a target:
+
+```text
+source + typed Core → ordered computations
+                       ├─ JavaScript expressions and statements
+                       └─ native layouts, calls and control flow
+```
+
+1. **Ordered computations.** Try **A-normal form (ANF)** for the calls in
    `piped` and a local join point for `fallible_argument`. Keep a separate
    pass only if it simplifies consumers. Once this form tells us which calls
    are final, retire `Control` rather than maintaining two analyses. Compare
@@ -192,12 +236,12 @@ checked source → typed Core → ordered computations
    where is the call that records `first`?
    See [Lean's LCNF](https://github.com/leanprover/lean4/blob/master/src/Lean/Compiler/LCNF/Basic.lean)
    and [GHC on join points](https://www.microsoft.com/en-us/research/publication/compiling-without-continuations/).
-3. **Native calls.** Start with one calling convention for indirect calls.
+2. **Native calls.** Start with one calling convention for indirect calls.
    Caller and callee must agree on the closure environment, evidence,
    arguments, handlers and how a wait is returned. JavaScript ignoring extra
-   arguments isn't a convention we can reuse. Try leaner direct entries
-   where the target is known and the savings justify an adapter.
-4. **Liveness.** Test captures and generic equality with `adders` and
+   arguments isn't a convention we can reuse. Try `one` above, then leaner
+   direct entries where the target is known and the savings justify an adapter.
+3. **Liveness.** Test captures and generic equality with `adders` and
    `contains`, changing evidence with `swap`, then a call that waits. Use
    these to check what is still needed at each point, including on resumption,
    before choosing how to manage memory. Try **static single assignment
@@ -305,6 +349,7 @@ _build/default/test/native/sum_to 10000000 0      # 50000005000000
 _build/default/test/native/sum_to_opt 10000000 0  # 50000005000000
 ```
 
+The emitter uses Core to check the function's type and identify the parameters.
 `Control` identifies the next turn. Both arguments read the **old** `n`,
 so compute `n - 1` and `total + n` in that order before assigning either
 parameter. The [same tests](../test/native/run.t) run at `-O0` with
@@ -322,7 +367,19 @@ if the benefit warrants maintaining platform backends.
 
 Measure check time, build and link time, startup, throughput and executable
 size separately. Keep the [compiler scaling tests](../test/test_codegen.ml)
-(`long_chain`, `long_else_if`, `many_comparisons`). Can we explain why a
-[small arithmetic program](../test/cli.t/math.nite) doesn't need HTTP, a
-scheduler or case tables? Account for [initialisation](language.md#main-in-a-module):
+(`long_chain`, `long_else_if`, `many_comparisons`). Measure peak compiler
+memory as well: the syntax and its types coexist. In
+[`many_instances`](../test/test_type_checker.ml), 40,000 uses of `id([])`
+need distinct element types even though the unknowns look alike. Hashing
+them by their contents made freezing types quadratic. In `wide_instances`,
+only the last parameter varies. Hashing a fixed prefix misses it.
+
+Measure what a checked file retains separately from what checking allocates.
+At each level of `Pair(v, v)` the two parts can [share one frozen type](../test/test_core.ml).
+Keeping separate copies doubles the space at every level. Sharing the final
+result doesn't stop inference from visiting both parts again.
+
+Can we explain why a [small arithmetic program](../test/cli.t/math.nite)
+doesn't need HTTP, a scheduler or case tables? Account for
+[initialisation](language.md#main-in-a-module):
 even an unused top-level value can stop the program.

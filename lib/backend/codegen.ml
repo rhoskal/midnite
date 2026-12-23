@@ -1,17 +1,6 @@
 open Common
 open Frontend
 open Semantics
-
-(* A call to a foreign function is written in place. A known pure call
-   needs no handlers. Everything else, including an indirect call, can take
-   the caller's handlers after the ordinary arguments. *)
-type implementation =
-  | Foreign of string * int * bool
-      (** Name, arity, needs the caller's handlers. *)
-  | Operation of string * int  (** The defining group and the slot in it. *)
-  | Pure
-  | General
-
 module Groups = Map.Make (String)
 
 let handler_parameter = "$handlers"
@@ -20,41 +9,11 @@ let state_parameter = "$state"
 type context = {
   helpers : Runtime.helper list ref;
       (** The runtime helpers the program needs. *)
-  implicit_parameters : (Location.t, string list) Hashtbl.t;
-  implicit_arguments : (Location.t, Evidence.argument list) Hashtbl.t;
-      (** The evidence a generic function takes, and what each use supplies. *)
-  structural : (int * int, unit) Hashtbl.t;
-      (** Where the [==] and [/=] expressions that compare values of a declared
-          type start and stop in the source. *)
-  by_characters : (int * int, unit) Hashtbl.t;
-      (** The same for the [<], [<=], [>] and [>=] expressions that can compare
-          two [String]s. *)
-  alone : (string, unit) Hashtbl.t;
-      (** The constructors that are the only one of their type. A value of such
-          a type needs no test to know how it was built. A constructor of this
-          file is here by its name, and one of another module with the module in
-          front: [Shape.Circle]. *)
-  fields : (string, string list) Hashtbl.t;
-      (** The names of the data of each constructor that names it, in order,
-          under the same names as in {!field-alone}. *)
-  reads : (int * int, int) Hashtbl.t;
-      (** Where the name of each field that is read with a dot starts and stops
-          in the source, with the place of that field in the data of its
-          constructor. *)
-  elsewhere : (string, string) Hashtbl.t;
-      (** The names that the file writes on their own and that another module
-          declares, each with that module: what its imports list. *)
-  called : (string, string) Hashtbl.t;
-      (** The modules that the file imports, by what it calls them: the name
-          that an [as] gives one, and otherwise its own. *)
   own : string option;  (** The module that the file is, if it has a header. *)
   default_orders : (string option * string, int) Hashtbl.t;
       (** Functions with a primitive-order specialization for JavaScript
           callers. *)
-  implementations : (string, implementation) Hashtbl.t;
-      (** Known calls by the name in the defining module, [Float.round]. *)
-  pure_locals : (Location.t, unit) Hashtbl.t;
-      (** Local functions in disjoint scopes can have the same name. *)
+  core : Core.t;
   handlers : bool ref option;
       (** [None] at top level and in a known pure invocation. Otherwise the flag
           says whether this body has used its handler parameter. *)
@@ -183,11 +142,6 @@ let module_file (file : Type_checker.checked) =
       String.concat "/" (String.split_on_char '.' module_name) ^ ".mjs"
   | None -> invalid_arg "Codegen: only the entry can be without a header"
 
-(* The module that the file means by [qualifier], which is what it writes in
-   front of a name of that module. *)
-let module_called context qualifier =
-  Option.value (Hashtbl.find_opt context.called qualifier) ~default:qualifier
-
 (* JavaScript callers of [max(x, y)] can still give two numbers or strings.
    Midnite callers use the generic entry, never a default implementation. *)
 let generic identifier = "$generic$" ^ exported identifier
@@ -219,12 +173,20 @@ let exported_by context module_name identifier =
   in
   Js.Member (Js.Ident (namespace module_name), key)
 
-(* A top-level name of the file or of a module it imports, as the file writes
-   it on its own. *)
-let reference context identifier =
-  match Hashtbl.find_opt context.elsewhere identifier with
-  | Some module_name -> exported_by context module_name identifier
-  | None -> Js.Ident (name identifier)
+let resolved context owner identifier =
+  match owner with
+  | Some module_name when owner <> context.own ->
+      exported_by context module_name identifier
+  | _ -> Js.Ident (name identifier)
+
+let reference context (binding : Core.binding) =
+  resolved context binding.id.owner binding.name
+
+let constructor_reference context (constructor : Core.constructor) =
+  match constructor.name with
+  | "True" -> Js.Bool true
+  | "False" -> Js.Bool false
+  | _ -> resolved context constructor.owner constructor.name
 
 (* Evidence precedes the written parameters. A direct call passes it along
    with them; a function used as a value closes over it, leaving just the
@@ -246,30 +208,8 @@ let rec evidence context (arg : Evidence.argument) =
       Js.Call (Js.Arrow ([], Js.Block body), [])
   | Primitive -> helper context Runtime.Order
   | Provided { from_module; provider; arguments } ->
-      let fn =
-        match from_module with
-        | None -> Js.Ident (name provider)
-        | Some owner -> exported_by context owner provider
-      in
+      let fn = resolved context from_module provider in
       bind_evidence fn (List.map (evidence context) arguments)
-
-let implicit_arguments context location =
-  match Hashtbl.find_opt context.implicit_arguments location with
-  | Some args -> List.map (evidence context) args
-  | None -> []
-
-let implicit context (expr : Ast.expr) =
-  implicit_arguments context expr.location
-
-let implicit_parameters context location =
-  Option.value ~default:[]
-    (Hashtbl.find_opt context.implicit_parameters location)
-
-(* The name of a constructor in {!field-alone}. *)
-let constructor_key context identifier =
-  match Hashtbl.find_opt context.elsewhere identifier with
-  | Some module_name -> module_name ^ "." ^ identifier
-  | None -> identifier
 
 (* A value of a declared type is an object: its constructor under [$], and the
    arguments of that constructor under [$0], [$1] and so on. A list is one of
@@ -483,72 +423,12 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
 
 let implemented = List.map fst foreign_calls
 
-(* Only the entry can be a script. A group declared there has a bare name,
-   distinct from every group's qualified name in the other modules. *)
-let qualified owner identifier =
-  match owner with
-  | None -> identifier
-  | Some module_name -> module_name ^ "." ^ identifier
+let foreign_key (binding : Core.binding) =
+  Option.get binding.id.owner ^ "." ^ binding.name
 
-(* Only the outer arrow matters. A pure function can return a function that
-   needs handlers, and a generic [uses e] can stand for a nonempty set even
-   in a module that declares no operations. *)
-let implementations files =
-  let known = Hashtbl.create 64 in
-  List.iter
-    (fun (file : Type_checker.checked) ->
-      let key = qualified file.name in
-      List.iter
-        (function
-          | identifier, Type_checker.Function (_, [], _) ->
-              Hashtbl.replace known (key identifier) Pure
-          | _ -> ())
-        file.types;
-      List.iter
-        (fun (foreign : Ast.foreign_decl) ->
-          let name = key foreign.name.node in
-          Hashtbl.replace known name
-            (Foreign (name, List.length foreign.params, foreign.uses <> [])))
-        file.foreign;
-      List.iter
-        (fun (group : Ast.effect_decl) ->
-          let group_name = key group.name.node in
-          List.iteri
-            (fun index (op : Ast.operation) ->
-              Hashtbl.replace known (key op.name.node)
-                (Operation (group_name, index)))
-            group.operations)
-        file.effect_declarations)
-    files;
-  known
-
-let known context owner identifier =
-  Option.value ~default:General
-    (Hashtbl.find_opt context.implementations (qualified owner identifier))
-
-let implementation context (expr : Ast.expr) =
-  match expr.node with
-  | Constructor _ | QualifiedConstructor _ -> Pure
-  | QualifiedVar { qualifier; name } ->
-      known context (Some (module_called context qualifier.node)) name.node
-  | Var { node = identifier; _ } ->
-      let owner =
-        match Hashtbl.find_opt context.elsewhere identifier with
-        | Some _ as imported -> imported
-        | None -> context.own
-      in
-      known context owner identifier
-  | _ -> General
-
-let foreign_function context expr =
-  match implementation context expr with
-  | Foreign (key, arity, general) -> Some (key, arity, general)
-  | Pure | Operation _ | General -> None
-
-(* An operation and every handler that answers it must agree on this
-   address, regardless of how each import writes the name. *)
-let operation_slot = function
-  | Operation (group, index) -> (group, index)
+let operation_slot (binding : Core.binding) =
+  match binding.kind with
+  | Operation { group; slot } -> (group, slot)
   | _ -> invalid_arg "Codegen: an operation without its group"
 
 let foreign_call context key arguments : Js.expr =
@@ -670,22 +550,13 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
   | PatternConstructor ({ node = "True"; _ }, _) -> ([ target ], [])
   | PatternConstructor ({ node = "False"; _ }, _) ->
       ([ Js.Unary (Js.Not, target) ], [])
-  | PatternConstructor (constructor, arguments) ->
-      constructed context target
-        (if Hashtbl.mem context.alone (constructor_key context constructor.node)
-         then []
-         else [ built_by target constructor.node ])
-        arguments
-  | PatternQualified (constructor, arguments) ->
-      (* A value carries the name its constructor has in its own module. *)
-      constructed context target
-        (if
-           Hashtbl.mem context.alone
-             (module_called context constructor.qualifier.node
-             ^ "." ^ constructor.name.node)
-         then []
-         else [ built_by target constructor.name.node ])
-        arguments
+  | PatternConstructor (name, arguments)
+  | PatternQualified ({ name; _ }, arguments) ->
+      let constructor = Core.constructor context.core name in
+      let tests =
+        if constructor.only then [] else [ built_by target constructor.name ]
+      in
+      constructed context target tests arguments
   | PatternList [] -> ([ built_by target Coverage.empty_list ], [])
   | PatternList (first :: rest) ->
       (* A first element, and a list of the others. *)
@@ -713,22 +584,34 @@ and parts context target tests (patterns : Ast.pattern list) =
     (tests, [])
     (List.mapi (fun index pattern -> (index, pattern)) patterns)
 
+(* JavaScript's own equality works for values we know to be primitives.
+   A type variable can stand for a different representation on each call. *)
+let structural (typ : Core.ty) =
+  match typ with
+  | Int | Float | Char | String | Data ("Bool", []) -> false
+  | Data _ | Variable _ -> true
+  | Arrow _ -> invalid_arg "Codegen: equality of functions"
+
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
   | Int n -> integer n
   | Char character ->
       (* A [Char] is the number of its character. *)
       Js.Number (string_of_int (Uchar.to_int character))
-  | QualifiedVar { qualifier; name } -> (
-      match foreign_function context expr with
-      | Some foreign -> foreign_value context foreign
-      | None ->
-          let fn =
-            exported_by context (module_called context qualifier.node) name.node
-          in
-          bind_evidence fn (implicit context expr))
-  | QualifiedConstructor { qualifier; name } ->
-      exported_by context (module_called context qualifier.node) name.node
+  | Var _ | QualifiedVar _ -> (
+      let { Core.binding; evidence = supplied; _ } =
+        Core.reference context.core expr
+      in
+      match binding.kind with
+      | Foreign arity ->
+          foreign_value context
+            (foreign_key binding, arity, not binding.has_plain_entry)
+      | _ ->
+          bind_evidence
+            (reference context binding)
+            (List.map (evidence context) supplied))
+  | Constructor name | QualifiedConstructor { name; _ } ->
+      constructor_reference context (Core.constructor context.core name)
   | Float value -> Js.Number (float_literal value)
   | String text -> Js.String text
   | List [] -> helper context Runtime.Empty
@@ -736,27 +619,13 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       Js.Call
         ( helper context Runtime.List,
           [ Js.Array (List.map (expression context) elements) ] )
-  | Var identifier -> (
-      match foreign_function context expr with
-      | Some foreign -> foreign_value context foreign
-      | None ->
-          bind_evidence
-            (reference context identifier.node)
-            (implicit context expr))
-  | Constructor { node = "True"; _ } -> Js.Bool true
-  | Constructor { node = "False"; _ } -> Js.Bool false
-  | Constructor identifier ->
-      (* A function when it takes arguments and a value when it does not, as
-         in Midnite. *)
-      reference context identifier.node
   | Unary (Negate, operand) ->
       checked context (Js.Unary (Js.Negate, expression context operand))
   | Unary (NegateFloat, operand) ->
       Js.Unary (Js.Negate, expression context operand)
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
   | Binary (((Eq | NotEq) as op), left, right)
-    when Hashtbl.mem context.structural
-           (expr.location.span.start, expr.location.span.stop) ->
+    when structural (Core.type_of context.core left) ->
       let equal =
         Js.Call
           ( helper context Runtime.Equal,
@@ -770,14 +639,12 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         let compared = Js.Call (helper context which, args) in
         binary context op compared (Js.Number "0")
       in
-      match implicit context expr with
-      | order :: _ -> compare Relation [ order; a; b ]
-      | []
-        when Hashtbl.mem context.by_characters
-               (expr.location.span.start, expr.location.span.stop) ->
+      match Core.ordering context.core expr with
+      | Some order -> compare Relation [ evidence context order; a; b ]
+      | None when Core.type_of context.core left = String ->
           (* Compare characters, not JavaScript's UTF-16 units. *)
           compare Compare [ a; b ]
-      | [] -> binary context op a b)
+      | None -> binary context op a b)
   | Binary (Concat, _, _) -> (
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
@@ -797,48 +664,22 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       let left = expression context left in
       let right = expression context right in
       binary context op left right
-  | Access (value, field) -> (
-      (* The type of the value says which field this is, and only the type
-         checker knows the type. *)
-      match
-        Hashtbl.find_opt context.reads
-          (field.location.span.start, field.location.span.stop)
-      with
-      | Some index -> Js.Member (expression context value, field_at index)
-      | None -> invalid_arg "Codegen: a field that the type checker did not see"
-      )
-  | Update { constructor; from; changes } ->
+  | Access (value, field) ->
+      let index = Core.field_index context.core field in
+      Js.Member (expression context value, field_at index)
+  | Update { from; changes; _ } ->
       (* A copy of the object with new values for some of its keys. The keys
          keep their order, which comparing two values goes by. *)
-      let key =
-        match constructor.node with
-        | Constructor identifier -> constructor_key context identifier.node
-        | QualifiedConstructor { qualifier; name } ->
-            module_called context qualifier.node ^ "." ^ name.node
-        | _ -> invalid_arg "Codegen: an update without a constructor"
+      let change (arg : Ast.argument) =
+        match arg with
+        | Field (label, value) | Positional ({ node = Var label; _ } as value)
+          ->
+            let index = Core.field_index context.core label in
+            (field_at index, expression context value)
+        | Positional _ | Named _ ->
+            invalid_arg "Codegen: a change without the name of its field"
       in
-      let fields =
-        match Hashtbl.find_opt context.fields key with
-        | Some fields -> fields
-        | None -> invalid_arg "Codegen: an update of data without names"
-      in
-      let place written =
-        match List.find_index (String.equal written) fields with
-        | Some index -> field_at index
-        | None -> invalid_arg "Codegen: an update of a field that is not there"
-      in
-      Js.Spread
-        ( expression context from,
-          List.map
-            (fun (change : Ast.argument) ->
-              match change with
-              | Field (written, value) ->
-                  (place written.node, expression context value)
-              | Positional ({ node = Var written; _ } as value) ->
-                  (place written.node, expression context value)
-              | Positional _ | Named _ ->
-                  invalid_arg "Codegen: a change without the name of its field")
-            changes )
+      Js.Spread (expression context from, List.map change changes)
   | Call _ | Pipe _ ->
       call context ~tail:false (Option.get (Ast.call_inputs expr))
   | If (condition, then_branch, else_branch) ->
@@ -856,34 +697,33 @@ let rec expression context (expr : Ast.expr) : Js.expr =
   | Lambda (params, definition) -> arrow context (parameters params) definition
 
 and call context ~tail (callee, arguments) =
-  let kind = implementation context callee in
+  let target, invocation = Core.callee context.core callee in
   let apply =
-    match kind with
-    | Foreign (key, _, _) -> foreign_call context key
-    | Pure | General | Operation _ ->
-        let fn, supplied =
-          match callee.node with
-          | Var identifier ->
-              (reference context identifier.node, implicit context callee)
-          | QualifiedVar { qualifier; name } ->
-              ( exported_by context
-                  (module_called context qualifier.node)
-                  name.node,
-                implicit context callee )
-          | _ -> (expression context callee, [])
-        in
+    match target with
+    | Named { binding = { kind = Foreign _; _ } as binding; _ } ->
+        foreign_call context (foreign_key binding)
+    | Named { binding; evidence = supplied; _ } ->
+        let fn = reference context binding in
+        let supplied = List.map (evidence context) supplied in
         fun args -> Js.Call (fn, supplied @ args)
+    | Constructor constructor ->
+        let fn = constructor_reference context constructor in
+        fun args -> Js.Call (fn, args)
+    | Computed ->
+        let fn = expression context callee in
+        fun args -> Js.Call (fn, args)
   in
   let arguments = List.map (expression context) arguments in
-  match kind with
-  | Pure | Foreign (_, _, false) -> apply arguments
-  | General | Operation _ | Foreign (_, _, true) ->
-      let args =
-        match handlers context with
-        | None -> arguments
-        | Some parent -> arguments @ [ parent ]
-      in
-      waiting context ~tail (apply args)
+  let args =
+    if invocation.handlers then
+      match handlers context with
+      | None -> arguments
+      | Some parent -> arguments @ [ parent ]
+    else arguments
+  in
+  match invocation.suspension with
+  | Immediate -> apply args
+  | May_suspend -> waiting context ~tail (apply args)
 
 (* A [handle] evaluates its target once with a new frame. Each answer is
    a function in its own right: [$perform] supplies the frame's parent when
@@ -894,7 +734,7 @@ and handle context ~tail target state branches =
   let target = arrow context [] target in
   let add groups (branch : Ast.handler_branch) =
     let group, index =
-      operation_slot (implementation context branch.operation)
+      operation_slot (Core.reference context.core branch.operation).binding
     in
     let params = parameter_names branch.params in
     let answer =
@@ -932,7 +772,7 @@ and handle context ~tail target state branches =
          its final value only after the target returns, even on failure. *)
       let final =
         Js.Call
-          ( reference context "Pair",
+          ( resolved context (Some "Pair") "Pair",
             [ Js.Ident "$result"; Js.Ident state_parameter ] )
       in
       immediate context ~tail [ state_parameter ] [ initial ] (fun context ->
@@ -987,7 +827,9 @@ and body context (loop : loop option) (path : Control.t) : Js.stmt list =
       [ Js.Return (call context ~tail:true (callee, arguments)) ]
   | Recur { callee; arguments; _ } -> (
       match loop with
-      | Some loop -> turn context loop (implicit context callee) arguments
+      | Some loop ->
+          let supplied = (Core.reference context.core callee).evidence in
+          turn context loop (List.map (evidence context) supplied) arguments
       | None -> invalid_arg "Codegen: a loop turn outside its function")
   | Define (decl, next) ->
       let declared = declaration context decl in
@@ -1101,15 +943,18 @@ and turn context (loop : loop) supplied (arguments : Ast.expr list) :
 (* A value that a pattern takes apart is looked at many times, so it needs a
    name: its own, or else one that the statements give it. *)
 and taken_apart context (subject : Ast.expr) : Js.expr * Js.stmt list =
+  let temporary () =
+    incr context.temporaries;
+    let name = Printf.sprintf "$m%d" !(context.temporaries) in
+    (Js.Ident name, [ Js.Const (name, expression context subject) ])
+  in
   match subject.node with
-  | Var identifier
-    when foreign_function context subject = None
-         && not (Hashtbl.mem context.implicit_arguments subject.location) ->
-      (reference context identifier.node, [])
-  | _ ->
-      incr context.temporaries;
-      let temporary = Printf.sprintf "$m%d" !(context.temporaries) in
-      (Js.Ident temporary, [ Js.Const (temporary, expression context subject) ])
+  | Var _ -> (
+      let use = Core.reference context.core subject in
+      match (use.binding.kind, use.evidence) with
+      | Foreign _, _ | _, _ :: _ -> temporary ()
+      | _, [] -> (reference context use.binding, []))
+  | _ -> temporary ()
 
 (* A pattern before [=] matches every value. *)
 and unpack context (pattern : Ast.pattern) value =
@@ -1126,16 +971,15 @@ and declaration context (decl : Ast.decl) : Js.stmt =
   match decl.node with
   | Value { name = { node = identifier; _ }; body = definition; _ } ->
       Js.Const (name identifier, expression context definition)
-  | Function
-      { name = { node = identifier; location }; params; body = definition; _ }
-    -> (
-      let evidence = implicit_parameters context location in
+  | Function { name = token; params; body = definition; _ } -> (
+      let binding = Core.binding context.core token in
+      let identifier = binding.name in
+      let evidence = List.map implicit_name binding.parameters in
       let variables = parameters params in
-      let pure =
-        known context context.own identifier = Pure
-        || Hashtbl.mem context.pure_locals location
+      let pure = binding.has_plain_entry in
+      let path, calls =
+        Control.function_body context.core ~self:binding.id definition
       in
-      let path, calls = Control.function_body ~name:identifier definition in
       match calls with
       | [] ->
           let params, statements =
@@ -1223,9 +1067,13 @@ let constructor
 
 (* The function of a constraint delegates to the implementation selected
    at its use. This is also what makes passing it as a callback ordinary. *)
-let member (decl : Ast.capability) =
+let member context (decl : Ast.capability) =
   let params = parameters decl.member.params in
-  let fn = "$implementation" in
+  let fn =
+    match (Core.binding context.core decl.member.name).parameters with
+    | [ id ] -> implicit_name id
+    | _ -> invalid_arg "Codegen: expected one implementation for a constraint"
+  in
   let identifier = decl.member.name.node in
   let call =
     Js.Call (Js.Ident fn, List.map (fun param -> Js.Ident param) params)
@@ -1234,17 +1082,17 @@ let member (decl : Ast.capability) =
 
 (* Most [implement] declarations are aliases. When the function needs
    different evidence, adapt it here, not in every module that uses it. *)
-let provider context types (impl : Type_checker.implementation) =
-  let fn = impl.declaration.provider in
-  let params = implicit_parameters context fn.location in
-  let args = implicit_arguments context fn.location in
+let provider context (impl : Type_checker.implementation) =
+  let parameters, fn = Core.provider context.core impl.declaration.provider in
+  let params = List.map implicit_name parameters in
+  let args = List.map (evidence context) fn.evidence in
   let variable x = Js.Ident x in
-  let callee = Js.Ident (name fn.node) in
+  let callee = reference context fn.binding in
   if List.map variable params = args then Js.Const (impl.binding, callee)
   else
     let ordinary =
-      match List.assoc fn.node types with
-      | Type_checker.Function (params, _, _) ->
+      match fn.typ with
+      | Arrow (params, _, _) ->
           List.mapi (fun index _ -> Printf.sprintf "$a%d" index) params
       | _ -> assert false
     in
@@ -1258,7 +1106,9 @@ let operations context (group : Ast.effect_decl) =
   List.map
     (fun (operation : Ast.operation) ->
       let identifier = operation.name.node in
-      let key, index = operation_slot (known context context.own identifier) in
+      let key, index =
+        operation_slot (Core.binding context.core operation.name)
+      in
       let params = parameters operation.params in
       let arguments =
         Js.Ident handler_parameter :: Js.String key
@@ -1272,47 +1122,17 @@ let operations context (group : Ast.effect_decl) =
       ))
     group.operations
 
-(* The constructors among [declarations] that are the only one of their
-   type. *)
-let only_constructors (declarations : Type_checker.type_declaration list) =
-  List.filter_map
-    (fun (declaration : Type_checker.type_declaration) ->
-      match declaration.constructors with
-      | [ only ] -> Some only.name
-      | _ -> None)
-    declarations
-
 (* The ES module for one file, and the modules whose ES modules it imports.
-   [others] is the files of its program, which say how the values it gets from
-   them are built. [down] is how many directories the ES module is written
-   below the one that holds the program, which is where its imports start
-   from. *)
-let program ~(others : Type_checker.checked list) ~implementations
-    ~default_orders ~down (checked : Type_checker.checked) :
-    Js.stmt list * string list =
+   [others] includes the indirect imports that can supply evidence. [down]
+   is how many directories the ES module is written below the one that holds
+   the program, which is where its imports start from. *)
+let program ~(others : Type_checker.checked list) ~default_orders ~down
+    (checked : Type_checker.checked) : Js.stmt list * string list =
   let context =
     {
       helpers = ref [];
-      implicit_parameters =
-        Hashtbl.of_seq
-          (List.to_seq
-             (List.map
-                (fun (location, ids) -> (location, List.map implicit_name ids))
-                checked.evidence.parameters));
-      implicit_arguments =
-        Hashtbl.of_seq (List.to_seq checked.evidence.arguments);
-      structural = Hashtbl.create 16;
-      by_characters = Hashtbl.create 16;
-      alone = Hashtbl.create 16;
-      fields = Hashtbl.create 16;
-      reads = Hashtbl.create 16;
-      elsewhere = Hashtbl.create 16;
-      called = Hashtbl.create 16;
       own = checked.name;
-      implementations;
-      pure_locals =
-        Hashtbl.of_seq
-          (List.to_seq checked.pure_locals |> Seq.map (fun at -> (at, ())));
+      core = checked.core;
       default_orders;
       handlers = None;
       suspends = ref false;
@@ -1320,65 +1140,6 @@ let program ~(others : Type_checker.checked list) ~implementations
       temporaries = ref 0;
     }
   in
-  List.iter
-    (fun (location : Location.t) ->
-      Hashtbl.replace context.structural
-        (location.span.start, location.span.stop)
-        ())
-    checked.structural_equalities;
-  List.iter
-    (fun (location : Location.t) ->
-      Hashtbl.replace context.by_characters
-        (location.span.start, location.span.stop)
-        ())
-    checked.text_orderings;
-  List.iter
-    (fun ((location : Location.t), index) ->
-      Hashtbl.replace context.reads
-        (location.span.start, location.span.stop)
-        index)
-    checked.field_reads;
-  let note_fields prefix (declarations : Type_checker.type_declaration list) =
-    List.iter
-      (fun (declaration : Type_checker.type_declaration) ->
-        List.iter
-          (fun (constructor : Type_checker.constructor_declaration) ->
-            if constructor.fields <> [] then
-              Hashtbl.replace context.fields
-                (prefix ^ constructor.name)
-                constructor.fields)
-          declaration.constructors)
-      declarations
-  in
-  note_fields "" checked.type_declarations;
-  List.iter
-    (fun (other : Type_checker.checked) ->
-      Option.iter
-        (fun module_name ->
-          note_fields (module_name ^ ".") other.type_declarations)
-        other.name)
-    others;
-  List.iter
-    (fun only -> Hashtbl.replace context.alone only ())
-    (only_constructors checked.type_declarations);
-  List.iter
-    (fun (other : Type_checker.checked) ->
-      Option.iter
-        (fun module_name ->
-          List.iter
-            (fun only ->
-              Hashtbl.replace context.alone (module_name ^ "." ^ only) ())
-            (only_constructors other.type_declarations))
-        other.name)
-    others;
-  List.iter
-    (fun (import : Type_checker.import) ->
-      Hashtbl.replace context.called import.called import.module_name;
-      List.iter
-        (fun identifier ->
-          Hashtbl.replace context.elsewhere identifier import.module_name)
-        (import.values @ import.constructors))
-    checked.imports;
   let constructors =
     List.concat_map
       (fun (declaration : Type_checker.type_declaration) ->
@@ -1388,10 +1149,8 @@ let program ~(others : Type_checker.checked list) ~implementations
   let operations =
     List.concat_map (operations context) checked.effect_declarations
   in
-  let members = List.map member checked.capabilities in
-  let bindings =
-    List.map (provider context checked.types) checked.implementations
-  in
+  let members = List.map (member context) checked.capabilities in
+  let bindings = List.map (provider context) checked.implementations in
   let declarations = checked.functions @ checked.values in
   let compiled =
     List.map
@@ -1538,14 +1297,12 @@ type compiled = {
    backwards meets every importer before what it imports. *)
 let sources ~roots ~(others : Type_checker.checked list) ~down
     (files : Type_checker.checked list) =
-  let implementations = implementations files in
   let default_orders = default_orders files in
   let sources =
     List.map
       (fun (file : Type_checker.checked) ->
         let statements, imported =
-          program ~others ~implementations ~default_orders ~down:(down file)
-            file
+          program ~others ~default_orders ~down:(down file) file
         in
         (file, Js.to_string statements, imported))
       files

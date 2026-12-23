@@ -185,10 +185,16 @@ let pad buffer indent = Buffer.add_string buffer (String.make (2 * indent) ' ')
    around it, and a chain of operators is as deep as it is long: the time
    would grow with the square of its length. *)
 
-(* Print [expression] for a position that requires at least [required]. *)
-let rec expr buffer indent required expression =
+(* At the start of a statement or just after [=>], a brace starts a block.
+   Pass that restriction to the part that prints the first token, unless a
+   parenthesis already comes first. *)
+let rec expr ?(no_brace = false) buffer indent required expression =
   let add = Buffer.add_string buffer in
-  let parenthesized = level expression < required in
+  let parenthesized =
+    level expression < required
+    || match expression with Object _ | Spread _ -> no_brace | _ -> false
+  in
+  let no_brace = no_brace && not parenthesized in
   if parenthesized then add "(";
   (match expression with
   | Number literal -> add literal
@@ -225,7 +231,7 @@ let rec expr buffer indent required expression =
         properties;
       add " }"
   | Member (target, property) ->
-      expr buffer indent primary_level target;
+      expr ~no_brace buffer indent primary_level target;
       add ".";
       add property
   | Unary (op, operand) ->
@@ -241,7 +247,7 @@ let rec expr buffer indent required expression =
       if apart then add ")"
   | Binary (op, left, right) ->
       let symbol, _, left_level, right_level = binary_info op in
-      expr buffer indent left_level left;
+      expr ~no_brace buffer indent left_level left;
       add " ";
       add symbol;
       add " ";
@@ -252,13 +258,13 @@ let rec expr buffer indent required expression =
          In the "false" branch it reads as an else-if chain. An arrow function
          is legal in either branch and hard to read in both, so both
          parenthesize it. *)
-      expr buffer indent (conditional_level + 1) condition;
+      expr ~no_brace buffer indent (conditional_level + 1) condition;
       add " ? ";
       expr buffer indent (conditional_level + 1) when_true;
       add " : ";
       expr buffer indent conditional_level when_false
   | Call (callee, list) ->
-      expr buffer indent primary_level callee;
+      expr ~no_brace buffer indent primary_level callee;
       add "(";
       arguments buffer indent list;
       add ")"
@@ -282,12 +288,7 @@ let rec expr buffer indent required expression =
       add (String.concat ", " params);
       add ") => ";
       match body with
-      | Expression ((Object _ | Spread _) as value) ->
-          (* A brace after the arrow would start a block. *)
-          add "(";
-          expr buffer indent arrow_level value;
-          add ")"
-      | Expression value -> expr buffer indent arrow_level value
+      | Expression value -> expr ~no_brace:true buffer indent arrow_level value
       | Block statements ->
           add "{\n";
           block buffer (indent + 1) statements;
@@ -330,7 +331,7 @@ and stmt buffer indent statement =
       add ";\n"
   | Evaluate value ->
       pad buffer indent;
-      expr buffer indent arrow_level value;
+      expr ~no_brace:true buffer indent arrow_level value;
       add ";\n"
   | If _ ->
       pad buffer indent;

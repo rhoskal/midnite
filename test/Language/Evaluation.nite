@@ -13,6 +13,7 @@ module Language.Evaluation exposing
     , parts
     , piped
     , results
+    , sample
     , searches
     , update
     )
@@ -79,6 +80,15 @@ fun branches(note) =
         end
     else
         note(8)
+
+
+# inc can fail before observe runs. Its answer must survive a wait in observe.
+fun sample(n, observe) =
+    let
+        fun inc(x) =
+            x + 1
+    in
+    Pair(inc(n), observe(n))
 
 
 fun callbacks(note) =

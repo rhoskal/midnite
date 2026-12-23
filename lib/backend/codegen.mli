@@ -56,9 +56,10 @@
     Where there is more to do after it, a generator saves the caller's place,
     including already evaluated operands. [$step] runs through immediate answers
     without a scheduler. In a tail position the request itself can be returned,
-    without a suspended caller. A local [fun] whose own invocation is known to
-    be pure needs no such continuation even for an indirect call. Neither a pure
-    enclosing function nor a single pure use establishes this.
+    without a suspended caller. {!Semantics.Core} gives the same invocation
+    contract at a local [fun] and at every call that names it. A known pure
+    helper needs no such continuation, even when its caller might wait. Neither
+    a pure enclosing function nor a single pure use establishes this.
 
     A [handle] calls an arrow function for the target with a fresh frame. The
     frame has the enclosing handlers as its parent, and one array of answers for
@@ -121,8 +122,8 @@
 
     [==] and [/=] are [===] and [!==] on numbers, booleans and strings. On lists
     and on values of any other declared type they call a helper that compares
-    what the values are built from; the type checker says which comparisons
-    those are. The helper goes along a list in a loop.
+    what the values are built from. Use the same helper when the checked operand
+    type is still generic. The helper goes along a list in a loop.
 
     [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
     two [Char]s. Two [String]s go through a helper that orders by characters,

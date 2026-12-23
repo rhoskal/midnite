@@ -6,8 +6,8 @@
 
     A branch that shares the destination is itself a [t]. An operand like a
     condition or argument has its own destination. Keep it as the original
-    [Ast.expr], with locations for diagnostics and evidence, and inspect it
-    separately with {!expression} when needed. *)
+    [Ast.expr] for diagnostics and lookup in {!Core}, and inspect it separately
+    with {!expression} when needed. *)
 
 open Common
 open Frontend
@@ -18,9 +18,9 @@ type call = {
   arguments : Ast.expr list;
 }
 (** Evaluate the callee first, then each argument in order, including any
-    supplied by a pipe. These are the source arguments only. In the checked
-    file, {!Evidence.t} gives the implicit arguments at [callee.location], not
-    the location of the whole call. *)
+    supplied by a pipe. These are the source arguments only. For a named callee,
+    {!Core.reference} gives its implicit arguments at [callee], not at the whole
+    call. *)
 
 type t = private
   | Return of Ast.expr
@@ -51,6 +51,7 @@ type t = private
 val expression : Ast.expr -> t
 (** [expression expr] starts a fresh destination. It contains no [Recur]. *)
 
-val function_body : name:string -> Ast.expr -> t * call list
-(** [function_body ~name body] also identifies the [Recur] sites, returning them
-    in branch order. *)
+val function_body : Core.t -> self:Core.id -> Ast.expr -> t * call list
+(** [function_body core ~self body] also identifies the [Recur] sites, returning
+    them in branch order. Compare the binding, not the instantiated type or
+    evidence, which can change on the next turn. *)

@@ -6,6 +6,7 @@
   test_loader
   test_requirements
   test_type_checker
+  test_core
   test_lint
   test_codegen
   test_docs)
@@ -16,6 +17,7 @@
   test_loader
   test_requirements
   test_type_checker
+  test_core
   test_lint
   test_codegen
   test_docs)

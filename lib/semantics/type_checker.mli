@@ -319,9 +319,9 @@ type checked = {
           a constraint on its one type variable. *)
   implementations : implementation list;
       (** The implementations declared by this file, in source order. *)
-  evidence : Evidence.t;
-      (** Which implementations to pass to generic functions and use at
-          comparisons. *)
+  core : Core.t;
+      (** Resolved bindings, types, evidence, field positions and invocation
+          contracts, independent of the editor's optional [occurrences]. *)
   foreign : Ast.foreign_decl list;
       (** The foreign functions the file declares, in source order. A backend
           supplies every one of them. *)
@@ -345,35 +345,9 @@ type checked = {
       (** The type of [main], which is never a function type and has no
           variables. A file with a header can do without a [main]; a file
           without one cannot. *)
-  pure_locals : Location.t list;
-      (** The name locations of local [fun]s whose invocation is known to be
-          pure. A function returned by one can still have requirements. *)
-  bool_locals : Location.t list;
-      (** The name locations of local [fun]s whose immediate result type is
-          [Bool], regardless of invocation requirements. *)
-  structural_equalities : Location.t list;
-      (** The location of every [==] and [/=] expression that compares two
-          values of a declared type other than [Bool], two lists, or two values
-          of a type that its function leaves open, which can be either when the
-          program runs. Those values are equal when they are built the same way,
-          which a backend has to work out. *)
-  text_orderings : Location.t list;
-      (** The location of every [<], [<=], [>] and [>=] expression that compares
-          two known [String]s, ordered by their characters. Comparisons at an
-          open type take the order passed by the caller instead. *)
-  field_reads : (Location.t * int) list;
-      (** Every field that the file reads with a dot, by the location of the
-          name after the dot, with the place of that field in the data of its
-          constructor, counted from 0. A backend that keeps data by place has
-          nothing else to go by: which type the value has is not written there.
-      *)
 }
-(** A file that passed type checking. Every type in it is named the way the file
-    would write it. *)
-
-val bool_functions : checked -> string list
-(** Top-level functions with an immediate [Bool] result, including operations
-    and foreign functions. See [bool_locals] for local helpers. *)
+(** A file that passed type checking. The signatures use the names as written in
+    this file. [core] uses the program-wide names. *)
 
 type printed_constructor = {
   carried : string;
@@ -464,8 +438,8 @@ val check_program :
     are read: a module that it has and a file does not import is reported as not
     imported, and one that it does not have yet as not existing.
 
-    [occurrences] selects the files for which to retain individual name
-    resolutions and inferred types. By default no file retains them.
+    [occurrences] selects the files for which to build the editor's index of
+    source names and their types. By default no file builds it.
 
     [runs] says that the program is going to be run, and defaults to [false]. An
     entry with a header then has to define a [main] and list it. An entry

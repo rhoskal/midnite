@@ -1,0 +1,325 @@
+open Common
+open Frontend
+
+type id = { owner : string option; index : int }
+type variable = string option * int
+
+type ty =
+  | Int
+  | Float
+  | String
+  | Char
+  | Data of string * ty list
+  | Variable of variable
+  | Arrow of ty list * Requirements.group list * ty
+
+type constructor = {
+  owner : string option;
+  name : string;
+  only : bool;
+  typ : ty;
+}
+
+type kind =
+  | Value
+  | Function
+  | Foreign of int
+  | Operation of { group : string; slot : int }
+
+type suspension = Immediate | May_suspend
+type invocation = { handlers : bool; suspension : suspension }
+
+let plain = { handlers = false; suspension = Immediate }
+let general = { handlers = true; suspension = May_suspend }
+
+type binding = {
+  id : id;
+  name : string;
+  location : Location.t;
+  kind : kind;
+  typ : ty;
+  has_plain_entry : bool;
+  parameters : int list;
+}
+
+type reference = {
+  binding : binding;
+  typ : ty;
+  evidence : Evidence.argument list;
+}
+
+type target = Named of reference | Constructor of constructor | Computed
+
+(* This index only connects the original parsed nodes to their resolutions.
+   Two nodes at the same location need not be the same node. *)
+module Nodes (N : sig
+  type t
+end) =
+Hashtbl.Make (struct
+  type t = N.t Ast.located
+
+  let equal = ( == )
+  let hash (node : t) = Hashtbl.hash node.location.span
+end)
+
+module Names = Nodes (String)
+
+module Expressions = Nodes (struct
+  type t = Ast.expr_node
+end)
+
+type t = {
+  bindings : binding Names.t;
+  references : reference Expressions.t;
+  constructors : constructor Names.t;
+  types : ty Expressions.t;
+  fields : int Names.t;
+  orderings : Evidence.argument option Expressions.t;
+  providers : (int list * reference) Names.t;
+}
+
+let binding file token = Names.find file.bindings token
+let bindings file = Names.to_seq_values file.bindings
+
+let is_predicate (binding : binding) =
+  match (binding.kind, binding.typ) with
+  | (Function | Foreign _ | Operation _), Arrow (_, _, Data ("Bool", [])) ->
+      true
+  | _ -> false
+
+let reference file expr = Expressions.find file.references expr
+let constructor file token = Names.find file.constructors token
+let field_index file label = Names.find file.fields label
+let ordering file expr = Expressions.find file.orderings expr
+let provider file name = Names.find file.providers name
+
+let type_of file (expr : Ast.expr) =
+  match expr.node with
+  | Int _ -> Int
+  | Float _ -> Float
+  | String _ -> String
+  | Char _ -> Char
+  | Var _ | QualifiedVar _ -> (reference file expr).typ
+  | Constructor name | QualifiedConstructor { name; _ } ->
+      (constructor file name).typ
+  | _ -> Expressions.find file.types expr
+
+let callee file (expr : Ast.expr) =
+  match expr.node with
+  | Var _ | QualifiedVar _ ->
+      let use = reference file expr in
+      (Named use, if use.binding.has_plain_entry then plain else general)
+  | Constructor name | QualifiedConstructor { name; _ } ->
+      (Constructor (constructor file name), plain)
+  | _ -> (Computed, general)
+
+type source = Local of string Ast.located | Imported of binding
+
+type pending = {
+  definitions : (string Ast.located * kind * Types.t * int list) Queue.t;
+  uses : (Ast.expr * source * Types.t * Evidence.use) Queue.t;
+  orders : (Ast.expr * Evidence.use) Queue.t;
+  implementations :
+    (string Ast.located * int list * source * Types.t * Evidence.use) Queue.t;
+  constructions : (string Ast.located * string option * bool * Types.t) Queue.t;
+  expressions : (Ast.expr * Types.t) Queue.t;
+  fields : (string Ast.located * int) Queue.t;
+}
+
+let create () =
+  {
+    definitions = Queue.create ();
+    uses = Queue.create ();
+    expressions = Queue.create ();
+    fields = Queue.create ();
+    orders = Queue.create ();
+    implementations = Queue.create ();
+    constructions = Queue.create ();
+  }
+
+let define ?(parameters = []) p name kind ty =
+  Queue.add (name, kind, ty, parameters) p.definitions
+
+let refer p expr source ty evidence =
+  Queue.add (expr, source, ty, evidence) p.uses
+
+let implement p name ~parameters source ty evidence =
+  Queue.add (name, parameters, source, ty, evidence) p.implementations
+
+let construct p name ~owner ~only ty =
+  Queue.add (name, owner, only, ty) p.constructions
+
+let order p expr evidence = Queue.add (expr, evidence) p.orders
+let field p label index = Queue.add (label, index) p.fields
+
+let record p (expr : Ast.expr) ty =
+  match expr.node with
+  | Int _ | Float _ | String _ | Char _ | Var _ | QualifiedVar _ | Constructor _
+  | QualifiedConstructor _ ->
+      ()
+  | _ -> Queue.add (expr, ty) p.expressions
+
+(* Share a type even when inference made separate copies. A key contains the
+   numbers of the immediate children, not their expanded types. The numbers
+   and the table are only needed while freezing this file. *)
+type shape =
+  | Parameter of int
+  | Applied of string * int list
+  | Signature of int list * Requirements.group list * int
+
+module Shapes = Hashtbl.Make (struct
+  type t = shape
+
+  let equal = ( = )
+
+  (* The default hash stops after a few components. Two long signatures can
+     differ only in their last parameter. *)
+  let hash = function
+    | Parameter n -> n
+    | Applied (name, args) ->
+        List.fold_left Hashtbl.seeded_hash (Hashtbl.hash name) args
+    | Signature (params, groups, result) ->
+        let hash = List.fold_left Hashtbl.seeded_hash result groups in
+        List.fold_left Hashtbl.seeded_hash hash params
+end)
+
+let freeze ~owner ~known_as =
+  let shapes = Shapes.create 64 and types = Dynarray.create () in
+  let get = Dynarray.get types in
+  let add ty =
+    let index = Dynarray.length types in
+    Dynarray.add_last types ty;
+    index
+  in
+  let int = add Int and float = add Float in
+  let string = add String and char = add Char in
+  let intern shape =
+    match Shapes.find_opt shapes shape with
+    | Some index -> index
+    | None ->
+        let ty =
+          match shape with
+          | Parameter n -> Variable (owner, n)
+          | Applied (name, args) -> Data (known_as name, List.map get args)
+          | Signature (params, groups, result) ->
+              let groups = List.map (Requirements.rename known_as) groups in
+              Arrow (List.map get params, groups, get result)
+        in
+        let index = add ty in
+        Shapes.add shapes shape index;
+        index
+  in
+  fun requirements ->
+    let rec index ty =
+      match Types.resolve ty with
+      | Int -> int
+      | Float -> float
+      | String -> string
+      | Char -> char
+      | Variable
+          { contents = Unsolved (_, p) | Rigid (_, _, p) | Quantified (_, p) }
+        ->
+          intern (Parameter p.number)
+      | Variable _ -> assert false
+      | Named (name, args) -> intern (Applied (name, List.map index args))
+      | Function (params, invocation, result) ->
+          let groups =
+            match invocation with
+            | Uses (groups, _) -> groups
+            | Row row -> requirements row.id
+          in
+          intern (Signature (List.map index params, groups, index result))
+    in
+    fun ty -> get (index ty)
+
+let finish ~owner ~known_as ~pure pending =
+  let freeze = freeze ~owner ~known_as in
+  let pure =
+    Names.of_seq (Seq.map (fun name -> (name, ())) (List.to_seq pure))
+  in
+  (* Size each index once. Release inference cells as we freeze them rather
+     than keeping two copies of the file live until the last use. *)
+  let count select =
+    List.fold_left (fun n (p, _, _) -> n + Queue.length (select p)) 0 pending
+  in
+  let consume f q =
+    while not (Queue.is_empty q) do
+      f (Queue.take q)
+    done
+  in
+  let file =
+    {
+      bindings = Names.create (count (fun p -> p.definitions));
+      references = Expressions.create (count (fun p -> p.uses));
+      constructors = Names.create (count (fun p -> p.constructions));
+      types = Expressions.create (count (fun p -> p.expressions));
+      fields = Names.create (count (fun p -> p.fields));
+      orderings = Expressions.create (count (fun p -> p.orders));
+      providers = Names.create (count (fun p -> p.implementations));
+    }
+  in
+  let declare copy ((name : string Ast.located), kind, ty, parameters) =
+    let id = { owner; index = Names.length file.bindings } in
+    let location = name.location in
+    let has_plain_entry =
+      match kind with
+      (* A value with a pure arrow can hold a general implementation. *)
+      | Value | Operation _ -> false
+      | Function | Foreign _ -> Names.mem pure name
+    in
+    Names.add file.bindings name
+      {
+        id;
+        name = name.node;
+        location;
+        kind;
+        typ = copy ty;
+        has_plain_entry;
+        parameters;
+      }
+  in
+  let resolve copy evidence source ty use =
+    let binding =
+      match source with Local name -> binding file name | Imported b -> b
+    in
+    let typ =
+      match binding.kind with
+      | Value | Operation _ -> binding.typ
+      | Function | Foreign _ -> copy ty
+    in
+    { binding; typ; evidence = Evidence.arguments evidence use }
+  in
+  List.iter
+    (fun (p, evidence, requirements) ->
+      let copy = freeze requirements in
+      let resolve = resolve copy evidence in
+      consume (declare copy) p.definitions;
+      consume
+        (fun (expr, source, ty, use) ->
+          Expressions.add file.references expr (resolve source ty use))
+        p.uses;
+      consume
+        (fun (name, parameters, source, ty, use) ->
+          Names.add file.providers name (parameters, resolve source ty use))
+        p.implementations;
+      consume
+        (fun (token, owner, only, ty) ->
+          Names.add file.constructors token
+            { owner; name = token.node; only; typ = copy ty })
+        p.constructions;
+      consume
+        (fun (expr, use) ->
+          let order =
+            match Evidence.arguments evidence use with
+            | [] -> None
+            | [ order ] -> Some order
+            | _ -> invalid_arg "Core: multiple orders for one comparison"
+          in
+          Expressions.add file.orderings expr order)
+        p.orders;
+      consume (fun (label, index) -> Names.add file.fields label index) p.fields;
+      consume
+        (fun (expr, ty) -> Expressions.add file.types expr (copy ty))
+        p.expressions)
+    pending;
+  file

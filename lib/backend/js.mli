@@ -1,8 +1,8 @@
 (** A small JavaScript syntax tree and its printer.
 
     The code generator builds this tree instead of concatenating strings, so
-    that parentheses are decided in one place: the printer adds them exactly
-    where JavaScript's precedence rules require them. *)
+    that parentheses are decided in one place: the printer handles precedence
+    and positions where a leading brace would start a block. *)
 
 type unary_op = Negate  (** [-x] *) | Not  (** [!x] *) | BitNot  (** [~x] *)
 
@@ -59,9 +59,7 @@ and stmt =
   | Function of string * string list * stmt list
       (** [function name(params) { body }] *)
   | Return of expr
-  | Evaluate of expr
-      (** An expression as a statement, for what it does. It must not start with
-          a brace or with [function]. *)
+  | Evaluate of expr  (** An expression as a statement, for what it does. *)
   | If of expr * stmt list * stmt list
       (** [if (condition) { … } else { … }]; an empty second list means no
           [else]. *)

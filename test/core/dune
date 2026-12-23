@@ -1,0 +1,6 @@
+(executable
+ (name calls)
+ (libraries common frontend semantics standard_library))
+
+(cram
+ (deps calls.exe %{bin:midnite}))

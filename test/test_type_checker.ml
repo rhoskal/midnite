@@ -1508,23 +1508,57 @@ let shapes =
   \  + Float.round(area(Rectangle(2.0, 3.5)))\n\
   \  + (if Some(Circle(1.0)) == Some(Circle(1.0)) then 1 else 0)"
 
-(* How many of the [==] and [/=] of [source] compare values of a declared
-   type, or of a type that is left open, which the backend compares part by
-   part. *)
-let compares_structurally expected source () =
-  check int source expected (List.length (checked source).structural_equalities)
-
-(* How many of the [<], [<=], [>] and [>=] of [source] are known to compare
-   two [String]s. *)
-let orders_by_characters expected source () =
-  check int source expected (List.length (checked source).text_orderings)
+(* Check both operands after inference, not the choice of runtime helper. *)
+let comparisons expected source () =
+  let file = checked source in
+  let rec describe (ty : Core.ty) =
+    match ty with
+    | Int -> "Int"
+    | Float -> "Float"
+    | String -> "String"
+    | Char -> "Char"
+    | Variable _ -> "a"
+    | Data (name, []) -> name
+    | Data (name, args) ->
+        name ^ "<" ^ String.concat ", " (List.map describe args) ^ ">"
+    | Arrow _ -> fail "compared functions"
+  in
+  let rec inside (expr : Ast.expr) =
+    let rest = List.concat_map inside (Ast.children expr) in
+    match expr.node with
+    | Binary (((Eq | NotEq | Lt | LtEq | Gt | GtEq) as op), left, right) ->
+        let typ = Core.type_of file.core left in
+        check bool "operands agree" true (typ = Core.type_of file.core right);
+        (Ast.binary_op_symbol op ^ " " ^ describe typ) :: rest
+    | _ -> rest
+  in
+  let declarations = (Option.get file.syntax).declarations in
+  check (list string) source expected
+    (List.concat_map (fun decl -> inside (Ast.decl_body decl)) declarations)
 
 (* Which local functions can be called without supplying any groups. *)
 let pure_locals expected source () =
-  let name (at : Common.Location.t) =
-    String.sub source at.span.start (at.span.stop - at.span.start)
+  let file = checked source in
+  let rec inside (expr : Ast.expr) =
+    let here =
+      match expr.node with
+      | Let (locals, _) ->
+          List.filter_map
+            (function
+              | Ast.Declared { node = Function { name; _ }; _ }
+                when (Core.binding file.core name).has_plain_entry ->
+                  Some name.node
+              | _ -> None)
+            locals
+      | _ -> []
+    in
+    here @ List.concat_map inside (Ast.children expr)
   in
-  let names = List.map name (checked source).pure_locals in
+  let names =
+    List.concat_map
+      (fun decl -> inside (Ast.decl_body decl))
+      (file.functions @ file.values)
+  in
   check (list string) source expected (List.sort String.compare names)
 
 (* What the functions of [source] ask of their type variables, written the
@@ -1623,6 +1657,22 @@ let seconds work =
 let checks_in_time source () =
   check bool "in less than five seconds" true
     (seconds (fun () -> Type_checker.signatures (checked source)) < 5.0)
+
+let many_bindings count declaration use =
+  declaration ^ "\nfun big() = let\n"
+  ^ String.concat ""
+      (List.init count (fun index -> Printf.sprintf "v%d = %s\n" index use))
+  ^ "in 0\nmain = big()"
+
+(* Each unused list has a distinct element type. Hashing variables by their
+   contents while freezing the types puts all of them in one bucket. *)
+let many_instances = many_bindings 40_000 "fun id(x) = x" "id([])"
+
+(* Hashing just the first few parts of an arrow misses the only parameter
+   whose type differs between these instances. *)
+let wide_instances =
+  let fixed = String.concat "" (List.init 10 (fun _ -> "_ : Int, ")) in
+  many_bindings 20_000 ("fun wide(" ^ fixed ^ "_) = 0") "wide"
 
 let many_declarations =
   String.concat ""
@@ -9419,16 +9469,25 @@ main = 0|});
                "main = Some(1) >= None");
           test_case "an order of Bools gets no hint" `Quick
             (has_no_hint "main = True < False");
-          test_case "which comparisons go part by part" `Quick
-            (compares_structurally 2
+          test_case "each comparison has its own type" `Quick
+            (comparisons
+               [
+                 "== Shape";
+                 "== Int";
+                 "/= Bool";
+                 "== Float";
+                 "/= Option.Option<Int>";
+               ]
                (shape_type
               ^ "fun f(a : Shape, b : Shape) : Bool =\n\
                 \  a == b and 1 == 1 and True /= False and 1.5 == 1.5\n\
                  main = f(Circle(1.0), Circle(1.0)) and Some(1) /= None"));
-          test_case "a comparison settled later goes part by part" `Quick
-            (compares_structurally 1 "fun f(o) = o == Some(1)\nmain = f(None)");
-          test_case "numbers and Bools do not" `Quick
-            (compares_structurally 0
+          test_case "a comparison settled by its right side" `Quick
+            (comparisons
+               [ "== Option.Option<Int>" ]
+               "fun f(o) = o == Some(1)\nmain = f(None)");
+          test_case "numbers and Bools" `Quick
+            (comparisons [ "== Int"; "== Bool" ]
                "fun f(a, b : Int) = a == b\nmain = f(1, 2) == True");
         ] );
       ( "inferred constraints",
@@ -10568,17 +10627,18 @@ main = 0|});
                  main = max(1, 2)"));
           test_case "a program without constraints" `Quick
             (constrains [] "fun is_zero(n) = n == 0\nmain = is_zero(1)");
-          test_case "an equality at a type left open goes part by part" `Quick
-            (compares_structurally 1 (generic_same ^ "main = same(1, 2)"));
+          test_case "an equality at a type left open stays generic" `Quick
+            (comparisons [ "== a" ] (generic_same ^ "main = same(1, 2)"));
           test_case "so does one at a type variable that is written" `Quick
-            (compares_structurally 1
+            (comparisons [ "/= a" ]
                "fun same(a : t, b : t) : Bool where t : Eq = a /= b\n\
                 main = same(1, 2)");
           test_case "and one at a declared type that holds a type left open"
             `Quick
-            (compares_structurally 1 "fun f(x) = Some(x) == None\nmain = f(1)");
-          test_case "an order does not" `Quick
-            (compares_structurally 0 (generic_max ^ "main = max(1, 2)"));
+            (comparisons [ "== Option.Option<a>" ]
+               "fun f(x) = Some(x) == None\nmain = f(1)");
+          test_case "an order stays generic too" `Quick
+            (comparisons [ "> a" ] (generic_max ^ "main = max(1, 2)"));
         ] );
       ( "underscore",
         [
@@ -10624,8 +10684,8 @@ main = 0|});
                  "main : Int";
                ]
                shapes);
-          test_case "its one comparison of a declared type" `Quick
-            (compares_structurally 1 shapes);
+          test_case "its comparisons of numbers and a declared type" `Quick
+            (comparisons [ "< Int"; "> Int"; "== Option.Option<Shape>" ] shapes);
           test_case "without the annotation, insert works for any order" `Quick
             (has_signature "insert"
                "fun insert(tree : Tree<a>, value : a) : Tree<a> where a : \
@@ -10658,8 +10718,8 @@ main = "hello, " <> name <> "!"|});
 main = greet("Ada")|});
           test_case "two strings can be tested for being equal" `Quick
             (accepts "Bool" {|main = "a" == "a" and "a" /= "b"|});
-          test_case "an equality of strings is not compared part by part" `Quick
-            (compares_structurally 0 {|main = "a" == "b"|});
+          test_case "an equality of strings" `Quick
+            (comparisons [ "== String" ] {|main = "a" == "b"|});
           test_case "a String meets Eq" `Quick
             (accepts "Bool" (generic_same ^ {|main = same("a", "b")|}));
           test_case "a String inside a declared type" `Quick
@@ -10730,32 +10790,36 @@ main = twice("a")|});
                "1:8: `<` needs a type that implements `Comparable`, but this \
                 is an Option<String>"
                {|main = Some("a") < Some("b")|});
-          test_case "an order of Strings is the backend's to see to" `Quick
-            (orders_by_characters 1 {|main = "a" < "b"|});
-          test_case "each operator is one" `Quick
-            (orders_by_characters 4
+          test_case "an order of Strings" `Quick
+            (comparisons [ "< String" ] {|main = "a" < "b"|});
+          test_case "each ordering operator" `Quick
+            (comparisons
+               [ "< String"; "<= String"; "> String"; ">= String" ]
                {|main = ["a" < "b", "a" <= "b", "a" > "b", "a" >= "b"]|});
-          test_case "an order of Ints is not" `Quick
-            (orders_by_characters 0 "main = 1 < 2");
-          test_case "an order of Floats is not" `Quick
-            (orders_by_characters 0 "main = 1.5 >= 2.5");
-          test_case "an order of Chars is not" `Quick
-            (orders_by_characters 0 "main = 'a' < 'b'");
-          test_case "an equality of Strings is not" `Quick
-            (orders_by_characters 0 {|main = "a" == "b"|});
-          test_case "an inferred order gets its comparison from the caller"
+          test_case "an order of Ints" `Quick
+            (comparisons [ "< Int" ] "main = 1 < 2");
+          test_case "an order of Floats" `Quick
+            (comparisons [ ">= Float" ] "main = 1.5 >= 2.5");
+          test_case "an order of Chars" `Quick
+            (comparisons [ "< Char" ] "main = 'a' < 'b'");
+          test_case "a String order is itself a Bool" `Quick
+            (comparisons
+               [ "== Bool"; "< String"; "== String" ]
+               {|main = ("a" < "b") == ("a" == "b")|});
+          test_case "an inferred order stays generic for String arguments"
             `Quick
-            (orders_by_characters 0 (generic_max ^ "main = max(1, 2)"));
+            (comparisons [ "> a" ] (generic_max ^ {|main = max("x", "y")|}));
           test_case "an order under a written constraint does too" `Quick
-            (orders_by_characters 0
+            (comparisons [ "> a" ]
                "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
                 a else b\n\
                 main = max(1, 2)");
           test_case "an order that is settled later as one of Strings" `Quick
-            (orders_by_characters 1
+            (comparisons
+               [ "< String"; "== String" ]
                "fun f(a, b) = a < b and a == \"\"\nmain = f(\"\", \"\")");
           test_case "an order that is settled later as one of Ints" `Quick
-            (orders_by_characters 0
+            (comparisons [ "< Int"; "== Int" ]
                "fun f(a, b) = a < b and a == 0\nmain = f(1, 2)");
         ] );
       ( "string errors",
@@ -11261,8 +11325,8 @@ main = twice("a")|});
             (accepts "Key" "type Key = Key(char : Char)\nmain = Key(char = 'a')");
           test_case "two Chars can be tested for being equal" `Quick
             (accepts "Bool" "main = 'a' == 'a' and 'a' /= 'b'");
-          test_case "an equality of Chars is not compared part by part" `Quick
-            (compares_structurally 0 "main = 'a' == 'b'");
+          test_case "an equality of Chars" `Quick
+            (comparisons [ "== Char" ] "main = 'a' == 'b'");
           test_case "a Char meets Eq" `Quick
             (accepts "Bool" (generic_same ^ "main = same('a', 'b')"));
           test_case "Char.to_int" `Quick
@@ -11748,7 +11812,7 @@ main = [identity, record, "other"]|}
                "empty = []\nmain = 1");
           test_case "printing an example does not choose the element type"
             `Quick (fun () ->
-              let ty = Types.list (Types.fresh ~level:1) in
+              let ty = Types.list (Types.fresh (Types.supply ()) ~level:1) in
               check string "example" "List<Int>" (Types.example ~default:Int ty);
               check string "inferred" "List<a>" (Types.printer [ ty ] ty));
           test_case "a later use does not settle it" `Quick
@@ -12493,8 +12557,8 @@ main = f('a')|});
         [
           test_case "two lists can be tested for being equal" `Quick
             (accepts "Bool" "main = [1, 2] == [1, 2] and [1] /= []");
-          test_case "an equality of lists is compared part by part" `Quick
-            (compares_structurally 1 "main = [1] == [1]");
+          test_case "an equality of lists" `Quick
+            (comparisons [ "== List<Int>" ] "main = [1] == [1]");
           test_case "the empty list takes the type of the other side" `Quick
             (accepts "Bool" {|main = [] == ["a"]|});
           test_case "a list meets Eq when its elements do" `Quick
@@ -12565,7 +12629,7 @@ main = f('a')|});
                ]
                greetings);
           test_case "its one comparison of a type left open" `Quick
-            (compares_structurally 1 greetings);
+            (comparisons [ "== a" ] greetings);
         ] );
       ( "main",
         [
@@ -14860,6 +14924,9 @@ main = Cli.Failure("no")|}) ]);
       ( "long programs",
         [
           test_case "many declarations" `Slow (checks_in_time many_declarations);
+          test_case "many generic uses" `Slow (checks_in_time many_instances);
+          test_case "only the last parameter varies" `Slow
+            (checks_in_time wide_instances);
           test_case "types that hold a function through one another" `Slow
             (checks_in_time chain_of_types);
         ] );

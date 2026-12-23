@@ -58,6 +58,17 @@ type binder = { spelling : string; declared_by : string option }
 (** A written variable and the function that introduced it, or [None] for a
     parameter of a declared type. *)
 
+type supply
+(** A file's supply of ordinary type variables. *)
+
+val supply : unit -> supply
+(** Start numbering variables for one check. *)
+
+type parameter = private { number : int; needs : need list }
+(** The identity and constraints of an ordinary variable. Moving a variable to
+    another level or quantifying it keeps its number. Each instantiation gets a
+    fresh number in the caller's file. *)
+
 type t =
   | Int
   | Float
@@ -77,7 +88,7 @@ type t =
 
 (** What is known about a type variable. *)
 and variable =
-  | Unsolved of int * need list
+  | Unsolved of int * parameter
       (** Nothing yet, except what it needs to be able to do. The number is its
           level: the depth of the outermost declaration that can see it. *)
   | Solved of int * t
@@ -85,12 +96,12 @@ and variable =
           shape before either is known to contain a function. *)
   | Separate of t
       (** The same shape with this occurrence's own invocation requirements. *)
-  | Rigid of binder * int * need list
+  | Rigid of binder * int * parameter
       (** A type variable written in the signature of a [fun] that is still
           being checked, by name, with the level of that [fun] and the need the
           signature states for it. It stands for any type that meets the need,
           so it matches nothing but itself. *)
-  | Quantified of binder option * need list
+  | Quantified of binder option * parameter
       (** A variable of a finished generic function, with its name if it was
           written in the signature, and what the function needs of it. It is
           never unified: every use of the function replaces it with a fresh
@@ -103,17 +114,17 @@ val list : t -> t
 (** [list element] is the type of a list of [element]s:
     [Named ("List", [ element ])]. *)
 
-val fresh : level:int -> t
-(** [fresh ~level] is a new unsolved variable, with no need. *)
+val fresh : supply -> level:int -> t
+(** [fresh supply ~level] is a new unsolved variable, with no need. *)
 
-val quantified : string -> t
-(** [quantified name] is a new quantified variable called [name], with no need:
-    a parameter of a declared type, as it appears in the types of its
+val quantified : supply -> string -> t
+(** [quantified supply name] is a new quantified variable called [name], with no
+    need: a parameter of a declared type, as it appears in the types of its
     constructors. *)
 
-val rigid : level:int -> owner:string -> string -> t
-(** [rigid ~level ~owner name] is a new rigid variable called [name] introduced
-    by [owner], with no need until {!add_need} states one. *)
+val rigid : supply -> level:int -> owner:string -> string -> t
+(** [rigid supply ~level ~owner name] is a new rigid variable called [name]
+    introduced by [owner], with no need until {!add_need} states one. *)
 
 val covers : need list -> need -> bool
 (** [covers held need] is whether a type that is known to meet [held] meets
@@ -199,19 +210,23 @@ val hold : level:int -> t -> unit
     declaration cannot be generic in, because something further out has yet to
     say what it is. *)
 
-val instantiate : level:int -> t -> t * (t * need) list
-(** [instantiate ~level ty] is [ty] with each quantified variable replaced by a
-    fresh variable at [level] with the same needs. It comes with each fresh
-    variable paired with each of its needs, in the order the variables first
-    appear in [ty]. *)
+val instantiate : supply -> level:int -> t -> t * (t * need) list
+(** [instantiate supply ~level ty] is [ty] with each quantified variable
+    replaced by a fresh variable at [level] with the same needs. It comes with
+    each fresh variable paired with each of its needs, in the order the
+    variables first appear in [ty]. *)
 
 val instance :
-  level:int -> invocation:(invocation -> invocation) -> t -> t * (t * need) list
-(** [instance ~level] gives one substitution for one use of a generic function.
-    Apply it as in {!instantiate}, giving each arrow its requirements with
-    [invocation]. Where the ordinary type is needed before all the arrows are
-    known, apply it again to the finished signature to keep the same ordinary
-    variables. *)
+  supply ->
+  level:int ->
+  invocation:(invocation -> invocation) ->
+  t ->
+  t * (t * need) list
+(** [instance supply ~level] gives one substitution for one use of a generic
+    function. Apply it as in {!instantiate}, giving each arrow its requirements
+    with [invocation]. Where the ordinary type is needed before all the arrows
+    are known, apply it again to the finished signature to keep the same
+    ordinary variables. *)
 
 val unsolved : t -> t list
 (** [unsolved ty] is the unsolved variables of [ty], in the order they first

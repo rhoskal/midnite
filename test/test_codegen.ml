@@ -1537,6 +1537,49 @@ effect Hidden = fun secret() : Int end
 saved = class|}
                  );
                ]);
+          test_case "a local call before a callback needs no wait" `Quick
+            (defines "sample"
+               {|function sample(n, observe, $handlers) {
+  return $step((function* () {
+    function inc(x) {
+      return $checked(x + 1n);
+    }
+    return $Pair.Pair(inc(n), (yield observe(n, $handlers)));
+  })());
+}
+|}
+               {|fun sample(n, observe) =
+  let fun inc(x) = x + 1 in Pair(inc(n), observe(n))
+main = 0|});
+          test_case "a pipe into a pure local can avoid a generator" `Quick
+            (defines "plain"
+               {|function plain(step, observe, $handlers) {
+  function advance(n) {
+    return $checked(step(n) + 1n);
+  }
+  return observe(advance(1n), $handlers);
+}
+|}
+               {|fun plain(step : (Int) -> Int, observe) =
+  let fun advance(n) = step(n) + 1 in 1 |> advance() |> observe()
+fun other(step, observe) =
+  let fun advance(n) = step(n) + 1 in 1 |> advance() |> observe()
+main = 0|});
+          test_case "getting a callback is immediate, calling it may wait"
+            `Quick
+            (defines "choose"
+               {|function choose(step, observe, $handlers) {
+  return $step((function* () {
+    function get() {
+      return step;
+    }
+    return observe((yield get()(1n, $handlers)), $handlers);
+  })());
+}
+|}
+               {|fun choose(step, observe) =
+  let fun get() = step in observe(get()(1))
+main = 0|});
           test_case "a local loop calls a captured pure step directly" `Quick
             (generates_checked
                {|function repeat(step, n) {
@@ -2929,6 +2972,30 @@ export { Point, flipped, main };
                {|type Point = Point(x : Float, y : Float)
 fun flipped(points) = List.map(points, fn (point) -> Point(..point, y = 0.0 -. point.y))
 main = 1|});
+          test_case "an update at the start of an arrow's condition" `Quick
+            (defines "flags"
+               {|function flags(boxes) {
+  function inc(n) {
+    return $checked(n + 1n);
+  }
+  return $List.map(boxes, (b) => ({ ...b, $0: inc(b.$0) }).$0 === 1n ? b.$1 : false);
+}
+|}
+               {|type Box = Box(value : Int, flag : Bool)
+fun flags(boxes) =
+  let fun inc(n) = n + 1 in
+  List.map(boxes, fn (b) -> if Box(..b, value = inc(b.value)).value == 1 then b.flag else False)
+main = flags([Box(value = 0, flag = True)])|});
+          test_case "an update at the start of a call for Unit" `Quick
+            (defines "once"
+               {|function once(job) {
+  ({ ...job, $1: 1n }).$0();
+  return 1n;
+}
+|}
+               {|type Job = Job(run : () -> Unit, count : Int)
+fun once(job) = let Unit = Job(..job, count = 1).run() in 1
+main = once(Job(run = fn () -> Unit, count = 0))|});
         ] );
       ( "patterns in a let",
         [

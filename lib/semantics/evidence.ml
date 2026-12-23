@@ -57,59 +57,62 @@ type argument =
       arguments : argument list;
     }
 
-type t = {
-  parameters : (Location.t * int list) list;
-  arguments : (Location.t * argument list) list;
-}
+(* A function can be called before we know which constraints it will
+   generalize. Recursive uses and captures keep this same scope. *)
+type scope = { mutable bindings : ((Types.t * need) * int) list }
+
+let scope () = { bindings = [] }
+
+type use = int
+type t = argument list array
+
+let none = 0
+let arguments (resolved : t) use = resolved.(use)
 
 type request =
   | Use of (Types.t * need) list
-  | Recursive of Location.t
+  | Recursive of scope
   | Ordering of Types.t
 
 type site = {
+  use : use;
   at : Location.t;
-  enclosing : Location.t list;
+  enclosing : scope list;
   owner : string;
   request : request;
 }
 
 type pending = {
-  bindings : (Location.t, ((Types.t * need) * int) list) Hashtbl.t;
+  mutable count : int;
   mutable next : int;
   mutable sites : site list;
 }
 
-let create () = { bindings = Hashtbl.create 16; next = 0; sites = [] }
+let create () = { count = 0; next = 0; sites = [] }
 let runtime (_, need) = need <> Eq
 
 let fresh pending =
   pending.next <- pending.next + 1;
   pending.next
 
-let bind pending at needs =
+let bind pending scope needs =
   let allocate pair = (pair, fresh pending) in
-  match List.map allocate (List.filter runtime needs) with
-  | [] -> ()
-  | bindings -> Hashtbl.add pending.bindings at bindings
+  scope.bindings <- List.map allocate (List.filter runtime needs);
+  List.map snd scope.bindings
 
 let ask pending ~enclosing ~inside at request =
   match request with
-  | Use needs when not (List.exists runtime needs) -> ()
+  | Use needs when not (List.exists runtime needs) -> none
   | _ ->
       let owner = List.hd (List.rev inside) in
-      pending.sites <- { at; enclosing; owner; request } :: pending.sites
+      let use = pending.count + 1 in
+      pending.count <- use;
+      pending.sites <- { use; at; enclosing; owner; request } :: pending.sites;
+      use
 
 let resolve pending instances ~mention =
-  let bindings at =
-    Option.value ~default:[] (Hashtbl.find_opt pending.bindings at)
-  in
-  let parameters =
-    Hashtbl.fold
-      (fun at bound all -> (at, List.map snd bound) :: all)
-      pending.bindings []
-  in
-  let supply { at; enclosing; owner; request } =
+  let resolved = Array.make (pending.count + 1) [] in
+  let supply { use; at; enclosing; owner; request } =
     let provide child (ty, need) =
       match ty with
       | Variable v -> (
@@ -121,7 +124,7 @@ let resolve pending instances ~mention =
           in
           match
             List.find_map
-              (fun scope -> List.find_map bound (bindings scope))
+              (fun scope -> List.find_map bound scope.bindings)
               enclosing
           with
           | Some id -> Bound id
@@ -167,12 +170,13 @@ let resolve pending instances ~mention =
     let needs =
       match request with
       | Use needs -> List.filter runtime needs
-      | Recursive definition -> List.map fst (bindings definition)
+      | Recursive definition -> List.map fst definition.bindings
       | Ordering ty -> (
           match Types.resolve ty with
           | Int | Float | Char | String -> []
           | _ -> [ (ty, Comparable) ])
     in
-    match needs with [] -> None | _ -> Some (at, List.map argument needs)
+    resolved.(use) <- List.map argument needs
   in
-  { parameters; arguments = List.filter_map supply (List.rev pending.sites) }
+  List.iter supply (List.rev pending.sites);
+  resolved

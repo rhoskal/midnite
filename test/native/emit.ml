@@ -16,14 +16,18 @@ let sum_to path =
   let entry = List.hd (List.rev program.modules) in
   let name = "sum_to" in
   let fn = List.find (fun d -> (Ast.decl_name d).node = name) entry.functions in
-  match (List.assoc name entry.types, fn.node) with
-  | Function ([ Int; Int ], [], Int), Function { params = [ a; b ]; body; _ } ->
-      let path, turns = Control.function_body ~name body in
+  let binding = Core.binding entry.core (Ast.decl_name fn) in
+  match (binding.typ, fn.node) with
+  | Arrow ([ Int; Int ], [], Int), Function { params = [ a; b ]; body; _ } ->
+      let path, turns =
+        Control.function_body entry.core ~self:binding.id body
+      in
       if turns = [] then failwith "expected a loop in sum_to";
-      ([ (a.name.node, "n"); (b.name.node, "total") ], path)
+      let id name = (Core.binding entry.core name).id in
+      (entry.core, [ (id a.name, "n"); (id b.name, "total") ], path)
   | _ -> failwith "expected sum_to : (Int, Int) -> Int"
 
-let emit (parameters, path) =
+let emit (core, parameters, path) =
   let temporary = ref 0 in
   let rec block indent (path : Control.t) =
     let line fmt = Printf.ksprintf (fun s -> print_endline (indent ^ s)) fmt in
@@ -31,7 +35,7 @@ let emit (parameters, path) =
        on the left must finish before the right starts. *)
     let rec value (expr : Ast.expr) =
       match expr.node with
-      | Var name -> List.assoc name.node parameters
+      | Var _ -> List.assoc (Core.reference core expr).binding.id parameters
       | Int n when n = Int64.min_int -> "INT64_MIN"
       | Int n -> Printf.sprintf "INT64_C(%Ld)" n
       | Binary (((Add | Sub | Eq) as op), left, right) ->

@@ -47,15 +47,17 @@ type argument =
       arguments : argument list;
     }  (** A declared implementation, with evidence for its own constraints. *)
 
-type t = {
-  parameters : (Location.t * int list) list;
-  arguments : (Location.t * argument list) list;
-}
-(** Implicit parameters by the location of the function name at its definition,
-    and implicit arguments by the location of each use or relational operator.
-    In [implement ... = f], the location of [f] has both: the parameters of the
-    implementation and the arguments to pass to [f]. Structural equality needs
-    no argument on the JavaScript backend. *)
+type t
+(** Evidence selected after inference. *)
+
+type use
+(** One use within a check, independent of its diagnostic location. *)
+
+val none : use
+(** A use known not to require evidence, such as a handler head. *)
+
+val arguments : t -> use -> argument list
+(** The implicit arguments supplied at this use. *)
 
 type pending
 (** Evidence to resolve once inference has settled the types in a file. *)
@@ -63,12 +65,19 @@ type pending
 val create : unit -> pending
 (** Start a file. *)
 
-val bind : pending -> Location.t -> (Types.t * Types.need) list -> unit
-(** Bind evidence for the variables generalized by this function. *)
+type scope
+
+val scope : unit -> scope
+(** Start a function or implementation. A recursive use can refer to this scope
+    before we know the function's constraints. *)
+
+val bind : pending -> scope -> (Types.t * Types.need) list -> int list
+(** Bind the generalized constraints and return the implicit parameters in
+    order. Structural equality needs no argument on the JavaScript backend. *)
 
 type request =
   | Use of (Types.t * Types.need) list
-  | Recursive of Location.t
+  | Recursive of scope
   | Ordering of Types.t
       (** Instantiation of a function, a call within an unfinished group, or a
           relational operator. An unfinished function's needs are not yet known.
@@ -76,13 +85,14 @@ type request =
 
 val ask :
   pending ->
-  enclosing:Location.t list ->
+  enclosing:scope list ->
   inside:string list ->
   Location.t ->
   request ->
-  unit
-(** Remember a use, the function scopes in which it can find evidence, and the
-    names of the enclosing declarations, innermost first. *)
+  use
+(** Remember a use, the scopes in which it can find evidence, and the names of
+    the enclosing declarations, innermost first. Keep the result at the use
+    until {!resolve}. *)
 
 val resolve :
   pending -> instance list -> mention:(string -> string -> unit) -> t
