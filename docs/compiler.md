@@ -86,9 +86,10 @@ something easier to explain, verify or optimise.
    before generating code. Then add [`--ordered`](#from-a-resolved-call-to-a-running-program).
    Which result must still be there when `sample` resumes?
 4. **What does a second target actually need?** `dune runtest test/native`
-   takes `sum_to`, `plain`, `sample` and `piped_values` through [C to native code](#native-code).
+   takes a loop and several callbacks through [C to native code](#native-code).
    Try ten million turns, checked arithmetic and two outstanding calls.
-   Interrupt one while the other still needs its closure.
+   Interrupt one while the other still needs its closure. In `nested_choices`,
+   what must survive if the innermost call waits?
 5. **Can the same model run an application?** Try shared data and closures,
    then waiting and cancellation under [simulated time](language.md#simulated-time).
    Run `midnite test test/http.t --filter ConcurrencyTest` before taking on
@@ -275,6 +276,8 @@ Two tests ask different questions:
   with only its captures and inputs, discards everything but the reported
   locals at each possible wait, then checks every subsequent read. It checks
   both arms of a choice, even in examples that never take one of them.
+  That's a check for missing inputs, not unnecessary ones. In [the `before` example](../test/core/run.t)
+  we also check that neither the list nor its head survives the wait in `find`.
 - Can those inputs produce the **right answer**? A [test interpreter](../test/ordered_eval.ml)
   runs the same evaluation tests directly from Ordered. It rebuilds the
   environment from the reported inputs before entering every call that
@@ -284,9 +287,12 @@ Two tests ask different questions:
   These are single-job tests: `pause` answers immediately here, not on a
   scheduler.
 
-The [native experiments](#native-code) with waits are still straight-line
-code. Try `nested_choices` next: can we emit the outer pair just once,
-without introducing **static single assignment (SSA)** with block parameters?
+In `nested_choices`, `note(2)` finishes the inner block. If it waits,
+we need `x` for the inner pair and `y` for the outer one. We don't need
+`note` or either test again. The [native experiment](#native-code) emits the
+outer pair once. It names the point where the paths meet in C, without
+needing explicit jumps or **static single assignment (SSA)** with block
+parameters in Ordered.
 
 ## Generic code
 
@@ -402,6 +408,7 @@ _build/default/test/native/plain                  # 8
 _build/default/test/native/sample
 _build/default/test/native/sample_opt overflow    # no call to observe
 _build/default/test/native/piped_values
+_build/default/test/native/paths | uniq -c        # schedules per trace and answer
 ```
 
 In [`sum_to`](../test/cli.t/loop.nite) both arguments read the **old** `n`.
@@ -410,11 +417,22 @@ either result. The [driver](../test/native/driver.c) tests the loop even at
 `-O0` with sibling-call elimination disabled. The [same tests](../test/native/run.t)
 run at `-O2`, including overflow checks with Clang/GCC builtins.
 
-The [same straight-line emitter](../test/native/emit_calls.ml) handles three
-other examples. It emits a C function for each local function and each
-`resume`. The latter takes the saved locals and one new argument, the
-answer. Continue there immediately or attach that work to a wait, after the
-callee's own unfinished work.
+The [callback emitter](../test/native/emit_calls.ml) keeps entry and
+resumption in the same C body. It uses local labels:
+
+- **At a choice**: skip the first arm if the test is false. Lay out the two
+  arms one after the other. A long chain of choices can nest in either arm
+  without hitting the C compiler's nesting limit.
+- **After a call with work left**: an immediate answer falls through. Only
+  a wait adds a frame behind the callee's frames. On resumption the same
+  function restores the saved inputs, puts the answer in the same local
+  and jumps past the call, even inside a branch.
+- **After a block**: every exit assigns the block's result. An early exit
+  jumps to the code the last exit falls into. There's no new invocation,
+  no frame for the block and no need to nest the rest of a long `let` one
+  level deeper for each `<-`.
+
+Compare these [evaluation examples](../test/Language/Evaluation.nite):
 
 - `plain` passes a plain callback to a general entry twice. C can't rely on
   JavaScript ignoring extra arguments. The two entries have different
@@ -427,14 +445,45 @@ callee's own unfinished work.
   `note`. That new closure then survives both argument calls. The
   [driver](../test/native/piped.c) tries all eight combinations of immediate
   and delayed answers, interleaves two invocations and cancels at each wait.
-  Even when the same invocation is waiting again, a duplicate reply to an
-  earlier call must do nothing.
+  An old ticket must do nothing, even when a new invocation is waiting in
+  the same storage after cancellation.
+- The [branch tests](../test/native/paths.c) try every combination on each
+  path. In `nested_choices` there's just one unfinished caller even inside
+  both blocks. In `nested_argument` both failures and success reach one
+  copy of `note(5)`. The success types differ, but this tagged `Err` has
+  the same representation at both destinations.
+- In `pending_caller`, let `pick` wait **again** before its caller can run.
+  `note(2) + 10` needs a continuation with no locals. The other arm can
+  forward the wait in `note(3)`. Both must keep the outer caller with `x`.
+
+In the [nested request test](../test/native/request.nite), two callers wait
+at the same site in the same function. The driver supplies a different
+handler context to each. The inner `finish` must see the inner context,
+then the outer `finish` must see the outer one. The experiment doesn't yet
+install a Midnite `handle` in native code.
 
 The [test storage](../test/native/calls.h) is bounded for these examples.
 The driver keeps it alive through the last possible reply. Cancellation
 here just discards pending work: no children, cleanup or external resources.
 This doesn't settle a calling convention, general storage reclamation or
 how to unwind a running job.
+
+Measure the machine stack **while running** separately from what's saved
+**while waiting**. Try `x1 = f(x0)`, `x2 = f(x1)` and so on, returning the
+last answer. At most `f` needs saving across a call. The emitter reuses one
+argument array: callees borrow it until they return, closures and suspended
+callers copy what they need. But the representation of the **result** also
+matters. For the experiment's 32-byte `Value`, Clang on arm64 at `-O2`
+copied each call's result to a different place on the stack. In a probe
+with the same generated function but a 16-byte answer returned in registers,
+the stack estimate (`-fstack-usage`) stayed flat as the chain grew. Counting
+names alone doesn't tell us the cost.
+
+Now change the program to sum **all** the answers at the end. This version
+quickly exceeds the driver's storage, but we can still measure the emitted
+code. Even though liveness shares sets, writing a separate save and restore
+for every live name at every site produces quadratic C. Can we give shared
+inputs stable places without retaining dead values?
 
 Generated C is one inexpensive way to try the model. Compare [Cranelift](https://cranelift.dev/)
 or [QBE](https://c9x.me/compile/) for fast builds,
@@ -457,7 +506,9 @@ code after the choice occurs only once, copying its live set at every join
 costs quadratic space. Nor should we rebuild the union at every wait:
 try keeping even-numbered locals for the outer computation and consuming
 odd-numbered ones inside the block. Extend the full live set incrementally
-for waits, and track the inputs of the arms separately for joins.
+for waits, and track the inputs of the arms separately for joins. Try
+nesting the growing computation in the `then` arm as well as the `else`
+arm: always rebuilding the same side can reintroduce the quadratic cost.
 
 Measure what a checked file retains separately from what checking allocates.
 At each level of `Pair(v, v)` the two parts can [share one frozen type](../test/test_core.ml).
