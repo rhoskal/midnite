@@ -98,6 +98,22 @@ main = 0|}
       | _ -> fail "expected Pair")
   | _ -> fail "expected a local function"
 
+let function_value () =
+  let file =
+    entry
+      {|fun apply(g, x) = g(x) + 1
+fun inc(n) = n + 1
+general : ((Int) -> Int, Int) -> Int = apply
+fun one() = general(inc, 1)
+main = one()|}
+  in
+  let use, call = named file.core (Ast.decl_body (fn file "one")) in
+  check bool "a value with a pure arrow" true
+    (use.binding.kind = Value
+    && use.typ = Arrow ([ Arrow ([ Int ], [], Int); Int ], [], Int));
+  check bool "assigning apply doesn't change its calling convention" true
+    call.handlers
+
 let aliases () =
   let files =
     program
@@ -411,6 +427,8 @@ let () =
         [
           test_case "same name, different captures" `Quick locals;
           test_case "one definition, different instances" `Quick instances;
+          test_case "a general function in a top-level value" `Quick
+            function_value;
           test_case "aliases and handler heads" `Quick aliases;
           test_case "a parenthesized constrained callee" `Quick evidence;
           test_case "one span, two orders" `Quick orders;

@@ -224,7 +224,13 @@ let finish ~owner ~known_as ~pure:immediate pending =
   let declare copy ((name : string Ast.located), kind, ty, parameters) =
     let id = { owner; index = Names.length file.bindings } in
     let location = name.location in
-    let invocation = if Names.mem immediate name then pure else general in
+    let invocation =
+      match kind with
+      (* A value with a pure arrow can hold a general implementation. *)
+      | Value | Operation _ -> general
+      | Function | Foreign _ ->
+          if Names.mem immediate name then pure else general
+    in
     Names.add file.bindings name
       {
         id;

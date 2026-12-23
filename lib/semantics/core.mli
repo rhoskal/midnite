@@ -106,9 +106,10 @@ val type_of : t -> Ast.expr -> ty
     function returned by a call is not the type of its callee. *)
 
 val callee : t -> Ast.expr -> target * invocation
-(** Pass the callee, not the entire call. A call through a computed value or a
-    parameter is conservative. For a named [fun], use the contract of the
-    definition, never just the requirements of one instantiation. *)
+(** Pass the callee, not the entire call. A call through a value, even a
+    top-level one with a pure arrow, uses the general convention. For a named
+    [fun], use the contract of the definition, never just the requirements of
+    one instantiation. *)
 
 (** {1 During checking} *)
 
