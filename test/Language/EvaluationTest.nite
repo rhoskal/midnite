@@ -7,10 +7,17 @@ module Language.EvaluationTest exposing
     , direct
     , fallible_argument
     , loop
+    , nested_choices
+    , nested_inner_failure
+    , nested_outer_failure
+    , nested_success
     , options
     , ordered
     , parts
+    , patterns
     , piped
+    , piped_values
+    , plain
     , results
     , sample
     , searches
@@ -95,6 +102,17 @@ fun piped() =
     texts(Example.piped, ~expected = callee_first)
 
 
+fun piped_values() =
+    texts(
+        fn (note) -> Example.piped_values(fn (text) -> note(text) <> "!"),
+        ~expected =
+            Trace(
+                calls = ["first", "input", "extra"],
+                answer = Pair("first!", Pair("input!", "extra!"))
+            )
+    )
+
+
 fun ordered() =
     texts(Example.ordered, ~expected = callee_first)
 
@@ -141,11 +159,29 @@ fun branches() =
     numbers(Example.branches, ~expected = Trace(calls = [1, 3, 5, 7], answer = 7))
 
 
+fun patterns() =
+    numbers(
+        Example.patterns,
+        ~expected = Trace(calls = [1, 2, 3, -1], answer = Pair(-1, [3]))
+    )
+
+
+fun nested_choices() =
+    numbers(
+        fn (note) -> Example.nested_choices(note, 5, 6),
+        ~expected = Trace(calls = [0, 1, 2], answer = Pair(Pair(2, 5), 6))
+    )
+
+
 fun sample() =
     numbers(
-        fn (observe) -> Example.sample(41, observe),
-        ~expected = Trace(calls = [41], answer = Pair(42, 41))
+        fn (note) -> Example.sample(41, fn (n) -> note(n) + 2),
+        ~expected = Trace(calls = [41], answer = Pair(42, 43))
     )
+
+
+fun plain() =
+    Test.equal(Example.plain(1), ~expected = 8)
 
 
 fun callbacks() =
@@ -178,6 +214,43 @@ fun fallible_argument() =
     numbers(
         Example.fallible_argument,
         ~expected = Trace(calls = [1, 3], answer = Pair(Err(1), 3))
+    )
+
+
+fun nested(stop, ~expected) =
+    let
+        fun run(note) =
+            let
+                fun step(n) =
+                    let
+                        value = note(n)
+                    in
+                    if value == stop then
+                        Err(value)
+                    else
+                        Ok(value)
+            in
+            Example.nested_argument(step, note)
+    in
+    numbers(run, ~expected)
+
+
+fun nested_outer_failure() =
+    nested(1, ~expected = Trace(calls = [1, 5], answer = Pair(Err(1), 5)))
+
+
+fun nested_inner_failure() =
+    nested(
+        2,
+        ~expected = Trace(calls = [1, 2, 4, 5], answer = Pair(Ok(Pair(Err(2), 4)), 5))
+    )
+
+
+fun nested_success() =
+    nested(
+        0,
+        ~expected =
+            Trace(calls = [1, 2, 3, 4, 5], answer = Pair(Ok(Pair(Ok(True), 4)), 5))
     )
 
 

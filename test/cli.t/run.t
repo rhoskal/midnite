@@ -176,8 +176,9 @@ Language.EvaluationTest. The caller doesn't supply any handlers itself.
   $ node --input-type=module -e '
   > import * as examples from "./evaluation.mjs";
   > const calls = [
-  >   "direct", "piped", "ordered", "bound", "chain", "parts", "update", "branches",
-  >   "callbacks", "searches", "options", "results", "fallible_argument", "loop"
+  >   "direct", "piped", "piped_values", "ordered", "bound", "chain", "parts",
+  >   "update", "branches", "patterns", "callbacks", "searches", "options",
+  >   "results", "fallible_argument", "loop"
   > ];
   > for (const name of calls) {
   >   const seen = [];
@@ -187,12 +188,14 @@ Language.EvaluationTest. The caller doesn't supply any handlers itself.
   > '
   direct: first, input, extra, call first
   piped: first, input, extra, call first
+  piped_values: first, input, extra
   ordered: first, input, extra, call first
   bound: input, first, extra, call first
   chain: second, first, input, a, call first, b, call second
   parts: 1, 2, 3, 4, 5, 6, 7
   update: 1, 2, 3, 4, 5
   branches: 1, 3, 5, 7
+  patterns: 1, 2, 3, -1
   callbacks: 1, 2, 3, 4, 5, 6, 1, 2, 4, 6, 5
   searches: 1, 2, 4, 6, 7
   options: 1, 2

@@ -1949,7 +1949,8 @@ let bind_name ?parameters ?defined_at (env : env) (name : string Ast.located)
   }
 
 let declare_value env (name : string Ast.located) ty =
-  if name.node <> Ast.unused then Core.define env.core name Value ty;
+  if name.node <> Ast.unused then
+    Core.define ~scope:Lexical env.core name Value ty;
   Occurrences.declare env.modules.occurrences name ~typ:ty
 
 let bind ?parameters ?defined_at env (name : string Ast.located) ty origin =
@@ -5429,8 +5430,9 @@ and check_functions env (declarations : Ast.decl list) : env =
       let typ = body_type fn in
       let asked = Types.needs ~above:env.level typ in
       let parameters = Evidence.bind env.evidence fn.scope asked in
-      Core.define ~parameters env.core fn.name Function typ;
-      if env.level > 0 && Occurrences.enabled env.modules.occurrences then
+      let scope = if env.level = 0 then Core.Top_level else Core.Lexical in
+      Core.define ~scope ~parameters env.core fn.name Function typ;
+      if scope = Lexical && Occurrences.enabled env.modules.occurrences then
         Occurrences.record env.modules.occurrences fn.name ~typ
           ~obligations:(At (fn.name.location, asked))
           (Binding fn.name.location))
@@ -5800,7 +5802,7 @@ let check_group env (group : Ast.decl list) : env =
                  name.node)
       in
       if env.modules.example_of = None then
-        Core.define env.core name Value (Effects.typ scheme);
+        Core.define ~scope:Top_level env.core name Value (Effects.typ scheme);
       bind_name { env with effects = parent } name (Value scheme) Stated
   | functions ->
       if List.exists is_value functions then
@@ -7120,7 +7122,7 @@ let declare_capability (program : Ast.program) (env : env)
   let parameters =
     Evidence.bind env.evidence (Evidence.scope ()) (Types.needs ty)
   in
-  Core.define ~parameters env.core member.name Function ty;
+  Core.define ~scope:Top_level ~parameters env.core member.name Function ty;
   let env =
     bind env member.name ty Stated ~parameters:(parameters_of member.params)
   in
@@ -7421,7 +7423,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
                   (fun (p : Ast.param) typ -> declare_value env p.name typ)
                   foreign.params params
             | _ -> assert false);
-            Core.define env.core foreign.name
+            Core.define ~scope:Top_level env.core foreign.name
               (Foreign (List.length foreign.params))
               (Effects.typ ty);
             bind_name env foreign.name (Value ty) Stated
@@ -7453,7 +7455,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
             in
             let params = List.map Option.get params
             and result = Option.get result in
-            Core.define with_foreign.core op.name
+            Core.define ~scope:Top_level with_foreign.core op.name
               (Operation { group = full_name; slot })
               (Function (params, invocation, result));
             (op, params, invocation, result))
@@ -8697,7 +8699,8 @@ let check_examples ?(occurrences = false) ~library (program : program)
      never checked: its body has been, as an example or as a part of one. *)
   let thunk (env : env) result name (body : Ast.expr) : Ast.decl =
     let name = Ast.mk body.location name in
-    Core.define env.core name Function (Function ([], pure, result));
+    Core.define ~scope:Top_level env.core name Function
+      (Function ([], pure, result));
     Ast.mk body.location
       (Ast.Function
          {

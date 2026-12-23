@@ -7,7 +7,28 @@
  (action
   (with-stdout-to
    %{target}
-   (run ./emit.exe %{dep:../cli.t/loop.nite}))))
+   (run ./emit.exe %{dep:../cli.t/loop.nite} sum_to))))
+
+(rule
+ (target plain.inc)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ./emit.exe %{dep:../Language/Evaluation.nite} plain))))
+
+(rule
+ (target sample.inc)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ./emit.exe %{dep:../Language/Evaluation.nite} sample))))
+
+(rule
+ (target piped_values.inc)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ./emit.exe %{dep:../Language/Evaluation.nite} piped_values))))
 
 ; Use the project's C compiler, but don't rely on it to turn recursion into a loop.
 
@@ -29,5 +50,49 @@
  (action
   (run %{cc} -std=c11 -O2 %{dep:sum_to.c} %{dep:driver.c} -o %{target})))
 
+(rule
+ (target plain)
+ (deps plain.inc calls.h)
+ (action
+  (run %{cc} -std=c11 -O0 %{dep:plain.c} -o %{target})))
+
+(rule
+ (target plain_opt)
+ (deps plain.inc calls.h)
+ (action
+  (run %{cc} -std=c11 -O2 %{dep:plain.c} -o %{target})))
+
+(rule
+ (target sample)
+ (deps sample.inc calls.h)
+ (action
+  (run %{cc} -std=c11 -O0 %{dep:observe.c} -o %{target})))
+
+(rule
+ (target sample_opt)
+ (deps sample.inc calls.h)
+ (action
+  (run %{cc} -std=c11 -O2 %{dep:observe.c} -o %{target})))
+
+(rule
+ (target piped_values)
+ (deps piped_values.inc calls.h)
+ (action
+  (run %{cc} -std=c11 -O0 %{dep:piped.c} -o %{target})))
+
+(rule
+ (target piped_values_opt)
+ (deps piped_values.inc calls.h)
+ (action
+  (run %{cc} -std=c11 -O2 %{dep:piped.c} -o %{target})))
+
 (cram
- (deps sum_to sum_to_opt))
+ (deps
+  sum_to
+  sum_to_opt
+  plain
+  plain_opt
+  sample
+  sample_opt
+  piped_values
+  piped_values_opt))

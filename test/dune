@@ -33,6 +33,21 @@
  (deps Language/Evaluation.nite))
 
 (test
+ (name test_ordered)
+ (modules test_ordered ordered_eval)
+ (libraries common frontend semantics docs standard_library alcotest)
+ (deps
+  Language/Evaluation.nite
+  Language/EvaluationTest.nite
+  cli.t/evidence/Codec.nite
+  cli.t/evidence/functions.nite
+  cli.t/loop.nite
+  cli.t/tasks/state.nite
+  http.t/src/Reservations.nite
+  http.t/test/Requests.nite
+  http.t/test/ConcurrencyTest.nite))
+
+(test
  (name test_analysis)
  (modules test_analysis)
  (libraries common frontend semantics editor standard_library alcotest)
