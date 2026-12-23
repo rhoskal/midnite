@@ -75,13 +75,13 @@ something easier to explain, verify or optimise.
 1. **Can Midnite detect a change in order across a wait?** Run
    `midnite test test/Language`. [Each test](../test/Language/EvaluationTest.nite)
    checks both immediate answers and a yield at every operation against a
-   fixed trace. Both runs could otherwise agree on a wrong order. The
+   fixed trace and result. Both runs could agree on a wrong order. The
    [CLI test](../test/cli.t/run.t) separately checks JavaScript callbacks.
 2. **Where does execution continue?** Compare `direct`, `piped` and `bound`
    with the steps in `ordered`. Then try `fallible_argument`: the failed
    [`<-`](language.md#fallible-bindings) skips the rest of the nearest `let`,
-   but the next argument still runs. Can we show both the order and the
-   exit from that block before generating code?
+   but the next argument still runs. The trace `[1, 3]` alone wouldn't tell
+   us whether `Pair` got the right error. The answer is `Pair(Err(1), 3)`.
 3. **What does a second target actually need?** Try just `sum_to` from
    [the loop tests](../test/cli.t/loop.nite) with checked arithmetic. Test
    overflow as well as ten million turns. Compare results and failures, not
@@ -97,9 +97,34 @@ Today [`Type_checker.checked`](../lib/semantics/type_checker.mli) keeps source
 syntax alongside facts such as field positions and selected implementations.
 For a pipe, [`Ast.children`](../lib/frontend/ast.mli) visits the input first
 as written. `Ast.call_inputs` gives the callee first as evaluated. These
-are two views of the same expressions, not two copies of the program. A
-single call doesn't tell us where to resume after a wait or a failed step.
-One possible division of work:
+are two views of the same expressions, not two copies of the program.
+
+[`Control`](../lib/semantics/control.mli) follows just the paths that give
+an answer to **the same place**. In `fallible_argument` both exits from
+the first argument lead to `note(3)`, not to the caller. We can make
+that explicit in Midnite:
+
+```midnite
+let
+    first =
+        match Err(note(1)) with
+        | Err(e) -> Err(e)
+        | Ok(n) -> let next = note(n + 1) in Ok(note(next + 1))
+        end
+in
+Pair(first, note(3))
+```
+
+Keep `note(3)` in one place. A backend can use a block that produces a
+value (today's JavaScript uses a local function) or name the point where
+the paths meet and pass `first` to it. A final call after `in` can start
+another turn of the enclosing loop only if that `let` itself gives the
+function's answer. A call on the right of `<-` still needs testing. The
+[control tests](../test/test_control.ml) inspect this distinction before
+generating code.
+
+This doesn't yet name intermediate answers or say which ones must survive
+a wait. One possible division of work:
 
 ```text
 checked source → resolved operations → ordered computations

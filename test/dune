@@ -25,6 +25,12 @@
   %{project_root}/docs/library/dune))
 
 (test
+ (name test_control)
+ (modules test_control)
+ (libraries common frontend semantics standard_library alcotest)
+ (deps Language/Evaluation.nite))
+
+(test
  (name test_analysis)
  (modules test_analysis)
  (libraries common frontend semantics editor standard_library alcotest)
