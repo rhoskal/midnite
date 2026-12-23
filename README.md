@@ -26,6 +26,9 @@ should also be the easiest to change and test.
   You can even test deadlines with [simulated time](docs/language.md#simulated-time).
   `midnite test` runs [test modules](docs/language.md#tests) in `test/` and
   the examples in your documentation.
+- **Test a server without starting one.** Pass requests straight to an
+  [HTTP application](docs/language.md#http-servers). The [reservations tests](test/http.t/test/ConcurrencyTest.nite)
+  check which claim wins and what happens when the caller goes away.
 
 [Language reference](docs/language.md) · [Standard library](docs/library/index.md) ·
 [Design notes](docs/decisions.md)
@@ -56,6 +59,8 @@ and [file permissions](docs/language.md#files-and-permissions).
   sets its own seed and sample count, so `--exact` replays the same cases.
 - `just run test --library` runs the examples in the standard library's docs.
 - `just run test test/testing.t --verbose` runs the [sample timer's tests](test/testing.t/test/Integration/CommandTest.nite).
+- `just run test test/http.t` tests the [reservations API](test/http.t/src/Reservations.nite).
+  `just run run test/http.t/src/Main.nite --allow-listen=127.0.0.1:8080` serves it on loopback.
 
 ### Editor setup
 

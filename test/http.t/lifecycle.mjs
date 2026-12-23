@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { get, grant, head, peer, post, response, run, send, server, withPort } from "./client.mjs";
+
+const live = "test/Live.nite";
+const hold = (port, id) => peer(port, head("GET", `/hold/${id}`));
+
+// The type requires Listen but no listener owns the shutdown yet. Cancel
+// the action, including its sleep, without starting the server afterwards.
+await run(live, [grant, "--", "startup"], async ({ expect, stop }) => {
+  await expect("sleeping");
+  stop();
+  await expect("stopped");
+});
+
+// An active server returns normally on TERM. Its enclosing Task.race
+// cancels and joins the other job before the command continues.
+await server(live, ["background"], async (_, { expect, stop }) => {
+  await expect("sleeping");
+  stop();
+  await expect("stopped");
+  await expect("joined");
+});
+
+// Kill only the grant holder. The runner must notice EOF, cancel the
+// root and release the port. SIGKILL prevents the command cleaning its files.
+const scratch = mkdtempSync(join(tmpdir(), "midnite-parent-"));
+try {
+  await server(live, ["background"], async (port, { expect, stop }) => {
+    await expect("sleeping");
+    assert.equal((await get(port, "/env")).status, 200);
+    stop("SIGKILL");
+    await expect("stopped");
+  }, { status: null, signal: "SIGKILL", env: { TMPDIR: scratch } });
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}
+
+await server(live, [], async (port, { expect, resume, stop }) => {
+  assert.equal((await get(port, "/env")).body, "denied");
+  // Extra input after commit is not a disconnect. Witness the claim on a
+  // second connection before letting the first request send its reply.
+  const claim = JSON.stringify({ seat: "A3", name: "Ada" });
+  const extra = await peer(port, post(claim, "/after/reservations"));
+  await expect("after");
+  extra.socket.write("\r\n");
+  assert.equal((await get(port, "/reservations/A3")).body, claim);
+  resume();
+  await expect("released after");
+  const created = response(await extra.read());
+  assert.equal(created.status, 201);
+  assert.equal(created.body, claim);
+  // Gates are in a forwarding handler either side of the *real* claim.
+  // A reset, unlike a read-side FIN, unambiguously loses the response.
+  for (const [cut, seat, status] of [["before", "A1", 201], ["after", "A2", 409]]) {
+    const body = name => JSON.stringify({ seat, name });
+    const pending = await peer(port, post(body("Ada"), `/${cut}/reservations`));
+    await expect(cut);
+    const lookup = `/reservations/${seat}`;
+    assert.equal((await get(port, lookup)).status, cut === "before" ? 404 : 200);
+    pending.socket.resetAndDestroy();
+    await expect("released " + cut);
+    assert.equal(await pending.read(), "");
+    assert.equal((await send(port, post(body("Bea")))).status, status);
+    assert.equal((await get(port, lookup)).body, body(status === 201 ? "Bea" : "Ada"));
+  }
+  const first = await hold(port, "one");
+  await expect("waiting one");
+  const second = await hold(port, "two");
+  await expect("waiting two");
+  assert.equal((await get(port, "/env")).status, 503);
+  resume();
+  await expect("released one");
+  assert.equal(response(await first.read()).body, "one");
+  assert.equal((await get(port, "/env")).status, 200);
+  resume();
+  await expect("released two");
+  assert.equal(response(await second.read()).body, "two");
+  stop();
+  await expect("joined");
+});
+
+// Timeout sends a fixed answer but the *job* retains the only slot while
+// its cleanup is suspended. An ungranted file write remains denied.
+await server(live, ["timeout"], async (port, { expect, resume, stop }) => {
+  const waiting = await peer(port, head("GET", "/blocked"));
+  await expect("active");
+  assert.equal(response(await waiting.read()).status, 503);
+  await expect("cleaning");
+  assert.equal((await get(port, "/env")).status, 503);
+  resume();
+  await expect("denied");
+  assert.equal((await get(port, "/env")).body, "granted");
+  stop();
+  await expect("joined");
+}, {}, ["--allow-env=MIDNITE_LISTEN_TEST"]);
+
+// Whole-group TERM can also be forwarded by the command. Abandon the
+// partial upload, finish the admitted request and don't reopen on return.
+await server(live, ["restart"], async (port, { expect, resume, group }) => {
+  const active = await hold(port, "drain");
+  await expect("waiting drain");
+  const idle = await peer(port, head("POST", "/", "Expect: 100-continue\r\nContent-Length: 10\r\n"));
+  await idle.continued();
+  group("SIGTERM");
+  assert.equal(await idle.read(), "");
+  await assert.rejects(get(port, "/"), { code: "ECONNREFUSED" });
+  resume();
+  await expect("released drain");
+  assert.equal(response(await active.read()).body, "drain");
+  await expect("joined");
+});
+
+await server(live, ["grace"], async (port, { expect, stop }) => {
+  const client = await hold(port, "grace");
+  await expect("waiting grace");
+  stop();
+  assert.equal(await client.read(), "");
+  await expect("released grace");
+}, { status: 1, error: "HTTP server ran out of time to finish active requests" });
+
+// Losing an enclosing Task.race, a terminal interrupt and a forced stop.
+// The admission gate must close *before* cleanup tries to read from stdin.
+for (const mode of ["race", "interrupt", "draining", "force"]) {
+  const race = mode === "race";
+  assert.equal(existsSync("cleanup"), false);
+  await server(live, [mode], async (port, { expect, resume, group, stop }) => {
+    if (race) await expect("cancel gate");
+    const client = await peer(port, head("GET", "/blocked"));
+    await expect("active");
+    if (mode === "draining") {
+      const upload = await peer(port, head("POST", "/", "Content-Length: 2\r\nExpect: 100-continue\r\n"));
+      await upload.continued();
+      stop();
+      assert.equal(await upload.read(), "");
+    }
+    if (race) resume();
+    else if (mode === "force") group("SIGINT");
+    else stop("SIGINT");
+    await expect("cleaning");
+    assert.equal(await client.read(), "");
+    await assert.rejects(get(port, "/"), { code: "ECONNREFUSED" });
+    if (mode === "force") return stop("SIGINT");
+    resume();
+    await expect("saved");
+    if (race) await expect("joined");
+  }, {status: race ? 0 : 130}, ["--allow-write=cleanup"]);
+  if (mode === "force") {
+    assert.equal(existsSync("cleanup"), false);
+  } else {
+    assert.equal(readFileSync("cleanup", "utf8"), "released");
+    unlinkSync("cleanup");
+  }
+}
+
+// Defects cancel peers, run cleanup and fail the command, not an HTTP 500.
+await server(live, [], async (port, { expect, out }) => {
+  const slow = await hold(port, "peer");
+  await expect("waiting peer");
+  const broken = await peer(port, head("GET", "/fail"));
+  assert.equal(await broken.read(), "");
+  assert.equal(await slow.read(), "");
+  assert.deepEqual([await out(), await out()].sort(), ["failed", "released peer"]);
+}, { status: 123, error: "runtime error: division by zero\nmidnite: the program exited with code 1" });
+
+// Cancel with authorization in flight. No late bind or readiness message.
+await run("test/Starts.nite", [grant, "--", "cancel"], () => {});
+
+const ports = [];
+await run("test/Starts.nite", [grant, "--", "many"], async ({ ready, expect, stop }) => {
+  for (let i = 0; i < 4; i++) ports.push(await ready());
+  await expect("limit");
+  assert.equal(new Set(ports).size, 4);
+  for (const port of ports) assert.equal((await get(port, "/")).body, "yes");
+  stop();
+});
+for (const port of ports) await withPort(() => {}, port);

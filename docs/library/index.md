@@ -10,6 +10,8 @@
 - [File](File.md): Directories and UTF-8 text files.
 - [Float](Float.md): A `Float` as a value of another type: an `Int` or a `String`.
 - [Function](Function.md): Functions to pass to other functions.
+- [Http](Http.md): Requests and responses as values (experimental).
+- [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).
 - [Int](Int.md): An `Int` as a value of another type: a `Float`, a `String` or a `Char`.
 - [Json](Json.md): Read and write JSON without rounding numbers or merging object members (experimental).
 - [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).

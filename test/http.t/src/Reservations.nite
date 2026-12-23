@@ -1,0 +1,212 @@
+module Reservations exposing
+    ( Claim(..)
+    , Reservation
+    , Seat
+    , Seats(..)
+    , StoreError(..)
+    , memory
+    , respond
+    )
+
+import Http
+import Json
+import Json.Decode as Decode
+import Map
+
+
+type Seat = Seat(String)
+
+
+type Reservation = Reservation(seat : Seat, name : String)
+
+
+type Claim =
+    | Reserved
+    | Taken
+
+
+type StoreError =
+    | Unavailable
+    | OutcomeUnknown
+
+
+effect Seats =
+    fun reserve(reservation : Reservation) : Result<Claim, StoreError>
+
+    fun occupant(seat : Seat) : Result<Option<Reservation>, StoreError>
+end
+
+
+# Install this once around the server. Check and insert in one turn.
+fun memory(job : () uses Seats, e -> a) uses e : a =
+    let
+        Pair(answer, _) =
+            handle job() with seats = Map.empty()
+            | reserve(item) ->
+                let
+                    Seat(key) = item.seat
+                in
+                if Map.contains?(seats, ~key) then
+                    Pair(Ok(Taken), seats)
+                else
+                    Pair(Ok(Reserved), Map.insert(seats, ~key, ~value = item))
+            | occupant(place) ->
+                let
+                    Seat(key) = place
+                in
+                Pair(Ok(Map.get(seats, ~key)), seats)
+            end
+    in
+    answer
+
+
+fun parse_seat(label) =
+    match String.to_list(label) with
+    | ['A', digit] ->
+        if '1' <= digit and digit <= '9' then
+            Some(Seat(label))
+        else
+            None
+    | _ -> None
+    end
+
+
+fun read_seat(value) =
+    let
+        Ok(label) <- Decode.text(value)
+    in
+    match parse_seat(label) with
+    | Some(valid) -> Ok(valid)
+    | None -> Decode.expected("a seat from A1 to A9")
+    end
+
+
+fun read_name(value) =
+    let
+        Ok(name) <- Decode.text(value)
+        trimmed = String.trim(name)
+
+        fun printable?(c) =
+            ' ' <= c and (c < '\u{7F}' or '\u{9F}' < c)
+    in
+    if
+        String.length(name) <= 80
+            and trimmed /= ""
+            and (
+                name
+                |> String.to_list()
+                |> List.all?(printable?)
+            )
+    then
+        Ok(trimmed)
+    else
+        Decode.expected("a nonblank name of up to 80 characters")
+
+
+fun read(value) =
+    let
+        Ok(fields) <- Decode.fields(value)
+        Ok(place) <- Decode.required(fields, "seat", read_seat)
+        Ok(name) <- Decode.required(fields, "name", read_name)
+    in
+    Ok(Reservation(seat = place, name))
+
+
+fun details(item, ~status) =
+    let
+        Seat(label) = item.seat
+    in
+    Json.Object([Pair("seat", Json.Text(label)), Pair("name", Json.Text(item.name))])
+    |> Http.json(~status)
+
+
+fun problem(status, code) =
+    Http.json(Json.Object([Pair("error", Json.Text(code))]), ~status)
+
+
+fun failed(error) =
+    match error with
+    | Unavailable -> problem(Http.ServiceUnavailable, "store_unavailable")
+    | OutcomeUnknown -> problem(Http.ServiceUnavailable, "outcome_unknown")
+    end
+
+
+fun with_header(response, ~name, ~value) =
+    match Http.with_header(response, ~name, ~value) with
+    | Ok(updated) -> updated
+    | Err(_) -> problem(Http.InternalServerError, "internal_error")
+    end
+
+
+fun json?(headers) =
+    match Http.values(headers, ~name = "content-type") with
+    | [value] ->
+        match
+            String.to_lower(value)
+            |> String.split(~separator = ";")
+            |> List.map(String.trim)
+        with
+        | ["application/json"] -> True
+        | ["application/json", parameter] ->
+            parameter == "charset=utf-8" or parameter == "charset=\"utf-8\""
+        | _ -> False
+        end
+    | _ -> False
+    end
+
+
+fun create(request : Http.Request) =
+    if not json?(request.headers) then
+        problem(Http.UnsupportedMediaType, "unsupported_media_type")
+    else
+        match Decode.parse(request.body, read) with
+        | Err(Decode.Syntax(_)) -> problem(Http.BadRequest, "invalid_json")
+        | Err(_) -> problem(Http.BadRequest, "invalid_reservation")
+        | Ok(item) ->
+            match reserve(item) with
+            | Err(error) -> failed(error)
+            | Ok(Taken) -> problem(Http.Conflict, "seat_taken")
+            | Ok(Reserved) ->
+                let
+                    Seat(label) = item.seat
+                in
+                details(item, ~status = Http.Created)
+                |> with_header(~name = "Location", ~value = "/reservations/" <> label)
+            end
+        end
+
+
+missing = problem(Http.NotFound, "not_found")
+
+
+fun wrong_method(allowed) =
+    problem(Http.MethodNotAllowed, "method_not_allowed")
+    |> with_header(~name = "Allow", ~value = allowed)
+
+
+fun find(place) =
+    match occupant(place) with
+    | Err(error) -> failed(error)
+    | Ok(None) -> missing
+    | Ok(Some(item)) -> details(item, ~status = Http.Success)
+    end
+
+
+fun respond(request : Http.Request) =
+    match request.path with
+    | ["reservations"] ->
+        if request.method == Http.Post then
+            create(request)
+        else
+            wrong_method("POST")
+    | ["reservations", label] ->
+        match parse_seat(label) with
+        | None -> missing
+        | Some(place) ->
+            if request.method == Http.Get or request.method == Http.Head then
+                find(place)
+            else
+                wrong_method("GET, HEAD")
+        end
+    | _ -> missing
+    end

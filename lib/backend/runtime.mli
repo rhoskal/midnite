@@ -68,6 +68,9 @@ type helper =
       (** [$split(text, separator)]: the list of the parts of a [String] between
           the places where [separator] is found. The empty one is found before
           every character and at the end. *)
+  | Unescape
+      (** [$unescape(text, decoded, invalid)]: decode UTF-8 percent escapes once
+          in an already separated path or query component. *)
   | Space
       (** [$space(unit)]: whether a unit of UTF-16 is one of the 25 characters
           that are white space. *)
@@ -121,7 +124,10 @@ type helper =
   | Scheduler  (** [$scheduler]: ready queue, ownership and one-shot wakeups. *)
   | Schedule  (** [$schedule]: drive a closed computation with virtual time. *)
   | Sleep  (** [$sleep]: the host answer for [Task.sleep]. *)
-  | Run  (** [$run]: drive the root job with the host event loop. *)
+  | Run
+      (** [$run(job, manage)]: drive the root job with the host event loop. For
+          listening commands, [manage(cancel)] watches the grant channel and
+          returns a handler for termination requests. *)
   | Arguments
       (** [$arguments()]: the program's arguments, not the launcher's. *)
   | Now  (** [$now()]: milliseconds since the Unix epoch on the host clock. *)
@@ -134,9 +140,9 @@ type helper =
           supply the constructors of the answer. *)
   | Host_request
       (** [$host_request(operation, name, contents, decode, error)]: request a
-          file or environment operation from the command. [decode] takes the
-          reply text, [error] the reason for failure, including denial without a
-          channel. The runner has no grants to interpret. *)
+          file or environment operation or bind authorization. [decode] takes
+          the reply text, [error] the reason for failure, including denial
+          without a channel. The runner has no grants to interpret. *)
   | Env_get  (** [$env_get(name)]: the host answer for [Env.get]. *)
   | File_kind  (** [$file_kind(path)]: the host answer for [File.kind]. *)
   | File_list  (** [$file_list(directory)]: the host answer for [File.list]. *)
@@ -147,6 +153,9 @@ type helper =
       (** [$file_create(path, contents)]: the host answer for [File.create]. *)
   | File_publish
       (** [$file_publish(path, contents)]: the answer for [File.publish]. *)
+  | Listen
+      (** [$listen]: make private listener and worker closures. Only the managed
+          runner has the transport or a channel to request a bind. *)
 
 val all : helper list
 (** Every helper, in the order they are written to a module. *)

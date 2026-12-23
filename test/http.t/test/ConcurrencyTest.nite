@@ -1,0 +1,171 @@
+module ConcurrencyTest exposing
+    ( Outcome(..)
+    , cancel_after_commit
+    , cancel_before_commit
+    , cancel_queued_claim
+    , competing
+    , slow_request
+    )
+
+import Http
+import Requests exposing (ada, bea, get, post)
+import Reservations exposing (Seats(..), memory, respond)
+import Task
+import Test
+
+
+type Outcome = Outcome(first : Http.Status, second : Http.Status, stored : String)
+
+
+fun compete(left, right, ~delay) =
+    let
+        fun first() =
+            let
+                Unit =
+                    if delay then
+                        Task.sleep(1)
+                    else
+                        Unit
+            in
+            respond(left).status
+
+        fun run() =
+            let
+                Pair(a, b) = Task.both(first, fn () -> respond(right).status)
+            in
+            Outcome(first = a, second = b, stored = respond(get("A1")).body)
+    in
+    Task.simulate(fn () -> memory(run))
+
+
+fun competing() =
+    let
+        fun winner(request : Http.Request) =
+            Outcome(first = Http.Created, second = Http.Conflict, stored = request.body)
+    in
+    Test.equal(
+        [ compete(ada, bea, ~delay = False)
+        , compete(bea, ada, ~delay = False)
+        , compete(ada, bea, ~delay = True)
+        ],
+        ~expected =
+            [ winner(ada)
+            , winner(bea)
+            , Outcome(first = Http.Conflict, second = Http.Created, stored = bea.body)
+            ]
+    )
+
+
+effect Trace =
+    fun note(value : String) : Unit
+end
+
+
+# Forward through a stateless handler. A delay on either side of the turn
+# must not hold the store while this request waits for cancellation.
+fun interrupted(~before) =
+    let
+        fun delayed() =
+            handle respond(ada) with
+            | reserve(item) ->
+                let
+                    Unit =
+                        if before then
+                            Task.sleep(10)
+                        else
+                            Unit
+                    claim = reserve(item)
+                    Unit =
+                        if before then
+                            Unit
+                        else
+                            Task.sleep(10)
+                in
+                claim
+            | occupant(place) -> occupant(place)
+            end
+
+        fun cleanup() =
+            let
+                Unit = Task.sleep(10)
+            in
+            note("released")
+
+        fun run() =
+            let
+                answer =
+                    Task.timeout(
+                        fn () -> Task.ensure(delayed, cleanup),
+                        ~milliseconds = 1
+                    )
+                Unit = note("retry")
+                retry = respond(bea)
+            in
+            Pair(answer, Pair(retry.status, respond(get("A1")).body))
+
+        fun trace() =
+            handle memory(run) with events = []
+            | note(value) -> Pair(Unit, events ++ [value])
+            end
+    in
+    Task.simulate(trace)
+
+
+fun cancel_before_commit() =
+    interrupted(~before = True)
+    |> Test.equal(
+        ~expected =
+            Pair(Pair(None, Pair(Http.Created, bea.body)), ["released", "retry"])
+    )
+
+
+fun cancel_after_commit() =
+    interrupted(~before = False)
+    |> Test.equal(
+        ~expected =
+            Pair(Pair(None, Pair(Http.Conflict, ada.body)), ["released", "retry"])
+    )
+
+
+fun slow_request() =
+    let
+        fun slow() =
+            let
+                Unit = Task.sleep(20)
+            in
+            respond(ada).status
+
+        fun fast() =
+            Task.timeout(fn () -> respond(bea).status, ~milliseconds = 5)
+
+        fun run() =
+            Task.both(slow, fast)
+    in
+    Task.simulate(fn () -> memory(run))
+    |> Test.equal(~expected = Pair(Http.Conflict, Some(Http.Created)))
+
+
+# Deliberately hold a stateful turn. Cancel the waiter, not the owner.
+fun cancel_queued_claim() =
+    let
+        fun queued() =
+            Task.timeout(fn () -> respond(post("A2", "Bea")).status, ~milliseconds = 1)
+
+        fun blocked() =
+            handle Task.both(fn () -> respond(ada).status, queued) with claims = 0
+            | reserve(item) ->
+                let
+                    Unit = Task.sleep(5)
+                in
+                Pair(reserve(item), claims + 1)
+            | occupant(place) -> Pair(occupant(place), claims)
+            end
+
+        fun run() =
+            let
+                result = blocked()
+            in
+            Pair(result, respond(get("A2")).status)
+    in
+    Task.simulate(fn () -> memory(run))
+    |> Test.equal(~expected = Pair(Pair(Pair(Http.Created, None), 1), Http.NotFound))

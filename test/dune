@@ -57,9 +57,9 @@
  (modules test_formatter)
  (libraries common frontend formatter standard_library alcotest))
 
-(test
- (name test_files)
- (modules test_files)
+(tests
+ (names test_files test_endpoint)
+ (modules test_files test_endpoint)
  (libraries unix host alcotest))
 
 (rule
@@ -69,13 +69,29 @@
   (sandbox none)
   (glob_files %{project_root}/stdlib/*.nite)
   (source_tree Library)
-  (source_tree Support))
+  (source_tree Support)
+  (source_tree http.t/src)
+  (source_tree http.t/test))
  (action
   (chdir
    %{workspace_root}
    (progn
-    (run %{bin:midnite} fmt --check stdlib test/Library test/Support)
-    (run %{bin:midnite} lint test/Library test/Support)))))
+    (run
+     %{bin:midnite}
+     fmt
+     --check
+     stdlib
+     test/Library
+     test/Support
+     test/http.t/src
+     test/http.t/test)
+    (run
+     %{bin:midnite}
+     lint
+     test/Library
+     test/Support
+     test/http.t/src
+     test/http.t/test)))))
 
 (rule
  (alias runtest)
@@ -92,6 +108,12 @@
   %{bin:midnite}
   %{project_root}/docs/library/index.md
   (glob_files %{project_root}/stdlib/*.nite)))
+
+(cram
+ (applies_to http)
+ (deps
+  %{project_root}/lib/backend/serving.mjs
+  %{project_root}/lib/backend/http1.mjs))
 
 (cram
  (applies_to lsp)

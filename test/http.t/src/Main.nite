@@ -1,0 +1,44 @@
+module Main exposing
+    ( main
+    , program
+    )
+
+import Cli
+import Http.Server as Server
+import Reservations
+
+
+fun port(arguments) =
+    match arguments with
+    | [] -> Some(8080)
+    | [value] -> String.to_int(value)
+    | _ -> None
+    end
+
+
+fun program(serve) =
+    let
+        fun start() =
+            match port(Cli.arguments()) with
+            | None -> Cli.Failure("Expected a port number")
+            | Some(number) ->
+                let
+                    settings =
+                        Server.Settings(
+                            ..Server.local(number),
+                            max_request_bytes = 4096
+                        )
+
+                    fun listen() =
+                        serve(settings, Reservations.respond)
+                in
+                match Reservations.memory(listen) with
+                | Ok(Unit) -> Cli.Success
+                | Err(error) -> Cli.Failure(Server.describe(error))
+                end
+            end
+    in
+    Cli.program(start)
+
+
+main = program(Server.serve)

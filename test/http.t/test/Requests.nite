@@ -1,0 +1,27 @@
+module Requests exposing
+    ( ada
+    , bea
+    , get
+    , post
+    )
+
+import Http
+import Json
+
+
+fun post(seat, name) =
+    Http.request(Http.Post, ["reservations"])
+    |> Http.with_json_body(
+        ~value =
+            Json.Object([Pair("seat", Json.Text(seat)), Pair("name", Json.Text(name))])
+    )
+
+
+ada = post("A1", "Ada")
+
+
+bea = post("A1", "Bea")
+
+
+fun get(seat) =
+    Http.request(Http.Get, ["reservations", seat])

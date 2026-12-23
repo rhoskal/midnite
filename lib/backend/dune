@@ -10,6 +10,13 @@
    %{targets}
    (run ./make_case_tables.exe %{dep:Unicode-3.0.txt}))))
 
+(rule
+ (target http_host.ml)
+ (action
+  (write-file
+   %{target}
+   "let source = {js|%{read:serving.mjs}\n%{read:http1.mjs}|js}\n")))
+
 (library
  (name backend)
  (modules

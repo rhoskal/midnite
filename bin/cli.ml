@@ -198,8 +198,8 @@ let rec wait pid =
 (* Keep serving requests, including those of cleanup, after the first
    interrupt. A second interrupt need not wait for a job that never yields.
    Record the child as soon as it starts, before the host takes over. *)
-let run_child start launch =
-  let child = ref None and interrupts = ref 0 in
+let run_child ~listens start launch =
+  let child = ref None and interrupts = ref 0 and draining = ref false in
   let signal pid which =
     try Unix.kill pid which with Unix.Unix_error (ESRCH, _, _) -> ()
   in
@@ -210,15 +210,27 @@ let run_child start launch =
     incr interrupts;
     Option.iter send !child
   in
+  let drain _ =
+    if not !draining then (
+      draining := true;
+      Option.iter (fun pid -> signal pid Sys.sigterm) !child)
+  in
   let run args =
     let pid = start args in
     child := Some pid;
-    if !interrupts > 0 then send pid;
+    if !interrupts > 0 then send pid
+    else if !draining then signal pid Sys.sigterm;
     pid
   in
   let previous = Sys.signal Sys.sigint (Sys.Signal_handle interrupt) in
+  let term =
+    if listens then Some (Sys.signal Sys.sigterm (Sys.Signal_handle drain))
+    else None
+  in
   Fun.protect
-    ~finally:(fun () -> Sys.set_signal Sys.sigint previous)
+    ~finally:(fun () ->
+      Option.iter (Sys.set_signal Sys.sigterm) term;
+      Sys.set_signal Sys.sigint previous)
     (fun () ->
       let pid, result =
         match launch run with
@@ -264,7 +276,8 @@ let launcher_file = "midnite-launcher.mjs"
 let runner_file = "midnite-runner.mjs"
 let error_file = "midnite-errors.txt"
 
-let with_node ~defer_errors ~argv (program : Backend.Codegen.runnable) launch =
+let with_node ?(listens = false) ~defer_errors ~argv
+    (program : Backend.Codegen.runnable) launch =
   match
     let directory = Filename.temp_dir "midnite-" "" in
     let files =
@@ -307,7 +320,7 @@ let with_node ~defer_errors ~argv (program : Backend.Codegen.runnable) launch =
           else spawn Unix.stderr
         in
         let result =
-          run_child start (fun run ->
+          run_child ~listens start (fun run ->
               with_standard_streams (fun () -> launch directory run))
         in
         (* A failure initialising the next suite must not interrupt the
@@ -324,18 +337,30 @@ let with_node ~defer_errors ~argv (program : Backend.Codegen.runnable) launch =
   | ran -> Ok ran
 
 let run_node ?(allow_read = []) ?(allow_write = []) ?(allow_env = [])
-    ?(argv = []) ~runner files =
-  let program = Backend.Codegen.{ launcher; worker = runner; files } in
+    ?allow_listen ?(argv = []) ~runner files =
+  let listens = Option.is_some allow_listen in
+  let launcher =
+    if listens then Backend.Codegen.server_launcher
+    else Backend.Codegen.launcher
+  in
+  let program : Backend.Codegen.runnable =
+    { launcher; worker = runner; files }
+  in
   Result.map fst
-  @@ with_node ~defer_errors:false ~argv program
+  @@ with_node ~listens ~defer_errors:false ~argv program
   @@ fun directory run ->
   let start fd = run (fd, Unix.stdout) in
   let pid =
-    if allow_read = [] && allow_write = [] && allow_env = [] then start (-1)
+    if
+      allow_read = [] && allow_write = [] && allow_env = []
+      && allow_listen = None
+    then start (-1)
     else
       Host.Files.with_grants ~workspace:directory ~read:allow_read
         ~write:allow_write (fun grants ->
-          Request_host.serve grants ~env:allow_env start)
+          Request_host.serve grants ~env:allow_env
+            ~listen:(Option.value ~default:[] allow_listen)
+            start)
   in
   (pid, ())
 

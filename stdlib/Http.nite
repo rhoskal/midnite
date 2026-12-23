@@ -1,0 +1,569 @@
+## Requests and responses as values (experimental).
+##
+## Write `import Http`. Pass a request to the same function you give to
+## `Http.Server.serve`. Inspect the answer without opening a connection.
+## Bodies are UTF-8 text. No value in this module owns a live connection.
+module Http exposing
+    ( HeaderError(..)
+    , Headers
+    , Method(..)
+    , Request(..)
+    , Response(..)
+    , Status(..)
+    , TargetError(..)
+    , code
+    , fields
+    , headers
+    , json
+    , method
+    , not_found
+    , ok
+    , parse_target
+    , request
+    , response_headers
+    , values
+    , with_header
+    , with_json_body
+    )
+
+import Char
+import Json
+import List
+import Option exposing (Option(..))
+import Pair exposing (Pair(..))
+import Result exposing (Result(..))
+import String
+
+
+## A request method. Names are case-sensitive. A particular server may
+## reject methods it doesn't understand before calling the application.
+##
+## ```
+## Http.Get /= Http.Head
+## ```
+type Method =
+    | Get
+    | Head
+    | Post
+    | Put
+    | Patch
+    | Delete
+    | Options
+    | Other(String)
+
+
+## Recognize a method token, keeping the spelling of an unknown method.
+##
+## ```
+## Http.method("POST") == Http.Post
+## Http.method("get") == Http.Other("get")
+## ```
+fun method(token : String) : Method =
+    match token with
+    | "GET" -> Get
+    | "HEAD" -> Head
+    | "POST" -> Post
+    | "PUT" -> Put
+    | "PATCH" -> Patch
+    | "DELETE" -> Delete
+    | "OPTIONS" -> Options
+    | _ -> Other(token)
+    end
+
+
+## Ordered header lines. Names are stored in lowercase. Repeated lines
+## stay separate: in particular don't join `Set-Cookie` values with commas.
+##
+## ```
+## Http.headers([]) == Ok(Http.request(Http.Get, []).headers)
+## ```
+type Headers = Headers(List<Pair<String, String>>)
+
+
+## An invalid field name or value, a repeated singleton, or a field that
+## the application may not set in a response.
+##
+## ```
+## Http.headers([Pair("Bad Name", "x")]) == Err(Http.InvalidName)
+## ```
+type HeaderError =
+    | InvalidName
+    | InvalidValue
+    | RepeatedHeader
+    | ManagedHeader
+
+
+fun letter_or_digit?(c : Char) : Bool =
+    ('a' <= c and c <= 'z') or ('A' <= c and c <= 'Z') or Char.digit?(c)
+
+
+fun token?(c : Char) : Bool =
+    letter_or_digit?(c)
+        or String.contains?("!#$%&'*+-.^_`|~", ~part = Char.to_string(c))
+
+
+fun valid_name?(name : String) : Bool =
+    name /= ""
+        and (
+            name
+            |> String.to_list()
+            |> List.all?(token?)
+        )
+
+
+fun singleton?(name : String) : Bool =
+    List.contains?(
+        [ "host"
+        , "content-type"
+        , "content-length"
+        , "authorization"
+        , "location"
+        , "expect"
+        ],
+        ~element = name
+    )
+
+
+fun managed?(name : String) : Bool =
+    List.contains?(
+        [ "connection"
+        , "content-encoding"
+        , "content-length"
+        , "host"
+        , "keep-alive"
+        , "proxy-connection"
+        , "te"
+        , "trailer"
+        , "transfer-encoding"
+        , "upgrade"
+        ],
+        ~element = name
+    )
+
+
+fun checked(
+    lines : List<Pair<String, String>>,
+    ~response : Bool
+) : Result<Headers, HeaderError> =
+    let
+        fun field_char?(c) =
+            c == '\t'
+                or (' ' <= c and c <= '~')
+                or (not response and '\u{80}' <= c and c <= '\u{FF}')
+
+        fun collect(rest, ~seen) =
+            match rest with
+            | [] -> Ok(Headers(List.reverse(seen)))
+            | Pair(key, value) :: more ->
+                let
+                    name = String.to_lower(key)
+                in
+                if not valid_name?(key) then
+                    Err(InvalidName)
+                else if
+                    not (
+                        value
+                        |> String.to_list()
+                        |> List.all?(field_char?)
+                    )
+                then
+                    Err(InvalidValue)
+                else if response and managed?(name) then
+                    Err(ManagedHeader)
+                else if
+                    singleton?(name)
+                        and List.any?(seen, fn (line) -> Pair.first(line) == name)
+                then
+                    Err(RepeatedHeader)
+                else
+                    collect(more, ~seen = Pair(name, value) :: seen)
+            end
+    in
+    collect(lines, ~seen = [])
+
+
+## Check request header lines. Use token names. Values may contain printable
+## ASCII and horizontal tabs. The HTTP/1.1 host preserves other bytes from
+## 128 to 255 as characters with the same numbers, not as UTF-8. Treat them
+## as opaque. `Host`, `Content-Length`, `Content-Type`, `Authorization`,
+## `Location` and `Expect` must not repeat, even with different casing.
+##
+## ```
+## Http.headers([Pair("X-Note", "a\nb")]) == Err(Http.InvalidValue)
+## ```
+fun headers(lines : List<Pair<String, String>>) : Result<Headers, HeaderError> =
+    checked(lines, ~response = False)
+
+
+## Check response fields. Values must be printable ASCII or horizontal tabs.
+## Leave framing, connection control, host and content coding to the server.
+## It checks the whole answer before writing.
+##
+## ```
+## Http.response_headers([Pair("Content-Length", "1")]) == Err(Http.ManagedHeader)
+## ```
+fun response_headers(
+    lines : List<Pair<String, String>>
+) : Result<Headers, HeaderError> =
+    checked(lines, ~response = True)
+
+
+## All the lines, in order.
+##
+## ```
+## Http.fields(Http.ok("Hi").headers) == [Pair("content-type", "text/plain; charset=utf-8")]
+## ```
+fun fields(collection : Headers) : List<Pair<String, String>> =
+    let
+        Headers(lines) = collection
+    in
+    lines
+
+
+## All the values with this name, ignoring ASCII case. Match on `[value]`
+## to require exactly one.
+##
+## ```
+## Http.values(Http.ok("Hi").headers, ~name = "Content-Type") == ["text/plain; charset=utf-8"]
+## ```
+fun values(collection : Headers, ~name : String) : List<String> =
+    let
+        key = String.to_lower(name)
+
+        fun select(line) =
+            let
+                Pair(field, value) = line
+            in
+            if field == key then
+                Some(value)
+            else
+                None
+    in
+    if valid_name?(name) then
+        collection
+        |> fields()
+        |> List.filter_map(select)
+    else
+        []
+
+
+## A complete request. Path segments and query pairs are already decoded.
+## `?x&x=` gives `Pair("x", None)` followed by `Pair("x", Some(""))`.
+## No body is `""`.
+##
+## ```
+## Http.request(Http.Get, ["items", "12"]).path == ["items", "12"]
+## ```
+type Request =
+    Request(
+        method : Method,
+        path : List<String>,
+        query : List<Pair<String, Option<String>>>,
+        headers : Headers,
+        body : String
+    )
+
+
+## Make a request for a test from decoded segments. Use `parse_target`
+## instead when testing the spelling on the wire.
+##
+## ```
+## Http.request(Http.Get, []).body == ""
+## ```
+fun request(verb : Method, path : List<String>) : Request =
+    Request(method = verb, path, query = [], headers = Headers([]), body = "")
+
+
+## Replace the request body and any Content-Type with compact JSON and
+## `application/json`.
+##
+## ```
+## let req = Http.request(Http.Post, []) |> Http.with_json_body(~value = Json.Null) in req.body == "null"
+## ```
+fun with_json_body(req : Request, ~value : Json.Value) : Request =
+    let
+        keep =
+            req.headers
+            |> fields()
+            |> List.filter(fn (line) -> Pair.first(line) /= "content-type")
+    in
+    Request(
+        ..req,
+        headers = Headers(Pair("content-type", "application/json") :: keep),
+        body = Json.to_string(value)
+    )
+
+
+## An unsafe or malformed target, or one beyond the decoding limits.
+##
+## ```
+## Http.parse_target(Http.Get, "/a%2fb") == Err(Http.InvalidTarget)
+## ```
+type TargetError =
+    | InvalidTarget
+    | TargetTooLong
+
+
+# UTF-8 percent decoding of one component, after splitting on literal
+# separators. No URL resolution, normalization, form decoding or second pass.
+foreign fun unescape(text : String, decoded : (String) -> a, ~invalid : a) : a
+
+
+fun decode(text : String) : Result<String, TargetError> =
+    let
+        fun control?(c) =
+            c < ' ' or ('\u{7F}' <= c and c <= '\u{9F}')
+
+        Ok(value) <- unescape(text, Ok, ~invalid = Err(InvalidTarget))
+    in
+    if
+        value
+        |> String.to_list()
+        |> List.any?(control?)
+    then
+        Err(InvalidTarget)
+    else
+        Ok(value)
+
+
+fun segment(text : String) : Result<String, TargetError> =
+    let
+        Ok(value) <- decode(text)
+    in
+    if
+        value == "."
+            or value == ".."
+            or String.contains?(value, ~part = "/")
+            or String.contains?(value, ~part = "\\")
+    then
+        Err(InvalidTarget)
+    else
+        Ok(value)
+
+
+fun split_once(text : String, ~separator : String) : Pair<String, Option<String>> =
+    match String.split(text, ~separator) with
+    | [] -> Pair("", None)
+    | [first] -> Pair(first, None)
+    | first :: rest -> Pair(first, Some(List.join(rest, ~separator)))
+    end
+
+
+fun parameter(text : String) : Result<Pair<String, Option<String>>, TargetError> =
+    let
+        Pair(key, value) = split_once(text, ~separator = "=")
+        Ok(name) <- decode(key)
+    in
+    match value with
+    | None -> Ok(Pair(name, None))
+    | Some(raw) ->
+        let
+            Ok(decoded) <- decode(raw)
+        in
+        Ok(Pair(name, Some(decoded)))
+    end
+
+
+fun parts(
+    text : String,
+    read : (String) -> Result<a, TargetError>,
+    ~separator : String
+) : Result<List<a>, TargetError> =
+    let
+        fun walk(rest, ~seen, ~left) =
+            match rest with
+            | [] -> Ok(List.reverse(seen))
+            | first :: more ->
+                if left == 0 then
+                    Err(TargetTooLong)
+                else
+                    let
+                        Ok(item) <- read(first)
+                    in
+                    walk(more, ~seen = item :: seen, ~left = left - 1)
+            end
+    in
+    if text == "" then
+        Ok([])
+    else
+        text
+        |> String.split(~separator)
+        |> walk(~seen = [], ~left = 128)
+
+
+## Read an origin-form target (a path starting with `/` and an optional
+## query). Split before decoding percent escapes as UTF-8. `+` stays `+`.
+## Reject controls, fragments, dot segments and encoded path separators.
+## Keep empty segments except that `/` gives `[]`. Don't decode again.
+## At most 8192 ASCII bytes, 128 segments and 128 query pairs.
+##
+## ```
+## Http.parse_target(Http.Get, "/a%20b/") == Ok(Http.request(Http.Get, ["a b", ""]))
+## Http.parse_target(Http.Get, "/..") == Err(Http.InvalidTarget)
+## ```
+fun parse_target(verb : Method, target : String) : Result<Request, TargetError> =
+    let
+        fun allowed?(c) =
+            letter_or_digit?(c)
+                or String.contains?("-._~!$&'()*+,;=:@%/?", ~part = Char.to_string(c))
+    in
+    if String.length(target) > 8192 then
+        Err(TargetTooLong)
+    else if
+        not String.starts_with?(target, ~prefix = "/")
+            or not (
+                target
+                |> String.to_list()
+                |> List.all?(allowed?)
+            )
+    then
+        Err(InvalidTarget)
+    else
+        let
+            Pair(raw, suffix) =
+                target
+                |> String.drop(~count = 1)
+                |> split_once(~separator = "?")
+            Ok(path) <- parts(raw, segment, ~separator = "/")
+            Ok(query) <-
+                suffix
+                |> Option.with_default(~fallback = "")
+                |> parts(parameter, ~separator = "&")
+        in
+        Ok(Request(method = verb, path, query, headers = Headers([]), body = ""))
+
+
+## Final response statuses. Use `Success` for 200; `Ok` is a result.
+##
+## ```
+## Http.ok("Hi").status == Http.Success
+## ```
+type Status =
+    | Success
+    | Created
+    | Accepted
+    | NoContent
+    | ResetContent
+    | MovedPermanently
+    | Found
+    | SeeOther
+    | NotModified
+    | TemporaryRedirect
+    | PermanentRedirect
+    | BadRequest
+    | Unauthorized
+    | Forbidden
+    | NotFound
+    | MethodNotAllowed
+    | NotAcceptable
+    | RequestTimeout
+    | Conflict
+    | Gone
+    | ContentTooLarge
+    | UnsupportedMediaType
+    | UnprocessableContent
+    | TooManyRequests
+    | InternalServerError
+    | NotImplemented
+    | BadGateway
+    | ServiceUnavailable
+    | GatewayTimeout
+
+
+## The three-digit status code.
+##
+## ```
+## Http.code(Http.Created) == 201
+## ```
+fun code(status : Status) : Int =
+    match status with
+    | Success -> 200
+    | Created -> 201
+    | Accepted -> 202
+    | NoContent -> 204
+    | ResetContent -> 205
+    | MovedPermanently -> 301
+    | Found -> 302
+    | SeeOther -> 303
+    | NotModified -> 304
+    | TemporaryRedirect -> 307
+    | PermanentRedirect -> 308
+    | BadRequest -> 400
+    | Unauthorized -> 401
+    | Forbidden -> 403
+    | NotFound -> 404
+    | MethodNotAllowed -> 405
+    | NotAcceptable -> 406
+    | RequestTimeout -> 408
+    | Conflict -> 409
+    | Gone -> 410
+    | ContentTooLarge -> 413
+    | UnsupportedMediaType -> 415
+    | UnprocessableContent -> 422
+    | TooManyRequests -> 429
+    | InternalServerError -> 500
+    | NotImplemented -> 501
+    | BadGateway -> 502
+    | ServiceUnavailable -> 503
+    | GatewayTimeout -> 504
+    end
+
+
+## A complete answer. The server computes the length in bytes. It doesn't
+## send a body for HEAD or for statuses 204, 205 and 304.
+##
+## ```
+## Http.Response(..Http.ok(""), status = Http.NoContent).body == ""
+## ```
+type Response = Response(status : Status, headers : Headers, body : String)
+
+
+## A 200 response with a UTF-8 plain text body.
+##
+## ```
+## Http.ok("Hello").body == "Hello"
+## ```
+fun ok(text : String) : Response =
+    Response(
+        status = Success,
+        headers = Headers([Pair("content-type", "text/plain; charset=utf-8")]),
+        body = text
+    )
+
+
+## A compact JSON response with the given status.
+##
+## ```
+## Http.json(Json.Boolean(True), ~status = Http.Created).body == "true"
+## ```
+fun json(value : Json.Value, ~status : Status) : Response =
+    Response(
+        status,
+        headers = Headers([Pair("content-type", "application/json")]),
+        body = Json.to_string(value)
+    )
+
+
+## A 404 response with an empty body.
+##
+## ```
+## Http.not_found().status == Http.NotFound
+## ```
+fun not_found() : Response =
+    Response(status = NotFound, headers = Headers([]), body = "")
+
+
+## Append one response header. Doesn't overwrite an earlier value.
+##
+## ```
+## Http.with_header(Http.ok(""), ~name = "Content-Type", ~value = "x") == Err(Http.RepeatedHeader)
+## ```
+fun with_header(
+    response : Response,
+    ~name : String,
+    ~value : String
+) : Result<Response, HeaderError> =
+    let
+        Ok(updated) <- response_headers(fields(response.headers) ++ [Pair(name, value)])
+    in
+    Ok(Response(..response, headers = updated))

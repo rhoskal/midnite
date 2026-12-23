@@ -70,6 +70,16 @@
 (rule
  (alias runtest)
  (action
+  (diff Http.md generated/Http.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Http.Server.md generated/Http.Server.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Int.md generated/Int.md)))
 
 (rule

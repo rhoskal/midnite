@@ -574,6 +574,41 @@ let test_task_frames () =
       check bool name false (contains "performance.now" source))
     files
 
+let test_listen_frame () =
+  let command action =
+    for_run
+      [
+        ( "test.nite",
+          {|import Cli
+import Http
+import Http.Server as Server
+fun answer(_) = Http.ok("hello")
+fun start() = |}
+          ^ action ^ "\nmain = Cli.program(start)" );
+      ]
+  in
+  let _, inert = command "Cli.Failure(Server.describe(Server.DrainTimedOut))" in
+  check bool "importing doesn't authorize a bind" false
+    (contains "node:http" inert);
+  let compiled, runner =
+    command
+      {|match Server.serve(Server.local(8080), answer) with
+  | Ok(Unit) -> Cli.Success
+  | Err(problem) -> Cli.Failure(Server.describe(problem))
+  end|}
+  in
+  List.iter
+    (fun (name, text) ->
+      List.iter
+        (fun host -> check bool name false (contains host text))
+        [ "node:"; "createServer"; "$host_request"; "workerData" ])
+    (("entry", compiled.entry) :: compiled.modules);
+  check bool "the host owns the listener" true (contains "node:http" runner);
+  check bool "authorization, not embedded grants" true
+    (contains {|$host_request("B", endpoint|} runner);
+  check bool "no implicit sleep or file access" false
+    (contains "$sleep(" runner || contains "node:fs" runner)
+
 let test_file_frames () =
   let frame group =
     let source =
@@ -5567,6 +5602,8 @@ export { main };
           test_case "arguments, the clock and environment are independent"
             `Quick test_command_inputs;
           test_case "scheduling and time are separate" `Quick test_task_frames;
+          test_case "only a listening action has a server host" `Quick
+            test_listen_frame;
           test_case "includes the modules the runner needs" `Quick
             test_runner_imports_library;
           test_case "is an import and a line" `Quick

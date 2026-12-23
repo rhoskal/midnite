@@ -1,0 +1,60 @@
+module CommandTest exposing
+    ( denied
+    , finite
+    , invalid_port
+    )
+
+import Cli
+import Http
+import Http.Server as Server
+import Main
+import Requests exposing (ada, bea)
+import Reservations
+import Task
+import Test
+
+
+fun run(serve, ~args) =
+    handle Cli.run(Main.program(serve)) with
+    | Cli.arguments() -> args
+    end
+
+
+fun deny(_, _) =
+    Err(Server.Denied("127.0.0.1:8080"))
+
+
+fun denied() =
+    run(deny, ~args = [])
+    |> Test.equal(
+        ~expected =
+            Cli.Failure("Listening denied. Run with --allow-listen=127.0.0.1:8080")
+    )
+
+
+fun invalid_port() =
+    run(deny, ~args = ["bad"])
+    |> Test.equal(~expected = Cli.Failure("Expected a port number"))
+
+
+fun finite() =
+    let
+        fun twice(
+            settings : Server.Settings,
+            respond : (Http.Request) uses Reservations.Seats -> Http.Response
+        ) =
+            let
+                Pair(first, second) =
+                    Task.both(fn () -> respond(ada), fn () -> respond(bea))
+            in
+            if
+                settings.port == 9000
+                    and first.status == Http.Created
+                    and second.status == Http.Conflict
+            then
+                Ok(Unit)
+            else
+                Err(Server.ListenFailed("unexpected driver result"))
+    in
+    Task.simulate(fn () -> run(twice, ~args = ["9000"]))
+    |> Test.equal(~expected = Cli.Success)

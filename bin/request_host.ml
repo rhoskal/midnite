@@ -20,6 +20,7 @@ type operation =
   | Read of string
   | Change of change * string * string
   | Getenv of string
+  | Listen of string
 
 type request = { id : int; operation : operation }
 
@@ -45,6 +46,7 @@ let request input =
     | 'C', _ -> change Create
     | 'P', _ -> change Publish
     | 'E', 0 -> Getenv (name ())
+    | 'B', 0 -> Listen (name ())
     | _ -> raise End_of_file
   in
   { id; operation }
@@ -60,7 +62,7 @@ let environment env name =
     | Some text when String.is_valid_utf_8 text -> Ok text
     | Some _ -> Error "InvalidUtf8"
 
-let answer files ~env operation =
+let answer files ~env ~listen operation =
   let file = Result.map_error reason in
   let creation = function
     | Ok () -> Ok ""
@@ -69,6 +71,13 @@ let answer files ~env operation =
   in
   match operation with
   | Getenv name -> environment env name
+  | Listen endpoint -> (
+      (* Grant only the bind. Neither connections nor their bytes occupy
+         a request slot or wait behind a file change. *)
+      match Host.Endpoint.authorize listen endpoint with
+      | Ok authorized -> Ok (Host.Endpoint.to_string authorized)
+      | Error Invalid -> Error "InvalidSettings"
+      | Error Denied -> Error "Denied")
   | Kind path -> file (Result.map kind (Files.kind files path))
   | List path ->
       (* A listing can separate names with NUL, never part of a name. *)
@@ -101,7 +110,7 @@ let reply output id result =
    traversal limit. A file change is a barrier: finish earlier reads,
    run it on the receiving domain, then admit later work. No worker can be
    using a pinned descriptor when [with_grants] closes it. *)
-let dispatch files ~env input output =
+let dispatch files ~env ~listen input output =
   let width = 4 in
   let jobs = Queue.create () and workers = ref [] in
   let pending = ref 0 and closing = ref false in
@@ -113,7 +122,7 @@ let dispatch files ~env input output =
     done
   in
   let send job =
-    let result = answer files ~env job.operation in
+    let result = answer files ~env ~listen job.operation in
     Mutex.protect writer (fun () -> reply output job.id result)
   in
   let rec worker () =
@@ -141,6 +150,7 @@ let dispatch files ~env input output =
       while true do
         let job = request input in
         match job.operation with
+        | Listen _ -> send job
         | Change _ ->
             Mutex.protect lock (fun () -> wait_while (fun () -> !pending > 0));
             send job
@@ -157,7 +167,7 @@ let dispatch files ~env input output =
 (* On the POSIX hosts of [Files], a file descriptor is its number. *)
 external number : Unix.file_descr -> int = "%identity"
 
-let serve files ~env start =
+let serve files ~env ~listen start =
   let host, child =
     Unix.socketpair ~cloexec:true Unix.PF_UNIX Unix.SOCK_STREAM 0
   in
@@ -179,6 +189,6 @@ let serve files ~env start =
       close_out_noerr output;
       Sys.set_signal Sys.sigpipe previous)
     (fun () ->
-      try dispatch files ~env input output
+      try dispatch files ~env ~listen input output
       with End_of_file | Sys_error _ -> ());
   pid

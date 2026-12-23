@@ -377,6 +377,23 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Task.delay", runtime Delay);
     ("Task.ensure", runtime Ensure);
     ("Task.schedule", runtime Schedule);
+    ("Http.unescape", runtime Unescape);
+    (* A private factory, not an operation receiving the application. The
+       worker calls the application with the handlers at [serve]. *)
+    ( "Http.Server.prepare",
+      fun context -> function
+        | [ settings; listener; slot; handlers ] ->
+            Js.Call
+              ( helper context Perform,
+                [
+                  handlers;
+                  Js.String "Http.Server.Listen";
+                  Js.Number "0";
+                  settings;
+                  listener;
+                  slot;
+                ] )
+        | _ -> invalid_arg "Codegen: expected the private listener factory" );
     ("Bitwise.band", bitwise BitAnd);
     ("Bitwise.bor", bitwise BitOr);
     ("Bitwise.bxor", bitwise BitXor);
@@ -1694,28 +1711,46 @@ function failure(error) {
 |}
     stack_megabytes too_deep
 
-let launcher =
+let command_launcher ~listens =
   launch_worker
   ^ Printf.sprintf
       {|
 // node <this file> <program> <channel or -1> [args...]
+const listens = %b;
+let ready = false, request = "ready";
+// A process-group signal can also be forwarded by the command. Latch a
+// stop during startup and allow an interrupt to supersede a drain.
+function stop(message) {
+  if (request === "cancel" || request === message) return;
+  request = message;
+  if (ready) program.postMessage(message);
+}
+function interrupt() {
+  process.exitCode = 130;
+  stop("cancel");
+}
+if (listens) {
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", () => stop("drain"));
+}
 const program = launch({ channel: Number(process.argv[3]), args: process.argv.slice(4) });
 program.on("message", (message) => {
   if (message === null) {
-    // The managed runner is ready to unwind its root. The command may
-    // forward a signal that the terminal also sent this process directly.
-    process.on("SIGINT", () => {
-      process.exitCode = 130;
-      program.postMessage("cancel");
-    });
-    program.postMessage("ready");
-    return;
+    if (!listens) process.on("SIGINT", interrupt);
+    ready = true;
+    program.postMessage(request);
+  } else if (message.listening) {
+    console.error("Listening on http://" + message.listening);
+  } else {
+    console.error(message);
+    process.exitCode = %d;
   }
-  console.error(message);
-  process.exitCode = %d;
 });
 |}
-      application_failure
+      listens application_failure
+
+let launcher = command_launcher ~listens:false
+let server_launcher = command_launcher ~listens:true
 
 (* A type as [$show] reads it: a string for a type that is built in, a list of
    the name and the arguments for a declared type or for a list, and for a
@@ -1871,6 +1906,11 @@ type provider = {
 let providers =
   [
     ("Task.Concurrent", { library = []; answers = [] });
+    ( "Http.Server.Listen",
+      {
+        library = [ "Http"; "Http.Server"; "Option"; "Pair"; "Result"; "Unit" ];
+        answers = [];
+      } );
     ( "Task.Wait",
       { library = [ "Unit" ]; answers = [ ("sleep", Runtime.Sleep) ] } );
     ( "Cli.Arguments",
@@ -1922,8 +1962,8 @@ let provided =
     providers
 
 (* Invoke through the library, not by looking inside its private [Program].
-   The runner signals when it can take an interrupt. Only the text of a
-   [Cli.Failure] is sent to the launcher for printing. *)
+   The runner signals when it can take an interrupt. The launcher reports
+   bound endpoints and the text of a [Cli.Failure]. *)
 let run_main ~entry (action : Type_checker.action) =
   let supply (group, written) =
     match List.assoc_opt group providers with
@@ -1945,12 +1985,14 @@ let run_main ~entry (action : Type_checker.action) =
     :: (List.concat_map (fun (_, provider) -> provider.library) selected
        |> List.sort_uniq String.compare)
   in
+  (* Listen exposes no operations. Its one host slot can only be called by
+     the library's [prepare], which receives no application callback. *)
+  let slots (name, provider) =
+    if name = "Http.Server.Listen" then [ Runtime.Listen ]
+    else List.map snd provider.answers
+  in
   let helpers =
-    let answers =
-      List.concat_map
-        (fun (_, provider) -> List.map snd provider.answers)
-        selected
-    in
+    let answers = List.concat_map slots selected in
     if selected = [] then [] else helpers_for (Runtime.Run :: answers)
   in
   let imports =
@@ -1964,14 +2006,14 @@ let run_main ~entry (action : Type_checker.action) =
   in
   let frame =
     let group (name, provider) =
-      let answer (_, helper) =
+      let answer helper =
         let value = Js.Ident (Runtime.name helper) in
         (* A fresh input buffer for this handler, not for each read. *)
         match helper with
         | Runtime.Line_reader -> Js.Call (value, [])
         | _ -> value
       in
-      (name, Js.Array (List.map answer provider.answers))
+      (name, Js.Array (List.map answer (slots (name, provider))))
     in
     match selected with
     | [] -> []
@@ -1986,7 +2028,11 @@ let run_main ~entry (action : Type_checker.action) =
       Js.Await
         (Js.Call
            ( Js.Ident (Runtime.name Runtime.Run),
-             [ Js.Arrow ([], Js.Expression call) ] ))
+             Js.Arrow ([], Js.Expression call)
+             ::
+             (if List.mem Runtime.Listen helpers then
+                [ Js.Ident "$manageListeners" ]
+              else []) ))
   in
   let exit = Js.Ident "$exit" in
   let port = Js.Member (Js.Ident "$worker", "parentPort") in
