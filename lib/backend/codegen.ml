@@ -9,9 +9,6 @@ let state_parameter = "$state"
 type context = {
   helpers : Runtime.helper list ref;
       (** The runtime helpers the program needs. *)
-  implicit_parameters : (Location.t, string list) Hashtbl.t;
-  implicit_arguments : (Location.t, Evidence.argument list) Hashtbl.t;
-      (** The evidence a generic function takes, and what each use supplies. *)
   alone : (string, unit) Hashtbl.t;
       (** The constructors that are the only one of their type. A value of such
           a type needs no test to know how it was built. A constructor of this
@@ -228,18 +225,6 @@ let rec evidence context (arg : Evidence.argument) =
         | Some owner -> exported_by context owner provider
       in
       bind_evidence fn (List.map (evidence context) arguments)
-
-let implicit_arguments context location =
-  match Hashtbl.find_opt context.implicit_arguments location with
-  | Some args -> List.map (evidence context) args
-  | None -> []
-
-let implicit context (expr : Ast.expr) =
-  implicit_arguments context expr.location
-
-let implicit_parameters context location =
-  Option.value ~default:[]
-    (Hashtbl.find_opt context.implicit_parameters location)
 
 (* The name of a constructor in {!field-alone}. *)
 let constructor_key context identifier =
@@ -690,12 +675,12 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         let compared = Js.Call (helper context which, args) in
         binary context op compared (Js.Number "0")
       in
-      match implicit context expr with
-      | order :: _ -> compare Relation [ order; a; b ]
-      | [] when Core.type_of context.core left = String ->
+      match Core.ordering context.core expr with
+      | Some order -> compare Relation [ evidence context order; a; b ]
+      | None when Core.type_of context.core left = String ->
           (* Compare characters, not JavaScript's UTF-16 units. *)
           compare Compare [ a; b ]
-      | [] -> binary context op a b)
+      | None -> binary context op a b)
   | Binary (Concat, _, _) -> (
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
@@ -1113,9 +1098,13 @@ let constructor
 
 (* The function of a constraint delegates to the implementation selected
    at its use. This is also what makes passing it as a callback ordinary. *)
-let member (decl : Ast.capability) =
+let member context (decl : Ast.capability) =
   let params = parameters decl.member.params in
-  let fn = "$implementation" in
+  let fn =
+    match (Core.binding context.core decl.member.name).parameters with
+    | [ id ] -> implicit_name id
+    | _ -> invalid_arg "Codegen: expected one implementation for a constraint"
+  in
   let identifier = decl.member.name.node in
   let call =
     Js.Call (Js.Ident fn, List.map (fun param -> Js.Ident param) params)
@@ -1124,17 +1113,17 @@ let member (decl : Ast.capability) =
 
 (* Most [implement] declarations are aliases. When the function needs
    different evidence, adapt it here, not in every module that uses it. *)
-let provider context types (impl : Type_checker.implementation) =
-  let fn = impl.declaration.provider in
-  let params = implicit_parameters context fn.location in
-  let args = implicit_arguments context fn.location in
+let provider context (impl : Type_checker.implementation) =
+  let parameters, fn = Core.provider context.core impl.declaration.provider in
+  let params = List.map implicit_name parameters in
+  let args = List.map (evidence context) fn.evidence in
   let variable x = Js.Ident x in
-  let callee = Js.Ident (name fn.node) in
+  let callee = reference context fn.binding in
   if List.map variable params = args then Js.Const (impl.binding, callee)
   else
     let ordinary =
-      match List.assoc fn.node types with
-      | Type_checker.Function (params, _, _) ->
+      match fn.typ with
+      | Arrow (params, _, _) ->
           List.mapi (fun index _ -> Printf.sprintf "$a%d" index) params
       | _ -> assert false
     in
@@ -1184,14 +1173,6 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
   let context =
     {
       helpers = ref [];
-      implicit_parameters =
-        Hashtbl.of_seq
-          (List.to_seq
-             (List.map
-                (fun (location, ids) -> (location, List.map implicit_name ids))
-                checked.evidence.parameters));
-      implicit_arguments =
-        Hashtbl.of_seq (List.to_seq checked.evidence.arguments);
       alone = Hashtbl.create 16;
       elsewhere = Hashtbl.create 16;
       called = Hashtbl.create 16;
@@ -1234,10 +1215,8 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
   let operations =
     List.concat_map (operations context) checked.effect_declarations
   in
-  let members = List.map member checked.capabilities in
-  let bindings =
-    List.map (provider context checked.types) checked.implementations
-  in
+  let members = List.map (member context) checked.capabilities in
+  let bindings = List.map (provider context) checked.implementations in
   let declarations = checked.functions @ checked.values in
   let compiled =
     List.map

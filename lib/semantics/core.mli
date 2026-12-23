@@ -67,6 +67,14 @@ val binding : t -> string Ast.located -> binding
 val reference : t -> Ast.expr -> reference
 (** A [Var] or [QualifiedVar], including the operation named by a handler. *)
 
+val ordering : t -> Ast.expr -> Evidence.argument option
+(** The order selected at a relational operator. [None] for the built-in order
+    of numbers, characters and strings. *)
+
+val provider : t -> string Ast.located -> int list * reference
+(** At [f] in [implement ... = f], the evidence parameters of the implementation
+    and the use of [f]. They need not take the same evidence. *)
+
 val field_index : t -> string Ast.located -> int
 (** The zero-based position of a field read or changed, by its label. In
     [Box(..box, value)] the token [value] is both the label and a variable. *)
@@ -91,11 +99,30 @@ type pending
 val create : unit -> pending
 (** Start recording a file or an individual documentation example. *)
 
-val define : pending -> string Ast.located -> kind -> Types.t -> unit
+val define :
+  ?parameters:int list ->
+  pending ->
+  string Ast.located ->
+  kind ->
+  Types.t ->
+  unit
 (** Record a binding once, not the temporary assumptions made for recursion. *)
 
-val refer : pending -> Ast.expr -> source -> Types.t -> unit
+val refer : pending -> Ast.expr -> source -> Types.t -> Evidence.use -> unit
 (** Keep the resolution from the checker's lexical environment. *)
+
+val implement :
+  pending ->
+  string Ast.located ->
+  parameters:int list ->
+  source ->
+  Types.t ->
+  Evidence.use ->
+  unit
+(** Record the provider at the type required by the implementation. *)
+
+val order : pending -> Ast.expr -> Evidence.use -> unit
+(** Associate a relational operator with its request for an order. *)
 
 val field : pending -> string Ast.located -> int -> unit
 (** Record the position once the constructor is known. *)
@@ -107,8 +134,8 @@ val finish :
   owner:string option ->
   known_as:(string -> string) ->
   pure:string Ast.located list ->
-  evidence:Evidence.t ->
-  (pending * (Requirements.variable -> Requirements.group list)) list ->
+  (pending * Evidence.t * (Requirements.variable -> Requirements.group list))
+  list ->
   t
 (** Resolve uses after the requirements of captured values and all evidence have
     settled. The examples of one module form one synthetic file. *)

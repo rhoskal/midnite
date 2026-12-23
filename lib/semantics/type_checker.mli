@@ -319,12 +319,9 @@ type checked = {
           a constraint on its one type variable. *)
   implementations : implementation list;
       (** The implementations declared by this file, in source order. *)
-  evidence : Evidence.t;
-      (** Which implementations to pass to generic functions and use at
-          comparisons. *)
   core : Core.t;
-      (** Resolved bindings, types and invocation contracts, available
-          independently of the editor's optional [occurrences]. *)
+      (** Resolved bindings, types, evidence, field positions and invocation
+          contracts, independent of the editor's optional [occurrences]. *)
   foreign : Ast.foreign_decl list;
       (** The foreign functions the file declares, in source order. A backend
           supplies every one of them. *)

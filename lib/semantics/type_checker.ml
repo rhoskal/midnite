@@ -168,10 +168,11 @@ type origin =
   | Parameter  (** A parameter without an annotation. *)
   | Open_value
       (** A local value whose definition left part of its type unknown. *)
-  | In_progress of bool list
+  | In_progress of bool list * Evidence.scope
       (** A [fun] with an incomplete signature, seen from its own definition or
           from a function that is checked with it: it has one type there. The
-          list says which of its parameters are annotated. *)
+          list says which of its parameters are annotated. Its evidence is bound
+          only after checking the entire group. *)
 
 type entry = {
   binding : binding;
@@ -333,6 +334,7 @@ type unfinished = {
   param_types : Types.t list;
   result : Types.t;
   invocation : Types.invocation;
+  scope : Evidence.scope;
   own_scheme : Effects.scheme;
       (** How the function is seen from its own body and from the functions
           checked with it. *)
@@ -367,8 +369,8 @@ type env = {
   variables : Types.supply;
   core : Core.pending;
   evidence : Evidence.pending;
-  enclosing : Location.t list;
-      (** The names of the enclosing functions, by location, innermost first. *)
+  enclosing : Evidence.scope list;
+      (** Where to find implicit arguments, innermost function first. *)
   effect_variables : Requirements.group Ast.located Names.t;
       (** The effect variables of the [fun]s around this point. *)
   local_results : (Location.t * Types.t) list ref;
@@ -2253,7 +2255,7 @@ let settled_hint env (expr : Ast.expr) =
 let in_progress_hint env (callee : Ast.expr) index param =
   let in_progress name =
     match Names.find_opt name env.names with
-    | Some { origin = In_progress annotated; _ } -> Some annotated
+    | Some { origin = In_progress (annotated, _); _ } -> Some annotated
     | _ -> None
   in
   match callee.node with
@@ -4138,7 +4140,7 @@ let handler_branches env keyword branches =
           ({ origin = Operation { name; members }; binding = Value scheme; _ }
            as entry) ->
           let typ = Effects.typ scheme in
-          Core.refer env.core branch.operation entry.source typ;
+          Core.refer env.core branch.operation entry.source typ Evidence.none;
           Occurrences.record env.modules.occurrences token ~typ
             (value_target entry);
           (name, members, typ)
@@ -4263,13 +4265,17 @@ let check_answer env name state (answer : Ast.expr) ~actual ~expected =
 
 (* Each use of a generic function gets its own copy of the type. Within an
    unfinished group the uses share the definition's type and requirements. *)
-let use_value env ~at (name : string Ast.located) (entry : entry) scheme =
+let use_value env (expr : Ast.expr) (name : string Ast.located) (entry : entry)
+    scheme =
+  let at = expr.location in
   let typ, asked = Effects.instantiate env.effects at scheme in
-  let recursive =
-    match entry.origin with In_progress _ -> true | _ -> false
+  let evidence =
+    Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside at
+      (match entry.origin with
+      | In_progress (_, scope) -> Recursive scope
+      | _ -> Use asked)
   in
-  Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside at
-    (if recursive then Recursive entry.defined_at else Use asked);
+  Core.refer env.core expr entry.source typ evidence;
   if asked <> [] then
     env.waiting :=
       {
@@ -4280,7 +4286,9 @@ let use_value env ~at (name : string Ast.located) (entry : entry) scheme =
   let occurrences = env.modules.occurrences in
   if Occurrences.enabled occurrences then begin
     let obligations =
-      if recursive then Occurrences.Recursive else At (at, asked)
+      match entry.origin with
+      | In_progress _ -> Occurrences.Recursive
+      | _ -> At (at, asked)
     in
     Occurrences.record occurrences name ~typ ~obligations (value_target entry)
   end;
@@ -4350,9 +4358,7 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
       let name = written.node in
       match Names.find_opt name env.names with
       | Some ({ binding = Value scheme; _ } as entry) ->
-          let typ = use_value env ~at:expr.location written entry scheme in
-          Core.refer env.core original entry.source typ;
-          typ
+          use_value env original written entry scheme
       | Some { binding = Unresolved; _ } ->
           (* Declarations are checked after the ones they mention, so this is
              unreachable unless that ordering is wrong. *)
@@ -4740,8 +4746,11 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
           }
           :: !(env.waiting);
       if rule = Ordering then
-        Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside
-          whole.location (Ordering left_type)
+        let evidence =
+          Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside
+            whole.location (Ordering left_type)
+        in
+        Core.order env.core whole evidence
       else if op = Eq && Option.is_some env.modules.example_of then
         env.example_equalities :=
           (whole, left_type) :: !(env.example_equalities);
@@ -5277,6 +5286,7 @@ and check_functions env (declarations : Ast.decl list) : env =
               | Some invocation -> invocation
               | None -> Effects.fresh env.effects
             in
+            let scope = Evidence.scope () in
             let own_scheme, own_origin =
               match
                 declared_type ~invocation env name params uses return_type
@@ -5286,10 +5296,11 @@ and check_functions env (declarations : Ast.decl list) : env =
               | None ->
                   ( Effects.plain (Function (param_types, invocation, result)),
                     In_progress
-                      (List.map
-                         (fun (param : Ast.param) ->
-                           Option.is_some param.annotation)
-                         params) )
+                      ( List.map
+                          (fun (param : Ast.param) ->
+                            Option.is_some param.annotation)
+                          params,
+                        scope ) )
             in
             Some
               {
@@ -5302,6 +5313,7 @@ and check_functions env (declarations : Ast.decl list) : env =
                 param_types;
                 result;
                 invocation;
+                scope;
                 own_scheme;
                 own_origin;
               }
@@ -5341,7 +5353,7 @@ and check_functions env (declarations : Ast.decl list) : env =
           invocation = fn.invocation;
           level;
           inside = fn.name.node :: env.inside;
-          enclosing = fn.name.location :: env.enclosing;
+          enclosing = fn.scope :: env.enclosing;
         }
       in
       let env = bind_params env fn.params fn.param_types in
@@ -5402,13 +5414,13 @@ and check_functions env (declarations : Ast.decl list) : env =
   List.iter
     (fun (fn : unfinished) ->
       let typ = body_type fn in
-      Core.define env.core fn.name Function typ;
       let asked = Types.needs ~above:env.level typ in
+      let parameters = Evidence.bind env.evidence fn.scope asked in
+      Core.define ~parameters env.core fn.name Function typ;
       if env.level > 0 && Occurrences.enabled env.modules.occurrences then
         Occurrences.record env.modules.occurrences fn.name ~typ
           ~obligations:(At (fn.name.location, asked))
-          (Binding fn.name.location);
-      Evidence.bind env.evidence fn.name.location asked)
+          (Binding fn.name.location))
     functions;
   let schemes =
     Effects.close ~parent env.effects
@@ -7083,7 +7095,10 @@ let declare_capability (program : Ast.program) (env : env)
     Types.Function (List.map Option.get params, pure, Option.get result)
   in
   Types.generalize ~level:0 ty;
-  Core.define env.core member.name Function ty;
+  let parameters =
+    Evidence.bind env.evidence (Evidence.scope ()) (Types.needs ty)
+  in
+  Core.define ~parameters env.core member.name Function ty;
   let env =
     bind env member.name ty Stated ~parameters:(parameters_of member.params)
   in
@@ -7219,8 +7234,8 @@ let check_instance (env : env) (program : Ast.program)
     Diagnostics.fail at
       (Printf.sprintf "`%s` must be a `fun` declared in this file" provider.node);
   let scheme name =
-    match lookup env name with
-    | Some (Value scheme) -> scheme
+    match Names.find name env.names with
+    | { binding = Value scheme; source; _ } -> (scheme, source)
     | _ -> assert false
   in
   let expected =
@@ -7230,15 +7245,14 @@ let check_instance (env : env) (program : Ast.program)
         Types.Function
           ([ target; target ], Uses ([], Some at), Named (order, []))
     | Custom name ->
-        let member = scheme (Names.find name env.capabilities) in
+        let member, _ = scheme (Names.find name env.capabilities) in
         Types.specialize (Effects.typ member) ~at:target
     | Eq -> assert false
   in
   let parent = env.effects in
   let env = { env with effects = Effects.enter parent } in
-  let actual, asked =
-    Effects.instantiate env.effects at (scheme provider.node)
-  in
+  let scheme, source = scheme provider.node in
+  let actual, asked = Effects.instantiate env.effects at scheme in
   (match Types.unify ~requirements:(requirements env) expected actual with
   | Ok () -> Effects.fits env.effects at ~actual ~expected
   | Error
@@ -7269,9 +7283,13 @@ let check_instance (env : env) (program : Ast.program)
   Occurrences.record env.modules.occurrences provider ~typ:actual
     ~obligations:(At (at, asked))
     (Member None);
-  Evidence.bind env.evidence at (Types.needs target);
-  Evidence.ask env.evidence ~enclosing:[ at ] ~inside:[ instance.provider ] at
-    (Use asked)
+  let scope = Evidence.scope () in
+  let parameters = Evidence.bind env.evidence scope (Types.needs target) in
+  let evidence =
+    Evidence.ask env.evidence ~enclosing:[ scope ] ~inside:[ instance.provider ]
+      at (Use asked)
+  in
+  Core.implement env.core provider ~parameters source actual evidence
 
 (* Check every declaration of [program]. The result is the top-level scope,
    with the type of each declaration, and the top-level values in the order
@@ -7597,7 +7615,6 @@ type checked = {
   effect_declarations : Ast.effect_decl list;
   capabilities : Ast.capability list;
   implementations : implementation list;
-  evidence : Evidence.t;
   core : Core.t;
   foreign : Ast.foreign_decl list;
   functions : Ast.decl list;
@@ -8152,8 +8169,8 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
   let known_as = known_as env.modules ~own in
   let observed = Effects.observed env.effects in
   let core =
-    Core.finish ~owner:env.modules.own ~known_as ~pure ~evidence
-      [ (env.core, fst observed) ]
+    Core.finish ~owner:env.modules.own ~known_as ~pure
+      [ (env.core, evidence, fst observed) ]
   in
   (* An implementation travels with its public type and constraint. Its
      prerequisites are then part of the public contract, but the function
@@ -8410,7 +8427,6 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       effect_declarations = program.effects;
       capabilities = program.capabilities;
       implementations;
-      evidence;
       core;
       foreign = program.foreign;
       functions;
@@ -8715,13 +8731,6 @@ let check_examples ?(occurrences = false) ~library (program : program)
     in
     let functions = List.concat_map snd each in
     let envs = List.map (fun (_, _, env, _) -> env) checked in
-    let all = List.map (fun (_, _, _, evidence) -> evidence) checked in
-    let evidence : Evidence.t =
-      {
-        parameters = List.concat_map (fun (e : Evidence.t) -> e.parameters) all;
-        arguments = List.concat_map (fun (e : Evidence.t) -> e.arguments) all;
-      }
-    in
     let pure_locals =
       List.concat_map (fun (env : env) -> Effects.pure_locals env.effects) envs
     in
@@ -8732,10 +8741,11 @@ let check_examples ?(occurrences = false) ~library (program : program)
       | env :: _ -> known_as env.modules ~own:Name_set.empty
     in
     let core =
-      Core.finish ~owner:None ~known_as ~pure:(pure @ pure_locals) ~evidence
+      Core.finish ~owner:None ~known_as ~pure:(pure @ pure_locals)
         (List.map
-           (fun (env : env) -> (env.core, fst (Effects.observed env.effects)))
-           envs)
+           (fun (_, _, (env : env), evidence) ->
+             (env.core, evidence, fst (Effects.observed env.effects)))
+           checked)
     in
     let imports, printed =
       (* Every example of a module has the same imports. *)
@@ -8763,7 +8773,6 @@ let check_examples ?(occurrences = false) ~library (program : program)
           effect_declarations = [];
           capabilities = [];
           implementations = [];
-          evidence;
           core;
           foreign = [];
           functions = List.map fst functions;

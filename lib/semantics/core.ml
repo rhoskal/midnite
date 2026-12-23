@@ -66,11 +66,15 @@ type t = {
   references : reference Expressions.t;
   types : ty Expressions.t;
   fields : int Names.t;
+  orderings : Evidence.argument Expressions.t;
+  providers : (int list * reference) Names.t;
 }
 
 let binding file token = Names.find file.bindings token
 let reference file expr = Expressions.find file.references expr
 let field_index file label = Names.find file.fields label
+let ordering file expr = Expressions.find_opt file.orderings expr
+let provider file name = Names.find file.providers name
 
 let type_of file (expr : Ast.expr) =
   match expr.node with
@@ -92,15 +96,36 @@ let callee file (expr : Ast.expr) =
 type source = Local of string Ast.located | Imported of binding
 
 type pending = {
-  mutable definitions : (string Ast.located * kind * Types.t) list;
-  mutable uses : (Ast.expr * source * Types.t) list;
+  mutable definitions : (string Ast.located * kind * Types.t * int list) list;
+  mutable uses : (Ast.expr * source * Types.t * Evidence.use) list;
+  mutable orders : (Ast.expr * Evidence.use) list;
+  mutable implementations :
+    (string Ast.located * int list * source * Types.t * Evidence.use) list;
   mutable expressions : (Ast.expr * Types.t) list;
   mutable fields : (string Ast.located * int) list;
 }
 
-let create () = { definitions = []; uses = []; expressions = []; fields = [] }
-let define p name kind ty = p.definitions <- (name, kind, ty) :: p.definitions
-let refer p expr source ty = p.uses <- (expr, source, ty) :: p.uses
+let create () =
+  {
+    definitions = [];
+    uses = [];
+    expressions = [];
+    fields = [];
+    orders = [];
+    implementations = [];
+  }
+
+let define ?(parameters = []) p name kind ty =
+  p.definitions <- (name, kind, ty, parameters) :: p.definitions
+
+let refer p expr source ty evidence =
+  p.uses <- (expr, source, ty, evidence) :: p.uses
+
+let implement p name ~parameters source ty evidence =
+  p.implementations <-
+    (name, parameters, source, ty, evidence) :: p.implementations
+
+let order p expr evidence = p.orders <- (expr, evidence) :: p.orders
 let field p label index = p.fields <- (label, index) :: p.fields
 
 let record p (expr : Ast.expr) ty =
@@ -144,26 +169,22 @@ let freeze ~owner ~known_as =
     in
     copy
 
-let finish ~owner ~known_as ~pure:immediate ~(evidence : Evidence.t) pending =
+let finish ~owner ~known_as ~pure:immediate pending =
   let freeze = freeze ~owner ~known_as in
   let immediate =
     Names.of_seq (Seq.map (fun name -> (name, ())) (List.to_seq immediate))
   in
-  let lookup entries =
-    let table = Hashtbl.of_seq (List.to_seq entries) in
-    fun at -> Option.value ~default:[] (Hashtbl.find_opt table at)
-  in
-  let parameters = lookup evidence.parameters in
-  let arguments = lookup evidence.arguments in
   let file =
     {
       bindings = Names.create 32;
       references = Expressions.create 32;
       types = Expressions.create 32;
       fields = Names.create 16;
+      orderings = Expressions.create 16;
+      providers = Names.create 8;
     }
   in
-  let declare copy ((name : string Ast.located), kind, ty) =
+  let declare copy ((name : string Ast.located), kind, ty, parameters) =
     let id = { owner; index = Names.length file.bindings } in
     let location = name.location in
     let invocation = if Names.mem immediate name then pure else general in
@@ -175,10 +196,10 @@ let finish ~owner ~known_as ~pure:immediate ~(evidence : Evidence.t) pending =
         kind;
         typ = copy ty;
         invocation;
-        parameters = parameters location;
+        parameters;
       }
   in
-  let resolve copy ((expr : Ast.expr), source, ty) =
+  let resolve copy evidence source ty use =
     let binding =
       match source with Local name -> binding file name | Imported b -> b
     in
@@ -187,14 +208,28 @@ let finish ~owner ~known_as ~pure:immediate ~(evidence : Evidence.t) pending =
       | Value | Operation _ -> binding.typ
       | Function | Foreign _ -> copy ty
     in
-    Expressions.add file.references expr
-      { binding; typ; evidence = arguments expr.location }
+    { binding; typ; evidence = Evidence.arguments evidence use }
   in
   List.iter
-    (fun (p, requirements) ->
+    (fun (p, evidence, requirements) ->
       let copy = freeze requirements in
+      let resolve = resolve copy evidence in
       List.iter (declare copy) (List.rev p.definitions);
-      List.iter (resolve copy) p.uses;
+      List.iter
+        (fun (expr, source, ty, use) ->
+          Expressions.add file.references expr (resolve source ty use))
+        p.uses;
+      List.iter
+        (fun (name, parameters, source, ty, use) ->
+          Names.add file.providers name (parameters, resolve source ty use))
+        p.implementations;
+      List.iter
+        (fun (expr, use) ->
+          match Evidence.arguments evidence use with
+          | [] -> ()
+          | [ order ] -> Expressions.add file.orderings expr order
+          | _ -> invalid_arg "Core: multiple orders for one comparison")
+        p.orders;
       List.iter
         (fun (label, index) -> Names.add file.fields label index)
         p.fields;

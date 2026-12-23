@@ -100,13 +100,14 @@ let evidence () =
 main = True|}
   in
   let _, turns = inspect file "swap" in
-  match (file.evidence.parameters, turns) with
-  | [ (_, [ first; second ]) ], [ turn ] -> (
-      match List.assoc_opt turn.callee.location file.evidence.arguments with
-      | Some [ Bound a; Bound b ] ->
+  match turns with
+  | [ turn ] -> (
+      let use = Core.reference file.core turn.callee in
+      match (use.binding.parameters, use.evidence) with
+      | [ first; second ], [ Bound a; Bound b ] ->
           check (pair int int) "orders on the next turn" (second, first) (a, b)
-      | _ -> fail "expected two evidence arguments at the piped callee")
-  | _ -> fail "expected two evidence parameters and one turn"
+      | _ -> fail "expected two orders at the piped callee")
+  | _ -> fail "expected one turn"
 
 (* The numbers distinguish the call sites. We never run this function. *)
 let branches () =

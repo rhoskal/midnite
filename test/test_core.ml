@@ -6,12 +6,20 @@ let get = function
   | Ok value -> value
   | Error (d : Common.Diagnostics.t) -> fail d.message
 
-let program source =
+let program ?(rewrite = Fun.id) source =
   let library = Standard_library.modules in
   let files =
     { Loader.read = (fun _ -> Error "missing"); list = (fun _ -> []) }
   in
   let files = get (Loader.load ~library ~path:"main.nite" ~source ~files) in
+  let files =
+    List.map
+      (fun (file : Loader.file) ->
+        match file.name with
+        | None -> { file with program = rewrite file.program }
+        | Some _ -> file)
+      files
+  in
   let checked = get (Type_checker.check_program ~library files) in
   List.rev checked.modules
 
@@ -153,6 +161,63 @@ main = 0|}
       check bool "no handlers" false invoke.handlers
   | _ -> fail "expected a generic helper"
 
+(* Two distinct uses can have the same diagnostic location. Give the two
+   comparisons one span without changing their operands or their scopes. *)
+let orders () =
+  let rewrite (program : Ast.program) =
+    let same_span (decl : Ast.decl) =
+      match decl.node with
+      | Function ({ body = { node = Binary (And, a, b); _ } as body; _ } as fn)
+        ->
+          let b = { b with location = a.location } in
+          let body = { body with node = Ast.Binary (And, a, b) } in
+          { decl with node = Ast.Function { fn with body } }
+      | _ -> decl
+    in
+    { program with declarations = List.map same_span program.declarations }
+  in
+  let file =
+    List.hd
+      (program ~rewrite
+         {|fun both(a, b) = a <= a and b <= b
+main = both(1, "two")|})
+  in
+  let decl = fn file "both" in
+  let binding = Core.binding file.core (Ast.decl_name decl) in
+  match (binding.parameters, (Ast.decl_body decl).node) with
+  | [ first; second ], Binary (And, a, b) ->
+      check bool "same span" true (a.location = b.location);
+      check bool "different orders" true (first <> second);
+      check bool "first operand's order" true
+        (Core.ordering file.core a = Some (Bound first));
+      check bool "second operand's order" true
+        (Core.ordering file.core b = Some (Bound second))
+  | _ -> fail "expected two independent orders"
+
+let provider () =
+  let file =
+    entry
+      {|constraint Label<a> = fun label(x : a) : String end
+implement Label for Int = show
+fun show(x) = if x < x then "before" else "same"
+main = label(1)|}
+  in
+  let impl = List.hd file.implementations in
+  let parameters, use = Core.provider file.core impl.declaration.provider in
+  let show = Core.binding file.core (Ast.decl_name (fn file "show")) in
+  check bool "function providing this implementation" true
+    (show.id = use.binding.id);
+  check bool "concrete provider" true (use.typ = Arrow ([ Int ], [], String));
+  check bool "implementation supplies its own order" true
+    (parameters = [] && use.evidence = [ Primitive ]);
+  let label, _ = named file.core (Ast.decl_body (List.hd file.values)) in
+  check int "implementation parameter" 1 (List.length label.binding.parameters);
+  check bool "use selects the implementation" true
+    (label.evidence
+    = [
+        Provided { from_module = None; provider = impl.binding; arguments = [] };
+      ])
+
 let variables () =
   let file =
     entry
@@ -258,6 +323,8 @@ let () =
           test_case "one definition, different instances" `Quick instances;
           test_case "aliases and handler heads" `Quick aliases;
           test_case "a parenthesized constrained callee" `Quick evidence;
+          test_case "one span, two orders" `Quick orders;
+          test_case "an implementation adapts its provider" `Quick provider;
         ] );
       ( "types",
         [
