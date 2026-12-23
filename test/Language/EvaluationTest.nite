@@ -12,6 +12,7 @@ module Language.EvaluationTest exposing
     , parts
     , piped
     , results
+    , sample
     , searches
     , update
     )
@@ -138,6 +139,13 @@ fun update() =
 
 fun branches() =
     numbers(Example.branches, ~expected = Trace(calls = [1, 3, 5, 7], answer = 7))
+
+
+fun sample() =
+    numbers(
+        fn (observe) -> Example.sample(41, observe),
+        ~expected = Trace(calls = [41], answer = Pair(42, 41))
+    )
 
 
 fun callbacks() =
