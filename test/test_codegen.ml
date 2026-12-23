@@ -2972,6 +2972,30 @@ export { Point, flipped, main };
                {|type Point = Point(x : Float, y : Float)
 fun flipped(points) = List.map(points, fn (point) -> Point(..point, y = 0.0 -. point.y))
 main = 1|});
+          test_case "an update at the start of an arrow's condition" `Quick
+            (defines "flags"
+               {|function flags(boxes) {
+  function inc(n) {
+    return $checked(n + 1n);
+  }
+  return $List.map(boxes, (b) => ({ ...b, $0: inc(b.$0) }).$0 === 1n ? b.$1 : false);
+}
+|}
+               {|type Box = Box(value : Int, flag : Bool)
+fun flags(boxes) =
+  let fun inc(n) = n + 1 in
+  List.map(boxes, fn (b) -> if Box(..b, value = inc(b.value)).value == 1 then b.flag else False)
+main = flags([Box(value = 0, flag = True)])|});
+          test_case "an update at the start of a call for Unit" `Quick
+            (defines "once"
+               {|function once(job) {
+  ({ ...job, $1: 1n }).$0();
+  return 1n;
+}
+|}
+               {|type Job = Job(run : () -> Unit, count : Int)
+fun once(job) = let Unit = Job(..job, count = 1).run() in 1
+main = once(Job(run = fn () -> Unit, count = 0))|});
         ] );
       ( "patterns in a let",
         [
