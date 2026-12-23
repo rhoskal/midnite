@@ -65,10 +65,12 @@ type t = {
   bindings : binding Names.t;
   references : reference Expressions.t;
   types : ty Expressions.t;
+  fields : int Names.t;
 }
 
 let binding file token = Names.find file.bindings token
 let reference file expr = Expressions.find file.references expr
+let field_index file label = Names.find file.fields label
 
 let type_of file (expr : Ast.expr) =
   match expr.node with
@@ -93,11 +95,13 @@ type pending = {
   mutable definitions : (string Ast.located * kind * Types.t) list;
   mutable uses : (Ast.expr * source * Types.t) list;
   mutable expressions : (Ast.expr * Types.t) list;
+  mutable fields : (string Ast.located * int) list;
 }
 
-let create () = { definitions = []; uses = []; expressions = [] }
+let create () = { definitions = []; uses = []; expressions = []; fields = [] }
 let define p name kind ty = p.definitions <- (name, kind, ty) :: p.definitions
 let refer p expr source ty = p.uses <- (expr, source, ty) :: p.uses
+let field p label index = p.fields <- (label, index) :: p.fields
 
 let record p (expr : Ast.expr) ty =
   match expr.node with
@@ -156,6 +160,7 @@ let finish ~owner ~known_as ~pure:immediate ~(evidence : Evidence.t) pending =
       bindings = Names.create 32;
       references = Expressions.create 32;
       types = Expressions.create 32;
+      fields = Names.create 16;
     }
   in
   let declare copy ((name : string Ast.located), kind, ty) =
@@ -190,6 +195,9 @@ let finish ~owner ~known_as ~pure:immediate ~(evidence : Evidence.t) pending =
       let copy = freeze requirements in
       List.iter (declare copy) (List.rev p.definitions);
       List.iter (resolve copy) p.uses;
+      List.iter
+        (fun (label, index) -> Names.add file.fields label index)
+        p.fields;
       List.iter
         (fun (expr, ty) -> Expressions.add file.types expr (copy ty))
         p.expressions)

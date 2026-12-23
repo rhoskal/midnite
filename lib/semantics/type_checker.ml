@@ -389,10 +389,6 @@ type env = {
   example_equalities : (Ast.expr * Types.t) list ref;
       (** The operands of an example's outer [==] become separate functions.
           Keep their common type in the names of the example for reporting. *)
-  reads : (Location.t * int) list ref;
-      (** Every field that the file reads with a dot, by where the name of the
-          field is written, with the place of that field in the data of its
-          constructor. The backend reads by place. *)
 }
 
 (* What to call a type that is not known, except for what it has to be able
@@ -2865,7 +2861,7 @@ let read_field env ~level ~called_with (value : Ast.expr)
               | Error _ ->
                   invalid_arg
                     "Type_checker: a constructor that does not build its type");
-              env.reads := (field.location, index) :: !(env.reads);
+              Core.field env.core field index;
               let typ = List.nth arguments index in
               Occurrences.record env.modules.occurrences field ~typ
                 (Field (constructor.from_module, own_name));
@@ -5169,26 +5165,23 @@ and infer_update env (update : Ast.expr) (original : Ast.expr) (from : Ast.expr)
     (List.map (given_value constructor.fields) changes);
   List.iter
     (fun (change : Ast.argument) ->
-      let field =
+      let label, shorthand =
         match change with
-        | Field (field, _) -> field.node
-        | Positional { node = Var field; _ } -> field.node
+        | Field (field, _) -> (field, false)
+        | Positional { node = Var field; _ } -> (field, true)
         | Positional _ ->
             invalid_arg "Type_checker: data without a name got past the check"
         | Named (name, _) -> no_tilde_in_data name
       in
-      let value = Ast.argument_value change in
-      let expected =
-        List.assoc field (List.combine constructor.fields field_types)
+      let field = label.node in
+      let index =
+        Option.get (List.find_index (String.equal field) constructor.fields)
       in
-      (match change with
-      | Field (field, _) ->
-          Occurrences.record env.modules.occurrences field ~typ:expected
-            (Field (constructor.from_module, name))
-      | Positional { node = Var field; _ } ->
-          Occurrences.record env.modules.occurrences field ~shorthand:true
-            (Field (constructor.from_module, name))
-      | _ -> ());
+      Core.field env.core label index;
+      let expected = List.nth field_types index in
+      Occurrences.record env.modules.occurrences label ~typ:expected ~shorthand
+        (Field (constructor.from_module, name));
+      let value = Ast.argument_value change in
       let actual = infer ~expected env value in
       let a = describing [ expected; actual; result ] in
       let mismatch hint =
@@ -5196,7 +5189,7 @@ and infer_update env (update : Ast.expr) (original : Ast.expr) (from : Ast.expr)
           (Printf.sprintf "the field `%s` of `%s` must be %s, but this is %s"
              field name (a expected) (a actual))
       in
-      if List.assoc field (List.combine constructor.fields open_fields) then
+      if List.nth open_fields index then
         (* The type of this field is part of the type of the value, and that
            is the one thing an update cannot change. *)
         match Types.unify ~requirements:(requirements env) expected actual with
@@ -7353,7 +7346,6 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
             Option.is_none (Names.find name types).holds_function);
       invocation = pure;
       example_equalities = ref [];
-      reads = ref [];
       names = opened.names;
       type_variables = Names.empty;
       effect_variables = Names.empty;
@@ -7615,7 +7607,6 @@ type checked = {
   effect_bounds : (string * (string * string list) list) list;
   main_type : ty option;
   bool_locals : Location.t list;
-  field_reads : (Location.t * int) list;
 }
 
 let bool_functions (file : checked) =
@@ -8429,7 +8420,6 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       effect_bounds;
       main_type;
       bool_locals = bool_locals env;
-      field_reads = !(env.reads);
     },
     interface,
     entry )
@@ -8787,7 +8777,6 @@ let check_examples ?(occurrences = false) ~library (program : program)
           effect_bounds = [];
           main_type = None;
           bool_locals = List.concat_map bool_locals envs;
-          field_reads = List.concat_map (fun (env : env) -> !(env.reads)) envs;
         };
       each = List.map fst each;
       printed;

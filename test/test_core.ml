@@ -189,6 +189,45 @@ main = Pair(identity(1), "two" |> identity())|}
         (Core.type_of file.core pair = Data ("Pair.Pair", [ Int; String ]))
   | _ -> fail "expected Pair"
 
+let fields () =
+  let file =
+    entry
+      {|type Item = Item(active : Bool, name : String, count : Int)
+type Other = Other(count : String)
+fun reset(item, count) =
+  let previous = item.count in Item(..item, active = previous == 0, count)
+main = 0|}
+  in
+  let core = file.core in
+  let decl = fn file "reset" in
+  let param =
+    match decl.node with
+    | Function { params = [ _; count ]; _ } -> Core.binding core count.name
+    | _ -> fail "expected a count parameter"
+  in
+  match (Ast.decl_body decl).node with
+  | Let ([ Declared previous ], { node = Update { constructor; changes; _ }; _ })
+    -> (
+      let read = Ast.decl_body previous in
+      let label =
+        match read.node with
+        | Access (_, label) -> label
+        | _ -> fail "expected a delayed field read"
+      in
+      check int "read settled by the update" 2 (Core.field_index core label);
+      check bool "type of the read" true (Core.type_of core read = Int);
+      check bool "constructor of the copy" true
+        (Core.type_of core constructor
+        = Arrow ([ Data ("Bool", []); String; Int ], [], Data ("Item", [])));
+      match changes with
+      | [ Field (first, _); Positional ({ node = Var last; _ } as value) ] ->
+          check int "explicit change" 0 (Core.field_index core first);
+          check int "shorthand change" 2 (Core.field_index core last);
+          check bool "shorthand value" true
+            ((Core.reference core value).binding.id = param.id)
+      | _ -> fail "expected two fields to change")
+  | _ -> fail "expected an update"
+
 let returned_callback () =
   let file =
     entry
@@ -224,5 +263,6 @@ let () =
         [
           test_case "separate variables and instantiations" `Quick variables;
           test_case "the arrows of a returned callback" `Quick returned_callback;
+          test_case "a delayed read and a shorthand update" `Quick fields;
         ] );
     ]

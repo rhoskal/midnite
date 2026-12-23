@@ -351,12 +351,6 @@ type checked = {
   bool_locals : Location.t list;
       (** The name locations of local [fun]s whose immediate result type is
           [Bool], regardless of invocation requirements. *)
-  field_reads : (Location.t * int) list;
-      (** Every field that the file reads with a dot, by the location of the
-          name after the dot, with the place of that field in the data of its
-          constructor, counted from 0. A backend that keeps data by place has
-          nothing else to go by: which type the value has is not written there.
-      *)
 }
 (** A file that passed type checking. The signatures use the names as written in
     this file. [core] uses the program-wide names. *)

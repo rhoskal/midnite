@@ -67,6 +67,10 @@ val binding : t -> string Ast.located -> binding
 val reference : t -> Ast.expr -> reference
 (** A [Var] or [QualifiedVar], including the operation named by a handler. *)
 
+val field_index : t -> string Ast.located -> int
+(** The zero-based position of a field read or changed, by its label. In
+    [Box(..box, value)] the token [value] is both the label and a variable. *)
+
 val type_of : t -> Ast.expr -> ty
 (** The result of evaluating an expression. In particular, the type of a
     function returned by a call is not the type of its callee. *)
@@ -92,6 +96,9 @@ val define : pending -> string Ast.located -> kind -> Types.t -> unit
 
 val refer : pending -> Ast.expr -> source -> Types.t -> unit
 (** Keep the resolution from the checker's lexical environment. *)
+
+val field : pending -> string Ast.located -> int -> unit
+(** Record the position once the constructor is known. *)
 
 val record : pending -> Ast.expr -> Types.t -> unit
 (** Remember the type until the enclosing declarations have settled. *)

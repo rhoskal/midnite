@@ -17,13 +17,6 @@ type context = {
           a type needs no test to know how it was built. A constructor of this
           file is here by its name, and one of another module with the module in
           front: [Shape.Circle]. *)
-  fields : (string, string list) Hashtbl.t;
-      (** The names of the data of each constructor that names it, in order,
-          under the same names as in {!field-alone}. *)
-  reads : (int * int, int) Hashtbl.t;
-      (** Where the name of each field that is read with a dot starts and stops
-          in the source, with the place of that field in the data of its
-          constructor. *)
   elsewhere : (string, string) Hashtbl.t;
       (** Imported constructors written without a module name. *)
   called : (string, string) Hashtbl.t;
@@ -722,48 +715,22 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       let left = expression context left in
       let right = expression context right in
       binary context op left right
-  | Access (value, field) -> (
-      (* The type of the value says which field this is, and only the type
-         checker knows the type. *)
-      match
-        Hashtbl.find_opt context.reads
-          (field.location.span.start, field.location.span.stop)
-      with
-      | Some index -> Js.Member (expression context value, field_at index)
-      | None -> invalid_arg "Codegen: a field that the type checker did not see"
-      )
-  | Update { constructor; from; changes } ->
+  | Access (value, field) ->
+      let index = Core.field_index context.core field in
+      Js.Member (expression context value, field_at index)
+  | Update { from; changes; _ } ->
       (* A copy of the object with new values for some of its keys. The keys
          keep their order, which comparing two values goes by. *)
-      let key =
-        match constructor.node with
-        | Constructor identifier -> constructor_key context identifier.node
-        | QualifiedConstructor { qualifier; name } ->
-            module_called context qualifier.node ^ "." ^ name.node
-        | _ -> invalid_arg "Codegen: an update without a constructor"
+      let change (arg : Ast.argument) =
+        match arg with
+        | Field (label, value) | Positional ({ node = Var label; _ } as value)
+          ->
+            let index = Core.field_index context.core label in
+            (field_at index, expression context value)
+        | Positional _ | Named _ ->
+            invalid_arg "Codegen: a change without the name of its field"
       in
-      let fields =
-        match Hashtbl.find_opt context.fields key with
-        | Some fields -> fields
-        | None -> invalid_arg "Codegen: an update of data without names"
-      in
-      let place written =
-        match List.find_index (String.equal written) fields with
-        | Some index -> field_at index
-        | None -> invalid_arg "Codegen: an update of a field that is not there"
-      in
-      Js.Spread
-        ( expression context from,
-          List.map
-            (fun (change : Ast.argument) ->
-              match change with
-              | Field (written, value) ->
-                  (place written.node, expression context value)
-              | Positional ({ node = Var written; _ } as value) ->
-                  (place written.node, expression context value)
-              | Positional _ | Named _ ->
-                  invalid_arg "Codegen: a change without the name of its field")
-            changes )
+      Js.Spread (expression context from, List.map change changes)
   | Call _ | Pipe _ ->
       call context ~tail:false (Option.get (Ast.call_inputs expr))
   | If (condition, then_branch, else_branch) ->
@@ -1226,8 +1193,6 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
       implicit_arguments =
         Hashtbl.of_seq (List.to_seq checked.evidence.arguments);
       alone = Hashtbl.create 16;
-      fields = Hashtbl.create 16;
-      reads = Hashtbl.create 16;
       elsewhere = Hashtbl.create 16;
       called = Hashtbl.create 16;
       own = checked.name;
@@ -1239,32 +1204,6 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
       temporaries = ref 0;
     }
   in
-  List.iter
-    (fun ((location : Location.t), index) ->
-      Hashtbl.replace context.reads
-        (location.span.start, location.span.stop)
-        index)
-    checked.field_reads;
-  let note_fields prefix (declarations : Type_checker.type_declaration list) =
-    List.iter
-      (fun (declaration : Type_checker.type_declaration) ->
-        List.iter
-          (fun (constructor : Type_checker.constructor_declaration) ->
-            if constructor.fields <> [] then
-              Hashtbl.replace context.fields
-                (prefix ^ constructor.name)
-                constructor.fields)
-          declaration.constructors)
-      declarations
-  in
-  note_fields "" checked.type_declarations;
-  List.iter
-    (fun (other : Type_checker.checked) ->
-      Option.iter
-        (fun module_name ->
-          note_fields (module_name ^ ".") other.type_declarations)
-        other.name)
-    others;
   List.iter
     (fun only -> Hashtbl.replace context.alone only ())
     (only_constructors checked.type_declarations);
