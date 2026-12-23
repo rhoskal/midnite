@@ -416,6 +416,15 @@ let library () =
       (Docs.Reference.check_examples ~library program
          (Docs.Reference.of_library program))
   in
+  (* The argument may use fewer groups than its parameter allows. Ordinary
+     types, including the identities of unsolved variables, must agree. *)
+  let rec agrees (a : Core.ty) (b : Core.ty) =
+    match (a, b) with
+    | Data (n, xs), Data (m, ys) -> n = m && List.equal agrees xs ys
+    | Arrow (xs, _, x), Arrow (ys, _, y) ->
+        List.equal agrees xs ys && agrees x y
+    | _ -> a = b
+  in
   let inspect (file : Type_checker.checked) =
     let core = file.core in
     let type_of (expr : Ast.expr) =
@@ -436,7 +445,12 @@ let library () =
           match type_of callee with
           | Arrow (params, _, answer)
             when List.compare_lengths params args = 0 && result = answer ->
-              ()
+              List.iter2
+                (fun param arg ->
+                  if not (agrees param (type_of arg)) then
+                    failf "argument disagrees with its parameter at %s"
+                      (Common.Location.to_string arg.location))
+                params args
           | _ ->
               failf "call disagrees with its callee at %s"
                 (Common.Location.to_string expr.location))
