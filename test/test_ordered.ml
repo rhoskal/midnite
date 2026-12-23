@@ -394,7 +394,7 @@ implement Valid for List<a> where a : Valid = all
 fun all(xs) = List.all?(xs, valid)
 fun after(f, x) = Pair(f(), valid([[x]]))
 fun compare(f, a, b) = a <= f(b)
-fun loop(x : a, y : b, n : Int, step : (Int) -> Int) : Bool
+fun loop(x : a, y : b, n : Int, step : (Int) uses e -> Int) uses e : Bool
     where a : Comparable, b : Comparable =
   if n == 0 then x <= x and y <= y else loop(y, x, step(n), step)
 main = 0|})
