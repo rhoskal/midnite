@@ -8,10 +8,15 @@ module Language.Evaluation exposing
     , direct
     , fallible_argument
     , loop
+    , nested_argument
+    , nested_choices
     , options
     , ordered
     , parts
+    , patterns
     , piped
+    , piped_values
+    , plain
     , results
     , sample
     , searches
@@ -34,6 +39,19 @@ fun direct(note) =
 fun piped(note) =
     note("input")
     |> choose(note, "first")(note("extra"))
+
+
+# The trace alone won't detect swapping the two answers after evaluating them.
+fun piped_values(note) =
+    let
+        fun select() =
+            let
+                chosen = note("first")
+            in
+            fn (input, extra) -> Pair(chosen, Pair(input, extra))
+    in
+    note("input")
+    |> select()(note("extra"))
 
 
 # Name the steps of both direct and piped. Binding the input first, as in
@@ -82,6 +100,30 @@ fun branches(note) =
         note(8)
 
 
+fun patterns(note) =
+    match [note(1), note(2), note(3)] with
+    | first :: second :: rest -> Pair(note(first - second), rest)
+    | _ -> Pair(note(4), [])
+    end
+
+
+# The inner pair still needs x after note(2), the outer one still needs y.
+fun nested_choices(note, x, y) =
+    Pair(
+        if note(0) == 0 then
+            Pair(
+                if note(1) == 1 then
+                    note(2)
+                else
+                    0,
+                x
+            )
+        else
+            Pair(0, 0),
+        y
+    )
+
+
 # inc can fail before observe runs. Its answer must survive a wait in observe.
 fun sample(n, observe) =
     let
@@ -89,6 +131,22 @@ fun sample(n, observe) =
             x + 1
     in
     Pair(inc(n), observe(n))
+
+
+# Restricting apply's callers doesn't change how it takes its arguments.
+fun plain(n) =
+    let
+        fun apply(g, x) =
+            g(x) + 1
+
+        fun inc(x) =
+            x + 1
+
+        general : ((Int) -> Int, Int) -> Int = apply
+        a = general(inc, n)
+        b = general(inc, a)
+    in
+    a + b
 
 
 fun callbacks(note) =
@@ -152,6 +210,22 @@ fun fallible_argument(note) =
         in
         Ok(note(next + 1)),
         note(3)
+    )
+
+
+# The two failures have different destinations and different success types.
+fun nested_argument(step, note) =
+    Pair(
+        let
+            Ok(x) <- step(1)
+            inner =
+                let
+                    Ok(y) <- step(2)
+                in
+                Ok(note(y + 1) == 3)
+        in
+        Ok(Pair(inner, note(x + 3))),
+        note(5)
     )
 
 
