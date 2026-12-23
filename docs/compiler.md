@@ -18,7 +18,7 @@ These are working notes, not a release plan. Keep settled behaviour in the
 example that distinguishes two designs:
 
 - [One call, from source to execution](#one-call) · [Where to start](#small-experiments)
-- [Typed Core, ANF and control flow](#intermediate-representations) · [Generics, evidence and layout](#generic-code)
+- [Control flow](#intermediate-representations) · [Next: typed Core](#what-should-survive-checking) · [Generics, evidence and layout](#generic-code)
 - [Numbers, equality and text](#portable-values) · [Tail calls, memory and ownership](#predictable-space)
 - [Handlers, suspension and cancellation](#effects-and-jobs) · [Host permissions and HTTP](#hosts)
 - [Native code generation and performance](#native-code)
@@ -86,7 +86,10 @@ something easier to explain, verify or optimise.
    takes just `sum_to` from [the loop tests](../test/cli.t/loop.nite) through
    [C to a native executable](#native-code). Check overflow as well as ten
    million turns. This needn't decide how to represent a list or run a job.
-4. **Can the same model run an application?** Try shared data and closures,
+4. **Can we tell which calls might wait?** Start with a [pure local helper
+   in a caller that can wait](#what-should-survive-checking). The checker
+   knows the helper is pure. Can the call site use that fact?
+5. **Can the same model run an application?** Try shared data and closures,
    then waiting and cancellation under [simulated time](language.md#simulated-time).
    Run `midnite test test/http.t --filter ConcurrencyTest` before taking on
    sockets. Real I/O needs lifetime tests, not identical wall-clock traces.
@@ -123,33 +126,83 @@ function's answer. A call on the right of `<-` still needs testing. The
 [control tests](../test/test_control.ml) inspect this distinction before
 generating code.
 
-This doesn't yet name intermediate answers or say which ones must survive
-a wait. One possible division of work:
+Keep `Control` as a read-only analysis of checked source. Its operands are
+still syntax. The no-shadowing rule makes a name enough to recognise a
+self-call **in source**. It wouldn't be enough after inlining.
 
-```text
-checked source → resolved operations → ordered computations
-                                        ├─ JavaScript expressions and statements
-                                        └─ native layouts, calls and control flow
+### What should survive checking?
+
+**Resolve first, then order computations.** Try this before working out
+which values have to survive a wait:
+
+```midnite
+fun sample(n, observe) =
+    let
+        fun inc(x) =
+            x + 1
+    in
+    Pair(inc(n), observe(n))
 ```
 
-- A **typed Core** could name the resolved bindings, fields, operations and
-  evidence. Keep source locations through each transformation so we can
-  follow one function. Retain the original syntax for errors and editor tools.
-- **A-normal form (ANF)** names intermediate answers as above. A local join
-  point can name where branches continue without copying what follows.
-  See [Lean's LCNF](https://github.com/leanprover/lean4/blob/master/src/Lean/Compiler/LCNF/Basic.lean)
-  and [GHC on join points](https://www.microsoft.com/en-us/research/publication/compiling-without-continuations/).
-- **Static single assignment (SSA)** with block parameters might suit native
-  control flow. JavaScript needn't go through native layouts or memory
-  management.
+The checker records that `inc` is pure. Today's JavaScript defines
+`function inc(x)` but calls it with `yield inc(n, $handlers)`. That
+`yield` doesn't park the job, but it sends an immediate answer through
+the machinery for waiting. Separate three questions:
 
-These are different questions, not a requirement to build three trees.
-A useful test for a compiler pass: can we inspect just `piped` before and
-after it? If the closure disappears, where is the call that records `first`?
+- **Which function?** This particular `inc`, not another local with the
+  same name. See the two `advance` definitions in the [invocation tests](../test/test_codegen.ml).
+- **Can it suspend the caller?** `inc` cannot. `observe` might. Keep this
+  separate from which handlers a call requires. An operation can answer
+  immediately; `Task.simulate` can run waiting jobs without parking its caller.
+- **Can it fail?** At the largest `Int`, `inc` stops the program before
+  `observe` runs. Otherwise the result of `inc` must survive any wait in
+  `observe`.
 
-Purity alone doesn't justify reordering. The [CLI regression](../test/cli.t/run.t)
+Keep [failure order](language.md#failures-at-run-time) predictable, even
+for unused values. The [CLI regression](../test/cli.t/run.t)
 `(1 div 0) |> add(2 ^ -1)()` stops at the negative exponent. Moving the
-input first gives division by zero. Neither expression needs a handler.
+input first gives division by zero. This doesn't make every addition a
+barrier: `n + 0` can't overflow, and a range proof can justify removing
+other checks. Look for a real missed optimisation before weakening the rule.
+
+### From a resolved call to a running program
+
+```text
+checked source → typed Core → ordered computations
+                               ├─ JavaScript expressions and statements
+                               └─ native layouts, calls and control flow
+```
+
+1. **Typed Core.** Resolve names to binding IDs. Freeze types for locals
+   and intermediate results once inference settles, including [invocation
+   requirements](effects.md). Keep field positions, operations and evidence
+   with their uses. For each call, distinguish the target from whether it
+   can suspend the caller. Assume it can if we don't know. Start by making
+   `inc` direct without misclassifying `observe`.
+
+   A copied binding gets a fresh identity but keeps its source location for
+   diagnostics. If a second tree proves expensive, share nodes or use tables
+   keyed by identity. Don't look up meaning by source span after a rewrite.
+2. **Ordered computations.** Try **A-normal form (ANF)** for the calls in
+   `piped` and a local join point for `fallible_argument`. Keep a separate
+   pass only if it simplifies consumers. Once this form tells us which calls
+   are final, retire `Control` rather than maintaining two analyses. Compare
+   JavaScript behaviour against the existing compiler while migrating.
+   Inspect `piped` before and after each change. If the closure disappears,
+   where is the call that records `first`?
+   See [Lean's LCNF](https://github.com/leanprover/lean4/blob/master/src/Lean/Compiler/LCNF/Basic.lean)
+   and [GHC on join points](https://www.microsoft.com/en-us/research/publication/compiling-without-continuations/).
+3. **Native calls.** Start with one calling convention for indirect calls.
+   Caller and callee must agree on the closure environment, evidence,
+   arguments, handlers and how a wait is returned. JavaScript ignoring extra
+   arguments isn't a convention we can reuse. Try leaner direct entries
+   where the target is known and the savings justify an adapter.
+4. **Liveness.** Test captures and generic equality with `adders` and
+   `contains`, changing evidence with `swap`, then a call that waits. Use
+   these to check what is still needed at each point, including on resumption,
+   before choosing how to manage memory. Try **static single assignment
+   (SSA)** with block parameters only if native control flow needs it.
+   JavaScript needn't go through native layouts or memory management.
 
 ## Generic code
 
@@ -248,14 +301,18 @@ not the fixture's `main`. This isn't a `midnite build` target. Inspect
 
 ```sh
 dune runtest test/native
-_build/default/test/native/sum_to 10000000 0  # 50000005000000
+_build/default/test/native/sum_to 10000000 0      # 50000005000000
+_build/default/test/native/sum_to_opt 10000000 0  # 50000005000000
 ```
 
 `Control` identifies the next turn. Both arguments read the **old** `n`,
 so compute `n - 1` and `total + n` in that order before assigning either
-parameter. The [tests](../test/native/run.t) run with C optimisation and
-sibling-call elimination disabled. The loop is ours, as are the checks
-for integer overflow (using Clang/GCC builtins).
+parameter. The [same tests](../test/native/run.t) run at `-O0` with
+sibling-call elimination disabled and at `-O2`. The first build must loop
+without help from the C optimiser; the second must still catch overflow.
+Both use Clang/GCC overflow builtins. This tests one loop decision, not a
+calling convention. Keep the emitter small; try harder programs from Core
+rather than teaching a second backend to interpret source syntax.
 
 Generated C is one inexpensive way to try the model. Compare [Cranelift](https://cranelift.dev/)
 or [QBE](https://c9x.me/compile/) for fast builds,
