@@ -122,8 +122,8 @@
 
     [==] and [/=] are [===] and [!==] on numbers, booleans and strings. On lists
     and on values of any other declared type they call a helper that compares
-    what the values are built from; the type checker says which comparisons
-    those are. The helper goes along a list in a loop.
+    what the values are built from. Use the same helper when the checked operand
+    type is still generic. The helper goes along a list in a loop.
 
     [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
     two [Char]s. Two [String]s go through a helper that orders by characters,

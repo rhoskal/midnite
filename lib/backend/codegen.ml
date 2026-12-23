@@ -12,12 +12,6 @@ type context = {
   implicit_parameters : (Location.t, string list) Hashtbl.t;
   implicit_arguments : (Location.t, Evidence.argument list) Hashtbl.t;
       (** The evidence a generic function takes, and what each use supplies. *)
-  structural : (int * int, unit) Hashtbl.t;
-      (** Where the [==] and [/=] expressions that compare values of a declared
-          type start and stop in the source. *)
-  by_characters : (int * int, unit) Hashtbl.t;
-      (** The same for the [<], [<=], [>] and [>=] expressions that can compare
-          two [String]s. *)
   alone : (string, unit) Hashtbl.t;
       (** The constructors that are the only one of their type. A value of such
           a type needs no test to know how it was built. A constructor of this
@@ -642,6 +636,14 @@ and parts context target tests (patterns : Ast.pattern list) =
     (tests, [])
     (List.mapi (fun index pattern -> (index, pattern)) patterns)
 
+(* JavaScript's own equality works for values we know to be primitives.
+   A type variable can stand for a different representation on each call. *)
+let structural (typ : Core.ty) =
+  match typ with
+  | Int | Float | Char | String | Data ("Bool", []) -> false
+  | Data _ | Variable _ -> true
+  | Arrow _ -> invalid_arg "Codegen: equality of functions"
+
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
   | Int n -> integer n
@@ -681,8 +683,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       Js.Unary (Js.Negate, expression context operand)
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
   | Binary (((Eq | NotEq) as op), left, right)
-    when Hashtbl.mem context.structural
-           (expr.location.span.start, expr.location.span.stop) ->
+    when structural (Core.type_of context.core left) ->
       let equal =
         Js.Call
           ( helper context Runtime.Equal,
@@ -698,9 +699,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       in
       match implicit context expr with
       | order :: _ -> compare Relation [ order; a; b ]
-      | []
-        when Hashtbl.mem context.by_characters
-               (expr.location.span.start, expr.location.span.stop) ->
+      | [] when Core.type_of context.core left = String ->
           (* Compare characters, not JavaScript's UTF-16 units. *)
           compare Compare [ a; b ]
       | [] -> binary context op a b)
@@ -1226,8 +1225,6 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
                 checked.evidence.parameters));
       implicit_arguments =
         Hashtbl.of_seq (List.to_seq checked.evidence.arguments);
-      structural = Hashtbl.create 16;
-      by_characters = Hashtbl.create 16;
       alone = Hashtbl.create 16;
       fields = Hashtbl.create 16;
       reads = Hashtbl.create 16;
@@ -1242,18 +1239,6 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
       temporaries = ref 0;
     }
   in
-  List.iter
-    (fun (location : Location.t) ->
-      Hashtbl.replace context.structural
-        (location.span.start, location.span.stop)
-        ())
-    checked.structural_equalities;
-  List.iter
-    (fun (location : Location.t) ->
-      Hashtbl.replace context.by_characters
-        (location.span.start, location.span.stop)
-        ())
-    checked.text_orderings;
   List.iter
     (fun ((location : Location.t), index) ->
       Hashtbl.replace context.reads

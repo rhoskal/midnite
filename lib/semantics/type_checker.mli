@@ -351,16 +351,6 @@ type checked = {
   bool_locals : Location.t list;
       (** The name locations of local [fun]s whose immediate result type is
           [Bool], regardless of invocation requirements. *)
-  structural_equalities : Location.t list;
-      (** The location of every [==] and [/=] expression that compares two
-          values of a declared type other than [Bool], two lists, or two values
-          of a type that its function leaves open, which can be either when the
-          program runs. Those values are equal when they are built the same way,
-          which a backend has to work out. *)
-  text_orderings : Location.t list;
-      (** The location of every [<], [<=], [>] and [>=] expression that compares
-          two known [String]s, ordered by their characters. Comparisons at an
-          open type take the order passed by the caller instead. *)
   field_reads : (Location.t * int) list;
       (** Every field that the file reads with a dot, by the location of the
           name after the dot, with the place of that field in the data of its

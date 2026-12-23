@@ -386,12 +386,9 @@ type env = {
   inside : string list;  (** The declarations around, innermost first. *)
   waiting : waiting list ref;
       (** What is waiting for a type to be known, most recent first. *)
-  equalities : (Location.t * Types.t) list ref;
-      (** Every [==] and [/=] of the file, with the type of what it compares.
-          The backend compares values of a declared type differently. *)
-  orderings : (Location.t * Types.t) list ref;
-      (** Every [<], [<=], [>] and [>=] of the file, with the type of what it
-          compares. A backend may compare two [String]s differently. *)
+  example_equalities : (Ast.expr * Types.t) list ref;
+      (** The operands of an example's outer [==] become separate functions.
+          Keep their common type in the names of the example for reporting. *)
   reads : (Location.t * int) list ref;
       (** Every field that the file reads with a dot, by where the name of the
           field is written, with the place of that field in the data of its
@@ -4746,13 +4743,12 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
             written_in = env.inside;
           }
           :: !(env.waiting);
-      if rule = Equality then
-        env.equalities := (whole.location, left_type) :: !(env.equalities)
-      else begin
-        env.orderings := (whole.location, left_type) :: !(env.orderings);
+      if rule = Ordering then
         Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside
           whole.location (Ordering left_type)
-      end;
+      else if op = Eq && Option.is_some env.modules.example_of then
+        env.example_equalities :=
+          (whole, left_type) :: !(env.example_equalities);
       Types.bool
 
 (* A call: [at] is where it is written. [piped] is the value before the [|>]
@@ -7356,8 +7352,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
         Effects.create ~variables ~covariant:(fun name _ ->
             Option.is_none (Names.find name types).holds_function);
       invocation = pure;
-      equalities = ref [];
-      orderings = ref [];
+      example_equalities = ref [];
       reads = ref [];
       names = opened.names;
       type_variables = Names.empty;
@@ -7620,8 +7615,6 @@ type checked = {
   effect_bounds : (string * (string * string list) list) list;
   main_type : ty option;
   bool_locals : Location.t list;
-  structural_equalities : Location.t list;
-  text_orderings : Location.t list;
   field_reads : (Location.t * int) list;
 }
 
@@ -7778,29 +7771,6 @@ let bool_locals (env : env) =
       | Types.Named ("Bool", []) -> Some location
       | _ -> None)
     !(env.local_results)
-
-(* The [==] and [/=] of a file that the backend compares part by part.
-   [Bool] is a declared type as well, but the backend has its own
-   representation for it, with an equality of its own. A type that a function
-   leaves open can be a declared one each time the function is called. *)
-let compared_by_structure (env : env) =
-  List.filter_map
-    (fun (location, compared) ->
-      match Types.resolve compared with
-      | Types.Named (name, _) when name <> "Bool" -> Some location
-      | Types.Variable _ -> Some location
-      | _ -> None)
-    !(env.equalities)
-
-(* The comparisons known to be on strings. Open comparisons use the order
-   passed by the caller, even when that is the primitive order. *)
-let ordered_as_text (env : env) =
-  List.filter_map
-    (fun (location, compared) ->
-      match Types.resolve compared with
-      | Types.String -> Some location
-      | _ -> None)
-    !(env.orderings)
 
 (* What a file imports, [imports], as the backend needs it. A module that the
    file has by default and imports itself as well is one import. *)
@@ -8175,8 +8145,6 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
         })
       program.types
   in
-  let structural_equalities = compared_by_structure env in
-  let text_orderings = ordered_as_text env in
   let own_types =
     List.fold_left
       (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
@@ -8461,8 +8429,6 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       effect_bounds;
       main_type;
       bool_locals = bool_locals env;
-      structural_equalities;
-      text_orderings;
       field_reads = !(env.reads);
     },
     interface,
@@ -8745,7 +8711,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
               (* Check the whole expression together, but give the runner just
                  the operands. It compares the same values it can display. *)
               let left = numbered "left" and right = numbered "right" in
-              let ty = List.assoc written_at !(env.equalities) in
+              let ty = List.assq example !(env.example_equalities) in
               let thunk = thunk env ty in
               let compared = export ty in
               ( { written_at; check = Are_equal { left; right; compared } },
@@ -8821,8 +8787,6 @@ let check_examples ?(occurrences = false) ~library (program : program)
           effect_bounds = [];
           main_type = None;
           bool_locals = List.concat_map bool_locals envs;
-          structural_equalities = List.concat_map compared_by_structure envs;
-          text_orderings = List.concat_map ordered_as_text envs;
           field_reads = List.concat_map (fun (env : env) -> !(env.reads)) envs;
         };
       each = List.map fst each;
