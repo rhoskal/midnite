@@ -345,16 +345,9 @@ type checked = {
       (** The type of [main], which is never a function type and has no
           variables. A file with a header can do without a [main]; a file
           without one cannot. *)
-  bool_locals : Location.t list;
-      (** The name locations of local [fun]s whose immediate result type is
-          [Bool], regardless of invocation requirements. *)
 }
 (** A file that passed type checking. The signatures use the names as written in
     this file. [core] uses the program-wide names. *)
-
-val bool_functions : checked -> string list
-(** Top-level functions with an immediate [Bool] result, including operations
-    and foreign functions. See [bool_locals] for local helpers. *)
 
 type printed_constructor = {
   carried : string;

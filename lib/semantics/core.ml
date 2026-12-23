@@ -79,6 +79,14 @@ type t = {
 }
 
 let binding file token = Names.find file.bindings token
+let bindings file = Names.to_seq_values file.bindings
+
+let is_predicate (binding : binding) =
+  match (binding.kind, binding.typ) with
+  | (Function | Foreign _ | Operation _), Arrow (_, _, Data ("Bool", [])) ->
+      true
+  | _ -> false
+
 let reference file expr = Expressions.find file.references expr
 let constructor file token = Names.find file.constructors token
 let field_index file label = Names.find file.fields label

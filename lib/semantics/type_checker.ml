@@ -373,9 +373,6 @@ type env = {
       (** Where to find implicit arguments, innermost function first. *)
   effect_variables : Requirements.group Ast.located Names.t;
       (** The effect variables of the [fun]s around this point. *)
-  local_results : (Location.t * Types.t) list ref;
-      (** A local [fun] can return a captured variable whose type is settled
-          only by the rest of the enclosing declaration. *)
   local_variables : Name_set.t Names.t ref;
       (** Variables introduced by local signatures, by top-level declaration.
           Copying an inferred signature must not bind any of them. *)
@@ -5452,9 +5449,6 @@ and check_functions env (declarations : Ast.decl list) : env =
   List.fold_left2
     (fun env (fn : unfinished) scheme ->
       check_named_parameters fn;
-      if env.level > 0 then
-        env.local_results :=
-          (fn.name.location, fn.result) :: !(env.local_results);
       Types.generalize ~level:env.level (Effects.typ scheme);
       bind_name env fn.name (Value scheme) Stated
         ~parameters:(parameters_of fn.params))
@@ -7383,7 +7377,6 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       names = opened.names;
       type_variables = Names.empty;
       effect_variables = Names.empty;
-      local_results = ref [];
       local_variables = ref Names.empty;
       groups;
       level = 0;
@@ -7639,14 +7632,7 @@ type checked = {
   constraints : (string * (string * need) list) list;
   effect_bounds : (string * (string * string list) list) list;
   main_type : ty option;
-  bool_locals : Location.t list;
 }
-
-let bool_functions (file : checked) =
-  List.filter_map
-    (function
-      | name, Function (_, _, Named ("Bool", [])) -> Some name | _ -> None)
-    file.types
 
 type printed_constructor = {
   carried : string;
@@ -7787,14 +7773,6 @@ let exported_arguments (constructor : constructor) =
   match constructor.scheme with
   | Types.Function (arguments, _, _) -> List.map export arguments
   | _ -> invalid_arg "Type_checker: the type of a constructor is not a function"
-
-let bool_locals (env : env) =
-  List.filter_map
-    (fun (location, result) ->
-      match Types.resolve result with
-      | Types.Named ("Bool", []) -> Some location
-      | _ -> None)
-    !(env.local_results)
 
 (* What a file imports, [imports], as the backend needs it. A module that the
    file has by default and imports itself as well is one import. *)
@@ -8451,7 +8429,6 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       constraints;
       effect_bounds;
       main_type;
-      bool_locals = bool_locals env;
     },
     interface,
     entry )
@@ -8801,7 +8778,6 @@ let check_examples ?(occurrences = false) ~library (program : program)
           constraints = [];
           effect_bounds = [];
           main_type = None;
-          bool_locals = List.concat_map bool_locals envs;
         };
       each = List.map fst each;
       printed;

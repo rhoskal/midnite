@@ -71,7 +71,16 @@ type target = Named of reference | Constructor of constructor | Computed
 type t
 
 val binding : t -> string Ast.located -> binding
-(** A declaration, parameter or pattern variable by its original name token. *)
+(** A declaration, parameter or pattern variable by its original name token. A
+    discarded argument [_] doesn't bind a name. *)
+
+val bindings : t -> binding Seq.t
+(** All bindings defined in the file, including locals, in no particular order.
+*)
+
+val is_predicate : binding -> bool
+(** A named function, operation or foreign function whose immediate result is
+    [Bool], whether or not the name ends in [?]. *)
 
 val reference : t -> Ast.expr -> reference
 (** A [Var] or [QualifiedVar], including the operation named by a handler. *)
