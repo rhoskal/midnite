@@ -438,20 +438,37 @@ let shared_payloads () =
 
 (* Even bindings are needed after the block; odd ones disappear one at a time
    inside it. Rebuilding their union at every f used to copy most of the set. *)
-let interleaved_payloads () =
+let interleaved block =
   growth (fun count ->
-      let list f = "[" ^ String.concat ", " (List.init count f) ^ "]" in
       let bindings =
         List.init (2 * count) (fun i -> Printf.sprintf "x%d = %d" i i)
       in
-      Printf.sprintf
-        "fun many(f, flag) = let\n\
-         %s\n\
-         r = if flag then %s else []\n\
-         in Pair(r, %s)"
+      let calls =
+        List.init count (fun i -> Printf.sprintf "f(x%d)" ((2 * i) + 1))
+      in
+      let outer = List.init count (fun i -> Printf.sprintf "x%d" (2 * i)) in
+      Printf.sprintf "fun many(f, flag) = let\n%s\nr = %s\nin Pair(r, [%s])"
         (String.concat "\n" bindings)
-        (list (fun i -> Printf.sprintf "f(x%d)" ((2 * i) + 1)))
-        (list (fun i -> Printf.sprintf "x%d" (2 * i))))
+        (block calls) (String.concat ", " outer))
+
+let interleaved_payloads () =
+  interleaved (fun calls ->
+      "if flag then [" ^ String.concat ", " calls ^ "] else []")
+
+(* A growing arm shares the even-numbered inputs at every depth, whichever
+   side of the choice it appears on. *)
+let nested_arms () =
+  let nest before after =
+    interleaved (fun calls ->
+        String.concat "" (List.map before calls)
+        ^ "0"
+        ^ String.concat "" (List.map after calls))
+  in
+  nest (Fun.const "if flag then ") (Printf.sprintf " else %s");
+  nest (Printf.sprintf "if flag then %s else ") (Fun.const "");
+  nest
+    (Fun.const "match flag with | True -> ")
+    (Printf.sprintf " | False -> %s end")
 
 let () =
   run "Ordered"
@@ -467,5 +484,6 @@ let () =
           test_case "shared suffix of each choice" `Slow choices;
           test_case "shared resumption payloads" `Slow shared_payloads;
           test_case "interleaved resumption payloads" `Slow interleaved_payloads;
+          test_case "shared destinations in nested arms" `Slow nested_arms;
         ] );
     ]
