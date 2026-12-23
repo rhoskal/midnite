@@ -29,7 +29,7 @@ type kind =
 type suspension = Immediate | May_suspend
 type invocation = { handlers : bool; suspension : suspension }
 
-let pure = { handlers = false; suspension = Immediate }
+let plain = { handlers = false; suspension = Immediate }
 let general = { handlers = true; suspension = May_suspend }
 
 type binding = {
@@ -38,7 +38,7 @@ type binding = {
   location : Location.t;
   kind : kind;
   typ : ty;
-  invocation : invocation;
+  has_plain_entry : bool;
   parameters : int list;
 }
 
@@ -108,9 +108,9 @@ let callee file (expr : Ast.expr) =
   match expr.node with
   | Var _ | QualifiedVar _ ->
       let use = reference file expr in
-      (Named use, use.binding.invocation)
+      (Named use, if use.binding.has_plain_entry then plain else general)
   | Constructor name | QualifiedConstructor { name; _ } ->
-      (Constructor (constructor file name), pure)
+      (Constructor (constructor file name), plain)
   | _ -> (Computed, general)
 
 type source = Local of string Ast.located | Imported of binding
@@ -232,10 +232,10 @@ let freeze ~owner ~known_as =
     in
     fun ty -> get (index ty)
 
-let finish ~owner ~known_as ~pure:immediate pending =
+let finish ~owner ~known_as ~pure pending =
   let freeze = freeze ~owner ~known_as in
-  let immediate =
-    Names.of_seq (Seq.map (fun name -> (name, ())) (List.to_seq immediate))
+  let pure =
+    Names.of_seq (Seq.map (fun name -> (name, ())) (List.to_seq pure))
   in
   (* Size each index once. Release inference cells as we freeze them rather
      than keeping two copies of the file live until the last use. *)
@@ -261,12 +261,11 @@ let finish ~owner ~known_as ~pure:immediate pending =
   let declare copy ((name : string Ast.located), kind, ty, parameters) =
     let id = { owner; index = Names.length file.bindings } in
     let location = name.location in
-    let invocation =
+    let has_plain_entry =
       match kind with
       (* A value with a pure arrow can hold a general implementation. *)
-      | Value | Operation _ -> general
-      | Function | Foreign _ ->
-          if Names.mem immediate name then pure else general
+      | Value | Operation _ -> false
+      | Function | Foreign _ -> Names.mem pure name
     in
     Names.add file.bindings name
       {
@@ -275,7 +274,7 @@ let finish ~owner ~known_as ~pure:immediate pending =
         location;
         kind;
         typ = copy ty;
-        invocation;
+        has_plain_entry;
         parameters;
       }
   in

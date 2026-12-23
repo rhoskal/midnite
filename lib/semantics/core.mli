@@ -55,7 +55,10 @@ type binding = private {
   location : Location.t;
   kind : kind;
   typ : ty;  (** At the definition, sharing variables with its body. *)
-  invocation : invocation;
+  has_plain_entry : bool;
+      (** Defines a function that needs no handler parameter. A [Value] never
+          defines an entry point, even when it holds such a function. Use
+          {!callee} for the contract of a call. *)
   parameters : int list;  (** Implicit evidence parameters. *)
 }
 

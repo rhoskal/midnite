@@ -1546,7 +1546,7 @@ let pure_locals expected source () =
           List.filter_map
             (function
               | Ast.Declared { node = Function { name; _ }; _ }
-                when not (Core.binding file.core name).invocation.handlers ->
+                when (Core.binding file.core name).has_plain_entry ->
                   Some name.node
               | _ -> None)
             locals

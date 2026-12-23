@@ -605,7 +605,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       match binding.kind with
       | Foreign arity ->
           foreign_value context
-            (foreign_key binding, arity, binding.invocation.handlers)
+            (foreign_key binding, arity, not binding.has_plain_entry)
       | _ ->
           bind_evidence
             (reference context binding)
@@ -976,7 +976,7 @@ and declaration context (decl : Ast.decl) : Js.stmt =
       let identifier = binding.name in
       let evidence = List.map implicit_name binding.parameters in
       let variables = parameters params in
-      let pure = not binding.invocation.handlers in
+      let pure = binding.has_plain_entry in
       let path, calls =
         Control.function_body context.core ~self:binding.id definition
       in

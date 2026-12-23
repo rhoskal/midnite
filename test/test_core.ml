@@ -93,7 +93,10 @@ main = 0|}
             (match b.typ with
             | Arrow (_, ([ Parameter _ ] as uses), _) -> b.typ = apply uses
             | _ -> false);
-          check bool "no specialization from a single use" true
+          check bool "one general entry for both uses" true
+            ((not a.binding.has_plain_entry)
+            && first.handlers && second.handlers);
+          check bool "conservative about waits" true
             (first.suspension = May_suspend && second.suspension = May_suspend)
       | _ -> fail "expected Pair")
   | _ -> fail "expected a local function"
