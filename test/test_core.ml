@@ -50,12 +50,18 @@ main = 0|}
   in
   check bool "no editor index" true (file.occurrences = []);
   let inside name =
-    match (Ast.decl_body (fn file name)).node with
+    let outer = fn file name in
+    let binding = Core.binding file.core (Ast.decl_name outer) in
+    check bool "module function" true (binding.scope = Top_level);
+    match (Ast.decl_body outer).node with
     | Let ([ Declared decl ], body) ->
         let definition = Core.binding file.core (Ast.decl_name decl) in
+        check bool "local function" true (definition.scope = Lexical);
         let observe, call = named file.core body in
         check bool "callback" true
-          (observe.binding.kind = Value && call.suspension = May_suspend);
+          (observe.binding.kind = Value
+          && observe.binding.scope = Lexical
+          && call.suspension = May_suspend);
         let _, args = inputs body in
         let advance, call = named file.core (List.hd args) in
         check bool "this advance" true (definition.id = advance.binding.id);

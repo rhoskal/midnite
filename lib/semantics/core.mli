@@ -46,24 +46,36 @@ type kind =
   | Operation of { group : string; slot : int }
       (** Full group name and position in the declaring group. *)
 
+type scope =
+  | Top_level  (** Available from the module. *)
+  | Lexical  (** Belongs to one evaluation, even a [fun] without captures. *)
+
 type suspension = Immediate | May_suspend
 
 type invocation = private { handlers : bool; suspension : suspension }
-(** Whether to supply the caller's handlers and whether the caller can have to
-    wait. Neither says that a call cannot fail, or anything about the cost of
-    evaluating the callee and arguments. *)
+(** Entry contract: whether to supply handlers and whether the implementation
+    can return a wait. A particular caller can rule out a wait without changing
+    how it calls the implementation. Neither fact rules out failure. *)
+
+val plain : invocation
+(** No handler parameter or outward wait. Also used for initializers. *)
+
+val general : invocation
+(** Accept handlers and allow a wait. *)
 
 type binding = private {
   id : id;
   name : string;
   location : Location.t;
   kind : kind;
+  scope : scope;
   typ : ty;  (** At the definition, sharing variables with its body. *)
   has_plain_entry : bool;
       (** Defines a function that needs no handler parameter. A [Value] never
           defines an entry point, even when it holds such a function. Use
           {!callee} for the contract of a call. *)
-  parameters : int list;  (** Implicit evidence parameters. *)
+  parameters : int list;
+      (** Implicit runtime evidence. [Eq] is checked but currently erased. *)
 }
 
 type reference = private {
@@ -112,6 +124,10 @@ val type_of : t -> Ast.expr -> ty
 (** The result of evaluating an expression. In particular, the type of a
     function returned by a call is not the type of its callee. *)
 
+val invocation : binding -> invocation
+(** The entry for calling through a binding. For a [Value] this is always
+    [general], not the contract for evaluating its initializer. *)
+
 val callee : t -> Ast.expr -> target * invocation
 (** Pass the callee, not the entire call. A call through a value, even a
     top-level one with a pure arrow, uses the general convention. For a named
@@ -130,6 +146,7 @@ val create : unit -> pending
 (** Start recording a file or an individual documentation example. *)
 
 val define :
+  scope:scope ->
   ?parameters:int list ->
   pending ->
   string Ast.located ->

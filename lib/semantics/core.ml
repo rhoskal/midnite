@@ -26,6 +26,7 @@ type kind =
   | Foreign of int
   | Operation of { group : string; slot : int }
 
+type scope = Top_level | Lexical
 type suspension = Immediate | May_suspend
 type invocation = { handlers : bool; suspension : suspension }
 
@@ -37,6 +38,7 @@ type binding = {
   name : string;
   location : Location.t;
   kind : kind;
+  scope : scope;
   typ : ty;
   has_plain_entry : bool;
   parameters : int list;
@@ -104,11 +106,13 @@ let type_of file (expr : Ast.expr) =
       (constructor file name).typ
   | _ -> Expressions.find file.types expr
 
+let invocation binding = if binding.has_plain_entry then plain else general
+
 let callee file (expr : Ast.expr) =
   match expr.node with
   | Var _ | QualifiedVar _ ->
       let use = reference file expr in
-      (Named use, if use.binding.has_plain_entry then plain else general)
+      (Named use, invocation use.binding)
   | Constructor name | QualifiedConstructor { name; _ } ->
       (Constructor (constructor file name), plain)
   | _ -> (Computed, general)
@@ -116,7 +120,8 @@ let callee file (expr : Ast.expr) =
 type source = Local of string Ast.located | Imported of binding
 
 type pending = {
-  definitions : (string Ast.located * kind * Types.t * int list) Queue.t;
+  definitions :
+    (string Ast.located * kind * scope * Types.t * int list) Queue.t;
   uses : (Ast.expr * source * Types.t * Evidence.use) Queue.t;
   orders : (Ast.expr * Evidence.use) Queue.t;
   implementations :
@@ -137,8 +142,8 @@ let create () =
     constructions = Queue.create ();
   }
 
-let define ?(parameters = []) p name kind ty =
-  Queue.add (name, kind, ty, parameters) p.definitions
+let define ~scope ?(parameters = []) p name kind ty =
+  Queue.add (name, kind, scope, ty, parameters) p.definitions
 
 let refer p expr source ty evidence =
   Queue.add (expr, source, ty, evidence) p.uses
@@ -258,7 +263,7 @@ let finish ~owner ~known_as ~pure pending =
       providers = Names.create (count (fun p -> p.implementations));
     }
   in
-  let declare copy ((name : string Ast.located), kind, ty, parameters) =
+  let declare copy ((name : string Ast.located), kind, scope, ty, parameters) =
     let id = { owner; index = Names.length file.bindings } in
     let location = name.location in
     let has_plain_entry =
@@ -273,6 +278,7 @@ let finish ~owner ~known_as ~pure pending =
         name = name.node;
         location;
         kind;
+        scope;
         typ = copy ty;
         has_plain_entry;
         parameters;
