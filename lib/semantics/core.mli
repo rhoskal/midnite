@@ -90,7 +90,8 @@ val constructor : t -> string Ast.located -> constructor
 
 val ordering : t -> Ast.expr -> Evidence.argument option
 (** The order selected at a relational operator. [None] for the built-in order
-    of numbers, characters and strings. *)
+    of numbers, characters and strings. A missing use raises [Not_found]; it
+    doesn't default to the built-in order. *)
 
 val provider : t -> string Ast.located -> int list * reference
 (** At [f] in [implement ... = f], the evidence parameters of the implementation

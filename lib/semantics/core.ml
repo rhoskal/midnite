@@ -74,7 +74,7 @@ type t = {
   constructors : constructor Names.t;
   types : ty Expressions.t;
   fields : int Names.t;
-  orderings : Evidence.argument Expressions.t;
+  orderings : Evidence.argument option Expressions.t;
   providers : (int list * reference) Names.t;
 }
 
@@ -90,7 +90,7 @@ let is_predicate (binding : binding) =
 let reference file expr = Expressions.find file.references expr
 let constructor file token = Names.find file.constructors token
 let field_index file label = Names.find file.fields label
-let ordering file expr = Expressions.find_opt file.orderings expr
+let ordering file expr = Expressions.find file.orderings expr
 let provider file name = Names.find file.providers name
 
 let type_of file (expr : Ast.expr) =
@@ -267,10 +267,13 @@ let finish ~owner ~known_as ~pure:immediate pending =
         p.constructions;
       consume
         (fun (expr, use) ->
-          match Evidence.arguments evidence use with
-          | [] -> ()
-          | [ order ] -> Expressions.add file.orderings expr order
-          | _ -> invalid_arg "Core: multiple orders for one comparison")
+          let order =
+            match Evidence.arguments evidence use with
+            | [] -> None
+            | [ order ] -> Some order
+            | _ -> invalid_arg "Core: multiple orders for one comparison"
+          in
+          Expressions.add file.orderings expr order)
         p.orders;
       consume (fun (label, index) -> Names.add file.fields label index) p.fields;
       consume

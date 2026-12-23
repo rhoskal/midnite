@@ -191,7 +191,10 @@ main = both(1, "two")|})
       check bool "first operand's order" true
         (Core.ordering file.core a = Some (Bound first));
       check bool "second operand's order" true
-        (Core.ordering file.core b = Some (Bound second))
+        (Core.ordering file.core b = Some (Bound second));
+      let copy = Ast.mk a.location a.node in
+      check_raises "a copy doesn't silently get a primitive order" Not_found
+        (fun () -> ignore (Core.ordering file.core copy))
   | _ -> fail "expected two independent orders"
 
 let provider () =
