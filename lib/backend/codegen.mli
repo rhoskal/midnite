@@ -240,12 +240,16 @@ val application_failure : int
 
 val launcher : string
 (** The source of the Node.js script that runs what {!generate_run} makes, as
-    [node launcher runner channel args...]. The channel is a descriptor for file
-    and environment requests, or [-1] without grants. Only the remaining
-    arguments reach [Cli.arguments]. It runs the program on a thread that has
-    {!stack_megabytes} of stack, and reports a failure as a one-line message
-    with a non-zero exit code: an operation with no answer, a stack that is full
-    all the same, or memory that has run out. *)
+    [node launcher runner channel args...]. The channel is a descriptor for host
+    requests, or [-1] without a host. Only the remaining arguments reach
+    [Cli.arguments]. It runs the program on a thread that has {!stack_megabytes}
+    of stack, and reports a failure as a one-line message with a non-zero exit
+    code: an operation with no answer, a stack that is full all the same, or
+    memory that has run out. *)
+
+val server_launcher : string
+(** Like {!launcher}, but latch termination during startup and ask the runner to
+    drain its listeners. Only for commands requiring [Http.Server.Listen]. *)
 
 type runnable = {
   launcher : string;  (** The source of the module Node.js starts. *)

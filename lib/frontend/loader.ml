@@ -51,6 +51,8 @@ let reserved =
     "Env";
     "File";
     "Function";
+    "Http";
+    "Http.Server";
     "Json";
     "Json.Decode";
     "Map";

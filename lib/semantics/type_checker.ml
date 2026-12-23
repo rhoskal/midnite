@@ -1080,17 +1080,21 @@ let offering (modules : modules) offers =
       | None -> if offers imported.interface then Some imported else None)
     modules.imports None
 
-(* The scheduler has no operations to answer with a handler. The name in a
-   conflict is the one this file uses, including for a listed group. *)
+(* Host groups without operations can't be answered with a handler. The
+   name in a conflict is the one this file uses, including for a listed group. *)
 let initialization_hint modules group =
-  let task = offering modules (fun i -> i.standard && i.module_name = "Task") in
-  let called = match task with Some m -> m.called | None -> "Task" in
-  let concurrent =
-    match task with
-    | Some m when Names.mem "Concurrent" m.bare_upper -> "Concurrent"
-    | _ -> called ^ ".Concurrent"
+  let names owner name =
+    match offering modules (fun i -> i.standard && i.module_name = owner) with
+    | Some m when Names.mem name m.bare_upper -> (m.called, name)
+    | Some m -> (m.called, m.called ^ "." ^ name)
+    | None -> (owner, owner ^ "." ^ name)
   in
-  if group = Requirements.Group concurrent then
+  let called, concurrent = names "Task" "Concurrent" in
+  let _, listen = names "Http.Server" "Listen" in
+  if group = Requirements.Group listen then
+    "start the server inside the action of a `Cli.program`, not while defining \
+     a value"
+  else if group = Requirements.Group concurrent then
     Printf.sprintf
       "use `%s.simulate(fn () -> …)` for a pure simulation, or run the jobs \
        inside the action of a command-line program"
@@ -7908,12 +7912,24 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
                 "keep helpers with parameters out of the header and call them \
                  from a test"
               (Printf.sprintf "the test `%s` must take no arguments" runs)
-        | Function ([], Uses (group :: _, _), _) ->
+        | Function ([], Uses ((first :: _ as groups), _), _) ->
+            (* An alias can sort Listen after Concurrent. Simulating the
+               scheduler can't make a live listener suitable for a test. *)
+            let listen = function
+              | Requirements.Group g -> known_as g = "Http.Server.Listen"
+              | Parameter _ -> false
+            in
+            let group =
+              Option.value ~default:first (List.find_opt listen groups)
+            in
             let hint =
               match group with
               | Parameter _ ->
                   "leave `uses` out of the test signature and handle any \
                    effects inside the test"
+              | group when listen group ->
+                  "call the application with an `Http.request` in the test; \
+                   only `midnite run` can start a listener"
               | Group group
                 when List.mem (known_as group)
                        [ "Task.Concurrent"; "Task.Wait" ] ->

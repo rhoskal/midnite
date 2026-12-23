@@ -228,6 +228,19 @@ component, so every component has to be last in turn. Hard links can alias
 an outside file even then. This is why the command holds the grants and
 checks open files before truncation rather than relying on Node's path APIs.
 
+**Why pass a request, not a connection?** A complete, bounded request is a
+value a test can make. A complete response doesn't depend on the lifetime of
+a reader or writer. The application runs with the handlers at `serve`, not
+in an answer outside them. Sending starts a write; releasing the slot waits
+for the write to finish or the transport to close. That way even a cancelled
+job owns its exchange through child cleanup and transport release. The slot
+limit isn't a connection limit: a slow upload shouldn't occupy a worker.
+A future HTTP/2 host could admit several streams on one connection.
+Resetting one stream would cancel just its job. A native host should pass
+[the same lifetime tests](../test/http.t/slots.mjs): wake a waiter once,
+keep ownership of unclaimed offers and join release before reusing a slot.
+The socket and callback representations can differ.
+
 **Why a worker for `midnite run`?** Node's `--stack-size` moves V8's limit
 without allocating the underlying stack. A worker allows a real stack size
 and lets the launcher report failures that don't reach the program, including

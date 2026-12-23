@@ -1,0 +1,92 @@
+# A pure application for exercising the wire contract, independent of
+# reservations. This is a command for the loopback tests, not a test suite.
+module Transport exposing
+    ( main
+    )
+
+import Cli
+import Http
+import Http.Server as Server
+
+
+fun cookies() =
+    let
+        Ok(first) <- Http.with_header(Http.ok(""), ~name = "Set-Cookie", ~value = "a=1")
+    in
+    Http.with_header(first, ~name = "Set-Cookie", ~value = "b=2")
+
+
+fun respond(request : Http.Request) =
+    match request.path with
+    | ["echo"] -> Http.ok(request.body)
+    | ["headers"] ->
+        Http.values(request.headers, ~name = "X-Note")
+            ++ Http.values(request.headers, ~name = "Cookie")
+        |> List.join(~separator = "|")
+        |> Http.ok()
+    | ["inspect", segment] ->
+        let
+            host = Http.values(request.headers, ~name = "Host")
+            lines = Http.values(request.headers, ~name = "X-Note")
+            query =
+                match request.query with
+                | [Pair("x", None), Pair("x", Some("")), Pair("x", Some(value))] ->
+                    value
+                | _ -> "unexpected query"
+                end
+        in
+        [segment, query] ++ host ++ lines
+        |> List.join(~separator = "|")
+        |> Http.ok()
+    | ["cookies"] ->
+        cookies()
+        |> Result.with_default(~fallback = Http.not_found())
+    | ["204"] -> Http.Response(..Http.ok("omit"), status = Http.NoContent)
+    | ["205"] -> Http.Response(..Http.ok("omit"), status = Http.ResetContent)
+    | ["304"] -> Http.Response(..Http.ok("omit"), status = Http.NotModified)
+    | ["500"] -> Http.Response(..Http.ok("expected"), status = Http.InternalServerError)
+    | ["unsafe"] -> Http.Response(..Http.ok("omit"), headers = request.headers)
+    | ["large-header"] ->
+        Http.ok("omit")
+        |> Http.with_header(~name = "x", ~value = String.repeat("a", ~times = 17000))
+        |> Result.with_default(~fallback = Http.not_found())
+    | ["over"] -> Http.ok(String.repeat("😀", ~times = 32) <> "a")
+    | ["large"] ->
+        String.repeat("xxxx", ~times = 256)
+        |> String.repeat(~times = 4096)
+        |> Http.ok()
+    | _ -> Http.ok("hi")
+    end
+
+
+fun start() =
+    let
+        base =
+            Server.Settings(
+                ..Server.local(0),
+                max_connections = 4,
+                max_active = 1,
+                max_request_bytes = 128,
+                max_response_bytes = 128
+            )
+        settings =
+            match Cli.arguments() with
+            | ["deadlines"] ->
+                Server.Settings(..base, head_ms = 300, body_ms = 300, write_ms = 300)
+            | ["write"] ->
+                Server.Settings(..base, max_response_bytes = 4_194_304, write_ms = 500)
+            | ["drain"] -> Server.Settings(..base, max_response_bytes = 4_194_304)
+            | ["address"] -> Server.Settings(..base, address = "localhost")
+            | ["overflow"] -> Server.Settings(..base, max_active = 9223372036854775807)
+            | ["negative"] -> Server.Settings(..base, max_request_bytes = -1)
+            | ["unlimited"] -> Server.Settings(..base, head_ms = 0)
+            | _ -> base
+            end
+    in
+    match Server.serve(settings, respond) with
+    | Ok(Unit) -> Cli.Success
+    | Err(problem) -> Cli.Failure(Server.describe(problem))
+    end
+
+
+main = Cli.program(start)

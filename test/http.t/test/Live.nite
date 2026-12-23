@@ -1,0 +1,166 @@
+# The integration client controls each suspension with stdin or a reset.
+# Nothing here is installed in the reservations command.
+module Live exposing
+    ( main
+    )
+
+import Cli
+import Console
+import Env
+import File
+import Http
+import Http.Server as Server
+import Reservations exposing (Seats(..))
+import Task
+
+
+fun note(text) =
+    Console.write_line(text)
+    |> Result.with_default(~fallback = Unit)
+
+
+fun wait(message) =
+    let
+        Unit = note(message)
+    in
+    match Console.read_line() with
+    | Ok(_) -> Unit
+    | Err(_) -> note("input ended")
+    end
+
+
+fun paused(request, ~stage) =
+    let
+        fun dispatch() =
+            handle Reservations.respond(request) with
+            | reserve(item) ->
+                let
+                    Unit =
+                        if stage == "before" then
+                            wait(stage)
+                        else
+                            Unit
+                    reply = reserve(item)
+                    Unit =
+                        if stage == "after" then
+                            wait(stage)
+                        else
+                            Unit
+                in
+                reply
+            | occupant(place) -> occupant(place)
+            end
+    in
+    Task.ensure(dispatch, fn () -> note("released " <> stage))
+
+
+fun hold(id) =
+    let
+        fun reply() =
+            let
+                Unit = wait("waiting " <> id)
+            in
+            Http.ok(id)
+    in
+    Task.ensure(reply, fn () -> note("released " <> id))
+
+
+fun blocked() =
+    let
+        fun reply() =
+            let
+                Unit = note("active")
+                Unit = Task.sleep(60000)
+            in
+            Http.ok("unexpected")
+
+        fun cleanup() =
+            let
+                Unit = wait("cleaning")
+            in
+            match File.create("cleanup", ~contents = "released") with
+            | Ok(Unit) -> note("saved")
+            | Err(File.CannotCreate(File.Denied(_))) -> note("denied")
+            | Err(_) -> note("write failed")
+            end
+    in
+    Task.ensure(reply, cleanup)
+
+
+fun respond(request : Http.Request) =
+    match request.path with
+    | ["hold", id] -> hold(id)
+    | ["blocked"] -> blocked()
+    | ["fail"] ->
+        Task.ensure(fn () -> Http.ok(Int.to_string(1 div 0)), fn () -> note("failed"))
+    | ["env"] ->
+        match Env.get("MIDNITE_LISTEN_TEST") with
+        | Err(Env.Denied(_)) -> Http.ok("denied")
+        | Ok(text) -> Http.ok(text)
+        | Err(_) -> Http.ok("missing")
+        end
+    | [stage, "reservations"] ->
+        paused(Http.Request(..request, path = ["reservations"]), ~stage)
+    | _ -> Reservations.respond(request)
+    end
+
+
+fun run(mode) =
+    let
+        base = Server.Settings(..Server.local(0), max_active = 2)
+        settings =
+            match mode with
+            | ["timeout"] ->
+                Server.Settings(..base, max_active = 1, application_ms = 300)
+            | ["grace"] -> Server.Settings(..base, drain_ms = 300)
+            | _ -> base
+            end
+
+        fun listen() =
+            Server.serve(settings, respond)
+
+        fun cancel() =
+            let
+                Unit = wait("cancel gate")
+            in
+            Ok(Unit)
+
+        fun sleep() =
+            let
+                Unit = note("sleeping")
+                Unit = Task.sleep(60000)
+            in
+            Ok(Unit)
+
+        fun background() =
+            Task.ensure(sleep, fn () -> note("stopped"))
+    in
+    match mode with
+    | ["startup"] ->
+        let
+            Ok(Unit) <- background()
+        in
+        listen()
+    | ["background"] -> Task.race(listen, background)
+    | ["race"] -> Task.race(listen, cancel)
+    | ["restart"] ->
+        let
+            Ok(Unit) <- listen()
+        in
+        listen()
+    | _ -> listen()
+    end
+
+
+fun start() =
+    match Reservations.memory(fn () -> run(Cli.arguments())) with
+    | Ok(Unit) ->
+        let
+            Unit = note("joined")
+        in
+        Cli.Success
+    | Err(error) -> Cli.Failure(Server.describe(error))
+    end
+
+
+main = Cli.program(start)

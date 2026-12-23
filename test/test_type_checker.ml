@@ -151,10 +151,12 @@ let library_functions ?(constructors = []) module_name expected () =
    and take both by position, as do the helpers that walk the two. Building a
    date from parts has no input date: all three parts are named. A JSON
    field pairs its key with the reader for it, as in
-   [Decode.required(fields, "id", Decode.int)]. *)
+   [Decode.required(fields, "id", Decode.int)]. An HTTP request line pairs
+   a method with its target: [Http.request(Http.Get, ["health"])]. *)
 let test_library_names_every_other_value () =
   let positional = function
     | "Date", "from_parts" -> 0
+    | "Http", ("request" | "parse_target")
     | "Json.Decode", ("field" | "required" | "optional" | "defaulted")
     | "List", ("zip" | "zip_onto" | "merge")
     | ("Map" | "Set"), ("union" | "intersection" | "difference")

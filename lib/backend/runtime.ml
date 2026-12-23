@@ -20,6 +20,7 @@ type helper =
   | Take
   | Drop
   | Split
+  | Unescape
   | Space
   | Trim_start
   | Trim_end
@@ -56,18 +57,19 @@ type helper =
   | File_write
   | File_create
   | File_publish
+  | Listen
 
 let all =
   [
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
     Equal; Empty; Cons; List;
-    Append; Length; Offset; Show; Difference; Take; Drop; Split; Space; Trim_start; Trim_end;
+    Append; Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
     Host_request; Env_get; File_kind; File_list; File_read; File_write;
-    File_create; File_publish;
+    File_create; File_publish; Listen;
   ]
 [@@ocamlformat "disable"]
 
@@ -94,6 +96,7 @@ let name helper =
   | Take -> "$take"
   | Drop -> "$drop"
   | Split -> "$split"
+  | Unescape -> "$unescape"
   | Space -> "$space"
   | Trim_start -> "$trim_start"
   | Trim_end -> "$trim_end"
@@ -130,6 +133,7 @@ let name helper =
   | File_write -> "$file_write"
   | File_create -> "$file_create"
   | File_publish -> "$file_publish"
+  | Listen -> "$listen"
 
 let requires helper =
   match helper with
@@ -151,11 +155,13 @@ let requires helper =
   | Sleep -> [ Delay ]
   | Write_line -> [ Serial ]
   | File_list -> [ Host_request; List ]
+  | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
-  | Empty | Cons | Length | Offset | Space | Case_map | Is_float | Compare
-  | Perform | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
+  | Empty | Cons | Length | Offset | Unescape | Space | Case_map | Is_float
+  | Compare | Perform | Step | Relation | Together | Race | Pause | Delay
+  | Line_reader ->
       []
 
 let source helper =
@@ -538,6 +544,20 @@ function $difference(left, right, type, types) {
          character. *)
       {|function $split(text, separator) {
   return $list(separator === "" ? ["", ...text, ""] : text.split(separator));
+}
+|}
+  | Unescape ->
+      (* Decode one component, not a URL. [decodeURIComponent] checks both
+         the escapes and the UTF-8 they encode. Don't catch a callback error. *)
+      {|function $unescape(text, decoded, invalid) {
+  let value;
+  try {
+    value = decodeURIComponent(text);
+  } catch (error) {
+    if (error instanceof URIError) return invalid;
+    throw error;
+  }
+  return decoded(value);
 }
 |}
   | Space ->
@@ -1047,7 +1067,7 @@ function $order(a, b) {
       (* Give the host an actual event-loop turn even with a permanently
          ready queue. Chain long delays instead of letting Node truncate
          them to a millisecond. *)
-      {|async function $run(job) {
+      {|async function $run(job, manage) {
   function timer(ms, wake) {
     const millisecond = 1000000n, maxDelay = 2147483647n;
     const deadline = process.hrtime.bigint() + ms * millisecond;
@@ -1071,12 +1091,17 @@ function $order(a, b) {
   // The launcher owns terminal signals. Only this runner can unwind the
   // root; doing so must not look like an ordinary exit to Midnite code.
   const port = $worker.parentPort;
-  // Install the signal handler before the program can print a prompt.
-  await new Promise(resolve => {
+  const drain = manage?.(tasks.cancel);
+  // A stop may have arrived before even the first turn of the action.
+  function signal(message) {
+    if (message === "cancel") tasks.cancel();
+    if (message === "drain") drain();
+  }
+  signal(await new Promise(resolve => {
     port.once("message", resolve);
     port.postMessage(null);
-  });
-  port.on("message", tasks.cancel);
+  }));
+  port.on("message", signal);
   port.unref();
   try {
     let turns = 0;
@@ -1090,7 +1115,7 @@ function $order(a, b) {
     }
     return tasks.interrupted ? $Cli.Success : tasks.result();
   } finally {
-    port.off("message", tasks.cancel);
+    port.off("message", signal);
   }
 }
 |}
@@ -1221,8 +1246,9 @@ function $arguments() {
          window of requests with distinct IDs, and one reply per admission.
          A queued request can be withdrawn. Once sent, even a cancelled
          request owns its slot until the host has finished using the grant. *)
-      {|function $host_channel(fd) {
+      {|function $host_channel(fd, disconnected) {
   const socket = new $net.Socket({ fd, readable: true, writable: true });
+  socket.unref(); // Only requests in flight should keep the runner alive.
   const waiting = new Set(), active = new Map();
   const slots = [0, 1, 2, 3];
   let failure;
@@ -1252,6 +1278,7 @@ function $arguments() {
     if (failure) return;
     failure = new Error("the host stopped responding");
     socket.destroy();
+    disconnected?.();
     for (const job of active.values()) job.done(undefined, failure);
     for (const job of waiting) job.done(undefined, failure);
     active.clear();
@@ -1263,6 +1290,7 @@ function $arguments() {
   const header = Buffer.alloc(8);
   let id, length, part = header, offset = 0;
   socket.on("error", stop);
+  socket.on("end", stop);
   socket.on("close", stop);
   socket.on("data", bytes => {
     let pos = 0;
@@ -1341,3 +1369,107 @@ function $host_request(operation, name, contents, decode, error) {
 |}
         (name helper)
         (if helper = File_create then "C" else "P")
+  | Listen ->
+      (* Only this adapter crosses between the host and the representations
+         of Http and Http.Server. The transport and the slots never call
+         Midnite application code. [send] initiates a bounded write and the
+         protected [release] joins it, even on cancellation. *)
+      Http_host.source
+      ^ {|
+function $decodeRequest(method, target, raw) {
+  const parsed = $Http.parse_target($Http.method(method), target);
+  if (parsed.$ === "Err") return parsed.$0.$ === "TargetTooLong" ? 414 : 400;
+  const lines = [];
+  for (let i = 0; i < raw.length; i += 2) lines.push($Pair.Pair(raw[i], raw[i + 1]));
+  const headers = $Http.headers($list(lines));
+  if (headers.$ === "Err") return 400;
+  const request = parsed.$0;
+  return body => $Http.Request(request.$0, request.$1, request.$2, headers.$0, body);
+}
+
+function $encodeResponse(response, maxFields, maxBytes) {
+  const fields = $Http.fields(response.$1), headers = [];
+  let bytes = 0;
+  for (let rest = fields; rest.$ === "::"; rest = rest.$1) {
+    const { $0: name, $1: value } = rest.$0;
+    bytes += name.length + value.length + 4;
+    if (bytes > maxBytes) return { error: "response headers exceed the size limit" };
+    if (headers.length >= 2 * maxFields) return { error: "too many response headers" };
+    headers.push(name, value);
+  }
+  // A record update can reuse request headers, including framing fields.
+  if ($Http.response_headers(fields).$ === "Err") return { error: "invalid response headers" };
+  return { status: Number($Http.code(response.$0)), headers, body: response.$2 };
+}
+
+const $listeners = new Set();
+let $draining = false;
+function $manageListeners(cancel) {
+  // Watch the grant holder for the whole command, even before the first
+  // bind. Losing it is cancellation, not a request for a graceful drain.
+  const fd = $worker.workerData.channel;
+  if (Number.isInteger(fd) && fd >= 3) $submit = $host_channel(fd, cancel);
+  return () => {
+    $draining = true;
+    if (!$listeners.size) return cancel();
+    for (const server of $listeners) server.drain();
+  };
+}
+
+function $listen(settings, listener, slot) {
+  const api = $Http$Server, ok = $Result.Ok($Unit.Unit);
+  const endpoint = settings.$0 + ":" + settings.$1;
+  const limits = {
+    connections: Number(settings.$2), active: Number(settings.$3),
+    input: Number(settings.$4), output: Number(settings.$5),
+    head: Number(settings.$6), body: Number(settings.$7),
+    application: Number(settings.$8), write: Number(settings.$9),
+  };
+  const service = serving(Number(settings.$10));
+  const io = start => ({ $wait: "io", start });
+  function outcome(reason) {
+    switch (reason) {
+      case undefined: return ok;
+      case "EADDRINUSE": return $Result.Err(api.AddressInUse(endpoint));
+      case "EACCES": case "EADDRNOTAVAIL": return $Result.Err(api.AddressUnavailable(endpoint));
+      case "DrainTimedOut": return $Result.Err(api.DrainTimedOut);
+      default: return $Result.Err(api.ListenFailed(endpoint));
+    }
+  }
+  function start() {
+    return $step((function* () {
+      const grant = yield $host_request("B", endpoint, "", value => value,
+        reason => reason === "Denied" ? api.Denied(endpoint) : api.InvalidSettings("address"));
+      if (grant.$ === "Err" || $draining || $listeners.size >= 4) {
+        service.abort();
+        if (grant.$ === "Err") return grant;
+        return $draining ? ok : $Result.Err(api.ListenerLimit);
+      }
+      return yield io(done => {
+        $listeners.add(service);
+        const ready = listening => $worker.parentPort.postMessage({ listening });
+        return service.start((offer, fail) =>
+          http1(grant.$0, limits, $decodeRequest, $encodeResponse, offer, ready, fail),
+          reason => done(outcome(reason)));
+      });
+    })());
+  }
+  function close() {
+    return io(done => service.close(() => {
+      $listeners.delete(service);
+      done($Unit.Unit);
+    }));
+  }
+  const slots = Array.from({ length: limits.active }, () => {
+    const worker = service.slot();
+    return slot(
+      () => io(done => worker.next(request => done(request ? $Option.Some(request) : $Option.None))),
+      worker.active,
+      () => io(done => worker.abandoned(() => done($Unit.Unit))),
+      response => { worker.send(response); return $Unit.Unit; },
+      () => io(done => worker.release(() => done($Unit.Unit))),
+    );
+  });
+  return listener(start, $list(slots), close);
+}
+|}

@@ -1,0 +1,210 @@
+module Library.HttpTest exposing
+    ( body_and_media_type
+    , boundaries
+    , header_errors
+    , header_octets
+    , paths
+    , query
+    , repeated_headers
+    , reserved_fields
+    , unsafe_targets
+    )
+
+import Http
+import Json
+import Support.Table as Table
+import Test
+
+
+fun paths() =
+    let
+        cases =
+            [ Pair("/", [])
+            , Pair("//", ["", ""])
+            , Pair("/a//b/", ["a", "", "b", ""])
+            , Pair("/x%3F%23/%252F", ["x?#", "%2F"])
+            , Pair("/%C3%A9/e%cc%81/%F0%9F%90%88", ["é", "e\u{301}", "🐈"])
+            ]
+
+        fun check(row) =
+            let
+                Pair(input, path) = row
+            in
+            Http.parse_target(Http.Get, input)
+            |> Test.equal(~expected = Ok(Http.request(Http.Get, path)))
+    in
+    Table.each(cases, check)
+
+
+fun query() =
+    Http.parse_target(Http.Get, "/?x&x=&x=a+b&%26=x%3Dy%26z&=a=b?c&slash=%2F")
+    |> Result.map(fn (req) -> req.query)
+    |> Test.equal(
+        ~expected =
+            Ok(
+                [ Pair("x", None)
+                , Pair("x", Some(""))
+                , Pair("x", Some("a+b"))
+                , Pair("&", Some("x=y&z"))
+                , Pair("", Some("a=b?c"))
+                , Pair("slash", Some("/"))
+                ]
+            )
+    )
+
+
+fun unsafe_targets() =
+    let
+        cases =
+            [ ""
+            , "x"
+            , "http://example.org/"
+            , "/x#fragment"
+            , "/?q[]=1"
+            , "/?q=a|b"
+            , "/a b"
+            , "/é"
+            , "/%"
+            , "/?a=%0"
+            , "/%2g"
+            , "/%00"
+            , "/?a=%0A"
+            , "/%7F"
+            , "/%C2%80"
+            , "/%C0%AF"
+            , "/%ED%A0%80"
+            , "/%F4%90%80%80"
+            , "/%E2%80"
+            , "/./ok"
+            , "/x/%2E."
+            , "/a%2fb"
+            , "/a\\b"
+            , "/a%5Cb"
+            ]
+    in
+    Table.each(
+        cases,
+        fn (input) ->
+            Test.equal(
+                Http.parse_target(Http.Get, input),
+                ~expected = Err(Http.InvalidTarget)
+            )
+    )
+
+
+fun boundaries() =
+    let
+        longest = "/" <> String.repeat("x", ~times = 8191)
+        paths_limit = String.repeat("/x", ~times = 128)
+        pairs_limit = "/?x" <> String.repeat("&x", ~times = 127)
+
+        fun parse(input) =
+            Http.parse_target(Http.Get, input)
+            |> Result.map(fn (_) -> True)
+    in
+    List.map(
+        [ longest
+        , longest <> "x"
+        , paths_limit
+        , paths_limit <> "/"
+        , pairs_limit
+        , pairs_limit <> "&"
+        ],
+        parse
+    )
+    |> Test.equal(
+        ~expected =
+            [ Ok(True)
+            , Err(Http.TargetTooLong)
+            , Ok(True)
+            , Err(Http.TargetTooLong)
+            , Ok(True)
+            , Err(Http.TargetTooLong)
+            ]
+    )
+
+
+fun repeated_headers() =
+    let
+        lines = [Pair("Set-Cookie", "a=1"), Pair("x", "y"), Pair("SET-COOKIE", "b=2")]
+    in
+    Http.response_headers(lines)
+    |> Result.map(fn (all) -> Http.values(all, ~name = "set-cookie"))
+    |> Test.equal(~expected = Ok(["a=1", "b=2"]))
+
+
+fun header_octets() =
+    let
+        lines = [Pair("x", "a\tb"), Pair("cookie", "c=\u{80}\u{FF}")]
+    in
+    Http.headers(lines)
+    |> Result.map(Http.fields)
+    |> Test.equal(~expected = Ok(lines))
+
+
+fun header_errors() =
+    [ Http.headers([Pair("", "v")])
+    , Http.headers([Pair("Key", "v")])
+    , Http.headers([Pair("name:", "v")])
+    , Http.headers([Pair("x", "v\r\nInjected: field")])
+    , Http.headers([Pair("x", "v\u{7F}")])
+    , Http.headers([Pair("x", "\u{100}")])
+    , Http.response_headers([Pair("x", "\u{FF}")])
+    , Http.headers([Pair("host", "a"), Pair("Host", "a")])
+    , Http.headers([Pair("Content-Type", "a"), Pair("content-type", "b")])
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Err(Http.InvalidName)
+            , Err(Http.InvalidName)
+            , Err(Http.InvalidName)
+            , Err(Http.InvalidValue)
+            , Err(Http.InvalidValue)
+            , Err(Http.InvalidValue)
+            , Err(Http.InvalidValue)
+            , Err(Http.RepeatedHeader)
+            , Err(Http.RepeatedHeader)
+            ]
+    )
+
+
+fun reserved_fields() =
+    let
+        names =
+            [ "Content-Length"
+            , "Transfer-Encoding"
+            , "Connection"
+            , "TE"
+            , "Upgrade"
+            , "Trailer"
+            , "Keep-Alive"
+            , "Content-Encoding"
+            , "Host"
+            ]
+    in
+    Table.each(
+        names,
+        fn (name) ->
+            Http.with_header(Http.ok(""), ~name, ~value = "x")
+            |> Test.equal(~expected = Err(Http.ManagedHeader))
+    )
+
+
+fun body_and_media_type() =
+    let
+        input =
+            Http.request(Http.Post, ["x"])
+            |> Http.with_json_body(~value = Json.Null)
+            |> Http.with_json_body(~value = Json.Text("hello"))
+        reply = Http.json(Json.Text("hello"), ~status = Http.Created)
+    in
+    Test.equal(
+        Pair(input.body, [Http.fields(input.headers), Http.fields(reply.headers)]),
+        ~expected =
+            Pair(
+                reply.body,
+                [ [Pair("content-type", "application/json")]
+                , [Pair("content-type", "application/json")]
+                ]
+            )
+    )

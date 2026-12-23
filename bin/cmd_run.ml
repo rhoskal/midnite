@@ -3,7 +3,7 @@ open Cmdliner
 (* The dash keeps the entry distinct from every imported module. *)
 let entry_file = "midnite-entry.mjs"
 
-let run file read write env args : (unit, string) result =
+let run file read write env listen args : (unit, string) result =
   let ( let* ) = Result.bind in
   let emit program =
     let* compiled, runner =
@@ -30,6 +30,9 @@ let run file read write env args : (unit, string) result =
           ~allow_write:
             (inputs [ "File.Write"; "File.Create"; "File.Publish" ] write)
           ~allow_env:(inputs [ "Env.Read" ] env)
+          ?allow_listen:
+            (if List.mem_assoc "Http.Server.Listen" required then Some listen
+             else None)
           ~argv:(inputs [ "Cli.Arguments" ] args)
           ~runner
           ((entry_file, compiled.entry) :: compiled.modules)
@@ -62,14 +65,14 @@ let cmd =
          $(b,--) before the program's arguments to pass options to it rather \
          than to $(b,midnite run).";
       `P
-        "File and environment access are denied by default. Paths are relative \
-         to the working directory. A directory grants its tree, a file just \
-         its name. No symbolic links are followed. Environment grants are for \
-         exact names.";
+        "File access, environment access and listening are denied by default. \
+         Paths are relative to the working directory. A directory grants its \
+         tree, a file just its name. No symbolic links are followed. \
+         Environment grants are for exact names.";
       `P
-        "These grants govern the program's $(b,File) and $(b,Env) operations, \
-         not the compiler, Node.js or standard streams. They are not a sandbox \
-         for untrusted code.";
+        "These grants govern the program's $(b,File), $(b,Env) and \
+         $(b,Http.Server) operations, not the compiler, Node.js or standard \
+         streams. They are not a sandbox for untrusted code.";
     ]
   in
   let info = Cmd.info "run" ~doc ~exits ~man in
@@ -108,6 +111,23 @@ let cmd =
     let name = Arg.Conv.of_conv ~parser Arg.string in
     Arg.(value & opt_all name [] & info [ "allow-env" ] ~docv:"NAME" ~doc)
   in
+  let allow_listen =
+    let doc =
+      "Allow listening on one exact IPv4 address and port, e.g. \
+       127.0.0.1:8080. Only 127.0.0.1:0 allows a port chosen by the OS. Repeat \
+       for more endpoints."
+    in
+    let parser text =
+      match Host.Endpoint.parse text with
+      | Some endpoint -> Ok endpoint
+      | None -> Error "expected an IPv4 address and port such as 127.0.0.1:8080"
+    in
+    let pp fmt endpoint =
+      Format.pp_print_string fmt (Host.Endpoint.to_string endpoint)
+    in
+    let endpoint = Arg.Conv.make ~docv:"IP:PORT" ~parser ~pp () in
+    Arg.(value & opt_all endpoint [] & info [ "allow-listen" ] ~doc)
+  in
   let args =
     let doc =
       "An argument for the program, available through $(b,Cli.arguments)."
@@ -120,4 +140,6 @@ let cmd =
     Arg.(value & pos_right 0 argument [] & info [] ~docv:"ARG" ~doc)
   in
   Cmd.make info
-    Term.(const run $ Cli.source_file $ read $ write $ allow_env $ args)
+    Term.(
+      const run $ Cli.source_file $ read $ write $ allow_env $ allow_listen
+      $ args)

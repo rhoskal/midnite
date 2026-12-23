@@ -34,7 +34,8 @@ In the compiler repository, use `just run` in place of `midnite`.
 - **Effects:** [Invocation requirements](#invocation-requirements) ·
   [Handlers](#handlers) · [Command-line programs](#command-line-programs) ·
   [Arguments, environment and time](#arguments-environment-and-time) ·
-  [File permissions](#files-and-permissions) · [Concurrency](#structured-concurrency)
+  [File permissions](#files-and-permissions) · [HTTP servers](#http-servers) ·
+  [Concurrency](#structured-concurrency)
 - **Execution:** [Run-time failures](#failures-at-run-time) · [JavaScript output](#javascript-output)
 
 For individual functions, see the [standard library reference](library/index.md).
@@ -1624,11 +1625,113 @@ can quote or escape it. Both take a `File.Error`, including the one inside
 `File.CannotCreate(error)`. Match on the error itself, not the message, to
 decide what to do next.
 
-Grants apply to standard `File` and `Env` operations under `midnite run`.
+Grants apply to `File`, `Env` and `Http.Server` under `midnite run`.
 **They aren't a sandbox for untrusted code.** They don't restrict the
 compiler, Node.js or standard streams. Forwarding an operation and starting
 a job confer no extra access. A handler can simulate a denial but isn't a
 security boundary.
+
+## HTTP servers
+
+Write the application as a function from an [`Http.Request`](library/Http.md)
+to an `Http.Response`. Pass that function to [`Http.Server.serve`](library/Http.Server.md)
+inside a command. This API is experimental.
+
+```midnite
+import Cli
+import Http
+import Http.Server as Server
+
+
+fun respond(request : Http.Request) =
+    match request.path with
+    | [] -> Http.ok("Hello, Midnite!")
+    | ["health"] -> Http.ok("Healthy")
+    | _ -> Http.not_found()
+    end
+
+
+fun start() =
+    match Server.serve(Server.local(8080), respond) with
+    | Ok(Unit) -> Cli.Success
+    | Err(error) -> Cli.Failure(Server.describe(error))
+    end
+
+
+main = Cli.program(start)
+```
+
+Save this as `hello.nite`. Run `midnite run hello.nite --allow-listen=127.0.0.1:8080`
+and open `http://127.0.0.1:8080/health`. To test the route, call
+`respond(Http.request(Http.Get, ["health"]))` and check the result against
+`Http.ok("Healthy")`. No port, grant or simulated clock is needed.
+
+- **Listening is denied by default.** `serve` needs `Server.Listen`,
+  `Task.Concurrent` and whatever `respond` needs. Repeat `--allow-listen`
+  for each exact numeric IPv4 address and port. No wildcards, hostnames,
+  ranges or implicit grants. `Server.local(0)` with `--allow-listen=127.0.0.1:0`
+  lets the OS choose a loopback port, not the program. Read the bound
+  endpoint on standard error. Denial and an occupied address are different
+  `Err` values; match them in the action. Importing and building don't bind.
+- **Route on decoded segments.** `/a/` gives `["a", ""]`. `Http.parse_target`
+  splits the path and query before decoding UTF-8 escapes. It rejects dot
+  segments and encoded path separators. Escape characters such as `[`, `]`
+  and `|` in queries as `%5B`, `%5D` and `%7C`. Don't decode again.
+  `Http.values` gives all values of a header in order. `Http.json` makes a
+  JSON response; use [`Json.Decode`](#json) to read `request.body`.
+- **Use HTTP/1.1.** Serve on loopback or behind a trusted TLS front end
+  configured to use HTTP/1.1 upstream, not HTTP/1.0. The host answers only
+  the first request on a connection, ignores upgrade offers and closes after
+  the reply. No streaming or compression. Leave framing and connection
+  headers to the server.
+- **Bound the work.** The host accepts at most 16 KiB of request head, 100
+  fields and 8 KiB of target. It checks body limits in UTF-8 **bytes**.
+  Incomplete uploads take a connection but no application slot. A full
+  server can drop connections or return 503. The host rejects oversized
+  bodies before dispatch. It sends 413 and discards a bounded amount of
+  incoming data to give the client a chance to read the reply.
+- **Return errors as responses.** An invalid or oversized response gets
+  a 500 and a diagnostic on standard error. A [runtime failure](#failures-at-run-time)
+  such as division by zero in a single request instead cancels the other
+  requests and stops the whole command after cleanup. It isn't a 500 or an
+  `Err` from `serve`.
+- **Share state deliberately.** Install a [stateful handler](#handlers-in-jobs)
+  around `serve` to share it across requests. Keep each turn short. A lost
+  connection or application deadline cancels the job, not a completed change.
+  A write finishing doesn't prove the client received the reply.
+- **Stop the server.** SIGTERM stops admission and drains active requests.
+  If the grace period expires, the host cancels remaining requests and
+  `serve` returns `Err(Server.DrainTimedOut)` after cleanup. If a command
+  needs `Server.Listen` but has no listener to drain (for example during
+  startup), SIGTERM cancels the command. Ctrl-C or loss of the command
+  holding the grants cancels the command without draining. [Cancellation
+  is cooperative](#waiting-and-cancellation) and waits for cleanup.
+
+If a background job should stop when `serve` returns, use
+`Task.race(listen, background)` with two jobs returning the same type.
+The first to finish cancels the other, so if `background` finishes first
+it also stops the server. `Task.both` waits for **both** jobs, even after
+SIGTERM has drained the listener.
+
+The [reservations application](../test/http.t/src/Reservations.nite) handles
+`POST /reservations` and `GET /reservations/A1`. A single operation checks
+and claims a seat. The [command](../test/http.t/src/Main.nite) installs one
+in-memory store. Its [tests](../test/http.t/test/ConcurrencyTest.nite) run
+competing claims and cancel before and after commit without starting a server:
+
+```sh
+midnite test test/http.t
+midnite run test/http.t/src/Main.nite --allow-listen=127.0.0.1:8080
+```
+
+From another terminal, try the POST twice. The first returns 201, the
+second 409. Seats are A1 to A9. This example limits request bodies to 4 KiB,
+has no authentication and clears the store on restart.
+
+```sh
+curl -i -H 'Content-Type: application/json' -d '{"seat":"A1","name":"Ada"}' http://127.0.0.1:8080/reservations
+curl -i http://127.0.0.1:8080/reservations/A1
+```
 
 ## Structured concurrency
 
@@ -1802,7 +1905,10 @@ the functions to check, or move them into a module.
 
 To exercise a command, expose its `Cli.Program` in a module and bind `main`
 to that same value. Use `Cli.run` under [handlers](#handlers) in the test.
-The test runner supplies no host effects. Use [simulated time](#simulated-time)
+The test runner supplies no host effects. For an [HTTP server](#http-servers),
+call the application directly. To exercise startup, pass a finite serving
+function to the [program constructor](../test/http.t/test/CommandTest.nite).
+Use [simulated time](#simulated-time)
 for waiting and concurrency. See the [timer command](../test/testing.t/src/Timer/Command.nite),
 [console replay](../test/testing.t/test/Support/Replay.nite) and
 [deadline tests](../test/testing.t/test/Integration/CommandTest.nite).

@@ -1,0 +1,186 @@
+module ReservationsTest exposing
+    ( conflict
+    , created
+    , invalid_json
+    , invalid_reservations
+    , media_type
+    , methods
+    , paths
+    , storage_errors
+    )
+
+import Http
+import Json
+import Requests exposing (ada, bea, get, post)
+import Reservations exposing (memory, respond)
+import Test
+
+
+fun created() =
+    let
+        response = memory(fn () -> respond(post("A1", "  Ada  ")))
+        expected =
+            Http.Response(status = Http.Created, headers = ada.headers, body = ada.body)
+            |> Http.with_header(~name = "Location", ~value = "/reservations/A1")
+    in
+    Test.equal(Ok(response), ~expected)
+
+
+fun conflict() =
+    let
+        fun run() =
+            let
+                lookup = get("A1")
+                before = respond(lookup)
+                made = respond(ada)
+                taken = respond(bea)
+                after = respond(lookup)
+                head = respond(Http.Request(..lookup, method = Http.Head))
+            in
+            Pair(
+                [before.status, made.status, taken.status, after.status],
+                [taken.body, after.body, head.body]
+            )
+    in
+    memory(run)
+    |> Test.equal(
+        ~expected =
+            Pair(
+                [Http.NotFound, Http.Created, Http.Conflict, Http.Success],
+                ["{\"error\":\"seat_taken\"}", ada.body, ada.body]
+            )
+    )
+
+
+fun problem(code, ~status) =
+    Http.json(Json.Object([Pair("error", Json.Text(code))]), ~status)
+
+
+fun invalid_json() =
+    memory(fn () -> respond(Http.Request(..ada, body = "{secret")))
+    |> Test.equal(~expected = problem("invalid_json", ~status = Http.BadRequest))
+
+
+fun invalid_reservations() =
+    let
+        fun raw(body) =
+            Http.Request(..ada, body)
+
+        bad =
+            [ raw("null")
+            , raw("{\"seat\":\"A1\"}")
+            , raw("{\"seat\":\"A1\",\"name\":4}")
+            , raw("{\"seat\":\"A1\",\"seat\":\"A2\",\"name\":\"Bea\"}")
+            , raw("{\"seat\":\"A1\",\"name\":\"Ada\",\"name\":\"Bea\"}")
+            , post("A0", "Ada")
+            , post("A1/extra", "Ada")
+            , post("A1", " \u{3000}")
+            , post("A1", "Ada\nBea")
+            , post("A1", String.repeat("😀", ~times = 81))
+            ]
+
+        fun run() =
+            let
+                responses = List.map(bad, respond)
+                made = respond(post("A1", String.repeat("😀", ~times = 80)))
+            in
+            Pair(responses, made.status)
+
+        error = problem("invalid_reservation", ~status = Http.BadRequest)
+    in
+    memory(run)
+    |> Test.equal(~expected = Pair(List.map(bad, fn (_) -> error), Http.Created))
+
+
+fun media_type() =
+    let
+        fun send(value) =
+            let
+                headers =
+                    Http.headers([Pair("Content-Type", value)])
+                    |> Result.with_default(
+                        ~fallback = Http.request(Http.Post, []).headers
+                    )
+            in
+            respond(Http.Request(..ada, headers)).status
+
+        fun run() =
+            [ respond(Http.request(Http.Post, ada.path)).status
+            , send("text/plain")
+            , send("application/json; charset=latin1")
+            , send("Application/JSON; charset=UTF-8")
+            ]
+    in
+    memory(run)
+    |> Test.equal(
+        ~expected =
+            [ Http.UnsupportedMediaType
+            , Http.UnsupportedMediaType
+            , Http.UnsupportedMediaType
+            , Http.Created
+            ]
+    )
+
+
+fun methods() =
+    let
+        fun allowed(path) =
+            let
+                reply = respond(Http.request(Http.Delete, path))
+            in
+            Pair(reply.status, Http.values(reply.headers, ~name = "Allow"))
+    in
+    memory(fn () -> [allowed(ada.path), allowed(get("A1").path)])
+    |> Test.equal(
+        ~expected =
+            [ Pair(Http.MethodNotAllowed, ["POST"])
+            , Pair(Http.MethodNotAllowed, ["GET, HEAD"])
+            ]
+    )
+
+
+fun paths() =
+    let
+        fun send(path) =
+            respond(Http.request(Http.Get, path)).status
+
+        fun run() =
+            respond(ada).status
+                :: List.map(
+                    [ []
+                    , ["reservations", ""]
+                    , ["reservations", "A1", "extra"]
+                    , ["reservations", "A2"]
+                    , ["reservations", "A1"]
+                    ],
+                    send
+                )
+    in
+    memory(run)
+    |> Test.equal(
+        ~expected =
+            [ Http.Created
+            , Http.NotFound
+            , Http.NotFound
+            , Http.NotFound
+            , Http.NotFound
+            , Http.Success
+            ]
+    )
+
+
+fun storage_errors() =
+    let
+        replies =
+            handle [respond(ada), respond(get("A1"))] with
+            | Reservations.reserve(_) -> Err(Reservations.OutcomeUnknown)
+            | Reservations.occupant(_) -> Err(Reservations.Unavailable)
+            end
+
+        fun error(code) =
+            problem(code, ~status = Http.ServiceUnavailable)
+    in
+    Test.equal(
+        replies,
+        ~expected = [error("outcome_unknown"), error("store_unavailable")]
+    )

@@ -1,0 +1,76 @@
+module Starts exposing
+    ( main
+    )
+
+import Cli
+import Console
+import Http
+import Http.Server as Server
+import Task
+
+
+fun answer(_) =
+    Http.ok("yes")
+
+
+fun start() =
+    let
+        fun serve(port) =
+            Server.serve(Server.Settings(..Server.local(port), max_active = 1), answer)
+    in
+    match Cli.arguments() with
+    | ["cancel"] ->
+        let
+            fun cancel() =
+                let
+                    Unit = Task.yield()
+                in
+                Ok(Unit)
+        in
+        match Task.race(fn () -> serve(0), cancel) with
+        | Ok(Unit) -> Cli.Success
+        | Err(error) -> Cli.Failure(Server.describe(error))
+        end
+    | ["many"] ->
+        let
+            fun one(_) =
+                match serve(0) with
+                | Err(Server.ListenerLimit) ->
+                    Console.write_line("limit")
+                    |> Result.with_default(~fallback = Unit)
+                | Ok(Unit) -> Unit
+                | Err(problem) ->
+                    Console.write_line(Server.describe(problem))
+                    |> Result.with_default(~fallback = Unit)
+                end
+
+            results = Task.map([1, 2, 3, 4, 5], one, ~limit = 5)
+        in
+        if List.length(results) == 5 then
+            Cli.Success
+        else
+            Cli.Failure("missing job")
+    | [text] ->
+        let
+            port =
+                String.to_int(text)
+                |> Option.with_default(~fallback = -1)
+
+            fun busy?(_) =
+                match serve(port) with
+                | Err(Server.AddressInUse(_)) -> True
+                | _ -> False
+                end
+        in
+        if
+            List.range(1, ~through = 100)
+            |> List.all?(busy?)
+        then
+            Cli.Success
+        else
+            Cli.Failure("expected address in use")
+    | _ -> Cli.Failure("expected a port, cancel or many")
+    end
+
+
+main = Cli.program(start)
