@@ -120,8 +120,19 @@ overflow. Only a branch that runs is checked.
   $ midnite run overflow.nite
   -9223372036854775808
 
-The same holds on resuming after a wait. The addition fails before the
-division, but not even that failure skips cleanup.
+A binding evaluates its right side even if nothing uses the answer.
+
+  $ cat > overflow.nite << EOF
+  > fun seven(n) = let unused = 9223372036854775807 + n in 7
+  > main = seven(1)
+  > EOF
+  $ midnite run overflow.nite
+  runtime error: integer overflow
+  midnite: the program exited with code 1
+  [123]
+
+After resuming from a wait, the addition still fails before the division.
+Even that failure doesn't skip cleanup.
 
   $ cat > overflow.nite << EOF
   > import Task
@@ -157,30 +168,26 @@ Float whose rounded value an Int cannot hold.
   cannot convert NaN to an Int
   cannot convert 1e+300 to an Int
 
-A call works out the function first, then its arguments from left to right,
-even the ones it does not use. A pipe is the same call. In a chain, the
-last function is chosen first but called last. A `let` can put the input
-first. A stateful handler and a plain callback must see the same calls,
-including the ones before a failed binding and in a loop. Suspending in
-every answer must not change the trace.
+A plain JavaScript callback sees the same calls as the handlers in
+Language.EvaluationTest. The caller doesn't supply any handlers itself.
 
-  $ midnite run evaluation.nite > handled.txt
-  $ midnite build evaluation.nite -o evaluation/evaluation.mjs
-  Compiled evaluation.nite to evaluation/evaluation.mjs
+  $ midnite build ../Language/Evaluation.nite -o evaluation.mjs
+  Compiled ../Language/Evaluation.nite to evaluation.mjs
   $ node --input-type=module -e '
-  > import * as test from "./evaluation/evaluation.mjs";
-  > if (test.suspended !== test.main) throw new Error(test.suspended);
-  > const calls = ["direct", "piped", "bound", "chain", "parts", "update", "branches"];
-  > for (const name of [...calls, "callbacks", "searches", "options", "results", "loop"]) {
+  > import * as examples from "./evaluation.mjs";
+  > const calls = [
+  >   "direct", "piped", "ordered", "bound", "chain", "parts", "update", "branches",
+  >   "callbacks", "searches", "options", "results", "fallible_argument", "loop"
+  > ];
+  > for (const name of calls) {
   >   const seen = [];
-  >   test[name](value => { seen.push(value); return value; });
+  >   examples[name](value => { seen.push(value); return value; });
   >   console.log(name + ":", seen.join(", "));
   > }
-  > ' > callbacks.txt
-  $ cmp callbacks.txt handled.txt
-  $ cat handled.txt
+  > '
   direct: first, input, extra, call first
   piped: first, input, extra, call first
+  ordered: first, input, extra, call first
   bound: input, first, extra, call first
   chain: second, first, input, a, call first, b, call second
   parts: 1, 2, 3, 4, 5, 6, 7
@@ -190,6 +197,7 @@ every answer must not change the trace.
   searches: 1, 2, 4, 6, 7
   options: 1, 2
   results: 1, 2, 3
+  fallible_argument: 1, 3
   loop: 2, 3, 1, 2, 0, 1
 
 Even without a callback, which expression stops the program tells the order.

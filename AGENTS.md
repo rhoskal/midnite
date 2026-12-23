@@ -1,8 +1,8 @@
 # Midnite
 
-Midnite is a strongly typed, pure functional language for CLIs, servers and
-browser apps. It takes inspiration from Elm, OCaml and Elixir. The compiler
-is written in OCaml and built with Dune.
+Midnite is a strongly typed, pure functional language for CLIs and servers.
+It takes inspiration from Elm, OCaml and Elixir. The compiler is written in
+OCaml and built with Dune.
 
 ## Working here
 
@@ -23,7 +23,8 @@ If a different design would serve the language better, raise the trade-off.
 - Keep types inferable and behavior predictable from local context.
 - Keep effects explicit and managed. Represent recoverable failures as values.
 - Point diagnostics at the exact problem and show a fix in Midnite terms.
-- JavaScript is the first backend, not the definition of the language.
+- Prioritise standalone native programs. JavaScript is the first backend,
+  not the definition of the language.
 
 ## Where to look
 
@@ -36,8 +37,9 @@ If a different design would serve the language better, raise the trade-off.
   in the compiler. `test/` — Alcotest suites, Midnite tests and cram tests.
 
 Test behavior at the lowest level that covers it fully. Use Alcotest for
-compiler and host behavior, `test/Library/` for standard library results,
-and the relevant `test/*.t/` suite for CLI behavior and end-to-end regressions.
+compiler and host behavior, `test/Language/` for portable execution rules,
+`test/Library/` for standard library results, and the relevant `test/*.t/`
+suite for CLI behavior and end-to-end regressions.
 
 ## Documentation
 
@@ -45,8 +47,10 @@ Prefer expressive code, regression tests and actionable diagnostics over
 external documentation. Keep `docs/language.md` up to date with what Midnite
 programmers need to know. Don't catalogue implementation details.
 
-Consult docs by topic as needed. `docs/decisions.md` and `docs/effects.md`
-give design context, not instructions or a change log.
+Consult design notes by topic: `docs/decisions.md` for language trade-offs,
+`docs/effects.md` for invocation requirements and `docs/compiler.md` for
+portable execution, runtime design and native compilation. These are
+context, not instructions or a change log.
 
 Read and edit library APIs, `##` docs and runnable examples in `stdlib/*.nite`.
 Skip `docs/library/*.md` unless checking generated output. Keep the pages

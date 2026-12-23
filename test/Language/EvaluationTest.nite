@@ -1,0 +1,177 @@
+module Language.EvaluationTest exposing
+    ( Traces
+    , bound
+    , branches
+    , callbacks
+    , chain
+    , direct
+    , fallible_argument
+    , loop
+    , options
+    , ordered
+    , parts
+    , piped
+    , results
+    , searches
+    , update
+    )
+
+import Language.Evaluation as Example
+import Task
+import Test
+
+
+type Trace<a, b> = Trace(calls : List<a>, answer : b)
+
+
+type Traces<a, b> = Traces(immediate : Trace<a, b>, suspended : Trace<a, b>)
+
+
+# Both runs could agree on the wrong order, or lose an answer on the way.
+fun check(now, later, ~expected) =
+    let
+        fun trace(run) =
+            let
+                Pair(answer, seen) = run
+            in
+            Trace(calls = List.reverse(seen), answer)
+
+        immediate = trace(now)
+        suspended = trace(later)
+    in
+    Test.equal(
+        Traces(immediate, suspended),
+        ~expected = Traces(immediate = expected, suspended = expected)
+    )
+
+
+effect Text =
+    fun note_text(text : String) : String
+end
+
+
+effect Number =
+    fun note_int(n : Int) : Int
+end
+
+
+fun record(value, seen, pause) =
+    let
+        Unit = pause()
+    in
+    Pair(value, value :: seen)
+
+
+fun texts(example, ~expected) =
+    let
+        fun run(pause) =
+            handle example(note_text) with seen = []
+            | note_text(text) -> record(text, seen, pause)
+            end
+    in
+    check(run(fn () -> Unit), Task.simulate(fn () -> run(Task.yield)), ~expected)
+
+
+fun numbers(example, ~expected) =
+    let
+        fun run(pause) =
+            handle example(note_int) with seen = []
+            | note_int(n) -> record(n, seen, pause)
+            end
+    in
+    check(run(fn () -> Unit), Task.simulate(fn () -> run(Task.yield)), ~expected)
+
+
+callee_first =
+    Trace(calls = ["first", "input", "extra", "call first"], answer = "call first")
+
+
+fun direct() =
+    texts(Example.direct, ~expected = callee_first)
+
+
+fun piped() =
+    texts(Example.piped, ~expected = callee_first)
+
+
+fun ordered() =
+    texts(Example.ordered, ~expected = callee_first)
+
+
+fun bound() =
+    texts(
+        Example.bound,
+        ~expected =
+            Trace(
+                calls = ["input", "first", "extra", "call first"],
+                answer = "call first"
+            )
+    )
+
+
+fun chain() =
+    texts(
+        Example.chain,
+        ~expected =
+            Trace(
+                calls =
+                    ["second", "first", "input", "a", "call first", "b", "call second"],
+                answer = "call second"
+            )
+    )
+
+
+fun parts() =
+    numbers(
+        Example.parts,
+        ~expected = Trace(calls = [1, 2, 3, 4, 5, 6, 7], answer = Pair(7, [4, 5, 6, 7]))
+    )
+
+
+fun update() =
+    numbers(
+        Example.update,
+        ~expected =
+            Trace(calls = [1, 2, 3, 4, 5], answer = Example.Point(x = 4, y = 2, z = 5))
+    )
+
+
+fun branches() =
+    numbers(Example.branches, ~expected = Trace(calls = [1, 3, 5, 7], answer = 7))
+
+
+fun callbacks() =
+    numbers(
+        Example.callbacks,
+        ~expected = Trace(calls = [1, 2, 3, 4, 5, 6, 1, 2, 4, 6, 5], answer = 18)
+    )
+
+
+fun searches() =
+    numbers(
+        Example.searches,
+        ~expected =
+            Trace(calls = [1, 2, 4, 6, 7], answer = Pair(Some(2), Pair(True, False)))
+    )
+
+
+fun options() =
+    numbers(Example.options, ~expected = Trace(calls = [1, 2], answer = None))
+
+
+fun results() =
+    numbers(
+        Example.results,
+        ~expected = Trace(calls = [1, 2, 3], answer = Err(Example.Stopped(value = 3)))
+    )
+
+
+fun fallible_argument() =
+    numbers(
+        Example.fallible_argument,
+        ~expected = Trace(calls = [1, 3], answer = Pair(Err(1), 3))
+    )
+
+
+fun loop() =
+    numbers(Example.loop, ~expected = Trace(calls = [2, 3, 1, 2, 0, 1], answer = 6))

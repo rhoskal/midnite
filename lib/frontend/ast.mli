@@ -453,6 +453,18 @@ val argument_value : argument -> expr
 (** [argument_value argument] is the value that an argument gives, with or
     without a name. *)
 
+val call_arguments : ?piped:expr -> argument list -> argument list
+(** [call_arguments ?piped written] puts the optional pipe input in front of the
+    written arguments as a positional argument. Labels are kept for checking the
+    call. *)
+
+val call_inputs : expr -> (expr * expr list) option
+(** [call_inputs expr] gives the callee and then the argument values in
+    evaluation order, or [None] if [expr] isn't a call. Both
+    [read() |> choose()(extra())] and [choose()(read(), extra())] give
+    [choose()] first, then [read()] and [extra()]. Unlike {!children}, this
+    order need not be source order. The expressions keep their locations. *)
+
 val pattern_argument_value : pattern_argument -> pattern
 (** [pattern_argument_value argument] is the pattern that an argument of a
     constructor pattern gives, with or without a name. *)

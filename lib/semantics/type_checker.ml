@@ -4733,6 +4733,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
 and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
     (callee : Ast.expr) (arguments : Ast.argument list) : Types.t =
   let callee = unqualified env callee in
+  let supplied = Ast.call_arguments ?piped arguments in
   (* Anything that is a function can be called. Messages name it when it has a
      name. *)
   let name =
@@ -4756,13 +4757,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
         (* What the call is expected to build says which constructors there
            are to choose from. *)
         unknown_constructor env (Ast.mk callee.location name) ~matched:expected
-    | Access _ ->
-        let called_with =
-          match piped with
-          | None -> arguments
-          | Some value -> Ast.Positional value :: arguments
-        in
-        infer ~called_with env callee
+    | Access _ -> infer ~called_with:supplied env callee
     | _ -> infer env callee
   in
   let not_a_function () =
@@ -4794,9 +4789,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
            known about its type all the same: that its values are compared,
            which a function cannot be. *)
         let params =
-          List.map
-            (fun _ -> Types.fresh ~level:env.level)
-            (Option.to_list piped @ List.map Ast.argument_value arguments)
+          List.map (fun _ -> Types.fresh ~level:env.level) supplied
         in
         let result = Types.fresh ~level:env.level in
         match
@@ -4874,13 +4867,9 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
       | _ -> ())
     arguments;
   let written = List.length arguments in
-  let supplied = arguments in
-  let arguments =
-    Option.to_list piped @ List.map Ast.argument_value arguments
-  in
   let is_piped = Option.is_some piped in
   let expected = List.length params in
-  let actual = List.length arguments in
+  let actual = List.length supplied in
   if expected <> actual then
     Diagnostics.fail at
       ?hint:
@@ -4953,7 +4942,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
             (Field (c.from_module, name.node))
       | _ -> ()
     in
-    List.iter2 label supplied (if is_piped then List.tl params else params)
+    List.iter2 label supplied params
   end;
   (* The function of another module that is called, if it is one: the module,
      the name of the function there, and the name that this call writes. *)
@@ -4982,7 +4971,8 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
   in
   let converts = Option.is_some conversion in
   List.iteri
-    (fun index (param, (argument : Ast.expr)) ->
+    (fun index (param, argument) ->
+      let argument = Ast.argument_value argument in
       let argument_type = infer ~expected:param env argument in
       unify_at env argument.location ~expected:param ~actual:argument_type
         ~otherwise:(fun unmet ->
@@ -5097,7 +5087,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
             | None, (Some (_, false) | None) ->
                 Printf.sprintf "argument %d of %s must be %s, but this is %s"
                   (index + 1) described (a param) (a argument_type))))
-    (List.combine params arguments);
+    (List.combine params supplied);
   Effects.call env.effects at invocation ~inside:env.invocation;
   result
 

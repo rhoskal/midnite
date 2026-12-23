@@ -580,7 +580,6 @@ let foreign_value context (key, arity, general) : Js.expr =
    loop: the call gives the parameters their next values and starts the next
    turn, so the recursion takes no stack however long it goes on. *)
 type loop = {
-  callee : string;  (** The function, under its Midnite name. *)
   slots : slot list;  (** One for each parameter, in order. *)
   evidence : string list;  (** The implicit parameters of this function. *)
 }
@@ -598,44 +597,6 @@ and slot = {
    in, when the parameter cannot take it directly. A Midnite name has no [$]
    in it, and no helper is called anything that starts this way. *)
 let next_value parameter = "$next_" ^ parameter
-
-(* What [expr] calls and what it passes, in order, if it is a call. The value
-   before a [|>] is the first argument of the call on its right, and that is
-   all there is to a pipe here. *)
-let called (expr : Ast.expr) : (Ast.expr * Ast.expr list) option =
-  match expr.node with
-  | Call (callee, arguments) ->
-      Some (callee, List.map Ast.argument_value arguments)
-  | Pipe { value; callee; arguments; _ } ->
-      Some (callee, value :: List.map Ast.argument_value arguments)
-  | _ -> None
-
-(* The arguments of the call that [expr] makes to the function [callee] under
-   its own name, if it is such a call. Shadowing is not allowed, so the name
-   can only mean the function. *)
-let calls callee (expr : Ast.expr) : Ast.expr list option =
-  match called expr with
-  | Some ({ node = Var identifier; _ }, arguments) when identifier.node = callee
-    ->
-      Some arguments
-  | _ -> None
-
-(* The arguments of each call that [expr], whose value is returned, makes to
-   [callee] as the last thing it does. The right side of [and] and of [or] is
-   such a place too: once it is reached, its value is the value of the
-   whole. *)
-let rec tail_calls callee (expr : Ast.expr) : Ast.expr list list =
-  match (calls callee expr, expr.node) with
-  | Some arguments, _ -> [ arguments ]
-  | None, If (_, then_branch, else_branch) ->
-      tail_calls callee then_branch @ tail_calls callee else_branch
-  | None, Let (_, rest) -> tail_calls callee rest
-  | None, Match { branches; _ } ->
-      List.concat_map
-        (fun (branch : Ast.branch) -> tail_calls callee branch.body)
-        branches
-  | None, Binary ((And | Or), _, right) -> tail_calls callee right
-  | None, _ -> []
 
 (* Add every name that [expr] mentions to [names]. *)
 let rec note_names names (expr : Ast.expr) =
@@ -878,7 +839,8 @@ let rec expression context (expr : Ast.expr) : Js.expr =
               | Positional _ | Named _ ->
                   invalid_arg "Codegen: a change without the name of its field")
             changes )
-  | Call _ | Pipe _ -> call context ~tail:false expr
+  | Call _ | Pipe _ ->
+      call context ~tail:false (Option.get (Ast.call_inputs expr))
   | If (condition, then_branch, else_branch) ->
       Js.Conditional
         ( expression context condition,
@@ -890,37 +852,38 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       (* Statements standing in for an expression: an arrow function that is
          called on the spot. *)
       immediate context ~tail:false [] [] (fun context ->
-          body context None expr)
+          body context None (Control.expression expr))
   | Lambda (params, definition) -> arrow context (parameters params) definition
 
-and call context ~tail expr =
-  let callee, arguments = Option.get (called expr) in
+and call context ~tail (callee, arguments) =
+  let kind = implementation context callee in
+  let apply =
+    match kind with
+    | Foreign (key, _, _) -> foreign_call context key
+    | Pure | General | Operation _ ->
+        let fn, supplied =
+          match callee.node with
+          | Var identifier ->
+              (reference context identifier.node, implicit context callee)
+          | QualifiedVar { qualifier; name } ->
+              ( exported_by context
+                  (module_called context qualifier.node)
+                  name.node,
+                implicit context callee )
+          | _ -> (expression context callee, [])
+        in
+        fun args -> Js.Call (fn, supplied @ args)
+  in
   let arguments = List.map (expression context) arguments in
-  let general apply =
-    let args =
-      match handlers context with
-      | None -> arguments
-      | Some parent -> arguments @ [ parent ]
-    in
-    waiting context ~tail (apply args)
-  in
-  let direct args =
-    let fn, supplied =
-      match callee.node with
-      | Var identifier ->
-          (reference context identifier.node, implicit context callee)
-      | QualifiedVar { qualifier; name } ->
-          ( exported_by context (module_called context qualifier.node) name.node,
-            implicit context callee )
-      | _ -> (expression context callee, [])
-    in
-    Js.Call (fn, supplied @ args)
-  in
-  match implementation context callee with
-  | Foreign (key, _, false) -> foreign_call context key arguments
-  | Foreign (key, _, true) -> general (foreign_call context key)
-  | Pure -> direct arguments
-  | General | Operation _ -> general direct
+  match kind with
+  | Pure | Foreign (_, _, false) -> apply arguments
+  | General | Operation _ | Foreign (_, _, true) ->
+      let args =
+        match handlers context with
+        | None -> arguments
+        | Some parent -> arguments @ [ parent ]
+      in
+      waiting context ~tail (apply args)
 
 (* A [handle] evaluates its target once with a new frame. Each answer is
    a function in its own right: [$perform] supplies the frame's parent when
@@ -999,7 +962,7 @@ and stateful_answer context binding params definition =
 and arrow context params definition =
   let params, statements =
     invocation context ~pure:false params (fun context ->
-        body context None definition)
+        body context None (Control.expression definition))
   in
   Js.Arrow
     ( params,
@@ -1007,26 +970,44 @@ and arrow context params definition =
       | [ Js.Return value ] -> Js.Expression value
       | statements -> Js.Block statements )
 
-(* Compile an expression whose value is returned: the body of a function, or
-   of an arrow function with a block for a body. [loop] is the function that
-   [expr] is the body of, when that function is compiled to a loop.
+(* All paths here return from the same JavaScript function or start another
+   turn of [loop]. An operand with its own exits gets its own block in
+   [expression].
 
    An expression that comes to no more than one [return] is told apart by
    what it compiled to, not by looking through it first: looking through the
    rest of a long chain of [else if] at every step of it would take a time
    that grows with the square of its length. *)
-and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
-  match (expr.node, loop) with
-  | (Call _ | Pipe _), Some loop when Option.is_some (calls loop.callee expr) ->
-      let callee, arguments = Option.get (called expr) in
-      turn context loop (implicit context callee) arguments
-  | (Call _ | Pipe _), _ -> [ Js.Return (call context ~tail:true expr) ]
-  | Handle { target; state; branches; _ }, _ ->
+and body context (loop : loop option) (path : Control.t) : Js.stmt list =
+  match path with
+  | Return { node = Handle { target; state; branches; _ }; _ } ->
       [ Js.Return (handle context ~tail:true target state branches) ]
-  | Let (locals, rest), _ ->
-      let declared = List.concat_map (local context) locals in
-      declared @ body context loop rest
-  | If (condition, then_branch, else_branch), _ -> (
+  | Return value -> [ Js.Return (expression context value) ]
+  | Call { callee; arguments; _ } ->
+      [ Js.Return (call context ~tail:true (callee, arguments)) ]
+  | Recur { callee; arguments; _ } -> (
+      match loop with
+      | Some loop -> turn context loop (implicit context callee) arguments
+      | None -> invalid_arg "Codegen: a loop turn outside its function")
+  | Define (decl, next) ->
+      let declared = declaration context decl in
+      declared :: body context loop next
+  | Unpack (pattern, value, next) ->
+      let bound = unpack context pattern value in
+      bound @ body context loop next
+  | On_success { value; success; payload; next } ->
+      let target, named = taken_apart context value in
+      (* A [None] or an [Err] contains nothing of the success type. Its
+         object can be passed on even when that type changes. *)
+      let failed =
+        Js.Binary
+          (Js.StrictNotEqual, Js.Member (target, tag), Js.String success.node)
+      in
+      let _, names = parts context target [] [ payload ] in
+      named
+      @ (Js.If (failed, [ Js.Return target ], []) :: names)
+      @ body context loop next
+  | If (condition, then_branch, else_branch) -> (
       let condition = expression context condition in
       let when_true = body context loop then_branch in
       let when_false = body context loop else_branch in
@@ -1034,28 +1015,25 @@ and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
       | [ Js.Return when_true ], [ Js.Return when_false ] ->
           [ Js.Return (Js.Conditional (condition, when_true, when_false)) ]
       | _ -> [ Js.If (condition, when_true, when_false) ])
-  | Binary (((And | Or) as op), left, right), _ -> (
-      (* The right side is only worked out when the left side does not
-         settle the answer, so statements on that side go in a branch. *)
+  | Short_circuit { left; stop_on; otherwise } -> (
       let left = expression context left in
-      match (op, body context loop right) with
-      | And, [ Js.Return right ] ->
-          [ Js.Return (Js.Binary (Js.And, left, right)) ]
-      | _, [ Js.Return right ] -> [ Js.Return (Js.Binary (Js.Or, left, right)) ]
-      | And, otherwise ->
-          [ Js.If (left, otherwise, [ Js.Return (Js.Bool false) ]) ]
-      | _, otherwise ->
-          [ Js.If (left, [ Js.Return (Js.Bool true) ], otherwise) ])
-  | Match { subject; branches; _ }, _ ->
+      match body context loop otherwise with
+      | [ Js.Return right ] ->
+          let op = if stop_on then Js.Or else Js.And in
+          [ Js.Return (Js.Binary (op, left, right)) ]
+      | right ->
+          let stop = [ Js.Return (Js.Bool stop_on) ] in
+          let yes, no = if stop_on then (stop, right) else (right, stop) in
+          [ Js.If (left, yes, no) ])
+  | Match (subject, branches) ->
       let target, named = taken_apart context subject in
       (* The branches are tried in order. The type checker has made sure that
          one of them matches, so the last one is not tested. *)
-      let rec chain (branches : Ast.branch list) =
-        match branches with
+      let rec chain = function
         | [] -> invalid_arg "Codegen: a match without branches"
-        | branch :: rest -> (
-            let tests, names = pattern_tests context target branch.pattern in
-            let chosen = names @ body context loop branch.body in
+        | (pattern, path) :: rest -> (
+            let tests, names = pattern_tests context target pattern in
+            let chosen = names @ body context loop path in
             match (tests, rest) with
             | [], _ | _, [] -> chosen
             | first :: more, _ ->
@@ -1069,7 +1047,6 @@ and body context (loop : loop option) (expr : Ast.expr) : Js.stmt list =
                 ])
       in
       named @ chain branches
-  | _ -> [ Js.Return (expression context expr) ]
 
 (* A call from the function to itself, as the last thing it does: the
    parameters get their next values and the next turn starts. An argument
@@ -1134,41 +1111,16 @@ and taken_apart context (subject : Ast.expr) : Js.expr * Js.stmt list =
       let temporary = Printf.sprintf "$m%d" !(context.temporaries) in
       (Js.Ident temporary, [ Js.Const (temporary, expression context subject) ])
 
-(* A pattern before [=] matches every value. Before [<-] it matches every
-   success, so the only test is that of the outer constructor. A [return]
-   here answers just this [let]: unless its answer is already being returned,
-   [expression] gave it a block of its own. *)
-and local context (local : Ast.local) : Js.stmt list =
-  match local with
-  | Declared decl -> [ declaration context decl ]
-  | TakenApart
-      {
-        pattern =
-          { node = PatternConstructor (_, []) | PatternQualified (_, []); _ };
-        body;
-      } ->
+(* A pattern before [=] matches every value. *)
+and unpack context (pattern : Ast.pattern) value =
+  match pattern.node with
+  | PatternConstructor (_, []) | PatternQualified (_, []) ->
       (* [Unit = …] has no parts to name, but the value is still worked out. *)
-      [ Js.Evaluate (expression context body) ]
-  | TakenApart { pattern; body = value } ->
+      [ Js.Evaluate (expression context value) ]
+  | _ ->
       let target, named = taken_apart context value in
       let _, names = pattern_tests context target pattern in
       named @ names
-  | Fallible { pattern; body = value; _ } -> (
-      let target, named = taken_apart context value in
-      match pattern.node with
-      | PatternConstructor (success, arguments)
-      | PatternQualified ({ name = success; _ }, arguments) ->
-          (* The success type may change, but a [None] or an [Err] holds
-             nothing of that type. Its object can be passed on as it is. *)
-          let failed =
-            Js.Binary
-              ( Js.StrictNotEqual,
-                Js.Member (target, tag),
-                Js.String success.node )
-          in
-          let _, names = constructed context target [] arguments in
-          named @ (Js.If (failed, [ Js.Return target ], []) :: names)
-      | _ -> invalid_arg "Codegen: a fallible binding without a constructor")
 
 and declaration context (decl : Ast.decl) : Js.stmt =
   match decl.node with
@@ -1183,25 +1135,26 @@ and declaration context (decl : Ast.decl) : Js.stmt =
         known context context.own identifier = Pure
         || Hashtbl.mem context.pure_locals location
       in
-      match tail_calls identifier definition with
+      let path, calls = Control.function_body ~name:identifier definition in
+      match calls with
       | [] ->
           let params, statements =
             invocation context ~pure (evidence @ variables) (fun context ->
-                body context None definition)
+                body context None path)
           in
           Js.Function (name identifier, params, statements)
-      | calls ->
+      | _ ->
           (* Whether some call gives each parameter a new value, by the
              place of the parameter. *)
           let changes = Array.make (List.length params) false in
           List.iter
-            (fun arguments ->
+            (fun (call : Control.call) ->
               List.iteri
                 (fun index ((param : Ast.param), (argument : Ast.expr)) ->
                   match argument.node with
                   | Var identifier when identifier.node = param.name.node -> ()
                   | _ -> changes.(index) <- true)
-                (List.combine params arguments))
+                (List.combine params call.arguments))
             calls;
           (* A function made in one turn can be called after the parameters
              have moved on, and it has to find them as they were. So a
@@ -1243,11 +1196,7 @@ and declaration context (decl : Ast.decl) : Js.stmt =
               (List.map next_value evidence
               @ List.map (fun slot -> slot.variable) slots)
               (fun context ->
-                let turn =
-                  body context
-                    (Some { callee = identifier; slots; evidence })
-                    definition
-                in
+                let turn = body context (Some { slots; evidence }) path in
                 [ Js.Loop (copies @ turn) ])
           in
           Js.Function (name identifier, params, statements))

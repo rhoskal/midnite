@@ -290,6 +290,20 @@ let argument_value (argument : argument) =
   match argument with
   | Positional value | Field (_, value) | Named (_, value) -> value
 
+let call_arguments ?piped arguments =
+  match piped with
+  | None -> arguments
+  | Some value -> Positional value :: arguments
+
+let call_inputs (expr : expr) =
+  let inputs ?piped callee arguments =
+    Some (callee, List.map argument_value (call_arguments ?piped arguments))
+  in
+  match expr.node with
+  | Call (callee, arguments) -> inputs callee arguments
+  | Pipe { value; callee; arguments; _ } -> inputs ~piped:value callee arguments
+  | _ -> None
+
 let pattern_argument_value (argument : pattern_argument) =
   match argument with
   | PatternPositional pattern | PatternField (_, pattern) -> pattern

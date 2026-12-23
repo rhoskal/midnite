@@ -720,6 +720,24 @@ let test_pipe_locations () =
       check (pair int int) "the first value" (0, 7) (span first.value.location)
   | _ -> fail "expected a pipe into a pipe"
 
+let test_call_inputs () =
+  let inputs expr =
+    match Ast.call_inputs expr with
+    | Some (callee, arguments) -> List.map show (callee :: arguments)
+    | None -> fail "expected a call"
+  in
+  let piped = parse "read() |> choose()(extra())" in
+  check (list string) "as written"
+    [ "(call read)"; "(call choose)"; "(call extra)" ]
+    (List.map show (Ast.children piped));
+  let order = [ "(call choose)"; "(call read)"; "(call extra)" ] in
+  check (list string) "piped" order (inputs piped);
+  check (list string) "direct" order
+    (inputs (parse "choose()(read(), extra())"));
+  check (list string) "a named argument follows the input"
+    [ "List.take"; "xs"; "(call count)" ]
+    (inputs (parse "xs |> List.take(~count = count())"))
+
 let test_fallible_locations () =
   match (parse "let Some(n)<-read() in Some(n)").node with
   | Ast.Let ([ Fallible { pattern; arrow; body } ], _) ->
@@ -2097,6 +2115,7 @@ let () =
             (parses_as "(let [(a = (|> x (call f)))] (|> a (call g)))"
                "let a = x |> f() in a |> g()");
           test_case "a pipe knows where its call is" `Quick test_pipe_locations;
+          test_case "source order and call input order" `Quick test_call_inputs;
         ] );
       ( "field reads",
         [

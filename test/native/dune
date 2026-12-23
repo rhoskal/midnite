@@ -1,0 +1,33 @@
+(executable
+ (name emit)
+ (libraries common frontend semantics standard_library))
+
+(rule
+ (target sum_to.c)
+ (action
+  (with-stdout-to
+   %{target}
+   (run ./emit.exe %{dep:../cli.t/loop.nite}))))
+
+; Use the project's C compiler, but don't rely on it to turn recursion into a loop.
+
+(rule
+ (target sum_to)
+ (action
+  (run
+   %{cc}
+   -std=c11
+   -O0
+   -fno-optimize-sibling-calls
+   %{dep:sum_to.c}
+   %{dep:driver.c}
+   -o
+   %{target})))
+
+(rule
+ (target sum_to_opt)
+ (action
+  (run %{cc} -std=c11 -O2 %{dep:sum_to.c} %{dep:driver.c} -o %{target})))
+
+(cram
+ (deps sum_to sum_to_opt))
