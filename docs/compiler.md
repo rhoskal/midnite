@@ -18,7 +18,7 @@ These are working notes, not a release plan. Keep settled behaviour in the
 example that distinguishes two designs:
 
 - [One call, from source to execution](#one-call) · [Where to start](#small-experiments)
-- [Control flow](#intermediate-representations) · [Inspect typed Core](#what-should-survive-checking) · [Next: ordering computations](#from-a-resolved-call-to-a-running-program)
+- [Control flow](#intermediate-representations) · [Inspect typed Core](#what-should-survive-checking) · [Inspect waits](#from-a-resolved-call-to-a-running-program)
 - [Generics, evidence and layout](#generic-code) · [Numbers, equality and text](#portable-values)
 - [Tail calls, memory and ownership](#predictable-space) · [Handlers, suspension and cancellation](#effects-and-jobs)
 - [Host permissions and HTTP](#hosts) · [Native code generation and performance](#native-code)
@@ -73,8 +73,8 @@ Every significant compiler transformation should earn its place by making
 something easier to explain, verify or optimise.
 
 1. **Can Midnite detect a change in order across a wait?** Run
-   `midnite test test/Language`. [Each test](../test/Language/EvaluationTest.nite)
-   checks both immediate answers and a yield at every operation against a
+   `midnite test test/Language`. The [trace tests](../test/Language/EvaluationTest.nite)
+   check both immediate answers and a yield at every operation against a
    fixed trace and result. Both runs could agree on a wrong order. The
    [CLI test](../test/cli.t/run.t) separately checks JavaScript callbacks.
 2. **Where does execution continue?** Compare `direct`, `piped` and `bound`
@@ -82,13 +82,13 @@ something easier to explain, verify or optimise.
    [`<-`](language.md#fallible-bindings) skips the rest of the nearest `let`,
    but the next argument still runs. The trace `[1, 3]` alone wouldn't tell
    us whether `Pair` got the right error. The answer is `Pair(Err(1), 3)`.
-3. **What does a second target actually need?** `dune runtest test/native`
-   takes just `sum_to` from [the loop tests](../test/cli.t/loop.nite) through
-   [C to a native executable](#native-code). Check overflow as well as ten
-   million turns. This needn't decide how to represent a list or run a job.
-4. **Which calls might wait?** [Inspect `sample`](#what-should-survive-checking)
-   before generating code. Where might `sample` have to save its place?
-   Which result must still be there when it resumes?
+3. **Which calls might wait?** [Inspect `sample`](#what-should-survive-checking)
+   before generating code. Then add [`--ordered`](#from-a-resolved-call-to-a-running-program).
+   Which result must still be there when `sample` resumes?
+4. **What does a second target actually need?** `dune runtest test/native`
+   takes `sum_to`, `plain`, `sample` and `piped_values` through [C to native code](#native-code).
+   Try ten million turns, checked arithmetic and two outstanding calls.
+   Interrupt one while the other still needs its closure.
 5. **Can the same model run an application?** Try shared data and closures,
    then waiting and cancellation under [simulated time](language.md#simulated-time).
    Run `midnite test test/http.t --filter ConcurrencyTest` before taking on
@@ -194,14 +194,20 @@ fun one() = general(inc, 1)
 ```
 
 The annotation restricts what `general` can accept. It doesn't change the
-entry point of `apply`. Use the general calling convention through a value.
-Can we still prove that this particular call won't wait?
+entry point of `apply`. `one` uses the general calling convention, with an
+empty handler context. Yet `one` itself has a **plain entry**. As with a
+top-level initializer, the checker has ruled out a wait escaping this
+invocation. The ordered inspector reports `handlers, immediate` for the
+call, even when [there's another call still to make](../test/core/run.t).
+Other callers of `apply` can supply a `g` that parks, so the addition in
+`apply` still needs a continuation.
 
-Test any such proof against `runners` in the [inspector tests](../test/core/run.t).
-`Task.simulate` doesn't park its caller, but the `job()` inside it can wait.
-The allowance inferred for the list of functions must reach that inner call.
-Look for the proof in the checker, not in displayed effect variables: a
-local function's own input and a capture can both appear as `e`.
+Don't propagate the caller's proof into functions **made** here. In the
+[`runners` example](../test/core/run.t), `Task.simulate` doesn't park its
+caller, but the `job()` inside the supplied function can wait. Give each
+function its own entry. Look for a proof in the checker, not in displayed
+effect variables: a local function's own input and a capture can both
+appear as `e`.
 
 After inference, Core keeps immutable types, including those of intermediate
 results. Aliases refer to the defining module's bindings, types and groups.
@@ -217,36 +223,70 @@ its location for diagnostics.
 
 ### From a resolved call to a running program
 
-Today both JavaScript and the native experiment read Core and `Control`
-directly. The next question is whether to make the order of computations
-explicit before choosing a target:
+[Ordered](../lib/semantics/ordered.mli) takes one checked definition and
+its local functions at a time. It uses `Control` for destinations and loop
+turns. It tries the idea behind **A-normal form (ANF)**: when we reach an
+operation, **all its operands are ready**. The native experiment no longer
+has to find the calls inside an argument or decide which one to run first.
+JavaScript still reads Core and `Control` directly, so we can compare the
+two routes.
 
-```text
-source + typed Core → ordered computations
-                       ├─ JavaScript expressions and statements
-                       └─ native layouts, calls and control flow
+```sh
+dune exec test/core/calls.exe -- --ordered test/Language/Evaluation.nite piped
 ```
 
-1. **Ordered computations.** Try **A-normal form (ANF)** for the calls in
-   `piped` and a local join point for `fallible_argument`. Keep a separate
-   pass only if it simplifies consumers. Once this form tells us which calls
-   are final, retire `Control` rather than maintaining two analyses. Compare
-   JavaScript behaviour against the existing compiler while migrating.
-   Inspect `piped` before and after each change. If the closure disappears,
-   where is the call that records `first`?
-   See [Lean's LCNF](https://github.com/leanprover/lean4/blob/master/src/Lean/Compiler/LCNF/Basic.lean)
-   and [GHC on join points](https://www.microsoft.com/en-us/research/publication/compiling-without-continuations/).
-2. **Native calls.** Start with one calling convention for indirect calls.
-   Caller and callee must agree on the closure environment, evidence,
-   arguments, handlers and how a wait is returned. JavaScript ignoring extra
-   arguments isn't a convention we can reuse. Try `one` above, then leaner
-   direct entries where the target is known and the savings justify an adapter.
-3. **Liveness.** Test captures and generic equality with `adders` and
-   `contains`, changing evidence with `swap`, then a call that waits. Use
-   these to check what is still needed at each point, including on resumption,
-   before choosing how to manage memory. Try **static single assignment
-   (SSA)** with block parameters only if native control flow needs it.
-   JavaScript needn't go through native layouts or memory management.
+```text
+fun piped(note)  (handlers, may suspend)  captures []
+  %1 = choose(note, "first")  (handlers, resume [note])
+  %2 = note("input")  (handlers, resume [note, %1])
+  %3 = note("extra")  (handlers, resume [%1, %2])
+  return %1(%2, %3)  (handlers, forward)
+```
+
+Suppose `note("input")` waits. `%1` is the function we've already made.
+We need `note` again for the next argument. We don't have `%2` yet: that's
+what we'll get when this call answers. [Liveness](../lib/semantics/liveness.mli)
+works backwards from the remaining work, removing the name of the answer
+**before** recording what must survive. The last call can `forward` a wait:
+there's nothing left to do here. Compare `resume []` in [the `parked` example](../test/core/run.t).
+No locals need saving, but there's still a checked addition to perform.
+
+Try `nested_argument`. A `give` answers a local block, not the caller.
+Failing the inner `<-` supplies an error at `Result<Bool, e>` and still runs
+`note(x + 3)`. Failing the outer one skips that call. Both paths reach the
+**same** `note(5)`. Even a final call in an argument block must resume if
+it waits. So the experiment needs a place where paths meet, but so far a
+block that produces one value suffices. Compare [Lean's LCNF](https://github.com/leanprover/lean4/blob/master/src/Lean/Compiler/LCNF/Basic.lean)
+and [GHC on join points](https://www.microsoft.com/en-us/research/publication/compiling-without-continuations/).
+
+A closure's `captures` are its lexical inputs, not its arguments or the
+handlers at a future call. In `loop`, the last call to `note` before `recur`
+still has to keep `note` for the next turn. In `swap`, a closure keeps an
+old argument **and its old evidence**. These are logical values, not a count
+of machine words. A handler frame, for example, holds its answers and state
+separately from the locals needed to finish the target. A final call under a
+stateless handler can forward a wait. With state, the caller must still pair
+the target's answer with the final state. The answer to an operation must
+itself come back to commit the update.
+
+Two tests ask different questions:
+
+- The [verifier](../test/test_ordered.ml) walks forwards. It enters a closure
+  with only its captures and inputs, discards everything but the reported
+  locals at each possible wait, then checks every subsequent read. It checks
+  both arms of a choice, even in examples that never take one of them.
+- Can those inputs produce the **right answer**? A [test interpreter](../test/ordered_eval.ml)
+  runs the same evaluation tests directly from Ordered. It rebuilds the
+  environment from the reported inputs before entering every call that
+  might wait. All blocks in an invocation share that environment. Dropping
+  `y` in the inner choice of `nested_choices` breaks the outer pair. Reversing
+  the order of two calls can leave every name available but change the trace.
+  These are single-job tests: `pause` answers immediately here, not on a
+  scheduler.
+
+The [native experiments](#native-code) with waits are still straight-line
+code. Try `nested_choices` next: can we emit the outer pair just once,
+without introducing **static single assignment (SSA)** with block parameters?
 
 ## Generic code
 
@@ -258,6 +298,14 @@ closure must keep the previous turn's selection. Keep a general way to run
 every definition; specialise and eliminate boxes or closures when profitable.
 Compare [Go's static dictionaries](https://github.com/golang/proposal/blob/master/design/generics-implementation-dictionaries-go1.18.md#non-monomorphisable-functions)
 with [Midnite's polymorphic recursion](decisions.md#inference-at-the-definition).
+
+One missing decision: `Eq` is checked but [doesn't get a runtime argument](../lib/semantics/evidence.ml).
+JavaScript and the test interpreter can inspect tagged values. For an unboxed
+native representation, `x == y` at an abstract type needs another way to
+find the right comparison. Try `same(x, y)` recurring on `[x]` and `[y]`:
+the next turn needs equality at a different type. Decide what the runtime
+can inspect or carry that evidence through checking **before** relying on
+the current parameter and capture lists for generic native code.
 
 ## Portable values
 
@@ -294,6 +342,9 @@ work. Don't promise a collection time or expose ownership in source types.
   bytes, retention after cleanup and long pauses separately. A reservation
   may outlive a request; that doesn't justify retaining its transport buffers.
 
+A resume payload isn't a list of GC roots. For example, a large argument
+might be needed while entering the callee but dead when it answers. Neither
+allocation points nor ownership transfers are described by `resume`.
 Choose a collector when we have layouts and workloads to measure. Compare
 [Perceus](https://www.microsoft.com/en-us/research/publication/perceus-garbage-free-reference-counting-with-reuse/)
 and [Lean](https://arxiv.org/abs/1908.05647) on reference counting and reuse
@@ -338,26 +389,52 @@ release mustn't depend on garbage collection.
 
 ## Native code
 
-The [test emitter](../test/native/emit.ml) checks the whole loop fixture but
-compiles just `sum_to`. The executable starts in a [C driver](../test/native/driver.c),
-not the fixture's `main`. This isn't a `midnite build` target. Inspect
-`_build/default/test/native/sum_to.c` after the test, or run the executable:
+The [test emitter](../test/native/emit.ml) consumes one ordered definition
+at a time. The executables start in C drivers, not Midnite's `main`. This
+isn't a `midnite build` target. Inspect `sum_to.c` and the generated `.inc`
+files in `_build/default/test/native/` after the test:
 
 ```sh
 dune runtest test/native
 _build/default/test/native/sum_to 10000000 0      # 50000005000000
 _build/default/test/native/sum_to_opt 10000000 0  # 50000005000000
+_build/default/test/native/plain                  # 8
+_build/default/test/native/sample
+_build/default/test/native/sample_opt overflow    # no call to observe
+_build/default/test/native/piped_values
 ```
 
-The emitter uses Core to check the function's type and identify the parameters.
-`Control` identifies the next turn. Both arguments read the **old** `n`,
-so compute `n - 1` and `total + n` in that order before assigning either
-parameter. The [same tests](../test/native/run.t) run at `-O0` with
-sibling-call elimination disabled and at `-O2`. The first build must loop
-without help from the C optimiser; the second must still catch overflow.
-Both use Clang/GCC overflow builtins. This tests one loop decision, not a
-calling convention. Keep the emitter small; try harder programs from Core
-rather than teaching a second backend to interpret source syntax.
+In [`sum_to`](../test/cli.t/loop.nite) both arguments read the **old** `n`.
+The ordered steps compute `n - 1` and `total + n` before `recur` transfers
+either result. The [driver](../test/native/driver.c) tests the loop even at
+`-O0` with sibling-call elimination disabled. The [same tests](../test/native/run.t)
+run at `-O2`, including overflow checks with Clang/GCC builtins.
+
+The [same straight-line emitter](../test/native/emit_calls.ml) handles three
+other examples. It emits a C function for each local function and each
+`resume`. The latter takes the saved locals and one new argument, the
+answer. Continue there immediately or attach that work to a wait, after the
+callee's own unfinished work.
+
+- `plain` passes a plain callback to a general entry twice. C can't rely on
+  JavaScript ignoring extra arguments. The two entries have different
+  signatures even though neither of these calls can park.
+- In `sample` let `observe` answer with an `Int`. The only saved local is
+  the result of `inc`. The [driver](../test/native/observe.c) resumes two
+  invocations in reverse order. Overflow in `inc` must prevent `observe`.
+- In `piped_values` let `note` answer with a `String`. On the first wait
+  `select` needs no locals but still has to make a closure. Its caller needs
+  `note`. That new closure then survives both argument calls. The
+  [driver](../test/native/piped.c) tries all eight combinations of immediate
+  and delayed answers, interleaves two invocations and cancels at each wait.
+  Even when the same invocation is waiting again, a duplicate reply to an
+  earlier call must do nothing.
+
+The [test storage](../test/native/calls.h) is bounded for these examples.
+The driver keeps it alive through the last possible reply. Cancellation
+here just discards pending work: no children, cleanup or external resources.
+This doesn't settle a calling convention, general storage reclamation or
+how to unwind a running job.
 
 Generated C is one inexpensive way to try the model. Compare [Cranelift](https://cranelift.dev/)
 or [QBE](https://c9x.me/compile/) for fast builds,
@@ -373,6 +450,14 @@ memory as well: the syntax and its types coexist. In
 need distinct element types even though the unknowns look alike. Hashing
 them by their contents made freezing types quadratic. In `wide_instances`,
 only the last parameter varies. Hashing a fixed prefix misses it.
+
+For [a list of conditional calls](../test/test_ordered.ml), every element
+already computed is live across both arms of the next choice. Even if the
+code after the choice occurs only once, copying its live set at every join
+costs quadratic space. Nor should we rebuild the union at every wait:
+try keeping even-numbered locals for the outer computation and consuming
+odd-numbered ones inside the block. Extend the full live set incrementally
+for waits, and track the inputs of the arms separately for joins.
 
 Measure what a checked file retains separately from what checking allocates.
 At each level of `Pair(v, v)` the two parts can [share one frozen type](../test/test_core.ml).
