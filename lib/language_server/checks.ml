@@ -1,4 +1,5 @@
 open Lsp.Types
+open Editor
 
 (* All the files of the standard library share one compiler invocation, even
    when several of them are open. Applications always use the embedded copy. *)

@@ -1,4 +1,5 @@
 open Lsp.Types
+open Editor
 module Lint = Semantics.Lint
 module Targets = Map.Make (Lsp.Uri)
 

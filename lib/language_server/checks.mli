@@ -2,7 +2,7 @@
 
 type t
 
-val create : ?sources:Analysis.library_sources -> unit -> t
+val create : ?sources:Editor.Analysis.library_sources -> unit -> t
 (** Start with no publications. When supplied, [sources] selects one additional
     entry for the library while any of its source files are open. *)
 
@@ -20,7 +20,7 @@ val may_fix : t -> path:string -> range:Lsp.Types.Range.t -> bool
     warnings here. Never use this test as evidence for an edit. *)
 
 type resolution = {
-  occurrence : Analysis.occurrence;
+  occurrence : Editor.Analysis.occurrence;
   target : Lsp.Types.Location.t option;
 }
 (** The name and its definition, if the latter has a file URI. *)

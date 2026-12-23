@@ -188,8 +188,6 @@ let lint snapshot =
     (fun program -> List.concat_map Lint.check (entries snapshot program))
     snapshot.result
 
-module Assist = Assist
-
 let assist ~sources ~library ~files ~unsaved ~path ~offset =
   let ( let* ) = Option.bind in
   let files = overlay ~files ~unsaved in
@@ -219,8 +217,6 @@ let assist ~sources ~library ~files ~unsaved ~path ~offset =
         Assist.inspect ~library ~entry:(`File files) ~filename:path ~source
           ~start:0 ~offset
     | _ -> None
-
-module Refactor = Refactor
 
 let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
   let exception Cancelled in
@@ -330,8 +326,6 @@ let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
     try Refactor.inspect ~path ~source ~project ~load run
     with Cancelled -> None
   else None
-
-module Outline = Outline
 
 type occurrence = {
   location : Location.t;

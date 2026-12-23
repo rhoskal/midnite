@@ -4,7 +4,7 @@
 type t
 
 val with_worker :
-  ?sources:Analysis.library_sources ->
+  ?sources:Editor.Analysis.library_sources ->
   library:(string * string) list ->
   files:Frontend.Loader.files ->
   project:(string -> (string list, string) result) ->
@@ -41,7 +41,7 @@ val assist :
   id:Jsonrpc.Id.t ->
   path:string ->
   offset:int ->
-  ([ `Cancelled | `Resolved of Analysis.Assist.t option ] -> unit) ->
+  ([ `Cancelled | `Resolved of Editor.Assist.t option ] -> unit) ->
   unit
 (** Inspect a possibly incomplete expression on the checker domain using the
     synchronized buffers. Supersession and cancellation are as for {!query}. *)
@@ -53,7 +53,7 @@ val refactor :
   id:Jsonrpc.Id.t ->
   path:string ->
   offset:int ->
-  run:(Analysis.Refactor.t -> 'a option) ->
+  run:(Editor.Refactor.t -> 'a option) ->
   ([ `Cancelled | `Resolved of 'a option ] -> unit) ->
   unit
 (** Inspect only the current checked source on the worker. [run] must not use

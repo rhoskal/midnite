@@ -9,7 +9,7 @@
   backend
   docs
   host
-  midnite_lsp
+  language_server
   standard_library
   cmdliner
   unix)

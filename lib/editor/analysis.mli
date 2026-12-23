@@ -77,8 +77,6 @@ val lint : t -> (Lint.finding list, error) result
     standard modules, not their synthetic client. If checking failed, return the
     original error instead of lint findings. *)
 
-module Assist = Assist
-
 val assist :
   sources:library_sources option ->
   library:(string * string) list ->
@@ -91,8 +89,6 @@ val assist :
     expression. Use the current overlay and the compiler's normal import rules.
     Only a member of [sources] uses the library under development. This separate
     query never changes a check or its diagnostics. *)
-
-module Refactor = Refactor
 
 val refactor :
   sources:library_sources option ->
@@ -108,8 +104,6 @@ val refactor :
     disk reads with any check of proposed edits. [project root] must list the
     sources and tests under a project root or say why it cannot. It is called
     only when other clients may use the name. Nothing is written. *)
-
-module Outline = Outline
 
 type occurrence = {
   location : Location.t;  (** Just the name, in the physical source. *)

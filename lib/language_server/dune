@@ -1,10 +1,10 @@
 (library
- (name midnite_lsp)
+ (name language_server)
  (libraries
   common
   frontend
   semantics
-  analysis
+  editor
   formatter
   jsonrpc
   lsp

@@ -1,5 +1,5 @@
 open Lsp.Types
-module Outline = Analysis.Outline
+open Editor
 
 let ( let* ) = Option.bind
 
@@ -41,7 +41,7 @@ let completion ~client document =
   let doc =
     documentation (Lsp.Capabilities.completion_documentation_format client)
   in
-  let kind : Analysis.Assist.kind -> CompletionItemKind.t = function
+  let kind : Assist.kind -> CompletionItemKind.t = function
     | Module -> Module
     | Type -> Class
     | Constructor -> Constructor
@@ -49,19 +49,19 @@ let completion ~client document =
     | Value -> Variable
     | Parameter | Field -> Field
   in
-  fun (result : Analysis.Assist.t) ->
+  fun (result : Assist.t) ->
     let* { replace; items } = result.completion in
     let* start = position replace.start in
     let* end_ = position replace.stop in
     let range = Range.create ~start ~end_ in
-    let item (i : Analysis.Assist.item) =
+    let item (i : Assist.item) =
       let textEdit = `TextEdit (TextEdit.create ~range ~newText:i.insert) in
       CompletionItem.create ~label:i.name ~kind:(kind i.kind) ?detail:i.detail
         ?documentation:(Option.map doc i.doc) ~textEdit ()
     in
     Some (`List (List.map item items))
 
-let signature ~client _ (result : Analysis.Assist.t) =
+let signature ~client _ (result : Assist.t) =
   let* { label; parameters; active; doc } = result.signature in
   let formats = Lsp.Capabilities.signature_documentation_format client in
   let offsets = Lsp.Capabilities.signature_label_offset_support client in

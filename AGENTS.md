@@ -30,6 +30,8 @@ If a different design would serve the language better, raise the trade-off.
 - `bin/` — commands. `lib/host/` — host file access.
 - `lib/frontend/` — lexer, parser and module loading. `lib/semantics/` —
   inference and checking. `lib/backend/` — JavaScript generation.
+- `lib/editor/` — protocol-independent editor queries.
+  `lib/language_server/` — LSP sessions and protocol translation.
 - `lib/docs/` — reference generation. `stdlib/` — Midnite sources embedded
   in the compiler. `test/` — Alcotest suites, Midnite tests and cram tests.
 

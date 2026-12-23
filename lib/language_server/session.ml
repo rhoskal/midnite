@@ -1,4 +1,5 @@
 open Lsp.Types
+open Editor
 
 type termination = Normal | Exit_without_shutdown
 

@@ -1,6 +1,7 @@
 open Alcotest
 open Frontend
-open Analysis.Assist
+open Editor
+open Assist
 
 let files : Loader.files =
   { read = (fun _ -> Error "not found"); list = (fun _ -> []) }
