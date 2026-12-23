@@ -1,6 +1,6 @@
-/* Bounded storage for a single invocation in the callback tests. A Run stays
-   at one address until the driver has disposed of all replies, even late ones.
-   Strings belong to the driver. No scheduler, heap or handler stack. */
+/* Bounded storage for one invocation at a time. A Run stays at one address
+   and keeps its ticket counter until the driver has disposed of all replies,
+   even late ones. Strings belong to the driver. No scheduler or heap. */
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -14,7 +14,7 @@ typedef struct Run Run;
 typedef struct Value Value;
 typedef Value (*Plain)(Run *, const Value *, const Value *);
 typedef Value (*General)(Run *, const Value *, const Value *, void *);
-typedef struct { Run *run; unsigned turn; } Ticket;
+typedef struct { Run *run; uint64_t turn; } Ticket;
 
 struct Value {
     enum { NUMBER, TEXT, PAIR, PLAIN, GENERAL, WAIT } kind;
@@ -38,7 +38,7 @@ typedef struct {
 typedef struct { size_t count; Frame items[2]; } Frames;
 
 struct Run {
-    unsigned turn;
+    uint64_t turn;
     bool waiting;
     Frames frames;
     size_t used;
@@ -113,7 +113,7 @@ static inline Value invoke(Run *run, Value fn, const Value *args, void *handlers
 
 static inline Value park(Run *run)
 {
-    CHECK(!run->waiting);
+    CHECK(!run->waiting && run->turn != UINT64_MAX);
     run->waiting = true;
     return (Value){ .kind = WAIT, .ticket = {run, ++run->turn} };
 }
@@ -158,6 +158,6 @@ static inline bool resume(Ticket ticket, Value answer, Value *result)
 static inline bool cancel(Ticket ticket)
 {
     if (!current(ticket)) return false;
-    *ticket.run = (Run){0};
+    *ticket.run = (Run){ .turn = ticket.turn };
     return true;
 }

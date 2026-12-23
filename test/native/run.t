@@ -79,8 +79,8 @@ capturing closure must not affect the other invocation.
   ./piped_values: 8 combinations of immediate and delayed answers
   Pair(red, Pair(green, blue))
   Pair(first!, Pair(input!, extra!))
-  cancelled at each wait; late replies rejected
+  cancelled at each wait; late replies rejected even after reuse
   ./piped_values_opt: 8 combinations of immediate and delayed answers
   Pair(red, Pair(green, blue))
   Pair(first!, Pair(input!, extra!))
-  cancelled at each wait; late replies rejected
+  cancelled at each wait; late replies rejected even after reuse
