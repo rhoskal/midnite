@@ -928,6 +928,20 @@ let with_examples =
     ("main.nite", "import Plain\nmain = Plain.one");
   ]
 
+let test_doc_comments () =
+  let without_docs (path, source) =
+    let lines = String.split_on_char '\n' source in
+    let code =
+      List.filter (fun line -> not (String.starts_with ~prefix:"##" line)) lines
+    in
+    (path, String.concat "\n" code)
+  in
+  check
+    (list (pair string string))
+    "same modules with or without doc comments"
+    (modules (List.map without_docs with_examples))
+    (modules with_examples)
+
 (* The ES modules that run the examples of the program [files]. *)
 let examples files =
   let library = Standard_library.modules in
@@ -5582,6 +5596,8 @@ export { main };
         ] );
       ( "examples",
         [
+          test_case "doc comments do not change the program" `Quick
+            test_doc_comments;
           test_case "are a module for each module that has some" `Quick
             test_examples_are_modules;
           test_case "keep the pure locals of each example" `Quick

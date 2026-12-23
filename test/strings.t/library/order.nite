@@ -1,0 +1,17 @@
+fun first_of(a, b) = if a < b then a else b
+
+fun small?(c) = 'a' <= c and c <= 'z'
+
+fun snake_case?(name) =
+  match String.to_list(name) with
+  | [] -> False
+  | first :: rest ->
+      (small?(first) or first == '_')
+        and List.all?(rest, fn (c) -> small?(c) or Char.digit?(c) or c == '_')
+  end
+
+main =
+  Pair(
+    [first_of("pear", "peach"), first_of("Zebra", "apple"), first_of("a", "ab")],
+    [snake_case?("total_2"), snake_case?("2nd"), snake_case?("Total")]
+  )

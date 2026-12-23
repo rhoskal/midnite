@@ -1,0 +1,308 @@
+module Library.StringTest exposing
+    ( character_indices
+    , character_lengths
+    , character_limits
+    , empty_input
+    , empty_separator
+    , extreme_counts
+    , final_sigma
+    , float_round_trip
+    , float_spellings
+    , int_round_trip
+    , int_spellings
+    , leading_zeros
+    , literal_replacement
+    , lowercase
+    , non_numbers
+    , nonpositive_repeat
+    , overlapping_separators
+    , prefix_and_suffix
+    , search
+    , trim_ends
+    , trimmed_characters
+    , unicode_18
+    , uppercase
+    )
+
+import Support.Table as Table
+import Test
+
+
+low = -9223372036854775808
+
+
+high = 9223372036854775807
+
+
+fun int_spellings() =
+    Table.examples(
+        [ Pair("42", Some(42))
+        , Pair("-7", Some(-7))
+        , Pair("007", Some(7))
+        , Pair("-0", Some(0))
+        , Pair("2.5", None)
+        , Pair("1e3", None)
+        , Pair("1E+3", None)
+        , Pair("9223372036854775808", None)
+        , Pair("-9223372036854775809", None)
+        ],
+        String.to_int
+    )
+
+
+fun float_spellings() =
+    Table.examples(
+        [ Pair("42", Some(42.0))
+        , Pair("-7", Some(-7.0))
+        , Pair("007", Some(7.0))
+        , Pair("-0", Some(0.0))
+        , Pair("0.1", Some(0.1))
+        , Pair("2.5", Some(2.5))
+        , Pair("1e3", Some(1000.0))
+        , Pair("1E+3", Some(1000.0))
+        , Pair("1e400", None)
+        , Pair("1e-400", Some(0.0))
+        ],
+        String.to_float
+    )
+
+
+fun non_numbers() =
+    Table.each(
+        [ ".5"
+        , "5."
+        , ""
+        , "-"
+        , "+5"
+        , " 42"
+        , "42 "
+        , "1_000"
+        , "1,000"
+        , "0b101"
+        , "0o17"
+        , "0x1F"
+        , "\u{664}\u{662}"
+        , "NaN"
+        , "Infinity"
+        ],
+        fn (text) ->
+            Pair(String.to_int(text), String.to_float(text))
+            |> Test.equal(~expected = Pair(None, None))
+    )
+
+
+fun int_round_trip() =
+    Table.each(
+        [0, 1, -1, 42, -1000000, 9007199254740993, -9007199254740993, high, low],
+        fn (n) -> Test.equal(String.to_int(Int.to_string(n)), ~expected = Some(n))
+    )
+
+
+fun float_round_trip() =
+    Table.each(
+        [ 0.0
+        , 1.0
+        , -2.5
+        , 0.1 +. 0.2
+        , 1.0 /. 3.0
+        , 123456789.0 *. 1000000000000000.0
+        , 0.000001 /. 1000.0
+        ],
+        fn (x) -> Test.equal(String.to_float(Float.to_string(x)), ~expected = Some(x))
+    )
+
+
+fun leading_zeros() =
+    let
+        zeros = String.repeat("0", ~times = 10_000)
+    in
+    [ String.to_int(zeros <> "9223372036854775807")
+    , String.to_int("-" <> zeros <> "9223372036854775808")
+    , String.to_int("1" <> zeros)
+    ]
+    |> Test.equal(~expected = [Some(high), Some(low), None])
+
+
+fun character_lengths() =
+    Table.examples(
+        [Pair("", 0), Pair("😀", 1), Pair("a😀b", 3), Pair("e\u{301}", 2)],
+        String.length
+    )
+
+
+fun character_indices() =
+    Table.examples(
+        [ Pair(1, Some('😀'))
+        , Pair(2, Some('b'))
+        , Pair(3, None)
+        , Pair(-1, None)
+        , Pair(low, None)
+        , Pair(high, None)
+        ],
+        fn (index) -> String.at("a😀b", ~index)
+    )
+
+
+fun character_limits() =
+    Table.examples(
+        [Pair(low, None), Pair(high, None), Pair(Char.to_int('😀'), Some('😀'))],
+        Int.to_char
+    )
+
+
+fun extreme_counts() =
+    [ String.take("a😀", ~count = high)
+    , String.drop("a😀", ~count = high)
+    , String.take("a😀", ~count = low)
+    , String.drop("a😀", ~count = low)
+    , String.pad_start("a", ~width = low, ~fill = '.')
+    , String.pad_end("b", ~width = low, ~fill = '.')
+    ]
+    |> Test.equal(~expected = ["a😀", "", "", "a😀", "a", "b"])
+
+
+fun search() =
+    Table.examples(
+        [ Pair("nit", True)
+        , Pair("day", False)
+        , Pair("", True)
+        , Pair("\u{1F600}", True)
+        ],
+        fn (part) -> String.contains?("midnite a😀b", ~part)
+    )
+
+
+fun prefix_and_suffix() =
+    Table.examples(
+        [Pair("mid", Pair(True, False)), Pair("nite", Pair(False, True))],
+        fn (part) ->
+            Pair(
+                String.starts_with?("midnite", ~prefix = part),
+                String.ends_with?("midnite", ~suffix = part)
+            )
+    )
+
+
+fun nonpositive_repeat() =
+    Table.each(
+        [0, -1, low],
+        fn (times) -> Test.equal(String.repeat("ab", ~times), ~expected = "")
+    )
+
+
+fun empty_input() =
+    String.split("", ~separator = ",")
+    |> Test.equal(~expected = [""])
+
+
+fun empty_separator() =
+    String.split("a😀b", ~separator = "")
+    |> Test.equal(~expected = ["", "a", "😀", "b", ""])
+
+
+fun overlapping_separators() =
+    String.split("aaa", ~separator = "aa")
+    |> Test.equal(~expected = ["", "a"])
+
+
+fun literal_replacement() =
+    Pair(
+        String.replace("abc", ~each = "", ~by = "-"),
+        String.replace("5 $", ~each = "$", ~by = "$&")
+    )
+    |> Test.equal(~expected = Pair("-a-b-c-", "5 $&"))
+
+
+fun trim_ends() =
+    [ String.trim_start("  a  ")
+    , String.trim_end("  a  ")
+    , String.trim("\u{3000}\ta b\u{85}\u{A0}")
+    ]
+    |> Test.equal(~expected = ["a  ", "  a", "a b"])
+
+
+fun trims_correctly?(char, ~white) =
+    let
+        text = Char.to_string(char)
+        expected =
+            if white then
+                ""
+            else
+                text
+    in
+    String.trim_start(text) == expected and String.trim_end(text) == expected
+
+
+# Check every scalar without building a list of over a million elements.
+fun trimmed_characters() =
+    let
+        fun walk(code, count) =
+            if code > 0x10FFFF then
+                Test.equal(count, ~expected = 25)
+            else
+                match Int.to_char(code) with
+                | None -> walk(code + 1, count)
+                | Some(char) ->
+                    let
+                        white = Char.whitespace?(char)
+                    in
+                    if not trims_correctly?(char, ~white) then
+                        Test.Fail(
+                            "trim disagrees with Char.whitespace? at code point "
+                                <> Int.to_string(code)
+                        )
+                    else if white then
+                        walk(code + 1, count + 1)
+                    else
+                        walk(code + 1, count)
+                end
+    in
+    walk(0, 0)
+
+
+fun uppercase() =
+    Table.examples(
+        [ Pair("", "")
+        , Pair("Straße", "STRASSE")
+        , Pair("ﬃ", "FFI")
+        , Pair("iı", "II")
+        , Pair("ĀāĂă", "ĀĀĂĂ")
+        , Pair("café😀", "CAFÉ😀")
+        , Pair("e\u{301}", "E\u{301}")
+        , Pair("\u{10428}", "\u{10400}")
+        ],
+        String.to_upper
+    )
+
+
+fun lowercase() =
+    Table.examples(
+        [Pair("", ""), Pair("I", "i"), Pair("ĀāĂă", "āāăă")],
+        String.to_lower
+    )
+
+
+# U+0345 is both cased and case-ignorable. Skip it on either side of Σ.
+fun final_sigma() =
+    Table.examples(
+        [ Pair("Σ", "σ")
+        , Pair("ΣΣΣ", "σσς")
+        , Pair("A Σ", "a σ")
+        , Pair("A'Σ!", "a'ς!")
+        , Pair("AΣ'B", "aσ'b")
+        , Pair("AΣ😀B", "aς😀b")
+        , Pair("\u{345}Σ", "\u{345}σ")
+        , Pair("A\u{301}Σ\u{345}", "a\u{301}ς\u{345}")
+        , Pair("AΣ\u{301}B", "aσ\u{301}b")
+        , Pair("İΣ", "i\u{307}ς")
+        , Pair("\u{10400}Σ", "\u{10428}ς")
+        , Pair("AΣ\u{1E000}\u{10400}", "aσ\u{1E000}\u{10428}")
+        ],
+        String.to_lower
+    )
+
+
+# The barred A pair is new in Unicode 18, even on older runtimes.
+fun unicode_18() =
+    Pair(String.to_upper("\u{1DF41}"), String.to_lower("\u{1DF40}Σ"))
+    |> Test.equal(~expected = Pair("\u{1DF40}", "\u{1DF41}ς"))

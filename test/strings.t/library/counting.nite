@@ -1,0 +1,9 @@
+fun stars(password) = String.repeat("*", ~times = String.length(password))
+
+fun backwards(text) =
+  text |> String.to_list() |> List.reverse() |> List.to_string()
+
+fun middle(text) =
+  text |> String.drop(~count = 2) |> String.take(~count = 3)
+
+main = [stars("sésame"), backwards("stressed"), middle("midnite"), backwards("a\u{1F600}b")]

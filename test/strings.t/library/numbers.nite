@@ -1,0 +1,7 @@
+fun third_number(line) =
+  line
+  |> String.split(~separator = ",")
+  |> List.at(~index = 2)
+  |> Option.and_then(fn (field) -> field |> String.trim() |> String.to_int())
+
+main = [third_number("a, b, 30"), third_number("a, b, c"), third_number("a, b")]

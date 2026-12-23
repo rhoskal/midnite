@@ -1,0 +1,10 @@
+fun framed?(text) =
+  String.starts_with?(text, ~prefix = "<") and String.ends_with?(text, ~suffix = ">")
+
+fun rule(title) = title <> "\n" <> String.repeat("=-", ~times = 4) <> "="
+
+main =
+  ["<p>", "<p", "p>"]
+  |> List.map(fn (text) -> if framed?(text) then "yes" else "no")
+  |> List.join(~separator = " ")
+  |> rule()
