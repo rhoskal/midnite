@@ -1,6 +1,6 @@
-/* Bounded storage for one invocation at a time. A Run stays at one address
-   and keeps its ticket counter until the driver has disposed of all replies,
-   even late ones. Strings belong to the driver. No scheduler or heap. */
+/* A Run stays at one address and keeps its ticket counter through the last
+   possible reply. Tickets never point at the shorter-lived frames. Constructor
+   fields and captures use a bounded store; strings belong to the driver. */
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -14,9 +14,11 @@ typedef struct Run Run;
 typedef struct Value Value;
 typedef Value (*Plain)(Run *, const Value *, const Value *);
 typedef Value (*General)(Run *, const Value *, const Value *, void *);
-/* Site zero takes captures and arguments. At a resume site those two
-   pointers supply just the saved locals and the answer. */
-typedef Value (*Resume)(Run *, const Value *, const Value *, void *, unsigned);
+typedef struct Frame Frame;
+/* The arguments and scratch slots are borrowed; their addresses must not
+   escape. A local function's environment lives in the Run and can be shared.
+   Resumption takes an answer, no environment, and the frame's slots. */
+typedef Value (*Resume)(Run *, const Value *, const Value *, void *, Frame *, Value *);
 typedef struct { Run *run; uint64_t turn; } Ticket;
 
 typedef enum { NUMBER, BOOLEAN, TEXT, PAIR, OK, ERR, PLAIN, GENERAL, WAIT } Kind;
@@ -34,20 +36,31 @@ struct Value {
     };
 };
 
+typedef struct { unsigned slot, first, last, group_end; } Range;
 typedef struct {
     Resume next;
-    unsigned site;
-    void *handlers;
-    size_t count;
-    Value saved[3];
-} Frame;
+    size_t width, count;
+    const Range *ranges;
+} Layout;
 
-typedef struct { size_t count; Frame items[2]; } Frames;
+struct Frame {
+    Frame *caller;
+    const Layout *layout;
+    void *handlers;
+    unsigned site, capacity;
+    Value slots[];
+};
+
+typedef struct { Frame *first, *last; } Frames;
+
+typedef enum { IDLE, RUNNING, UNWINDING, PARKED, COMPLETE } Phase;
 
 struct Run {
     uint64_t turn;
-    bool waiting;
+    Phase phase;
     Frames frames;
+    size_t allocated, released; /* Frames. */
+    size_t examined, copied; /* Ranges examined and inputs copied when moving storage. */
     size_t used;
     Value cells[8];
 };
@@ -102,15 +115,20 @@ static inline bool is_ok(Value result)
     return result.kind == OK;
 }
 
-static inline Value add(Value a, Value b)
+/* Keep arithmetic scalar even if this helper isn't inlined. Passing and
+   returning whole test Values here can cost a stack slot per addition. */
+typedef enum { ADD, SUB } Arithmetic;
+
+static inline int64_t checked(Arithmetic op, Kind left, int64_t a, Kind right, int64_t b)
 {
-    CHECK(a.kind == NUMBER && b.kind == NUMBER);
+    CHECK(left == NUMBER && right == NUMBER);
     int64_t result;
-    if (__builtin_add_overflow(a.number, b.number, &result)) {
+    if (op == ADD ? __builtin_add_overflow(a, b, &result)
+                  : __builtin_sub_overflow(a, b, &result)) {
         fputs("runtime error: integer overflow\n", stderr);
         exit(1);
     }
-    return number(result);
+    return result;
 }
 
 static inline Value plain(Plain code, const Value *env)
@@ -129,72 +147,177 @@ static inline Value ready(Value answer)
     return answer;
 }
 
-static inline Value direct(Run *run, Value fn, const Value *args)
+static inline Value direct(Run *run, const Value *fn, const Value *args)
 {
-    CHECK(fn.kind == PLAIN);
-    return fn.plain(run, fn.fields, args);
+    CHECK(fn->kind == PLAIN);
+    return fn->plain(run, fn->fields, args);
 }
 
-static inline Value invoke(Run *run, Value fn, const Value *args, void *handlers)
+static inline Value invoke(Run *run, const Value *fn, const Value *args, void *handlers)
 {
-    if (fn.kind == PLAIN) return direct(run, fn, args);
-    CHECK(fn.kind == GENERAL);
-    return fn.general(run, fn.fields, args, handlers);
+    if (fn->kind == PLAIN) return direct(run, fn, args);
+    CHECK(fn->kind == GENERAL);
+    return fn->general(run, fn->fields, args, handlers);
 }
 
 static inline Value park(Run *run)
 {
-    CHECK(!run->waiting && run->turn != UINT64_MAX);
-    run->waiting = true;
+    CHECK(run->phase == RUNNING && run->turn != UINT64_MAX);
+    run->phase = UNWINDING;
     return (Value){ .kind = WAIT, .ticket = {run, ++run->turn} };
 }
 
 static inline bool current(Ticket ticket)
 {
-    return ticket.run->waiting && ticket.run->turn == ticket.turn;
+    return ticket.run->phase == PARKED && ticket.run->turn == ticket.turn;
 }
 
-/* Attach the caller after the callee's frames, only on an actual wait. */
-static inline Frame *append(Run *run, Value wait)
+static inline bool unwinding(Run *run, Value wait)
 {
-    CHECK(wait.kind == WAIT && wait.ticket.run == run && current(wait.ticket));
-    CHECK(run->frames.count < LENGTH(run->frames.items));
-    return &run->frames.items[run->frames.count++];
+    return run->phase == UNWINDING && wait.kind == WAIT &&
+           wait.ticket.run == run && wait.ticket.turn == run->turn;
 }
 
-static inline Value suspend(Run *run, Value wait, Resume next, unsigned site,
-                            void *handlers, size_t count, const Value *saved)
+/* Only the outermost return to the driver makes a ticket usable. An
+   immediate answer must be returned, not delivered by re-entering resume. */
+static inline Value publish(Run *run, Value answer)
 {
-    Frame *frame = append(run, wait);
-    CHECK(site != 0 && count <= LENGTH(frame->saved));
-    frame->next = next;
-    frame->site = site;
-    frame->handlers = handlers;
-    frame->count = count;
-    for (size_t i = 0; i < count; ++i) frame->saved[i] = saved[i];
+    if (answer.kind == WAIT) {
+        CHECK(unwinding(run, answer));
+        run->phase = PARKED;
+    } else {
+        CHECK(run->phase == RUNNING && !run->frames.first && !run->frames.last);
+        run->phase = COMPLETE;
+    }
+    return answer;
+}
+
+/* A completed answer can still refer to cells in this Run. Discard it
+   before preparing another invocation. Late tickets keep their identity. */
+static inline void discard_result(Run *run)
+{
+    CHECK(run->phase == COMPLETE);
+    run->used = 0;
+    run->phase = IDLE;
+}
+
+static inline Value launch(Run *run, General entry, const Value *args, void *handlers)
+{
+    CHECK(run->phase == IDLE);
+    run->phase = RUNNING;
+    return publish(run, entry(run, NULL, args, handlers));
+}
+
+/* Attach one caller or a whole suffix after a new wait, innermost first. */
+static inline void attach(Run *run, Value wait, Frame *first, Frame *last)
+{
+    CHECK(unwinding(run, wait));
+    if (run->frames.last) run->frames.last->caller = first;
+    else run->frames.first = first;
+    run->frames.last = last;
+}
+
+static inline bool live(Range r, unsigned site)
+{
+    return r.first <= site && site <= r.last;
+}
+
+/* Test observation only. Unused capacity can contain stale or uninitialised
+   bits. Only the slots described at this site are suspended inputs. */
+static inline size_t inspect(const Frame *f, const Value **inputs, size_t limit)
+{
+    size_t n = 0;
+    for (size_t i = 0; i < f->layout->count; ++i) {
+        Range r = f->layout->ranges[i];
+        if (!live(r, f->site)) continue;
+        CHECK(r.slot < f->capacity);
+        if (inputs) {
+            CHECK(n < limit);
+            inputs[n] = &f->slots[r.slot];
+        }
+        ++n;
+    }
+    return n;
+}
+
+/* Promote on the first wait. Only shrink if the entire remaining computation
+   fits in less than half the slots. Total values copied, including promotion,
+   never exceed twice the initial capacity. */
+static inline Value suspend(Run *run, Value wait, Frame *f, const Layout *layout,
+                            void *handlers, unsigned site, unsigned capacity, const Value *slots)
+{
+    if (f) CHECK(f->layout == layout && capacity <= f->capacity);
+    if (!f || capacity < f->capacity / 2) {
+        CHECK(capacity <= layout->width);
+        CHECK(layout->width <= (SIZE_MAX - sizeof(Frame)) / sizeof(Value));
+        f = malloc(sizeof(Frame) + capacity * sizeof(Value));
+        CHECK(f);
+        ++run->allocated;
+        f->layout = layout;
+        f->capacity = capacity;
+        for (size_t i = 1; i <= layout->count;) {
+            Range r = layout->ranges[i - 1];
+            ++run->examined;
+            if (r.first > site) break;
+            if (r.group_end < site) {
+                i += i & -i; /* Skip this expired group. See group_ends. */
+                continue;
+            }
+            ++i;
+            if (r.last < site) continue;
+            CHECK(r.slot < capacity);
+            f->slots[r.slot] = slots[r.slot];
+            ++run->copied;
+        }
+    }
+    f->caller = NULL;
+    f->site = site;
+    f->handlers = handlers; /* Dynamic context can change within one invocation. */
+    attach(run, wait, f, f);
     return wait;
 }
 
 static inline bool resume(Ticket ticket, Value answer, Value *result)
 {
     if (!current(ticket)) return false;
+    CHECK(answer.kind != WAIT);
     Run *run = ticket.run;
-    run->waiting = false;
+    run->phase = RUNNING;
     Frames pending = run->frames;
     run->frames = (Frames){0};
-    /* A fresh wait takes the remaining outer callers along with it. */
-    for (size_t i = 0; i < pending.count; ++i) {
-        const Frame *f = &pending.items[i];
-        if (answer.kind == WAIT) *append(run, answer) = *f;
-        else answer = f->next(run, f->saved, &answer, f->handlers, f->site);
+    while (pending.first) {
+        Frame *f = pending.first;
+        pending.first = f->caller;
+        answer = f->layout->next(run, NULL, &answer, f->handlers, f, f->slots);
+        /* A reused frame just attached itself last. Otherwise it finished,
+           forwarded a wait or was replaced by a smaller frame. */
+        if (run->frames.last != f) {
+            free(f);
+            ++run->released;
+        }
+        if (answer.kind == WAIT) {
+            if (pending.first) attach(run, answer, pending.first, pending.last);
+            break;
+        }
     }
-    *result = answer;
+    *result = publish(run, answer);
     return true;
 }
 
+/* Cancel one published wait, not a running job. */
 static inline bool cancel(Ticket ticket)
 {
     if (!current(ticket)) return false;
-    *ticket.run = (Run){ .turn = ticket.turn };
+    Run *run = ticket.run;
+    Frame *f = run->frames.first;
+    while (f) {
+        Frame *next = f->caller;
+        free(f);
+        ++run->released;
+        f = next;
+    }
+    run->frames = (Frames){0};
+    run->phase = IDLE;
+    run->used = 0;
     return true;
 }

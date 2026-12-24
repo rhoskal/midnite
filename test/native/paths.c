@@ -76,19 +76,21 @@ static void path(General entry, const Value *args, const Reply *replies, size_t 
     for (unsigned waits = 0; waits < (1u << length); ++waits) {
         Run run = {0};
         Script script = {replies, length, 0, waits};
-        Value result = entry(&run, NULL, args, &script);
+        Value result = launch(&run, entry, args, &script);
         for (size_t i = 0; i < length; ++i) {
             if (!(waits & (1u << i))) continue;
             CHECK(script.calls == i + 1 && result.kind == WAIT);
-            CHECK(run.frames.count == replies[i].frames);
-            for (size_t j = 0; j < run.frames.count; ++j) {
-                const Frame *frame = &run.frames.items[j];
-                CHECK(frame->count == replies[i].live[j]);
+            const Frame *frame = run.frames.first;
+            for (size_t j = 0; j < replies[i].frames; ++j) {
+                CHECK(frame && inspect(frame, NULL, 0) == replies[i].live[j]);
                 CHECK(frame->handlers == &script);
+                frame = frame->caller;
             }
+            CHECK(!frame);
             CHECK(resume(result.ticket, reply(&run, replies[i]), &result));
         }
-        CHECK(script.calls == length && !run.waiting && run.frames.count == 0);
+        CHECK(script.calls == length && run.phase == COMPLETE);
+        CHECK(!run.frames.first && !run.frames.last && run.allocated == run.released);
         fputs("] -> ", stdout);
         show(result);
         putchar('\n');
@@ -164,7 +166,12 @@ static Value start(Run *run, const Value *env, const Value *args, void *handlers
     CHECK(args[0].kind == TEXT && strcmp(args[0].text, "what?" "?/") == 0);
     if (!context->inner) return park(run);
     const Value inner[] = {general(start, NULL), general(finish, NULL)};
-    return entry_request(run, NULL, inner, context->inner);
+    Value wait = entry_request(run, NULL, inner, context->inner);
+    /* The inner frame is present but its caller hasn't attached yet. */
+    CHECK(wait.kind == WAIT && run->frames.first);
+    Value ignored;
+    CHECK(!resume(wait.ticket, number(0), &ignored) && !cancel(wait.ticket));
+    return wait;
 }
 
 static void contexts(void)
@@ -172,13 +179,50 @@ static void contexts(void)
     Run run = {0};
     Context inner = {2, NULL}, outer = {1, &inner};
     const Value args[] = {general(start, NULL), general(finish, NULL)};
-    Value result = entry_request(&run, NULL, args, &outer);
-    CHECK(result.kind == WAIT && run.frames.count == 2);
+    Value result = launch(&run, entry_request, args, &outer);
+    CHECK(result.kind == WAIT && run.frames.first && run.frames.first->caller);
+    CHECK(run.frames.first->caller == run.frames.last && !run.frames.last->caller);
     CHECK(resume(result.ticket, number(3), &result));
-    CHECK(!run.waiting && run.frames.count == 0);
+    CHECK(run.phase == COMPLETE && !run.frames.first && !run.frames.last);
+    CHECK(run.allocated == run.released);
     fputs("contexts: ", stdout);
     show(result);
     putchar('\n');
+}
+
+/* Two contexts in one activation. Model the transition directly, without
+   assuming a representation for Midnite's handle. */
+static Value again(Run *run, const Value *env, const Value *args, void *handlers,
+                   Frame *frame, Value *slots)
+{
+    const Context *context = handlers;
+    if (frame->site == 1) {
+        CHECK(context->tag == 1 && context->inner);
+        return suspend(run, park(run), frame, frame->layout, context->inner, 2, 0, slots);
+    }
+    CHECK(frame->site == 2 && context->tag == 2);
+    return finish(run, env, args, handlers);
+}
+
+static Value first_wait(Run *run, const Value *env, const Value *args, void *handlers)
+{
+    (void)env;
+    (void)args;
+    static const Layout layout = {again, 0, 0, NULL};
+    return suspend(run, park(run), NULL, &layout, handlers, 1, 0, NULL);
+}
+
+static void change_context(void)
+{
+    Run run = {0};
+    Context inner = {2, NULL}, outer = {1, &inner};
+    Value v = launch(&run, first_wait, NULL, &outer);
+    CHECK(v.kind == WAIT && resume(v.ticket, number(0), &v));
+    CHECK(v.kind == WAIT && run.allocated == 1 && run.frames.first);
+    CHECK(run.frames.first->handlers == &inner);
+    CHECK(resume(v.ticket, number(3), &v));
+    CHECK(v.kind == PAIR && v.fields[0].number == 2 && v.fields[1].number == 3);
+    CHECK(run.phase == COMPLETE && run.released == 1);
 }
 
 int main(void)
@@ -187,5 +231,6 @@ int main(void)
     argument();
     pending();
     contexts();
+    change_context();
     return 0;
 }

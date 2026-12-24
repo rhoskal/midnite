@@ -1,0 +1,80 @@
+# The driver enters the next layer only after answering start. The suspended
+# chain can be much deeper than the running stack.
+fun layer(start, child, finish, n) =
+    n + finish(child(start(n)))
+
+
+# a and b never share a wait, but both are needed while running f(a).
+fun window(f) =
+    let
+        a = f(0)
+        b = f(1)
+        c = f(a)
+    in
+    b + c
+
+
+# x and y must both survive the test, but each belongs to just one arm.
+# The larger arm comes second in the source. Both deliver z to the same call.
+fun split(f, x, y) =
+    let
+        z =
+            if f(0) == 0 then
+                f(1) + x
+            else
+                let
+                    a = f(2)
+                in
+                f(f(3) + a + y)
+    in
+    z + f(z)
+
+
+# Each turn needs both old parameters, even if the test waited.
+fun exchange(f, x, y) =
+    if f(x) == 0 then
+        y
+    else
+        exchange(f, y, x)
+
+
+# Both local functions call themselves, but neither needs its own value
+# after a wait. The calls to f run as the recursion returns.
+fun returning(f) =
+    let
+        fun sum(n) =
+            if n == 0 then 0 else sum(n - 1) + n
+
+        fun go(n) =
+            if n == 0 then f(0) else go(n - 1) + f(sum(n))
+    in
+    go(3)
+
+
+# go captures f, not itself. But on the way down it needs its own value
+# after f answers, even when the original call has returned a wait.
+fun across(f) =
+    let
+        fun go(n) =
+            if n == 0 then f(0) else f(n) + go(n - 1)
+    in
+    go(3)
+
+
+# The answer v mustn't overwrite go. The next turn will call it again.
+fun mixed(f) =
+    let
+        fun go(n, total) =
+            if n == 0 then
+                total
+            else
+                let
+                    v = go(0, f(n))
+                    w = f(n)
+                in
+                go(n - 1, total + v + w)
+    in
+    go(3, 0)
+
+
+main = 0

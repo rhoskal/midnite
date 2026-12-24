@@ -13,7 +13,7 @@ static Value observe(Run *run, const Value *env, const Value *args, void *handle
 static Value sample(Run *run, int64_t n, int64_t *now)
 {
     const Value args[] = {number(n), general(observe, NULL)};
-    return entry_sample(run, NULL, args, now);
+    return launch(run, entry_sample, args, now);
 }
 
 static void show(Value pair)
@@ -26,10 +26,11 @@ static void show(Value pair)
 static Ticket start(Run *run, int64_t n)
 {
     Value result = sample(run, n, NULL);
-    CHECK(result.kind == WAIT && run->frames.count == 1);
-    Frame *frame = &run->frames.items[0];
-    CHECK(frame->count == 1 && frame->saved[0].kind == NUMBER);
-    CHECK(frame->saved[0].number == n + 1);
+    Frame *frame = run->frames.first;
+    CHECK(result.kind == WAIT && frame && !frame->caller);
+    const Value *input;
+    CHECK(inspect(frame, &input, 1) == 1 && input->kind == NUMBER);
+    CHECK(input->number == n + 1);
     return result.ticket;
 }
 
@@ -43,7 +44,7 @@ int main(int argc, char **argv)
         return 2;
     }
     show(sample(&immediate, 41, &now));
-    CHECK(immediate.frames.count == 0);
+    CHECK(!immediate.frames.first && !immediate.frames.last && !immediate.allocated);
 
     Ticket a = start(&first, 41);
     Ticket b = start(&second, INT64_MAX - 1);
@@ -52,5 +53,6 @@ int main(int argc, char **argv)
     show(result);
     CHECK(resume(a, number(43), &result));
     show(result);
+    CHECK(first.allocated == first.released && second.allocated == second.released);
     return 0;
 }
