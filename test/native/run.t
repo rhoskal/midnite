@@ -72,15 +72,16 @@ each suspended caller. Overflow in inc must prevent observe from running.
 In piped_values the first wait has two unfinished callers. The selected
 function then survives two more waits. Interleave two invocations, always
 answering the second one first. Dropping either a pending select or a
-capturing closure must not affect the other invocation.
+capturing closure must not affect the other invocation. Reuse one Run after
+each completed result. Its cells are reusable, its old tickets are not.
 
   $ fixture=piped_values
   $ both
-  ./piped_values: 8 combinations of immediate and delayed answers
+  ./piped_values: 8 combinations of immediate and delayed answers on one Run
   Pair(red, Pair(green, blue))
   Pair(first!, Pair(input!, extra!))
   cancelled at each wait; late replies rejected even after reuse
-  ./piped_values_opt: 8 combinations of immediate and delayed answers
+  ./piped_values_opt: 8 combinations of immediate and delayed answers on one Run
   Pair(red, Pair(green, blue))
   Pair(first!, Pair(input!, extra!))
   cancelled at each wait; late replies rejected even after reuse
@@ -129,6 +130,23 @@ Finally, wrap one reply first under context 2, then under context 1.
   4 [1, 3] -> Pair(13, 17)
   1 contexts: Pair(1, Pair(2, 3))
 
+Try every schedule when two locals overlap only while running and when each
+belongs to a different arm. A local function can call itself before or after
+a wait, even in a loop. Exercise wide, narrow and interleaved payloads.
+Distinguish a loop that can wait twice per turn from a deep unfinished chain
+built one reply at a time.
+
+  $ fixture=storage
+  $ both
+  ./storage: local recursion: on return, across waits, across turns
+  five chains: immediate, every wait, each first wait, mixed
+  loop: 64 schedules, 50001 immediate or waiting turns
+  50000 callers: drained, waited again, cancelled
+  ./storage_opt: local recursion: on return, across waits, across turns
+  five chains: immediate, every wait, each first wait, mixed
+  loop: 64 schedules, 50001 immediate or waiting turns
+  50000 callers: drained, waited again, cancelled
+
 Nesting the rest of the let under each successful step made even the
 indentation quadratic. So did nesting a long chain of choices in the then
 arm. With fixed-size payloads, four times as many steps should produce
@@ -158,3 +176,10 @@ well under eight times the C, whichever way the choices nest.
   $ growth steps
   $ growth then
   $ growth else
+
+Count the emitted storage descriptions too. Summing every answer used to
+emit a triangular number of individual saves and restores.
+
+  $ ./emit.exe --chains 64 > small.inc
+  $ ./emit.exe --chains 256 > large.inc
+  $ test "$(wc -c < large.inc)" -lt "$((8 * $(wc -c < small.inc)))"

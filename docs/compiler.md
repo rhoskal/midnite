@@ -21,7 +21,7 @@ example that distinguishes two designs:
 - [Control flow](#intermediate-representations) · [Inspect typed Core](#what-should-survive-checking) · [Inspect waits](#from-a-resolved-call-to-a-running-program)
 - [Generics, evidence and layout](#generic-code) · [Numbers, equality and text](#portable-values)
 - [Tail calls, memory and ownership](#predictable-space) · [Handlers, suspension and cancellation](#effects-and-jobs)
-- [Host permissions and HTTP](#hosts) · [Native code generation and performance](#native-code)
+- [Host permissions and HTTP](#hosts) · [Native code](#native-code) · [Storage across a wait](#storage-across-a-wait) · [Measuring costs](#measuring-costs)
 
 ## One call
 
@@ -409,6 +409,7 @@ _build/default/test/native/sample
 _build/default/test/native/sample_opt overflow    # no call to observe
 _build/default/test/native/piped_values
 _build/default/test/native/paths | uniq -c        # schedules per trace and answer
+_build/default/test/native/storage                # long chains and deep waits
 ```
 
 In [`sum_to`](../test/cli.t/loop.nite) both arguments read the **old** `n`.
@@ -424,13 +425,16 @@ resumption in the same C body. It uses local labels:
   arms one after the other. A long chain of choices can nest in either arm
   without hitting the C compiler's nesting limit.
 - **After a call with work left**: an immediate answer falls through. Only
-  a wait adds a frame behind the callee's frames. On resumption the same
-  function restores the saved inputs, puts the answer in the same local
-  and jumps past the call, even inside a branch.
+  a wait adds a frame behind the callee's frames. A delayed answer jumps
+  straight to the same assignment, even inside a branch.
 - **After a block**: every exit assigns the block's result. An early exit
   jumps to the code the last exit falls into. There's no new invocation,
   no frame for the block and no need to nest the rest of a long `let` one
   level deeper for each `<-`.
+- **At `recur`**: compute all the new arguments before replacing any old
+  ones. Jump back **after** loading the captures. In `loop`, `count` can
+  wait twice per turn and still needs `note` on the next turn. Compare
+  [`exchange`](../test/native/storage.nite), which swaps two parameters.
 
 Compare these [evaluation examples](../test/Language/Evaluation.nite):
 
@@ -456,36 +460,126 @@ Compare these [evaluation examples](../test/Language/Evaluation.nite):
   `note(2) + 10` needs a continuation with no locals. The other arm can
   forward the wait in `note(3)`. Both must keep the outer caller with `x`.
 
+A local function can need **itself** without capturing itself. In
+[`across`](../test/native/storage.nite), `go` captures `f`. But if `f(n)`
+waits in `f(n) + go(n - 1)`, the caller needs `n` and `go`, not `f`.
+Build `go` from its code and existing environment on entry. In `mixed`,
+`go` also starts another turn. The answer to `go(0, f(n))` can't overwrite
+`go`: the next turn will call it again.
+
 In the [nested request test](../test/native/request.nite), two callers wait
 at the same site in the same function. The driver supplies a different
 handler context to each. The inner `finish` must see the inner context,
-then the outer `finish` must see the outer one. The experiment doesn't yet
-install a Midnite `handle` in native code.
+then the outer `finish` must see the outer one. Even one invocation can
+wait under two different contexts. The driver tests that change directly,
+without installing a Midnite `handle` in native code.
 
-The [test storage](../test/native/calls.h) is bounded for these examples.
-The driver keeps it alive through the last possible reply. Cancellation
-here just discards pending work: no children, cleanup or external resources.
-This doesn't settle a calling convention, general storage reclamation or
-how to unwind a running job.
+### Storage across a wait
 
-Measure the machine stack **while running** separately from what's saved
-**while waiting**. Try `x1 = f(x0)`, `x2 = f(x1)` and so on, returning the
-last answer. At most `f` needs saving across a call. The emitter reuses one
-argument array: callees borrow it until they return, closures and suspended
-callers copy what they need. But the representation of the **result** also
-matters. For the experiment's 32-byte `Value`, Clang on arm64 at `-O2`
-copied each call's result to a different place on the stack. In a probe
-with the same generated function but a 16-byte answer returned in registers,
-the stack estimate (`-fstack-usage`) stayed flat as the chain grew. Counting
-names alone doesn't tell us the cost.
+Try `x1 = f(x0)`, `x2 = f(x1)` and so on. Return the last answer and at
+most `f` needs saving across a call. Sum **all** the answers at the end
+and almost every call needs one more value than the last. With 256 calls,
+writing out each save and restore means 32,895 pairs. Making a table with
+one entry per pair has the same problem. So does copying those values if
+every call waits.
 
-Now change the program to sum **all** the answers at the end. This version
-quickly exceeds the driver's storage, but we can still measure the emitted
-code. Even though liveness shares sets, writing a separate save and restore
-for every live name at every site produces quadratic C. Can we give shared
-inputs stable places without retaining dead values?
+```sh
+dune exec test/native/emit.exe -- --chains 256
+```
 
-Generated C is one inexpensive way to try the model. Compare [Cranelift](https://cranelift.dev/)
+The [experiment](../test/native/slots.mli) gives a stable slot only to a
+value that crosses a possible wait. Ask two different questions:
+
+- **When can we reuse the slot?** In [`window`](../test/native/storage.nite),
+  `a = f(0)` and `b = f(1)` never have to survive the same wait. But `b`
+  arrives **before** we read `a` to make the third call, `c = f(a)`. They
+  need different places while running. Conversely, consider a chain of
+  guards, each testing a new `x` and using it only on that guard's exit.
+  On the path to the next guard its slot is free. All 256 guards in the
+  [layout test](../test/native/test_slots.ml) need just two slots together:
+  one for `f` and one for the current `x`.
+- **Which slots are valid at this wait?** Describe a slot by ranges of
+  resume points. The sum needs just 256 ranges. Check membership in the
+  logical live set where it can change: at definitions, reads and branch
+  boundaries. Even taking differences of successive large sets can cost
+  quadratic space. Number the larger arm first: visiting a short exit first
+  at each nested choice can split every long-lived input into many ranges.
+  This numbering decides neither code order nor which names can share a slot.
+
+Start with scratch slots on the running stack. Callees can borrow their
+contents, not keep their addresses. On the first actual wait allocate a
+frame and copy just the valid inputs. Index the ranges so that a late first
+wait can skip an entire unused arm. Resume **in place**. A second wait can
+reuse the storage but must save the new resume point, handler context and
+caller link. The [driver](../test/native/storage.c) overwrites unreported
+slots to check that stale values can't affect the answer.
+
+Measure **reserved space** too. The sum can reserve 256 slots at the first
+wait even though only `f` is live. In `taper` the sum feeds another long
+chain that needs only `f`. Assign reusable slots going forwards along each
+path, then **renumber** them by last use, putting the final survivors at
+the start. Even a value defined at peak width can end up in slot zero.
+Move to a smaller frame only when the remaining work fits in less than half
+the space. That bounds total copying without a check at every write.
+
+The gap can grow even if **no wait** needs more than one input. Compute
+128 different values before choosing between 128 arms. Arm `i` returns
+`f(xi) + xi`. All the values coexist before the choice, but only `xi`
+survives the wait. Depending on the arm, the experiment can reserve one
+slot or all 128. A packed copy would need only one in either case.
+
+The callback experiment supports one back edge per resumable loop and
+reserves the full width: a late wait on this turn can precede an early one
+on the next. Compare [`filter_onto` and `partition_onto`](../stdlib/List.nite),
+which each have two back edges. Neither the capacity nor the suspended
+inputs tell us the [GC roots while running](#predictable-space).
+
+In `layer` the driver builds 50,000 unfinished callers **one reply at a
+time**. When the inner call waits again, link the new frames ahead of the
+pending callers without walking them. Drain or cancel the chain iteratively.
+
+A ticket identifies a turn of a [run](../test/native/calls.h), not a frame
+address. Keep the run at a stable address through the last possible reply.
+Only the outermost return to the driver makes the ticket usable: while
+unwinding, some callers may still be missing. Return an immediate answer
+directly or queue a reply for later. This single-threaded test can cancel a
+published wait, not interrupt a running job or unwind protected cleanup.
+Constructor fields and captures still use a small fixed store. A completed
+answer can refer to it. [Read and discard the answer](../test/native/piped.c)
+before reusing the store, **without** resetting the ticket counter.
+
+### Measuring costs
+
+Compare a caller that **can't** park with one that **never does**. Both
+should avoid frame allocation. But scratch slots, the representation of
+answers and how we deliver them can change the machine stack and throughput.
+For example, with the test's 32-byte values, loading a reply before choosing
+its destination made Clang on arm64 at `-O2` spill hundreds of copies on
+every resume of a long chain. Loading it after dispatch avoided that work.
+Check the instructions and `-fstack-usage`, not just the emitted source.
+
+The long chains test growth, not how common wide waits are. Counting once
+per source file in the standard library and the `.nite` files under `test/`
+that passed checking, 464 of 507 `resume` sites needed at most two logical
+inputs. Only two functions exceeded 16 inputs summed over all their sites.
+These are **static** counts, not bytes or execution frequencies.
+
+- Try packing just the live inputs on the waiting path for small functions.
+  Compare with stable slots on the same programs. Bound the work to decide
+  which to use: counting every input at every site can itself be quadratic.
+- [`List.fold`](../stdlib/List.nite) has one such site, keeping the tail and
+  the callback. Can they stay in registers when the callback is pure? What
+  if that one site waits on **every element**?
+- Measure a first wait followed by cancellation separately from running to
+  completion. Copying a whole prefix can be cheap when it's full. Move `x1`
+  to the end of the sum: even two live inputs can now span the whole frame.
+- Compare explicit frames with switched stacks on many parked requests. Vary
+  depth independently of the number of waits. Include pooled storage on
+  both sides, distinguish reserved bytes from touched pages, and charge both
+  for releasing references and completing cleanup on cancellation.
+
+Generated C is one inexpensive way to try the model, not a choice of
+backend or calling convention. Compare [Cranelift](https://cranelift.dev/)
 or [QBE](https://c9x.me/compile/) for fast builds,
 [LLVM](https://llvm.org/docs/CodeGenerator.html) for optimisation and
 [direct code generation](https://ziglang.org/download/0.15.1/release-notes.html#x86-Backend)

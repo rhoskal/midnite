@@ -1,22 +1,7 @@
 open Frontend
+open Native
 open Semantics
 open Ordered
-
-let get = function
-  | Ok value -> value
-  | Error (d : Common.Diagnostics.t) -> failwith d.message
-
-let definition path name =
-  let library = Standard_library.modules in
-  let files =
-    { Loader.read = (fun _ -> Error "missing"); list = (fun _ -> []) }
-  in
-  let source = In_channel.with_open_bin path In_channel.input_all in
-  let files = get (Loader.load ~library ~path ~source ~files) in
-  let program = get (Type_checker.check_program ~library files) in
-  let entry = List.hd (List.rev program.modules) in
-  let fn = List.find (fun d -> (Ast.decl_name d).node = name) entry.functions in
-  lower entry.core fn
 
 let name parameters = function
   | Source b -> List.assoc b.id parameters
@@ -82,6 +67,15 @@ let sum_to definition =
   print_endline "}"
 
 let () =
-  let fn = Sys.argv.(2) in
-  let emit = if fn = "sum_to" then sum_to else Emit_calls.emit in
-  emit (definition Sys.argv.(1) fn)
+  match Sys.argv with
+  | [| _; "--chains"; count |] ->
+      let n = int_of_string count in
+      Printf.printf "enum { STEPS = %d };\n" n;
+      List.iter
+        (fun shape -> Emit_calls.emit stdout (Fixture.chain shape n))
+        Fixture.[ Last; Sum; Rolling; Taper; Holes ]
+  | [| _; path; fn |] ->
+      let source = In_channel.with_open_bin path In_channel.input_all in
+      let emit = if fn = "sum_to" then sum_to else Emit_calls.emit stdout in
+      emit (Fixture.definition ~path ~source fn)
+  | _ -> failwith "usage: emit FILE NAME | emit --chains COUNT"
