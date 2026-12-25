@@ -148,6 +148,7 @@ let test_library_comes_first () =
       "midnite/Pair.nite=Pair";
       "midnite/List.nite=List";
       "midnite/String.nite=String";
+      "midnite/Bytes.nite=Bytes";
       "midnite/Result.nite=Result";
       "midnite/Unit.nite=Unit";
       "Shape.nite=Shape";
@@ -156,7 +157,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    (List.init 11 (fun _ -> true) @ [ false; false ])
+    (List.init 12 (fun _ -> true) @ [ false; false ])
     (List.map
        (fun (file : Loader.file) -> file.origin = Standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -194,6 +195,7 @@ let test_default_imports () =
       "*Float";
       "*String";
       "*Char";
+      "*Bytes";
       "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";
@@ -209,6 +211,7 @@ let test_default_imports () =
       "*Float";
       "*String";
       "*Char";
+      "*Bytes";
       "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";
@@ -233,7 +236,7 @@ let test_library_files_import_what_they_say () =
                 "Pair (Pair(..))";
               ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
-          | Some "Int" -> [ "Option (Option(..))" ]
+          | Some ("Int" | "Bytes") -> [ "Option (Option(..))" ]
           | _ -> [])
           (imports_of file.path files))
     files
@@ -340,6 +343,9 @@ let test_library_declares_foreign_functions () =
       "ends_with?";
     ]
     (foreign "String");
+  check (list string) "Bytes"
+    [ "length"; "pack"; "read"; "slice"; "join"; "encode_utf8"; "decode_utf8" ]
+    (foreign "Bytes");
   check (list string) "List" [] (foreign "List");
   check (list string) "Option" [] (foreign "Option")
 
@@ -386,6 +392,7 @@ let test_other_names_are_kept () =
       "*Float";
       "*String";
       "*Char";
+      "*Bytes";
       "*List";
       "*Option (Option(..))";
       "*Result (Result(..))";

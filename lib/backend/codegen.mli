@@ -99,6 +99,10 @@
     two of them are compared and ordered the way two [Int]s are, and a [Char]
     pattern tests a number.
 
+    A [Bytes] value keeps its [Uint8Array] private. The [Bytes] module alone
+    constructs these values, so slices can share storage and other modules can
+    read the length or compare contents without access to writable memory.
+
     A list is built the way a value of a declared type is, from two constructors
     that have no names in Midnite: [[]] is the object [{ $: "[]" }], built once,
     and [first :: rest] is [{ $: "::", $0: first, $1: rest }]. A list literal
@@ -120,10 +124,10 @@
     tests only the outer constructor: a failure is returned as it is, and a
     success gives the parts their names and goes on in the same block.
 
-    [==] and [/=] are [===] and [!==] on numbers, booleans and strings. On lists
-    and on values of any other declared type they call a helper that compares
-    what the values are built from. Use the same helper when the checked operand
-    type is still generic. The helper goes along a list in a loop.
+    [==] and [/=] are [===] and [!==] on numbers, booleans and strings. All
+    other equality tests, including those at a generic type, use one helper. It
+    compares byte sequences by length and contents and declared values part by
+    part, going along a list in a loop.
 
     [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
     two [Char]s. Two [String]s go through a helper that orders by characters,
@@ -224,9 +228,10 @@ val generate_run :
     printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
     or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char]
     has them wherever it is, a [Float] is written the way [Float.to_string]
-    writes it, and a function is printed as [<function>]. A value of a type
-    whose constructors the entry cannot name is printed all the same, with the
-    module of each constructor in front of it.
+    writes it, and a function is printed as [<function>]. A [Bytes] value shows
+    its length and a short hexadecimal preview. A value of a type whose
+    constructors the entry cannot name is printed all the same, with the module
+    of each constructor in front of it.
 
     The runner is a module of its own. It shares no scope with the program, so a
     program is free to define [console] or [process]. *)

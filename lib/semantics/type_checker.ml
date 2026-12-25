@@ -7,7 +7,13 @@ module Name_set = Set.Make (String)
 (* The types that no declaration could describe. Every other type, [Bool]
    and [List] included, is a list of constructors. *)
 let primitive_types : (string * Types.t) list =
-  [ ("Int", Int); ("Float", Float); ("String", String); ("Char", Char) ]
+  [
+    ("Int", Int);
+    ("Float", Float);
+    ("String", String);
+    ("Char", Char);
+    ("Bytes", Bytes);
+  ]
 
 (* Why two values of a declared type cannot be tested for being equal: one of
    its constructors carries a function, or a value of another type of which
@@ -418,6 +424,7 @@ let with_article show ty =
   | Float, None -> "a Float"
   | String, None -> "a String"
   | Char, None -> "a Char"
+  | Bytes, None -> "a Bytes value"
   | Named _, None ->
       let text = show ty in
       let is_vowel c = String.contains "AEIOUaeiou" c in
@@ -689,6 +696,8 @@ let other_names =
     (("List", "combine"), ("List", "zip"));
     (("List", "is_empty"), ("List", "empty?"));
     (("List", "isEmpty"), ("List", "empty?"));
+    (("Bytes", "size"), ("Bytes", "length"));
+    (("Bytes", "get"), ("Bytes", "at"));
     (("String", "join"), ("List", "join"));
     (("String", "concat"), ("List", "join"));
     (("String", "contains"), ("String", "contains?"));
@@ -838,6 +847,11 @@ let other_ways =
     "`String.to_upper` changes the whole text, not just the first character"
   in
   [
+    ( ("Bytes", "append"),
+      "to join two byte sequences, write `Bytes.concat([left, right])`" );
+    ( ("Bytes", "slice"),
+      "to take three bytes starting at index 2, write `data |> \
+       Bytes.drop(~count = 2) |> Bytes.take(~count = 3)`" );
     (("String", "slice"), no_slice);
     (("String", "sub"), no_slice);
     (("String", "substring"), no_slice);
@@ -1408,8 +1422,8 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
                          `Pair<Int, String>`"
                     | _ ->
                         "the built-in types are `Int`, `Float`, `Bool`, \
-                         `String`, `Char` and `List`; any other type is \
-                         declared with `type`"))
+                         `String`, `Char`, `Bytes` and `List`; any other type \
+                         is declared with `type`"))
               (Printf.sprintf "there is no type named `%s`" name)
       in
       let given = List.length arguments in
@@ -2070,14 +2084,27 @@ let quotes_hint (expr : Ast.expr) ~expected ~actual =
   | String text, Char, String -> Some (between_single_quotes text)
   | _ -> None
 
-(* What to do about [expr] when it is one kind of number and the other kind is
-   needed, or a [Char] where its number or its [String] is. Nothing converts
-   between them implicitly. *)
+(* How to convert [expr] explicitly when a related type is needed. *)
 let conversion_hint (expr : Ast.expr) ~expected ~actual =
   match (resolve expected, resolve actual) with
   | String, Char when Option.is_some (quotes_hint expr ~expected ~actual) ->
       quotes_hint expr ~expected ~actual
   | String, Char -> Some "convert this Char with `Char.to_string(…)`"
+  | Bytes, String ->
+      Some "encode this String as UTF-8 with `Bytes.from_string(…)`"
+  | String, Bytes ->
+      Some
+        "`Bytes.to_string(…)` gives `Some(text)` for UTF-8 and `None` for \
+         invalid input"
+  | Bytes, Named ("List", [ _ ]) when expr.node = List [] ->
+      Some "the empty byte sequence is `Bytes.empty()`"
+  | Bytes, Named ("List", [ element ]) when resolve element = Int ->
+      Some
+        "use `Bytes.from_list(…)` and handle `None` for a value outside 0 \
+         through 255"
+  | Named ("List", [ element ]), Bytes
+    when resolve element = Int || is_unknown element ->
+      Some "`Bytes.to_list(…)` gives the bytes as a `List<Int>`"
   | Int, Char -> Some "convert this Char with `Char.to_int(…)`"
   | Float, Int -> Some (to_float_advice expr)
   | Int, Float ->
@@ -2133,6 +2160,8 @@ let operand_hint (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
            works_on)
   | String, Named ("List", _), _ ->
       Some "`<>` joins Strings; use `++` to append lists"
+  | String, Bytes, _ when Option.map resolve beside = Some Bytes ->
+      Some "`<>` joins Strings; use `Bytes.concat([left, right])` to join bytes"
   | Int, Char, _ -> conversion_hint operand ~expected ~actual
   | String, other, _ -> (
       match Option.map resolve beside with
@@ -2337,7 +2366,7 @@ let infinite_type (at : Location.t) variable ty =
     match resolve ty with
     | Function _ -> true
     | Named (_, arguments) -> List.exists has_function arguments
-    | Int | Float | String | Char | Variable _ -> false
+    | Int | Float | String | Char | Bytes | Variable _ -> false
   in
   Diagnostics.fail at
     ~hint:
@@ -2417,7 +2446,7 @@ let unmet_hint env ~expected ~actual
        leave room for the hint that points out that use. *)
     match (need, resolve lacking) with
     | ( (Comparable | Custom _),
-        (Int | Float | String | Char | Named _ | Function _) )
+        (Int | Float | String | Char | Bytes | Named _ | Function _) )
       when need = missing && is_variable needed_by (resolve actual) ->
         None
     | _ -> reason
@@ -2517,7 +2546,7 @@ type obstacle =
    still unknown is not an obstacle yet. *)
 let rec obstacle env ty =
   match resolve ty with
-  | Int | Float | String | Char -> None
+  | Int | Float | String | Char | Bytes -> None
   | Function _ -> Some A_function
   | Named (name, arguments) -> (
       match (Names.find name env.types).holds_function with
@@ -2557,7 +2586,7 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
       message
   in
   match (rule_of op, resolve ty, obstacle env ty) with
-  | Ordering, ((Named _ | Function _) as known), _ -> (
+  | Ordering, ((Bytes | Named _ | Function _) as known), _ -> (
       match
         Types.outstanding ~requirements:(requirements env) Comparable known
       with
@@ -2569,6 +2598,10 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
               | Named (name, _)
                 when Evidence.find env.instances Comparable name <> None ->
                   unmet_reason env need lacking
+              | Bytes ->
+                  Some
+                    "`Bytes` has no order; use `==` to compare contents or \
+                     `Bytes.length(…)` to compare sizes"
               | Named ("List", _) ->
                   Some
                     "to order two lists, take them apart with `match` and \
@@ -2922,6 +2955,7 @@ let read_field env ~level ~called_with (value : Ast.expr)
   | Float -> not_a_record [ as_a_function "Float" ]
   | String -> not_a_record [ as_a_function "String" ]
   | Char -> not_a_record [ as_a_function "Char" ]
+  | Bytes -> not_a_record [ as_a_function "Bytes" ]
   | Function _ -> not_a_record []
   | Variable _ ->
       let variable = Types.printer [ ty ] ty in
@@ -3222,6 +3256,9 @@ let unknown_constructor env (name : string Ast.located) ~matched =
       (if name.node = "String" then
          "`String` is a type, not a constructor; `Int.to_string(…)` and \
           `Float.to_string(…)` turn a number into a String"
+       else if name.node = "Bytes" then
+         "`Bytes` is a type, not a constructor; use `Bytes.from_list(…)` or \
+          `Bytes.from_string(…)`"
        else if List.mem_assoc name.node primitive_types then
          Printf.sprintf "`%s` is a type, not a constructor" name.node
        else if name.node = "List" then
@@ -4694,6 +4731,10 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
                [
                  (match resolve ty with
                  | String -> Some "`++` appends lists; use `<>` to join Strings"
+                 | Bytes ->
+                     Some
+                       "`++` appends lists; use `Bytes.concat([left, right])` \
+                        to join bytes"
                  | _ -> None);
                  hint ();
                  mismatch_hint env operand None
@@ -5029,17 +5070,24 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
       unify_at env argument.location ~expected:param ~actual:argument_type
         ~otherwise:(fun unmet ->
           let already_converted =
-            match (resolve argument_type, resolve result) with
-            | Int, Int | Float, Float | String, String | Char, Char -> converts
-            | Char, Named (_, [ made ]) ->
+            match
+              (resolve argument_type, resolve result, imported_function)
+            with
+            | Int, Int, _ | Float, Float, _ | String, String, _ | Char, Char, _
+              ->
+                converts
+            | Char, Named (_, [ made ]), _ ->
                 (* [Int.to_char], which gives an [Option]. *)
                 converts && resolve made = Char
-            | ((Int | Float) as given), Named (_, [ made ]) -> (
-                (* [String.to_int] and [String.to_float], which give one too. *)
-                match imported_function with
-                | Some ("String", ("to_int" | "to_float"), _) ->
-                    resolve made = given
-                | _ -> false)
+            | ( ((Int | Float) as given),
+                Named (_, [ made ]),
+                Some ("String", ("to_int" | "to_float"), _) ) ->
+                resolve made = given
+            | Bytes, _, Some ("Bytes", ("from_string" | "from_list"), _)
+            | String, _, Some ("Bytes", "to_string", _) ->
+                true
+            | Named ("List", [ element ]), _, Some ("Bytes", "to_list", _) ->
+                resolve element = Int
             | _ -> false
           in
           let a = describing [ param; argument_type ] in
@@ -5060,7 +5108,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                        "`%s.to_string` takes %s; for %s, use `%s.to_string(…)`"
                        from (a param) (a argument_type) its_module)
             | _ -> (
-                (* [List.length(text)]: a list and a String have functions of
+                (* [List.length(text)]: several sequences have functions of
                    the same names for what they work on. *)
                 match (imported_function, resolve argument_type) with
                 | Some (from, name, written), given when index = 0 ->
@@ -5068,8 +5116,12 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                       (Printf.sprintf "`%s` takes %s; for %s, use `%s(…)`"
                          written (a param) (a argument_type))
                       (match (from, given) with
-                      | "List", String -> library_function env "String" name
-                      | "String", Named ("List", [ _ ]) ->
+                      | ("List" | "Bytes"), String ->
+                          library_function env "String" name
+                      | ("List" | "String"), Bytes ->
+                          library_function env "Bytes" name
+                      | ("String" | "Bytes"), Named ("List", [ element ])
+                        when name <> "to_string" || resolve element = Char ->
                           library_function env "List" name
                       | _ -> None)
                 | _ -> None)
@@ -5831,7 +5883,7 @@ let functions_held ~(own : Name_set.t) (types : declared Names.t)
     (constructors : constructor Names.t) : declared Names.t =
   let rec held types ty =
     match resolve ty with
-    | Int | Float | String | Char | Variable _ -> None
+    | Int | Float | String | Char | Bytes | Variable _ -> None
     | Function _ -> Some None
     | Named (name, arguments) -> (
         match (Names.find name types).holds_function with
@@ -5853,7 +5905,7 @@ let functions_held ~(own : Name_set.t) (types : declared Names.t)
   let mentioned_by = Hashtbl.create 16 in
   let rec note owner ty =
     match resolve ty with
-    | Int | Float | String | Char | Variable _ | Function _ -> ()
+    | Int | Float | String | Char | Bytes | Variable _ | Function _ -> ()
     | Named (name, arguments) ->
         Hashtbl.add mentioned_by name owner;
         List.iter (note owner) arguments
@@ -6979,7 +7031,7 @@ let check_exposed_types (env : env) (program : Ast.program)
   (* The first private type of this file that [ty] mentions. *)
   let rec private_in ty =
     match resolve ty with
-    | Int | Float | String | Char | Variable _ -> None
+    | Int | Float | String | Char | Bytes | Variable _ -> None
     | Function (params, _, result) ->
         List.find_map private_in (params @ [ result ])
     | Named (name, arguments) ->
@@ -7587,6 +7639,7 @@ type ty =
   | Float
   | String
   | Char
+  | Bytes
   | Named of string * ty list
   | Function of ty list * string list * ty
   | Variable of string
@@ -7704,6 +7757,7 @@ let rec string_of_ty (ty : ty) =
   | Float -> "Float"
   | String -> "String"
   | Char -> "Char"
+  | Bytes -> "Bytes"
   | Named (name, []) -> name
   | Named (name, arguments) ->
       Printf.sprintf "%s<%s>" name
@@ -7722,6 +7776,7 @@ let export_as ?(requirements = fun _ -> []) show (ty : Types.t) : ty =
     | Types.Float -> Float
     | Types.String -> String
     | Types.Char -> Char
+    | Types.Bytes -> Bytes
     | Types.Named (name, arguments) -> Named (name, List.map convert arguments)
     | Types.Function (params, invocation, result) ->
         let groups =
@@ -7908,7 +7963,7 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
   in
   let rec concrete ty =
     match Types.resolve ty with
-    | Int | Float | String | Char -> true
+    | Int | Float | String | Char | Bytes -> true
     | Variable _ | Function (_, Row _, _) -> false
     | Named (_, args) -> List.for_all concrete args
     | Function (params, Uses (groups, _), result) ->

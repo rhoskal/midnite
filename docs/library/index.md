@@ -1,6 +1,7 @@
 # The standard library
 
 - [Bitwise](Bitwise.md): Operations on the 64 bits of an `Int`.
+- [Bytes](Bytes.md): Immutable binary data. Each byte is an `Int` from 0 through 255.
 - [Char](Char.md): The number and the `String` of a `Char`, and what kind of character it is.
 - [Cli](Cli.md): Programs for the command line.
 - [Clock](Clock.md): Read the wall clock.

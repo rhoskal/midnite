@@ -332,6 +332,18 @@ let test_library_calls_say_the_name () =
         "separator",
         "List.join([\"a\"], \", \")",
         "List.join([\"a\"], ~separator = \", \")" );
+      ( "Bytes.at",
+        "index",
+        "Bytes.at(Bytes.empty(), 0)",
+        "Bytes.at(Bytes.empty(), ~index = 0)" );
+      ( "Bytes.take",
+        "count",
+        "Bytes.take(Bytes.empty(), 1)",
+        "Bytes.take(Bytes.empty(), ~count = 1)" );
+      ( "Bytes.drop",
+        "count",
+        "Bytes.drop(Bytes.empty(), 1)",
+        "Bytes.drop(Bytes.empty(), ~count = 1)" );
       ( "String.at",
         "index",
         "String.at(\"ab\", 0)",
@@ -1200,6 +1212,7 @@ let test_what_a_file_imports () =
       Some "Pair";
       Some "List";
       Some "String";
+      Some "Bytes";
       Some "Result";
       Some "Unit";
     ]
@@ -1213,6 +1226,7 @@ let test_what_a_file_imports () =
       ("Float", [], []);
       ("String", [], []);
       ("Char", [], []);
+      ("Bytes", [], []);
       ("List", [], []);
       ("Option", [], [ "None"; "Some" ]);
       ("Result", [], [ "Err"; "Ok" ]);
@@ -1522,6 +1536,7 @@ let comparisons expected source () =
     | Float -> "Float"
     | String -> "String"
     | Char -> "Char"
+    | Bytes -> "Bytes"
     | Variable _ -> "a"
     | Data (name, []) -> name
     | Data (name, args) ->
@@ -1908,9 +1923,9 @@ let () =
                 ]);
           test_case "a name that several modules expose is told each" `Quick
             (hints
-               "`Char`, `Float`, `Int` and `List` each expose a `to_string`: \
-                write `Char.to_string`, `Float.to_string`, `Int.to_string` or \
-                `List.to_string`"
+               "`Bytes`, `Char`, `Float`, `Int` and `List` each expose a \
+                `to_string`: write `Bytes.to_string`, `Char.to_string`, \
+                `Float.to_string`, `Int.to_string` or `List.to_string`"
                "main = to_string(1)");
           test_case "the name that Int.to_string had" `Quick
             (rejects "1:8: there is no function named `int_to_string` in scope"
@@ -2645,6 +2660,8 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                   ("List.combine", "List.zip");
                   ("List.is_empty", "List.empty?");
                   ("List.isEmpty", "List.empty?");
+                  ("Bytes.size", "Bytes.length");
+                  ("Bytes.get", "Bytes.at");
                   ("String.join", "List.join");
                   ("String.concat", "List.join");
                   ("String.contains", "String.contains?");
@@ -6355,7 +6372,8 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "an unknown type is told how types come about" `Quick
             (hints
                "the built-in types are `Int`, `Float`, `Bool`, `String`, \
-                `Char` and `List`; any other type is declared with `type`"
+                `Char`, `Bytes` and `List`; any other type is declared with \
+                `type`"
                "type Wrapper = Wrapper(Missing)\nmain = 1");
           test_case "a constructor where a type belongs" `Quick
             (rejects "2:24: there is no type named `Circle`"
@@ -10746,6 +10764,100 @@ main = 0|});
                 \      else tree\n\
                 \  end\n\
                  main = 1"));
+        ] );
+      ( "bytes",
+        [
+          test_case "the public functions and their types" `Quick
+            (library_functions "Bytes"
+               [
+                 ("empty", "() -> Bytes");
+                 ("length", "(Bytes) -> Int");
+                 ("from_list", "(List<Int>) -> Option<Bytes>");
+                 ("to_list", "(Bytes) -> List<Int>");
+                 ("at", "(Bytes, Int) -> Option<Int>");
+                 ("take", "(Bytes, Int) -> Bytes");
+                 ("drop", "(Bytes, Int) -> Bytes");
+                 ("concat", "(List<Bytes>) -> Bytes");
+                 ("from_string", "(String) -> Bytes");
+                 ("to_string", "(Bytes) -> Option<String>");
+               ]);
+          test_case "a built-in type, not a constructor" `Quick
+            (hints
+               "`Bytes` is a type, not a constructor; use `Bytes.from_list(…)` \
+                or `Bytes.from_string(…)`"
+               "main = Bytes([1])");
+          test_case "not a String" `Quick
+            (hints "encode this String as UTF-8 with `Bytes.from_string(…)`"
+               {|main : Bytes = "text"|});
+          test_case "not a list" `Quick
+            (hints
+               "use `Bytes.from_list(…)` and handle `None` for a value outside \
+                0 through 255"
+               "main : Bytes = [1, 2]");
+          test_case "not even an empty list" `Quick
+            (hints "the empty byte sequence is `Bytes.empty()`"
+               "main : Bytes = []");
+          test_case "no implicit decoding" `Quick
+            (hints
+               "`Bytes.to_string(…)` gives `Some(text)` for UTF-8 and `None` \
+                for invalid input"
+               {|main = "prefix" <> Bytes.empty()|});
+          test_case "already encoded" `Quick
+            (hints
+               "this is already a Bytes value, so there is nothing to convert"
+               "main = Bytes.from_string(Bytes.empty())");
+          test_case "already decoded" `Quick
+            (hints "this is already a String, so there is nothing to convert"
+               {|main = Bytes.to_string("text")|});
+          test_case "characters are not bytes" `Quick
+            (hints
+               "`Bytes.to_string` takes a Bytes value; for a List<Char>, use \
+                `List.to_string(…)`"
+               "main = Bytes.to_string(['a'])");
+          test_case "the length in bytes, not characters" `Quick
+            (hints
+               "`String.length` takes a String; for a Bytes value, use \
+                `Bytes.length(…)`"
+               "main = String.length(Bytes.empty())");
+          test_case "no fields" `Quick
+            (hints "write `Bytes.length(data)` or `data |> Bytes.length()`"
+               "data = Bytes.empty()\nmain = data.length");
+          test_case "join two byte sequences with concat" `Quick
+            (hints
+               "to join two byte sequences, write `Bytes.concat([left, right])`"
+               "main = Bytes.append(Bytes.empty(), Bytes.empty())");
+          test_case "slice with drop and take" `Quick
+            (hints
+               "to take three bytes starting at index 2, write `data |> \
+                Bytes.drop(~count = 2) |> Bytes.take(~count = 3)`"
+               "main = Bytes.slice(Bytes.empty(), 2, 3)");
+          test_case "no concatenation operator" `Quick
+            (hints
+               "`<>` joins Strings; use `Bytes.concat([left, right])` to join \
+                bytes"
+               "main = Bytes.empty() <> Bytes.empty()");
+          test_case "the operands keep their type in Core" `Quick
+            (comparisons [ "== Bytes"; "/= Bytes" ]
+               {|x : Bytes = Bytes.empty()
+main = x == Bytes.from_string("") and x /= Bytes.from_string("a")|});
+          test_case "Bytes meets Eq" `Quick
+            (accepts "Bool"
+               (generic_same ^ "main = same(Bytes.empty(), Bytes.concat([]))"));
+          test_case "no direct order" `Quick
+            (rejects
+               "1:8: `<` needs a type that implements `Comparable`, but this \
+                is a Bytes value"
+               "main = Bytes.empty() < Bytes.empty()");
+          test_case "no order after inference" `Quick
+            (hints
+               "`Bytes` has no order; use `==` to compare contents or \
+                `Bytes.length(…)` to compare sizes"
+               "fun before(x, y) = x < y and Bytes.length(x) == 1\nmain = 1");
+          test_case "Bytes does not meet Comparable" `Quick
+            (hints
+               "`a` needs `Comparable`; there is no implementation of \
+                `Comparable` for `Bytes`"
+               "main = List.sort([Bytes.empty()])");
         ] );
       ( "strings",
         [

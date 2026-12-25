@@ -26,6 +26,7 @@ let head = function
   | Float -> ("Float", [])
   | Char -> ("Char", [])
   | String -> ("String", [])
+  | Bytes -> ("Bytes", [])
   | Named (name, args) -> (name, args)
   | Function _ | Variable _ -> invalid_arg "Evidence: not a type constructor"
 
@@ -37,7 +38,7 @@ let children instance args =
 
 let requirements ~has_equality instances need ty =
   match (need, ty) with
-  | (Comparable | Eq), (Int | Float | Char | String) -> Some []
+  | (Comparable | Eq), (Int | Float | Char | String) | Eq, Bytes -> Some []
   | Eq, Named (name, args) when has_equality name ->
       Some (List.map (fun arg -> (arg, Eq)) args)
   | Eq, _ | _, Function _ -> None

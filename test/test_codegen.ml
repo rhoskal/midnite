@@ -4154,13 +4154,18 @@ main = known([1], 1)|});
         ] );
       ( "equality",
         [
-          test_case
-            "declared types are compared part by part, the rest with ===" `Quick
+          test_case "byte sequences use value equality" `Quick
+            (compiles_to "$equal($Bytes.empty(), $Bytes.from_string(\"\"))"
+               {|Bytes.empty() == Bytes.from_string("")|});
+          test_case "declared types are compared part by part" `Quick
             (generates
                {|function $equal(a, b) {
   while (typeof a === "object") {
     if (a.$ !== b.$) {
       return false;
+    }
+    if (a.$ === "$bytes") {
+      return a.equals(b);
     }
     let last = "$";
     for (const key in a) {
@@ -4247,6 +4252,9 @@ main = max(3, 7)|});
   while (typeof a === "object") {
     if (a.$ !== b.$) {
       return false;
+    }
+    if (a.$ === "$bytes") {
+      return a.equals(b);
     }
     let last = "$";
     for (const key in a) {
@@ -4552,6 +4560,9 @@ function $equal(a, b) {
   while (typeof a === "object") {
     if (a.$ !== b.$) {
       return false;
+    }
+    if (a.$ === "$bytes") {
+      return a.equals(b);
     }
     let last = "$";
     for (const key in a) {

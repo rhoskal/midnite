@@ -3,14 +3,13 @@
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] arithmetic that must fit in 64 signed bits, division rounded
     down and its remainder, checked shift counts, conversions from [Float] to
-    [Int], the text of a [Float], the test for two values of a declared type or
-    two lists being equal, what builds a list, and what counts the characters of
-    a [String], which JavaScript holds in units of UTF-16, splits one, trims it,
-    changes its case or says whether it writes a number. Other helpers dispatch
-    operations, save suspended callers and schedule owned jobs with real or
-    simulated time. Runners use the same value printer for the result of a
-    program and for test diagnostics. A module only includes the helpers it
-    uses.
+    [Int], the text of a [Float], structural equality, immutable bytes, what
+    builds a list, and what counts the characters of a [String], which
+    JavaScript holds in units of UTF-16, splits one, trims it, changes its case
+    or says whether it writes a number. Other helpers dispatch operations, save
+    suspended callers and schedule owned jobs with real or simulated time.
+    Runners use the same value printer for the result of a program and for test
+    diagnostics. A module only includes the helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -48,6 +47,9 @@ type helper =
   | Append
       (** [$append(left, right)]: the elements of [left] followed by those of
           [right]. *)
+  | Bytes
+      (** [$bytes]: immutable byte sequences. Only the private primitives in the
+          Bytes module need access to the underlying storage. *)
   | Length  (** [$length(text)]: the number of characters of a [String]. *)
   | Offset
       (** [$offset(text, count)]: where the first [count] characters of a
@@ -56,8 +58,9 @@ type helper =
           than that. *)
   | Show
       (** [$show(value, type, types, limit)]: a Midnite value, with constructors
-          and fields as described by [types]. The optional limit stops the
-          traversal and returns [null] if the complete text would not fit. *)
+          and fields as described by [types]. Bytes have a short hexadecimal
+          preview. The optional limit stops the traversal and returns [null] if
+          the complete value would not fit. *)
   | Difference
       (** [$difference(left, right, type, types)]: two short displays of unequal
           values, with a path when showing just the differing parts. For tests
@@ -161,10 +164,10 @@ val all : helper list
 (** Every helper, in the order they are written to a module. *)
 
 val name : helper -> string
-(** [name helper] is the JavaScript name of the function. *)
+(** [name helper] is the JavaScript name of the helper. *)
 
 val requires : helper -> helper list
 (** [requires helper] is the other helpers that [helper] calls. *)
 
 val source : helper -> string
-(** [source helper] is the JavaScript function declaration. *)
+(** [source helper] is the JavaScript declaration of the helper. *)

@@ -13,6 +13,7 @@ type helper =
   | Cons
   | List
   | Append
+  | Bytes
   | Length
   | Offset
   | Show
@@ -62,8 +63,8 @@ type helper =
 let all =
   [
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
-    Equal; Empty; Cons; List;
-    Append; Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
+    Equal; Empty; Cons; List; Append; Bytes;
+    Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
@@ -89,6 +90,7 @@ let name helper =
   | Cons -> "$cons"
   | List -> "$list"
   | Append -> "$append"
+  | Bytes -> "$bytes"
   | Length -> "$length"
   | Offset -> "$offset"
   | Show -> "$show"
@@ -159,9 +161,9 @@ let requires helper =
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
-  | Empty | Cons | Length | Offset | Unescape | Space | Case_map | Is_float
-  | Compare | Perform | Step | Relation | Together | Race | Pause | Delay
-  | Line_reader ->
+  | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
+  | Is_float | Compare | Perform | Step | Relation | Together | Race | Pause
+  | Delay | Line_reader ->
       []
 
 let source helper =
@@ -263,10 +265,10 @@ let source helper =
 |}
   | Equal ->
       (* The two values have the same type, so they are both numbers, both
-         booleans, both strings, or both built by constructors of one type.
-         Two values that are one object are still taken apart: a [NaN] inside
-         is not equal to itself, and whether two values share an object must
-         not show.
+         booleans, both strings, both byte sequences, or both built by
+         constructors of one type. A constructed value is still taken apart
+         when compared with itself: a [NaN] inside is not equal to itself,
+         and whether two values share an object must not show.
 
          Every part but the last is compared by a call, and the last by going
          round the loop again. A list holds the rest of itself in its last
@@ -276,6 +278,9 @@ let source helper =
   while (typeof a === "object") {
     if (a.$ !== b.$) {
       return false;
+    }
+    if (a.$ === "$bytes") {
+      return a.equals(b);
     }
     let last = "$";
     for (const key in a) {
@@ -329,6 +334,90 @@ let source helper =
   return list;
 }
 |}
+  | Bytes ->
+      (* The Bytes module checks octets and bounds as Ints before narrowing.
+         Only fresh storage is written, and it never escapes, even through a
+         JavaScript export. So slices can share storage with the original. *)
+      {|class $bytes {
+  #data;
+  constructor(data) {
+    this.$ = "$bytes";
+    this.#data = data;
+    Object.freeze(this);
+  }
+
+  get length() { return this.#data.length; }
+  at(index) { return this.#data[Number(index)]; }
+
+  equals(other) {
+    if (this === other) return true;
+    const a = this.#data, b = other.#data;
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+
+  static pack(octets, size) {
+    const data = new Uint8Array(Number(size));
+    for (let i = 0; i < data.length; i++, octets = octets.$1) {
+      data[i] = Number(octets.$0);
+    }
+    return new $bytes(data);
+  }
+
+  static read(bytes, index) {
+    return BigInt(bytes.at(index));
+  }
+
+  static slice(bytes, from, until) {
+    return new $bytes(bytes.#data.subarray(Number(from), Number(until)));
+  }
+
+  static #empty = new $bytes(new Uint8Array(0));
+
+  static join(parts) {
+    let size = 0;
+    for (let rest = parts; rest.$ === "::"; rest = rest.$1) {
+      size += rest.$0.length;
+    }
+    if (size === 0) return $bytes.#empty;
+    // Reuse a single part only if it won't keep a larger buffer alive.
+    if (parts.$1.$ === "[]" && parts.$0.#data.buffer.byteLength === size) {
+      return parts.$0;
+    }
+    const data = new Uint8Array(size);
+    let offset = 0;
+    for (let rest = parts; rest.$ === "::"; rest = rest.$1) {
+      const part = rest.$0.#data;
+      data.set(part, offset);
+      offset += part.length;
+    }
+    return new $bytes(data);
+  }
+
+  static #encoder = new TextEncoder();
+  // Ignore the BOM's special meaning: keep an initial U+FEFF as text.
+  static #decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+  static encode(text) {
+    return new $bytes($bytes.#encoder.encode(text));
+  }
+
+  static decode(bytes, decoded, invalid) {
+    const data = bytes.#data;
+    let text;
+    try {
+      text = $bytes.#decoder.decode(data);
+    } catch (error) {
+      if (error instanceof TypeError) return invalid;
+      throw error;
+    }
+    return decoded(text);
+  }
+}
+|}
   | Length ->
       (* JavaScript's [length] counts units of UTF-16, and a character from
          [10000] up takes two. Walking a String with [for … of] goes character
@@ -373,6 +462,20 @@ let source helper =
   return typeof part === "string" ? part : part.map((p) => $field_type(p, type));
 }
 
+function $hex(byte) {
+  return byte.toString(16).toUpperCase().padStart(2, "0");
+}
+
+function $byte_text(bytes, complete = false) {
+  const size = bytes.length;
+  const count = Math.min(size, 16);
+  if (complete && count < size) return null;
+  if (!size) return "<0 bytes>";
+  let text = "<" + size + (size === 1 ? " byte:" : " bytes:");
+  for (let i = 0; i < count; i++) text += " " + $hex(bytes.at(i));
+  return text + (count < size ? " …>" : ">");
+}
+
 function $literal(value, type) {
   if (type === "Int") {
     return String(value);
@@ -413,6 +516,10 @@ function $show(value, type, types, limit = Infinity) {
     return true;
   }
   function visit(value, type) {
+    if (type === "Bytes") {
+      const text = $byte_text(value, limit !== Infinity);
+      return text !== null && write(text);
+    }
     if (typeof type === "string") {
       // Don't even escape an entire string that cannot fit.
       if (type === "String" && value.length > limit) return false;
@@ -463,6 +570,7 @@ function $difference(left, right, type, types) {
     const text = small(value, type);
     if (text !== null) return text;
     if (type === "String") return $excerpt(value, 0, 48n);
+    if (type === "Bytes") return $byte_text(value);
     if (type[0] === "List") return "[…]";
     const constructors = types[type[0]];
     if (typeof constructors === "string") return constructors;
@@ -476,6 +584,18 @@ function $difference(left, right, type, types) {
     if (--remaining < 0 || depth > maxDepth) return null;
     if (typeof type === "string") {
       if (a === b || type === "Function") return null;
+      if (type === "Bytes") {
+        let index = 0;
+        const end = Math.min(a.length, b.length);
+        while (index < end && a.at(index) === b.at(index)) {
+          if (--remaining < 0) return null;
+          index++;
+        }
+        if (index === a.length && index === b.length) return null;
+        path.push("byte index " + index);
+        const byte = (s) => index === s.length ? "<end of bytes>" : "0x" + $hex(s.at(index));
+        return [byte(a), byte(b)];
+      }
       const x = small(a, type);
       const y = small(b, type);
       if (x !== null && y !== null) return [x, y];

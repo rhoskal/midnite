@@ -122,6 +122,8 @@
       names a [String].
     - [Char] is one more of those. It has the order of the numbers of its
       characters, and a [Char] literal is a pattern, as an [Int] literal is.
+    - [Bytes] is built in too. Two sequences of bytes can be tested for
+      equality, but have no order. There is no literal or constructor for one.
     - A constructor is generic in the parameters of its type, like a [fun]: each
       use of [None] or of [Some] gets its own copy of the type.
     - A pattern says what type it matches, so it settles the type of the value
@@ -188,6 +190,7 @@ type ty =
   | Float
   | String
   | Char
+  | Bytes
   | Named of string * ty list
       (** A declared type with the types it is applied to: [Bool], [Shape],
           [Option<Int>]. A list is one of these: [List<Int>]. *)
