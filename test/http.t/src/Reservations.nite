@@ -106,8 +106,8 @@ fun read_name(value) =
 fun read(value) =
     let
         Ok(fields) <- Decode.fields(value)
-        Ok(place) <- Decode.required(fields, "seat", read_seat)
-        Ok(name) <- Decode.required(fields, "name", read_name)
+        Ok(place) <- Decode.required(fields, read_seat, ~key = "seat")
+        Ok(name) <- Decode.required(fields, read_name, ~key = "name")
     in
     Ok(Reservation(seat = place, name))
 

@@ -94,18 +94,18 @@ fun invalid_reservations() =
 
 fun media_type() =
     let
+        bare = Http.request(~method = Http.Post, ~path = ada.path)
+
         fun send(value) =
             let
                 headers =
                     Http.headers([Pair("Content-Type", value)])
-                    |> Result.with_default(
-                        ~fallback = Http.request(Http.Post, []).headers
-                    )
+                    |> Result.with_default(~fallback = bare.headers)
             in
             respond(Http.Request(..ada, headers)).status
 
         fun run() =
-            [ respond(Http.request(Http.Post, ada.path)).status
+            [ respond(bare).status
             , send("text/plain")
             , send("application/json; charset=latin1")
             , send("Application/JSON; charset=UTF-8")
@@ -126,7 +126,7 @@ fun methods() =
     let
         fun allowed(path) =
             let
-                reply = respond(Http.request(Http.Delete, path))
+                reply = respond(Http.request(~method = Http.Delete, ~path))
             in
             Pair(reply.status, Http.values(reply.headers, ~name = "Allow"))
     in
@@ -142,7 +142,7 @@ fun methods() =
 fun paths() =
     let
         fun send(path) =
-            respond(Http.request(Http.Get, path)).status
+            respond(Http.request(~method = Http.Get, ~path)).status
 
         fun run() =
             respond(ada).status

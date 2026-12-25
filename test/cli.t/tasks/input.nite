@@ -4,12 +4,12 @@ import Task
 
 fun cleanup() =
   let
-    Unit = Task.sleep(1)
+    Unit = Task.sleep(~milliseconds = 1)
     sent = write_line("released")
   in
   Unit
 
-fun pending() = Task.ensure(read_line, cleanup)
+fun pending() = Task.ensure(read_line, ~cleanup)
 
 fun start() =
   match Task.timeout(pending, ~milliseconds = 10) with

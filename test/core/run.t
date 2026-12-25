@@ -119,7 +119,7 @@ highest-first order, not the primitive order of ranks.
   > import Task
   > type Entry = Entry(id : Int, rank : Int)
   > implement Comparable for Entry = highest_first
-  > fun highest_first(x, y) = Order.compare(y.rank, ~other = x.rank)
+  > fun highest_first(x, y) = Order.compare(y.rank, x.rank)
   > fun before(xs : List<Entry>, limit : Entry, find : (Int) uses e -> Entry) uses e : Bool =
   >   match xs with
   >   | x :: _ -> find(x.rank) < limit

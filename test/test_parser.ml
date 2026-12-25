@@ -427,6 +427,13 @@ let program_error source =
 let fails_with expected source () =
   check string source expected (program_error source)
 
+let misplaced_dots column =
+  fails_with
+    (Printf.sprintf
+       "1:%d: `..` is not an operator in Midnite; write `List.range(~from = 1, \
+        ~through = 5)` for the numbers from 1 to 5"
+       column)
+
 (* The hint of the diagnostic for [source] parsed as a whole file. *)
 let hints ?related expected source () =
   match Parser.parse_program ~filename:"test.nite" source with
@@ -1503,10 +1510,7 @@ let () =
                 append two lists"
                "main = [first, ...rest]");
           test_case "two dots, as in Elixir" `Quick
-            (fails_with
-               "1:10: `..` is not an operator in Midnite; write `List.range(1, \
-                ~through = 5)` for the numbers from 1 to 5"
-               "main = [1..5]");
+            (misplaced_dots 10 "main = [1..5]");
           test_case "an at sign, as in OCaml" `Quick
             (fails_with
                "1:10: `@` is not an operator in Midnite; write `++` to append \
@@ -3306,11 +3310,11 @@ let () =
                {|main = String.replace("a", ~each = "a", ~with = "b")|});
           test_case "an argument under the name of another keyword" `Quick
             (fails_with
-               "1:23: `end` is a reserved word, so no argument is given by \
+               "1:31: `end` is a reserved word, so no argument is given by \
                 that name"
-               "main = List.range(1, ~end = 5)");
+               "main = List.range(~from = 1, ~end = 5)");
           test_case "another keyword gets no hint" `Quick
-            (has_no_hint "main = List.range(1, ~end = 5)");
+            (has_no_hint "main = List.range(~from = 1, ~end = 5)");
           test_case "an argument by name without its value" `Quick
             (fails_with "1:26: expected an expression, but found `)`"
                "main = pad(text, ~width =)");
@@ -3755,10 +3759,7 @@ let () =
                 without one, such as `active`"
                "main = user.active?");
           test_case "two dots after a value" `Quick
-            (fails_with
-               "1:13: `..` is not an operator in Midnite; write `List.range(1, \
-                ~through = 5)` for the numbers from 1 to 5"
-               "main = point..x");
+            (misplaced_dots 13 "main = point..x");
           test_case "a field is not assigned" `Quick
             (fails_with "1:16: expected a declaration, but found `=`"
                "main = point.x = 1");
@@ -3827,10 +3828,7 @@ let () =
                 append two lists"
                "main = f(...point)");
           test_case "two dots in a list" `Quick
-            (fails_with
-               "1:9: `..` is not an operator in Midnite; write `List.range(1, \
-                ~through = 5)` for the numbers from 1 to 5"
-               "main = [..xs]");
+            (misplaced_dots 9 "main = [..xs]");
           test_case "an update in braces, as in Elm" `Quick
             (fails_with "1:8: a value is not written between braces"
                "main = { point | x = 1.0 }");
@@ -5623,15 +5621,9 @@ let () =
           test_case "a dot after an operator" `Quick
             (fails_with "1:12: unexpected character `.`" "main = a + .x");
           test_case "two dots, with spaces" `Quick
-            (fails_with
-               "1:10: `..` is not an operator in Midnite; write `List.range(1, \
-                ~through = 5)` for the numbers from 1 to 5"
-               "main = 1 .. 2");
+            (misplaced_dots 10 "main = 1 .. 2");
           test_case "two dots after a module" `Quick
-            (fails_with
-               "1:13: `..` is not an operator in Midnite; write `List.range(1, \
-                ~through = 5)` for the numbers from 1 to 5"
-               "main = Shape..area");
+            (misplaced_dots 13 "main = Shape..area");
           test_case "a constructor with its argument beside it" `Quick
             (fails_with "1:21: the arguments of a constructor go in parentheses"
                "main = Shape.Circle 1.0");

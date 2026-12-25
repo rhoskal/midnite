@@ -16,7 +16,10 @@ fun answer(_) =
 fun start() =
     let
         fun serve(port) =
-            Server.serve(Server.Settings(..Server.local(port), max_active = 1), answer)
+            let
+                settings = Server.Settings(..Server.local(~port), max_active = 1)
+            in
+            Server.serve(settings, answer)
     in
     match Cli.arguments() with
     | ["cancel"] ->
@@ -63,7 +66,7 @@ fun start() =
                 end
         in
         if
-            List.range(1, ~through = 100)
+            List.range(~from = 1, ~through = 100)
             |> List.all?(busy?)
         then
             Cli.Success

@@ -144,7 +144,7 @@ fun endpoints(check) =
 
 
 fun days_between_limits() =
-    endpoints(fn (first, _, last) -> Date.days_since(first, ~other = last))
+    endpoints(fn (first, _, last) -> Date.days_since(first, ~start = last))
     |> Test.equal(~expected = Ok(-3_652_058))
 
 
@@ -194,10 +194,7 @@ fun shifts_outside_calendar() =
 fun before() =
     endpoints(
         fn (first, epoch, last) ->
-            Pair(
-                Date.before?(first, ~other = epoch),
-                Date.before?(last, ~other = first)
-            )
+            Pair(Date.before?(first, epoch), Date.before?(last, first))
     )
     |> Test.equal(~expected = Ok(Pair(True, False)))
 

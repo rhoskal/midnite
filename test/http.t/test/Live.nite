@@ -51,7 +51,7 @@ fun paused(request, ~stage) =
             | occupant(place) -> occupant(place)
             end
     in
-    Task.ensure(dispatch, fn () -> note("released " <> stage))
+    Task.ensure(dispatch, ~cleanup = fn () -> note("released " <> stage))
 
 
 fun hold(id) =
@@ -62,7 +62,7 @@ fun hold(id) =
             in
             Http.ok(id)
     in
-    Task.ensure(reply, fn () -> note("released " <> id))
+    Task.ensure(reply, ~cleanup = fn () -> note("released " <> id))
 
 
 fun blocked() =
@@ -70,7 +70,7 @@ fun blocked() =
         fun reply() =
             let
                 Unit = note("active")
-                Unit = Task.sleep(60000)
+                Unit = Task.sleep(~milliseconds = 60000)
             in
             Http.ok("unexpected")
 
@@ -84,7 +84,7 @@ fun blocked() =
             | Err(_) -> note("write failed")
             end
     in
-    Task.ensure(reply, cleanup)
+    Task.ensure(reply, ~cleanup)
 
 
 fun respond(request : Http.Request) =
@@ -92,7 +92,10 @@ fun respond(request : Http.Request) =
     | ["hold", id] -> hold(id)
     | ["blocked"] -> blocked()
     | ["fail"] ->
-        Task.ensure(fn () -> Http.ok(Int.to_string(1 div 0)), fn () -> note("failed"))
+        Task.ensure(
+            fn () -> Http.ok(Int.to_string(1 div 0)),
+            ~cleanup = fn () -> note("failed")
+        )
     | ["env"] ->
         match Env.get("MIDNITE_LISTEN_TEST") with
         | Err(Env.Denied(_)) -> Http.ok("denied")
@@ -107,7 +110,7 @@ fun respond(request : Http.Request) =
 
 fun run(mode) =
     let
-        base = Server.Settings(..Server.local(0), max_active = 2)
+        base = Server.Settings(..Server.local(~port = 0), max_active = 2)
         settings =
             match mode with
             | ["timeout"] ->
@@ -128,12 +131,12 @@ fun run(mode) =
         fun sleep() =
             let
                 Unit = note("sleeping")
-                Unit = Task.sleep(60000)
+                Unit = Task.sleep(~milliseconds = 60000)
             in
             Ok(Unit)
 
         fun background() =
-            Task.ensure(sleep, fn () -> note("stopped"))
+            Task.ensure(sleep, ~cleanup = fn () -> note("stopped"))
     in
     match mode with
     | ["startup"] ->

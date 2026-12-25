@@ -552,7 +552,7 @@ let test_task_frames () =
       ("import Cli\nimport Task as T\nfun start() = let Unit = " ^ action
      ^ " in Cli.Success\nmain = Cli.program(start)")
   in
-  let pause = run "T.yield()" and timer = run "T.sleep(1)" in
+  let pause = run "T.yield()" and timer = run "T.sleep(~milliseconds = 1)" in
   check bool "the scheduler supplies no ordinary operations" true
     (contains {|"Task.Concurrent": []|} pause);
   check bool "no timer handler for yield" false (contains "$sleep(" pause);
@@ -592,7 +592,7 @@ fun start() = |}
     (contains "node:http" inert);
   let compiled, runner =
     command
-      {|match Server.serve(Server.local(8080), answer) with
+      {|match Server.serve(Server.local(~port = 8080), answer) with
   | Ok(Unit) -> Cli.Success
   | Err(problem) -> Cli.Failure(Server.describe(problem))
   end|}
@@ -2670,7 +2670,7 @@ main = pad("7", ~width = 3, ~fill = "0")|});
             (compiles_to "$Option.Some(1n)" "1 |> Some()");
           test_case "a pipeline is the calls, one inside the next" `Quick
             (compiles_to "$List.take($List.reverse($List.range(1n, 3n)), 2n)"
-               "List.range(1, ~through = 3) |> List.reverse() |> \
+               "List.range(~from = 1, ~through = 3) |> List.reverse() |> \
                 List.take(~count = 2)");
           test_case "a chain of steps that may have no answer" `Quick
             (compiles_to
@@ -5199,7 +5199,8 @@ const main = $List.length($List.range(1n, 3n));
 export { main };
 |}
                [
-                 ("main.nite", "main = List.length(List.range(1, ~through = 3))");
+                 ( "main.nite",
+                   "main = List.length(List.range(~from = 1, ~through = 3))" );
                ]);
           test_case "so is one that an import lists" `Quick
             (generates_module "entry"
@@ -5212,7 +5213,7 @@ export { main };
                [
                  ( "main.nite",
                    "import List exposing (reverse)\n\
-                    main = reverse(List.range(1, ~through = 3))" );
+                    main = reverse(List.range(~from = 1, ~through = 3))" );
                ]);
           test_case "List brings the library modules its functions use" `Quick
             (is_written_as

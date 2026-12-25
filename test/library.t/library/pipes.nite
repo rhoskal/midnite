@@ -19,9 +19,9 @@ fun count(list, so_far) =
 
 main =
   [
-    List.range(1, ~through = 10) |> evens(),
+    List.range(~from = 1, ~through = 10) |> evens(),
     10 |> adder(3)() |> Int.to_string(),
-    List.range(1, ~through = 1000000) |> count(0) |> Int.to_string(),
+    List.range(~from = 1, ~through = 1000000) |> count(0) |> Int.to_string(),
     if [1] ++ [2] |> List.length() == 2 then "two" else "not two"
   ]
   |> List.join(~separator = "; ")

@@ -15,9 +15,9 @@ module Http exposing
     , fields
     , headers
     , json
-    , method
     , not_found
     , ok
+    , parse_method
     , parse_target
     , request
     , response_headers
@@ -55,10 +55,10 @@ type Method =
 ## Recognize a method token, keeping the spelling of an unknown method.
 ##
 ## ```
-## Http.method("POST") == Http.Post
-## Http.method("get") == Http.Other("get")
+## Http.parse_method("POST") == Http.Post
+## Http.parse_method("get") == Http.Other("get")
 ## ```
-fun method(token : String) : Method =
+fun parse_method(token : String) : Method =
     match token with
     | "GET" -> Get
     | "HEAD" -> Head
@@ -75,7 +75,7 @@ fun method(token : String) : Method =
 ## stay separate: in particular don't join `Set-Cookie` values with commas.
 ##
 ## ```
-## Http.headers([]) == Ok(Http.request(Http.Get, []).headers)
+## Http.headers([]) == Ok(Http.request(~method = Http.Get, ~path = []).headers)
 ## ```
 type Headers = Headers(List<Pair<String, String>>)
 
@@ -252,7 +252,7 @@ fun values(collection : Headers, ~name : String) : List<String> =
 ## No body is `""`.
 ##
 ## ```
-## Http.request(Http.Get, ["items", "12"]).path == ["items", "12"]
+## Http.request(~method = Http.Get, ~path = ["items", "12"]).path == ["items", "12"]
 ## ```
 type Request =
     Request(
@@ -264,21 +264,24 @@ type Request =
     )
 
 
-## Make a request for a test from decoded segments. Use `parse_target`
-## instead when testing the spelling on the wire.
+## Make a request for a test from a method and decoded path segments.
+## Use `parse_target` instead when testing the spelling on the wire.
 ##
 ## ```
-## Http.request(Http.Get, []).body == ""
+## Http.request(~method = Http.Get, ~path = []).body == ""
 ## ```
-fun request(verb : Method, path : List<String>) : Request =
-    Request(method = verb, path, query = [], headers = Headers([]), body = "")
+fun request(~method : Method, ~path : List<String>) : Request =
+    Request(method, path, query = [], headers = Headers([]), body = "")
 
 
 ## Replace the request body and any Content-Type with compact JSON and
 ## `application/json`.
 ##
 ## ```
-## let req = Http.request(Http.Post, []) |> Http.with_json_body(~value = Json.Null) in req.body == "null"
+## (let
+##    req = Http.request(~method = Http.Post, ~path = [])
+##      |> Http.with_json_body(~value = Json.Null)
+##  in req.body) == "null"
 ## ```
 fun with_json_body(req : Request, ~value : Json.Value) : Request =
     let
@@ -297,7 +300,7 @@ fun with_json_body(req : Request, ~value : Json.Value) : Request =
 ## An unsafe or malformed target, or one beyond the decoding limits.
 ##
 ## ```
-## Http.parse_target(Http.Get, "/a%2fb") == Err(Http.InvalidTarget)
+## Http.parse_target(~method = Http.Get, ~target = "/a%2fb") == Err(Http.InvalidTarget)
 ## ```
 type TargetError =
     | InvalidTarget
@@ -398,10 +401,11 @@ fun parts(
 ## At most 8192 ASCII bytes, 128 segments and 128 query pairs.
 ##
 ## ```
-## Http.parse_target(Http.Get, "/a%20b/") == Ok(Http.request(Http.Get, ["a b", ""]))
-## Http.parse_target(Http.Get, "/..") == Err(Http.InvalidTarget)
+## Http.parse_target(~method = Http.Get, ~target = "/a%20b/") ==
+##   Ok(Http.request(~method = Http.Get, ~path = ["a b", ""]))
+## Http.parse_target(~method = Http.Get, ~target = "/..") == Err(Http.InvalidTarget)
 ## ```
-fun parse_target(verb : Method, target : String) : Result<Request, TargetError> =
+fun parse_target(~method : Method, ~target : String) : Result<Request, TargetError> =
     let
         fun allowed?(c) =
             letter_or_digit?(c)
@@ -430,7 +434,7 @@ fun parse_target(verb : Method, target : String) : Result<Request, TargetError> 
                 |> Option.with_default(~fallback = "")
                 |> parts(parameter, ~separator = "&")
         in
-        Ok(Request(method = verb, path, query, headers = Headers([]), body = ""))
+        Ok(Request(method, path, query, headers = Headers([]), body = ""))
 
 
 ## Final response statuses. Use `Success` for 200; `Ok` is a result.

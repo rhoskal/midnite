@@ -2,9 +2,10 @@
 
 Lists: what is in one, and the lists that are made of one.
 
-The list comes first, and a function that is applied to its elements
-after it. Every other value is given by name. No function here is bounded
-by the stack, so each of them takes a list of any length.
+Pass the list first, as in `List.map(numbers, double)` or
+`List.take(numbers, ~count = 3)`. To build a list from a range, name
+both ends: `List.range(~from = 1, ~through = 5)`. No function here is
+bounded by the stack, so each can work on a list of any length.
 
 A function applied to the elements is called once per element, from
 first to last. `List.find` and `List.any?` stop at the first `True`,
@@ -27,7 +28,7 @@ and `List.all?` at the first `False`.
 - `length`: The number of elements.
 - `map`: What `f` makes of each element, in the same order.
 - `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
-- `range`: The whole numbers from `from` through `through`, both of them included, and the empty list when `from` is above `through`.
+- `range`: Consecutive integers, including both endpoints. If `from` is greater than `through`, the list is empty.
 - `reverse`: The same elements, from the last to the first.
 - `sort`: The elements in ascending order. Elements that tie keep their order. For `Float`s, any `NaN`s come last.
 - `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie, and put any `NaN` keys last.
@@ -267,15 +268,15 @@ List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
 ## `range`
 
 ```midnite
-fun range(from : Int, ~through : Int) : List<Int>
+fun range(~from : Int, ~through : Int) : List<Int>
 ```
 
-The whole numbers from `from` through `through`, both of them included, and
-the empty list when `from` is above `through`.
+Consecutive integers, including both endpoints. If `from` is greater
+than `through`, the list is empty.
 
 ```
-List.range(1, ~through = 4) == [1, 2, 3, 4]
-List.range(4, ~through = 1) == []
+List.range(~from = 1, ~through = 4) == [1, 2, 3, 4]
+List.range(~from = 4, ~through = 1) == []
 ```
 
 ## `reverse`

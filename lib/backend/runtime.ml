@@ -1377,7 +1377,7 @@ function $host_request(operation, name, contents, decode, error) {
       Http_host.source
       ^ {|
 function $decodeRequest(method, target, raw) {
-  const parsed = $Http.parse_target($Http.method(method), target);
+  const parsed = $Http.parse_target($Http.parse_method(method), target);
   if (parsed.$ === "Err") return parsed.$0.$ === "TargetTooLong" ? 414 : 400;
   const lines = [];
   for (let i = 0; i < raw.length; i += 2) lines.push($Pair.Pair(raw[i], raw[i + 1]));

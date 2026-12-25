@@ -245,7 +245,7 @@ let local_functions () =
  fun play() = handle Cli.run(Command.program) with
   | Cli.arguments() -> args
 
-  | Console.read_line() -> let Unit=Task.sleep(ms) in Ok("s") end
+  | Console.read_line() -> let Unit=Task.sleep(~milliseconds=ms) in Ok("s") end
  fun record() = handle play() with lines=[]
   | Console.write_line(text) -> Pair(Ok(Unit),text::lines) end
  Pair(status, lines) = Task.simulate(record)
@@ -261,7 +261,7 @@ let local_functions () =
             | Cli.arguments() -> args
             | Console.read_line() ->
                 let
-                    Unit = Task.sleep(ms)
+                    Unit = Task.sleep(~milliseconds = ms)
                 in
                 Ok("s")
             end

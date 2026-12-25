@@ -65,7 +65,7 @@ imports `String`, so that would be a cycle.
   gave `Err(Date.InvalidDay)`, not a date in March.
 - Hide the constructor. A signed day number relative to `1970-01-01` ranges
   from `-719_162` to `2_932_896`. `Date.from_epoch_day` checks that range;
-  `Date.to_epoch_day` is total. `Date.days_since(a, ~other = b)` gives
+  `Date.to_epoch_day` is total. `Date.days_since(a, ~start = b)` gives
   `a`'s number minus `b`'s. Check a shift against `first - day` and
   `last - day` **before** adding it. Shifting by either `Int` extreme must
   give `Err(Date.OutOfRange)`, just like `next_day("9999-12-31")`.
@@ -86,7 +86,7 @@ on patterns, including when the constructor is hidden.
 `23:59:59.999999999` (86,399,999,999,999). It doesn't measure elapsed time
 since local midnight. `Timestamp` holds a validated **UTC** `Date` and
 `Time`, using the Unix convention of 86,400 seconds per day and no distinct
-leap second. `Timestamp.from_utc(date, ~time)` explicitly interprets the
+leap second. `Timestamp.from_utc(~date, ~time)` explicitly interprets the
 fields as UTC; `Timestamp.date_utc` and `Timestamp.time_utc` undo it. None
 reads a clock.
 
@@ -118,7 +118,7 @@ for either value. Storage precision says nothing about clock accuracy.
 ## Equality is easier than ordering
 
 Hiding the constructors preserved `==` and `List.contains?`. In the first
-trial the only way to order dates was to call `Date.before?(a, ~other = b)`
+trial the only way to order dates was to call `Date.before?`
 or compare a key, as in `List.sort_by(dates, Date.to_epoch_day)`.
 `List.sort_by(events, Timestamp.to_string)` worked because the output has
 one offset and one width. Even in UTC, sorting the input text put
@@ -188,7 +188,7 @@ This one runs **today**, without waiting:
 import Clock
 import Task
 
-fun wait() = Task.sleep(Clock.now())
+fun wait() = Task.sleep(~milliseconds = Clock.now())
 
 main =
   handle wait() with requested = 0
@@ -197,9 +197,11 @@ main =
   end
 ```
 
-It printed `Pair(Unit, 1700000000000)`. A `Duration` parameter rejected the
-mistake. An extra helper alone won't prevent it at the existing operation.
-Keep [`Task`](../stdlib/Task.nite) unchanged until designing that migration:
+It printed `Pair(Unit, 1700000000000)`. The label says which unit the wait
+uses, but it can't distinguish a duration from an instant. A `Duration`
+parameter rejected the mistake. An extra helper alone won't prevent it at
+the existing operation. Keep the `Int` in [`Task`](../stdlib/Task.nite)
+until designing that migration:
 
 - An `Int` of milliseconds covers the
   [existing delays](../test/cli.t/tasks/limits.nite). Multiplying arbitrary

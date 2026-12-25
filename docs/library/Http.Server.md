@@ -68,7 +68,7 @@ limits count UTF-8 bytes, up to 256 KiB in and 4 MiB out. Timeouts are
 reset on progress. They can't interrupt a pure computation or cleanup.
 
 ```
-Http.Server.Settings(..Http.Server.local(8080), max_active = 2).port == 8080
+Http.Server.Settings(..Http.Server.local(~port = 8080), max_active = 2).port == 8080
 ```
 
 ## `describe`
@@ -86,7 +86,7 @@ Http.Server.describe(Http.Server.AddressInUse("127.0.0.1:8080")) == "Address in 
 ## `local`
 
 ```midnite
-fun local(port : Int) : Settings
+fun local(~port : Int) : Settings
 ```
 
 Loopback only. Allow 64 connections, 16 active requests, 64 KiB in and
@@ -94,7 +94,7 @@ Loopback only. Allow 64 connections, 16 active requests, 64 KiB in and
 answer and 5 for the write. Allow 10 seconds to drain on termination.
 
 ```
-Http.Server.local(8080).address == "127.0.0.1"
+Http.Server.local(~port = 8080).address == "127.0.0.1"
 ```
 
 ## `serve`
@@ -124,7 +124,7 @@ cleanup and releases the listener without returning to the caller.
 ```
 (let
    fun answer(req : Http.Request) = if req.path == [] then Http.ok("hi") else Http.not_found()
-   fun start() = Http.Server.serve(Http.Server.local(8080), answer)
+   fun start() = Http.Server.serve(Http.Server.local(~port = 8080), answer)
  in
- answer(Http.request(Http.Get, [])).body == "hi")
+ answer(Http.request(~method = Http.Get, ~path = [])).body == "hi")
 ```

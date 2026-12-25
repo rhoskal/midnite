@@ -11,7 +11,7 @@ fun finish(ms) =
     fun play() =
       handle Cli.run(Command.program) with
       | Cli.arguments() -> [Fixture.work]
-      | Console.read_line() -> let Unit = Task.sleep(ms) in Ok("s")
+      | Console.read_line() -> let Unit = Task.sleep(~milliseconds = ms) in Ok("s")
       end
 
     fun record() =

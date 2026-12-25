@@ -177,11 +177,11 @@ fun read_value(chars : List<Char>, ~depth : Int) : Result<Parsed<Value>, Failure
         fun field(input) =
             member(input, child)
 
-        fun nested(input, read, build, ~close) =
+        fun nested(input, ~read, ~build, ~close) =
             if depth == 256 then
                 fail(chars, ~message = "nesting exceeds 256 levels")
             else
-                collection(input, read, build, ~close)
+                collection(input, ~read, ~build, ~close)
     in
     match chars with
     | 'n' :: 'u' :: 'l' :: 'l' :: rest -> Ok(Parsed(Null, rest))
@@ -192,8 +192,8 @@ fun read_value(chars : List<Char>, ~depth : Int) : Result<Parsed<Value>, Failure
             Ok(Parsed(text, tail)) <- quoted(rest, ~text = "")
         in
         Ok(Parsed(Text(text), tail))
-    | '[' :: rest -> nested(rest, child, Array, ~close = ']')
-    | '{' :: rest -> nested(rest, field, Object, ~close = '}')
+    | '[' :: rest -> nested(rest, ~read = child, ~build = Array, ~close = ']')
+    | '{' :: rest -> nested(rest, ~read = field, ~build = Object, ~close = '}')
     | '-' :: rest -> number(rest, ~sign = "-")
     | _ ->
         if starts_digit?(chars) then
@@ -243,8 +243,8 @@ fun member(
 # Only the initial position admits a closing delimiter instead of an item.
 fun collection(
     chars : List<Char>,
-    read : (List<Char>) -> Result<Parsed<a>, Failure>,
-    build : (List<a>) -> Value,
+    ~read : (List<Char>) -> Result<Parsed<a>, Failure>,
+    ~build : (List<a>) -> Value,
     ~close : Char
 ) : Result<Parsed<Value>, Failure> =
     let

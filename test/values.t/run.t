@@ -403,7 +403,7 @@ the old one is as it was.
   > '
   {"$":"Point","$0":4,"$1":2} {"$":"Point","$0":1,"$1":2}
 
-A `~` in front of a parameter gives it a name that every call has to write,
+A `~` in front of a parameter gives it a name that every direct call must use,
 and a variable with that name is passed with the `~` alone.
 
   $ midnite run padding.nite
@@ -421,7 +421,7 @@ A call that leaves the names out is an error.
    4 | main = pad("7", 2, "0")
      |                 ^
   
-  hint: write `~width = …`
+  hint: write `pad("7", ~width = 2, ~fill = "0")`
   
   midnite: could not compile positional.nite
   [123]

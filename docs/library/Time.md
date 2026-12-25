@@ -8,7 +8,7 @@ identifies an instant instead.
 
 - `Error`: Why a time couldn't be made.
 - `Time`: A clock reading from `00:00` through `23:59:59.999999999`. Times are `Comparable`, from midnight onwards. Different spellings of the same time give equal values.
-- `before?`: Whether `time` is earlier on the clock than `other`.
+- `before?`: Whether `left` is earlier on the clock than `right`.
 - `from_nanoseconds`: Make a time from its number of nanoseconds into the day, from 0 through `86_399_999_999_999`.
 - `parse`: Read `hh:mm` or `hh:mm:ss` with optional fractional seconds.
 - `to_nanoseconds`: The number of nanoseconds into a day of 86,400 seconds. This is an ordering key, not a measurement of time elapsed since local midnight.
@@ -52,16 +52,16 @@ Time.parse("09:30") == Time.parse("09:30:00.000")
 ## `before?`
 
 ```midnite
-fun before?(time : Time, ~other : Time) : Bool
+fun before?(left : Time, right : Time) : Bool
 ```
 
-Whether `time` is earlier on the clock than `other`.
+Whether `left` is earlier on the clock than `right`.
 
 ```
 (let
    Ok(morning) <- Time.parse("09:30")
    Ok(noon) <- Time.parse("12:00")
- in Ok(Time.before?(morning, ~other = noon))) == Ok(True)
+ in Ok(Time.before?(morning, noon))) == Ok(True)
 ```
 
 ## `from_nanoseconds`

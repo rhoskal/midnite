@@ -101,7 +101,7 @@ fun instants(observe) =
         Ok(time) <-
             Time.parse("18:30:00.000000001")
             |> Result.map_error(Timestamp.BadTime)
-        utc = Timestamp.from_utc(date, ~time)
+        utc = Timestamp.from_utc(~date, ~time)
         Ok(same) <- Timestamp.parse(local)
         Ok(next) <- Timestamp.parse("2000-02-29T18:30:00.000000002Z")
         Ok(tomorrow) <- Timestamp.parse("2000-02-29T23:59:00-00:01")
@@ -135,10 +135,7 @@ fun inexact_milliseconds() =
 fun nanosecond_order() =
     instants(
         fn (utc, same, next, _) ->
-            Pair(
-                Timestamp.before?(same, ~other = utc),
-                Timestamp.before?(utc, ~other = next)
-            )
+            Pair(Timestamp.before?(same, utc), Timestamp.before?(utc, next))
     )
     |> Test.equal(~expected = Ok(Pair(False, True)))
 
@@ -146,10 +143,7 @@ fun nanosecond_order() =
 fun midnight_order() =
     instants(
         fn (_, _, next, tomorrow) ->
-            Pair(
-                Timestamp.before?(next, ~other = tomorrow),
-                Timestamp.before?(tomorrow, ~other = next)
-            )
+            Pair(Timestamp.before?(next, tomorrow), Timestamp.before?(tomorrow, next))
     )
     |> Test.equal(~expected = Ok(Pair(True, False)))
 
@@ -197,7 +191,7 @@ fun every_minute_offset() =
             in
             sign <> two(magnitude div 60) <> ":" <> two(magnitude mod 60)
     in
-    List.range(-1_439, ~through = 1_439)
+    List.range(~from = -1_439, ~through = 1_439)
     |> Table.each(
         fn (minutes) ->
             epoch(offset(minutes))

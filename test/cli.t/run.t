@@ -139,7 +139,7 @@ Even that failure doesn't skip cleanup.
   > fun one() = let Unit = Task.yield() in 1
   > fun work() = 9223372036854775807 + one() - 1 div 0
   > fun release() = let bad = 1 mod 0 in Unit
-  > main = Task.simulate(fn () -> Task.ensure(work, release))
+  > main = Task.simulate(fn () -> Task.ensure(work, ~cleanup = release))
   > EOF
   $ midnite run overflow.nite
   runtime error: integer overflow; during cleanup: mod by zero
@@ -529,7 +529,7 @@ When a defect stops the group, do not hide a second defect in cleanup.
   > import Task
   > fun fail() = let Unit = Task.yield() in 1 div 0
   > fun release() = let bad = 1 mod 0 in Unit
-  > fun other() = Task.ensure(fn () -> Task.sleep(10), release)
+  > fun other() = Task.ensure(fn () -> Task.sleep(~milliseconds = 10), ~cleanup = release)
   > main = Task.simulate(fn () -> Task.both(fail, other))
   > EOF
   $ midnite run failures.nite
@@ -542,8 +542,8 @@ peer must not reach `mod` while the failing job is cleaning up.
 
   $ cat > cleanup.nite <<'EOF'
   > import Task
-  > fun fail() = Task.ensure(fn () -> 1 div 0, fn () -> Task.sleep(5))
-  > fun peer() = let Unit = Task.sleep(1) in 1 mod 0
+  > fun fail() = Task.ensure(fn () -> 1 div 0, ~cleanup = fn () -> Task.sleep(~milliseconds = 5))
+  > fun peer() = let Unit = Task.sleep(~milliseconds = 1) in 1 mod 0
   > fun inner() = Task.both(fail, fn () -> 0)
   > main = Task.simulate(fn () -> Task.both(inner, peer))
   > EOF

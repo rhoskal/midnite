@@ -239,8 +239,8 @@ fun array(
 ## ```
 ## (let
 ##    Ok(user) <- Json.Decode.fields(Json.Object([Pair("name", Json.Text("Sam"))]))
-##    Ok(name) <- Json.Decode.required(user, "name", Json.Decode.text)
-##    Ok(age) <- Json.Decode.optional(user, "age", Json.Decode.int)
+##    Ok(name) <- Json.Decode.required(user, Json.Decode.text, ~key = "name")
+##    Ok(age) <- Json.Decode.optional(user, Json.Decode.int, ~key = "age")
 ##  in Ok(Pair(name, age))) == Ok(Pair("Sam", None))
 ## ```
 type Fields = Fields(List<Pair<String, Json.Value>>)
@@ -261,8 +261,8 @@ fun fields(value : Json.Value) : Result<Fields, Error> =
 # Wait for the end (or a second occurrence) before reading the first.
 fun field(
     object : Fields,
-    key : String,
     read : (Json.Value) -> Result<a, Error>,
+    ~key : String,
     ~absent : Result<a, Error>
 ) : Result<a, Error> =
     let
@@ -296,15 +296,15 @@ fun field(
 ## (let
 ##    fun name(value) =
 ##      let Ok(user) <- Json.Decode.fields(value) in
-##      Json.Decode.required(user, "name", Json.Decode.text)
+##      Json.Decode.required(user, Json.Decode.text, ~key = "name")
 ##  in Json.Decode.parse("{}", name)) == Err(Json.Decode.Field("name", Json.Decode.Missing))
 ## ```
 fun required(
     object : Fields,
-    key : String,
-    read : (Json.Value) -> Result<a, Error>
+    read : (Json.Value) -> Result<a, Error>,
+    ~key : String
 ) : Result<a, Error> =
-    field(object, key, read, ~absent = Err(Missing))
+    field(object, read, ~key, ~absent = Err(Missing))
 
 
 ## Only an absent key gives `None`. A present `null` goes to `read`.
@@ -312,13 +312,13 @@ fun required(
 ##
 ## ```
 ## (let Ok(user) <- Json.Decode.fields(Json.Object([Pair("name", Json.Null)])) in
-##    Json.Decode.optional(user, "name", Json.Decode.text)) ==
+##    Json.Decode.optional(user, Json.Decode.text, ~key = "name")) ==
 ##   Err(Json.Decode.Field("name", Json.Decode.Expected("a string")))
 ## ```
 fun optional(
     object : Fields,
-    key : String,
-    read : (Json.Value) -> Result<a, Error>
+    read : (Json.Value) -> Result<a, Error>,
+    ~key : String
 ) : Result<Option<a>, Error> =
     let
         fun present(value) =
@@ -326,19 +326,20 @@ fun optional(
             |> read()
             |> Result.map(Some)
     in
-    field(object, key, present, ~absent = Ok(None))
+    field(object, present, ~key, ~absent = Ok(None))
 
 
 ## Use `fallback` only when the key is absent, never when reading failed.
 ##
 ## ```
 ## (let Ok(settings) <- Json.Decode.fields(Json.Object([])) in
-##    Json.Decode.defaulted(settings, "port", Json.Decode.int, ~fallback = 8080)) == Ok(8080)
+##    Json.Decode.defaulted(settings, Json.Decode.int, ~key = "port", ~fallback = 8080)) ==
+##   Ok(8080)
 ## ```
 fun defaulted(
     object : Fields,
-    key : String,
     read : (Json.Value) -> Result<a, Error>,
+    ~key : String,
     ~fallback : a
 ) : Result<a, Error> =
-    field(object, key, read, ~absent = Ok(fallback))
+    field(object, read, ~key, ~absent = Ok(fallback))

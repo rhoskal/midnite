@@ -15,7 +15,7 @@ fun loop() =
 
 fun traverse() =
   let
-    values = List.range(1, ~through = 100_000)
+    values = List.range(~from = 1, ~through = 100_000)
     fun delayed(n) = let Unit = Task.yield() in n
   in
   Task.map(values, delayed, ~limit = 4) == values
@@ -33,9 +33,9 @@ fun parked(n) =
 # the outermost job must reach the innermost without a stack per group.
 fun nested(n) uses Task.Concurrent, Task.Wait : Unit =
   if n == 0 then
-    Task.sleep(10)
+    Task.sleep(~milliseconds = 10)
   else
-    Task.race(fn () -> nested(n - 1), fn () -> Task.sleep(10))
+    Task.race(fn () -> nested(n - 1), fn () -> Task.sleep(~milliseconds = 10))
 
 fun run() =
   let

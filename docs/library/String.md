@@ -2,8 +2,8 @@
 
 Text: how long it is, the parts of it, and what it reads as.
 
-The text comes first, and every other value is given by name. Everything
-here counts characters, and never what a backend stores a `String` in.
+Pass the text first and name settings such as `~count` and `~separator`.
+Lengths and positions count characters, not bytes.
 
 - `at`: The character at a position, counted from 0, or `None` when the text has no such position.
 - `contains?`: Whether `part` is somewhere in the text. `""` is in every `String`.

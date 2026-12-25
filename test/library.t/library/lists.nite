@@ -1,6 +1,6 @@
 type Report = Report(List<Pair<Int, Int>>, Option<Int>, Bool)
 
-numbers = List.range(1, ~through = 10)
+numbers = List.range(~from = 1, ~through = 10)
 
 fun even?(n) = n mod 2 == 0
 
@@ -12,7 +12,8 @@ fun has_both?(list, one, other) =
   List.contains?(list, ~element = one)
     and List.contains?(list, ~element = other)
 
-fun numbered(list) = List.zip(list, List.range(0, ~through = List.length(list) - 1))
+fun numbered(list) =
+  List.zip(list, List.range(~from = 0, ~through = List.length(list) - 1))
 
 main =
   Report(

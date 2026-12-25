@@ -6,7 +6,7 @@ import Task
 fun wait() =
   let
     sent = Console.write_line("ready")
-    Unit = Task.sleep(60_000)
+    Unit = Task.sleep(~milliseconds = 60_000)
   in
   Cli.Failure("not interrupted")
 
@@ -18,6 +18,6 @@ fun release() =
   in
   Unit
 
-fun start() = Task.ensure(wait, release)
+fun start() = Task.ensure(wait, ~cleanup = release)
 
 main = Cli.program(start)

@@ -12,4 +12,4 @@ fun describe(numbers) =
 fun norm(point) =
   let Point(x, y) = point in x *. x +. y *. y
 
-main = Pair(describe(List.range(1, ~through = 7)), norm(Point(x = 3.0, y = 4.0)))
+main = Pair(describe(List.range(~from = 1, ~through = 7)), norm(Point(x = 3.0, y = 4.0)))

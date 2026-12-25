@@ -10,7 +10,7 @@ To see an instant in a named zone, use `TimeZone.to_local`.
 
 - `Error`: Why a timestamp couldn't be read or converted.
 - `Timestamp`: An instant in years 1 through 9999 UTC. Every day has 86,400 seconds, with no separate leap second. Two timestamps are equal if they describe the same instant, even with different offsets or trailing zeros. Timestamps are `Comparable`: `List.sort` orders them by instant.
-- `before?`: Whether `timestamp` is strictly earlier than `other`.
+- `before?`: Whether `left` is strictly earlier than `right`.
 - `date_utc`: The UTC date. It can differ from the date in the input text.
 - `from_unix_milliseconds`: Convert milliseconds since `1970-01-01T00:00:00Z`, as returned by `Clock.now()`. The range is `-62_135_596_800_000` through `253_402_300_799_999`.
 - `from_utc`: Interpret a date and time as UTC.
@@ -64,16 +64,16 @@ Timestamp.parse("2026-01-01T00:30:00+01:00")
 ## `before?`
 
 ```midnite
-fun before?(timestamp : Timestamp, ~other : Timestamp) : Bool
+fun before?(left : Timestamp, right : Timestamp) : Bool
 ```
 
-Whether `timestamp` is strictly earlier than `other`.
+Whether `left` is strictly earlier than `right`.
 
 ```
 (let
    Ok(a) <- Timestamp.parse("1970-01-01T00:00:00.000000001Z")
    Ok(b) <- Timestamp.parse("1970-01-01T00:00:00.000000002Z")
- in Ok(Timestamp.before?(a, ~other = b))) == Ok(True)
+ in Ok(Timestamp.before?(a, b))) == Ok(True)
 ```
 
 ## `date_utc`
@@ -107,7 +107,7 @@ Timestamp.from_unix_milliseconds(253_402_300_800_000) == Err(Timestamp.OutOfRang
 ## `from_utc`
 
 ```midnite
-fun from_utc(date : Date, ~time : Time) : Timestamp
+fun from_utc(~date : Date, ~time : Time) : Timestamp
 ```
 
 Interpret a date and time as UTC.
@@ -118,7 +118,7 @@ Interpret a date and time as UTC.
    Ok(epoch) <- Timestamp.from_unix_milliseconds(0)
    date = Timestamp.date_utc(t)
    time = Timestamp.time_utc(epoch)
- in Ok(Timestamp.from_utc(date, ~time))) == Timestamp.parse("1969-12-31T00:00:00Z")
+ in Ok(Timestamp.from_utc(~date, ~time))) == Timestamp.parse("1969-12-31T00:00:00Z")
 ```
 
 ## `parse`

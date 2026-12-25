@@ -69,7 +69,7 @@ fun malformed?() =
       handle Index.update() with
       | File.list(directory) -> File.list(directory)
       | File.read(path) ->
-          let Unit = Task.sleep(if path == "stdlib/A.nite" then 4 else 3) in
+          let Unit = Task.sleep(~milliseconds = if path == "stdlib/A.nite" then 4 else 3) in
           File.read(path)
       end
     fun timed() = Task.timeout(delayed, ~milliseconds = 5)

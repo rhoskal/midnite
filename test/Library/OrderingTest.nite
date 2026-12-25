@@ -259,9 +259,9 @@ implement Comparable for Reading = compare
 
 fun compare(x, y) =
     if x.sensor == y.sensor then
-        Order.compare(x.value, ~other = y.value)
+        Order.compare(x.value, y.value)
     else
-        Order.compare(x.sensor, ~other = y.sensor)
+        Order.compare(x.sensor, y.sensor)
 
 
 nan = 0.0 /. 0.0
@@ -337,12 +337,12 @@ implement Comparable for Box<a> where a : Comparable = by_item
 
 
 fun by_item(x, y) =
-    Order.compare(x.item, ~other = y.item)
+    Order.compare(x.item, y.item)
 
 
 fun wrapped(x : a, n : Int) : Order.Order where a : Comparable =
     if n == 0 then
-        Order.compare(x, ~other = x)
+        Order.compare(x, x)
     else
         wrapped(Box(item = x), n - 1)
 

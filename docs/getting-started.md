@@ -163,8 +163,14 @@ fun empty_name() =
 ```
 
 `import` lets us use another module. `Test.equal` compares what we got
-with what we wanted. The `~` marks a named argument: `expected` tells us
-which value we wanted.
+with what we wanted. The first argument is the result we're checking.
+`~expected` marks the answer we wanted, so we can tell the two apart.
+
+How do you know which arguments to name? Look at the
+[`Test.equal` declaration](library/Test.md#equal): `actual` has no `~` and
+`~expected` does. **Use the same `~` marks in the call**, in the same
+order. It's not a rule about the second argument. For instance,
+`List.range(~from = 1, ~through = 3)` names both ends and gives `[1, 2, 3]`.
 
 Midnite finds files ending in `Test.nite` under `test/` and calls the test
 functions listed in their headers. Here, `empty_name()` tries the case

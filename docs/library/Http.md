@@ -17,11 +17,11 @@ Bodies are UTF-8 text. No value in this module owns a live connection.
 - `fields`: All the lines, in order.
 - `headers`: Check request header lines. Use token names. Values may contain printable ASCII and horizontal tabs. The HTTP/1.1 host preserves other bytes from 128 to 255 as characters with the same numbers, not as UTF-8. Treat them as opaque. `Host`, `Content-Length`, `Content-Type`, `Authorization`, `Location` and `Expect` must not repeat, even with different casing.
 - `json`: A compact JSON response with the given status.
-- `method`: Recognize a method token, keeping the spelling of an unknown method.
 - `not_found`: A 404 response with an empty body.
 - `ok`: A 200 response with a UTF-8 plain text body.
+- `parse_method`: Recognize a method token, keeping the spelling of an unknown method.
 - `parse_target`: Read an origin-form target (a path starting with `/` and an optional query). Split before decoding percent escapes as UTF-8. `+` stays `+`. Reject controls, fragments, dot segments and encoded path separators. Keep empty segments except that `/` gives `[]`. Don't decode again. At most 8192 ASCII bytes, 128 segments and 128 query pairs.
-- `request`: Make a request for a test from decoded segments. Use `parse_target` instead when testing the spelling on the wire.
+- `request`: Make a request for a test from a method and decoded path segments. Use `parse_target` instead when testing the spelling on the wire.
 - `response_headers`: Check response fields. Values must be printable ASCII or horizontal tabs. Leave framing, connection control, host and content coding to the server. It checks the whole answer before writing.
 - `values`: All the values with this name, ignoring ASCII case. Match on `[value]` to require exactly one.
 - `with_header`: Append one response header. Doesn't overwrite an earlier value.
@@ -54,7 +54,7 @@ Ordered header lines. Names are stored in lowercase. Repeated lines
 stay separate: in particular don't join `Set-Cookie` values with commas.
 
 ```
-Http.headers([]) == Ok(Http.request(Http.Get, []).headers)
+Http.headers([]) == Ok(Http.request(~method = Http.Get, ~path = []).headers)
 ```
 
 ## `Method`
@@ -89,7 +89,7 @@ A complete request. Path segments and query pairs are already decoded.
 No body is `""`.
 
 ```
-Http.request(Http.Get, ["items", "12"]).path == ["items", "12"]
+Http.request(~method = Http.Get, ~path = ["items", "12"]).path == ["items", "12"]
 ```
 
 ## `Response`
@@ -157,7 +157,7 @@ type TargetError =
 An unsafe or malformed target, or one beyond the decoding limits.
 
 ```
-Http.parse_target(Http.Get, "/a%2fb") == Err(Http.InvalidTarget)
+Http.parse_target(~method = Http.Get, ~target = "/a%2fb") == Err(Http.InvalidTarget)
 ```
 
 ## `code`
@@ -212,19 +212,6 @@ A compact JSON response with the given status.
 Http.json(Json.Boolean(True), ~status = Http.Created).body == "true"
 ```
 
-## `method`
-
-```midnite
-fun method(token : String) : Method
-```
-
-Recognize a method token, keeping the spelling of an unknown method.
-
-```
-Http.method("POST") == Http.Post
-Http.method("get") == Http.Other("get")
-```
-
 ## `not_found`
 
 ```midnite
@@ -249,10 +236,23 @@ A 200 response with a UTF-8 plain text body.
 Http.ok("Hello").body == "Hello"
 ```
 
+## `parse_method`
+
+```midnite
+fun parse_method(token : String) : Method
+```
+
+Recognize a method token, keeping the spelling of an unknown method.
+
+```
+Http.parse_method("POST") == Http.Post
+Http.parse_method("get") == Http.Other("get")
+```
+
 ## `parse_target`
 
 ```midnite
-fun parse_target(verb : Method, target : String) : Result<Request, TargetError>
+fun parse_target(~method : Method, ~target : String) : Result<Request, TargetError>
 ```
 
 Read an origin-form target (a path starting with `/` and an optional
@@ -262,21 +262,22 @@ Keep empty segments except that `/` gives `[]`. Don't decode again.
 At most 8192 ASCII bytes, 128 segments and 128 query pairs.
 
 ```
-Http.parse_target(Http.Get, "/a%20b/") == Ok(Http.request(Http.Get, ["a b", ""]))
-Http.parse_target(Http.Get, "/..") == Err(Http.InvalidTarget)
+Http.parse_target(~method = Http.Get, ~target = "/a%20b/") ==
+  Ok(Http.request(~method = Http.Get, ~path = ["a b", ""]))
+Http.parse_target(~method = Http.Get, ~target = "/..") == Err(Http.InvalidTarget)
 ```
 
 ## `request`
 
 ```midnite
-fun request(verb : Method, path : List<String>) : Request
+fun request(~method : Method, ~path : List<String>) : Request
 ```
 
-Make a request for a test from decoded segments. Use `parse_target`
-instead when testing the spelling on the wire.
+Make a request for a test from a method and decoded path segments.
+Use `parse_target` instead when testing the spelling on the wire.
 
 ```
-Http.request(Http.Get, []).body == ""
+Http.request(~method = Http.Get, ~path = []).body == ""
 ```
 
 ## `response_headers`
@@ -328,5 +329,8 @@ Replace the request body and any Content-Type with compact JSON and
 `application/json`.
 
 ```
-let req = Http.request(Http.Post, []) |> Http.with_json_body(~value = Json.Null) in req.body == "null"
+(let
+   req = Http.request(~method = Http.Post, ~path = [])
+     |> Http.with_json_body(~value = Json.Null)
+ in req.body) == "null"
 ```

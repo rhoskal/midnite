@@ -142,27 +142,36 @@ let library_functions ?(constructors = []) module_name expected () =
     (Some (List.sort compare (constructors @ List.map fst expected)))
     (Option.map (List.sort compare) exposed)
 
-(* What a function of the library works on comes first, by position, and so
-   does a function that it applies. Every other value is given by name, so
-   that a call says what each of them is: [List.take(list, ~count = 3)]. A
-   function that a module keeps to itself is held to this like one that it
-   exposes: [partition_onto(tail, f, ~kept, ~others = head :: others)].
-   Functions like [List.zip] and [Set.union] work on two collections alike,
-   and take both by position, as do the helpers that walk the two. Building a
-   date from parts has no input date: all three parts are named. A JSON
-   field pairs its key with the reader for it, as in
-   [Decode.required(fields, "id", Decode.int)]. An HTTP request line pairs
-   a method with its target: [Http.request(Http.Get, ["health"])]. *)
-let test_library_names_every_other_value () =
-  let positional = function
-    | "Date", "from_parts" -> 0
+(* A library convention, not a condition on user declarations. Check private
+   helpers too. A pair of peers is positional even when both are jobs. A
+   single callback applied to the subject is positional, but callbacks with
+   different jobs need names, as in [Task.ensure(job, ~cleanup)]. *)
+let test_library_argument_roles () =
+  let callback (p : Ast.param) =
+    match p.annotation with
+    | Some { node = TypeFunction _; _ } -> true
+    | _ -> false
+  in
+  let positional module_name name (params : Ast.param list) =
+    match (module_name, name) with
+    (* Parts or settings, with no subject to pipe in. *)
+    | "Date", ("from_parts" | "day_number")
     | "Http", ("request" | "parse_target")
-    | "Json.Decode", ("field" | "required" | "optional" | "defaulted")
-    | "List", ("zip" | "zip_onto" | "merge")
-    | ("Map" | "Set"), ("union" | "intersection" | "difference")
-    | "Map", "combine" ->
-        2
-    | _ -> 1
+    | "List", ("range" | "range_onto")
+    | "Timestamp", ("from_utc" | "from_counts")
+    | "TimeZone", ("resolve" | "seconds")
+    | "Task", ("sleep" | "delay")
+    | "Http.Server", "local" ->
+        0
+    | _ -> (
+        match params with
+        | l :: r :: _ when l.name.node = "left" && r.name.node = "right" -> 2
+        | subject :: f :: rest
+          when (not (callback subject))
+               && callback f
+               && not (List.exists callback rest) ->
+            2
+        | _ -> 1)
   in
   let checked = ref 0 in
   List.iter
@@ -170,21 +179,7 @@ let test_library_names_every_other_value () =
       match Parser.parse_program ~filename:(module_name ^ ".nite") source with
       | Error diagnostic -> fail diagnostic.message
       | Ok program ->
-          (* The first argument can itself be a function, as in [Cli.program]. *)
-          let named name i (param : Ast.param) =
-            let expected =
-              match param.annotation with
-              | Some { node = TypeFunction _; _ } -> false
-              | Some _ -> i >= positional (module_name, name)
-              | None ->
-                  failf "%s.%s has a parameter without its type" module_name
-                    name
-            in
-            check bool
-              (Printf.sprintf "argument %d of %s.%s is named" (i + 1)
-                 module_name name)
-              expected param.named
-          in
+          let operation (op : Ast.operation) = (op.name.node, op.params) in
           let functions =
             List.filter_map
               (fun (decl : Ast.decl) ->
@@ -198,15 +193,26 @@ let test_library_names_every_other_value () =
                 program.foreign
             @ List.concat_map
                 (fun (group : Ast.effect_decl) ->
-                  List.map
-                    (fun (op : Ast.operation) -> (op.name.node, op.params))
-                    group.operations)
+                  List.map operation group.operations)
                 program.effects
+            @ List.map
+                (fun (c : Ast.capability) -> operation c.member)
+                program.capabilities
           in
           List.iter
             (fun (name, params) ->
               incr checked;
-              List.iteri (named name) params)
+              let count = positional module_name name params in
+              List.iteri
+                (fun i (p : Ast.param) ->
+                  if Option.is_none p.annotation then
+                    failf "%s.%s has a parameter without its type" module_name
+                      name;
+                  check bool
+                    (Printf.sprintf "%s.%s names %s" module_name name
+                       p.name.node)
+                    (i >= count) p.named)
+                params)
             functions)
     Standard_library.modules;
   check bool "the functions of the library were looked at" true (!checked > 70)
@@ -293,8 +299,7 @@ let test_library_is_documented () =
             type Unit = Unit" );
        ])
 
-(* A call of a function of the library that gives a value after the first
-   without its name is told the name, and the call with the name is taken. *)
+(* A call that omits one label is told the name, and the corrected call works. *)
 let test_library_calls_say_the_name () =
   List.iter
     (fun (function_name, name, without, with_name) ->
@@ -320,9 +325,9 @@ let test_library_calls_say_the_name () =
       ("List.take", "count", "List.take([1], 1)", "List.take([1], ~count = 1)");
       ("List.drop", "count", "List.drop([1], 1)", "List.drop([1], ~count = 1)");
       ( "List.range",
-        "through",
-        "List.range(1, 5)",
-        "List.range(1, ~through = 5)" );
+        "from",
+        "List.range(1, ~through = 5)",
+        "List.range(~from = 1, ~through = 5)" );
       ( "List.join",
         "separator",
         "List.join([\"a\"], \", \")",
@@ -341,11 +346,11 @@ let test_library_calls_say_the_name () =
         "String.drop(\"ab\", ~count = 1)" );
       ( "String.pad_start",
         "width",
-        "String.pad_start(\"7\", 3, '0')",
+        "String.pad_start(\"7\", 3, ~fill = '0')",
         "String.pad_start(\"7\", ~width = 3, ~fill = '0')" );
       ( "String.pad_end",
         "width",
-        "String.pad_end(\"7\", 3, '0')",
+        "String.pad_end(\"7\", 3, ~fill = '0')",
         "String.pad_end(\"7\", ~width = 3, ~fill = '0')" );
       ( "String.split",
         "separator",
@@ -353,7 +358,7 @@ let test_library_calls_say_the_name () =
         "String.split(\"a,b\", ~separator = \",\")" );
       ( "String.replace",
         "each",
-        "String.replace(\"ab\", \"a\", \"b\")",
+        "String.replace(\"ab\", \"a\", ~by = \"b\")",
         "String.replace(\"ab\", ~each = \"a\", ~by = \"b\")" );
       ( "String.contains?",
         "part",
@@ -1465,7 +1470,7 @@ let tagged = "type Tag<a> = Tag(value : a)\n"
 let ordered_tag =
   "import Order as O\n" ^ tagged
   ^ "implement Comparable for Tag<a> where a : Comparable = compare\n\
-     fun compare(x, y) = O.compare(x.value, ~other = y.value)\n"
+     fun compare(x, y) = O.compare(x.value, y.value)\n"
 
 let generic_contains =
   "fun contains(tree, value) =\n\
@@ -1967,8 +1972,8 @@ let () =
           test_case "a rotation takes the same named count as a shift" `Quick
             (hints "write `~by = …`"
                "import Bitwise\nmain = Bitwise.rotate_right(1, 8)");
-          test_case "the other Int in a Hamming distance is named" `Quick
-            (hints "write `~other = …`"
+          test_case "Hamming distance compares two peers" `Quick
+            (accepts "Int"
                "import Bitwise\nmain = Bitwise.hamming_distance(1, 2)");
           test_case "the complement of an Int, not a Bool" `Quick
             (rejects
@@ -2199,25 +2204,46 @@ main = Json.Decimal("0,true")|});
                    "(Json.Value) -> Result<Json.Decode.Fields, \
                     Json.Decode.Error>" );
                  ( "required",
-                   "(Json.Decode.Fields, String, (Json.Value) -> Result<a, \
-                    Json.Decode.Error>) -> Result<a, Json.Decode.Error>" );
+                   "(Json.Decode.Fields, (Json.Value) -> Result<a, \
+                    Json.Decode.Error>, String) -> Result<a, \
+                    Json.Decode.Error>" );
                  ( "optional",
-                   "(Json.Decode.Fields, String, (Json.Value) -> Result<a, \
-                    Json.Decode.Error>) -> Result<Option<a>, \
+                   "(Json.Decode.Fields, (Json.Value) -> Result<a, \
+                    Json.Decode.Error>, String) -> Result<Option<a>, \
                     Json.Decode.Error>" );
                  ( "defaulted",
-                   "(Json.Decode.Fields, String, (Json.Value) -> Result<a, \
-                    Json.Decode.Error>, a) -> Result<a, Json.Decode.Error>" );
+                   "(Json.Decode.Fields, (Json.Value) -> Result<a, \
+                    Json.Decode.Error>, String, a) -> Result<a, \
+                    Json.Decode.Error>" );
                ]);
           test_case "the representation of object fields is private" `Quick
             (rejects
                "2:10: the constructor `Fields` is private to `Json.Decode`"
                "import Json.Decode as D\nmain = D.Fields([])");
-          test_case "a field fallback is named" `Quick
-            (hints "write `~fallback = …`"
+          test_case "the key after a field reader is named even in a pipe"
+            `Quick
+            (hints "write `~key = …`"
                {|import Json.Decode as D
-fun id(fields) = D.defaulted(fields, "id", D.int, 0)
+fun id(fields) = fields |> D.required(D.int, "id")
 main = 1|});
+          test_case "a defaulted field needs a fallback after the key" `Quick
+            (rejects "2:18: this call leaves out `~fallback` of `D.defaulted`"
+               {|import Json.Decode as D
+fun id(fields) = D.defaulted(fields, D.int, ~key = "id")
+main = 1|});
+        ] );
+      ( "HTTP requests",
+        [
+          test_case "a request names both the method and the path" `Quick
+            (hints
+               {|write `Http.request(~method = Http.Get, ~path = ["health"])`|}
+               {|import Http
+main = Http.request(Http.Get, ["health"])|});
+          test_case "a raw target is distinct from a decoded path" `Quick
+            (hints
+               "the arguments that it takes by name are `~method` and `~target`"
+               {|import Http
+main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
         ] );
       ( "ordered collections",
         [
@@ -2342,8 +2368,8 @@ main = 1|});
                  ("join", "(List<String>, String) -> String");
                  ("to_string", "(List<Char>) -> String");
                ]);
-          test_case "every value after the first has a name" `Quick
-            test_library_names_every_other_value;
+          test_case "the library names arguments by role" `Quick
+            test_library_argument_roles;
           test_case "a value that goes through two calls is piped" `Quick
             test_library_pipes_through_two_calls;
           test_case "a call without a name is told the name" `Quick
@@ -2374,29 +2400,36 @@ main = 1|});
                  ("ends_with?", "(String, String) -> Bool");
                  ("repeat", "(String, Int) -> String");
                ]);
-          test_case "the end of a range is given by name" `Quick
-            (accepts "List<Int>" "main = List.range(1, ~through = 5)");
-          test_case "the end of a range without its name" `Quick
+          test_case "both endpoints of a range are named" `Quick
+            (accepts "List<Int>" "main = List.range(~from = 1, ~through = 5)");
+          test_case "a positional start is rejected even with a named end"
+            `Quick
             (rejects
-               "1:22: the argument `through` of `List.range` is passed by name"
+               "1:19: the argument `from` of `List.range` is passed by name"
+               "main = List.range(1, ~through = 5)");
+          test_case "give both names when both are missing" `Quick
+            (hints "write `List.range(~from = 1, ~through = 5)`"
                "main = List.range(1, 5)");
-          test_case "the end of a range without its name gets a hint" `Quick
-            (hints "write `~through = …`" "main = List.range(1, 5)");
-          test_case "the start of a range has no name" `Quick
-            (rejects
-               "1:20: the parameter `from` of `List.range` has no `~`, so its \
-                argument is not given by name"
-               "main = List.range(~from = 1, ~through = 5)");
+          test_case "a pipe can't provide a named endpoint" `Quick
+            (hints "write the call out: `List.range(~from = …, ~through = …)`"
+               "main = 1 |> List.range(~through = 5)");
           test_case "a range under a name of another language" `Quick
-            (rejects "1:23: `List.range` has no parameter named `to`"
-               "main = List.range(1, ~to = 5)");
+            (rejects "1:31: `List.range` has no parameter named `to`"
+               "main = List.range(~from = 1, ~to = 5)");
           test_case "a range under a name of another language gets a hint"
             `Quick
-            (hints "the argument that it takes by name is `~through`"
-               "main = List.range(1, ~to = 5)");
-          test_case "a range that an import lists takes the name too" `Quick
+            (hints
+               "the arguments that it takes by name are `~from` and `~through`"
+               "main = List.range(~from = 1, ~to = 5)");
+          test_case "an imported range accepts both shorthands" `Quick
             (accepts "List<Int>"
-               "import List exposing (range)\nmain = range(1, ~through = 5)");
+               "import List exposing (range)\n\
+                from = 1\n\
+                through = 5\n\
+                main = range(~from, ~through)");
+          test_case "as a function value range takes two positional arguments"
+            `Quick
+            (accepts "List<Int>" "main = let f = List.range in f(1, 5)");
           test_case "what a search looks for is given by name" `Quick
             (accepts "List<Bool>"
                "main = [\n\
@@ -2424,7 +2457,8 @@ main = 1|});
                "main = String.ends_with?(\"hello\", \"lo\")");
           test_case "a function over each element" `Quick
             (accepts "List<String>"
-               "main = List.map(List.range(1, ~through = 3), Int.to_string)");
+               "main = List.map(List.range(~from = 1, ~through = 3), \
+                Int.to_string)");
           test_case "the elements a function is True for, and the others" `Quick
             (accepts "Pair<List<Int>, List<Int>>"
                "main = List.partition([1, 2, 3], fn (n) -> n > 1)");
@@ -7269,7 +7303,7 @@ main = outer(Box(step = fn () -> 1))|}
             (hints
                {|write `List.join(["a", "b"], ~separator = ", ")` or `["a", "b"] |> List.join(~separator = ", ")`|}
                "main = [\"a\", \"b\"].join(\", \")");
-          test_case "List.range takes an Int, not a list" `Quick
+          test_case "List.range takes no positional argument" `Quick
             (has_no_hint "main = [1, 2].range(2)");
           test_case "List.to_string needs characters, not integers" `Quick
             (has_no_hint "main = [1, 2].to_string()");
@@ -7817,14 +7851,23 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a value on its own where a name belongs" `Quick
             (rejects "2:17: the argument `width` of `pad` is passed by name"
                (pad_function ^ "main = pad(\"7\", 3, \"0\")"));
-          test_case "a value on its own gets the name to write" `Quick
-            (hints "write `~width = …`"
+          test_case "several missing labels get a complete call" `Quick
+            (hints {|write `pad("7", ~width = 3, ~fill = "0")`|}
                (pad_function ^ "main = pad(\"7\", 3, \"0\")"));
           test_case "a variable with the name of the parameter gets the tilde"
             `Quick
             (hints "write `~width`"
                (pad_function
-              ^ "fun f(text, width) = pad(text, width, \"0\")\nmain = 1"));
+              ^ "fun f(text, width) = pad(text, width, ~fill = \"0\")\nmain = 1"
+               ));
+          test_case
+            "a whole-call fix uses shorthand and leaves complex values out"
+            `Quick
+            (hints "write `pad(…, ~width, ~fill = …)`"
+               (pad_function
+              ^ "fun f(text, width) = pad(text <> text, width, \
+                 String.trim(text))\n\
+                 main = 1"));
           test_case "a value on its own after the first name" `Quick
             (rejects "2:17: the argument `fill` of `pad` is passed by name"
                (pad_function ^ "main = pad(\"7\", \"0\", ~width = 3)"));
@@ -7998,7 +8041,7 @@ main = outer(Box(step = fn () -> 1))|}
             (accepts "String"
                "fun even?(n) = n mod 2 == 0\n\
                 main =\n\
-               \  List.range(1, ~through = 10)\n\
+               \  List.range(~from = 1, ~through = 10)\n\
                \  |> List.filter(even?)\n\
                \  |> List.take(~count = 3)\n\
                \  |> List.map(Int.to_string)\n\
@@ -8080,6 +8123,9 @@ main = outer(Box(step = fn () -> 1))|}
                "main = [1, 2, 3] |> List.take(3)");
           test_case "a value on its own gets the name to write" `Quick
             (hints "write `~count = …`" "main = [1, 2, 3] |> List.take(3)");
+          test_case "several missing labels preserve the pipe" `Quick
+            (hints {|write `… |> pad(~width = 3, ~fill = "0")`|}
+               (pad_function ^ "main = \"7\" |> pad(3, \"0\")"));
           test_case "an argument that is left out" `Quick
             (rejects "1:21: this call leaves out `~count` of `List.take`"
                "main = [1, 2, 3] |> List.take()");
@@ -10101,7 +10147,7 @@ main = 0|});
                 import Order\n\
                 type Day = Day(Int)\n\
                 implement Comparable for Day = compare\n\
-                fun compare(x,y) = Order.compare(Clock.now(), ~other = 1)\n\
+                fun compare(x,y) = Order.compare(Clock.now(), 1)\n\
                 main=0");
           test_case "an order is a three-way comparison" `Quick
             (rejects
@@ -10219,8 +10265,8 @@ main = 0|});
                    ^ label_constraint ^ tagged
                    ^ "implement Comparable for Tag<a> where a : Eq, a : Label \
                       = compare\n\
-                      fun compare(x,y) = Order.compare(label(x.value), ~other \
-                      = label(y.value))" );
+                      fun compare(x,y) = Order.compare(label(x.value), \
+                      label(y.value))" );
                ]);
           test_case "a private constraint cannot be used by qualification"
             `Quick
@@ -14426,12 +14472,20 @@ main = f('a')|});
                 import File\n\
                 main = Task.simulate(fn () -> Task.map([], File.read, ~limit = \
                 1))");
+          test_case "a wait names its unit" `Quick
+            (hints "write `~milliseconds = …`"
+               "import Task\nfun wait() = Task.sleep(5)\nmain = 0");
+          test_case "cleanup isn't a second peer job" `Quick
+            (hints "write `~cleanup = …`"
+               "import Task\n\
+                fun run() = Task.ensure(Task.yield, Task.yield)\n\
+                main = 0");
           test_case "cleanup contributes requirements too" `Quick
-            (rejects "3:72: this call needs `File.Read`"
+            (rejects "3:83: this call needs `File.Read`"
                "import Task\n\
                 import File\n\
-                main = Task.simulate(fn () -> Task.ensure(Task.yield, fn () -> \
-                let x = File.read(\"x\") in Unit))");
+                main = Task.simulate(fn () -> Task.ensure(Task.yield, ~cleanup \
+                = fn () -> let x = File.read(\"x\") in Unit))");
           test_case "jobs share an allowance unless one also escapes" `Quick
             (signatures
                [
@@ -14462,9 +14516,9 @@ fun later(x, y) = fn () -> T.both(x, y)
 fun split(x, y) = Pair(T.both(x, y), x)
 fun union() = T.both(fn () -> F.read("x"), C.read_line)
 fun limited(paths) = paths |> T.map(F.read, ~limit = 4)
-fun delay() = T.sleep(4)
+fun delay() = T.sleep(~milliseconds = 4)
 fun timed() = T.timeout(C.read_line, ~milliseconds = 20)
-fun release(job, cleanup) = T.ensure(job, cleanup)
+fun release(job, cleanup) = T.ensure(job, ~cleanup)
 fun saved() = T.simulate(fn () -> T.both(fn () -> F.read, fn () -> C.read_line))
 fun restricted(job : () uses e -> a) uses T.Concurrent, e : Pair<a, a> where e fits (F.Read) = T.both(job, job)
 fun borrow() = restricted(fn () -> 0)

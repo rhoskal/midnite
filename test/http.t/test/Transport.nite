@@ -63,7 +63,7 @@ fun start() =
     let
         base =
             Server.Settings(
-                ..Server.local(0),
+                ..Server.local(~port = 0),
                 max_connections = 4,
                 max_active = 1,
                 max_request_bytes = 128,

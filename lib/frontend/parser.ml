@@ -190,8 +190,8 @@ let where_a_bar parser ~is_read read =
 
 (* What to say about a [..] that is not the [(..)] of an exposing list. *)
 let not_a_range =
-  "`..` is not an operator in Midnite; write `List.range(1, ~through = 5)` for \
-   the numbers from 1 to 5"
+  "`..` is not an operator in Midnite; write `List.range(~from = 1, ~through = \
+   5)` for the numbers from 1 to 5"
 
 (* The next token, without consuming it. Invalid input found by the lexer is
    reported as soon as the parser reaches it. So are a [.], a [..] and the

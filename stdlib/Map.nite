@@ -72,8 +72,8 @@ fun size(map : Map<k, v>) : Int =
 
 
 # A tie in the sort order, including two Float NaNs.
-fun same_key?(key : k, ~other : k) : Bool where k : Comparable =
-    Order.compare(key, ~other) == Equal
+fun same_key?(left : k, right : k) : Bool where k : Comparable =
+    Order.compare(left, right) == Equal
 
 
 ## The value at `key`, or `None` if the key is absent.
@@ -88,7 +88,7 @@ fun get(map : Map<k, v>, ~key : k) : Option<v> where k : Comparable =
             match entries with
             | [] -> None
             | Pair(entry_key, value) :: rest ->
-                match Order.compare(key, ~other = entry_key) with
+                match Order.compare(key, entry_key) with
                 | Less -> None
                 | Equal -> Some(value)
                 | Greater -> walk(rest)
@@ -129,7 +129,7 @@ fun insert(map : Map<k, v>, ~key : k, ~value : v) : Map<k, v> where k : Comparab
 fun remove(map : Map<k, v>, ~key : k) : Map<k, v> where k : Comparable =
     let
         fun keep?(entry) =
-            not same_key?(key, ~other = Pair.first(entry))
+            not same_key?(key, Pair.first(entry))
     in
     Map(entries = List.filter(map.entries, keep?))
 
@@ -172,7 +172,7 @@ fun from_list(entries : List<Pair<k, v>>) : Map<k, v> where k : Comparable =
                 let
                     key = Pair.first(entry)
                 in
-                if same_key?(key, ~other = Pair.first(previous)) then
+                if same_key?(key, Pair.first(previous)) then
                     entry :: rest
                 else
                     entry :: kept
@@ -283,7 +283,7 @@ fun combine(
                     a = Pair.first(x)
                     b = Pair.first(y)
                 in
-                match Order.compare(a, ~other = b) with
+                match Order.compare(a, b) with
                 | Equal -> walk(xt, yt, ~taken = keep(x, ~taken, ~when = both))
                 | Less -> walk(xt, ys, ~taken = keep(x, ~taken, ~when = left_only))
                 | Greater -> walk(xs, yt, ~taken = keep(y, ~taken, ~when = right_only))

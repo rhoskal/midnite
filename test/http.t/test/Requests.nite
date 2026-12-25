@@ -10,7 +10,7 @@ import Json
 
 
 fun post(seat, name) =
-    Http.request(Http.Post, ["reservations"])
+    Http.request(~method = Http.Post, ~path = ["reservations"])
     |> Http.with_json_body(
         ~value =
             Json.Object([Pair("seat", Json.Text(seat)), Pair("name", Json.Text(name))])
@@ -24,4 +24,4 @@ bea = post("A1", "Bea")
 
 
 fun get(seat) =
-    Http.request(Http.Get, ["reservations", seat])
+    Http.request(~method = Http.Get, ~path = ["reservations", seat])
