@@ -2,8 +2,12 @@
 (^|/)nix/ linguist-vendored
 *.nix     linguist-vendored
 
-# Generated Midnite tables
+# Generated Midnite tables and standard library reference
 stdlib/*.nite.inc linguist-generated
+docs/library/*.md linguist-generated
+
+# Dune Cram transcripts, not Raku or Perl
+test/**/run.t linguist-language=ShellSession -linguist-detectable
 
 # Misc
 justfile  linguist-vendored
