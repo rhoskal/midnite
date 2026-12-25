@@ -47,8 +47,8 @@ A grant for the target says nothing about reading the source.
   $ test ! -e copy.txt
   $ midnite run files/Copy.nite --allow-read=original --allow-write=copy.txt
   $ cmp original copy.txt
-  $ midnite run files/Copy.nite --allow-write= --allow-read=original 2>&1 | grep '^midnite:'
-  midnite: option --allow-write: expected a non-empty path
+  $ NO_COLOR=1 midnite run files/Copy.nite --allow-write= --allow-read=original 2>&1 | grep '^midnite:'
+  midnite: option '--allow-write': expected a non-empty path
 
 A grant does not supply another module's Write. The runner checks all the
 required groups before opening any grants, even for an earlier operation.

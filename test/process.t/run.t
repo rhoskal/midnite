@@ -73,10 +73,10 @@ invalid value are different answers.
   MIDNITE_EMPTY=, MIDNITE_VALUE=café 😀, missing: MIDNITE_MISSING, denied: MIDNITE_VALUE2, MIDNITE_VALUE=café 😀
   $ MIDNITE_BAD=$(printf '\377') midnite run command/lookup.nite --allow-env=MIDNITE_BAD MIDNITE_BAD
   invalid: MIDNITE_BAD
-  $ midnite run command/lookup.nite --allow-env= 2>&1 | grep '^midnite:'
-  midnite: option --allow-env: expected a non-empty UTF-8 name without '='
-  $ midnite run command/lookup.nite --allow-env=X=Y 2>&1 | grep '^midnite:'
-  midnite: option --allow-env: expected a non-empty UTF-8 name without '='
+  $ NO_COLOR=1 midnite run command/lookup.nite --allow-env= 2>&1 | grep '^midnite:'
+  midnite: option '--allow-env': expected a non-empty UTF-8 name without '='
+  $ NO_COLOR=1 midnite run command/lookup.nite --allow-env=X=Y 2>&1 | grep '^midnite:'
+  midnite: option '--allow-env': expected a non-empty UTF-8 name without '='
 
 File and environment operations share a channel, not grants or answers.
 

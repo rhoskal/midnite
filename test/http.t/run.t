@@ -19,9 +19,9 @@ A grant doesn't change the type of a program or supply application effects.
   $ midnite run src/Main.nite
   Listening denied. Run with --allow-listen=127.0.0.1:8080
   [1]
-  $ midnite run src/Main.nite --allow-listen=localhost:8080
+  $ NO_COLOR=1 midnite run src/Main.nite --allow-listen=localhost:8080
   Usage: midnite run [--help] [OPTION]… FILE [ARG]…
-  midnite: option --allow-listen: expected an IPv4 address and port such as
+  midnite: option '--allow-listen': expected an IPv4 address and port such as
            127.0.0.1:8080
   [124]
   $ cat >src/NoStore.nite <<'EOF'
