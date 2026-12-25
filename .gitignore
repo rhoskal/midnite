@@ -6,6 +6,8 @@
 .envrc
 .direnv
 .nix-*
+/result
+/result-*
 
 # OCaml
 _build

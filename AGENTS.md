@@ -10,12 +10,13 @@ Start with the relevant source and tests. Follow the surrounding code, and
 prefer expressing invariants in types and tests to explaining them in prose.
 If a different design would serve the language better, raise the trade-off.
 
-- Use `nix develop` or direnv. `just install` installs dependencies.
+- Use `nix develop` or direnv. The shell includes build and test dependencies.
 - `just run --help` runs the CLI. The CLI tests need Node.js.
 - Add tests for behavior changes. Run `just fmt`, `just build` and `just test`
   before finishing code changes.
 - Give OCaml modules documented `.mli` files (except `bin/main.ml`).
-  Edit dependencies in `dune-project`; Dune generates `midnite.opam`.
+  Edit dependencies in `dune-project` and `nix/default.nix`; Dune generates
+  `midnite.opam`.
 
 ## Design
 
