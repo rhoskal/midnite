@@ -41,8 +41,8 @@ type Date = Date(days : Int)
 implement Comparable for Date = compare
 
 
-fun compare(date : Date, ~other : Date) : Order =
-    Order.compare(date.days, ~other = other.days)
+fun compare(left : Date, right : Date) : Order =
+    Order.compare(left.days, right.days)
 
 
 ## Why a date couldn't be made.
@@ -89,7 +89,7 @@ fun days_before_month(month : Int) : Int =
     (153 * month + 2) div 5
 
 
-fun day_number(year : Int, ~month : Int, ~day : Int) : Int =
+fun day_number(~year : Int, ~month : Int, ~day : Int) : Int =
     let
         Pair(years, months) =
             if month <= 2 then
@@ -100,13 +100,13 @@ fun day_number(year : Int, ~month : Int, ~day : Int) : Int =
     days_before_year(years) + days_before_month(months) + day - 1
 
 
-epoch = day_number(1970, ~month = 1, ~day = 1)
+epoch = day_number(~year = 1970, ~month = 1, ~day = 1)
 
 
-first = day_number(1, ~month = 1, ~day = 1) - epoch
+first = day_number(~year = 1, ~month = 1, ~day = 1) - epoch
 
 
-last = day_number(9999, ~month = 12, ~day = 31) - epoch
+last = day_number(~year = 9999, ~month = 12, ~day = 31) - epoch
 
 
 ## Make a date from a year, a month (1 through 12) and a day (from 1).
@@ -124,7 +124,7 @@ fun from_parts(~year : Int, ~month : Int, ~day : Int) : Result<Date, Error> =
     else if day < 1 or day > month_length(month, ~year) then
         Err(InvalidDay)
     else
-        Ok(Date(days = day_number(year, ~month, ~day) - epoch))
+        Ok(Date(days = day_number(~year, ~month, ~day) - epoch))
 
 
 fun number(digits : List<Char>) : Result<Int, Error> =
@@ -221,26 +221,26 @@ fun add_days(date : Date, ~count : Int) : Result<Date, Error> =
         Ok(Date(days = date.days + count))
 
 
-## The number of days from `other` to `date`, negative if `date` is earlier.
+## The number of days from `start` to `date`, negative if `date` is earlier.
 ##
 ## ```
 ## (let
 ##    Ok(start) <- Date.parse("2024-02-28")
 ##    Ok(finish) <- Date.parse("2024-03-01")
-##  in Ok(Date.days_since(finish, ~other = start))) == Ok(2)
+##  in Ok(Date.days_since(finish, ~start))) == Ok(2)
 ## ```
-fun days_since(date : Date, ~other : Date) : Int =
-    date.days - other.days
+fun days_since(date : Date, ~start : Date) : Int =
+    date.days - start.days
 
 
-## Whether `date` is earlier than `other`. Equal dates give `False`.
+## Whether `left` is earlier than `right`. Equal dates give `False`.
 ##
 ## ```
 ## Date.from_epoch_day(0)
-##   |> Result.map(fn (d) -> Date.before?(d, ~other = d)) == Ok(False)
+##   |> Result.map(fn (d) -> Date.before?(d, d)) == Ok(False)
 ## ```
-fun before?(date : Date, ~other : Date) : Bool =
-    date < other
+fun before?(left : Date, right : Date) : Bool =
+    left < right
 
 
 ## Make a date from a count of days since `1970-01-01`. Counts run from

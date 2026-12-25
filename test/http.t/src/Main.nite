@@ -25,7 +25,7 @@ fun program(serve) =
                 let
                     settings =
                         Server.Settings(
-                            ..Server.local(number),
+                            ..Server.local(~port = number),
                             max_request_bytes = 4096
                         )
 

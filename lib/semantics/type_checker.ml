@@ -2757,14 +2757,16 @@ let library_function env module_name name =
       else found)
     env.modules.imports None
 
-(* [pad(…, ~width = …, ~fill = …)]. Supply the known parts when rewriting
-   a method-style call. *)
+(* [pad(…, ~width = …, ~fill = …)]. Keep simple arguments when the
+   correction doesn't change their order. *)
 let call_shape ?(values = []) name (parameters : parameters) =
   let written =
     List.mapi
       (fun i (parameter, by_name) ->
         let value = Option.value (List.nth_opt values i) ~default:"…" in
-        if by_name then Printf.sprintf "~%s = %s" parameter value else value)
+        if not by_name then value
+        else if value = parameter then "~" ^ parameter
+        else Printf.sprintf "~%s = %s" parameter value)
       parameters
   in
   Printf.sprintf "%s(%s)" name (String.concat ", " written)
@@ -3464,11 +3466,16 @@ let named_as_declared ?(piped : Location.t option) (call : Location.t) ~name
           (fun parameter -> not (List.mem_assoc parameter given))
           named
       in
-      let shape =
+      let shape () =
+        let values =
+          if given = [] && List.length positional = unnamed + List.length named
+          then List.map short_expression positional
+          else []
+        in
         match (piped, parameters) with
         | Some _, _ :: after ->
-            Printf.sprintf "write `… |> %s`" (call_shape name after)
-        | _ -> Printf.sprintf "write `%s`" (call_shape name parameters)
+            Printf.sprintf "write `… |> %s`" (call_shape ~values name after)
+        | _ -> Printf.sprintf "write `%s`" (call_shape ~values name parameters)
       in
       match (List.nth_opt positional unnamed, missing) with
       | Some (extra : Ast.expr), parameter :: _ ->
@@ -3476,13 +3483,15 @@ let named_as_declared ?(piped : Location.t option) (call : Location.t) ~name
           Diagnostics.fail extra.location
             ~hint:
               (match extra.node with
+              (* Naming just this argument would leave a positional one after it. *)
+              | _ when List.length positional > unnamed + 1 -> shape ()
               | Var variable when variable.node = parameter ->
                   Printf.sprintf "write `~%s`" parameter
               | _ -> Printf.sprintf "write `~%s = …`" parameter)
             (Printf.sprintf "the argument `%s` of %s is passed by name"
                parameter described)
       | None, _ :: _ when List.length positional = unnamed ->
-          Diagnostics.fail call ~hint:shape
+          Diagnostics.fail call ~hint:(shape ())
             (Printf.sprintf "this call leaves out %s of %s" (with_tilde missing)
                described)
       | _ ->
@@ -3500,7 +3509,7 @@ let named_as_declared ?(piped : Location.t option) (call : Location.t) ~name
                 | Some declared -> in_order declared rest
                 | None ->
                     (* It is declared before one that is written before it. *)
-                    Diagnostics.fail at ~hint:shape
+                    Diagnostics.fail at ~hint:(shape ())
                       (Printf.sprintf
                          "the arguments of %s that are passed by name are \
                           written in the order that it declares them"

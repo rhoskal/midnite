@@ -7,8 +7,9 @@ fun run() =
   let
     # Neither deadline fits in an Int. The longer wait starts first and
     # would win a tie if its duration were rounded to a Float.
-    Unit = Task.sleep(high)
-    first = Task.timeout(fn () -> Task.sleep(2 ^ 53), ~milliseconds = 2 ^ 53 + 1)
+    Unit = Task.sleep(~milliseconds = high)
+    fun wait() = Task.sleep(~milliseconds = 2 ^ 53)
+    first = Task.timeout(wait, ~milliseconds = 2 ^ 53 + 1)
     values = [high, low]
   in
   Pair(first, Pair(Task.map(values, Int.to_string, ~limit = high),

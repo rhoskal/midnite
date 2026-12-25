@@ -29,7 +29,7 @@ A grant doesn't change the type of a program or supply application effects.
   > import Http.Server as Server
   > import Reservations
   > fun start() =
-  >   match Server.serve(Server.local(0), Reservations.respond) with
+  >   match Server.serve(Server.local(~port = 0), Reservations.respond) with
   >   | Ok(Unit) -> Cli.Success
   >   | Err(e) -> Cli.Failure(Server.describe(e))
   >   end
@@ -48,12 +48,12 @@ A grant doesn't change the type of a program or supply application effects.
   $ cat >bad.nite <<'EOF'
   > import Http
   > import Http.Server as S
-  > main = S.serve(S.local(0), fn (_) -> Http.ok("ok"))
+  > main = S.serve(S.local(~port = 0), fn (_) -> Http.ok("ok"))
   > EOF
   $ midnite check bad.nite
   bad.nite:3:8: error: this needs `S.Listen`, but computing the top-level value `main` must be pure
   
-   3 | main = S.serve(S.local(0), fn (_) -> Http.ok("ok"))
+   3 | main = S.serve(S.local(~port = 0), fn (_) -> Http.ok("ok"))
      |        ^^^^^^^
   
   hint: start the server inside the action of a `Cli.program`, not while defining a value
@@ -65,12 +65,12 @@ A grant doesn't change the type of a program or supply application effects.
   > import Http
   > import Http.Server as Web
   > import Test
-  > fun live() = Test.equal(Web.serve(Web.local(0), fn (_) -> Http.ok("ok")), ~expected = Ok(Unit))
+  > fun live() = Test.equal(Web.serve(Web.local(~port = 0), fn (_) -> Http.ok("ok")), ~expected = Ok(Unit))
   > EOF
   $ midnite test test/BadTest.nite
   test/BadTest.nite:5:5: error: the test `live` needs `Web.Listen`
   
-   5 | fun live() = Test.equal(Web.serve(Web.local(0), fn (_) -> Http.ok("ok")), ~expected = Ok(Unit))
+   5 | fun live() = Test.equal(Web.serve(Web.local(~port = 0), fn (_) -> Http.ok("ok")), ~expected = Ok(Unit))
      |     ^^^^
   
   hint: call the application with an `Http.request` in the test; only `midnite run` can start a listener

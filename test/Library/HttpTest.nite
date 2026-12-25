@@ -28,16 +28,20 @@ fun paths() =
 
         fun check(row) =
             let
-                Pair(input, path) = row
+                Pair(target, path) = row
+                method = Http.Get
             in
-            Http.parse_target(Http.Get, input)
-            |> Test.equal(~expected = Ok(Http.request(Http.Get, path)))
+            Http.parse_target(~method, ~target)
+            |> Test.equal(~expected = Ok(Http.request(~method, ~path)))
     in
     Table.each(cases, check)
 
 
 fun query() =
-    Http.parse_target(Http.Get, "/?x&x=&x=a+b&%26=x%3Dy%26z&=a=b?c&slash=%2F")
+    Http.parse_target(
+        ~method = Http.Get,
+        ~target = "/?x&x=&x=a+b&%26=x%3Dy%26z&=a=b?c&slash=%2F"
+    )
     |> Result.map(fn (req) -> req.query)
     |> Test.equal(
         ~expected =
@@ -84,11 +88,9 @@ fun unsafe_targets() =
     in
     Table.each(
         cases,
-        fn (input) ->
-            Test.equal(
-                Http.parse_target(Http.Get, input),
-                ~expected = Err(Http.InvalidTarget)
-            )
+        fn (target) ->
+            Http.parse_target(~method = Http.Get, ~target)
+            |> Test.equal(~expected = Err(Http.InvalidTarget))
     )
 
 
@@ -98,8 +100,8 @@ fun boundaries() =
         paths_limit = String.repeat("/x", ~times = 128)
         pairs_limit = "/?x" <> String.repeat("&x", ~times = 127)
 
-        fun parse(input) =
-            Http.parse_target(Http.Get, input)
+        fun parse(target) =
+            Http.parse_target(~method = Http.Get, ~target)
             |> Result.map(fn (_) -> True)
     in
     List.map(
@@ -193,7 +195,7 @@ fun reserved_fields() =
 fun body_and_media_type() =
     let
         input =
-            Http.request(Http.Post, ["x"])
+            Http.request(~method = Http.Post, ~path = ["x"])
             |> Http.with_json_body(~value = Json.Null)
             |> Http.with_json_body(~value = Json.Text("hello"))
         reply = Http.json(Json.Text("hello"), ~status = Http.Created)

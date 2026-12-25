@@ -17,7 +17,7 @@ program.
 - `bxor`: The bits set in exactly one of `n` and `mask` (bitwise exclusive OR).
 - `count_ones`: The number of bits set in `n` (its Hamming weight). The sign bit counts.
 - `count_zeros`: The number of zeros among all 64 bits of `n`.
-- `hamming_distance`: The number of bit positions where `n` and `other` differ.
+- `hamming_distance`: The number of bit positions where `left` and `right` differ.
 - `leading_zeros`: The number of consecutive zeros starting at the sign bit of `n`. A negative `Int` has no leading zeros.
 - `rotate_left`: Rotate the bits of `n` to the left, wrapping the leftmost bits around to the right.
 - `rotate_right`: Rotate the bits of `n` to the right, wrapping the rightmost bits around to the left.
@@ -106,15 +106,15 @@ Bitwise.count_zeros(-1) == 0
 ## `hamming_distance`
 
 ```midnite
-fun hamming_distance(n : Int, ~other : Int) : Int
+fun hamming_distance(left : Int, right : Int) : Int
 ```
 
-The number of bit positions where `n` and `other` differ.
+The number of bit positions where `left` and `right` differ.
 
 ```
-Bitwise.hamming_distance(0b1100, ~other = 0b1010) == 2
-Bitwise.hamming_distance(42, ~other = 42) == 0
-Bitwise.hamming_distance(0, ~other = -1) == 64
+Bitwise.hamming_distance(0b1100, 0b1010) == 2
+Bitwise.hamming_distance(42, 42) == 0
+Bitwise.hamming_distance(0, -1) == 64
 ```
 
 ## `leading_zeros`

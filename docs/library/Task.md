@@ -38,27 +38,27 @@ Task.simulate(fn () -> Task.both(fn () -> 1, fn () -> 2)) == Pair(1, 2)
 
 ```midnite
 effect Wait =
-  fun sleep(milliseconds : Int) : Unit
+  fun sleep(~milliseconds : Int) : Unit
 end
 ```
 
 Waiting for a length of time. Waiting alone needs no `Task.Concurrent`.
 
 ```
-handle Task.sleep(100) with | Task.sleep(_) -> Unit end == Unit
+handle Task.sleep(~milliseconds = 100) with | Task.sleep(_) -> Unit end == Unit
 ```
 
 ## `sleep`
 
 ```midnite
-fun sleep(milliseconds : Int) uses Wait : Unit
+fun sleep(~milliseconds : Int) uses Wait : Unit
 ```
 
 Wait for `milliseconds` without holding up other jobs. A value of
 zero or less asks for no delay.
 
 ```
-Task.simulate(fn () -> Task.sleep(100)) == Unit
+Task.simulate(fn () -> Task.sleep(~milliseconds = 100)) == Unit
 ```
 
 ## `both`
@@ -77,7 +77,7 @@ Task.simulate(fn () -> Task.both(fn () -> "a", fn () -> 2)) == Pair("a", 2)
 ## `ensure`
 
 ```midnite
-fun ensure(job : () uses e -> a, cleanup : () uses e -> Unit) uses e : a
+fun ensure(job : () uses e -> a, ~cleanup : () uses e -> Unit) uses e : a
 ```
 
 Call `job`, then `cleanup`, and give the answer of `job`. Once the job
@@ -85,7 +85,7 @@ starts, cleanup runs once even on cancellation. An enclosing cancellation
 waits for cleanup rather than interrupting it. Keep cleanup short.
 
 ```
-Task.simulate(fn () -> Task.ensure(fn () -> 42, Task.yield)) == 42
+Task.simulate(fn () -> Task.ensure(fn () -> 42, ~cleanup = Task.yield)) == 42
 ```
 
 ## `map`
@@ -113,7 +113,8 @@ Cancel the other job and wait for it to stop before returning. It may
 have done some work already. Cancellation does not undo it.
 
 ```
-Task.simulate(fn () -> Task.race(fn () -> let Unit = Task.sleep(10) in 1, fn () -> 2)) == 2
+let fun slow() = let Unit = Task.sleep(~milliseconds = 10) in 1 in
+  Task.simulate(fn () -> Task.race(slow, fn () -> 2)) == 2
 ```
 
 ## `simulate`
@@ -130,7 +131,8 @@ is ready, time advances to the next timer. Timers due together wake in
 the order they were set. `Task.timeout` starts its wait first.
 
 ```
-Task.simulate(fn () -> Task.timeout(fn () -> Task.sleep(5), ~milliseconds = 5)) == None
+let fun job() = Task.sleep(~milliseconds = 5) in
+  Task.simulate(fn () -> Task.timeout(job, ~milliseconds = 5)) == None
 ```
 
 ## `timeout`
@@ -149,7 +151,8 @@ reach a point where it can stop, and its cleanup has to finish.
 ```
 Task.simulate(fn () -> Task.timeout(fn () -> 42, ~milliseconds = 5)) == Some(42)
 Task.simulate(fn () -> Task.timeout(fn () -> 1 div 0, ~milliseconds = 0)) == None
-Task.simulate(fn () -> Task.timeout(fn () -> Task.sleep(10), ~milliseconds = 5)) == None
+let fun slow() = Task.sleep(~milliseconds = 10) in
+  Task.simulate(fn () -> Task.timeout(slow, ~milliseconds = 5)) == None
 ```
 
 ## `yield`

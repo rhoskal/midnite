@@ -46,9 +46,10 @@ fun edit(value) =
             Decode.nullable(item, Decode.text)
 
         Ok(fields) <- Decode.fields(value)
-        Ok(id) <- Decode.required(fields, "id", identifier)
-        Ok(nickname) <- Decode.optional(fields, "nickname", name)
-        Ok(notify) <- Decode.defaulted(fields, "notify", Decode.bool, ~fallback = False)
+        Ok(id) <- Decode.required(fields, identifier, ~key = "id")
+        Ok(nickname) <- Decode.optional(fields, name, ~key = "nickname")
+        Ok(notify) <-
+            Decode.defaulted(fields, Decode.bool, ~key = "notify", ~fallback = False)
     in
     Ok(Edit(id, nickname, notify))
 
@@ -126,7 +127,7 @@ fun nested_error() =
             let
                 Ok(fields) <- Decode.fields(value)
             in
-            Decode.required(fields, "a.b", edits)
+            Decode.required(fields, edits, ~key = "a.b")
     in
     Decode.parse("{\"a.b\":[{\"id\":1},{\"id\":0}]}", batch)
     |> Test.equal(~expected = Err(problem))
@@ -167,7 +168,7 @@ fun duplicate_before_reader() =
             let
                 Ok(fields) <- Decode.fields(value)
             in
-            Decode.required(fields, "n", divide)
+            Decode.required(fields, divide, ~key = "n")
     in
     Decode.parse("{\"n\":0,\"n\":1}", number)
     |> Test.equal(~expected = Err(Decode.Field("n", Decode.Repeated)))

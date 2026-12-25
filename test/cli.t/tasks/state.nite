@@ -12,7 +12,7 @@ fun later(value) =
 # and an answer both wait, but the initializer runs just once.
 fun counting(job) =
   handle job() with n = later(10)
-  | take() -> let Unit = Task.sleep(3) in Pair(n, n + 1)
+  | take() -> let Unit = Task.sleep(~milliseconds = 3) in Pair(n, n + 1)
   | check() -> Pair(Err(n), n + 1)
   end
 

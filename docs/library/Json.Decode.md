@@ -59,8 +59,8 @@ duplicates. Each lookup can walk all the members.
 ```
 (let
    Ok(user) <- Json.Decode.fields(Json.Object([Pair("name", Json.Text("Sam"))]))
-   Ok(name) <- Json.Decode.required(user, "name", Json.Decode.text)
-   Ok(age) <- Json.Decode.optional(user, "age", Json.Decode.int)
+   Ok(name) <- Json.Decode.required(user, Json.Decode.text, ~key = "name")
+   Ok(age) <- Json.Decode.optional(user, Json.Decode.int, ~key = "age")
  in Ok(Pair(name, age))) == Ok(Pair("Sam", None))
 ```
 
@@ -94,14 +94,15 @@ Json.Decode.parse("1", Json.Decode.bool) == Json.Decode.expected("a boolean")
 ## `defaulted`
 
 ```midnite
-fun defaulted(object : Fields, key : String, read : (Json.Value) -> Result<a, Error>, ~fallback : a) : Result<a, Error>
+fun defaulted(object : Fields, read : (Json.Value) -> Result<a, Error>, ~key : String, ~fallback : a) : Result<a, Error>
 ```
 
 Use `fallback` only when the key is absent, never when reading failed.
 
 ```
 (let Ok(settings) <- Json.Decode.fields(Json.Object([])) in
-   Json.Decode.defaulted(settings, "port", Json.Decode.int, ~fallback = 8080)) == Ok(8080)
+   Json.Decode.defaulted(settings, Json.Decode.int, ~key = "port", ~fallback = 8080)) ==
+  Ok(8080)
 ```
 
 ## `describe`
@@ -180,7 +181,7 @@ Json.Decode.nullable(Json.Text("Sam"), Json.Decode.text) == Ok(Some("Sam"))
 ## `optional`
 
 ```midnite
-fun optional(object : Fields, key : String, read : (Json.Value) -> Result<a, Error>) : Result<Option<a>, Error>
+fun optional(object : Fields, read : (Json.Value) -> Result<a, Error>, ~key : String) : Result<Option<a>, Error>
 ```
 
 Only an absent key gives `None`. A present `null` goes to `read`.
@@ -188,7 +189,7 @@ Pass a reader that uses `nullable` to accept both absence and `null`.
 
 ```
 (let Ok(user) <- Json.Decode.fields(Json.Object([Pair("name", Json.Null)])) in
-   Json.Decode.optional(user, "name", Json.Decode.text)) ==
+   Json.Decode.optional(user, Json.Decode.text, ~key = "name")) ==
   Err(Json.Decode.Field("name", Json.Decode.Expected("a string")))
 ```
 
@@ -209,7 +210,7 @@ Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("a signed 6
 ## `required`
 
 ```midnite
-fun required(object : Fields, key : String, read : (Json.Value) -> Result<a, Error>) : Result<a, Error>
+fun required(object : Fields, read : (Json.Value) -> Result<a, Error>, ~key : String) : Result<a, Error>
 ```
 
 Read exactly one occurrence of `key`. All three field readers reject
@@ -219,7 +220,7 @@ a repeated key before calling `read`, even if the first value is bad.
 (let
    fun name(value) =
      let Ok(user) <- Json.Decode.fields(value) in
-     Json.Decode.required(user, "name", Json.Decode.text)
+     Json.Decode.required(user, Json.Decode.text, ~key = "name")
  in Json.Decode.parse("{}", name)) == Err(Json.Decode.Field("name", Json.Decode.Missing))
 ```
 

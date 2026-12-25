@@ -99,5 +99,5 @@ fun shorter_lists(xs) =
         fun without(i) =
             List.take(xs, ~count = i) ++ List.drop(xs, ~count = i + 1)
     in
-    List.range(0, ~through = List.length(xs) - 1)
+    List.range(~from = 0, ~through = List.length(xs) - 1)
     |> List.map(without)

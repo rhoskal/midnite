@@ -14,7 +14,7 @@ are both false for two `NaN`s.
 
 ```midnite
 constraint Comparable<a> =
-  fun compare(value : a, ~other : a) : Order
+  fun compare(left : a, right : a) : Order
 end
 ```
 
@@ -28,27 +28,27 @@ and give `compare` the type `(T, T) -> Order.Order`.
 
 ```
 (let
-   fun earlier(x : a, ~other : a) : a where a : Comparable =
-     if x < other then
-       x
+   fun earlier(left : a, right : a) : a where a : Comparable =
+     if left < right then
+       left
      else
-       other
- in earlier('z', ~other = 'a')) == 'a'
+       right
+ in earlier('z', 'a')) == 'a'
 ```
 
 ## `compare`
 
 ```midnite
-fun compare(value : a, ~other : a) : Order where a : Comparable
+fun compare(left : a, right : a) : Order where a : Comparable
 ```
 
 Compare two values of the same type. An `Equal` result means they
 count as one key in a map or one element in a set.
 
 ```
-Order.compare("ab", ~other = "a") == Order.Greater
-Order.compare(0.0 /. 0.0, ~other = 0.0 /. 0.0) == Order.Equal
-Order.compare(1.0, ~other = 0.0 /. 0.0) == Order.Less
+Order.compare("ab", "a") == Order.Greater
+Order.compare(0.0 /. 0.0, 0.0 /. 0.0) == Order.Equal
+Order.compare(1.0, 0.0 /. 0.0) == Order.Less
 ```
 
 ## `Order`
@@ -63,5 +63,5 @@ type Order =
 The left value comes first, the two tie, or the right value comes first.
 
 ```
-Order.compare(1, ~other = 2) == Order.Less
+Order.compare(1, 2) == Order.Less
 ```

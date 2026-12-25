@@ -9,5 +9,5 @@ implement Comparable for Rank<a> where a : Comparable = highest_first
 implement C.Encodable for Rank<a> where a : Encodable = encode_score
 
 fun rank(score) = Rank(score)
-fun highest_first(x, y) = Order.compare(y.score, ~other = x.score)
+fun highest_first(x, y) = Order.compare(y.score, x.score)
 fun encode_score(item) = C.encode(item.score)

@@ -1,8 +1,9 @@
 ## Lists: what is in one, and the lists that are made of one.
 ##
-## The list comes first, and a function that is applied to its elements
-## after it. Every other value is given by name. No function here is bounded
-## by the stack, so each of them takes a list of any length.
+## Pass the list first, as in `List.map(numbers, double)` or
+## `List.take(numbers, ~count = 3)`. To build a list from a range, name
+## both ends: `List.range(~from = 1, ~through = 5)`. No function here is
+## bounded by the stack, so each can work on a list of any length.
 ##
 ## A function applied to the elements is called once per element, from
 ## first to last. `List.find` and `List.any?` stop at the first `True`,
@@ -350,7 +351,7 @@ fun merge(
         let
             key = Pair.first(x)
         in
-        match Order.compare(key, ~other = Pair.first(y)) with
+        match Order.compare(key, Pair.first(y)) with
         | Order.Greater -> merge(left, ys, ~taken = y :: taken)
         | _ -> merge(xs, right, ~taken = x :: taken)
         end
@@ -475,24 +476,24 @@ fun unzip_onto(
     end
 
 
-## The whole numbers from `from` through `through`, both of them included, and
-## the empty list when `from` is above `through`.
+## Consecutive integers, including both endpoints. If `from` is greater
+## than `through`, the list is empty.
 ##
 ## ```
-## List.range(1, ~through = 4) == [1, 2, 3, 4]
-## List.range(4, ~through = 1) == []
+## List.range(~from = 1, ~through = 4) == [1, 2, 3, 4]
+## List.range(~from = 4, ~through = 1) == []
 ## ```
-fun range(from : Int, ~through : Int) : List<Int> =
-    range_onto(from, ~high = through, ~numbers = [])
+fun range(~from : Int, ~through : Int) : List<Int> =
+    range_onto(~from, ~through, ~numbers = [])
 
 
-fun range_onto(low : Int, ~high : Int, ~numbers : List<Int>) : List<Int> =
-    if high < low then
+fun range_onto(~from : Int, ~through : Int, ~numbers : List<Int>) : List<Int> =
+    if through < from then
         numbers
-    else if high == low then
-        high :: numbers
+    else if through == from then
+        through :: numbers
     else
-        range_onto(low, ~high = high - 1, ~numbers = high :: numbers)
+        range_onto(~from, ~through = through - 1, ~numbers = through :: numbers)
 
 
 ## The `String`s of a list as one `String`, with `separator` between each

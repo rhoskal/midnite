@@ -8,20 +8,28 @@ fun double(n) =
 
 
 main =
-    List.range(1, ~through = 4)
+    List.range(~from = 1, ~through = 4)
     |> List.map(double)
     |> List.take(~count = 3)
 ```
 
 `midnite run numbers.nite` prints `[2, 4, 6]`. `midnite check numbers.nite`
 shows the types: `double` takes and returns an `Int`, and `main` is a
-`List<Int>`. Run `midnite lint` for suggestions across the project or
+`List<Int>`.
+
+`List.range` [names](#named-arguments) both ends of the range. Each
+[pipe](#the-pipe-operator) `|>` passes a list as the first argument of the
+next call. `List.map` applies `double` to each number. `List.take` keeps
+the first three results: `numbers |> List.take(~count = 3)` means
+`List.take(numbers, ~count = 3)`.
+
+Run `midnite lint` for suggestions across the project or
 `midnite lint numbers.nite` for just this file.
 
 In the compiler repository, use `just run` in place of `midnite`.
 
 - **Writing code:** [Source text](#source-text) · [Formatting](#formatting-source-files) ·
-  [Declarations](#declarations) ·
+  [Declarations](#declarations) · [Named arguments](#named-arguments) ·
   [Expressions](#expressions) · [Functions as values](#functions-as-values) ·
   [Operators](#operators) · [Pipes](#the-pipe-operator)
 - **Data:** [Types and literals](#types-and-literals) · [Type declarations](#type-declarations) ·
@@ -231,16 +239,31 @@ fun digit(n) =
 main = List.map([-2, 3, 14], digit)
 ```
 
-Every call supplies every argument in declaration order, in parentheses.
-There are no defaults. Parameters marked with `~` come last and must be
-named at direct calls. The function body must use every named parameter.
-Write `~low : Int` in a declaration and `~low = 0` in a call, with no space
-after `~`. If a variable has the same name, `clamp(n, ~low, ~high)` suffices.
+**Calling a function.** Name exactly the arguments marked `~` in the
+signature. For `clamp`, pass `n` by position and name `~low` and `~high`.
+Supply every argument in declaration order. There are no defaults.
+Write `~low : Int` in a declaration and `~low = 0` in a call, with no
+space after `~`. If a variable has the same name, `~low` is short for
+`~low = low`.
 
-Names are checked when the call names the `fun` or operation, including
-through an import or a pipe. They aren't part of the function type. If
-`clamp` is passed as `f`, call `f(n, 0, 9)` by position. [Constructor
-fields](#named-data) use names without `~`.
+This rule applies when you call a `fun` or operation by its own name,
+including through an import or a [pipe](#the-pipe-operator). Names aren't
+part of the function type. If `clamp` is passed as `f`, call `f(n, 0, 9)`
+by position. [Constructor fields](#named-data) use names without `~`.
+
+**Choosing which parameters to name.** You can name none, some or all.
+Positional parameters come first. The body must use every named parameter.
+The standard library chooses names by role, not by counting arguments:
+
+- Put the value you're working on first, without a name. Leave an obvious
+  callback positional too: `List.map(numbers, double)`.
+- Pass two values playing the same role by position: `Order.compare(x, y)`
+  or `Task.race(fetch_a, fetch_b)`.
+- Name settings, units and distinct jobs: `List.take(numbers, ~count = 3)`,
+  `Task.sleep(~milliseconds = 500)` and `Task.ensure(job, ~cleanup = close)`.
+- When building something from distinct parts with no main input, name
+  them all: `List.range(~from = 1, ~through = 4)`. This call can start a
+  pipeline, but you can't pipe a value into `~from`.
 
 ## Expressions
 
@@ -499,7 +522,7 @@ across all 64 bits, including the sign bit. `Bitwise.leading_zeros(n)`
 counts consecutive zeros from the left, `Bitwise.trailing_zeros(n)` from
 the right. Both give `64` for `0`. A negative `Int` has no leading zeros.
 
-`Bitwise.hamming_distance(n, ~other = m)` counts the positions where the
+`Bitwise.hamming_distance(n, m)` counts the positions where the
 bits of `n` and `m` differ. For example, `-1` and `0` differ in all 64.
 
 ### Comparing
@@ -517,7 +540,7 @@ isn't dictionary order: `"Z" < "a"` is `True`. A declared type can have
 
 All four operators give `False` if either `Float` is `NaN`. For the order
 used by sorting, maps and sets, `import Order` and write
-[`Order.compare(x, ~other = y)`](library/Order.md). The result is
+[`Order.compare(x, y)`](library/Order.md). The result is
 `Order.Less`, `Order.Equal` or `Order.Greater`. `NaN`s come last and tie
 with one another.
 
@@ -795,8 +818,8 @@ type Ticket = Ticket(number : Int)
 implement Comparable for Ticket = compare
 
 
-fun compare(ticket, ~other) =
-    Order.compare(ticket.number, ~other = other.number)
+fun compare(left, right) =
+    Order.compare(left.number, right.number)
 
 
 main = List.sort([Ticket(number = 2), Ticket(number = 1)])
@@ -1027,8 +1050,8 @@ launch it.
 The compiler includes the [standard library](library/index.md). Its reference
 has the signatures, examples and edge cases for each function. Look in the
 module of the data you start with: `String.to_list(text)` goes one way and
-`List.to_string(chars)` the other. Data comes first, callbacks are positional
-and settings are named, as in `List.fold(numbers, add, ~initial = 0)`.
+`List.to_string(chars)` the other. The signature shows exactly which
+[arguments to name](#named-arguments), as in `List.fold(numbers, add, ~initial = 0)`.
 
 ### Names in scope without an import
 
@@ -1104,7 +1127,7 @@ main =
 
 This gives `Ok("2025-12-31")`. Only the instant is kept: it's equal to
 one parsed from `2025-12-31T23:30:00Z`. `Timestamp.to_string` writes UTC
-with nine fractional digits and `Z`. Use `Timestamp.from_utc(date, ~time)`
+with nine fractional digits and `Z`. Use `Timestamp.from_utc(~date, ~time)`
 when the fields are already UTC. No conversion reads the
 [wall clock](#arguments-environment-and-time) or consults a system time zone.
 
@@ -1125,10 +1148,10 @@ import Timestamp
 import Tzdb
 
 
-fun suggest(date, ~time) =
+fun suggest(~date, ~time) =
     let
         Ok(zone) <- TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f)
-        Ok(answer) <- TimeZone.resolve(date, ~time, ~zone)
+        Ok(answer) <- TimeZone.resolve(~date, ~time, ~zone)
     in
     match answer with
     | TimeZone.Gap -> Ok("Choose another time")
@@ -1178,9 +1201,9 @@ type User = User(id : Int, name : String, email : Option<String>)
 fun user(value) =
     let
         Ok(fields) <- Decode.fields(value)
-        Ok(id) <- Decode.required(fields, "id", Decode.int)
-        Ok(name) <- Decode.required(fields, "name", Decode.text)
-        Ok(email) <- Decode.optional(fields, "email", Decode.text)
+        Ok(id) <- Decode.required(fields, Decode.int, ~key = "id")
+        Ok(name) <- Decode.required(fields, Decode.text, ~key = "name")
+        Ok(email) <- Decode.optional(fields, Decode.text, ~key = "email")
     in
     Ok(User(id, name, email))
 
@@ -1652,7 +1675,7 @@ fun respond(request : Http.Request) =
 
 
 fun start() =
-    match Server.serve(Server.local(8080), respond) with
+    match Server.serve(Server.local(~port = 8080), respond) with
     | Ok(Unit) -> Cli.Success
     | Err(error) -> Cli.Failure(Server.describe(error))
     end
@@ -1663,18 +1686,21 @@ main = Cli.program(start)
 
 Save this as `hello.nite`. Run `midnite run hello.nite --allow-listen=127.0.0.1:8080`
 and open `http://127.0.0.1:8080/health`. To test the route, call
-`respond(Http.request(Http.Get, ["health"]))` and check the result against
-`Http.ok("Healthy")`. No port, grant or simulated clock is needed.
+`respond(Http.request(~method = Http.Get, ~path = ["health"]))` and check
+that it returns `Http.ok("Healthy")`. No port, grant or simulated clock
+is needed.
 
 - **Listening is denied by default.** `serve` needs `Server.Listen`,
   `Task.Concurrent` and whatever `respond` needs. Repeat `--allow-listen`
   for each exact numeric IPv4 address and port. No wildcards, hostnames,
-  ranges or implicit grants. `Server.local(0)` with `--allow-listen=127.0.0.1:0`
-  lets the OS choose a loopback port, not the program. Read the bound
-  endpoint on standard error. Denial and an occupied address are different
-  `Err` values; match them in the action. Importing and building don't bind.
-- **Route on decoded segments.** `/a/` gives `["a", ""]`. `Http.parse_target`
-  splits the path and query before decoding UTF-8 escapes. It rejects dot
+  ranges or implicit grants. `Server.local(~port = 0)` with
+  `--allow-listen=127.0.0.1:0` lets the OS choose a loopback port, not
+  the program. Read the bound endpoint on standard error. Denial and an
+  occupied address are different `Err` values; match them in the action.
+  Importing and building don't bind.
+- **Route on decoded segments.** `/a/` gives `["a", ""]`.
+  `Http.parse_target(~method = Http.Get, ~target = "/a/?x=1")` splits
+  the path and query before decoding UTF-8 escapes. It rejects dot
   segments and encoded path separators. Escape characters such as `[`, `]`
   and `|` in queries as `%5B`, `%5D` and `%7C`. Don't decode again.
   `Http.values` gives all values of a header in order. `Http.json` makes a
@@ -1768,7 +1794,7 @@ already forwarded. Put a handler inside each job for independent states.
 
 ### Waiting and cancellation
 
-`Task.sleep(milliseconds)` needs only `Task.Wait`, an ordinary group that
+`Task.sleep(~milliseconds)` needs only `Task.Wait`, an ordinary group that
 can be handled or forwarded. `Task.timeout` races a job against the caller's
 `Task.sleep`. For example, `Task.timeout(Console.read_line, ~milliseconds = 1500)`
 returns `None` for a timeout, `Some(Ok(line))` for a line or
@@ -1781,7 +1807,7 @@ timeout rather than letting it return `None` and continue. `Task.yield()`
 gives other jobs and cancellation a turn. A loop that never yields or an
 operation that must finish can delay return well beyond a timeout.
 
-Once `Task.ensure(job, cleanup)` starts the job, it calls `cleanup()` once
+Once `Task.ensure(job, ~cleanup)` starts the job, it calls `cleanup()` once
 on success, cancellation or runtime failure. Cleanup returns `Unit`. Nested
 cleanups run inside out and can themselves wait. Enclosing cancellation
 waits for cleanup; forced termination or resource exhaustion may prevent it.
@@ -1794,7 +1820,7 @@ import Task
 
 fun slow() =
     let
-        Unit = Task.sleep(1000)
+        Unit = Task.sleep(~milliseconds = 1000)
     in
     42
 

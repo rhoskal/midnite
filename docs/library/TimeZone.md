@@ -81,7 +81,7 @@ let ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f) in
   | Pair(Ok(zone), Ok(at)) ->
       (let
          Ok(local) <- TimeZone.to_local(at, ~zone)
-         Ok(answer) <- TimeZone.resolve(local.date, ~time = local.time, ~zone)
+         Ok(answer) <- TimeZone.resolve(~date = local.date, ~time = local.time, ~zone)
        in
        match answer with
        | TimeZone.Ambiguous(a, b) -> Ok(a < b and b == at)
@@ -136,7 +136,7 @@ TimeZone.lookup("US/Eastern", ~rules = Tzdb.v2026f)
 ## `resolve`
 
 ```midnite
-fun resolve(date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Error>
+fun resolve(~date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Error>
 ```
 
 Find the instants at which the local clock shows `date` and `time`.
@@ -151,7 +151,7 @@ let
   in
   match Pair(ny, reading) with
   | Pair(Ok(zone), Pair(Ok(date), Ok(time))) ->
-      TimeZone.resolve(date, ~time, ~zone) == Ok(TimeZone.Gap)
+      TimeZone.resolve(~date, ~time, ~zone) == Ok(TimeZone.Gap)
   | _ -> False
   end
 ```

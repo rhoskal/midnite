@@ -1,6 +1,6 @@
 type Report = Report(List<Int>, List<Bool>)
 
-numbers = List.range(1, ~through = 1000000)
+numbers = List.range(~from = 1, ~through = 1000000)
 
 fun even?(n) = n mod 2 == 0
 

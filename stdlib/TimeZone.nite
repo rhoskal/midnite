@@ -73,7 +73,7 @@ type Local = Local(date : Date, time : Time, offset_seconds : Int)
 ##   | Pair(Ok(zone), Ok(at)) ->
 ##       (let
 ##          Ok(local) <- TimeZone.to_local(at, ~zone)
-##          Ok(answer) <- TimeZone.resolve(local.date, ~time = local.time, ~zone)
+##          Ok(answer) <- TimeZone.resolve(~date = local.date, ~time = local.time, ~zone)
 ##        in
 ##        match answer with
 ##        | TimeZone.Ambiguous(a, b) -> Ok(a < b and b == at)
@@ -187,7 +187,7 @@ nanoseconds_per_second = 1_000_000_000
 
 # Whole seconds fit across the entire calendar, Unix nanoseconds do not.
 # All transitions and offsets are whole seconds, so the fraction is unchanged.
-fun seconds(date : Date, ~time : Time) : Int =
+fun seconds(~date : Date, ~time : Time) : Int =
     Date.to_epoch_day(date) * seconds_per_day
         + Time.to_nanoseconds(time) div nanoseconds_per_second
 
@@ -223,9 +223,7 @@ fun fields(value : Int, ~fraction : Int) : Result<Pair<Date, Time>, Error> =
 fun to_local(instant : Timestamp, ~zone : TimeZone) : Result<Local, Error> =
     let
         utc = Timestamp.time_utc(instant)
-        at =
-            Timestamp.date_utc(instant)
-            |> seconds(~time = utc)
+        at = seconds(~date = Timestamp.date_utc(instant), ~time = utc)
     in
     match offset_at(zone.index, ~at) with
     | None -> Err(OutsideCoverage)
@@ -250,13 +248,13 @@ fun to_local(instant : Timestamp, ~zone : TimeZone) : Result<Local, Error> =
 ##   in
 ##   match Pair(ny, reading) with
 ##   | Pair(Ok(zone), Pair(Ok(date), Ok(time))) ->
-##       TimeZone.resolve(date, ~time, ~zone) == Ok(TimeZone.Gap)
+##       TimeZone.resolve(~date, ~time, ~zone) == Ok(TimeZone.Gap)
 ##   | _ -> False
 ##   end
 ## ```
-fun resolve(date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Error> =
+fun resolve(~date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Error> =
     let
-        reading = seconds(date, ~time)
+        reading = seconds(~date, ~time)
 
         # An offset gives a solution exactly when it applies at the instant
         # it predicts. Test each distinct offset, not just a one-hour change.
@@ -268,7 +266,7 @@ fun resolve(date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, Er
                 fraction = Time.to_nanoseconds(time) mod nanoseconds_per_second
                 Ok(Pair(day, clock)) <- fields(reading - offset, ~fraction)
             in
-            Ok(Timestamp.from_utc(day, ~time = clock))
+            Ok(Timestamp.from_utc(~date = day, ~time = clock))
     in
     # 1970-01-01 inclusive to 2100-01-01 exclusive, before applying an offset.
     if reading < 0 or reading >= 4_102_444_800 then

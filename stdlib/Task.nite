@@ -36,16 +36,16 @@ foreign effect Concurrent
 ## Waiting for a length of time. Waiting alone needs no `Task.Concurrent`.
 ##
 ## ```
-## handle Task.sleep(100) with | Task.sleep(_) -> Unit end == Unit
+## handle Task.sleep(~milliseconds = 100) with | Task.sleep(_) -> Unit end == Unit
 ## ```
 effect Wait =
     ## Wait for `milliseconds` without holding up other jobs. A value of
     ## zero or less asks for no delay.
     ##
     ## ```
-    ## Task.simulate(fn () -> Task.sleep(100)) == Unit
+    ## Task.simulate(fn () -> Task.sleep(~milliseconds = 100)) == Unit
     ## ```
-    fun sleep(milliseconds : Int) : Unit
+    fun sleep(~milliseconds : Int) : Unit
 end
 
 
@@ -59,13 +59,13 @@ fun both(
     left : () uses e -> a,
     right : () uses e -> b
 ) uses Concurrent, e : Pair<a, b> =
-    together(left, right, Pair)
+    together(left, right, ~combine = Pair)
 
 
 foreign fun together(
     left : () uses e -> a,
     right : () uses e -> b,
-    combine : (a, b) -> c
+    ~combine : (a, b) -> c
 ) uses Concurrent, e : c
 
 
@@ -88,7 +88,8 @@ foreign fun map(
 ## have done some work already. Cancellation does not undo it.
 ##
 ## ```
-## Task.simulate(fn () -> Task.race(fn () -> let Unit = Task.sleep(10) in 1, fn () -> 2)) == 2
+## let fun slow() = let Unit = Task.sleep(~milliseconds = 10) in 1 in
+##   Task.simulate(fn () -> Task.race(slow, fn () -> 2)) == 2
 ## ```
 foreign fun race(left : () uses e -> a, right : () uses e -> a) uses Concurrent, e : a
 
@@ -103,7 +104,8 @@ foreign fun race(left : () uses e -> a, right : () uses e -> a) uses Concurrent,
 ## ```
 ## Task.simulate(fn () -> Task.timeout(fn () -> 42, ~milliseconds = 5)) == Some(42)
 ## Task.simulate(fn () -> Task.timeout(fn () -> 1 div 0, ~milliseconds = 0)) == None
-## Task.simulate(fn () -> Task.timeout(fn () -> Task.sleep(10), ~milliseconds = 5)) == None
+## let fun slow() = Task.sleep(~milliseconds = 10) in
+##   Task.simulate(fn () -> Task.timeout(slow, ~milliseconds = 5)) == None
 ## ```
 fun timeout(
     job : () uses e -> a,
@@ -112,7 +114,7 @@ fun timeout(
     let
         fun expired() =
             let
-                Unit = sleep(milliseconds)
+                Unit = sleep(~milliseconds)
             in
             None
     in
@@ -140,9 +142,9 @@ foreign fun pause(value : a) uses Concurrent : a
 ## waits for cleanup rather than interrupting it. Keep cleanup short.
 ##
 ## ```
-## Task.simulate(fn () -> Task.ensure(fn () -> 42, Task.yield)) == 42
+## Task.simulate(fn () -> Task.ensure(fn () -> 42, ~cleanup = Task.yield)) == 42
 ## ```
-foreign fun ensure(job : () uses e -> a, cleanup : () uses e -> Unit) uses e : a
+foreign fun ensure(job : () uses e -> a, ~cleanup : () uses e -> Unit) uses e : a
 
 
 ## Run `job` with a deterministic scheduler and simulated time. Answer any
@@ -153,19 +155,20 @@ foreign fun ensure(job : () uses e -> a, cleanup : () uses e -> Unit) uses e : a
 ## the order they were set. `Task.timeout` starts its wait first.
 ##
 ## ```
-## Task.simulate(fn () -> Task.timeout(fn () -> Task.sleep(5), ~milliseconds = 5)) == None
+## let fun job() = Task.sleep(~milliseconds = 5) in
+##   Task.simulate(fn () -> Task.timeout(job, ~milliseconds = 5)) == None
 ## ```
 fun simulate(job : () uses Concurrent, Wait -> a) : a =
     let
         fun run() =
             handle job() with
-            | sleep(milliseconds) -> delay(milliseconds, ~answer = Unit)
+            | sleep(milliseconds) -> delay(~milliseconds, ~answer = Unit)
             end
     in
     schedule(run)
 
 
-foreign fun delay(milliseconds : Int, ~answer : a) uses Concurrent : a
+foreign fun delay(~milliseconds : Int, ~answer : a) uses Concurrent : a
 
 
 foreign fun schedule(job : () uses Concurrent -> a) : a

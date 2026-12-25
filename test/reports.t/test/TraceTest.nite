@@ -7,7 +7,8 @@ fun events() =
   Test.equal(Trace.events('a'), ~expected = Trace.events('b'))
 
 fun extra() =
-  Test.equal(List.range(1, ~through = 10001), ~expected = List.range(1, ~through = 10000))
+  List.range(~from = 1, ~through = 10001)
+  |> Test.equal(~expected = List.range(~from = 1, ~through = 10000))
 
 prefix = String.repeat("🌙", ~times = 10000)
 

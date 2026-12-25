@@ -34,8 +34,8 @@ type Time = Time(nanoseconds : Int)
 implement Comparable for Time = compare
 
 
-fun compare(time : Time, ~other : Time) : Order =
-    Order.compare(time.nanoseconds, ~other = other.nanoseconds)
+fun compare(left : Time, right : Time) : Order =
+    Order.compare(left.nanoseconds, right.nanoseconds)
 
 
 ## Why a time couldn't be made.
@@ -167,16 +167,16 @@ fun to_string(time : Time) : String =
         <> padded(time.nanoseconds mod nanoseconds_per_second, ~width = 9)
 
 
-## Whether `time` is earlier on the clock than `other`.
+## Whether `left` is earlier on the clock than `right`.
 ##
 ## ```
 ## (let
 ##    Ok(morning) <- Time.parse("09:30")
 ##    Ok(noon) <- Time.parse("12:00")
-##  in Ok(Time.before?(morning, ~other = noon))) == Ok(True)
+##  in Ok(Time.before?(morning, noon))) == Ok(True)
 ## ```
-fun before?(time : Time, ~other : Time) : Bool =
-    time < other
+fun before?(left : Time, right : Time) : Bool =
+    left < right
 
 
 ## Make a time from its number of nanoseconds into the day, from 0 through

@@ -181,11 +181,11 @@ fun small_int() =
     Fuzz.int() mod 9 - 4
 
 
-all_keys = List.range(-4, ~through = 4)
+all_keys = List.range(~from = -4, ~through = 4)
 
 
 fun short_list() =
-    List.range(1, ~through = Fuzz.int() mod 24)
+    List.range(~from = 1, ~through = Fuzz.int() mod 24)
     |> List.map(fn (_) -> small_int())
 
 
@@ -269,7 +269,8 @@ fun fuzz_last_write_wins() =
     let
         fun check(xs) =
             let
-                entries = List.zip(xs, List.range(1, ~through = List.length(xs)))
+                entries =
+                    List.zip(xs, List.range(~from = 1, ~through = List.length(xs)))
                 newest = List.reverse(entries)
 
                 fun position(n) =

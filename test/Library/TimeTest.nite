@@ -25,7 +25,7 @@ fun round_trip(nanos) =
 
 
 fun every_whole_second() =
-    List.range(0, ~through = 86_399)
+    List.range(~from = 0, ~through = 86_399)
     |> Table.each(fn (second) -> round_trip(second * 1_000_000_000))
 
 

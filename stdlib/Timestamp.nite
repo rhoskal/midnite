@@ -43,9 +43,9 @@ type Timestamp = Timestamp(date : Date, time : Time)
 implement Comparable for Timestamp = compare
 
 
-fun compare(timestamp : Timestamp, ~other : Timestamp) : Order =
-    match Order.compare(timestamp.date, ~other = other.date) with
-    | Order.Equal -> Order.compare(timestamp.time, ~other = other.time)
+fun compare(left : Timestamp, right : Timestamp) : Order =
+    match Order.compare(left.date, right.date) with
+    | Order.Equal -> Order.compare(left.time, right.time)
     | days -> days
     end
 
@@ -79,9 +79,9 @@ type Error =
 ##    Ok(epoch) <- Timestamp.from_unix_milliseconds(0)
 ##    date = Timestamp.date_utc(t)
 ##    time = Timestamp.time_utc(epoch)
-##  in Ok(Timestamp.from_utc(date, ~time))) == Timestamp.parse("1969-12-31T00:00:00Z")
+##  in Ok(Timestamp.from_utc(~date, ~time))) == Timestamp.parse("1969-12-31T00:00:00Z")
 ## ```
-fun from_utc(date : Date, ~time : Time) : Timestamp =
+fun from_utc(~date : Date, ~time : Time) : Timestamp =
     Timestamp(date, time)
 
 
@@ -115,7 +115,7 @@ nanoseconds_per_day = milliseconds_per_day * nanoseconds_per_millisecond
 
 
 # Keep the day separate: a single count of Unix nanoseconds wouldn't fit.
-fun from_counts(day : Int, ~nanoseconds : Int) : Result<Timestamp, Error> =
+fun from_counts(~day : Int, ~nanoseconds : Int) : Result<Timestamp, Error> =
     let
         Ok(date) <-
             Date.from_epoch_day(day)
@@ -124,7 +124,7 @@ fun from_counts(day : Int, ~nanoseconds : Int) : Result<Timestamp, Error> =
             Time.from_nanoseconds(nanoseconds)
             |> Result.map_error(BadTime)
     in
-    Ok(from_utc(date, ~time))
+    Ok(from_utc(~date, ~time))
 
 
 # The offset follows hh:mm:ss or the last digit of a fraction. Leave all
@@ -222,7 +222,7 @@ fun parse(text : String) : Result<Timestamp, Error> =
             nanos = Time.to_nanoseconds(time) - offset
             day = Date.to_epoch_day(date) + nanos div nanoseconds_per_day
         in
-        from_counts(day, ~nanoseconds = nanos mod nanoseconds_per_day)
+        from_counts(~day, ~nanoseconds = nanos mod nanoseconds_per_day)
 
 
 ## Write UTC with nine fractional digits and a final `Z`.
@@ -235,16 +235,16 @@ fun to_string(timestamp : Timestamp) : String =
     Date.to_string(timestamp.date) <> "T" <> Time.to_string(timestamp.time) <> "Z"
 
 
-## Whether `timestamp` is strictly earlier than `other`.
+## Whether `left` is strictly earlier than `right`.
 ##
 ## ```
 ## (let
 ##    Ok(a) <- Timestamp.parse("1970-01-01T00:00:00.000000001Z")
 ##    Ok(b) <- Timestamp.parse("1970-01-01T00:00:00.000000002Z")
-##  in Ok(Timestamp.before?(a, ~other = b))) == Ok(True)
+##  in Ok(Timestamp.before?(a, b))) == Ok(True)
 ## ```
-fun before?(timestamp : Timestamp, ~other : Timestamp) : Bool =
-    timestamp < other
+fun before?(left : Timestamp, right : Timestamp) : Bool =
+    left < right
 
 
 ## Convert milliseconds since `1970-01-01T00:00:00Z`, as returned by
@@ -261,7 +261,7 @@ fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error> =
         day = milliseconds div milliseconds_per_day
         within_day = milliseconds mod milliseconds_per_day
     in
-    from_counts(day, ~nanoseconds = within_day * nanoseconds_per_millisecond)
+    from_counts(~day, ~nanoseconds = within_day * nanoseconds_per_millisecond)
 
 
 ## Milliseconds since `1970-01-01T00:00:00Z`, without rounding.

@@ -10,7 +10,7 @@ fun release() =
   in
   Unit
 
-fun slow() = Task.ensure(fn () -> Task.sleep(60_000), release)
+fun slow() = Task.ensure(fn () -> Task.sleep(~milliseconds = 60_000), ~cleanup = release)
 
 fun start() =
   let Unit = Task.race(slow, Task.yield) in

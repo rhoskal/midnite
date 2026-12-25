@@ -23,7 +23,7 @@ fun compete(left, right, ~delay) =
             let
                 Unit =
                     if delay then
-                        Task.sleep(1)
+                        Task.sleep(~milliseconds = 1)
                     else
                         Unit
             in
@@ -71,7 +71,7 @@ fun interrupted(~before) =
                 let
                     Unit =
                         if before then
-                            Task.sleep(10)
+                            Task.sleep(~milliseconds = 10)
                         else
                             Unit
                     claim = reserve(item)
@@ -79,7 +79,7 @@ fun interrupted(~before) =
                         if before then
                             Unit
                         else
-                            Task.sleep(10)
+                            Task.sleep(~milliseconds = 10)
                 in
                 claim
             | occupant(place) -> occupant(place)
@@ -87,7 +87,7 @@ fun interrupted(~before) =
 
         fun cleanup() =
             let
-                Unit = Task.sleep(10)
+                Unit = Task.sleep(~milliseconds = 10)
             in
             note("released")
 
@@ -95,7 +95,7 @@ fun interrupted(~before) =
             let
                 answer =
                     Task.timeout(
-                        fn () -> Task.ensure(delayed, cleanup),
+                        fn () -> Task.ensure(delayed, ~cleanup),
                         ~milliseconds = 1
                     )
                 Unit = note("retry")
@@ -131,7 +131,7 @@ fun slow_request() =
     let
         fun slow() =
             let
-                Unit = Task.sleep(20)
+                Unit = Task.sleep(~milliseconds = 20)
             in
             respond(ada).status
 
@@ -155,7 +155,7 @@ fun cancel_queued_claim() =
             handle Task.both(fn () -> respond(ada).status, queued) with claims = 0
             | reserve(item) ->
                 let
-                    Unit = Task.sleep(5)
+                    Unit = Task.sleep(~milliseconds = 5)
                 in
                 Pair(reserve(item), claims + 1)
             | occupant(place) -> Pair(occupant(place), claims)

@@ -208,14 +208,14 @@ fun trailing_zeros_from(n : Int, ~count : Int) : Int =
         |> trailing_zeros_from(~count = count + 1)
 
 
-## The number of bit positions where `n` and `other` differ.
+## The number of bit positions where `left` and `right` differ.
 ##
 ## ```
-## Bitwise.hamming_distance(0b1100, ~other = 0b1010) == 2
-## Bitwise.hamming_distance(42, ~other = 42) == 0
-## Bitwise.hamming_distance(0, ~other = -1) == 64
+## Bitwise.hamming_distance(0b1100, 0b1010) == 2
+## Bitwise.hamming_distance(42, 42) == 0
+## Bitwise.hamming_distance(0, -1) == 64
 ## ```
-fun hamming_distance(n : Int, ~other : Int) : Int =
-    n
-    |> bxor(~mask = other)
+fun hamming_distance(left : Int, right : Int) : Int =
+    left
+    |> bxor(~mask = right)
     |> count_ones()

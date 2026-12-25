@@ -213,7 +213,7 @@ fun sample_text() =
                 |> Option.with_default(~fallback = '🌙')
             end
     in
-    List.range(1, ~through = Fuzz.int() mod 13)
+    List.range(~from = 1, ~through = Fuzz.int() mod 13)
     |> List.map(fn (_) -> character())
     |> List.to_string()
 

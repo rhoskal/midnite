@@ -45,7 +45,7 @@ foreign effect Listen
 ## reset on progress. They can't interrupt a pure computation or cleanup.
 ##
 ## ```
-## Http.Server.Settings(..Http.Server.local(8080), max_active = 2).port == 8080
+## Http.Server.Settings(..Http.Server.local(~port = 8080), max_active = 2).port == 8080
 ## ```
 type Settings =
     Settings(
@@ -68,9 +68,9 @@ type Settings =
 ## answer and 5 for the write. Allow 10 seconds to drain on termination.
 ##
 ## ```
-## Http.Server.local(8080).address == "127.0.0.1"
+## Http.Server.local(~port = 8080).address == "127.0.0.1"
 ## ```
-fun local(port : Int) : Settings =
+fun local(~port : Int) : Settings =
     Settings(
         address = "127.0.0.1",
         port,
@@ -180,13 +180,13 @@ type Listener =
 # Only make the closures here; start is the first acquisition.
 foreign fun prepare(
     settings : Settings,
-    listener : (
+    ~listener : (
         () uses Listen -> Result<Unit, Error>,
         List<Slot>,
         () uses Listen -> Unit
     ) ->
         Listener,
-    slot : (
+    ~slot : (
         () uses Listen -> Option<Http.Request>,
         () uses Listen -> Bool,
         () uses Listen -> Unit,
@@ -219,7 +219,7 @@ fun worker(
             end
 
         fun loop() =
-            if Task.ensure(one?, slot.release) then
+            if Task.ensure(one?, ~cleanup = slot.release) then
                 loop()
             else
                 Unit
@@ -248,9 +248,9 @@ fun worker(
 ## ```
 ## (let
 ##    fun answer(req : Http.Request) = if req.path == [] then Http.ok("hi") else Http.not_found()
-##    fun start() = Http.Server.serve(Http.Server.local(8080), answer)
+##    fun start() = Http.Server.serve(Http.Server.local(~port = 8080), answer)
 ##  in
-##  answer(Http.request(Http.Get, [])).body == "hi")
+##  answer(Http.request(~method = Http.Get, ~path = [])).body == "hi")
 ## ```
 fun serve(
     settings : Settings,
@@ -258,7 +258,7 @@ fun serve(
 ) uses Listen, Task.Concurrent, e : Result<Unit, Error> =
     let
         Ok(Unit) <- check(settings)
-        server = prepare(settings, Listener, Slot)
+        server = prepare(settings, ~listener = Listener, ~slot = Slot)
 
         fun pool() =
             Task.map(
@@ -271,4 +271,4 @@ fun serve(
             Task.both(server.start, pool)
             |> Pair.first()
     in
-    Task.ensure(run, server.close)
+    Task.ensure(run, ~cleanup = server.close)

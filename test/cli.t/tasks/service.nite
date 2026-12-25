@@ -12,12 +12,12 @@ effect Trace = fun note(event : Event) : Unit end
 
 fun worker() =
   match next() with
-  | None -> Task.sleep(60_000)
+  | None -> Task.sleep(~milliseconds = 60_000)
   | Some(id) ->
       let
-        fun reply() = let Unit = Task.sleep(id) in note(Replied(id))
+        fun reply() = let Unit = Task.sleep(~milliseconds = id) in note(Replied(id))
         fun release() = let Unit = Task.yield() in note(Closed(id))
-        Unit = Task.ensure(reply, release)
+        Unit = Task.ensure(reply, ~cleanup = release)
       in
       worker()
   end

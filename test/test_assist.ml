@@ -285,6 +285,25 @@ let test_calls () =
   let s = signature (inspect "main = [1] |> List.length($)") in
   check (option int) "the pipe supplies the only parameter" None s.active
 
+let test_library_labels () =
+  let range = inspect "main = List.range($" in
+  only [ "~from" ] range;
+  check string "both endpoints in the signature"
+    "fun range(~from : Int, ~through : Int) : List<Int>" (signature range).label;
+  only [ "~through" ] (inspect "main = List.range(~from = 1, $");
+  let piped = inspect "main = [1] |> List.$" in
+  contains "map" piped;
+  excludes "range" piped;
+  only [ "~milliseconds" ] (inspect "import Task\nfun wait() = Task.sleep($");
+  only [ "~cleanup" ]
+    (inspect "import Task\nfun run(job) = job |> Task.ensure($");
+  only [ "~key" ]
+    (inspect
+       "import Json.Decode as D\nfun id(fields) = fields |> D.required(D.int, $");
+  only [ "~method" ] (inspect "import Http\nmain = Http.request($");
+  only [ "~path" ]
+    (inspect "import Http\nmain = Http.request(~method = Http.Get, $")
+
 let test_labels () =
   let prelude =
     "fun clamp(n, ~low, ~high) = if n < low then low else high\nmain = "
@@ -348,6 +367,8 @@ let () =
       ( "calls",
         [
           test_case "direct, nested and piped" `Quick test_calls;
+          test_case "standard library labels in call order" `Quick
+            test_library_labels;
           test_case "labels and inferred types" `Quick test_labels;
         ] );
     ]

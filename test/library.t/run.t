@@ -16,26 +16,24 @@ gives an `Option`.
   yes no no
   =-=-=-=-=
 
-What a function of the library works on comes first, and every other value
-is given by name, so a call says what each of them is.
+A range names both ends. Show both labels so the fix is a valid call.
 
   $ cat > range.nite << EOF
   > main = List.range(1, 5)
   > EOF
   $ midnite run range.nite
-  range.nite:1:22: error: the argument `through` of `List.range` is passed by name
+  range.nite:1:19: error: the argument `from` of `List.range` is passed by name
   
    1 | main = List.range(1, 5)
-     |                      ^
+     |                   ^
   
-  hint: write `~through = …`
+  hint: write `List.range(~from = 1, ~through = 5)`
   
   midnite: could not compile range.nite
   [123]
 
-A `|>` passes the value before it to the call after it, as the first argument
-of that call, so a chain of calls reads from the top down. An argument with a
-name keeps its name.
+A `|>` supplies the first positional argument. Start a pipeline with a
+range and pass the result to functions that take a list first.
 
   $ midnite run library/pipes.nite
   2, 4, 6; 13; 1000000; two

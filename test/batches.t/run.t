@@ -119,7 +119,7 @@ Free the module cache by starting a fresh worker, not a new process.
 Numbering and reports continue where the previous worker left off.
 
   $ mkdir test/Large
-  $ printf 'module Numbers exposing (all)\nall = List.range(1, ~through = 400000)\n' > src/Numbers.nite
+  $ printf 'module Numbers exposing (all)\nall = List.range(~from = 1, ~through = 400000)\n' > src/Numbers.nite
   $ for name in One Two Three; do
   >   printf 'module Large.%sTest exposing (last)\nimport Numbers\nimport Test\nfun last() = Test.equal(List.last(Numbers.all), ~expected = Some(400000))\n' "$name" > "test/Large/${name}Test.nite"
   > done

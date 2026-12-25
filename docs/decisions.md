@@ -108,10 +108,18 @@ its parameter names. Optional arguments would break that arrangement:
 as a value or needs labels and optionality in its type. Changing the default
 also changes calls that don't mention it.
 
-The library puts the data first so it can be piped. Names are particularly
-useful on private helpers: swapping the accumulated `~kept` and `~others`
-lists in a partition still type checks. The price is the occasional name
-that adds little, as in `Option.with_default(option, ~fallback = 0)`.
+**Why not name every argument?** `List.map(numbers, double)` already says
+what to map and how. `~list` and `~f` would repeat that information, and
+even `numbers |> List.map(~f = double)` would have to hide `~list`.
+Instead, leave the subject positional. If there isn't one, don't invent
+one to make a pipe possible. `List.range(~from = 1, ~through = 5)` starts
+a pipeline.
+
+It's the role, not the type or position, that makes a name useful.
+`Task.race(left, right)` takes two competing jobs. `Task.ensure(job, ~cleanup)`
+says which job must run even on cancellation. The distinction helps on
+private helpers too: swapping the accumulated `~kept` and `~others` lists
+in a partition would still type check.
 
 **A pipe is a rewrite, not a second calling convention.** Trying `f(a)(x)`
 when `f(x, a)` fails would make the meaning of `x |> f(a)` depend on types.

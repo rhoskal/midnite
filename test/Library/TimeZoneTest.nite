@@ -78,7 +78,7 @@ fun resolve(candidate, day, clock, ~expected) =
         let
             fun observe(zone) =
                 let
-                    Ok(answer) <- TimeZone.resolve(date, ~time, ~zone)
+                    Ok(answer) <- TimeZone.resolve(~date, ~time, ~zone)
 
                     fun hit(at) =
                         let
