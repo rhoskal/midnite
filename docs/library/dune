@@ -25,6 +25,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Bytes.md generated/Bytes.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Char.md generated/Char.md)))
 
 (rule

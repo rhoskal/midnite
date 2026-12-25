@@ -128,6 +128,7 @@ The reference of the standard library comes out of the compiler.
   Documented the standard library in reference/library
   $ ls reference/library | LC_ALL=C sort
   Bitwise.md
+  Bytes.md
   Char.md
   Cli.md
   Clock.md
@@ -475,7 +476,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 397 examples of the standard library are `True`
+  The 418 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

@@ -1350,7 +1350,7 @@ and no_index parser (value : Ast.expr) =
     match value.node with
     | String _ -> ("String", "")
     | List _ -> ("List", "")
-    | _ -> ("List", " for a list or `String.at` for text")
+    | _ -> ("List", " for a list, `String.at` for text or `Bytes.at` for bytes")
   in
   Diagnostics.fail at
     ~hint:

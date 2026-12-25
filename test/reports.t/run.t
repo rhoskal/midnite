@@ -18,6 +18,14 @@ The failure message is clipped between characters, outside its quotes.
   difference at character index 10000
   expected: …"done"
   actual:   <end of string>
+  expected: Some(<2 bytes: 00 FF>)
+  actual:   Some(<2 bytes: 00 FE>)
+  difference at list index 1 → byte index 40000
+  expected: 0x62
+  actual:   0x61
+  difference at byte index 40000
+  expected: <end of bytes>
+  actual:   0x00
   expected: Trace.Tip
   actual:   Trace.Branch(…)
   left:  <Trace.Token>
@@ -39,7 +47,7 @@ NaN is not equal to itself.
   src/Trace.nite:5:4: error: this example stops the program: division by zero
   $ tail -4 report
   1 test passed
-  6 tests failed
+  9 tests failed
   1 documentation example passed
   4 documentation examples failed
 

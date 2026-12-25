@@ -42,6 +42,7 @@ let printer () =
     | Float -> Float
     | Char -> Char
     | String -> String
+    | Bytes -> Bytes
     | Variable id -> Variable (variable id)
     | Data (name, arguments) -> Named (name, List.map show arguments)
     | Arrow (params, groups, result) ->

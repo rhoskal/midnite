@@ -9,6 +9,7 @@ type ty =
   | Float
   | String
   | Char
+  | Bytes
   | Data of string * ty list
   | Variable of variable
   | Arrow of ty list * Requirements.group list * ty
@@ -197,7 +198,7 @@ let freeze ~owner ~known_as =
     index
   in
   let int = add Int and float = add Float in
-  let string = add String and char = add Char in
+  let string = add String and char = add Char and bytes = add Bytes in
   let intern shape =
     match Shapes.find_opt shapes shape with
     | Some index -> index
@@ -221,6 +222,7 @@ let freeze ~owner ~known_as =
       | Float -> float
       | String -> string
       | Char -> char
+      | Bytes -> bytes
       | Variable
           { contents = Unsolved (_, p) | Rigid (_, _, p) | Quantified (_, p) }
         ->

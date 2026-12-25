@@ -1450,8 +1450,9 @@ let () =
                "main = xs[0]");
           test_case "keep the name and the index expression" `Quick
             (hints
-               "use `List.at(xs, ~index = i + 1)` for a list or `String.at` \
-                for text. The first index is 0; an invalid index gives `None`"
+               "use `List.at(xs, ~index = i + 1)` for a list, `String.at` for \
+                text or `Bytes.at` for bytes. The first index is 0; an invalid \
+                index gives `None`"
                "main = xs[i + 1]");
           test_case "a string literal needs only String.at" `Quick
             (hints
@@ -1468,8 +1469,9 @@ let () =
                "main = xs[0 + ]");
           test_case "don't copy only part of an index" `Quick
             (hints
-               "use `List.at(xs, ~index = …)` for a list or `String.at` for \
-                text. The first index is 0; an invalid index gives `None`"
+               "use `List.at(xs, ~index = …)` for a list, `String.at` for text \
+                or `Bytes.at` for bytes. The first index is 0; an invalid \
+                index gives `None`"
                "main = xs[0, 1]");
           test_case "a list beside a function, as in Elm" `Quick
             (fails_with "1:12: the arguments of a function go in parentheses"

@@ -74,6 +74,7 @@ type t =
   | Float
   | String
   | Char  (** One character: a Unicode scalar value. *)
+  | Bytes  (** An immutable sequence of octets, not necessarily text. *)
   | Named of string * t list
       (** A type that has a name and is applied to types: one that a [type]
           declaration introduces, such as [Shape] or [Option<Int>], or a list,

@@ -1,0 +1,148 @@
+# A client of the public byte operations: padded Base64 (RFC 4648).
+module Library.Bytes.Base64Test exposing
+    ( binary
+    , invalid
+    , vectors
+    )
+
+import Support.Table as Table
+import Test
+
+
+alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+
+fun digit(index) =
+    String.at(alphabet, ~index)
+    |> Option.with_default(~fallback = '=')
+
+
+fun encode(bytes) =
+    let
+        fun loop(rest, ~taken) =
+            match Bytes.at(rest, ~index = 0) with
+            | None ->
+                List.reverse(taken)
+                |> List.to_string()
+            | Some(a) ->
+                let
+                    size = Bytes.length(rest)
+                    b =
+                        Bytes.at(rest, ~index = 1)
+                        |> Option.with_default(~fallback = 0)
+                    c =
+                        Bytes.at(rest, ~index = 2)
+                        |> Option.with_default(~fallback = 0)
+                    w = digit(a div 4)
+                    x = digit((a mod 4) * 16 + b div 16)
+                    y =
+                        if size < 2 then
+                            '='
+                        else
+                            digit((b mod 16) * 4 + c div 64)
+                    z =
+                        if size < 3 then
+                            '='
+                        else
+                            digit(c mod 64)
+                in
+                loop(Bytes.drop(rest, ~count = 3), ~taken = z :: y :: x :: w :: taken)
+            end
+    in
+    loop(bytes, ~taken = [])
+
+
+fun value(char) =
+    if 'A' <= char and char <= 'Z' then
+        Some(Char.to_int(char) - Char.to_int('A'))
+    else if 'a' <= char and char <= 'z' then
+        Some(26 + Char.to_int(char) - Char.to_int('a'))
+    else if '0' <= char and char <= '9' then
+        Some(52 + Char.to_int(char) - Char.to_int('0'))
+    else if char == '+' then
+        Some(62)
+    else if char == '/' then
+        Some(63)
+    else
+        None
+
+
+fun decode(text) =
+    let
+        fun finish(taken) =
+            List.reverse(taken)
+            |> Bytes.from_list()
+
+        fun loop(chars, ~taken) =
+            match chars with
+            | [] -> finish(taken)
+            | w :: x :: y :: z :: rest ->
+                let
+                    Some(a) <- value(w)
+                    Some(b) <- value(x)
+                    first = a * 4 + b div 16
+                in
+                if y == '=' then
+                    if z == '=' and rest == [] and b mod 16 == 0 then
+                        finish(first :: taken)
+                    else
+                        None
+                else
+                    let
+                        Some(c) <- value(y)
+                        second = (b mod 16) * 16 + c div 4
+                    in
+                    if z == '=' then
+                        if rest == [] and c mod 4 == 0 then
+                            finish(second :: first :: taken)
+                        else
+                            None
+                    else
+                        let
+                            Some(d) <- value(z)
+                            third = (c mod 4) * 64 + d
+                        in
+                        loop(rest, ~taken = third :: second :: first :: taken)
+            | _ -> None
+            end
+    in
+    loop(String.to_list(text), ~taken = [])
+
+
+fun check(bytes, encoded) =
+    Test.equal(
+        Pair(encode(bytes), decode(encoded)),
+        ~expected = Pair(encoded, Some(bytes))
+    )
+
+
+fun vectors() =
+    Table.each(
+        [ Pair("", "")
+        , Pair("f", "Zg==")
+        , Pair("fo", "Zm8=")
+        , Pair("foo", "Zm9v")
+        , Pair("foob", "Zm9vYg==")
+        , Pair("fooba", "Zm9vYmE=")
+        , Pair("foobar", "Zm9vYmFy")
+        ],
+        fn (row) ->
+            let
+                Pair(plain, encoded) = row
+            in
+            check(Bytes.from_string(plain), encoded)
+    )
+
+
+fun binary() =
+    match Bytes.from_list([0, 255, 128, 255, 255]) with
+    | Some(bytes) -> check(bytes, "AP+A//8=")
+    | None -> Test.Fail("expected valid bytes")
+    end
+
+
+fun invalid() =
+    Table.each(
+        ["=", "Zg", "Zg==\n", "Zm9v====", "Zg==AAAA", "Zh==", "Zm9=", "AA-_"],
+        fn (text) -> Test.equal(decode(text), ~expected = None)
+    )

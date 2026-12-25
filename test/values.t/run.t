@@ -453,6 +453,52 @@ is not on its own.
   > '
   true true false true
 
+A binary result prints its size and a short preview, not text or raw output.
+Passing it through a JavaScript caller doesn't expose writable storage.
+
+  $ cat > bytes.nite <<'EOF'
+  > fun first(bytes) = Bytes.at(bytes, ~index = 0)
+  > fun prefix(bytes) = Bytes.take(bytes, ~count = 2)
+  > fun compact(part) = Bytes.concat([part])
+  > main = Bytes.from_string(String.repeat("é", ~times = 32768))
+  > EOF
+  $ midnite check bytes.nite
+  fun first(bytes : Bytes) : Option<Int>
+  fun prefix(bytes : Bytes) : Bytes
+  fun compact(part : Bytes) : Bytes
+  main : Bytes
+  $ midnite run bytes.nite
+  <65536 bytes: C3 A9 C3 A9 C3 A9 C3 A9 C3 A9 C3 A9 C3 A9 C3 A9 …>
+  $ midnite build bytes.nite
+  Compiled bytes.nite to bytes.mjs
+  $ node --input-type=module -e '
+  > import { main, first, prefix } from "./bytes.mjs";
+  > const part = prefix(main);
+  > const exposed = Reflect.ownKeys(part).some(key =>
+  >   ArrayBuffer.isView(part[key]) || part[key] instanceof ArrayBuffer);
+  > console.log(exposed, Reflect.set(part, 0, 0), first(part).$0, first(main).$0);
+  > '
+  false false 195n 195n
+
+A slice shares storage, but concatenating it on its own keeps just its bytes.
+Measure the buffer at the decoder rather than depending on when Node runs GC.
+
+  $ node --input-type=module -e '
+  > globalThis.TextDecoder = class extends TextDecoder {
+  >   decode(view) {
+  >     console.log(view.byteLength, view.buffer.byteLength);
+  >     return super.decode(view);
+  >   }
+  > };
+  > const { main, prefix, compact } = await import("./bytes.mjs");
+  > const { to_string } = await import("./midnite/Bytes.mjs");
+  > const part = prefix(main);
+  > to_string(part);
+  > to_string(compact(part));
+  > '
+  2 65536
+  2 2
+
 A function can compare values of a type that it leaves open. What it needs of
 that type is a constraint, written in a `where` clause or inferred, and
 `check` prints it either way.

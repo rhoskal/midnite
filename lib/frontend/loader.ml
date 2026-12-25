@@ -39,6 +39,7 @@ let reserved =
     "Bool";
     "List";
     "Char";
+    "Bytes";
     "Option";
     "Result";
     "Pair";
@@ -72,6 +73,7 @@ let defaults =
     ("Float", []);
     ("String", []);
     ("Char", []);
+    ("Bytes", []);
     ("List", []);
     ("Option", [ "Option" ]);
     ("Result", [ "Result" ]);

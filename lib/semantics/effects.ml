@@ -196,7 +196,7 @@ let rec mentioned ty =
       let here = match call with Uses (groups, _) -> groups | Row _ -> [] in
       here @ List.concat_map mentioned params @ mentioned result
   | Named (_, args) -> List.concat_map mentioned args
-  | Variable _ | Int | Float | Char | String -> []
+  | Variable _ | Int | Float | Char | String | Bytes -> []
 
 let groups scheme =
   let labels (_, bounds) =
@@ -255,7 +255,7 @@ let boundary scope ty =
           visit ~invariant:(invariant || not (scope.covariant name i)) positive
         in
         Named (name, List.mapi argument arguments)
-    | (Variable _ | Int | Float | Char | String) as ty -> ty
+    | (Variable _ | Int | Float | Char | String | Bytes) as ty -> ty
   in
   let ty = visit ~invariant:false true ty in
   { (plain ty) with inputs = List.rev !inputs; outputs = List.rev !outputs }
@@ -403,7 +403,7 @@ let with_requirements groups ty =
         in
         Function (List.map write params, call, write result)
     | Named (name, arguments) -> Named (name, List.map write arguments)
-    | (Variable _ | Int | Float | Char | String) as ty -> ty
+    | (Variable _ | Int | Float | Char | String | Bytes) as ty -> ty
   in
   write ty
 

@@ -1,4 +1,4 @@
-module TraceTest exposing (events, extra, text, shorter, shared, message, ok)
+module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, message, ok)
 
 import Test
 import Trace
@@ -17,6 +17,17 @@ fun text() =
     ~expected = Pair(Trace.token(2), prefix <> "🍎"))
 
 fun shorter() = Test.equal(prefix, ~expected = prefix <> "done")
+
+fun binary() = Test.equal(Bytes.from_list([0, 254]), ~expected = Bytes.from_list([0, 255]))
+
+# Skip equal but independently built data. The first mismatch is well
+# beyond the preview and the offset counts bytes, not characters.
+fun byte() =
+  Test.equal([Bytes.from_string(prefix), Bytes.from_string(prefix <> "a")],
+    ~expected = [Bytes.from_string(prefix), Bytes.from_string(prefix <> "b")])
+
+fun longer() =
+  Test.equal(Bytes.from_string(prefix <> "\u{0}"), ~expected = Bytes.from_string(prefix))
 
 # Equality stops at the outer constructor. Don't expand the whole tree to print it.
 fun shared() = Test.equal(Trace.tree(20), ~expected = Trace.Tip)

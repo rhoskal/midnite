@@ -26,6 +26,7 @@ type ty =
   | Float
   | String
   | Char
+  | Bytes
   | Data of string * ty list
   | Variable of variable
   | Arrow of ty list * Requirements.group list * ty

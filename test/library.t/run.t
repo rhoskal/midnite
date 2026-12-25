@@ -420,7 +420,7 @@ told `List.at`.
    1 | main = length([1, 2, 3])
      |        ^^^^^^
   
-  hint: `List` and `String` each expose a `length`: write `List.length` or `String.length`
+  hint: `Bytes`, `List` and `String` each expose a `length`: write `Bytes.length`, `List.length` or `String.length`
   
   midnite: could not compile library/length.nite
   [123]
@@ -430,7 +430,7 @@ told `List.at`.
    3 | main = letters[1]
      |               ^
   
-  hint: use `List.at(letters, ~index = 1)` for a list or `String.at` for text. The first index is 0; an invalid index gives `None`
+  hint: use `List.at(letters, ~index = 1)` for a list, `String.at` for text or `Bytes.at` for bytes. The first index is 0; an invalid index gives `None`
   
   midnite: could not compile library/position.nite
   [123]

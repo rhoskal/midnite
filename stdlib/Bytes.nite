@@ -1,0 +1,193 @@
+## Immutable binary data. Each byte is an `Int` from 0 through 255.
+##
+## Lengths and positions count bytes, not characters. Two sequences are
+## equal when they have the same bytes in the same order. `Bytes` has no
+## ordering. Use `from_string` and `to_string` for UTF-8 text.
+module Bytes exposing
+    ( at
+    , concat
+    , drop
+    , empty
+    , from_list
+    , from_string
+    , length
+    , take
+    , to_list
+    , to_string
+    )
+
+import Option exposing (Option(..))
+
+
+## A sequence with no bytes.
+##
+## ```
+## Bytes.empty() |> Bytes.length() == 0
+## ```
+fun empty() : Bytes =
+    join([])
+
+
+## The number of bytes.
+##
+## ```
+## Bytes.from_string("é") |> Bytes.length() == 2
+## ```
+foreign fun length(bytes : Bytes) : Int
+
+
+## The bytes in order, or `None` if any number is outside 0 through 255.
+##
+## ```
+## Bytes.from_list([0, 128, 255]) |> Option.map(Bytes.to_list) == Some([0, 128, 255])
+## Bytes.from_list([]) == Some(Bytes.empty())
+## Bytes.from_list([-1]) == None
+## Bytes.from_list([256]) == None
+## ```
+fun from_list(octets : List<Int>) : Option<Bytes> =
+    let
+        fun check(rest, ~size) =
+            match rest with
+            | [] -> Some(pack(octets, ~size))
+            | n :: tail ->
+                if n < 0 or n > 255 then
+                    None
+                else
+                    check(tail, ~size = size + 1)
+            end
+    in
+    check(octets, ~size = 0)
+
+
+# Only after checking every Int and counting the bytes can we pack them.
+foreign fun pack(octets : List<Int>, ~size : Int) : Bytes
+
+
+## Each byte as an `Int`, in order.
+##
+## ```
+## Bytes.from_string("Hi") |> Bytes.to_list() == [72, 105]
+## Bytes.empty() |> Bytes.to_list() == []
+## ```
+fun to_list(bytes : Bytes) : List<Int> =
+    let
+        fun collect(remaining, ~taken) =
+            if remaining == 0 then
+                taken
+            else
+                let
+                    index = remaining - 1
+                in
+                collect(index, ~taken = read(bytes, ~index) :: taken)
+    in
+    length(bytes)
+    |> collect(~taken = [])
+
+
+## The byte at a position counted from 0, or `None` if there is no such byte.
+##
+## ```
+## Bytes.from_string("é") |> Bytes.at(~index = 1) == Some(0xA9)
+## Bytes.from_string("é") |> Bytes.at(~index = 2) == None
+## Bytes.empty() |> Bytes.at(~index = 0) == None
+## ```
+fun at(bytes : Bytes, ~index : Int) : Option<Int> =
+    if index < 0 or index >= length(bytes) then
+        None
+    else
+        Some(read(bytes, ~index))
+
+
+# The index is in bounds.
+foreign fun read(bytes : Bytes, ~index : Int) : Int
+
+
+## The first `count` bytes. A count of 0 or less takes nothing, and a
+## count larger than the length takes everything.
+##
+## A slice can keep the whole input in memory. Use `Bytes.concat([part])`
+## to keep just the slice.
+##
+## ```
+## Bytes.from_string("abc") |> Bytes.take(~count = 2) == Bytes.from_string("ab")
+## Bytes.from_string("abc") |> Bytes.take(~count = -1) == Bytes.empty()
+## ```
+fun take(bytes : Bytes, ~count : Int) : Bytes =
+    if count <= 0 then
+        empty()
+    else if count >= length(bytes) then
+        bytes
+    else
+        slice(bytes, ~from = 0, ~until = count)
+
+
+## What follows the first `count` bytes. A count of 0 or less drops
+## nothing, and a count larger than the length drops everything.
+##
+## A slice can keep the whole input in memory. Use `Bytes.concat([part])`
+## to keep just the slice.
+##
+## ```
+## Bytes.from_string("abc") |> Bytes.drop(~count = 2) == Bytes.from_string("c")
+## Bytes.from_string("abc") |> Bytes.drop(~count = 4) == Bytes.empty()
+## ```
+fun drop(bytes : Bytes, ~count : Int) : Bytes =
+    let
+        size = length(bytes)
+    in
+    if count <= 0 then
+        bytes
+    else if count >= size then
+        empty()
+    else
+        slice(bytes, ~from = count, ~until = size)
+
+
+# Both ends are in bounds. Include `from` and exclude `until`.
+foreign fun slice(bytes : Bytes, ~from : Int, ~until : Int) : Bytes
+
+
+## Join the parts in order. Pass all the parts at once rather than
+## repeatedly joining a growing sequence to the next part.
+##
+## Even for a single slice, the result doesn't keep the rest of the
+## original sequence in memory.
+##
+## ```
+## Bytes.concat([]) == Bytes.empty()
+## Bytes.concat([Bytes.from_string("a"), Bytes.empty(), Bytes.from_string("b")])
+##   == Bytes.from_string("ab")
+## ```
+fun concat(parts : List<Bytes>) : Bytes =
+    join(parts)
+
+
+foreign fun join(parts : List<Bytes>) : Bytes
+
+
+## Encode the text as UTF-8, without adding a byte order mark or
+## normalising the characters.
+##
+## ```
+## Bytes.from_string("é") |> Bytes.to_list() == [0xC3, 0xA9]
+## Bytes.from_string("e\u{301}") |> Bytes.to_list() == [0x65, 0xCC, 0x81]
+## ```
+fun from_string(text : String) : Bytes =
+    encode_utf8(text)
+
+
+foreign fun encode_utf8(text : String) : Bytes
+
+
+## Decode UTF-8, keeping every character, including an initial U+FEFF
+## and any NULs. Invalid or incomplete UTF-8 gives `None`.
+##
+## ```
+## Bytes.from_string("\u{FEFF}a\u{0}b") |> Bytes.to_string() == Some("\u{FEFF}a\u{0}b")
+## Bytes.from_string("é") |> Bytes.take(~count = 1) |> Bytes.to_string() == None
+## ```
+fun to_string(bytes : Bytes) : Option<String> =
+    decode_utf8(bytes, Some, ~invalid = None)
+
+
+foreign fun decode_utf8(bytes : Bytes, decoded : (String) -> a, ~invalid : a) : a

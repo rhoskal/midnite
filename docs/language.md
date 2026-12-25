@@ -32,10 +32,10 @@ In the compiler repository, use `just run` in place of `midnite`.
   [Declarations](#declarations) · [Named arguments](#named-arguments) ·
   [Expressions](#expressions) · [Functions as values](#functions-as-values) ·
   [Operators](#operators) · [Pipes](#the-pipe-operator)
-- **Data:** [Types and literals](#types-and-literals) · [Type declarations](#type-declarations) ·
-  [Fields](#fields) · [Pattern matching](#pattern-matching) ·
-  [Fallible bindings](#fallible-bindings) · [Type inference](#type-inference) ·
-  [Constraints](#constraints)
+- **Data:** [Types and literals](#types-and-literals) · [Bytes](#bytes) ·
+  [Type declarations](#type-declarations) · [Fields](#fields) ·
+  [Pattern matching](#pattern-matching) · [Fallible bindings](#fallible-bindings) ·
+  [Type inference](#type-inference) · [Constraints](#constraints)
 - **Organising a program:** [Modules](#modules) · [Standard library](#the-standard-library) ·
   [Dates and timestamps](#dates-and-timestamps) · [Named time zones](#named-time-zones) ·
   [JSON](#json) · [Tests](#tests) · [Doc comments](#doc-comments) · [Running examples](#running-the-examples)
@@ -210,8 +210,9 @@ A file without a header is a **script**. It must define `main` as a value,
 not a function. `midnite run` prints that value unless it's a [command-line
 program](#command-line-programs). A `String` prints as plain text. Inside
 another value it keeps its quotes and escapes, as in `["a", "two\nlines"]`.
-Constructors print with their data, including field names. A function inside
-a value prints as `<function>`.
+[Binary data](#bytes) prints as a byte count and a short hexadecimal preview,
+not raw output. Constructors print with their data, including field names.
+A function inside a value prints as `<function>`.
 
 ### Predicates
 
@@ -358,6 +359,7 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 | `Bool` | `True`, `False` |
 | `String` | `"hello"`, `""`, `"a\nb"` |
 | `Char` | `'a'`, `'\n'`, `'\u{1F600}'` |
+| `Bytes` | `Bytes.empty()`, `Bytes.from_string("hello")` |
 | `List<a>` | `[1, 2, 3]`, `[]` |
 
 ### Numbers
@@ -458,6 +460,26 @@ Scalar values range from `0` to `0x10FFFF` excluding `0xD800` through
 See [`Char`](library/Char.md) for conversions
 and character tests. The [definition of `whitespace?`](../stdlib/Char.nite)
 lists the exact characters that `String.trim` removes at either end.
+
+### Bytes
+
+[`Bytes`](library/Bytes.md) is an immutable sequence of bytes, distinct from
+`String` and `List<Int>`. `Bytes.from_list` gives `Some(bytes)` if every `Int`
+is between `0` and `255` inclusive, and `None` otherwise. `Bytes.to_list`
+gives the integers back in order. Two sequences are equal if they have the
+same length and the same byte at every position. `Bytes` supports
+[`Eq`](#constraints), not `Comparable`.
+
+`Bytes.from_string` encodes UTF-8. `Bytes.to_string` returns `Some(text)`
+only for valid UTF-8. Neither conversion normalises text, adds or removes a
+byte order mark, or treats a NUL as the end of the text.
+
+`Bytes.length` counts bytes. `Bytes.at(bytes, ~index)` counts from zero
+and gives `None` outside the sequence. `Bytes.take` and `Bytes.drop` clamp
+the count between zero and the length. They can split one character:
+`Bytes.from_string("é")` has two bytes, `0xC3` and `0xA9`.
+Decoding either half gives `None`, not a replacement character. Join the
+parts with `Bytes.concat([first, second])` before decoding.
 
 ### Lists
 
@@ -1050,13 +1072,14 @@ launch it.
 The compiler includes the [standard library](library/index.md). Its reference
 has the signatures, examples and edge cases for each function. Look in the
 module of the data you start with: `String.to_list(text)` goes one way and
-`List.to_string(chars)` the other. The signature shows exactly which
+`List.to_string(chars)` the other. For [binary data](#bytes), both directions
+are in `Bytes`. The signature shows exactly which
 [arguments to name](#named-arguments), as in `List.fold(numbers, add, ~initial = 0)`.
 
 ### Names in scope without an import
 
-- `Int`, `Float`, `String`, `Char`, `List` and `Bool` (with `True` and `False`)
-  are built in. The first five also have [library modules](library/index.md).
+- `Int`, `Float`, `String`, `Char`, `Bytes`, `List` and `Bool` (with `True`
+  and `False`) are built in. All but `Bool` have [library modules](library/index.md).
 - [`Option<a>`](library/Option.md) gives `Some(value)` or `None`.
   [`Result<value, error>`](library/Result.md) gives `Ok(value)` or `Err(error)`.
 - [`Pair<a, b>`](library/Pair.md) holds two values, as in `Pair(3, "three")`.
@@ -1906,10 +1929,11 @@ expected: "complete"
 actual:   "skipped"
 ```
 
-List and character indices start at zero, as in `List.at` and `String.at`.
-Constructor arguments are numbered from one. `…` marks omitted text or
-parts of a value. The search is bounded, so a very large or deep value
-may show only its outer shape. Long failure messages are shortened too.
+List, character and byte indices start at zero, as in `List.at`, `String.at`
+and `Bytes.at`. Constructor arguments are numbered from one. `…` marks
+omitted text or parts of a value. The search is bounded, so a very large or
+deep value may show only its outer shape. Long failure messages are
+shortened too.
 
 Values opaque to the test appear by type, not by constructor. To see
 why two durations differ, for instance, compare their public millisecond
@@ -2092,7 +2116,7 @@ separate jobs or skip [cleanup](#waiting-and-cancellation).
 
 Floating-point arithmetic itself doesn't trap: `1.0 /. 0.0` is `Infinity`
 and `0.0 /. 0.0` is `NaN`. A program can also exhaust memory, the stack or
-the backend's maximum string length.
+the backend's maximum length for a `String` or `Bytes` value.
 
 ## JavaScript output
 
@@ -2112,6 +2136,7 @@ functions, constructors and operations its header makes public. An exported
 | `Int` | In-range `bigint`, even for small integers, arguments inside data and callback results |
 | `Float`, `Char` | `number` (a Unicode scalar number for `Char`) |
 | `Bool`, `String` | Boolean, string of whole Unicode characters |
+| `Bytes` | Opaque value. Pass it between Midnite functions from the same build; use `Bytes` in Midnite to construct or inspect it. |
 | Constructor | Use the exported value or call the constructor with data in declaration order. The tag is `$`, the parts `$0`, `$1`, … |
 | List | Linked cells tagged `"::"` ending in `"[]"`, not a JavaScript array |
 

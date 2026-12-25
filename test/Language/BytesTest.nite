@@ -1,0 +1,90 @@
+module Language.BytesTest exposing
+    ( contents
+    , custom_constraint
+    , shared_record
+    )
+
+import Support.Table as Table
+import Test
+
+
+type Packet = Packet(payload : Bytes)
+
+
+fun same?(left : a, right : a) : Bool where a : Eq =
+    left == right
+
+
+# Compare independently built values both ways. A proper prefix is not
+# equal even if every byte of the shorter operand matches.
+fun contents() =
+    let
+        fun check(input) =
+            let
+                Pair(xs, ys) = input
+                equal = xs == ys
+            in
+            match Pair(Bytes.from_list(xs), Bytes.from_list(ys)) with
+            | Pair(Some(left), Some(right)) ->
+                let
+                    a = [Packet(payload = left)]
+                    b = [Packet(payload = right)]
+                in
+                [ left == right
+                , right /= left
+                , same?(left, right)
+                , same?(right, left)
+                , a == b
+                , b /= a
+                ]
+                |> Test.equal(
+                    ~expected = [equal, not equal, equal, equal, equal, not equal]
+                )
+            | _ -> Test.Fail("expected valid bytes")
+            end
+    in
+    Table.each(
+        [ Pair([], [])
+        , Pair([], [0])
+        , Pair([0, 128, 255], [0, 128, 255])
+        , Pair([1, 2], [1, 3])
+        , Pair([1, 2], [1, 2, 3])
+        , Pair([255, 0], [0, 255])
+        ],
+        check
+    )
+
+
+constraint Measured<a> =
+    fun byte_count(value : a) : Int
+end
+
+
+implement Measured for Bytes = count_bytes
+
+
+implement Measured for List<a> where a : Measured = count_parts
+
+
+fun count_bytes(bytes) =
+    Bytes.length(bytes)
+
+
+fun count_parts(parts) =
+    List.fold(parts, fn (total, part) -> total + byte_count(part), ~initial = 0)
+
+
+fun custom_constraint() =
+    let
+        bytes = Bytes.from_string("é")
+    in
+    [byte_count(bytes), byte_count([bytes, Bytes.from_string("!")])]
+    |> Test.equal(~expected = [2, 3])
+
+
+# Sharing byte storage must not shortcut equality of the enclosing value.
+fun shared_record() =
+    let
+        value = Pair(Bytes.empty(), 0.0 /. 0.0)
+    in
+    Test.equal(value == value, ~expected = False)

@@ -1,0 +1,201 @@
+module Library.BytesTest exposing
+    ( all_octets
+    , empty
+    , indices
+    , invalid_octets
+    , invalid_utf8
+    , many_parts
+    , overlapping_slices
+    , slices
+    , split_character
+    , utf8
+    )
+
+import Support.Table as Table
+import Test
+
+
+low = -9223372036854775808
+
+
+high = 9223372036854775807
+
+
+fun empty() =
+    let
+        nothing = Bytes.empty()
+    in
+    Table.each(
+        [ Bytes.from_list([])
+        , Some(Bytes.from_string(""))
+        , Some(Bytes.take(nothing, ~count = high))
+        , Some(Bytes.drop(nothing, ~count = low))
+        , Some(Bytes.concat([]))
+        , Some(Bytes.concat([nothing, nothing]))
+        ],
+        fn (value) -> Test.equal(value, ~expected = Some(nothing))
+    )
+
+
+fun all_octets() =
+    let
+        octets = List.range(~from = 0, ~through = 255)
+    in
+    match Bytes.from_list(octets) with
+    | None -> Test.Fail("all integers from 0 through 255 are bytes")
+    | Some(bytes) ->
+        let
+            indexed = List.map(octets, fn (index) -> Bytes.at(bytes, ~index))
+        in
+        Test.equal(
+            Pair(Bytes.length(bytes), Pair(Bytes.to_list(bytes), indexed)),
+            ~expected = Pair(256, Pair(octets, List.map(octets, Some)))
+        )
+    end
+
+
+fun invalid_octets() =
+    Table.each(
+        [low, -256, -1, 256, 257, 0x1_0000_0000, 9007199254740993, high],
+        fn (n) -> Test.equal(Bytes.from_list([0, n, 255]), ~expected = None)
+    )
+
+
+fun indices() =
+    let
+        bytes = Bytes.from_string("\u{0}é")
+    in
+    Table.examples(
+        [ Pair(low, None)
+        , Pair(-1, None)
+        , Pair(0, Some(0))
+        , Pair(1, Some(0xC3))
+        , Pair(2, Some(0xA9))
+        , Pair(3, None)
+        , Pair(0x1_0000_0000, None)
+        , Pair(high, None)
+        ],
+        fn (index) -> Bytes.at(bytes, ~index)
+    )
+
+
+fun slices() =
+    let
+        bytes = Bytes.from_string("aé😀")
+        octets = Bytes.to_list(bytes)
+
+        fun check(count) =
+            let
+                prefix = Bytes.take(bytes, ~count)
+                suffix = Bytes.drop(bytes, ~count)
+            in
+            [ Bytes.to_list(prefix)
+            , Bytes.to_list(suffix)
+            , Bytes.to_list(Bytes.concat([prefix, suffix]))
+            ]
+            |> Test.equal(
+                ~expected =
+                    [List.take(octets, ~count), List.drop(octets, ~count), octets]
+            )
+    in
+    Table.each([low, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0x1_0000_0001, high], check)
+
+
+fun overlapping_slices() =
+    let
+        original = Bytes.from_string("abcde")
+        front = Bytes.take(original, ~count = 3)
+        middle =
+            Bytes.drop(original, ~count = 1)
+            |> Bytes.take(~count = 3)
+        joined = Bytes.concat([middle, Bytes.empty(), front, middle])
+    in
+    [joined, original, front, Bytes.concat([middle])]
+    |> List.map(Bytes.to_string)
+    |> Test.equal(
+        ~expected = [Some("bcdabcbcd"), Some("abcde"), Some("abc"), Some("bcd")]
+    )
+
+
+fun many_parts() =
+    let
+        part = Bytes.from_string("a\u{0}😀")
+        count = 50_000
+        parts =
+            List.range(~from = 1, ~through = count)
+            |> List.map(fn (_) -> part)
+        text = String.repeat("a\u{0}😀", ~times = count)
+    in
+    Bytes.concat(parts)
+    |> Test.equal(~expected = Bytes.from_string(text))
+
+
+fun split_character() =
+    let
+        bytes = Bytes.from_string("😀")
+        prefix = Bytes.take(bytes, ~count = 2)
+        suffix = Bytes.drop(bytes, ~count = 2)
+    in
+    [prefix, suffix, Bytes.concat([prefix, suffix])]
+    |> List.map(Bytes.to_string)
+    |> Test.equal(~expected = [None, None, Some("😀")])
+
+
+# Check both directions against the encoding, not just against each other.
+fun utf8() =
+    let
+        fun check(row) =
+            let
+                Pair(text, octets) = row
+                encoded =
+                    Bytes.from_string(text)
+                    |> Bytes.to_list()
+                decoded =
+                    Bytes.from_list(octets)
+                    |> Option.and_then(Bytes.to_string)
+            in
+            Test.equal(Pair(encoded, decoded), ~expected = Pair(octets, Some(text)))
+    in
+    Table.each(
+        [ Pair("", [])
+        , Pair("\u{FEFF}a\u{0}b", [0xEF, 0xBB, 0xBF, 97, 0, 98])
+        , Pair("é", [0xC3, 0xA9])
+        , Pair("e\u{301}", [0x65, 0xCC, 0x81])
+        , Pair("\u{7F}", [0x7F])
+        , Pair("\u{80}", [0xC2, 0x80])
+        , Pair("\u{7FF}", [0xDF, 0xBF])
+        , Pair("\u{800}", [0xE0, 0xA0, 0x80])
+        , Pair("\u{D7FF}", [0xED, 0x9F, 0xBF])
+        , Pair("\u{E000}", [0xEE, 0x80, 0x80])
+        , Pair("\u{FFFD}", [0xEF, 0xBF, 0xBD])
+        , Pair("\u{FFFF}", [0xEF, 0xBF, 0xBF])
+        , Pair("\u{10000}", [0xF0, 0x90, 0x80, 0x80])
+        , Pair("😀", [0xF0, 0x9F, 0x98, 0x80])
+        , Pair("\u{10FFFF}", [0xF4, 0x8F, 0xBF, 0xBF])
+        ],
+        check
+    )
+
+
+fun invalid_utf8() =
+    Table.each(
+        [ [0x80]
+        , [0xFF]
+        , [0xC0, 0x80]
+        , [0xE0, 0x9F, 0xBF]
+        , [0xF0, 0x8F, 0xBF, 0xBF]
+        , [0xC2]
+        , [0xE0, 0xA0]
+        , [0xF0, 0x9F, 0x98]
+        , [0xC2, 0x41]
+        , [0x61, 0x80, 0x62]
+        , [0xED, 0xA0, 0x80]
+        , [0xED, 0xBF, 0xBF]
+        , [0xF4, 0x90, 0x80, 0x80]
+        , [0xF5, 0x80, 0x80, 0x80]
+        ],
+        fn (octets) ->
+            Bytes.from_list(octets)
+            |> Option.map(Bytes.to_string)
+            |> Test.equal(~expected = Some(None))
+    )

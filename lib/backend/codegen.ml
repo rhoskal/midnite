@@ -309,6 +309,12 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
   let runtime wanted context arguments =
     Js.Call (helper context wanted, arguments)
   in
+  (* Foreign calls are inlined into their callers. Only private primitives of
+     Bytes can use this helper: a class emitted in another module would have
+     its own, incompatible private fields. *)
+  let bytes method_name context arguments =
+    Js.Call (Js.Member (helper context Runtime.Bytes, method_name), arguments)
+  in
   [
     ("Task.together", runtime Together);
     ("Task.map", runtime Map_jobs);
@@ -366,6 +372,17 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "Float.to_string",
       fun context arguments ->
         Js.Call (helper context Runtime.Float_to_string, arguments) );
+    ( "Bytes.length",
+      fun _ -> function
+        | [ value ] ->
+            Js.Call (Js.Ident "BigInt", [ Js.Member (value, "length") ])
+        | _ -> invalid_arg "Codegen: Bytes.length takes one argument" );
+    ("Bytes.pack", bytes "pack");
+    ("Bytes.read", bytes "read");
+    ("Bytes.slice", bytes "slice");
+    ("Bytes.join", bytes "join");
+    ("Bytes.encode_utf8", bytes "encode");
+    ("Bytes.decode_utf8", bytes "decode");
     ("String.contains?", search "includes" "String.contains?");
     ("String.starts_with?", search "startsWith" "String.starts_with?");
     ("String.ends_with?", search "endsWith" "String.ends_with?");
@@ -589,7 +606,7 @@ and parts context target tests (patterns : Ast.pattern list) =
 let structural (typ : Core.ty) =
   match typ with
   | Int | Float | Char | String | Data ("Bool", []) -> false
-  | Data _ | Variable _ -> true
+  | Bytes | Data _ | Variable _ -> true
   | Arrow _ -> invalid_arg "Codegen: equality of functions"
 
 let rec expression context (expr : Ast.expr) : Js.expr =
@@ -1467,6 +1484,7 @@ let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
   | Float -> Js.String "Float"
   | String -> Js.String "String"
   | Char -> Js.String "Char"
+  | Bytes -> Js.String "Bytes"
   | Named ("Bool", []) -> Js.String "Bool"
   | Function _ -> Js.String "Function"
   | Named (identifier, arguments) ->
@@ -1485,7 +1503,7 @@ let shown_types ?(hide_opaque = false)
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
     match ty with
-    | Int | Float | String | Char | Variable _ -> ()
+    | Int | Float | String | Char | Bytes | Variable _ -> ()
     | Function (parameters, _, result) ->
         List.iter reach parameters;
         reach result
@@ -1578,7 +1596,7 @@ let print_main ~entry (checked : Type_checker.program) =
         (Js.Conditional (main, Js.String "True", Js.String "False"), [])
     | Float -> (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ])
     | String -> (main, [])
-    | (Named _ | Char) as ty ->
+    | (Named _ | Char | Bytes) as ty ->
         ( Js.Call
             ( Js.Ident (Runtime.name Runtime.Show),
               [
