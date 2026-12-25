@@ -38,13 +38,13 @@ should also be the easiest to change and test.
 The compiler is written in OCaml. It currently generates JavaScript modules
 and runs programs with Node.js.
 
-1. Enter the Nix shell with `nix develop`, or let `direnv` do it automatically.
-   The shell sets up a local opam switch and installs the dependencies.
+1. Enter the development shell with `nix develop`, or copy `.envrc.example`
+   to `.envrc` and run `direnv allow`. Nix supplies OCaml 5.5, Dune, Node.js
+   and all build and test dependencies. No opam switch is needed.
 2. Build the compiler with `just build` and run the tests with `just test`.
    The [native loop experiment](docs/compiler.md#native-code) uses Dune's C
    compiler (Clang or GCC).
 
-To refresh dependencies, run `opam update` followed by `just install`.
 The shell puts the built `midnite` on your `PATH`. From the repository
 root, use `just run` in place of `midnite` to rebuild as needed. See the
 language reference for [command-line programs](docs/language.md#command-line-programs)
@@ -64,6 +64,18 @@ and [file permissions](docs/language.md#files-and-permissions).
 - `just run test test/testing.t --verbose` runs the [sample timer's tests](test/testing.t/test/Integration/CommandTest.nite).
 - `just run test test/http.t` tests the [reservations API](test/http.t/src/Reservations.nite).
   `just run run test/http.t/src/Main.nite --allow-listen=127.0.0.1:8080` serves it on loopback.
+
+### Nix package
+
+You can use the compiler without entering the development shell. Run
+`nix run . -- --help` or build `result/bin/midnite` with `nix build`.
+The packaged compiler brings its own Node.js runtime. `nix flake check`
+builds the package and runs the test suite.
+
+`flake.lock` pins the toolchain and libraries. To update them, run
+`nix flake update` and check the new versions with `nix flake check`.
+When adding a dependency, update `dune-project` and `nix/default.nix`;
+Dune generates `midnite.opam` for builds outside Nix.
 
 ### Editor setup
 

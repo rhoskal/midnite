@@ -1,88 +1,64 @@
 {
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+  description = "The Midnite compiler";
+
+  inputs = {
+    nix-ocaml.url = "github:nix-ocaml/nix-overlays";
+    nixpkgs.follows = "nix-ocaml/nixpkgs";
+  };
 
   outputs =
-    { self, nixpkgs }:
+    {
+      self,
+      nixpkgs,
+      nix-ocaml,
+    }:
     let
-      supportedSystems = [
-        "x86_64-darwin"
-        "x86_64-linux"
+      systems = [
         "aarch64-darwin"
         "aarch64-linux"
+        "x86_64-linux"
       ];
 
-      forEachSupportedSystem =
+      forEachSystem =
         f:
-        nixpkgs.lib.genAttrs supportedSystems (
+        nixpkgs.lib.genAttrs systems (
           system:
           f {
-            pkgs = import nixpkgs { inherit system; };
+            inherit system;
+            pkgs = nixpkgs.legacyPackages.${system};
+            ocamlPackages = nix-ocaml.legacyPackages.${system}.ocaml-ng.ocamlPackages_5_5;
           }
         );
     in
     {
-      devShells = forEachSupportedSystem (
-        { pkgs }:
+      packages = forEachSystem (
+        { pkgs, ocamlPackages, ... }:
         {
-          default = pkgs.mkShellNoCC {
-            packages =
-              with pkgs;
-              [
-                just
-                nixd
-                nixfmt
-                nodejs
-                ocaml
-                ocamlformat
-                opam
-              ]
-              ++ (with pkgs.ocamlPackages; [
-                dune_3
-                odoc
-              ])
-              ++ (
-                if stdenv.hostPlatform.isLinux then
-                  [
-                    inotify-tools
-                    libnotify
-                  ]
-                else if stdenv.hostPlatform.isDarwin then
-                  [
-                    terminal-notifier
-                    apple-sdk
-                  ]
-                else
-                  [ ]
-              );
+          default = pkgs.callPackage ./nix { inherit ocamlPackages; };
+        }
+      );
 
-            shellHook = ''
-              mkdir -p .nix-opam
+      checks = forEachSystem (
+        { system, ... }:
+        {
+          midnite = self.packages.${system}.default.override { doCheck = true; };
+        }
+      );
 
-              export LC_ALL=en_US.UTF-8
-              export OPAMROOT=$(pwd)/.nix-opam
-              export PATH="$(pwd)/_build/install/default/bin:$PATH"
-
-              # One-time initialization (idempotent)
-              if [ ! -f "$OPAMROOT/config" ]; then
-                opam init --no-setup --bare -y --root "$OPAMROOT"
-              fi
-
-              # Create/activate a local switch using the same OCaml version as Nix provides
-              if ! opam switch list --short | grep -q "^default$"; then
-                opam switch create default "$(ocamlc -vnum)" -y
-              fi
-
-              # Activate the opam environment
-              eval $(opam env)
-
-              # Install project dependencies, including test dependencies
-              opam install --deps-only --with-test . -y
-
-              # Install common dev tools
-              opam install utop ocaml-lsp-server -y
-            '';
+      devShells = forEachSystem (
+        {
+          pkgs,
+          ocamlPackages,
+          system,
+        }:
+        {
+          default = import ./nix/shell.nix {
+            inherit pkgs ocamlPackages;
+            midnite = self.checks.${system}.midnite;
           };
         }
       );
+
+      formatter = forEachSystem ({ pkgs, ... }: pkgs.nixfmt);
     };
 }

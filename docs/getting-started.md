@@ -9,35 +9,23 @@ you, we'll start by separating two small jobs: **choosing the words** and
 
 ## Get the compiler
 
-If you already have `midnite` and `node` on your `PATH`, [skip to the
-project](#say-hello).
+If you already have Midnite, [skip to the project](#say-hello).
 
-For now, build Midnite from source. You'll need Git and [Nix](https://nixos.org/download/)
-on macOS or Linux. In a terminal, go to the directory where you keep your
-projects and run:
+With [Nix](https://nixos.org/download/) on Linux or a Mac with Apple silicon,
+open a terminal in the directory where you keep your projects and run:
 
 ```sh
-git clone https://github.com/rhoskal/midnite.git
-cd midnite
-nix develop
+nix shell github:rhoskal/midnite
 ```
 
 If Nix says experimental features are disabled, use
-`nix --extra-experimental-features 'nix-command flakes' develop` instead.
-The first time, the shell downloads and builds development tools. This can
-take longer than the rest of the tutorial. Once you get a prompt again:
+`nix --extra-experimental-features 'nix-command flakes' shell github:rhoskal/midnite`
+instead. The first build can take a while. Once you get a prompt again,
+run `midnite --version` to check that the compiler is ready.
 
-```sh
-just build
-midnite --version
-node --version
-cd ..
-```
-
-You should see two version numbers. Midnite compiles to JavaScript and
-uses Node.js to run programs and tests. **Stay in this shell.** It makes
-both commands available outside the compiler repository, not system-wide.
-In a new terminal, run `nix develop` in the `midnite` checkout again.
+**Stay in this shell.** It makes `midnite` available here, not system-wide.
+The package includes the Node.js runtime Midnite uses to run programs and
+tests. In a new terminal, run the same `nix shell` command again.
 
 ## Say hello
 

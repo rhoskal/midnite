@@ -456,13 +456,20 @@ let edit () =
 
 let edit_failures () =
   let path = "in/one" in
-  List.iter
-    (fun mode ->
-      Unix.chmod path mode;
-      let source = Edit.read path in
-      refused (fun () -> Edit.with_staged source "no" Edit.publish);
-      clean "in" [ "one" ])
-    [ 0o400; 0o4700 ];
+  let check_protected () =
+    let source = Edit.read path in
+    refused (fun () -> Edit.with_staged source "no" Edit.publish);
+    clean "in" [ "one" ]
+  in
+  Unix.chmod path 0o400;
+  check_protected ();
+  (* Always exercise special permissions with the sticky bit. Build sandboxes
+     can reject setuid or silently clear it. *)
+  Unix.chmod path 0o1700;
+  check_protected ();
+  (match Unix.chmod path 0o4700 with
+  | () -> if (Unix.stat path).st_perm land 0o4000 <> 0 then check_protected ()
+  | exception Unix.Unix_error (EPERM, _, _) -> ());
   Unix.chmod path 0o600;
   let source = Edit.read path in
   (try Edit.with_staged source "no" (fun _ -> raise Exit) with Exit -> ());

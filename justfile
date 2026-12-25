@@ -14,10 +14,6 @@ build:
 clean:
     dune clean
 
-# Install project dependencies, including test dependencies
-install:
-    opam install . --deps-only --with-test --yes
-
 # Run the midnite compiler (e.g. `just run --help`)
 run *args:
     dune exec -- midnite "$@"
