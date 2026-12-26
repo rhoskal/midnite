@@ -52,3 +52,11 @@ Compare long lists and recursive chains of queues on the default stack.
   Compiled large.nite to out/large.mjs
   $ node --input-type=module -e 'import { main } from "./out/large.mjs"; console.log(main);'
   true
+
+The last field can go through Option, Pair, a mutual recursion, or a
+change of evidence. Don't rely on the larger stack of midnite run.
+
+  $ midnite build tails.nite -o tails/main.mjs
+  Compiled tails.nite to tails/main.mjs
+  $ node --input-type=module -e 'import { main } from "./tails/main.mjs"; console.log(main);'
+  true

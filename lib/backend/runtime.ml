@@ -12,6 +12,7 @@ type helper =
   | Equal_scalar
   | Equal_bytes
   | Equal_list
+  | Equal_tail
   | Empty
   | Cons
   | List
@@ -66,7 +67,7 @@ type helper =
 let all =
   [
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
-    Equal; Equal_scalar; Equal_bytes; Equal_list; Empty; Cons; List; Append; Bytes;
+    Equal; Equal_scalar; Equal_bytes; Equal_list; Equal_tail; Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
@@ -92,6 +93,7 @@ let name helper =
   | Equal_scalar -> "$equal_scalar"
   | Equal_bytes -> "$equal_bytes"
   | Equal_list -> "$equal_list"
+  | Equal_tail -> "$equal_tail"
   | Empty -> "$empty"
   | Cons -> "$cons"
   | List -> "$list"
@@ -167,9 +169,9 @@ let requires helper =
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
-  | Equal_scalar | Equal_bytes | Equal_list | Empty | Cons | Bytes | Length
-  | Offset | Unescape | Space | Case_map | Is_float | Compare | Perform | Step
-  | Relation | Together | Race | Pause | Delay | Line_reader ->
+  | Equal_scalar | Equal_bytes | Equal_list | Equal_tail | Empty | Cons | Bytes
+  | Length | Offset | Unescape | Space | Case_map | Is_float | Compare | Perform
+  | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -286,6 +288,25 @@ let source helper =
     b = b.$1;
   }
   return a.$ === b.$;
+}
+|}
+  | Equal_tail ->
+      (* Only the final field inherits [turn]. Earlier fields must return a
+         Bool before their caller can decide whether to keep going. Reuse one
+         pair of slots, even when the next comparison lives in another file.
+         Keep the common single call (e.g. Option<Int>) outside the loop. *)
+      {|function $equal_tail(turn, equal, a, b) {
+  if (turn !== undefined) {
+    turn.a = a;
+    turn.b = b;
+    return equal;
+  }
+  turn = { a, b };
+  let result = equal(a, b, turn);
+  while (typeof result === "function") {
+    result = result(turn.a, turn.b, turn);
+  }
+  return result;
 }
 |}
   | Equal ->

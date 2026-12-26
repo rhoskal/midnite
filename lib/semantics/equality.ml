@@ -1,12 +1,28 @@
 open Frontend
 
-type branch = { tag : string; parts : Evidence.argument list }
+type fields =
+  | Same
+  | Check of Evidence.argument * fields
+  | Tail of Evidence.argument
+  | Recur
+
+type branch = { tag : string; fields : fields }
 
 type t = {
   instance : Evidence.instance;
   parameters : int list;
   branches : branch list;
 }
+
+let iter_evidence visit eq =
+  let rec fields = function
+    | Same | Recur -> ()
+    | Check (arg, rest) ->
+        visit arg;
+        fields rest
+    | Tail arg -> visit arg
+  in
+  List.iter (fun branch -> fields branch.fields) eq.branches
 
 type pending = {
   instances : Evidence.instances;
@@ -62,8 +78,23 @@ let bindings pending =
 
 let resolve pending ~mention =
   let evidence = Evidence.resolve pending.requests pending.instances ~mention in
-  let branch (tag, use) = { tag; parts = Evidence.arguments evidence use } in
-  List.map
-    (fun (instance, parameters, branches) ->
-      { instance; parameters; branches = List.map branch branches })
-    pending.providers
+  let plan ((instance : Evidence.instance), parameters, branches) =
+    let self =
+      Evidence.Provided
+        {
+          from_module = None;
+          provider = instance.provider;
+          arguments = List.map (fun id -> Evidence.Bound id) parameters;
+        }
+    in
+    let rec fields = function
+      | [] -> Same
+      | [ last ] -> if last = self then Recur else Tail last
+      | part :: rest -> Check (part, fields rest)
+    in
+    let branch (tag, use) =
+      { tag; fields = fields (Evidence.arguments evidence use) }
+    in
+    { instance; parameters; branches = List.map branch branches }
+  in
+  List.map plan pending.providers

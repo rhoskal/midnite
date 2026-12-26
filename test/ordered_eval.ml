@@ -352,20 +352,28 @@ let run (program : Type_checker.program) =
     in
     let structural (eq : Equality.t) =
       provider eq.instance.provider eq.parameters (fun env ->
-          predicate (fun left right ->
-              match (left, right) with
-              | Data (a, xs), Data (b, ys) ->
-                  a = b
-                  &&
+          let rec compare _ = function
+            | [ Data (a, xs); Data (b, ys) ] ->
+                if a <> b then bool false
+                else
                   let branch =
                     List.find
                       (fun (b : Equality.branch) -> b.tag = snd a)
                       eq.branches
                   in
-                  List.for_all2
-                    (fun arg (x, y) -> equal (evidence env arg) x y)
-                    branch.parts (List.combine xs ys)
-              | _ -> failwith "expected constructors"))
+                  fields branch.fields xs ys
+            | _ -> failwith "expected constructors"
+          and fields plan xs ys =
+            match (plan, xs, ys) with
+            | Equality.Same, [], [] -> bool true
+            | Check (arg, rest), x :: xs, y :: ys ->
+                if equal (evidence env arg) x y then fields rest xs ys
+                else bool false
+            | Tail arg, [ x ], [ y ] -> apply [] (evidence env arg) [ x; y ]
+            | Recur, [ x ], [ y ] -> compare [] [ x; y ]
+            | _ -> failwith "wrong number of fields for equality"
+          in
+          Fn compare)
     in
     List.iter structural file.equalities;
     List.iter implementation file.implementations;

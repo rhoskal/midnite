@@ -85,9 +85,10 @@ fun first_difference() =
     Test.equal(
         [ None /= Some(bad)
         , Pair(1, bad) /= Pair(2, bad)
+        , Some(Pair(Some(1), bad)) /= Some(Pair(Some(2), bad))
         , [Delayed(fn () -> 1), bad] /= [Delayed(fn () -> 2), bad]
         ],
-        ~expected = [True, True, True]
+        ~expected = [True, True, True, True]
     )
 
 

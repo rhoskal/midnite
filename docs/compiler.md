@@ -339,6 +339,11 @@ work. Don't promise a collection time or expose ownership in source types.
   needs only its current arguments; `adders` deliberately builds a list of
   functions remembering different turns. Both are loops. Only one should
   keep more data as it goes. General tail calls are a separate question.
+- In structural equality the last field determines the answer once all the
+  others match. [Following a chain of callers](../test/opaque-equality.t/tails.nite)
+  through `Frame` and `Option<Frame>` should take constant stack. Pass on
+  the selected comparison with the two fields: the type arguments can change
+  along the way. Earlier fields still have work waiting for them.
 - [Fifty thousand parked additions](../test/cli.t/tasks/long.nite) really do
   have work left. Resume them and cancel deeply nested groups without a
   machine stack frame per step. Check what remains **after** joining.

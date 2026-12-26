@@ -1,0 +1,79 @@
+import Histories exposing (direct, rest, reversed)
+
+
+fun build(n, value, wrap) =
+    if n == 0 then
+        value
+    else
+        build(n - 1, wrap(n, value), wrap)
+
+
+# Both comparisons must reach the deepest field. The second must still
+# see a mismatch there, even when the selected equality has changed.
+fun reaches_end?(make, first, same, different) =
+    let
+        left = make(first)
+    in
+    left == make(same) and left /= make(different)
+
+
+type Frame = Frame(line : Int, caller : Option<Frame>)
+
+
+fun frames(last) =
+    build(
+        200_000,
+        Frame(line = last, caller = None),
+        fn (n, caller) -> Frame(line = n, caller = Some(caller))
+    )
+
+
+type Even =
+    | End(Int)
+    | Next(Int, Odd)
+
+
+type Odd = Odd(Int, Even)
+
+
+fun mutual(last) =
+    build(50_000, End(last), fn (n, tail) -> Next(n, Odd(n, tail)))
+
+
+type Chain<a> =
+    | Empty
+    | Link(Pair<a, Chain<a>>)
+
+
+fun pairs(last) =
+    build(100_000, Link(Pair(last, Empty)), fn (n, tail) -> Link(Pair(n, tail)))
+
+
+type Alternating<a, b> =
+    | Stop
+    | Step(a, Alternating<b, a>)
+
+
+fun alternating(last) =
+    build(
+        50_000,
+        Step(0, Step(last, Stop)),
+        fn (n, tail) -> Step(n, Step(direct, tail))
+    )
+
+
+# There is no recursive type declaration here. Each turn passes a new Eq.
+fun wrapped?(x : a, y : a, n : Int) : Bool where a : Eq =
+    if n == 0 then
+        x == y
+    else
+        wrapped?(Some(x), Some(y), n - 1)
+
+
+main =
+    reaches_end?(frames, 1, 1, 2)
+        and reaches_end?(mutual, 1, 1, 2)
+        and reaches_end?(pairs, 1, 1, 2)
+        and reaches_end?(alternating, direct, rest, reversed)
+        and wrapped?(direct, rest, 100_000)
+        and not wrapped?(direct, reversed, 100_000)

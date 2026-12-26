@@ -1,16 +1,28 @@
-(** The structural [Eq] implementations of a file. Each constructor compares
-    just its own fields, using their selected implementations, not their
-    storage. Recursive references are ordinary calls to implementations. *)
+(** The structural [Eq] implementations of a file. Check the tags first. For
+    matching constructors, follow the branch for that tag, consuming fields in
+    declaration order with their selected comparisons. *)
 
 open Frontend
 
-type branch = { tag : string; parts : Evidence.argument list }
+type fields =
+  | Same  (** No fields. *)
+  | Check of Evidence.argument * fields
+      (** Stop on a mismatch; otherwise continue with the next field. *)
+  | Tail of Evidence.argument
+      (** Return the last comparison without keeping a caller. The next
+          implementation may come from a type parameter or another file. *)
+  | Recur  (** Repeat this comparison with the same evidence. *)
+
+type branch = { tag : string; fields : fields }
 
 type t = {
   instance : Evidence.instance;
   parameters : int list;
   branches : branch list;
 }
+
+val iter_evidence : (Evidence.argument -> unit) -> t -> unit
+(** Visit each field's evidence, except for [Recur] which needs none. *)
 
 type pending
 

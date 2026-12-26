@@ -1124,7 +1124,10 @@ let provider context (impl : Type_checker.implementation) =
   let args = List.map (evidence context) fn.evidence in
   let variable x = Js.Ident x in
   let callee = reference context fn.binding in
-  if List.map variable params = args then Js.Const (impl.binding, callee)
+  (* An equality in a tail transfer can receive a private loop argument.
+     Never pass that through as a general function's handler parameter. *)
+  if fn.binding.has_plain_entry && List.map variable params = args then
+    Js.Const (impl.binding, callee)
   else
     let ordinary =
       match fn.typ with
@@ -1167,7 +1170,7 @@ let needed_equalities files =
     (fun (file : Type_checker.checked) ->
       List.iter
         (fun (eq : Equality.t) ->
-          Hashtbl.add available (file.name, eq.instance.provider) eq.branches)
+          Hashtbl.add available (file.name, eq.instance.provider) eq)
         file.equalities)
     files;
   let rec visit owner (arg : Evidence.argument) =
@@ -1184,14 +1187,11 @@ let needed_equalities files =
         let key = (source, provider) in
         match Hashtbl.find_opt available key with
         | None -> ()
-        | Some branches ->
+        | Some eq ->
             let first = not (Hashtbl.mem used key) in
             if first || source <> owner then
               Hashtbl.replace used key (source <> owner);
-            if first then
-              List.iter
-                (fun (b : Equality.branch) -> List.iter (visit source) b.parts)
-                branches)
+            if first then Equality.iter_evidence (visit source) eq)
   in
   List.iter
     (fun (file : Type_checker.checked) ->
@@ -1203,34 +1203,37 @@ let structural context (eq : Equality.t) =
   let provider = eq.instance.provider in
   let a = Js.Ident "a" and b = Js.Ident "b" in
   let mismatch test = Js.If (test, [ Js.Return (Js.Bool false) ], []) in
-  let self =
-    Evidence.Provided
-      {
-        from_module = None;
-        provider;
-        arguments = List.map (fun id -> Evidence.Bound id) eq.parameters;
-      }
-  in
-  let loops = ref false in
-  let rec fields index parts =
+  let loops = ref false and transfers = ref false in
+  let rec fields index (plan : Equality.fields) =
     let x = Js.Member (a, field_at index)
     and y = Js.Member (b, field_at index) in
-    match parts with
-    | [] -> [ Js.Return (Js.Bool true) ]
-    | [ last ] when last = self ->
-        loops := true;
-        [ Js.Assign ("a", x); Js.Assign ("b", y); Js.Continue ]
-    | [ last ] -> [ Js.Return (equal context last x y) ]
-    | part :: rest ->
+    match plan with
+    | Same -> [ Js.Return (Js.Bool true) ]
+    | Check (part, rest) ->
         mismatch (Js.Unary (Js.Not, equal context part x y))
         :: fields (index + 1) rest
+    | Recur ->
+        loops := true;
+        [ Js.Assign ("a", x); Js.Assign ("b", y); Js.Continue ]
+    | Tail ((Equal _ | Elements _) as last) ->
+        [ Js.Return (equal context last x y) ]
+    | Tail last ->
+        (* The last field can lead back here even via an ordinary type
+           parameter of another module, as in [Option<Frame>]. *)
+        transfers := true;
+        [
+          Js.Return
+            (Js.Call
+               ( helper context Runtime.Equal_tail,
+                 [ Js.Ident "$turn"; evidence context last; x; y ] ));
+        ]
   in
   let rec cases (branches : Equality.branch list) =
     match branches with
     | [] -> assert false
-    | [ only ] -> fields 0 only.parts
+    | [ only ] -> fields 0 only.fields
     | branch :: rest ->
-        Js.If (built_by a branch.tag, fields 0 branch.parts, []) :: cases rest
+        Js.If (built_by a branch.tag, fields 0 branch.fields, []) :: cases rest
   in
   let body =
     match eq.branches with
@@ -1240,9 +1243,10 @@ let structural context (eq : Equality.t) =
           (Js.Binary (Js.StrictNotEqual, Js.Member (a, tag), Js.Member (b, tag)))
         :: cases eq.branches
   in
+  let params = List.map implicit_name eq.parameters @ [ "a"; "b" ] in
   Js.Function
     ( provider,
-      List.map implicit_name eq.parameters @ [ "a"; "b" ],
+      (if !transfers then params @ [ "$turn" ] else params),
       if !loops then [ Js.Loop body ] else body )
 
 (* The ES module for one file, and the modules whose ES modules it imports.

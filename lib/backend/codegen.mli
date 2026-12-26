@@ -127,7 +127,9 @@
     [==] and [/=] are [===] and [!==] on numbers, booleans and strings. All
     other equality tests use the selected implementation. Structural providers
     compare tags then fields in declaration order, delegating to each field's
-    equality. List equality loops with a supplied element comparison.
+    equality. The last comparison can hand its two operands and selected
+    implementation back to a loop, even across modules. Earlier fields must
+    return a boolean. List equality loops with a supplied element comparison.
 
     [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
     two [Char]s. Two [String]s go through a helper that orders by characters,
