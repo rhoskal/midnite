@@ -304,6 +304,24 @@ does, which a file system that ignores case would make one file of.
   midnite: midnite/Option.mjs and Midnite/Option.mjs would be one file where a file system ignores case; give the module `Midnite.Option` another name
   [123]
 
+The entry itself can clash with a standard module. Reject the build before
+writing any files. With `-o` the two files can keep their names in different
+directories.
+
+  $ mkdir -p clash/Midnite
+  $ printf 'module Midnite.Option exposing (main)\nmain = Some(1)\n' > clash/Midnite/Option.nite
+  $ midnite build clash/Midnite/Option.nite
+  midnite: clash/Midnite/Option.mjs is where the standard module `Option` goes; choose another name with -o
+  [123]
+  $ find clash -name '*.mjs'
+  $ midnite build clash/Midnite/Option.nite -o clash/out/Option.mjs
+  Compiled clash/Midnite/Option.nite to clash/out/Option.mjs
+  $ node --input-type=module -e '
+  > import { main } from "./clash/out/Option.mjs";
+  > console.log(main.$, main.$0);
+  > '
+  Some 1n
+
 The entry can be in a directory too. Its name says how far down it is, so
 its path ends the way its name does, and the other modules are found from
 the directory above.
@@ -336,6 +354,19 @@ Without `-o`, the JavaScript module of every file goes beside the file.
   > console.log(main);
   > '
   8
+
+It is the whole path from the root that counts. `Local/Midnite/Option.mjs`
+is distinct from `midnite/Option.mjs`, even when building from inside `Local`.
+
+  $ mkdir -p deep/Local/Midnite
+  $ printf 'module Local.Midnite.Option exposing (main)\nmain = Some(2)\n' > deep/Local/Midnite/Option.nite
+  $ (cd deep/Local && midnite build ../Local/Midnite/Option.nite)
+  Compiled ../Local/Midnite/Option.nite to ../Local/Midnite/Option.mjs
+  $ node --input-type=module -e '
+  > import { main } from "./deep/Local/Midnite/Option.mjs";
+  > console.log(main.$, main.$0);
+  > '
+  Some 2n
 
 The name that an import gives a module is its only name in the file, and the
 last part of a name is not a name for the module without one.
