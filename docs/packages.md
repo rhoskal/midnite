@@ -321,8 +321,10 @@ break. Even keeping the storage unchanged and changing how it's filled can
 change equality.
 
 The command is advisory. It doesn't assign versions, compare whole dependency
-graphs or authenticate either checkout. A release process would need a
-verified baseline from the same authority, with its exact dependencies.
+graphs or authenticate either checkout. For example, adding a dependency
+used only inside a function can still give a **patch candidate** here. A
+client might now have to trust another source or satisfy another version
+constraint. Compare release requirements separately from the checked API.
 
 ## One stack or two?
 
@@ -348,7 +350,10 @@ restores arrival order. With job 1 already waiting, the result is
 `Some([1, 2, 3])`. A bad field rejects the batch. All three libraries use
 `Stack`, and the build contains just one `Stack.mjs`. The [editor test](../test/lsp.t/packages.mjs)
 finds one definition of `Stack.push` and previews a breaking edit in both
-callers without saving it.
+callers without saving it. A search from the Stack project alone, however,
+can find its own tests and miss both clients. The editor declines a rename
+of `push` rather than offering a partial edit. Local names, import aliases
+and helpers in internal modules don't have that restriction.
 
 Now change `Stack.push(stack, value)` to `Stack.push(stack, ~value)` and adapt
 only the parser. The [upgrade trial](../test/packages/versions.t) tries three
@@ -429,6 +434,13 @@ The first solution isn't necessarily the newest for every library. The
 [tests](../test/packages/test_selection.ml) compare it with enumerating all
 assignments for 1,024 small catalogues.
 
+This isn't a targeted update algorithm. Adding a test helper and selecting
+again can **also** upgrade unrelated production packages. Nor is the search
+ready for arbitrary catalogues: put six unrelated packages with eight
+versions each before a conflicting pair. It tries the same conflict under
+all 262,144 assignments. Compare preserving existing pins and skipping
+choices unrelated to a conflict before exposing an update command.
+
 The newer parser requires the new calling convention. The default selection
 backs up to parser `1.0.0` and shares stack `1.2.0`. In the same directory,
 `"$trial" public select --new-parser` requires parser `1.1.0` or later in
@@ -505,6 +517,13 @@ community package does not let that package request a company dependency.
 Check the edge **before** lookup, even when the app already selected the
 company package. The test supplies that policy separately from the package
 records. Those graph checks don't authenticate either source.
+
+The two trials differ here. An edge from `company:shop/jobs` to
+`public:community/parser` is possible in a selected graph but not between
+named members of a local workspace. Keep **deny by default** for a named
+source. For a release, record the exact requested authority and require an
+independent grant for that importer and supplier. A checkout alone cannot
+supply the grant. How to work locally on such a graph is still open.
 
 ## A company-only installation
 
@@ -656,12 +675,21 @@ by the CLI. Test with independent private and public sources.
 
 ## Next experiment
 
-Can a company accept a release once and use it as a trustworthy baseline for
-`midnite package diff`? Try two submissions for the same version, a change to
-just the dependency intervals and a release after a publisher key change.
-Check the previous release with its **original** dependency graph, not the
-new submission's choices. Keep this independent of upload and archive formats.
+Try one **local acceptance operation**, independent of TUF, networking and
+archive formats. Can an authorised publisher submit the same release twice
+and get one stored result, while two competing submissions for one version
+can't both succeed? Vary only the dependency intervals, race two writers,
+retry after an interruption and change the publisher key.
 
-Separately, test the [opaque equality alternatives](decisions.md#open-questions)
-with an external tree whose shape depends on insertion order. Don't change
-`Map` or `Set` just to run that trial.
+Check the prior release with its **original** dependency graph, not the new
+submission's choices. Keep its verified sources, requirements, exact pins
+and the compiler and language environment used to check them. Replaying the
+same Jobs lock after reserving `Stack` as a standard module fails before type
+checking. The lock alone doesn't preserve the meaning of imports. Try fixing
+the standard names and library for a language version before choosing syntax.
+
+Use today's equality rules for that comparison. Losing `Eq` is breaking;
+changing storage behind `==` still needs review. Test the [opaque equality
+alternatives](decisions.md#open-questions) with an external tree whose shape
+depends on insertion order before promising stable equality semantics for
+published packages. Don't change `Map` or `Set` just to run that trial.

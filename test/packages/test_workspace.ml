@@ -225,7 +225,8 @@ let selected () =
   let private_kit = id "company:team/kit"
   and public_kit = id "public:team/kit" in
   let local = (private_kit, "/work/kit") and mirror = (public_kit, "/mirror") in
-  let graph ?(dependencies = [ local; mirror ]) requires requests =
+  let graph ?(dependencies = [ local; mirror ]) ?(reserved = Loader.reserved)
+      requires requests =
     Common.Diagnostics.catch @@ fun () ->
     (* The local catalogue points at a different supplier, and the original
        workspace of this release is not even present in the snapshot. *)
@@ -239,7 +240,7 @@ let selected () =
     in
     Workspace.selected ~root
       ~dependencies:(List.map bind dependencies)
-      ~reserved:Loader.reserved
+      ~reserved
   in
   let supplier package spelling =
     fst (Option.get (Workspace.resolve package ~test:false spelling))
@@ -250,6 +251,12 @@ let selected () =
     (Workspace.name (supplier only "Check"));
   check string "use the selected path" "/mirror"
     (Workspace.directory (supplier only "Check"));
+  (* Same snapshot, different standard names. Replaying just the release
+     pins cannot reproduce the earlier language environment. *)
+  rejected "non-standard module"
+    (graph ~dependencies:[ mirror ]
+       ~reserved:("Check" :: Loader.reserved)
+       [ public_kit ] normal);
   let both = [ private_kit; public_kit ] in
   let explicit =
     {|[dependencies]

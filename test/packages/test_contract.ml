@@ -210,7 +210,12 @@ fun empty() = Empty|}
   breaks "garden/values:Values.Token` lost `Eq`" old now
     "main = Api.items() == Api.items()";
   let hidden = library "token = V.empty()\nfun items() = [1]" in
-  unchanged (hidden "Int") (hidden "(Int) -> Int")
+  unchanged (hidden "Int") (hidden "(Int) -> Int");
+  (* A new private dependency is a change to the release requirements,
+     not to the checked API. A release comparison must check both. *)
+  unchanged
+    (release "module Api exposing (items)\nfun items() = [1]")
+    (hidden "Int")
 
 (* The same source bytes, paths and import spellings in both snapshots. Only
    the identity supplied for Values changes, not the library under review. *)
