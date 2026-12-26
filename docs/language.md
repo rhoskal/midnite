@@ -553,7 +553,9 @@ Comparisons take values of the same type. `==` needs [`Eq`](#constraints).
 `/=` negates the same comparison. Both operands run once, left to right.
 
 - Numbers, characters, strings and booleans compare by value. `NaN` isn't
-  equal to itself. `Bytes` compares by content. Functions have no equality.
+  equal to itself. `0.0` and `-0.0` are equal even though their reciprocals
+  are `Infinity` and `-Infinity`. `Bytes` compares by content. Functions
+  have no equality.
 - Lists compare elements in order. A declared type normally compares by
   constructor, then by fields in declaration order. Each part uses its own
   `==`. Comparison stops at the first difference. Even a shared value can
@@ -883,16 +885,23 @@ is `True`. The same equality works in a list, in another queue and in
 `List.contains?`. `equal?` itself is private.
 
 Only the file declaring `Queue` can give it equality. Supply one pure
-`fun` taking two queues and returning `Bool`. Require
-exactly `Eq` on each type parameter; omit `where` if there are none.
+`fun` taking two queues and returning `Bool`. Require exactly `Eq` on
+each type parameter; omit `where` if there are none.
 The rule is the same inside the module: without the implementation, `==`
 on queues is an error. With it, comparing `left == right` inside `equal?`
 would call `equal?` again. Compare the parts that matter instead. These can
 be the results of calling private functions, never the functions themselves.
 
+Equal values should be interchangeable through the type's public
+operations, subject to the [usual `Float` exceptions](#comparing). For
+example, two equal queues should give the same items as you dequeue them.
+A cache needn't take part in equality. But if you add a currency to a
+money type, remember to compare it: one euro isn't one dollar.
+
 Equality should be symmetric and transitive. A value should equal itself
-unless a part that matters for equality doesn't, as with `NaN`. Test values
-built in different ways, not just two copies of the same expression.
+unless a part that matters for equality doesn't, as with `NaN`. The
+compiler doesn't check these laws. Test both different ways to build the
+same value and changes to each part that should make values unequal.
 
 You can keep the same implementation if you make `Queue` private or
 move it into a script. If you expose `Queue(..)`, you can't implement
@@ -932,8 +941,10 @@ with itself must give `Equal`. Reversing the arguments swaps `Less` and
 counts as one key in a map or one element in a set, so distinguish different
 values even if a report would sort them together. Use `List.sort_by` for
 that report instead. Equal values should tie, and two values that each
-equal themselves should be equal if they tie. The compiler checks the
-types, not these laws.
+equal themselves should be equal if they tie. Otherwise, reversing the
+input to `Set.from_list` can change which of two unequal values survives
+and make the sets compare unequal. The compiler checks the types, not
+these laws.
 
 For a value with several parts, compare the next part only if the previous
 one gave `Order.Equal`. Use `Order.compare` on parts that might be `NaN`:

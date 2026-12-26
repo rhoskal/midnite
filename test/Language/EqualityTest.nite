@@ -5,6 +5,7 @@ module Language.EqualityTest exposing
     , nested
     , operands
     , shared_nan
+    , signed_zero
     )
 
 import Order
@@ -67,6 +68,13 @@ fun shared_nan() =
     Test.equal(
         Pair(both(nan, nan), shared /= shared),
         ~expected = Pair(Pair(False, Order.Equal), True)
+    )
+
+
+fun signed_zero() =
+    Test.equal(
+        Pair(0.0 == -0.0, 1.0 /. 0.0 == 1.0 /. -0.0),
+        ~expected = Pair(True, False)
     )
 
 

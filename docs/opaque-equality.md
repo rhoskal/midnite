@@ -98,12 +98,15 @@ prerequisites. This preserves inference through recursive wrappers and keeps
 can compare observations even if its *private* storage includes a function.
 
 Keep one equality everywhere, including when only `Comparable` was requested.
-A good implementation is symmetric, transitive and reflexive except for
-non-reflexive logical parts such as `NaN`. Equality should imply an ordering
-tie, and a tie between self-equal values should imply equality. Check types,
+Symmetry, transitivity and reflexivity alone would allow a comparison
+that always returns `True`. Equal values should be interchangeable through
+the public operations of the type, with the [exceptions already present
+for `Float`](language.md#comparing). Equality should imply an ordering tie,
+and a tie between self-equal values should imply equality. Check types,
 prerequisites, purity and uniqueness; don't pretend to prove those laws,
 termination or representation independence. Test alternate histories against
-a public model. A later change to the predicate can still break its promise.
+a public model. Where automatic comparison can silently include a cache,
+a handwritten comparison can silently omit a new distinction.
 
 Define `Map` and `Set` equality as if comparing ascending entries or elements
 using `Eq`, **not** by testing membership both ways. [A set containing
