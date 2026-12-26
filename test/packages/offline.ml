@@ -5,16 +5,28 @@ let stop message =
   prerr_endline message;
   exit 1
 
-type action = Select | Require_new_parser | Replay
+type action = Select of version | Replay | Fixtures | Check_scope of string
+
+let first = (1, 0, 0)
+let next_parser = (1, 1, 0)
 
 (* Model two installations with independent approvals of the same sources.
    Only the caller decides which installation is in use, never the lock. *)
-let authority, action =
+let authority, action, records =
   match Sys.argv with
-  | [| _; ("company" | "public") as source; "select" |] -> (source, Select)
+  | [| _; ("company" | "public") as source; "select" |] ->
+      (source, Select first, None)
   | [| _; ("company" | "public") as source; "select"; "--new-parser" |] ->
-      (source, Require_new_parser)
-  | [| _; ("company" | "public") as source; "replay" |] -> (source, Replay)
+      (source, Select next_parser, None)
+  | [| _; ("company" | "public") as source; "replay" |] -> (source, Replay, None)
+  (* Private interface to the TUF test parent, not options for Midnite. *)
+  | [| _; "company"; "fixtures" |] -> ("company", Fixtures, None)
+  | [| _; "company"; "check-scope"; scope |] ->
+      ("company", Check_scope scope, None)
+  | [| _; "company"; "select"; "--test-records"; file |] ->
+      ("company", Select first, Some file)
+  | [| _; "company"; "replay"; "--test-records"; file |] ->
+      ("company", Replay, Some file)
   | _ ->
       stop
         "usage: offline.exe (company | public) (select [--new-parser] | replay)"
@@ -26,16 +38,14 @@ let parser = package "community" "parser"
 let queue = package "garden" "queue"
 let batch = package "garden" "queue-batch"
 let stack = package "garden" "stack"
-let first = (1, 0, 0)
 let second = (2, 0, 0)
-let next_parser = (1, 1, 0)
 let with_to_list = (1, 2, 0)
 let need ?(since = first) ?(before = second) target = { target; since; before }
 
 (* Stand in for previously authenticated release records. In particular, do
    not compute the expected digests from the same cache we're about to use.
    The two newer releases are the named-argument edits in versions.t. *)
-let approved =
+let fixtures =
   let entry package version requires digest =
     { package; version; requires; digest }
   in
@@ -58,7 +68,7 @@ let approved =
       "9b3755d17b0a74cc700d30bb9075aa9edbcbc59e6c4a9fc9f38489acaef8c12c";
   ]
 
-let policy =
+let policy approved =
   {
     allow =
       (fun ~from target ->
@@ -67,7 +77,7 @@ let policy =
     approved = (fun r -> List.mem r approved);
   }
 
-let lookup id =
+let lookup approved id =
   Printf.eprintf "catalogue %s\n%!" (name id);
   Some (List.filter (fun r -> r.package = id) approved)
 
@@ -76,13 +86,15 @@ let physical path =
   with_existing (Filename.dirname path) @@ fun dir ->
   using (file_at dir (Filename.basename path) Read) read_all
 
-(* The lock never supplies a path. Only these exact releases are on disk. *)
+(* The lock never supplies a path. The trust trial also stages a patch
+   release under stack-update, with its own independently approved digest. *)
 let cache =
   [
     ((parser, first), ("parser", "src/Parser.nite"));
     ((queue, first), ("queue", "src/Queue.nite"));
     ((batch, first), ("queue-batch", "src/Queue/Batch.nite"));
     ((stack, with_to_list), ("stack", "src/Stack.nite"));
+    ((stack, (1, 2, 1)), ("stack-update", "src/Stack.nite"));
   ]
 
 let read id version =
@@ -92,6 +104,7 @@ let read id version =
   try Some [ file Workspace.manifest; file source ]
   with Unix.Unix_error _ -> None
 
+let decoded = function Ok x -> x | Error message -> stop message
 let get = function Ok x -> x | Error e -> stop (explain e)
 let targets requirements = List.map (fun r -> r.target) requirements
 let absolute path = Filename.concat (Sys.getcwd ()) path
@@ -139,8 +152,7 @@ let check root snapshot =
         (Semantics.Contract.name contract)
         (String.concat ", " (Semantics.Contract.modules contract))
 
-let run () =
-  let since = if action = Require_new_parser then next_parser else first in
+let inputs since =
   let dependencies = [ need ~since parser; need queue; need batch ] in
   let project = { root = jobs; dependencies; test_dependencies = [] } in
   (* Check the mutable project's requests before any catalogue or cache read. *)
@@ -150,18 +162,38 @@ let run () =
       ~test_dependencies:(targets project.test_dependencies)
       (physical "jobs/midnite.toml")
   in
-  match action with
-  | Select | Require_new_parser ->
-      print_string (Lockfile.encode (get (select ~policy ~lookup project)))
-  | Replay ->
-      let lock =
-        match Lockfile.decode (In_channel.input_all stdin) with
-        | Ok lock -> lock
-        | Error msg -> stop msg
+  let approved =
+    match records with
+    | None -> fixtures
+    | Some file -> decoded (Lockfile.decode_releases (physical file))
+  in
+  (project, root, approved)
+
+let run = function
+  | Fixtures -> print_string (Lockfile.encode_releases fixtures)
+  | Check_scope scope ->
+      (* TUF delegates a target path, not the names inside that target. *)
+      let rows =
+        decoded (Lockfile.decode_releases (In_channel.input_all stdin))
       in
-      check root (get (replay ~policy ~read project lock))
+      List.iter
+        (fun { package; _ } ->
+          if package.authority <> Some authority || package.scope <> scope then
+            stop (Printf.sprintf "%s cannot publish %s" scope (name package)))
+        rows;
+      print_string (Lockfile.encode_releases rows)
+  | Select since ->
+      let project, _, approved = inputs since in
+      let selection =
+        select ~policy:(policy approved) ~lookup:(lookup approved) project
+      in
+      print_string (Lockfile.encode (get selection))
+  | Replay ->
+      let project, root, approved = inputs first in
+      let lock = decoded (Lockfile.decode (In_channel.input_all stdin)) in
+      check root (get (replay ~policy:(policy approved) ~read project lock))
 
 let () =
-  try run () with
+  try run action with
   | Unix.Unix_error (error, _, _) -> stop (Unix.error_message error)
   | Common.Diagnostics.Error d -> stop d.message

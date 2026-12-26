@@ -1,5 +1,14 @@
 (** Review copy for the selection experiment, not a Midnite file format. *)
 
+val encode_releases : Selection.release list -> string
+(** Test publisher inputs, without a lock or any project requirements. *)
+
+val decode_releases : string -> (Selection.release list, string) result
+(** Read release records with unique package/version pairs and nonempty
+    requirement intervals. This is a codec, not authentication. The trust trial
+    verifies the records before supplying them to the selector, separately from
+    the proposed lock. *)
+
 val encode : Selection.lock -> string
 (** Include both sets of root requirements, authorities, exact releases, edges
     and file digests. There are no paths, endpoints, credentials or publisher

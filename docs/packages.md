@@ -8,7 +8,9 @@ These are working notes. The [experiment](../test/packages/) reads
 `midnite.toml` for **local workspaces only**. The CLI and editor use the same
 files. Neither selects versions nor uses a registry. A [separate trial](#selecting-a-release-offline)
 selects and replays releases for one example without fetching or publishing.
-Ordinary [scripts and projects](language.md#modules) still need no manifest.
+A [company-only trial](#a-company-only-installation) authenticates that
+catalogue in memory. Ordinary [scripts and projects](language.md#modules)
+still need no manifest.
 
 ## Try the command
 
@@ -502,12 +504,95 @@ request nor receive a query for it. And permission for an app to use a
 community package does not let that package request a company dependency.
 Check the edge **before** lookup, even when the app already selected the
 company package. The test supplies that policy separately from the package
-records. There is no transport or authentication in the experiment.
+records. Those graph checks don't authenticate either source.
 
-### Before accepting remote packages
+## A company-only installation
 
-These are requirements for future experiments, not protections provided by
-this prototype. Test with independent private and public sources.
+Can a developer with a reviewed lock and all four libraries cached keep
+working when the catalogue expires? What if the publisher changes keys or
+someone withdraws the locked release?
+
+```sh
+dune build --force @test/packages/trust
+```
+
+The [trial](../test/packages/trust.py) uses the Python reference client for
+[The Update Framework (TUF)](https://theupdateframework.github.io/specification/latest/)
+with disposable signing keys, a controlled clock and a mirror that serves
+bytes from memory. No sockets, public service or package downloads. The
+company supplies the initial trusted root **outside the checkout**. Putting
+a different, correctly self-signed root beside `jobs` doesn't change it.
+
+The company signs notices and delegates one catalogue file to `garden` and
+one to `community`. Both are publishers **at `company`**. TUF authenticates
+the file at the delegated path. It doesn't know what a Midnite package is.
+The [OCaml driver](../test/packages/offline.ml) checks the records inside:
+even a properly signed `garden.json` can't speak for `company:community/parser`
+or `public:garden/stack`. A publisher can declare a dependency, but can't
+grant access to its authority.
+
+A fresh selection explicitly refreshes the installation. Replay consults
+only the installation's decisions, the lock, project and cache. Both use the
+same selector as the offline trial. Each successful replay rechecks the
+actual `shop/jobs` client with the compiler, without executing it. The
+compiler, editor and installed CLI know nothing about TUF.
+
+### What happened to Stack 1.2.0?
+
+The next compatible release, `1.2.1`, just renames a local variable. Its
+checked API is unchanged but its bytes differ. Start with a lock for `1.2.0`.
+These are **policies tested**, not rules imposed by TUF or by Midnite:
+
+| What the installation learns | Fresh selection | Replay of the old lock |
+|---|---|---|
+| New publisher key, same release records signed again | Same graph | Works without editing the lock |
+| New key offers only the patch in `1.x` | Picks `1.2.1` | Refused until the old record is approved again |
+| Patch available, advisory on `1.2.0` | Picks `1.2.1` | Reports the advisory, still checks `1.2.0` |
+| Company withdraws `1.2.0`, publisher still lists it | Excludes `1.2.0` | Refused before opening the cache |
+| Only expired metadata available | Refused | Refused by default |
+| Retired key signs an update, or a target fails verification | Refused | No fallback to earlier approvals |
+
+**Compare a strict deadline with an explicit exception.** The strict policy
+stops at the earliest expiry, including a delegated publisher's. In the
+second trial a reviewer can authorise one exact lock while approval is still
+current. The timestamp lasts a day; the exception lasts three days **from
+review**. These are test intervals. After a day the exception still lets the
+developer check the app. It can't select, renew itself, approve even a
+whitespace edit to the lock or excuse a changed cache file.
+
+The cost is visible on two machines. One learns of a withdrawal and stops.
+The disconnected one still checks the withdrawn release until it refreshes
+or its separate permission runs out. **Offline verification cannot discover
+new withdrawals.** The trial cancels the exception at the start of any
+refresh. It remembers a verified withdrawal even if the next file is corrupt
+or a later notice list omits it. That conservative choice also means a
+broken mirror can interrupt work. Don't silently switch policies on failure.
+
+### What does a new machine know?
+
+- **Rollback.** Snapshot 2 withdraws `1.2.0`. A machine that has seen 2
+  rejects snapshot 1 after a restart. A new machine with just the same trust
+  root accepts 1 while it's unexpired. It can select and check `1.2.0`. It
+  can't replay a lock for the unseen `1.2.1`. The company can provision a
+  machine with the signed metadata and catalogue from 2 **before checkout**.
+  That establishes a minimum, not proof that 3 doesn't exist.
+- **Replacement.** Publish new, validly signed metadata giving `1.2.0` the
+  patch's digest. TUF accepts the update. A machine that remembers the first
+  record rejects the change, even if only the dependency requirements change.
+  One without that history selects the replacement and checks it against the
+  matching cache. The original lock no longer passes. A valid new signature
+  doesn't make releases immutable.
+
+Keep the observed records and withdrawals as well as TUF's metadata outside
+the checkout and disposable source cache. Losing that history changes the
+answer. The trial assumes a protected installation directory, one writer and
+a trustworthy clock. It doesn't secure that storage, authenticate human
+reviewers or establish a publication history for a first-time client.
+
+## Before accepting remote packages
+
+These are requirements for a distribution system, not protections provided
+by the CLI. Test with independent private and public sources.
 
 - **Opening a checkout.** Checking, building, testing, generating docs and
   starting the editor must not implicitly fetch, update a lock or run an
@@ -522,9 +607,10 @@ this prototype. Test with independent private and public sources.
 - **Substitution and stale releases.** A digest from the same untrusted
   server as the archive isn't proof of authorship. Authenticate the binding
   of authority, package, version and content digest to an authorised
-  publisher. Reject replacement of a release. Exercise key rotation,
-  revocation, rollback, expired metadata and the offline policy before
-  choosing a protocol. Compare [The Update Framework](https://theupdateframework.github.io/specification/latest/).
+  publisher. Enforce immutable releases at publication, not just when a
+  client remembers an earlier one. Exercise key compromise, recovery, scope
+  transfers and [first installation](#what-does-a-new-machine-know) before
+  choosing a protocol.
 - **Rebuilding.** Review and lock the exact transitive graph, origins and
   immutable contents. A lock is input, not permission. Verify cached bytes
   as well as downloads. Reject escaping paths, links, duplicate or
@@ -541,11 +627,11 @@ this prototype. Test with independent private and public sources.
 
 ## Next experiment
 
-What should a disconnected team do with a reviewed lock and yesterday's
-publisher approvals? Compare a fresh selection with a replay after an
-advisory, a key change or an expired catalogue. Test a first checkout and a
-machine that has already seen a newer snapshot. Keep the authority and its
-trust state outside the checkout, and test the company-only case first.
+Can a company accept a release once and use it as a trustworthy baseline for
+`midnite package diff`? Try two submissions for the same version, a change to
+just the dependency intervals and a release after a publisher key change.
+Check the previous release with its **original** dependency graph, not the
+new submission's choices. Keep this independent of upload and archive formats.
 
 Separately, test the [opaque equality alternatives](decisions.md#open-questions)
 with an external tree whose shape depends on insertion order. Don't change

@@ -401,6 +401,24 @@ let edited_lock () =
   | Conflict { target; _ } when target = stack -> ()
   | e -> failf "expected a version conflict, got %s" (explain e)
 
+let record_inputs () =
+  let valid = Lockfile.encode_releases dependencies in
+  check bool "records round trip" true
+    (Lockfile.decode_releases valid = Ok dependencies);
+  let lock = Lockfile.encode (solve dependencies project_root) in
+  check bool "a lock is not a set of approvals" true
+    (Result.is_error (Lockfile.decode_releases lock));
+  check bool "a set of approvals is not a lock" true
+    (Result.is_error (Lockfile.decode valid));
+  let reject label rows =
+    let text = Lockfile.encode_releases rows in
+    check bool label true (Result.is_error (Lockfile.decode_releases text))
+  in
+  let replacement = { stack_release with digest = digest [] } in
+  reject "no two records of the same version" (replacement :: dependencies);
+  reject "empty requirement interval"
+    [ { parser_release with requires = [ need ~since:v2 stack ] } ]
+
 let malformed () =
   let lock = solve dependencies project_root in
   let valid = Lockfile.encode lock in
@@ -445,6 +463,7 @@ let () =
           test_case "invalid metadata must not cause a silent downgrade" `Quick
             no_downgrade;
           test_case "approval is not freshness" `Quick stale_catalogue;
+          test_case "issuer records are not a lock" `Quick record_inputs;
         ] );
       ( "lock",
         [

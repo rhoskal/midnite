@@ -47,6 +47,17 @@
   standard_library
   unix))
 
+(rule
+ (aliases runtest trust)
+ (deps
+  (source_tree jobs)
+  (source_tree parser)
+  (source_tree queue)
+  (source_tree queue-batch)
+  (source_tree stack))
+ (action
+  (run python3 -I %{dep:trust.py} %{exe:offline.exe})))
+
 (cram
  (deps
   (sandbox preserve_file_kind)
