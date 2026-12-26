@@ -392,9 +392,15 @@ let load_from ?package ~library ~entry (entry_program : Ast.program) =
   let sources project =
     if List.mem "src" (listing project) then under project "src" else project
   in
-  (match (entry_package, entry_program.header) with
-  | Some owner, Some header
-    when flat && List.mem "src" (listing (Workspace.directory owner)) ->
+  let beside_sources =
+    match entry_package with
+    | Some owner
+      when flat && List.mem "src" (listing (Workspace.directory owner)) ->
+        Some owner
+    | _ -> None
+  in
+  (match (beside_sources, entry_program.header) with
+  | Some owner, Some header ->
       Diagnostics.fail header.module_name.location
         ~hint:
           (Printf.sprintf
@@ -419,6 +425,13 @@ let load_from ?package ~library ~entry (entry_program : Ast.program) =
   (* Whether the entry is where the program is, which is what a message can
      then call that directory. *)
   let entry_is_at_the_top = directory = entry_directory in
+  (* A script in the source tree can be the target of an invalid import.
+     One beside src/ cannot: src/Stack.nite and the script Stack.nite are
+     different files. The in-memory client of the exports has no path either. *)
+  let occupies_path (file : entered) =
+    (not file.is_script)
+    || ((not checking_exports) && Option.is_none beside_sources)
+  in
   let finished : (origin * Module_id.t, unit) Hashtbl.t = Hashtbl.create 16 in
   let in_order = ref [] in
   let has_no_header path (import : Ast.import) =
@@ -809,7 +822,7 @@ let load_from ?package ~library ~entry (entry_program : Ast.program) =
              (List.hd (parts name.node)))
         (Printf.sprintf "there is no module named `%s`" name.node)
     else begin
-      if importer.stem = name.node then
+      if occupies_path importer && importer.stem = name.node then
         Diagnostics.fail name.location
           ~hint:
             (Printf.sprintf
@@ -822,7 +835,7 @@ let load_from ?package ~library ~entry (entry_program : Ast.program) =
       match
         List.find_opt
           (fun file ->
-            file.origin = origin
+            file.origin = origin && occupies_path file
             && Workspace.identity file.package file.stem = key)
           entered
       with
