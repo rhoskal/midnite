@@ -364,7 +364,9 @@ type unfinished = {
 
 type env = {
   modules : modules;
-  in_suite : bool;  (** Whether a hint can suggest changing a test header. *)
+  suite_private : Name_set.t option;
+      (** In a test suite, the types which a suggested header edit mustn't
+          expose. *)
   types : declared Names.t;
       (** The declared types that the file can come across, by the name it
           writes each one with: its own and the ones an import lists bare, and
@@ -2428,37 +2430,70 @@ let eq_declaration ?(provider = "equal?") name parameters =
   in
   Printf.sprintf "implement Eq for %s%s = %s" target where provider
 
-(* A suite often exposes a type only because its checks return it. Don't
-   suggest exposing the constructors if a field itself lacks equality. *)
-let comparable_fields env (declared : declared) =
-  let requirements = Evidence.requirements env.instances in
-  let comparable ty = Result.is_ok (Types.outstanding ~requirements Eq ty) in
-  List.for_all
-    (fun name ->
-      let scheme = (Names.find name env.constructors).scheme in
-      match Types.instantiate env.variables ~level:env.level scheme with
-      | Function (fields, _, _), _ -> List.for_all comparable fields
-      | _ -> assert false)
-    declared.constructors
+(* The first private type of this file that [ty] mentions. *)
+let rec private_in hidden ty =
+  match resolve ty with
+  | Int | Float | String | Char | Bytes | Variable _ -> None
+  | Function (params, _, result) ->
+      List.find_map (private_in hidden) (params @ [ result ])
+  | Named (name, arguments) ->
+      if Name_set.mem name hidden then Some name
+      else List.find_map (private_in hidden) arguments
 
-let equality_reason env name = function
+(* A suite often exposes a type only because its checks return it. To test
+   the suggested edit, assume equality for recursive uses of the fixture,
+   subject to the same prerequisites as for any other structural type. *)
+let fixture_equality env hidden head (declared : declared) arguments =
+  let requirements need ty =
+    match (need, ty) with
+    | Eq, Named (name, args) when name = head ->
+        Some (List.map (fun arg -> (arg, Types.Eq)) args)
+    | _ -> Evidence.requirements env.instances need ty
+  in
+  let comparable ty = Result.is_ok (Types.outstanding ~requirements Eq ty) in
+  let field ty = private_in hidden ty = None && comparable ty in
+  let constructor name =
+    let scheme = (Names.find name env.constructors).scheme in
+    match Types.instantiate env.variables ~level:env.level scheme with
+    | Function (fields, _, _), _ -> List.for_all field fields
+    | _ -> assert false
+  in
+  match List.find_opt (fun arg -> not (comparable arg)) arguments with
+  | Some arg -> `Missing arg
+  | None when List.for_all constructor declared.constructors -> `Structural
+  | None -> `Explicit
+
+let equality_reason env name arguments = function
   | Function_field holds -> holder_reason env name holds
   | Opaque ty -> (
       let declared = Names.find ty env.types in
-      match declared.from_module with
-      | None when env.in_suite && comparable_fields env declared ->
+      let fix =
+        match (declared.from_module, env.suite_private) with
+        | Some owner, _ -> `Imported owner
+        | None, Some hidden when name = ty ->
+            fixture_equality env hidden ty declared arguments
+        | _ -> `Explicit
+      in
+      match fix with
+      | `Structural ->
           Printf.sprintf
             "`%s` is opaque; write `%s(..)` in the test module's header to \
              compare by constructor and fields, or define equality with `%s`"
             ty ty
             (eq_declaration ty declared.parameters)
-      | None ->
+      | `Missing arg ->
+          Printf.sprintf
+            "`%s` is opaque and the type argument `%s` also needs `Eq`; \
+             compare the parts you need instead"
+            ty
+            (Types.printer arguments arg)
+      | `Explicit ->
           Printf.sprintf
             "`%s` is opaque; define equality with `%s`, or compare the parts \
              you need"
             ty
             (eq_declaration ty declared.parameters)
-      | Some owner ->
+      | `Imported owner ->
           Printf.sprintf
             "`%s` is opaque and `%s` doesn't implement `Eq` for it; compare \
              what its public functions return instead"
@@ -2482,8 +2517,9 @@ let unmet_reason env (need : Types.need) lacking =
         { contents = Rigid ({ spelling = name; _ }, _, { needs = held; _ }) } )
     ->
       Some (missing_constraint env name held need)
-  | Eq, Named (name, _) ->
-      Option.map (equality_reason env name)
+  | Eq, Named (name, arguments) ->
+      Option.map
+        (equality_reason env name arguments)
         (Names.find name env.types).no_equality
   | Eq, _ -> Some "functions don't support equality"
   | (Comparable | Custom _), _ ->
@@ -2592,7 +2628,7 @@ let check_result env kind earlier (expr : Ast.expr) actual =
 (* What stands in the way of testing two values of a type for being equal. *)
 type obstacle =
   | A_function  (** A function type somewhere in the type. *)
-  | A_declared_type of string * no_equality
+  | A_declared_type of string * Types.t list * no_equality
   | A_type_variable of string * Types.need list
       (** A variable whose signature does not promise equality. *)
 
@@ -2604,7 +2640,7 @@ let rec obstacle env ty =
   | Function _ -> Some A_function
   | Named (name, arguments) -> (
       match (Names.find name env.types).no_equality with
-      | Some reason -> Some (A_declared_type (name, reason))
+      | Some reason -> Some (A_declared_type (name, arguments, reason))
       | None -> List.find_map (obstacle env) arguments)
   | Variable { contents = Rigid (name, _, { needs = held; _ }) }
     when not (Types.covers held Eq) ->
@@ -2698,8 +2734,8 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
   | Equality, _, Some A_function ->
       cannot_compare
         "this type can hold functions; compare their results instead"
-  | Equality, _, Some (A_declared_type (name, reason)) ->
-      cannot_compare (equality_reason env name reason)
+  | Equality, _, Some (A_declared_type (name, arguments, reason)) ->
+      cannot_compare (equality_reason env name arguments reason)
   | ( Ordering,
       Variable
         { contents = Rigid ({ spelling = name; _ }, _, { needs = stated; _ }) },
@@ -7099,16 +7135,19 @@ let exposed_upper (header : Ast.header) =
       | ExposedUpper { name; members; _ } -> Names.add name.node members names)
     Names.empty header.exposing
 
+let private_types ~upper (program : Ast.program) =
+  List.fold_left
+    (fun hidden (decl : Ast.type_decl) ->
+      let name = decl.name.node in
+      if Names.mem name upper then hidden else Name_set.add name hidden)
+    Name_set.empty program.types
+
 (* An exposed signature cannot mention a private type, constraint or group, even in a
    requirement that is inferred rather than written. [env] has the type of
    every declaration. *)
 let check_exposed_types ~upper (env : env) (program : Ast.program)
     (header : Ast.header) =
-  let own_types =
-    List.fold_left
-      (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
-      Name_set.empty program.types
-  in
+  let private_in = private_in (private_types ~upper program) in
   let check_groups location exposed scheme =
     List.iter
       (fun name ->
@@ -7124,17 +7163,6 @@ let check_exposed_types ~upper (env : env) (program : Ast.program)
                 group `%s`"
                exposed name))
       (Effects.groups scheme)
-  in
-  (* The first private type of this file that [ty] mentions. *)
-  let rec private_in ty =
-    match resolve ty with
-    | Int | Float | String | Char | Bytes | Variable _ -> None
-    | Function (params, _, result) ->
-        List.find_map private_in (params @ [ result ])
-    | Named (name, arguments) ->
-        if Name_set.mem name own_types && not (Names.mem name upper) then
-          Some name
-        else List.find_map private_in arguments
   in
   let add_it hidden =
     Printf.sprintf
@@ -7593,10 +7621,14 @@ let check_declarations ?example_of ?(in_suite = false)
           ~hint:"give this effect group a different name"
           (Printf.sprintf "`%s` is already the name of a type" name.node))
     program.effects;
+  let upper =
+    Option.fold ~none:Names.empty ~some:exposed_upper program.header
+  in
   let empty =
     {
       modules = opened.modules;
-      in_suite;
+      suite_private =
+        (if in_suite then Some (private_types ~upper program) else None);
       types;
       constructors;
       capabilities = opened.capabilities;
@@ -7623,9 +7655,6 @@ let check_declarations ?example_of ?(in_suite = false)
   progress empty [];
   let empty =
     List.fold_left (declare_capability program) empty program.capabilities
-  in
-  let upper =
-    Option.fold ~none:Names.empty ~some:exposed_upper program.header
   in
   let empty, implementations =
     List.fold_left_map

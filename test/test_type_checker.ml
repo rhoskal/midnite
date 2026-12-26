@@ -13041,6 +13041,33 @@ main = f('a')|});
                   "type Edit = Edit(id : Int)\n\
                    fun it() = Test.equal(Edit(id = 1), ~expected = Edit(id = \
                    1))"));
+          test_case "exposing the fixture also covers recursive fields" `Quick
+            (files_hint
+               "`Edit` is opaque; write `Edit(..)` in the test module's header \
+                to compare by constructor and fields, or define equality with \
+                `implement Eq for Edit = equal?`"
+               (test_entry ~exposing:"Edit, it"
+                  "type Edit = Finish | Change(Int, Edit)\n\
+                   fun it() = Test.equal(Change(1, Finish), ~expected = Finish)"));
+          test_case "a suite cannot expose a fixture's private field type"
+            `Quick
+            (files_hint
+               "`Edit` is opaque; define equality with `implement Eq for Edit \
+                = equal?`, or compare the parts you need"
+               (test_entry ~exposing:"Edit, it"
+                  "type Id = Id(Int)\n\
+                   type Edit = Edit(Option<Id>)\n\
+                   fun it() = let x = Edit(None) in Test.equal(x, ~expected = \
+                   x)"));
+          test_case "neither fixture fix gives a function argument equality"
+            `Quick
+            (files_hint
+               "`Edit` is opaque and the type argument `() -> Int` also needs \
+                `Eq`; compare the parts you need instead"
+               (test_entry ~exposing:"Edit, it"
+                  "type Edit<a> = Edit(a)\n\
+                   fun it() = let x = Edit(fn () -> 1) in Test.equal(x, \
+                   ~expected = x)"));
           test_case "exposing a function field wouldn't help the suite" `Quick
             (files_hint
                "`Edit` is opaque; define equality with `implement Eq for Edit \
