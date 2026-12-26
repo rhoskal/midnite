@@ -1,0 +1,7 @@
+[package]
+name = "shop/batches"
+workspace = "../.."
+exposes = ["Batches"]
+
+[dependencies]
+"community/parser" = { modules = ["Parser"] }

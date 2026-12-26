@@ -141,38 +141,19 @@ let absolute path = Filename.concat (Sys.getcwd ()) path
 (* Serve only this snapshot, under the original paths. Neither listing nor
    reading a module has a fallback to the working tree. *)
 let check root snapshot =
-  let inputs (r, files) =
-    let dir, source = List.assoc (r.package, r.version) cache in
-    let directory = absolute dir in
-    let package =
-      Workspace.bind ~owner:r.package ~directory ~requires:(targets r.requires)
-        (List.assoc Workspace.manifest files)
-    in
-    (package, (Filename.concat directory source, List.assoc source files))
+  let bind ((r, _) as input) =
+    let dir, _ = List.assoc (r.package, r.version) cache in
+    match Snapshot.bind ~directory:(absolute dir) input with
+    | Some source -> source
+    | None -> stop ("missing release manifest: " ^ name r.package)
   in
-  let dependencies, sources = List.split (List.map inputs snapshot) in
-  let files =
-    let main = "jobs/src/Main.nite" in
-    (absolute main, physical main) :: sources
-  in
-  let read path =
-    List.assoc_opt path files |> Option.to_result ~none:"not selected"
-  in
-  let list dir =
-    let rec child path =
-      let parent = Filename.dirname path in
-      if parent = dir then Some (Filename.basename path)
-      else if parent = path then None
-      else child parent
-    in
-    List.filter_map (fun (path, _) -> child path) files
-    |> List.sort_uniq compare
-  in
-  let files = Loader.{ read; list; workspace = None } in
+  let dependencies = List.map bind snapshot in
+  let main = "jobs/src/Main.nite" in
+  let root = (root, [ (absolute main, physical main) ]) in
   let library = Standard_library.modules in
   match
     Result.bind
-      (Loader.load_selected ~library ~files ~root ~dependencies)
+      (Snapshot.load ~library ~root ~dependencies)
       (Semantics.Type_checker.check_package ~library)
   with
   | Error d -> stop d.message

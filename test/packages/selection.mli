@@ -57,6 +57,12 @@ type error =
   | Cache_miss of id * version
   | Changed_contents of id * version
 
+val stable : version -> bool
+(** A positive major and non-negative minor and patch components. *)
+
+val valid : requirement -> bool
+(** A named authority and a nonempty interval between stable versions. *)
+
 val name : id -> string
 (** Authority and scoped name, not a URL. *)
 

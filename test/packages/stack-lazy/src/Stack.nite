@@ -1,0 +1,33 @@
+## Same operations as the list stack, but builds the list on demand.
+module Stack exposing
+    ( Stack
+    , empty
+    , pop
+    , push
+    , to_list
+    )
+
+
+type Stack<a> = Stack(() -> List<a>)
+
+
+fun empty() =
+    Stack(fn () -> [])
+
+
+fun push(stack, value) =
+    Stack(fn () -> value :: to_list(stack))
+
+
+fun pop(stack) =
+    match to_list(stack) with
+    | [] -> None
+    | top :: rest -> Some(Pair(top, Stack(fn () -> rest)))
+    end
+
+
+fun to_list(stack) =
+    let
+        Stack(build) = stack
+    in
+    build()

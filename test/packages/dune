@@ -33,6 +33,53 @@
  (modules test_contract)
  (libraries common frontend semantics alcotest))
 
+(library
+ (name snapshot)
+ (modules snapshot)
+ (libraries common frontend selection))
+
+(library
+ (name acceptance)
+ (modules acceptance)
+ (libraries
+  common
+  frontend
+  host
+  lockfile
+  scope
+  selection
+  semantics
+  snapshot
+  unix
+  yojson))
+
+(executable
+ (name test_acceptance)
+ (modules test_acceptance)
+ (libraries
+  acceptance
+  alcotest
+  common
+  scope
+  selection
+  semantics
+  standard_library
+  unix))
+
+(rule
+ (aliases runtest acceptance)
+ (deps
+  (source_tree batches)
+  (source_tree encoding)
+  (source_tree jobs)
+  (source_tree parser)
+  (source_tree queue)
+  (source_tree queue-batch)
+  (source_tree stack)
+  (source_tree stack-lazy))
+ (action
+  (run %{exe:test_acceptance.exe})))
+
 (executable
  (name offline)
  (modules offline)
@@ -44,6 +91,7 @@
   scope
   selection
   semantics
+  snapshot
   standard_library
   unix))
 
@@ -69,6 +117,8 @@
   (source_tree encoding)
   (source_tree example)
   (source_tree stack)
+  (source_tree stack-lazy)
+  (source_tree batches)
   (source_tree queue)
   (source_tree queue-list)
   (source_tree parser)

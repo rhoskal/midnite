@@ -9,8 +9,10 @@ These are working notes. The [experiment](../test/packages/) reads
 files. Neither selects versions nor uses a registry. A [separate trial](#selecting-a-release-offline)
 selects and replays releases for one example without fetching or publishing.
 A [company-only trial](#a-company-only-installation) authenticates that
-catalogue in memory. Ordinary [scripts and projects](language.md#modules)
-still need no manifest.
+catalogue in memory. A [local acceptance trial](#accepting-a-release-once)
+checks competing submissions and compares releases against their original
+dependencies. Ordinary [scripts and projects](language.md#modules) still
+need no manifest.
 
 ## Try the command
 
@@ -43,6 +45,7 @@ checks the exit and output under handlers.
 | [community/parser](../test/packages/parser/src/Parser.nite) | `Parser` | stack | — |
 | [garden/queue-batch](../test/packages/queue-batch/src/Queue/Batch.nite) | `Queue.Batch` | queue, stack | — |
 | [shop/jobs](../test/packages/jobs/src/Main.nite) | `Main` | parser, queue, queue-batch | — |
+| [shop/batches](../test/packages/batches/src/Batches.nite) | `Batches` | parser | — |
 
 Testing `example` runs one suite, not the suites of three dependencies. Its
 build contains both libraries and neither test helper. See the
@@ -637,6 +640,108 @@ a trustworthy clock. It rejects times before the last observed check, which
 can't detect a clock that simply stops. It doesn't secure storage, authenticate
 human reviewers or establish a publication history for a first-time client.
 
+## Accepting a release once
+
+Can a publisher retry `company:garden/stack@1.3.0` after losing the reply?
+Can its next owner replace `1.3.0`? These are questions about **publication
+history**, not what a current catalogue lists or a developer can still use.
+
+```sh
+dune build --force @test/packages/acceptance
+dune runtest --force test/packages/history.t
+```
+
+The [local experiment](../test/packages/acceptance.mli) starts **after**
+authentication. An administrator assigns a publisher account and key ID to
+one scope at one authority. The publisher submits a package name and version,
+the manifest and production source bytes, and one version interval per direct
+dependency. A submission can't grant rights, supply a trusted digest, pick
+the exact graph or choose a comparison baseline. No TUF, network, archive,
+upload or new `midnite` command.
+
+The authority binds the manifest to those requirements, selects from its
+accepted releases and checks every exposed module. It accepts only source
+files reached from those exports. Tests aren't part of this check, and no
+package code runs. The authority retains the sources, digest, requirements,
+exact production graph, checking environment, publisher and comparison
+evidence together. The [tests](../test/packages/test_acceptance.ml) pause a
+writer after checking, while its record is still private, and let another
+process commit first.
+
+| What happens | Result |
+|---|---|
+| Identical submissions, even with the files or requirements listed in another order | One acceptance; the retry gets the original receipt without selecting again |
+| Change one source byte **or only an interval** under the same version | The first binding stands; the other is refused |
+| The writer exits before commit | No version taken; a retry can succeed |
+| The writer exits after commit but before replying | The retry finds the complete result |
+| A publisher transfer or access revocation wins the race | The losing writer checks permission again and stops |
+| A new dependency or comparison baseline wins the race | Repeat selection, checking and comparison against the new history |
+
+A retired key can't even retry. A replacement publisher can submit a new
+version but can't reassign an old one or change its attribution. Getting an
+old receipt isn't permission to replay its dependencies. Losing access to a
+supplier can prevent even comparing a proposed migration away from it. We
+haven't settled who should have separate access for historical checks.
+
+This tests one host with a **protected, append-only directory**. Grants and
+releases compete for the same next position using [exclusive file creation](../lib/host/publication.mli).
+A checksum detects accidental damage, including to the requirements. It
+doesn't stop someone who can rewrite or roll back the directory. Reading the
+whole history on each attempt is for small trials. The tests cover process
+exit, not power loss, distributed writers or a dishonest authority.
+
+### Which Stack did Parser use?
+
+The [Batches client](../test/packages/batches/src/Batches.nite) imports only
+`Parser`. It compares the results of parsing two lists of jobs:
+
+```midnite
+fun same?(left, right) =
+    Parser.batch(left, String.to_int) == Parser.batch(right, String.to_int)
+```
+
+Give Parser `1.0.0` a requirement of `>=1.0.0` and `<3.0.0` on Stack. At
+acceptance it gets Stack `1.2.0`. Later, Stack `2.0.0` [builds the list on
+demand](../test/packages/stack-lazy/src/Stack.nite). The operations still
+check but the stored function rules out `==`. Submit **identical Parser
+sources and requirements** as `1.1.0`.
+
+| Experiment | Result |
+|---|---|
+| Rebuild both with Stack 2 | No checked API changes; misleading patch candidate |
+| Check each with its accepted graph, Stack 1.2 → 2 | Major change: `Stack.Stack` lost `Eq` |
+| Replay the original Batches graph | Still checks with Parser 1.0 and Stack 1.2 |
+| Select again for the same Batches source | `==` fails, **even before Parser 1.1 exists** |
+
+The [local transcript](../test/packages/history.t) reproduces the false patch
+candidate. Jobs prints `Some([1, 2, 3])` under both implementations. Only
+testing that client would miss the break too.
+
+The acceptance trial compares three things separately: **checked
+API**, **declared intervals** and **selected pins**. Losing `Eq` is breaking.
+Changing even a private dependency, narrowing or widening a range, switching
+authorities or moving only a transitive pin calls for review when there's
+no proven break. Unchanged pins don't excuse a new requirement.
+
+One policy records the break; another refuses it within a major version.
+The stricter policy rejects Parser `1.1.0` and accepts `2.0.0`, but that
+doesn't help new users of `1.0.0`. A maintenance release `1.0.1` narrowing
+Stack to `<2.0.0` restores a fresh Batches build. Conversely, Jobs can use
+a Parser checked with Stack 2 alongside Queue, which constrains the shared
+Stack to 1.x. **A library's accepted graph is evidence, not a lock imposed
+on its clients.** Keep version advice specific to the graphs compared.
+
+Order matters too. If Stack `1.4.0` is already out, adding `size` in a late
+`1.3.0` looks fine against `1.2.0`. But upgrading from `1.3.0` to `1.4.0`
+would remove `size`. Check both adjacent upgrades in version order, without
+rewriting older receipts. These checks don't prove behavioural compatibility.
+
+The authority fingerprints the executable containing the checker and the
+standard modules it uses, and records the installed language revision. It
+refuses to substitute another environment, even for a dependency. This
+conservative check can reject an unrelated rebuild. It identifies the
+needed tools; it doesn't archive or run an older compiler.
+
 ## Before accepting remote packages
 
 These are requirements for a distribution system, not protections provided
@@ -675,18 +780,16 @@ by the CLI. Test with independent private and public sources.
 
 ## Next experiment
 
-Try one **local acceptance operation**, independent of TUF, networking and
-archive formats. Can an authorised publisher submit the same release twice
-and get one stored result, while two competing submissions for one version
-can't both succeed? Vary only the dependency intervals, race two writers,
-retry after an interruption and change the publisher key.
+What should an author promise by accepting a **range** of dependency
+versions? Try the same package and unchanged clients across small complete
+catalogues. Compare evaluating every permitted graph with checking the
+oldest and newest choices. Can an intermediate version, or the combination
+of two suppliers, break a client while the endpoints work?
 
-Check the prior release with its **original** dependency graph, not the new
-submission's choices. Keep its verified sources, requirements, exact pins
-and the compiler and language environment used to check them. Replaying the
-same Jobs lock after reserving `Stack` as a standard module fails before type
-checking. The lock alone doesn't preserve the meaning of imports. Try fixing
-the standard names and library for a language version before choosing syntax.
+The lock alone doesn't preserve the meaning of imports. Replaying the same
+Jobs lock after reserving `Stack` as a standard module fails before type
+checking. Try fixing the standard names and library for a language version
+before choosing syntax.
 
 Use today's equality rules for that comparison. Losing `Eq` is breaking;
 changing storage behind `==` still needs review. Test the [opaque equality

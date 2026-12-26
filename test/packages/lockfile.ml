@@ -24,16 +24,17 @@ let records releases =
 let text json = Yojson.Basic.pretty_to_string json ^ "\n"
 let encode_releases releases = text (records releases)
 
-let encode { project; releases } =
-  text
-    (`Assoc
-       [
-         ("format", `Int format);
-         ("root", `String (name project.root));
-         ("dependencies", requirements project.dependencies);
-         ("test-dependencies", requirements project.test_dependencies);
-         ("releases", records releases);
-       ])
+let json { project; releases } =
+  `Assoc
+    [
+      ("format", `Int format);
+      ("root", `String (name project.root));
+      ("dependencies", requirements project.dependencies);
+      ("test-dependencies", requirements project.test_dependencies);
+      ("releases", records releases);
+    ]
+
+let encode lock = text (json lock)
 
 exception Invalid
 
@@ -46,9 +47,9 @@ let id value =
 
 let version s =
   match String.split_on_char '.' s |> List.map int_of_string_opt with
-  | [ Some a; Some b; Some c ]
-    when a > 0 && b >= 0 && c >= 0 && number (a, b, c) = s ->
-      (a, b, c)
+  | [ Some a; Some b; Some c ] ->
+      let v = (a, b, c) in
+      if stable v && number v = s then v else invalid ()
   | _ -> invalid ()
 
 let pin text =
@@ -59,9 +60,10 @@ let pin text =
 
 let need = function
   | `List [ `String target; `String since; `String before ] ->
-      let since = version since and before = version before in
-      if since >= before then invalid ();
-      { target = id target; since; before }
+      let r =
+        { target = id target; since = version since; before = version before }
+      in
+      if valid r then r else invalid ()
   | _ -> invalid ()
 
 let needs = function `List xs -> List.map need xs | _ -> invalid ()
@@ -104,23 +106,25 @@ let decode_releases =
         invalid ();
       rows)
 
-let decode =
-  parse "invalid experimental package lock" (fun json ->
-      match fields json with
-      | [
-       ("dependencies", dependencies);
-       ("format", `Int v);
-       ("releases", rows);
-       ("root", `String root);
-       ("test-dependencies", tests);
-      ]
-        when v = format ->
-          let project =
-            {
-              root = id root;
-              dependencies = needs dependencies;
-              test_dependencies = needs tests;
-            }
-          in
-          { project; releases = releases rows }
-      | _ -> invalid ())
+let lock json =
+  match fields json with
+  | [
+   ("dependencies", dependencies);
+   ("format", `Int v);
+   ("releases", rows);
+   ("root", `String root);
+   ("test-dependencies", tests);
+  ]
+    when v = format ->
+      let project =
+        {
+          root = id root;
+          dependencies = needs dependencies;
+          test_dependencies = needs tests;
+        }
+      in
+      { project; releases = releases rows }
+  | _ -> invalid ()
+
+let of_json json = try Some (lock json) with Invalid -> None
+let decode = parse "invalid experimental package lock" lock

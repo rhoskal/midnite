@@ -1,0 +1,15 @@
+module Batches exposing
+    ( same?
+    )
+
+import Parser
+
+
+## Compare the results of parsing, not the spelling of the input.
+##
+## ```
+## Batches.same?("1, 2", "1,2")
+## Batches.same?("1, 2", "2, 1") == False
+## ```
+fun same?(left, right) =
+    Parser.batch(left, String.to_int) == Parser.batch(right, String.to_int)
