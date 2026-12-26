@@ -1,0 +1,38 @@
+import Key as K
+import Order
+
+
+effect Clock =
+    fun now() : Int
+end
+
+
+type Job<a> = Job(id : Int, run : a)
+
+
+implement K.Numbered for Job<a> = id
+
+
+fun id(job) =
+    job.id
+
+
+fun same?(x, y) =
+    x == y
+
+
+fixed : K.Key<Job<() -> Int>> = K.key(Job(id = 1, run = fn () -> 42))
+
+
+live : K.Key<Job<() uses Clock -> Int>> = K.key(Job(id = 1, run = now))
+
+
+main =
+    [ fixed == live
+    , live == fixed
+    , same?(fixed, live)
+    , [fixed] == [live]
+    , List.contains?([fixed], ~element = live)
+    , fixed <= live
+    , Order.compare(fixed, live) == Order.Equal
+    ]

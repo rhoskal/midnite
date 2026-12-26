@@ -549,8 +549,9 @@ bits of `n` and `m` differ. For example, `-1` and `0` differ in all 64.
 
 ### Comparing
 
-Comparisons take values of the same type. `==` needs `Eq`; `/=` negates
-that same test. Lists compare in element order. A type with public
+Both operands must fit one common type, just as in a call to
+[`same?(x, y)`](#constraints). `==` needs `Eq`; `/=` negates that same
+test. Lists compare in element order. A type with public
 constructors compares **structurally**: same constructor, then equal fields
 in declaration order, stopping at the first difference. Each part uses its
 own equality, including [opaque values](#giving-an-opaque-type-equality).

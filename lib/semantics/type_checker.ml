@@ -4796,7 +4796,11 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       check_comparable env op left left_type;
       let right_type = infer env right in
       if rule = Equality then check_comparable env op right right_type;
-      unify_at env right.location ~expected:left_type ~actual:right_type
+      (* Both operands flow into the comparison, not one into the other.
+         Even an unused type argument can contain a callback. Match the
+         common type inferred at a call to [same?(x, y) = x == y]. *)
+      let compared = joined env left.location left_type in
+      unify_at env right.location ~expected:compared ~actual:right_type
         ~otherwise:(fun unmet ->
           let a = describing [ left_type; right_type ] in
           Diagnostics.fail right.location
@@ -4813,15 +4817,14 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
                symbol (a left_type) (a right_type)));
       (* If the left side was unknown until now, the right side is what says
          what is compared. *)
-      check_comparable env op right left_type;
+      check_comparable env op right compared;
       (* The type may not be known yet: the operands can be parameters whose
          types a later part of this declaration settles. The comparison waits
          for the end of the declaration. *)
-      let still_unknown = Types.unsolved left_type <> [] in
-      if still_unknown then
+      if Types.unsolved compared <> [] then
         env.waiting :=
           {
-            asker = Comparison { op; left; right; compared = left_type };
+            asker = Comparison { op; left; right; compared };
             written_in = env.inside;
           }
           :: !(env.waiting);
@@ -4829,12 +4832,12 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       let evidence =
         Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside
           whole.location
-          (Comparison (left_type, need))
+          (Comparison (compared, need))
       in
       Core.compare_with env.core whole evidence;
       if op = Eq && Option.is_some env.modules.example_of then
         env.example_equalities :=
-          (whole, (left_type, evidence)) :: !(env.example_equalities);
+          (whole, (compared, evidence)) :: !(env.example_equalities);
       Types.bool
 
 (* A call: [at] is where it is written. [piped] is the value before the [|>]

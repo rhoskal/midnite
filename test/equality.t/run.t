@@ -84,3 +84,9 @@ both, while comparing keys alone works even on jobs containing functions.
   $ grep -E 'error:|hint:' log
   entry.nite:39:17: error: argument 1 of `unchanged?` must be a value whose type implements `Eq` and `K.Numbered`, but this is a Job
   hint: the `Job` constructor can hold functions; compare their results instead
+
+Both keys fit the same type. The deferred action isn't called. The
+comparison mustn't demand that the right action fits the *left* allowance.
+
+  $ midnite run callbacks.nite
+  [True, True, True, True, True, True, True]

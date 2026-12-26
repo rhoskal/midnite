@@ -4275,6 +4275,39 @@ main = 0|}
 fun test(c) = let Consumer(k) = c in k(now)
 main = 0|}
                ));
+          test_case "a comparison doesn't pass one operand to the other" `Quick
+            (has_signature "alike?"
+               "fun alike?(x : Marked<() uses e -> Int, Int>, y : Marked<() \
+                uses h -> Int, Int>) : Bool"
+               (marked
+              ^ {|fun alike?(x : Marked<() uses e -> Int, Int>, y : Marked<() uses h -> Int, Int>) = x == y
+main = 0|}
+               ));
+          test_case "ordering two jobs doesn't invoke either callback" `Quick
+            (has_signature "select"
+               "fun select(x : Job<() uses e -> Int>, y : Job<() uses h -> \
+                Int>) uses e : Int"
+               {|import Order
+type Job<a> = Job(id : Int, run : a)
+implement Eq for Job<a> = same_id?
+fun same_id?(x, y) = x.id == y.id
+implement Comparable for Job<a> = by_id
+fun by_id(x, y) = Order.compare(x.id, y.id)
+fun select(x : Job<() uses e -> Int>, y : Job<() uses h -> Int>) =
+  if x < y then x.run() else 0
+main = 0|});
+          test_case
+            "explicit equality doesn't make an invariant argument covariant"
+            `Quick
+            (rejects "7:8: this needs `Time`"
+               (clock
+              ^ {|type Consumer<a> = Consumer((a) -> Int)
+implement Eq for Consumer<a> = same?
+fun same?(_, _) = True
+pure : Consumer<() -> Int> = Consumer(fn (_) -> 1)
+timed : Consumer<() uses Time -> Int> = Consumer(fn (_) -> 2)
+main = timed == pure|}
+               ));
           test_case "a pattern, a delayed field and a record update" `Quick
             (has_signature "go" "fun go() uses Dice, Time : Int"
                (clock_and_dice
