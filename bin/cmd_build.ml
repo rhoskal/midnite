@@ -22,22 +22,23 @@ let run file output : (unit, string) result =
         | Some target -> target
         | None -> Filename.remove_extension file ^ ".mjs"
       in
-      (* The directory that every module is written from. The entry is that
-         many directories below it when its name has dots. *)
-      let rec above directory = function
-        | 0 -> directory
-        | down -> above (Filename.dirname directory) (down - 1)
+      (* Compare every output from the same directory. Where the file system
+         ignores case, an entry at [Midnite/Option.mjs] would take the place
+         of the standard library's [midnite/Option.mjs]. *)
+      let rec place directory relative = function
+        | 0 -> (directory, relative)
+        | down ->
+            place
+              (Filename.dirname directory)
+              (Filename.concat (Filename.basename directory) relative)
+              (down - 1)
       in
-      let directory = above (Filename.dirname target) compiled.entry_down in
-      (* A file system that ignores case would take two names that differ only
-         in case for one file. An entry in its own place has a name that no
-         other module has; one that is written from the directory of the
-         output can have the name of a module there, or of a directory. *)
-      let same name =
-        compiled.entry_down = 0
-        && String.lowercase_ascii name
-           = String.lowercase_ascii (Filename.basename target)
+      let directory, relative =
+        place (Filename.dirname target) (Filename.basename target)
+          compiled.entry_down
       in
+      let entry = String.lowercase_ascii relative in
+      let same name = String.lowercase_ascii name = entry in
       let rec top name =
         match Filename.dirname name with "." -> name | above -> top above
       in
@@ -52,6 +53,14 @@ let run file output : (unit, string) result =
             (fun entry -> in_directory entry && same (top (fst entry)))
             compiled.modules )
       with
+      | Some (name, _), _
+        when Filename.dirname name = Frontend.Loader.standard_directory ->
+          Error
+            (Printf.sprintf
+               "%s is where the standard module `%s` goes; choose another name \
+                with -o"
+               target
+               (Filename.remove_extension (Filename.basename name)))
       | Some (name, _), _ ->
           Error
             (Printf.sprintf
