@@ -1,4 +1,4 @@
-module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, message, ok)
+module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, Cached, cache, message, ok)
 
 import Test
 import Trace
@@ -31,6 +31,17 @@ fun longer() =
 
 # Equality stops at the outer constructor. Don't expand the whole tree to print it.
 fun shared() = Test.equal(Trace.tree(20), ~expected = Trace.Tip)
+
+# Neither the cache nor the choice of constructor matters for equality.
+type Cached = Cold(List<Int>) | Warm(Int, List<Int>)
+
+implement Eq for Cached = equal?
+fun equal?(x, y) = contents(x) == contents(y)
+fun contents(x) = match x with | Cold(xs) -> xs | Warm(_, xs) -> xs end
+
+fun cache() =
+  let xs = List.range(~from = 1, ~through = 200) in
+  Test.equal(Pair([Warm(1, xs), Cold(xs)], 3), ~expected = Pair([Warm(2, xs), Warm(0, xs)], 4))
 
 fun message() =
   Test.expect(False, ~message = String.repeat("a", ~times = 255) <> "🌙omitted")

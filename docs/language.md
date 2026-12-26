@@ -2028,8 +2028,10 @@ shortened too.
 
 Values opaque to the test appear by type, not by constructor. To see
 why two durations differ, for instance, compare their public millisecond
-counts. Even without opaque types, two values can look alike and still
-[compare unequal](#comparing) if they contain `NaN`.
+counts. A test can see its own constructors, but the runner won't point
+to a field inside a type with a custom `Eq`: the comparison may ignore
+that field. Even without opaque types, two values can look alike and
+still [compare unequal](#comparing) if they contain `NaN`.
 
 ### Test imports and effects
 

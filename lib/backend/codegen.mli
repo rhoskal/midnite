@@ -279,8 +279,9 @@ type checks = {
     number from zero, then [pass], [stopped] and a runtime error, or a failure
     as described below. A missing record is a runner error, not a pass. A
     [different] record includes two values and optionally the path to the
-    differing parts shown. Values use the client's spelling, with opaque types
-    shown by name only. *)
+    differing parts shown. Imported opaque types are shown by name only. The
+    path never descends into a type with a custom equality, even in its own
+    module. *)
 
 val sequence : checks list -> runnable
 (** [sequence batches] runs independent batches from {!generate_tests} and

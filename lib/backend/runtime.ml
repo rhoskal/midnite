@@ -579,7 +579,9 @@ function $show(value, type, types, limit = Infinity) {
       (* Equality has already been decided. For two large values, look for
          a useful public difference, not a second verdict. Limit the work
          even for a deliberately constructed Different with two identical,
-         heavily shared values. Neither traversal opens an opaque value. *)
+         heavily shared values. Neither traversal opens an imported opaque
+         value. A local type with custom equality can be displayed in full,
+         but neither a tag nor a field can explain its comparison. *)
       {|function $excerpt(text, start = 0, count = 256n) {
   const rest = text.slice(start);
   const stop = $offset(rest, count);
@@ -654,7 +656,7 @@ function $difference(left, right, type, types) {
       return null;
     }
     const constructors = types[type[0]];
-    if (typeof constructors === "string") return null;
+    if (typeof constructors === "string" || constructors.$whole) return null;
     if (a.$ !== b.$) return [brief(a, type), brief(b, type)];
     const [written, parts, names] = constructors[a.$];
     for (let i = 0; i < parts.length && remaining > 0; i++) {

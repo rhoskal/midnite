@@ -7833,9 +7833,11 @@ type printed_constructor = {
   arguments : ty list;
 }
 
+type test_display = By_name | As_a_whole | By_parts
+
 type printed_type = {
   written : string;
-  opaque : bool;
+  test_display : test_display;
   type_parameters : string list;
   built_by : printed_constructor list;
 }
@@ -8001,8 +8003,16 @@ let imported_by (env : env) (imports : Ast.import list) : import list =
 (* Every declared type of a program as a file would write it: the ones it
    declares itself, [type_declarations], and the ones of the modules checked
    before it, [interfaces]. [env] is what checking the file left. *)
-let printed_types ~(interfaces : interface Names.t) (env : env)
+let printed_types ?(local = []) ~(interfaces : interface Names.t) (env : env)
     (type_declarations : type_declaration list) : printed_type list =
+  (* A test can see its own constructors, but only structural equality
+     justifies attributing a failure to a particular field. *)
+  let whole =
+    List.fold_left
+      (fun names (_, (instance : Evidence.instance)) ->
+        if instance.need = Eq then Name_set.add instance.head names else names)
+      Name_set.empty local
+  in
   let by_module = by_module env.modules.imports in
   let view = view by_module in
   let of_this_file =
@@ -8010,7 +8020,9 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
       (fun (declaration : type_declaration) ->
         {
           written = declaration.name;
-          opaque = false;
+          test_display =
+            (if Name_set.mem declaration.name whole then As_a_whole
+             else By_parts);
           type_parameters = declaration.parameters;
           built_by =
             List.map
@@ -8028,7 +8040,10 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
           (fun (name, (declared : declared)) ->
             {
               written = view (module_name ^ "." ^ name);
-              opaque = Names.find_opt name interface.exposed_types <> Some true;
+              test_display =
+                (if Names.find_opt name interface.exposed_types = Some true then
+                   By_parts
+                 else By_name);
               type_parameters = declared.parameters;
               built_by =
                 List.map
@@ -8552,7 +8567,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
           (Option.get program.header)
       else []
     in
-    (action, printed_types ~interfaces env type_declarations, tests)
+    (action, printed_types ~local ~interfaces env type_declarations, tests)
   in
   ( {
       syntax = Some program;

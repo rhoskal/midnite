@@ -1617,9 +1617,11 @@ let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
 
 (* The declared types that a value of one of [types] can hold, as [$show]
    reads them, by the names that [printed] writes them with. *)
-let shown_types ?(hide_opaque = false)
-    (printed : Type_checker.printed_type list) (types : Type_checker.ty list) :
-    Js.expr =
+let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
+    (types : Type_checker.ty list) : Js.expr =
+  let hidden (ty : Type_checker.printed_type) =
+    for_test && ty.test_display = By_name
+  in
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
     match ty with
@@ -1633,10 +1635,7 @@ let shown_types ?(hide_opaque = false)
           Hashtbl.replace reached identifier ();
           List.iter
             (fun (printed : Type_checker.printed_type) ->
-              if
-                printed.written = identifier
-                && not (hide_opaque && printed.opaque)
-              then
+              if printed.written = identifier && not (hidden printed) then
                 List.iter
                   (fun (constructor : Type_checker.printed_constructor) ->
                     List.iter reach constructor.arguments)
@@ -1645,39 +1644,31 @@ let shown_types ?(hide_opaque = false)
         end
   in
   List.iter reach types;
+  let constructor parameters (c : Type_checker.printed_constructor) =
+    let parts = Js.Array (List.map (described ~parameters) c.arguments) in
+    let names =
+      match c.fields with
+      | [] -> []
+      | fields -> [ Js.Array (List.map (fun field -> Js.String field) fields) ]
+    in
+    (c.carried, Js.Array (Js.String c.written :: parts :: names))
+  in
   Js.Object
     (List.filter_map
        (fun (printed : Type_checker.printed_type) ->
          if not (Hashtbl.mem reached printed.written) then None
-         else if hide_opaque && printed.opaque then
+         else if hidden printed then
            Some (printed.written, Js.String ("<" ^ printed.written ^ ">"))
          else
-           Some
-             ( printed.written,
-               Js.Object
-                 (List.map
-                    (fun ({ carried; written; fields; arguments } :
-                           Type_checker.printed_constructor) ->
-                      ( carried,
-                        Js.Array
-                          ([
-                             Js.String written;
-                             Js.Array
-                               (List.map
-                                  (described ~parameters:printed.type_parameters)
-                                  arguments);
-                           ]
-                          @
-                          match fields with
-                          | [] -> []
-                          | _ ->
-                              [
-                                Js.Array
-                                  (List.map
-                                     (fun field -> Js.String field)
-                                     fields);
-                              ]) ))
-                    printed.built_by) ))
+           let flags =
+             if for_test && printed.test_display = As_a_whole then
+               [ ("$whole", Js.Bool true) ]
+             else []
+           in
+           let constructors =
+             List.map (constructor printed.type_parameters) printed.built_by
+           in
+           Some (printed.written, Js.Object (flags @ constructors)))
        printed)
 
 (* The requested helpers and their dependencies, in definition order. *)
@@ -2036,8 +2027,7 @@ let generate_tests (checked : Type_checker.program)
           @ [
               Js.Raw run_checks;
               Js.Const
-                ( "$types",
-                  shown_types ~hide_opaque:true checked.printed payloads );
+                ("$types", shown_types ~for_test:true checked.printed payloads);
               Js.Const ("$tests", Js.Array (List.map case tests));
               Js.Raw run_tests;
             ])
@@ -2095,8 +2085,7 @@ let examples_runner (examples : Type_checker.examples list) =
           | compared ->
               Some
                 (Js.Const
-                   ( types,
-                     shown_types ~hide_opaque:true examples.printed compared )))
+                   (types, shown_types ~for_test:true examples.printed compared)))
         numbered
     @ [
         Js.Const
