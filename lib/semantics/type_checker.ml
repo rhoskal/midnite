@@ -364,6 +364,7 @@ type unfinished = {
 
 type env = {
   modules : modules;
+  in_suite : bool;  (** Whether a hint can suggest changing a test header. *)
   types : declared Names.t;
       (** The declared types that the file can come across, by the name it
           writes each one with: its own and the ones an import lists bare, and
@@ -2427,11 +2428,30 @@ let eq_declaration ?(provider = "equal?") name parameters =
   in
   Printf.sprintf "implement Eq for %s%s = %s" target where provider
 
+(* A suite often exposes a type only because its checks return it. Don't
+   suggest exposing the constructors if a field itself lacks equality. *)
+let comparable_fields env (declared : declared) =
+  let requirements = Evidence.requirements env.instances in
+  let comparable ty = Result.is_ok (Types.outstanding ~requirements Eq ty) in
+  List.for_all
+    (fun name ->
+      let scheme = (Names.find name env.constructors).scheme in
+      match Types.instantiate env.variables ~level:env.level scheme with
+      | Function (fields, _, _), _ -> List.for_all comparable fields
+      | _ -> assert false)
+    declared.constructors
+
 let equality_reason env name = function
   | Function_field holds -> holder_reason env name holds
   | Opaque ty -> (
       let declared = Names.find ty env.types in
       match declared.from_module with
+      | None when env.in_suite && comparable_fields env declared ->
+          Printf.sprintf
+            "`%s` is opaque; write `%s(..)` in the test module's header to \
+             compare by constructor and fields, or define equality with `%s`"
+            ty ty
+            (eq_declaration ty declared.parameters)
       | None ->
           Printf.sprintf
             "`%s` is opaque; define equality with `%s`, or compare the parts \
@@ -7519,8 +7539,9 @@ let check_instance (env : env) (program : Ast.program)
    with the type of each declaration, and the top-level values in the order
    they are computed. [interfaces] is what the modules checked before this
    file offer. *)
-let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
-    ~occurrences ~standard ~interfaces (program : Ast.program) =
+let check_declarations ?example_of ?(in_suite = false)
+    ?(progress = fun _ _ -> ()) ~variables ~occurrences ~standard ~interfaces
+    (program : Ast.program) =
   let opened =
     open_imports ?example_of ~occurrences ~standard ~interfaces program
   in
@@ -7575,6 +7596,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
   let empty =
     {
       modules = opened.modules;
+      in_suite;
       types;
       constructors;
       capabilities = opened.capabilities;
@@ -8265,9 +8287,10 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     * interface option
     * (unit -> action option * printed_type list * test list) =
   let standard = file.origin = Standard and program = file.program in
+  let in_suite = Loader.is_suite file in
   let env, values, evidence, local, equalities =
-    check_declarations ?progress ~variables:(Types.supply ()) ~occurrences
-      ~standard:library ~interfaces program
+    check_declarations ?progress ~in_suite ~variables:(Types.supply ())
+      ~occurrences ~standard:library ~interfaces program
   in
   let functions =
     List.filter (fun decl -> not (is_value decl)) program.declarations
@@ -8600,7 +8623,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       | _ -> None
     in
     let tests =
-      if Loader.is_suite file then
+      if in_suite then
         suite_tests ~modules:env.modules ~known_as ~functions ~signatures
           (Option.get program.header)
       else []

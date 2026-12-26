@@ -13031,6 +13031,24 @@ main = f('a')|});
                (test_entry ~exposing:"Size"
                   "type Size = Size(Int)\n\
                    fun it() = Test.equal(1, ~expected = 1)"));
+          test_case "a suite can expose its own type for structural equality"
+            `Quick
+            (files_hint
+               "`Edit` is opaque; write `Edit(..)` in the test module's header \
+                to compare by constructor and fields, or define equality with \
+                `implement Eq for Edit = equal?`"
+               (test_entry ~exposing:"Edit, it"
+                  "type Edit = Edit(id : Int)\n\
+                   fun it() = Test.equal(Edit(id = 1), ~expected = Edit(id = \
+                   1))"));
+          test_case "exposing a function field wouldn't help the suite" `Quick
+            (files_hint
+               "`Edit` is opaque; define equality with `implement Eq for Edit \
+                = equal?`, or compare the parts you need"
+               (test_entry ~exposing:"Edit, it"
+                  "type Edit = Edit(run : () -> Int)\n\
+                   fun it() = let x = Edit(run = fn () -> 1) in Test.equal(x, \
+                   ~expected = x)"));
           test_case "a test signature cannot mention a private type" `Quick
             (files_reject
                "test/SizeTest.nite:1:27: `it` is exposed, but its type \
