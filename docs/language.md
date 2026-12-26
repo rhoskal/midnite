@@ -2163,12 +2163,13 @@ the backend's maximum length for a `String` or `Bytes` value.
 
 ## JavaScript output
 
-`midnite build report.nite` writes ES modules beside their sources. With
-`-o out/app.mjs` the entry goes there and imported modules go under `out`
-by module path, such as `out/Geometry/Shape.mjs`. Used library modules go
-under `midnite/`. Keep these files together. Output paths mustn't collide,
-even ignoring case. A build doesn't include the `run` launcher or its host
-handlers.
+`midnite build report.nite` writes the project's ES modules beside their
+sources. With `-o out/app.mjs` the entry goes there and imported modules go
+under `out` by module path, such as `out/Geometry/Shape.mjs`. Standard modules
+go under `midnite/` and package dependencies under `midnite-packages/`, not
+in the dependencies' source trees. Keep these files together. Output paths
+mustn't collide, even ignoring case. A build doesn't include the `run`
+launcher or its host handlers.
 
 A script exports its top-level declarations. A module exports the values,
 functions, constructors and operations its header makes public. An exported

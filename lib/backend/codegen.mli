@@ -175,6 +175,9 @@ val provided : (string * string list) list
 (** The effect groups [midnite run] can answer, each under its full name with
     its operations in slot order. A [foreign effect] has no operations. *)
 
+val package_directory : string
+(** The directory reserved for dependency modules in the output. *)
+
 type compiled = {
   entry : string;  (** The ES module of the entry. *)
   entry_down : int;
@@ -186,7 +189,9 @@ type compiled = {
       (** Every other module of the output: where its file goes from the
           directory of the output, and its source. A module of the program goes
           where the dots in its name put it, as in ["Shape.mjs"] and
-          ["Geometry/Shape.mjs"]. A module of the standard library goes one
+          ["Geometry/Shape.mjs"]. Dependency modules go under
+          [midnite-packages/] by authority, package and declared module name,
+          not by import spelling. A module of the standard library goes one
           directory down, as in ["midnite/Option.mjs"]. *)
 }
 (** A program as ES modules, for JavaScript with [BigInt] support. *)

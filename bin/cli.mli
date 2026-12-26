@@ -36,9 +36,10 @@ val one_file : (string * 'a) list -> string option
     [Option] of the standard library, which goes to ["midnite/Option.mjs"]. *)
 
 val tree_path : testing:bool -> string -> string
-(** When running inside [test/], give the loader the path through that root.
-    [testing] also keeps [src/] for companion suite discovery and uses the
-    spelling of test directories on disk to match suite names. *)
+(** When running inside [test/] or a package's [src/], give the loader the path
+    through that root. [testing] also keeps a manifest-free [src/] for companion
+    suite discovery and uses test directories' spelling on disk to match suite
+    names. *)
 
 (** An input error or a compiler diagnostic paired with the sources checked.
     [source filename] looks up the entry, an import or a standard module. *)

@@ -304,6 +304,19 @@ does, which a file system that ignores case would make one file of.
   midnite: midnite/Option.mjs and Midnite/Option.mjs would be one file where a file system ignores case; give the module `Midnite.Option` another name
   [123]
 
+That collision can also involve the entry itself. Check before writing any
+files. An explicit output for the entry separates it from the standard module.
+
+  $ mkdir -p clash/Midnite
+  $ printf 'module Midnite.Option exposing (main)\nmain = Some(1)\n' > clash/Midnite/Option.nite
+  $ midnite build clash/Midnite/Option.nite
+  midnite: clash/Midnite/Option.mjs is where the standard module `Option` goes; choose another name with -o
+  [123]
+  $ find clash -name '*.mjs'
+  $ midnite build clash/Midnite/Option.nite -o clash/out/entry.mjs
+  Compiled clash/Midnite/Option.nite to clash/out/entry.mjs
+  $ node clash/out/entry.mjs
+
 The entry can be in a directory too. Its name says how far down it is, so
 its path ends the way its name does, and the other modules are found from
 the directory above.

@@ -117,19 +117,25 @@ let parameter_names params =
 let parameters params =
   parameter_names (List.map (fun (param : Ast.param) -> param.name) params)
 
-(* The root package is emitted in place. Keep named sources separate from
-   local ones even on case-insensitive file systems: a package component and
-   a module directory can differ only in case. *)
+let package_directory = "midnite-packages"
+
+(* The root package is emitted in place. No module directory can contain a
+   hyphen, even where case doesn't distinguish Sources/ from sources/. Keep
+   local and named sources on separate paths too: a package component and a
+   module directory can differ only in case. *)
 let components ~root (id : Module_id.t) =
   let parts = Loader.parts id.name in
   match id.package with
   | None -> parts
   | Some package when Some package = root -> parts
-  | Some { authority; scope; name } -> (
+  | Some { authority; scope; name } ->
       let path = scope :: name :: parts in
-      match authority with
-      | None -> "packages" :: path
-      | Some source -> "sources" :: source :: path)
+      let package =
+        match authority with
+        | None -> "local" :: path
+        | Some source -> "from" :: source :: path
+      in
+      package_directory :: package
 
 (* What a file calls the ES module of [module_name], whatever the Midnite
    file calls the module. Its exports are reached through this one name. A

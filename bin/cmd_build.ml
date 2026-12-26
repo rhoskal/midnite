@@ -1,9 +1,8 @@
 open Cmdliner
 
 let run file output : (unit, string) result =
-  (* Without a place to write to, the output goes where the source is: the
-     ES module of every file beside the file. With one, the entry is written
-     there under the name given, and the other modules from its directory. *)
+  (* By default write the entry beside its source. With an output path,
+     use its directory as the root for the other modules. *)
   let emit =
     Backend.Codegen.generate_program ~entry_in_place:(Option.is_none output)
   in
@@ -22,21 +21,28 @@ let run file output : (unit, string) result =
         | Some target -> target
         | None -> Filename.remove_extension file ^ ".mjs"
       in
-      (* The directory that every module is written from. The entry is that
-         many directories below it when its name has dots. *)
-      let rec above directory = function
-        | 0 -> directory
-        | down -> above (Filename.dirname directory) (down - 1)
+      (* Compare all output names from the same root. Even when the entry is
+         written in place, Midnite/Option.mjs can be midnite/Option.mjs. *)
+      let rec place directory relative = function
+        | 0 -> (directory, relative)
+        | down ->
+            place
+              (Filename.dirname directory)
+              (Filename.concat (Filename.basename directory) relative)
+              (down - 1)
       in
-      let directory = above (Filename.dirname target) compiled.entry_down in
-      (* A file system that ignores case would take two names that differ only
-         in case for one file. An entry in its own place has a name that no
-         other module has; one that is written from the directory of the
-         output can have the name of a module there, or of a directory. *)
+      (* From inside src/Geometry the user can write just Demo.nite. Count
+         back up from the same complete module path as the loader. *)
+      let here =
+        if compiled.entry_down = 0 then target
+        else Cli.tree_path ~testing:false file
+      in
+      let directory, relative =
+        place (Filename.dirname here) (Filename.basename target)
+          compiled.entry_down
+      in
       let same name =
-        compiled.entry_down = 0
-        && String.lowercase_ascii name
-           = String.lowercase_ascii (Filename.basename target)
+        String.lowercase_ascii name = String.lowercase_ascii relative
       in
       let rec top name =
         match Filename.dirname name with "." -> name | above -> top above
@@ -52,6 +58,14 @@ let run file output : (unit, string) result =
             (fun entry -> in_directory entry && same (top (fst entry)))
             compiled.modules )
       with
+      | Some (name, _), _
+        when Filename.dirname name = Frontend.Loader.standard_directory ->
+          Error
+            (Printf.sprintf
+               "%s is where the standard module `%s` goes; choose another name \
+                with -o"
+               target
+               (Filename.remove_extension (Filename.basename name)))
       | Some (name, _), _ ->
           Error
             (Printf.sprintf
@@ -64,6 +78,13 @@ let run file output : (unit, string) result =
             (Printf.sprintf
                "%s is where the modules of the standard library go; choose \
                 another name with -o"
+               target)
+      | None, Some (name, _) when top name = Backend.Codegen.package_directory
+        ->
+          Error
+            (Printf.sprintf
+               "%s is where package dependencies go; choose another name with \
+                -o"
                target)
       | None, Some (name, _) ->
           Error
@@ -94,15 +115,12 @@ let cmd =
   let output =
     let doc =
       "Where to write the JavaScript module of $(i,FILE). Defaults to \
-       $(i,FILE) with its extension replaced by $(b,.mjs), which puts the \
-       JavaScript module of every file of the program beside that file. A \
-       client in $(b,test/) requires an explicit output path. With $(i,PATH), \
-       every module that $(i,FILE) reaches is written from the directory of \
-       $(i,PATH): under its own name, in a directory for each name before a \
-       dot, so that $(b,Geometry.Shape) goes to $(b,Geometry/Shape.mjs). The \
-       modules of the standard library that the program uses go into \
-       $(b,midnite/) there. A directory of $(i,PATH) that is not there is \
-       made."
+       $(i,FILE) with its extension replaced by $(b,.mjs). A client in \
+       $(b,test/) requires an explicit output path. With $(i,PATH), write \
+       imported modules from the directory of $(i,PATH), so that \
+       $(b,Geometry.Shape) goes to $(b,Geometry/Shape.mjs). Standard modules \
+       go under $(b,midnite/) and package dependencies under \
+       $(b,midnite-packages/). Missing directories are created."
     in
     Arg.(
       value & opt (some string) None & info [ "o"; "output" ] ~docv:"PATH" ~doc)

@@ -20,11 +20,11 @@ result straight to Queue.Batch. Queue uses the same stack privately.
   2 tests passed
   $ midnite build jobs/src/Main.nite -o out/jobs.mjs
   Compiled jobs/src/Main.nite to out/jobs.mjs
-  $ find out/packages -type f | LC_ALL=C sort
-  out/packages/community/parser/Parser.mjs
-  out/packages/garden/queue-batch/Queue/Batch.mjs
-  out/packages/garden/queue/Queue.mjs
-  out/packages/garden/stack/Stack.mjs
+  $ find out/midnite-packages -type f | LC_ALL=C sort
+  out/midnite-packages/local/community/parser/Parser.mjs
+  out/midnite-packages/local/garden/queue-batch/Queue/Batch.mjs
+  out/midnite-packages/local/garden/queue/Queue.mjs
+  out/midnite-packages/local/garden/stack/Stack.mjs
 
 Try a breaking release of Stack with a named argument. Only Parser has
 adapted. Parser's own declarations haven't changed. The diff should flag

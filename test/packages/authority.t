@@ -34,8 +34,11 @@ Substituting either implementation for the other changes the result.
   $ find out -type f ! -path 'out/midnite/*' | LC_ALL=C sort
   out/Transfer.mjs
   out/main.mjs
-  out/sources/company/garden/stack/Stack.mjs
-  out/sources/public/garden/stack/Stack.mjs
+  out/midnite-packages/from/company/garden/stack/Stack.mjs
+  out/midnite-packages/from/public/garden/stack/Stack.mjs
+  $ midnite build transfer/src/Main.nite -o out/midnite-packages
+  midnite: out/midnite-packages is where package dependencies go; choose another name with -o
+  [123]
 
 Model relocating one source without changing any package bytes. The checked
 identities and generated files stay the same. This does not test authentication.
@@ -59,6 +62,25 @@ spellings, changes the public argument and return types of migrate.
   $ midnite package diff transfer moved
   shop/transfer: review required
     review: `Transfer.migrate` changed its type
+
+An in-place build used to overwrite this dependency with the entry on a
+case-insensitive file system. Build from inside the module directory and
+execute the built module, not the temporary layout used by `run`.
+
+  $ entry=transfer/src/Sources/Company/Garden/Stack/Stack
+  $ mkdir -p "$(dirname "$entry")"
+  $ cat > "$entry.nite" <<'EOF'
+  > module Sources.Company.Garden.Stack.Stack exposing (main)
+  > import Legacy.Stack as Old
+  > main = Old.to_list(Old.push(Old.empty(), 1)) == [1]
+  > EOF
+  $ (cd "$(dirname "$entry")" && midnite build Stack.nite)
+  Compiled Stack.nite to Stack.mjs
+  $ find transfer/src -name Stack.mjs | LC_ALL=C sort
+  transfer/src/Sources/Company/Garden/Stack/Stack.mjs
+  transfer/src/midnite-packages/from/company/garden/stack/Stack.mjs
+  $ node --input-type=module -e "import { main } from './$entry.mjs'; console.log(main)"
+  true
 
 Passing a value across that boundary without migrating it is not a conversion.
 

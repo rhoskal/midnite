@@ -160,10 +160,10 @@ build needs both, but neither the check package nor the libraries' tests.
   Compiled example/src/Main.nite to out/cli.mjs
   $ find out -type f ! -path 'out/midnite/*' | LC_ALL=C sort
   out/cli.mjs
-  out/packages/community/encoding/Hex.mjs
-  out/packages/community/encoding/Table.mjs
-  out/packages/midnite/arguments/Arguments.mjs
-  out/packages/midnite/arguments/Table.mjs
+  out/midnite-packages/local/community/encoding/Hex.mjs
+  out/midnite-packages/local/community/encoding/Table.mjs
+  out/midnite-packages/local/midnite/arguments/Arguments.mjs
+  out/midnite-packages/local/midnite/arguments/Table.mjs
 
 A package's reference omits dependencies and internal helpers. Table is
 internal to encoding, even though Hex imports it.
