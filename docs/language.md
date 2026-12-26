@@ -885,8 +885,10 @@ is `True`. The same equality works in a list, in another queue and in
 `List.contains?`. `equal?` itself is private.
 
 Only the file declaring `Queue` can give it equality. Supply one pure
-`fun` taking two queues and returning `Bool`. Require exactly `Eq` on
-each type parameter; omit `where` if there are none.
+`fun` taking two queues and returning `Bool`. Midnite currently requires
+exactly `Eq` on each type parameter, even one the comparison ignores.
+Omit `where` if there are no type parameters.
+
 The rule is the same inside the module: without the implementation, `==`
 on queues is an error. With it, comparing `left == right` inside `equal?`
 would call `equal?` again. `midnite lint` warns about this direct comparison.
@@ -896,8 +898,32 @@ private functions, never the functions themselves.
 Equal values should be interchangeable through the type's public
 operations, subject to the [usual `Float` exceptions](#comparing). For
 example, two equal queues should give the same items as you dequeue them.
-A cache needn't take part in equality. But if you add a currency to a
-money type, remember to compare it: one euro isn't one dollar.
+A cache needn't take part in equality. A currency does: one euro isn't
+one dollar.
+
+For a record, [match the fields in a `let`](#patterns-in-a-let) to make
+sure you revisit equality when the type changes. Adding `currency` to
+`Money(amount : Int)` would leave `left.amount == right.amount` working
+but wrong. The compiler rejects the old `Money(amount)` pattern until
+you account for the new field:
+
+```midnite
+type Money = Money(amount : Int, currency : String)
+
+
+implement Eq for Money = equal?
+
+
+fun equal?(left, right) =
+    let
+        Money(amount, currency) = left
+        Money(amount = other_amount, currency = other_currency) = right
+    in
+    amount == other_amount and currency == other_currency
+
+
+main = Money(amount = 1, currency = "EUR") == Money(amount = 1, currency = "USD")
+```
 
 Equality should be symmetric and transitive. A value should equal itself
 unless a part that matters for equality doesn't, as with `NaN`. The
@@ -2252,6 +2278,11 @@ use `midnite run` to supply the standard command-line host.
   branches of `if` and `match`, the result of `let`, the right of `and`
   or `or`, and a final piped call. Mutual recursion, work after the call
   and installing a fresh handler around each call can still use stack.
+- Structural equality follows a chain of last fields in a loop. In a
+  custom `Eq` implementation, `==` isn't a direct self-call. For example,
+  comparing `left.caller == right.caller` for `Option<Frame>` can call
+  `Frame`'s `equal?` again and use stack for each link, even in tail
+  position. A direct tail call to `equal?` on the two callers runs as a loop.
 - `midnite run` gives the program a 256 MB stack. A built module has its
   JavaScript caller's stack. Deeply nested expressions and data can hit
   that limit. Prefer a list literal over a long chain of `::` in source.
