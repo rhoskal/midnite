@@ -219,6 +219,87 @@ let overlapping_roots () =
   reject "'company:team/kit' = 'lib/src'\n'public:team/kit' = 'lib'";
   reject "'public:team/kit' = 'lib'\n'company:team/kit' = 'lib/test'"
 
+let selected () =
+  let id name = Option.get (Common.Package_id.of_string name) in
+  let project = id "company:team/app" in
+  let private_kit = id "company:team/kit"
+  and public_kit = id "public:team/kit" in
+  let local = (private_kit, "/work/kit") and mirror = (public_kit, "/mirror") in
+  let graph ?(dependencies = [ local; mirror ]) requires requests =
+    Common.Diagnostics.catch @@ fun () ->
+    (* The local catalogue points at a different supplier, and the original
+       workspace of this release is not even present in the snapshot. *)
+    let root =
+      Workspace.bind ~owner:project ~directory:"/work" ~requires
+        ~test_dependencies:[] (catalog ^ requests)
+    in
+    let bind (owner, directory) =
+      Workspace.bind ~owner ~directory ~requires:[]
+        "[package]\nname = 'team/kit'\nworkspace = '../..'\nexposes = ['Check']"
+    in
+    Workspace.selected ~root
+      ~dependencies:(List.map bind dependencies)
+      ~reserved:Loader.reserved
+  in
+  let supplier package spelling =
+    fst (Option.get (Workspace.resolve package ~test:false spelling))
+  in
+  let only = accepted (graph ~dependencies:[ mirror ] [ public_kit ] normal) in
+  check string "only the supplied edge, not a catalogue or default"
+    "public:team/kit"
+    (Workspace.name (supplier only "Check"));
+  check string "use the selected path" "/mirror"
+    (Workspace.directory (supplier only "Check"));
+  let both = [ private_kit; public_kit ] in
+  let explicit =
+    {|[dependencies]
+"company:team/kit" = { modules = ["Check"] }
+"public:team/kit" = { modules = ["Check"], prefix = "Other" }
+|}
+  in
+  let chosen = accepted (graph both explicit) in
+  check string "first" "company:team/kit"
+    (Workspace.name (supplier chosen "Check"));
+  check string "second" "public:team/kit"
+    (Workspace.name (supplier chosen "Other.Check"));
+  rejected "name the authority" (graph both normal);
+  rejected "not permitted" (graph [ private_kit ] explicit);
+  rejected "does not match" (graph [ private_kit ] "");
+  rejected "no selected source"
+    (graph ~dependencies:[ local ] [ public_kit ] normal);
+  rejected "needs an authority"
+    (graph ~dependencies:[ (id "team/kit", "/other") ] [] "");
+  rejected "expected package"
+    (graph ~dependencies:[ (id "company:another/kit", "/other") ] [] "");
+  rejected "more than one source" (graph ~dependencies:[ mirror; mirror ] [] "");
+  rejected "directory of both"
+    (graph ~dependencies:[ (public_kit, "/work") ] [] "");
+  (* Otherwise a module of the supplier could be read as a local module,
+     without going through its package or its public exports. *)
+  List.iter
+    (fun directory ->
+      rejected "belongs to the enclosing project"
+        (graph ~dependencies:[ (public_kit, directory) ] [ public_kit ] normal))
+    [ "/work/src"; "/work/Internal"; "/work/src/Tools/Data" ]
+
+let selected_tests () =
+  let id name = Option.get (Common.Package_id.of_string name) in
+  let kit = id "company:team/kit" in
+  let graph tests =
+    Common.Diagnostics.catch @@ fun () ->
+    let root =
+      Workspace.bind ~owner:(id "company:team/app") ~directory:"/work"
+        ~requires:[] ~test_dependencies:tests
+        (app ^ "[test-dependencies]\n\"team/kit\" = { modules = ['Check'] }")
+    in
+    Workspace.selected ~root ~dependencies:[] ~reserved:Loader.reserved
+  in
+  rejected "not permitted" (graph []);
+  rejected "needs an authority" (graph [ id "team/kit" ]);
+  let production = accepted (graph [ kit ]) in
+  check bool "test requirements checked, but no test import" false
+    (Option.is_some (Workspace.resolve production ~test:true "Check"))
+
 let missing_manifests () =
   let unavailable ~from ~path = function
     | Ok _ -> fail "expected an unreadable manifest"
@@ -315,6 +396,11 @@ let () =
             source_edges;
           test_case "a source or test tree cannot have a second owner" `Quick
             overlapping_roots;
+          test_case
+            "selected owners and paths cannot be redirected by a checkout"
+            `Quick selected;
+          test_case "check selected test edges without loading them" `Quick
+            selected_tests;
           test_case "unreadable manifests point at the referring file" `Quick
             missing_manifests;
           test_case "point into headers, dotted keys, values and array items"

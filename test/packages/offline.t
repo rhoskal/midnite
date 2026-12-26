@@ -23,7 +23,7 @@ original client with exactly the verified bytes. No catalogue requests.
   cache public:garden/queue@1.0.0
   cache public:garden/queue-batch@1.0.0
   cache public:garden/stack@1.2.0
-  Checked shop/jobs: Main
+  Checked company:shop/jobs: Main
 
 The same sources also work with only company metadata and no public probes.
 Even identical contents at both authorities don't make the locks interchangeable.
@@ -38,9 +38,48 @@ Even identical contents at both authorities don't make the locks interchangeable
   cache company:garden/queue@1.0.0
   cache company:garden/queue-batch@1.0.0
   cache company:garden/stack@1.2.0
-  Checked shop/jobs: Main
+  Checked company:shop/jobs: Main
   $ ./offline.exe company replay < jobs.lock
   the lock does not match this project's requirements
+  [1]
+
+Relocate the inputs without the workspace catalogue. The location in the
+original manifests is not needed or trusted to choose any supplier.
+
+  $ mkdir -p moved/packages
+  $ cp -R jobs parser queue queue-batch stack moved/packages/
+  $ (cd moved/packages && ../../offline.exe public replay < ../../jobs.lock)
+  cache public:community/parser@1.0.0
+  cache public:garden/queue@1.0.0
+  cache public:garden/queue-batch@1.0.0
+  cache public:garden/stack@1.2.0
+  Checked company:shop/jobs: Main
+
+Ask the checker about a value the application gets indirectly. Same source
+files, including Parser, but the two installations supply different types.
+
+  $ printf '\nfailed : Int = Parser.batch("1", String.to_int)\n' >> moved/packages/jobs/src/Main.nite
+  $ (cd moved/packages && ../../offline.exe public replay < ../../jobs.lock) 2> public.err
+  [1]
+  $ tail -1 public.err
+  `failed` is annotated as an Int, but its definition is an Option<public:garden/stack:Stack.Stack<Int>>
+  $ (cd moved/packages && ../../offline.exe company replay < ../../internal.lock) 2> company.err
+  [1]
+  $ tail -1 company.err
+  `failed` is annotated as an Int, but its definition is an Option<company:garden/stack:Stack.Stack<Int>>
+
+An explicit source in the project must agree with its independently supplied
+requirements. Reject a disagreement before any catalogue or cache read.
+
+  $ awk '{ sub(/community\/parser/, "public:community/parser"); print }' jobs/midnite.toml > moved/packages/jobs/midnite.toml
+  $ (cd moved/packages && ../../offline.exe public select) > explicit.lock
+  catalogue public:community/parser
+  catalogue public:garden/queue
+  catalogue public:garden/queue-batch
+  catalogue public:garden/stack
+  $ diff jobs.lock explicit.lock
+  $ (cd moved/packages && ../../offline.exe company replay < ../../internal.lock)
+  `public:community/parser` in `[dependencies]` is not permitted for `company:shop/jobs`
   [1]
 
 Replace 1.2.0 on disk with the named-argument release from versions.t. A
@@ -78,9 +117,9 @@ even if another package has already brought Stack into the graph.
   $ mv jobs/midnite.toml previous
   $ awk '{print} END {print "[test-dependencies]\n\"midnite/check\" = { modules = [\"Support.Table\"] }"}' previous > jobs/midnite.toml
   $ ./offline.exe public select
-  manifest does not match release inputs for company:shop/jobs
+  `midnite/check` in `[test-dependencies]` is not permitted for `company:shop/jobs`
   [1]
   $ awk '{print} END {print "\"garden/stack\" = { modules = [\"Stack\"] }"}' previous > jobs/midnite.toml
   $ ./offline.exe public replay < jobs.lock
-  manifest does not match release inputs for company:shop/jobs
+  `garden/stack` in `[dependencies]` is not permitted for `company:shop/jobs`
   [1]

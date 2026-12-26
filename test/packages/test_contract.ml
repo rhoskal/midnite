@@ -85,11 +85,12 @@ let rejected text = function
       d.location
   | Ok _ -> failf "expected %s" text
 
-let changes old now =
-  let previous = ok (contract old) and current = ok (contract now) in
+let compare_contracts previous current =
   match Contract.changes ~previous ~current with
   | Ok changes -> changes
   | Error message -> fail message
+
+let changes old now = compare_contracts (ok (contract old)) (ok (contract now))
 
 let unchanged old now =
   check (list string) "same checked surface" []
@@ -210,6 +211,50 @@ fun empty() = Empty|}
     "main = Api.items() == Api.items()";
   let hidden = library "token = V.empty()\nfun items() = [1]" in
   unchanged (hidden "Int") (hidden "(Int) -> Int")
+
+(* The same source bytes, paths and import spellings in both snapshots. Only
+   the identity supplied for Values changes, not the library under review. *)
+let selected_owner () =
+  let workspace =
+    release
+      ~supplier:
+        "module Values exposing (Token, empty)\n\
+         type Token = Empty\n\
+         empty = Empty"
+      "module Api exposing (items)\nimport Values\nfun items() = [Values.empty]"
+  in
+  let id name = Option.get (Common.Package_id.of_string name) in
+  let owner = id "company:garden/lib" in
+  let bind owner directory requires =
+    let text =
+      Result.get_ok
+        (workspace.files.read (Filename.concat directory Workspace.manifest))
+    in
+    Workspace.bind ~owner ~directory ~requires text
+  in
+  let read path =
+    if Filename.basename path = Workspace.manifest then
+      fail "reopened a manifest";
+    workspace.files.read path
+  in
+  let files = { workspace.files with read } in
+  let snapshot supplier =
+    let root = bind owner "/work/lib" [ supplier ] in
+    let dependencies = [ bind supplier "/work/values" [] ] in
+    let loaded =
+      ok (Loader.load_selected ~library:[] ~files ~root ~dependencies)
+    in
+    let contract = ok (Type_checker.check_package ~library:[] loaded) in
+    check bool "root owner retained" true (Contract.id contract = owner);
+    contract
+  in
+  let old = snapshot (id "company:garden/values") in
+  let now = snapshot (id "public:garden/values") in
+  match compare_contracts old now with
+  | [ { impact = Review; message } ] ->
+      check string "inferred supplier type" "`Api.items` changed its type"
+        message
+  | _ -> fail "changing the selected supplier must change the inferred result"
 
 let shared_field () =
   (* The box itself never has Eq. The field is readable without importing
@@ -441,6 +486,8 @@ let () =
           test_case "private type names aren't storage" `Quick private_names;
           test_case "an inferred result shares a dependency type" `Quick
             shared_type;
+          test_case "selected authority survives in a checked type" `Quick
+            selected_owner;
           test_case "readable fields carry shared types" `Quick shared_field;
           test_case "shared constraint supplies an implementation" `Quick
             shared_need;

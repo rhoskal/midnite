@@ -403,6 +403,20 @@ catalogue and cache lookups. `replay` gets no catalogue. It checks `Main`
 with the compiler using just the local project and verified dependencies
 under their original paths. It doesn't execute them.
 
+The compiler gets the selected owners and permitted edges, **not** the
+checkout's workspace catalogue. In the public trial `company:shop/jobs` is
+explicitly allowed to use `public:community/parser`. An unqualified request
+must match exactly one approved dependency of the importer, not just any
+package in the cache. Replay still works after moving the files away from
+the catalogue.
+
+How can we tell which `Stack` the checker sees? In the [replay test](../test/packages/offline.t),
+annotate `Parser.batch("1", String.to_int)` as an `Int` to see the actual
+type. It's `Option<company:garden/stack:Stack.Stack<Int>>` in one installation
+and `Option<public:garden/stack:Stack.Stack<Int>>` in the other. Changing only
+the selected authority of a type in an inferred public result also changes
+the [checked contract](../test/packages/test_contract.ml).
+
 The [selector](../test/packages/selection.ml) tries direct dependencies
 before indirect ones, newest first within the requested interval. The lower
 bound is included, the upper excluded. Only numeric releases with a positive

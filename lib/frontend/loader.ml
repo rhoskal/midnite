@@ -962,14 +962,11 @@ let load_from ?package ~library ~entry (entry_program : Ast.program) =
 
 type package = { root : Workspace.t; files : file list }
 
-let load_package ~library ~(workspace : workspace) ~directory =
+let load_exports ~library ~files select =
   let ( let* ) = Result.bind in
-  let filename = Filename.concat directory Workspace.manifest in
-  let at = start_of_file filename in
-  let* root =
-    Diagnostics.catch (fun () ->
-        Workspace.load ~at ~read:workspace.files.read ~directory ~reserved
-          ~tests:false)
+  let* root = Diagnostics.catch select in
+  let filename =
+    Filename.concat (Workspace.directory root) Workspace.manifest
   in
   (* Like a client that imports the whole public surface, but without a
      generated source tree. Missing exports point at the manifest. *)
@@ -985,10 +982,20 @@ let load_package ~library ~(workspace : workspace) ~directory =
   in
   let imports = List.map import (Workspace.exports root) in
   let* files =
-    load_from ~package:root ~library ~entry:(`File workspace.files)
+    load_from ~package:root ~library ~entry:(`File files)
       { client with imports }
   in
   Ok { root; files }
+
+let load_package ~library ~(workspace : workspace) ~directory =
+  load_exports ~library ~files:workspace.files @@ fun () ->
+  let at = start_of_file (Filename.concat directory Workspace.manifest) in
+  Workspace.load ~at ~read:workspace.files.read ~directory ~reserved
+    ~tests:false
+
+let load_selected ~library ~files ~root ~dependencies =
+  load_exports ~library ~files @@ fun () ->
+  Workspace.selected ~reserved ~root ~dependencies
 
 let load_parsed ~library ~entry program = load_from ~library ~entry program
 

@@ -93,51 +93,25 @@ let read id version =
   with Unix.Unix_error _ -> None
 
 let get = function Ok x -> x | Error e -> stop (explain e)
-
-(* Version intervals are inputs to the trial, not manifest syntax. Check
-   production edges everywhere, and test requirements only at the root. *)
-let check_edges ?tests owner requires text =
-  let scoped = Common.Package_id.scoped in
-  let mismatch () =
-    stop ("manifest does not match release inputs for " ^ name owner)
-  in
-  let table (v : Manifest.t) =
-    match v.value with Table xs -> xs | _ -> mismatch ()
-  in
-  let doc = table (Manifest.parse ~filename:Workspace.manifest text) in
-  let section key =
-    List.assoc_opt key doc |> Option.fold ~none:[] ~some:table
-  in
-  let check key needs =
-    let keys = List.map (fun r -> scoped r.target) needs in
-    if List.sort compare (List.map fst (section key)) <> List.sort compare keys
-    then mismatch ()
-  in
-  (match List.assoc_opt "name" (section "package") with
-  | Some { value = Text id; _ } when id = scoped owner -> ()
-  | _ -> mismatch ());
-  check "dependencies" requires;
-  Option.iter (check "test-dependencies") tests
+let targets requirements = List.map (fun r -> r.target) requirements
+let absolute path = Filename.concat (Sys.getcwd ()) path
 
 (* Serve only this snapshot, under the original paths. Neither listing nor
    reading a module has a fallback to the working tree. *)
-let check manifest snapshot =
-  let base = Sys.getcwd () in
-  let project = Filename.concat base "jobs" in
-  let home = Filename.concat (Filename.dirname base) Workspace.manifest in
+let check root snapshot =
   let inputs (r, files) =
-    check_edges r.package r.requires (List.assoc Workspace.manifest files);
-    let dir, _ = List.assoc (r.package, r.version) cache in
-    List.map
-      (fun (path, text) ->
-        (Filename.concat base (Filename.concat dir path), text))
-      files
+    let dir, source = List.assoc (r.package, r.version) cache in
+    let directory = absolute dir in
+    let package =
+      Workspace.bind ~owner:r.package ~directory ~requires:(targets r.requires)
+        (List.assoc Workspace.manifest files)
+    in
+    (package, (Filename.concat directory source, List.assoc source files))
   in
+  let dependencies, sources = List.split (List.map inputs snapshot) in
   let files =
-    (home, physical home)
-    :: (Filename.concat project Workspace.manifest, manifest)
-    :: (Filename.concat project "src/Main.nite", physical "jobs/src/Main.nite")
-    :: List.concat_map inputs snapshot
+    let main = "jobs/src/Main.nite" in
+    (absolute main, physical main) :: sources
   in
   let read path =
     List.assoc_opt path files |> Option.to_result ~none:"not selected"
@@ -152,14 +126,11 @@ let check manifest snapshot =
     List.filter_map (fun (path, _) -> child path) files
     |> List.sort_uniq compare
   in
-  let workspace =
-    Loader.
-      { locate = (fun _ -> None); files = { read; list; workspace = None } }
-  in
+  let files = Loader.{ read; list; workspace = None } in
   let library = Standard_library.modules in
   match
     Result.bind
-      (Loader.load_package ~library ~workspace ~directory:project)
+      (Loader.load_selected ~library ~files ~root ~dependencies)
       (Semantics.Type_checker.check_package ~library)
   with
   | Error d -> stop d.message
@@ -172,8 +143,13 @@ let run () =
   let since = if action = Require_new_parser then next_parser else first in
   let dependencies = [ need ~since parser; need queue; need batch ] in
   let project = { root = jobs; dependencies; test_dependencies = [] } in
-  let manifest = physical "jobs/midnite.toml" in
-  check_edges ~tests:project.test_dependencies jobs dependencies manifest;
+  (* Check the mutable project's requests before any catalogue or cache read. *)
+  let root =
+    Workspace.bind ~owner:project.root ~directory:(absolute "jobs")
+      ~requires:(targets project.dependencies)
+      ~test_dependencies:(targets project.test_dependencies)
+      (physical "jobs/midnite.toml")
+  in
   match action with
   | Select | Require_new_parser ->
       print_string (Lockfile.encode (get (select ~policy ~lookup project)))
@@ -183,7 +159,7 @@ let run () =
         | Ok lock -> lock
         | Error msg -> stop msg
       in
-      check manifest (get (replay ~policy ~read project lock))
+      check root (get (replay ~policy ~read project lock))
 
 let () =
   try run () with

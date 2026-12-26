@@ -185,6 +185,16 @@ val load_package :
     including those no other export imports. Only read from [workspace.files],
     never load test dependencies and never run package code. *)
 
+val load_selected :
+  library:(string * string) list ->
+  files:files ->
+  root:Workspace.source ->
+  dependencies:Workspace.source list ->
+  (package, Diagnostics.t) result
+(** As [load_package], with the caller's graph from {!Workspace.bind}. [files]
+    must serve only the selected snapshot. No manifest is opened or workspace
+    catalogue consulted. *)
+
 val load_parsed :
   library:(string * string) list ->
   entry:[ `File of files | `Standard ] ->
