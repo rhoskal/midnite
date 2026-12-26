@@ -92,10 +92,10 @@ fun equal?(left, right) =
 
 When the type is public its implementation is too; the function can be private.
 `==` on queues in this function would call it again, not access a secret
-structural operator. Keep `Eq` on each type parameter for now, not arbitrary
-prerequisites. This preserves inference through recursive wrappers and keeps
-`Queue<() -> Int>` out. No raw function equality. An opaque implementation
-can compare observations even if its *private* storage includes a function.
+structural operator. For now, require
+[exactly `Eq` on each type parameter](#what-must-a-type-parameter-support).
+An opaque implementation can compare observations even if its *private*
+storage includes a function. It can't compare the functions themselves.
 
 Keep one equality everywhere, including when only `Comparable` was requested.
 Symmetry, transitivity and reflexivity alone would allow a comparison
@@ -120,7 +120,85 @@ An `opaque type` marker could guard against accidentally exposing constructors
 in a header edit. That is separate from equality; use the owner's header for
 this decision. No new marker, derivation syntax or general class system yet.
 
-## What the constraint experiment buys us
+## What must a type parameter support?
+
+The current rule makes a useful promise: once `Box` supports equality,
+`a : Eq` is **both necessary and sufficient** to compare `Box<a>` values.
+Neither direction follows from having one equality per type. We tried
+letting the owner state the prerequisites, as for other constraints. The
+following are experiments, not the current language.
+
+**Can a comparison need more?** Consider a closed `Interval<a>` with
+membership and emptiness tests but no access to the endpoints. Reversed
+bounds always denote the empty interval. Compare these two pairs:
+
+| Left | Right | Equal? |
+|---|---|---|
+| `between(2, 1)` | `between(4, 3)` | Yes, both empty |
+| `between(1, 2)` | `between(3, 4)` | No |
+
+All four endpoints in each row are distinct. No number of equality tests
+on them can distinguish the rows. `where a : Comparable` on the `Eq`
+implementation suffices. Canonicalising empty intervals at construction
+also works, but moves the requirement to `between` even for callers that
+never compare intervals. A heap has a related cost choice: compare bags
+using equality alone, or use the order to compare sorted contents.
+
+**Can a comparison need less?** A `Projection<row, value>` stores a path
+of first and second selections through pairs, and a function that follows
+it. Only the owner builds projections, by selecting a side or composing
+paths. Compare the paths. Neither `row` nor `value` needs equality, even
+when selecting a function from a pair of functions. This wouldn't work
+if callers could associate arbitrary functions with the same path. The
+functions themselves still have no equality. Today a type specialised
+to pairs of functions can support this comparison. Generalising the type
+over the elements of the pair makes the same use fail.
+
+**What does wrapping change?** Take these public signatures in the prototype:
+
+```text
+implement Eq for Projection<row, value>
+implement Eq for Interval<a> where a : Comparable
+
+type Filter<row, value> =
+    | In(Projection<row, value>, Interval<value>)
+    | Not(Filter<row, value>)
+```
+
+To compare filters structurally, the caller need only supply
+`value : Comparable`. Keeping the current rule on structural wrappers would
+bring back `row : Eq` even though neither field needs it. Asking only for
+`value : Eq` wouldn't supply the order. Removing just the restriction on
+`implement` fails both tests.
+
+The prototype starts structural types with no requirements. It follows the
+comparisons needed by every field, passing requirements back to parameters
+until nothing changes. In `Flip<a, b> = End(Interval<a>) | Next(Flip<b, a>)`,
+`End` requires an order on `a`, then `Next` requires it on `b` too. The set
+of parameters and constraints is finite even when the nested types grow.
+An impossible requirement such as an order on `List<a>` rules out equality
+for the whole type.
+
+**Why not just allow `Comparable`?** An order can itself require a
+user-defined constraint. And if the only observation of an `Index<a>` is
+membership by a string key, equality can need `a : Key` instead of either
+built-in constraint. The ordinary rules for `implement` already give one
+choice per type, asking for constraints only on its immediate arguments.
+At a use, selecting implementations still works on smaller and smaller
+types. No new dispatch rule is needed.
+
+The cost is that knowing **whether** a type supports equality isn't enough:
+callers also need to know **under what conditions**. A public structural
+type's reference should show the inferred requirements. An explicit
+implementation's `where` clause is a public promise, not something to infer
+from its body: changing `Eq` to `Comparable` later would break callers.
+
+The current library needs no exceptions. Revisit this before promising
+equality for a collection that needs more than `Eq`. If we relax the rule,
+let owners use ordinary `where` clauses and derive structural requirements
+from fields in the same change.
+
+## Passing equality to generic code
 
 ```sh
 dune exec test/core/calls.exe -- --ordered test/opaque-equality.t/same.nite 'nested?'
