@@ -1,4 +1,4 @@
-type id = { source : string; scope : string; name : string }
+type id = Common.Package_id.t
 type kind = Exposed | Internal | Suite
 
 type package = {

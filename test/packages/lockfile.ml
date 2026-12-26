@@ -31,24 +31,9 @@ let encode { project; releases } =
 let decode text =
   let exception Invalid in
   let invalid () = raise_notrace Invalid in
-  let slug s =
-    if
-      s <> ""
-      && s.[0] >= 'a'
-      && s.[0] <= 'z'
-      && String.for_all
-           (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false)
-           s
-    then s
-    else invalid ()
-  in
   let id value =
-    match String.split_on_char ':' value with
-    | [ source; scoped ] -> (
-        match String.split_on_char '/' scoped with
-        | [ scope; name ] ->
-            Scope.{ source = slug source; scope = slug scope; name = slug name }
-        | _ -> invalid ())
+    match Common.Package_id.of_string value with
+    | Some ({ authority = Some _; _ } as id) -> id
     | _ -> invalid ()
   in
   let version s =

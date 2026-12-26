@@ -2,7 +2,7 @@
     name? The inputs are already selected local sources, not URLs or version
     requests. See [docs/packages.md]. *)
 
-type id = { source : string; scope : string; name : string }
+type id = Common.Package_id.t
 (** A source can host several publishers. Equal scoped names at different
     authorities still identify different packages. *)
 

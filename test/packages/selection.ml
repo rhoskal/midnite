@@ -44,7 +44,7 @@ type error =
   | Cache_miss of id * version
   | Changed_contents of id * version
 
-let name (id : id) = id.source ^ ":" ^ id.scope ^ "/" ^ id.name
+let name = Common.Package_id.to_string
 let number (a, b, c) = Printf.sprintf "%d.%d.%d" a b c
 let pin (id, version) = name id ^ "@" ^ number version
 
@@ -73,7 +73,10 @@ let explain = function
 
 let ( let* ) = Result.bind
 let stable (major, minor, patch) = major > 0 && minor >= 0 && patch >= 0
-let valid { since; before; _ } = stable since && stable before && since < before
+
+let valid { target; since; before } =
+  Option.is_some target.authority
+  && stable since && stable before && since < before
 
 let inputs project =
   {
@@ -161,9 +164,11 @@ let solve ~policy ~choices project =
         in
         try_next (conflict target reasons) candidates
   in
-  let needs = project.dependencies @ project.test_dependencies in
-  let* releases = extend [] [] ~from:root ~via:[] needs in
-  Ok { project; releases }
+  if Option.is_none root.authority then Error (Invalid_metadata root)
+  else
+    let needs = project.dependencies @ project.test_dependencies in
+    let* releases = extend [] [] ~from:root ~via:[] needs in
+    Ok { project; releases }
 
 let select ~policy ~lookup project =
   let catalogue = Hashtbl.create 8 in

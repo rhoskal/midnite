@@ -1,10 +1,11 @@
 open Alcotest
 open Selection
 
-let public name = Scope.{ source = "public"; scope = "garden"; name }
-let private_copy (p : Scope.id) = { p with source = "company" }
-let app = Scope.{ source = "company"; scope = "shop"; name = "jobs" }
-let parser = { (public "parser") with scope = "community" }
+let id name = Option.get (Common.Package_id.of_string name)
+let public name = id ("public:garden/" ^ name)
+let private_copy p = id ("company:" ^ Common.Package_id.scoped p)
+let app = id "company:shop/jobs"
+let parser = id "public:community/parser"
 let stack = public "stack"
 let local = private_copy stack
 let queue = public "queue"
@@ -27,7 +28,8 @@ let release ?(requires = []) package version =
 
 let policy approved =
   {
-    allow = (fun ~from target -> from.source = target.source || from = app);
+    allow =
+      (fun ~from target -> from.authority = target.authority || from = app);
     approved = (fun r -> List.mem r approved);
   }
 
@@ -207,6 +209,11 @@ let cycles () =
        [ local ])
 
 let no_fallback () =
+  let anonymous = id "shop/jobs" in
+  rejected (Invalid_metadata anonymous)
+    (record [] { (project []) with root = anonymous } []);
+  rejected (Invalid_metadata app)
+    (record [] (project [ need (id "garden/stack") ]) []);
   let root = project [ need local ] in
   rejected (Unavailable local) (record stack_versions root [ local ]);
   let both = release local v12 :: stack_versions in
@@ -412,11 +419,7 @@ let malformed () =
       inject "\"format\":2";
       inject "\"source\":\"elsewhere\"";
       invalid { parser_release with digest = "not a digest" };
-      invalid
-        {
-          parser_release with
-          package = { parser with source = "https://elsewhere" };
-        };
+      invalid { parser_release with package = id "community/parser" };
       invalid { parser_release with version = (-1, 0, 0) };
       valid ^ " false";
     ]

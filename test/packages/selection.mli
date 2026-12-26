@@ -15,7 +15,8 @@ type project = {
   test_dependencies : requirement list;
 }
 (** The mutable entry project. Select once for production and the root's tests
-    together. Dependencies never introduce their own test requirements. *)
+    together. Dependencies never introduce their own test requirements. All
+    identities in this trial must have an explicit authority. *)
 
 type files = (string * string) list
 (** Small fixture inventories: relative names and their original bytes, not

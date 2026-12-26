@@ -1,26 +1,27 @@
 (library
  (name scope)
- (modules scope))
+ (modules scope)
+ (libraries common))
 
 (library
  (name selection)
  (modules selection)
- (libraries scope))
+ (libraries common scope))
 
 (library
  (name lockfile)
  (modules lockfile)
- (libraries scope selection yojson))
+ (libraries common scope selection yojson))
 
 (test
  (name test_selection)
  (modules test_selection)
- (libraries scope selection lockfile alcotest))
+ (libraries common scope selection lockfile alcotest))
 
 (test
  (name test_scope)
  (modules test_scope)
- (libraries scope alcotest))
+ (libraries common scope alcotest))
 
 (test
  (name test_workspace)

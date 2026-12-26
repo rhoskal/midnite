@@ -19,8 +19,9 @@ let authority, action =
       stop
         "usage: offline.exe (company | public) (select [--new-parser] | replay)"
 
-let jobs = Scope.{ source = "company"; scope = "shop"; name = "jobs" }
-let package scope name = Scope.{ source = authority; scope; name }
+let id name = Option.get (Common.Package_id.of_string name)
+let jobs = id "company:shop/jobs"
+let package scope name = id (authority ^ ":" ^ scope ^ "/" ^ name)
 let parser = package "community" "parser"
 let queue = package "garden" "queue"
 let batch = package "garden" "queue-batch"
@@ -61,7 +62,8 @@ let policy =
   {
     allow =
       (fun ~from target ->
-        (from = jobs || from.source = authority) && target.source = authority);
+        (from = jobs || from.authority = Some authority)
+        && target.authority = Some authority);
     approved = (fun r -> List.mem r approved);
   }
 
@@ -95,7 +97,7 @@ let get = function Ok x -> x | Error e -> stop (explain e)
 (* Version intervals are inputs to the trial, not manifest syntax. Check
    production edges everywhere, and test requirements only at the root. *)
 let check_edges ?tests owner requires text =
-  let scoped (id : Scope.id) = id.scope ^ "/" ^ id.name in
+  let scoped = Common.Package_id.scoped in
   let mismatch () =
     stop ("manifest does not match release inputs for " ^ name owner)
   in

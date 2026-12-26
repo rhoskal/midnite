@@ -3,12 +3,12 @@ open Scope
 
 let package_id =
   testable
-    (fun out (id : id) ->
-      Format.fprintf out "%s:%s/%s" id.source id.scope id.name)
+    (fun out id -> Format.pp_print_string out (Common.Package_id.to_string id))
     ( = )
 
-let company name = { source = "company"; scope = "acme"; name }
-let community name = { source = "community"; scope = "acme"; name }
+let id name = Option.get (Common.Package_id.of_string name)
+let company name = id ("company:acme/" ^ name)
+let community name = id ("community:acme/" ^ name)
 let app = company "app"
 let local = company "codec"
 let external_codec = community "codec"
@@ -21,8 +21,9 @@ let client dependencies = package ~dependencies [ ("Main", Exposed) ]
 
 (* This company allows the app to use the community codec. The reverse
    direction requires separate permission, even on a developer's machine. *)
-let allow ~from dependency =
-  from.source = dependency.source || (from = app && dependency = external_codec)
+let allow ~(from : id) (dependency : id) =
+  from.authority = dependency.authority
+  || (from = app && dependency = external_codec)
 
 let selected ?(tests = false) catalog =
   let lookup id = List.assoc_opt id catalog in
@@ -41,6 +42,34 @@ let hidden graph from name =
   match resolve graph ~from name with
   | Error Not_visible -> ()
   | _ -> failf "%s should not be visible to %s" name from.name
+
+let identities () =
+  let open Common.Package_id in
+  check (option package_id) "unqualified is local"
+    (Some (id "acme/codec"))
+    (of_string "acme/codec");
+  check (option package_id) "stay at requesting authority" (Some local)
+    (of_string ~from:app "acme/codec");
+  check (option package_id) "explicit authority" (Some external_codec)
+    (of_string ~from:app "community:acme/codec");
+  List.iter
+    (fun name -> check (option package_id) name None (of_string name))
+    [
+      ":acme/codec";
+      "Company:acme/codec";
+      "a:b:acme/codec";
+      "https://elsewhere:acme/codec";
+      "a_b:acme/codec";
+      "company:../codec";
+      "company:acme/extra/codec";
+      "company:acme/";
+      "acme//codec";
+    ];
+  List.iter
+    (fun key ->
+      check (option package_id) "round trip" (Some key)
+        (of_string (to_string key)))
+    [ local; external_codec; id "acme/codec" ]
 
 let no_fallback () =
   let requests = ref [] in
@@ -183,13 +212,14 @@ let () =
     [
       ( "sources",
         [
+          test_case "authority and scoped name" `Quick identities;
           test_case "no public fallback or probe" `Quick no_fallback;
           test_case "no private access via lookup or reuse" `Quick
             private_access;
           test_case "same scope and name, different sources" `Quick
             (distinct_owners external_codec);
           test_case "same source and name, different publishers" `Quick
-            (distinct_owners { local with scope = "data" });
+            (distinct_owners (id "company:data/codec"));
         ] );
       ( "imports",
         [
