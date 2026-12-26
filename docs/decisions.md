@@ -35,8 +35,8 @@ fun deep_same?(x : a, y : a, n : Int) : Bool where a : Eq =
 ```
 
 Starting with `Int` gives `List<Int>`, then `List<List<Int>>` and so on.
-No finite set of specialisations covers arbitrary `n`. JavaScript can inspect
-values; for native code, passing a comparison keeps that recursion possible.
+No finite set of specialisations covers arbitrary `n`. Passing a comparison
+keeps that recursion possible without inspecting the representation of `a`.
 
 **Why distinguish `-` and `-.` even for negation?** Allowing both types
 would *break* `fun before?(x, y) = -x < -y`: today the minus settles the
@@ -48,8 +48,8 @@ part of the literal instead would change `-2.0 ^. 2.0` from `-4.0` to `4.0`.
 **What earns a language change?** An explicit key is often enough for a
 sort. A report sorted by due date kept both invoices due on Tuesday. A map
 keyed by that date lost one of them. A stored comparison function also
-made the collection itself ineligible for `==`. Passing a comparison to
-each operation separately let lookup and insertion disagree. A single
+ruled out structural equality. Passing a comparison to each operation
+separately let lookup and insertion disagree. A single
 order supplied by the type's module works with existing `Comparable`
 functions and keeps functions out of the data. [Calendar dates](dates.md#equality-is-easier-than-ordering)
 are a case where the representation is private but the order isn't.
@@ -87,8 +87,9 @@ a comparison can read a value the caller never names.
 last, despite every relational test on a `NaN` being false. Testing
 `key /= key` used to find those keys. It also identifies *every* reading
 that contains a `NaN`, even readings from different sensors. Sorting and
-collections now share `Order.compare`; equality still compares the parts.
-The compiler can check purity and types, not the order laws.
+collections share `Order.compare`. `Comparable` supplies both the order
+and the type's own equality. The compiler can check purity and types, not
+the order laws.
 
 **Why return `Order` rather than `Bool`?** The first trial reused the
 calendar modules' `before?` functions. To distinguish a tie from a later
@@ -147,6 +148,16 @@ without losing the failure. A failed `<-` answers the innermost `let` so
 that extracting that block into a helper doesn't change what gets skipped.
 
 ## Equality, numbers and text
+
+**Why make opaque equality explicit?** A queue stored in two lists can
+hold the same items in different places. A named predicate works for two
+queues, then fails on a queue of queues if it uses structural equality on
+its items. [The experiments](opaque-equality.md) also show why opting in
+to *structural* equality isn't enough: adding a cache can silently change
+answers. Only the owner knows which distinctions matter. Its [one pure
+implementation](language.md#giving-an-opaque-type-equality) applies even
+inside the module. Ordinary data still compares by constructor and parts,
+using each part's equality. No new kind of constraint is needed.
 
 **Sharing shouldn't be observable.** Function equality by identity would
 expose whether `adder(3)` allocates a closure. Even for comparable data,
@@ -284,13 +295,6 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
 
 ## Open questions
 
-- **Opaque equality and collections.** `Set` and `Map` keep sorted lists so
-  insertion order can't affect structural equality. The cost is linear lookup.
-  Two balanced trees for the same set could have different shapes. Should a
-  type opt out of `Eq`, supply its own equality, or hide it along with its
-  constructors? An `opaque` marker could also catch accidental exposure by a
-  header edit. [Declaring an order](#extending-constraints) doesn't solve
-  equality for different representations of the same value.
 - **Aliases.** `type Names = List<String>` is distinguishable from a wrapper.
   `type Meters = Float` looks like a nullary constructor. How would aliases
   work without making parsing depend on scope or diagnostics pick a spelling?

@@ -36,13 +36,13 @@
     function around the same code. {!implemented} lists the ones this backend
     has code for, which has to be all of them.
 
-    Each [Comparable] or declared constraint on a function's type variables adds
-    a leading argument: the function implementing it. A function passed as a
-    value binds those arguments first. [Eq] is structural and needs no argument.
-    An implementation can use other implementations, even in a module reached
-    only through an imported signature. Exports that need only primitive orders
-    keep their old arity for JavaScript callers; other Midnite modules use a
-    separate generic entry in that case.
+    Each constraint adds leading arguments: its implementation, and for
+    [Comparable] also the equality of the same type. A function passed as a
+    value binds those arguments first. An implementation can use other
+    implementations, even in a module reached only through an imported
+    signature. Exports that need only built-in comparisons keep their old arity
+    for JavaScript callers; other Midnite modules use a separate generic entry
+    in that case.
 
     A call can pass the caller's handlers after its ordinary arguments. A known
     pure call needs no such argument, and a function that does not read it needs
@@ -125,9 +125,9 @@
     success gives the parts their names and goes on in the same block.
 
     [==] and [/=] are [===] and [!==] on numbers, booleans and strings. All
-    other equality tests, including those at a generic type, use one helper. It
-    compares byte sequences by length and contents and declared values part by
-    part, going along a list in a loop.
+    other equality tests use the selected implementation. Structural providers
+    compare tags then fields in declaration order, delegating to each field's
+    equality. List equality loops with a supplied element comparison.
 
     [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
     two [Char]s. Two [String]s go through a helper that orders by characters,

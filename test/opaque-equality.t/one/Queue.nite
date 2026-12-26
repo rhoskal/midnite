@@ -1,0 +1,43 @@
+## A first-in, first-out collection.
+module Queue exposing
+    ( Queue
+    , dequeue
+    , empty
+    , enqueue
+    , equal?
+    , to_list
+    )
+
+
+type Queue<a> = Queue(List<a>)
+
+
+fun empty() =
+    Queue([])
+
+
+fun enqueue(queue, value) =
+    Queue(to_list(queue) ++ [value])
+
+
+fun dequeue(queue) =
+    match to_list(queue) with
+    | [] -> None
+    | first :: rest -> Some(Pair(first, Queue(rest)))
+    end
+
+
+## From the oldest item to the newest.
+fun to_list(queue) =
+    let
+        Queue(items) = queue
+    in
+    items
+
+
+implement Eq for Queue<a> where a : Eq = equal?
+
+
+## Compare the items in dequeue order.
+fun equal?(left, right) =
+    to_list(left) == to_list(right)

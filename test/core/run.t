@@ -81,7 +81,7 @@ be called with a callback that waits, and must resume at the addition.
   Pair(9, 3)
 
 A loop turn can change the types it passes and swap the evidence. Both
-orders must survive the wait in step before the transfer can take place.
+orders and both equalities must survive the wait in step.
 
   $ cat > example.nite <<'EOF'
   > import Task
@@ -92,21 +92,21 @@ orders must survive the wait in step before the transfer can take place.
   > main = Task.simulate(fn () -> swap(5, "hello", 1, later))
   > EOF
   $ ./calls.exe example.nite swap
-  fun swap [#1, #2] : (t1, t2, Int, (Int) uses e -> Int) uses e -> Bool
+  fun swap [#1, #2, #3, #4] : (t1, t2, Int, (Int) uses e -> Int) uses e -> Bool
     4:54  value step@2:33 : (Int) uses e -> Int  (handlers, may suspend)
-    4:46  recur swap@2:5 [#2, #1] : (t2, t1, Int, (Int) uses e -> Int) uses e -> Bool  (handlers, may suspend)
+    4:46  recur swap@2:5 [#3, #4, #1, #2] : (t2, t1, Int, (Int) uses e -> Int) uses e -> Bool  (handlers, may suspend)
   $ ./calls.exe --ordered example.nite swap
-  fun swap [#1, #2](x, y, n, step)  (handlers, may suspend)  captures []
+  fun swap [#1, #2, #3, #4](x, y, n, step)  (handlers, may suspend)  captures []
     %1 = n == 0
     if %1
       %2 = x <= x [#1]
       if %2
-        return y <= y [#2]
+        return y <= y [#3]
       else
         return %2
     else
-      %3 = step(n)  (handlers, resume [x, y, step, #1, #2])
-      recur swap [#2, #1](y, x, %3, step)
+      %3 = step(n)  (handlers, resume [x, y, step, #1, #2, #3, #4])
+      recur swap [#3, #4, #1, #2](y, x, %3, step)
   $ midnite run example.nite
   True
 

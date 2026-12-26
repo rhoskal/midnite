@@ -103,8 +103,8 @@ rather than promising to read ISO 8601 in general:
   too: `0001-01-01T00:00:00+00:01` gives `Err(Timestamp.OutOfRange)`.
   With `-00:00` the instant is known but the local offset is unknown
   ([RFC 9557 §2](https://www.rfc-editor.org/rfc/rfc9557#section-2)).
-- Keep neither offset nor digit count in the value. Otherwise structural
-  `==` distinguishes equal instants. `Timestamp.to_string` writes UTC with
+- Keep neither offset nor digit count in the value. Neither is part of
+  the instant. `Timestamp.to_string` writes UTC with
   nine fractional digits and `Z`. Parsing that text gives the original
   value; formatting arbitrary input needn't give the original text.
 
@@ -117,8 +117,8 @@ for either value. Storage precision says nothing about clock accuracy.
 
 ## Equality is easier than ordering
 
-Hiding the constructors preserved `==` and `List.contains?`. In the first
-trial the only way to order dates was to call `Date.before?`
+In the first trial hiding the constructors preserved structural `==` and
+`List.contains?`. The only way to order dates was to call `Date.before?`
 or compare a key, as in `List.sort_by(dates, Date.to_epoch_day)`.
 `List.sort_by(events, Timestamp.to_string)` worked because the output has
 one offset and one width. Even in UTC, sorting the input text put
@@ -136,7 +136,9 @@ comparison knew no order for those objects.
 
 The [constraint experiment](decisions.md#extending-constraints) keeps the
 representation private. Each calendar module supplies a comparison, as in
-`implement Comparable for Date = compare`. Now `List.sort` and `Map` use
+`implement Comparable for Date = compare`. With [explicit opaque
+equality](language.md#giving-an-opaque-type-equality), each also supplies
+`Eq` for the same day, clock reading or instant. `List.sort` and `Map` use
 the chronological order. `Timestamp` asks `Order.compare` about the dates,
 then about the times if the dates tie. Each `before?` just uses `<`.
 Ordering by **just** the date is still useful for a report:

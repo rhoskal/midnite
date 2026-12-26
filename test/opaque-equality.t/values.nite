@@ -1,0 +1,28 @@
+import Json
+import Map
+import Set
+import Timestamp
+
+
+# The grouping is part of the syntax, unlike the shape of a search index.
+type Expr =
+    | Number(Int)
+    | Add(Expr, Expr)
+
+
+left = Add(Add(Number(1), Number(2)), Number(3))
+
+
+right = Add(Number(1), Add(Number(2), Number(3)))
+
+
+main =
+    [ left == Add(Add(Number(1), Number(2)), Number(3))
+    , left /= right
+    , Timestamp.parse("2026-01-01T00:30:00+01:00")
+          == Timestamp.parse("2025-12-31T23:30:00Z")
+    , Json.parse("1.0") /= Json.parse("1")
+    , Set.from_list([2, 1, 2]) == Set.from_list([1, 2])
+    , Map.from_list([Pair(2, "b"), Pair(1, "a")])
+          == Map.from_list([Pair(1, "a"), Pair(2, "b")])
+    ]

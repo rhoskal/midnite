@@ -9,6 +9,9 @@ type helper =
   | Round
   | Float_to_string
   | Equal
+  | Equal_scalar
+  | Equal_bytes
+  | Equal_list
   | Empty
   | Cons
   | List
@@ -63,7 +66,7 @@ type helper =
 let all =
   [
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
-    Equal; Empty; Cons; List; Append; Bytes;
+    Equal; Equal_scalar; Equal_bytes; Equal_list; Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
@@ -86,6 +89,9 @@ let name helper =
   | Round -> "$round"
   | Float_to_string -> "$float_to_string"
   | Equal -> "$equal"
+  | Equal_scalar -> "$equal_scalar"
+  | Equal_bytes -> "$equal_bytes"
+  | Equal_list -> "$equal_list"
   | Empty -> "$empty"
   | Cons -> "$cons"
   | List -> "$list"
@@ -161,9 +167,9 @@ let requires helper =
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
-  | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
-  | Is_float | Compare | Perform | Step | Relation | Together | Race | Pause
-  | Delay | Line_reader ->
+  | Equal_scalar | Equal_bytes | Equal_list | Empty | Cons | Bytes | Length
+  | Offset | Unescape | Space | Case_map | Is_float | Compare | Perform | Step
+  | Relation | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -263,8 +269,29 @@ let source helper =
   return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
 }
 |}
+  | Equal_scalar -> {|function $equal_scalar(a, b) {
+  return a === b;
+}
+|}
+  | Equal_bytes -> {|function $equal_bytes(a, b) {
+  return a.equals(b);
+}
+|}
+  | Equal_list ->
+      (* Even a shared tail can contain a NaN or a custom comparison. *)
+      {|function $equal_list(equal, a, b) {
+  while (a.$ === "::" && b.$ === "::") {
+    if (!equal(a.$0, b.$0)) return false;
+    a = a.$1;
+    b = b.$1;
+  }
+  return a.$ === b.$;
+}
+|}
   | Equal ->
-      (* The two values have the same type, so they are both numbers, both
+      (* Only the default export for untyped JavaScript callers uses this
+         walk. Midnite callers always select an implementation by type.
+         The two values have the same type, so they are both numbers, both
          booleans, both strings, both byte sequences, or both built by
          constructors of one type. A constructed value is still taken apart
          when compared with itself: a [NaN] inside is not equal to itself,

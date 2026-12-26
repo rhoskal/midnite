@@ -23,13 +23,15 @@ set. Prefer `from_list` to a series of `insert`s.
 
 ```midnite
 type Set<a>
+implement Eq for Set<a> where a : Eq
 ```
 
 A set has at most one of each element.
 
-Two values that tie under `Order.compare` count as one element. This
-includes all `NaN`s, but as usual a value containing a `NaN` isn't
-equal to itself under `==`.
+Two values that tie under `Order.compare` count as one element. `==`
+compares the elements in ascending order using their own equality.
+All `NaN`s count as one element, but a set containing one isn't equal
+to itself.
 
 ```
 Set.from_list([2, 1, 2]) == Set.from_list([1, 2])

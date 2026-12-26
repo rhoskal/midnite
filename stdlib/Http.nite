@@ -73,11 +73,19 @@ fun parse_method(token : String) : Method =
 
 ## Ordered header lines. Names are stored in lowercase. Repeated lines
 ## stay separate: in particular don't join `Set-Cookie` values with commas.
+## Equality compares the lines in order, with names in lowercase.
 ##
 ## ```
 ## Http.headers([]) == Ok(Http.request(~method = Http.Get, ~path = []).headers)
 ## ```
 type Headers = Headers(List<Pair<String, String>>)
+
+
+implement Eq for Headers = equal?
+
+
+fun equal?(left : Headers, right : Headers) : Bool =
+    fields(left) == fields(right)
 
 
 ## An invalid field name or value, a repeated singleton, or a field that

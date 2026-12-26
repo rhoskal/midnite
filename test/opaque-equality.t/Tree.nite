@@ -1,0 +1,69 @@
+## Distinct elements in ascending order. Compare collections lexicographically.
+module Tree exposing
+    ( Tree
+    , equal?
+    , from_list
+    , insert
+    , to_list
+    )
+
+import Order exposing (Order(..))
+
+
+type Tree<a> =
+    | Empty
+    | Node(Tree<a>, a, Tree<a>)
+
+
+fun insert(tree, element) =
+    match tree with
+    | Empty -> Node(Empty, element, Empty)
+    | Node(left, here, right) ->
+        match Order.compare(element, here) with
+        | Less -> Node(insert(left, element), here, right)
+        | Equal -> tree
+        | Greater -> Node(left, here, insert(right, element))
+        end
+    end
+
+
+fun from_list(items) =
+    List.fold(items, insert, ~initial = Empty)
+
+
+fun to_list(tree) =
+    let
+        fun prepend(branch, rest) =
+            match branch with
+            | Empty -> rest
+            | Node(left, here, right) -> prepend(left, here :: prepend(right, rest))
+            end
+    in
+    prepend(tree, [])
+
+
+fun equal?(left, right) =
+    to_list(left) == to_list(right)
+
+
+implement Comparable for Tree<a> where a : Comparable = compare
+
+
+implement Eq for Tree<a> where a : Eq = equal?
+
+
+fun compare(left, right) =
+    let
+        fun walk(xs, ys) =
+            match Pair(xs, ys) with
+            | Pair([], []) -> Equal
+            | Pair([], _) -> Less
+            | Pair(_, []) -> Greater
+            | Pair(x :: xt, y :: yt) ->
+                match Order.compare(x, y) with
+                | Equal -> walk(xt, yt)
+                | other -> other
+                end
+            end
+    in
+    walk(to_list(left), to_list(right))

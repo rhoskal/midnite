@@ -1,0 +1,41 @@
+import Queue
+
+
+type Comparison =
+    Comparison(
+        direct : List<Int>,
+        removed : Int,
+        rest : List<Int>,
+        logical : Bool,
+        operator : Bool,
+        nested : Bool,
+        member : Bool,
+        outer : Bool
+    )
+
+
+fun same?(x, y) =
+    x == y
+
+
+fun fill(items) =
+    List.fold(items, Queue.enqueue, ~initial = Queue.empty())
+
+
+main =
+    let
+        direct = fill([1, 2])
+        Some(Pair(removed, rest)) <- Queue.dequeue(fill([0, 1, 2]))
+    in
+    Some(
+        Comparison(
+            direct = Queue.to_list(direct),
+            removed,
+            rest = Queue.to_list(rest),
+            logical = Queue.equal?(direct, rest),
+            operator = direct == rest,
+            nested = same?([Some(direct)], [Some(rest)]),
+            member = List.contains?([direct], ~element = rest),
+            outer = Queue.equal?(fill([direct]), fill([rest]))
+        )
+    )

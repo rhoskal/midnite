@@ -28,8 +28,18 @@ let rec show = function
 
 and show_all xs = String.concat ", " (List.map show xs)
 
+type frame = {
+  owner : string option;
+  locals : value Env.t;
+  implicit : (int * value) list;
+}
+
+let empty owner = { owner; locals = Env.empty; implicit = [] }
+let add name v env = { env with locals = Env.add name v env.locals }
+let bind env id v = { env with implicit = (id, v) :: env.implicit }
+
 let local env name =
-  match Env.find_opt name env with
+  match Env.find_opt name env.locals with
   | Some value -> value
   | None ->
       let label =
@@ -45,9 +55,9 @@ let keep env names =
   Liveness.Values.fold
     (fun item kept ->
       match item with
-      | Local name -> Env.add name (local env name) kept
-      | Evidence _ -> failwith "unsupported implicit argument")
-    names Env.empty
+      | Local name -> add name (local env name) kept
+      | Evidence id -> bind kept id (List.assoc id env.implicit))
+    names (empty env.owner)
 
 let tag (c : Core.constructor) = (c.owner, c.name)
 let pair a b = Data ((Some "Pair", "Pair"), [ a; b ])
@@ -79,10 +89,16 @@ let integer (op : Ast.binary_op) a b =
       Scalar (Int (if n <> 0L && n < 0L <> (b < 0L) then Int64.add n b else n))
   | _ -> failwith ("unsupported integer operator " ^ Ast.binary_op_symbol op)
 
+let scalar_equal a b =
+  match (a, b) with
+  | Scalar x, Scalar y -> x = y
+  | Data ((None, x), []), Data ((None, y), []) -> x = y
+  | _ -> failwith "expected scalar operands"
+
 let binary (op : Ast.binary_op) a b =
   match (op, a, b) with
-  | Eq, _, _ -> bool (a = b)
-  | NotEq, _, _ -> bool (a <> b)
+  | Eq, _, _ -> bool (scalar_equal a b)
+  | NotEq, _, _ -> bool (not (scalar_equal a b))
   | _, Scalar (Int x), Scalar (Int y) -> integer op x y
   | Concat, Scalar (String x), Scalar (String y) -> Scalar (String (x ^ y))
   | Cons, x, Elements xs -> Elements (x :: xs)
@@ -101,7 +117,7 @@ let rec matches env pattern value =
   in
   match (pattern, value) with
   | Wildcard, _ -> Some env
-  | Name b, _ -> Some (Env.add (Source b) value env)
+  | Name b, _ -> Some (add (Source b) value env)
   | Constant x, Scalar y when x = y -> Some env
   | Prefix (prefix, p), Scalar (String s) when String.starts_with ~prefix s ->
       let n = String.length prefix in
@@ -144,6 +160,39 @@ let run (program : Type_checker.program) =
         | Value | Function -> Hashtbl.find globals b.id)
     | name -> local env name
   in
+  let providers = Hashtbl.create 16 in
+  let predicate f =
+    Fn
+      (fun _ -> function
+        | [ a; b ] -> bool (f a b)
+        | _ -> failwith "expected two arguments to equality")
+  in
+  let equal fn x y = truth (apply [] fn [ x; y ]) in
+  let rec evidence env (arg : Evidence.argument) =
+    match arg with
+    | Bound id -> List.assoc id env.implicit
+    | Equal _ -> predicate scalar_equal
+    | Elements part ->
+        let same = evidence env part in
+        predicate (fun x y ->
+            match (x, y) with
+            | Elements xs, Elements ys -> List.equal (equal same) xs ys
+            | _ -> failwith "expected lists")
+    | Let (bindings, result) ->
+        let one env (id, arg) = bind env id (evidence env arg) in
+        evidence (List.fold_left one env bindings) result
+    | Provided { from_module; provider; arguments } ->
+        let owner = if from_module = None then env.owner else from_module in
+        let supply = Hashtbl.find providers (owner, provider) in
+        supply (List.map (evidence env) arguments)
+    | Primitive -> failwith "unsupported order"
+  in
+  let reference env (r : Core.reference) =
+    let fn = read env (Source r.binding) in
+    match List.map (evidence env) r.evidence with
+    | [] -> fn
+    | supplied -> Fn (fun handlers args -> apply handlers fn (supplied @ args))
+  in
   let operand env = function
     | Literal x -> Scalar x
     | Read name -> read env name
@@ -156,7 +205,7 @@ let run (program : Type_checker.program) =
     let next = body live frame handlers again in
     let at a = operand !frame a.node in
     let bind name value rest =
-      frame := Env.add name value !frame;
+      frame := add name value !frame;
       next rest
     in
     let unpack p v rest =
@@ -193,8 +242,8 @@ let run (program : Type_checker.program) =
             next path)
     | Finish op -> step live frame handlers op.node
     | Recur { callee; arguments; _ } ->
-        if callee.evidence <> [] then failwith "unsupported evidence transfer";
-        again (List.map at arguments)
+        again
+          (List.map (evidence !frame) callee.evidence @ List.map at arguments)
   and closure live env ?self ?state fn =
     let captures = Liveness.captures live fn in
     let lexical = keep env captures in
@@ -203,25 +252,30 @@ let run (program : Type_checker.program) =
       let env =
         match self with
         | None -> lexical
-        | Some b -> Env.add (Source b) (Fn invoke) lexical
+        | Some b -> add (Source b) (Fn invoke) lexical
       in
       let env =
         match state with
         | None -> env
-        | Some (b, current) -> Env.add (Source b) !current env
+        | Some (b, current) -> add (Source b) !current env
       in
       let param env p v =
-        match p with None -> env | Some b -> Env.add (Source b) v env
+        match p with None -> env | Some b -> add (Source b) v env
       in
+      let ids = match self with None -> [] | Some b -> b.parameters in
       let rec turn env args =
-        let frame = ref (List.fold_left2 param env fn.params args) in
+        let n = List.length ids in
+        let env = List.fold_left2 bind env ids (List.take n args) in
+        let frame =
+          ref (List.fold_left2 param env fn.params (List.drop n args))
+        in
         let again args =
           (* The next turn gets what survived, not a new copy of [lexical]. *)
           let kept = keep !frame captures in
           let kept =
             match self with
-            | Some b when Env.mem (Source b) !frame ->
-                Env.add (Source b) (local !frame (Source b)) kept
+            | Some b when Env.mem (Source b) !frame.locals ->
+                add (Source b) (local !frame (Source b)) kept
             | _ -> kept
           in
           turn kept args
@@ -250,8 +304,10 @@ let run (program : Type_checker.program) =
           (match at a with Scalar (Int n) -> n | _ -> failwith "expected Int")
     | Unary (NegateFloat, _) -> failwith "unsupported float arithmetic"
     | Binary (op, a, b, None) -> binary op (at a) (at b)
-    | Bind_evidence _ | Binary (_, _, _, Some _) ->
-        failwith "unsupported evidence"
+    | Bind_evidence use -> reference !frame use
+    | Binary (((Eq | NotEq) as op), a, b, Some arg) ->
+        bool (equal (evidence !frame arg) (at a) (at b) = (op = Eq))
+    | Binary (_, _, _, Some _) -> failwith "unsupported order"
     | List xs -> Elements (List.map at xs)
     | Field (a, i) -> List.nth (fields a) i
     | Update (c, base, changes) ->
@@ -263,15 +319,14 @@ let run (program : Type_checker.program) =
     | Call call ->
         let fn =
           match call.target with
-          | Named { evidence = []; binding; _ } -> read !frame (Source binding)
-          | Named _ -> failwith "unsupported implicit argument"
+          | Named use -> reference !frame use
           | Construct c -> operand !frame (Constructor c)
           | Computed a -> at a
         in
         let args = List.map at call.arguments in
         (match Liveness.at_call live call with
         | Immediate -> ()
-        | Forward -> frame := Env.empty
+        | Forward -> frame := empty !frame.owner
         | Resume names -> frame := keep !frame names);
         apply (if call.invocation.handlers then handlers else []) fn args
     | Handle { initial; target; answers } -> (
@@ -286,14 +341,42 @@ let run (program : Type_checker.program) =
         | Some (_, current) -> pair result !current)
   in
   let install (file : Type_checker.checked) =
+    let env = empty file.name in
+    let provider name params make =
+      Hashtbl.add providers (file.name, name) (fun args ->
+          make (List.fold_left2 bind env params args))
+    in
+    let implementation (impl : Type_checker.implementation) =
+      let params, use = Core.provider file.core impl.declaration.provider in
+      provider impl.binding params (fun env -> reference env use)
+    in
+    let structural (eq : Equality.t) =
+      provider eq.instance.provider eq.parameters (fun env ->
+          predicate (fun left right ->
+              match (left, right) with
+              | Data (a, xs), Data (b, ys) ->
+                  a = b
+                  &&
+                  let branch =
+                    List.find
+                      (fun (b : Equality.branch) -> b.tag = snd a)
+                      eq.branches
+                  in
+                  List.for_all2
+                    (fun arg (x, y) -> equal (evidence env arg) x y)
+                    branch.parts (List.combine xs ys)
+              | _ -> failwith "expected constructors"))
+    in
+    List.iter structural file.equalities;
+    List.iter implementation file.implementations;
     let declare decl =
       let definition = lower file.core decl in
       let live = Liveness.analyze definition in
       match definition with
-      | Function (b, fn) -> Hashtbl.add globals b.id (closure live Env.empty fn)
+      | Function (b, fn) ->
+          Hashtbl.add globals b.id (closure live env ~self:b fn)
       | Value (b, result) ->
-          Hashtbl.add globals b.id
-            (body live (ref Env.empty) [] no_turn result.node)
+          Hashtbl.add globals b.id (body live (ref env) [] no_turn result.node)
     in
     List.iter declare file.functions;
     List.iter declare file.values

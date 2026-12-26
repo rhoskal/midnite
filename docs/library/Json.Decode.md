@@ -11,7 +11,7 @@ reader. Readers can check fields in any order and stop at the first
 failure with `<-`.
 
 - `Error`: A syntax failure carries a source location. A reader failure says what was missing, repeated or expected. Each enclosing field or array adds its key or zero-based index as the error comes back up.
-- `Fields`: The members of one object. Only requested keys are checked for duplicates. Each lookup can walk all the members.
+- `Fields`: The members of one object. Only requested keys are checked for duplicates. Each lookup can walk all the members. As for `Json.Object`, both order and repetition count for equality.
 - `array`: Read an array in order. Stop at the first failing element.
 - `bool`: Read only `true` or `false`, not strings or numeric flags.
 - `defaulted`: Use `fallback` only when the key is absent, never when reading failed.
@@ -51,10 +51,12 @@ Json.Decode.parse("[", Json.Decode.text) ==
 
 ```midnite
 type Fields
+implement Eq for Fields
 ```
 
 The members of one object. Only requested keys are checked for
-duplicates. Each lookup can walk all the members.
+duplicates. Each lookup can walk all the members. As for `Json.Object`,
+both order and repetition count for equality.
 
 ```
 (let

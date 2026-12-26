@@ -213,13 +213,13 @@ let lower core decl =
     | Binary ((And | Or), _, _) | Call _ | Pipe _ | If _ | Let _ | Match _ ->
         invalid_arg "Ordered: expected Control to handle this expression"
     | Binary (op, left, right) ->
-        let order =
+        let comparison =
           match op with
-          | Lt | LtEq | Gt | GtEq -> Core.ordering core expr
+          | Eq | NotEq | Lt | LtEq | Gt | GtEq -> Core.comparison core expr
           | _ -> None
         in
         input left (fun a ->
-            input right (fun b -> emit (Binary (op, a, b, order))))
+            input right (fun b -> emit (Binary (op, a, b, comparison))))
     | Access (value, field) ->
         input value (fun a -> emit (Field (a, Core.field_index core field)))
     | Update { constructor; from; changes } ->

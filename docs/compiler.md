@@ -213,9 +213,8 @@ appear as `e`.
 After inference, Core keeps immutable types, including those of intermediate
 results. Aliases refer to the defining module's bindings, types and groups.
 The checker records which constructor a pattern matches, which field a dot
-selects, which slot an operation occupies and which evidence a call needs.
-The backend decides how to represent those things. For example, JavaScript
-chooses its equality operation from the checked operand type.
+selects, which slot an operation occupies and which evidence a call or
+comparison needs. The backend decides how to represent those things.
 
 Core indexes **original nodes**, not source spans. Two comparisons at the
 same location can still need different orders. When lowering a node, carry
@@ -305,13 +304,14 @@ every definition; specialise and eliminate boxes or closures when profitable.
 Compare [Go's static dictionaries](https://github.com/golang/proposal/blob/master/design/generics-implementation-dictionaries-go1.18.md#non-monomorphisable-functions)
 with [Midnite's polymorphic recursion](decisions.md#inference-at-the-definition).
 
-One missing decision: `Eq` is checked but [doesn't get a runtime argument](../lib/semantics/evidence.ml).
-JavaScript and the test interpreter can inspect tagged values. For an unboxed
-native representation, `x == y` at an abstract type needs another way to
-find the right comparison. Try `same(x, y)` recurring on `[x]` and `[y]`:
-the next turn needs equality at a different type. Decide what the runtime
-can inspect or carry that evidence through checking **before** relying on
-the current parameter and capture lists for generic native code.
+`Eq` passes equality. `Comparable` passes the order and equality separately.
+A [recursive call on two singleton lists](../test/opaque-equality.t/same.nite)
+wraps the incoming equality in list equality for the next turn. The
+[structural providers](../lib/semantics/equality.mli) do the same for
+constructor fields. Each field can name another provider, including the
+one being defined. Generate one comparison per declaration, not one per
+possible nesting depth. An opaque implementation is an ordinary pure
+function; the caller needn't know which parts of a value it observes.
 
 ## Portable values
 
@@ -320,10 +320,9 @@ the current parameter and capture lists for generic native code.
   See [integer limits](../test/cli.t/integer_limits.mjs).
 - Aim for binary64 `Float`. Specify rounding, powers and printing where
   differences matter; binary64 alone doesn't settle them. An ordering tie
-  doesn't imply [structural equality](language.md#comparing), even for two
-  references to the same [reading containing `NaN`](../test/Library/OrderingTest.nite).
-  JavaScript can inspect a generic value; native code may need an equality
-  function or layout information.
+  doesn't imply [equality](language.md#comparing), even for two references
+  to the same [reading containing `NaN`](../test/Library/OrderingTest.nite).
+  Never skip a constructed value's comparison on the strength of sharing.
 - Keep [Unicode scalar semantics](decisions.md#equality-numbers-and-text).
   Check construction costs separately. Copying the whole UTF-8 prefix at
   every append in [`Json.quoted`](../stdlib/Json.nite) would copy about 20 GB

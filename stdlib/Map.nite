@@ -33,15 +33,23 @@ import Pair exposing (Pair(..))
 
 ## A map with one value per key.
 ##
-## Two keys that tie under `Order.compare` share an entry. In particular,
-## all `NaN`s share one key for lookup, but as usual a value containing a
-## `NaN` isn't equal to itself under `==`.
+## Two keys that tie under `Order.compare` share an entry. `==` compares
+## the entries in ascending key order using equality on keys and values.
+## All `NaN`s share one key for lookup, but a map with a `NaN` key isn't
+## equal to itself.
 ##
 ## ```
 ## Map.from_list([Pair("b", 2), Pair("a", 1)])
 ##   == Map.from_list([Pair("a", 1), Pair("b", 2)])
 ## ```
 type Map<k, v> = Map(entries : List<Pair<k, v>>)
+
+
+implement Eq for Map<k, v> where k : Eq, v : Eq = equal?
+
+
+fun equal?(left : Map<k, v>, right : Map<k, v>) : Bool where k : Eq, v : Eq =
+    to_list(left) == to_list(right)
 
 
 ## A map with no entries.

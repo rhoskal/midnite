@@ -38,6 +38,13 @@ import String
 type Date = Date(days : Int)
 
 
+implement Eq for Date = equal?
+
+
+fun equal?(left : Date, right : Date) : Bool =
+    left.days == right.days
+
+
 implement Comparable for Date = compare
 
 

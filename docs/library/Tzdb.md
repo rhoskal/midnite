@@ -35,6 +35,7 @@ Tzdb.periods("UTC", ~rules = Tzdb.v2026f)
 
 ```midnite
 type Snapshot
+implement Eq for Snapshot
 ```
 
 One release of the rules for local years 1970 through 2099.

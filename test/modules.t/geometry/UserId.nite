@@ -1,8 +1,8 @@
 module UserId exposing (UserId, from_int, to_int)
 
-# The constructor is private, so only this file builds a UserId or takes one
-# apart. Other files pass one along and compare two of them.
 type UserId = UserId(Int)
+implement Eq for UserId = equal?
+fun equal?(left, right) = to_int(left) == to_int(right)
 
 fun from_int(number) = UserId(number)
 

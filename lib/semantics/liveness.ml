@@ -30,7 +30,8 @@ let use live = function
 
 let rec evidence live (arg : Evidence.argument) =
   match arg with
-  | Primitive -> live
+  | Primitive | Equal _ -> live
+  | Elements arg -> evidence live arg
   | Bound id -> Values.add (Evidence id) live
   | Provided { arguments; _ } -> List.fold_left evidence live arguments
   | Let (bindings, result) ->
@@ -131,10 +132,10 @@ let analyze definition =
     | Atom value -> read (fun live -> operand live value)
     | Bind_evidence r -> read (fun live -> reference live r)
     | Unary (_, a) | Field (a, _) -> read (fun live -> atom live a)
-    | Binary (_, a, b, order) ->
+    | Binary (_, a, b, comparison) ->
         read (fun live ->
             let live = atom (atom live a) b in
-            match order with None -> live | Some arg -> evidence live arg)
+            match comparison with None -> live | Some arg -> evidence live arg)
     | List xs -> read (fun live -> atoms live xs)
     | Update (_, base, changes) ->
         read (fun live ->

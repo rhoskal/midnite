@@ -30,13 +30,15 @@ repeated `insert`s.
 
 ```midnite
 type Map<k, v>
+implement Eq for Map<k, v> where k : Eq, v : Eq
 ```
 
 A map with one value per key.
 
-Two keys that tie under `Order.compare` share an entry. In particular,
-all `NaN`s share one key for lookup, but as usual a value containing a
-`NaN` isn't equal to itself under `==`.
+Two keys that tie under `Order.compare` share an entry. `==` compares
+the entries in ascending key order using equality on keys and values.
+All `NaN`s share one key for lookup, but a map with a `NaN` key isn't
+equal to itself.
 
 ```
 Map.from_list([Pair("b", 2), Pair("a", 1)])

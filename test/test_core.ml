@@ -181,8 +181,9 @@ main = 0|}
   match (Ast.decl_body (fn file "compare")).node with
   | Let (_, call) ->
       let use, invoke = named file.core (List.hd (snd (inputs call))) in
-      check int "one implicit parameter" 1 (List.length use.binding.parameters);
-      check bool "selected at this use" true (use.evidence = [ Primitive ]);
+      check int "order and equality" 2 (List.length use.binding.parameters);
+      check bool "selected at this use" true
+        (use.evidence = [ Primitive; Equal Integer ]);
       check bool "no handlers" false invoke.handlers
   | _ -> fail "expected a generic helper"
 
@@ -210,16 +211,16 @@ main = both(1, "two")|})
   let decl = fn file "both" in
   let binding = Core.binding file.core (Ast.decl_name decl) in
   match (binding.parameters, (Ast.decl_body decl).node) with
-  | [ first; second ], Binary (And, a, b) ->
+  | [ first; _; second; _ ], Binary (And, a, b) ->
       check bool "same span" true (a.location = b.location);
       check bool "different orders" true (first <> second);
       check bool "first operand's order" true
-        (Core.ordering file.core a = Some (Bound first));
+        (Core.comparison file.core a = Some (Bound first));
       check bool "second operand's order" true
-        (Core.ordering file.core b = Some (Bound second));
+        (Core.comparison file.core b = Some (Bound second));
       let copy = Ast.mk a.location a.node in
       check_raises "a copy doesn't silently get a primitive order" Not_found
-        (fun () -> ignore (Core.ordering file.core copy))
+        (fun () -> ignore (Core.comparison file.core copy))
   | _ -> fail "expected two independent orders"
 
 let provider () =
@@ -237,7 +238,7 @@ main = label(1)|}
     (show.id = use.binding.id);
   check bool "concrete provider" true (use.typ = Arrow ([ Int ], [], String));
   check bool "implementation supplies its own order" true
-    (parameters = [] && use.evidence = [ Primitive ]);
+    (parameters = [] && use.evidence = [ Primitive; Equal Integer ]);
   let label, _ = named file.core (Ast.decl_body (List.hd file.values)) in
   check int "implementation parameter" 1 (List.length label.binding.parameters);
   check bool "use selects the implementation" true

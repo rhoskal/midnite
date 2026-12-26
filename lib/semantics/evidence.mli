@@ -27,15 +27,27 @@ val head : Types.t -> string * Types.t list
 (** The name and arguments of a resolved named or primitive type, used as the
     implementation key both at a declaration and at a use. *)
 
-val find : instance list -> Types.need -> string -> instance option
+type instances
+(** All declared and derived implementations available to a file. *)
+
+val empty : instances
+val add : instances -> instance -> instances
+
+val find : instances -> Types.need -> string -> instance option
 (** The implementation for a constraint and type constructor, if declared. *)
 
-val requirements :
-  has_equality:(string -> bool) -> instance list -> Types.requirements
+val requirements : instances -> Types.requirements
 (** The requirements used both in ordinary unification and at comparisons. *)
+
+val runtime : ('a * Types.need) list -> ('a * Types.need) list
+(** In calling order. [Comparable] supplies the order followed by equality. *)
+
+type primitive = Integer | Real | Character | Text | Boolean | Byte_sequence
 
 type argument =
   | Primitive  (** The built-in ordering of numbers, characters and strings. *)
+  | Equal of primitive  (** Value equality at a built-in type. *)
+  | Elements of argument  (** List equality using this element comparison. *)
   | Bound of int
       (** A parameter of an enclosing function or a local binding. *)
   | Let of (int * argument) list * argument
@@ -73,14 +85,14 @@ val scope : unit -> scope
 
 val bind : pending -> scope -> (Types.t * Types.need) list -> int list
 (** Bind the generalized constraints and return the implicit parameters in
-    order. Structural equality needs no argument on the JavaScript backend. *)
+    order. *)
 
 type request =
   | Use of (Types.t * Types.need) list
   | Recursive of scope
-  | Ordering of Types.t
+  | Comparison of Types.t * Types.need
       (** Instantiation of a function, a call within an unfinished group, or a
-          relational operator. An unfinished function's needs are not yet known.
+          comparison operator. An unfinished function's needs are not yet known.
       *)
 
 val ask :
@@ -94,7 +106,6 @@ val ask :
     the enclosing declarations, innermost first. Keep the result at the use
     until {!resolve}. *)
 
-val resolve :
-  pending -> instance list -> mention:(string -> string -> unit) -> t
+val resolve : pending -> instances -> mention:(string -> string -> unit) -> t
 (** Supply all implicit arguments. [mention owner provider] records the same
     initialization dependency as an explicit use of [provider] by [owner]. *)

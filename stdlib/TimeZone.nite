@@ -43,6 +43,13 @@ type TimeZone =
     TimeZone(id : String, rules : Tzdb.Snapshot, index : Index, offsets : List<Int>)
 
 
+implement Eq for TimeZone = equal?
+
+
+fun equal?(left : TimeZone, right : TimeZone) : Bool =
+    name(left) == name(right) and left.rules == right.rules
+
+
 ## The date and time shown at an instant, and the offset in seconds
 ## east of UTC.
 ##

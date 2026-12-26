@@ -5,6 +5,7 @@ module Language.EvaluationTest exposing
     , callbacks
     , chain
     , direct
+    , equality_after_wait
     , fallible_argument
     , loop
     , nested_choices
@@ -38,6 +39,13 @@ type Trace<a, b> = Trace(calls : List<a>, answer : b)
 
 
 type Traces<a, b> = Traces(immediate : Trace<a, b>, suspended : Trace<a, b>)
+
+
+implement Eq for Traces<a, b> where a : Eq, b : Eq = equal?
+
+
+fun equal?(left, right) =
+    left.immediate == right.immediate and left.suspended == right.suspended
 
 
 # Both runs could agree on the wrong order, or lose an answer on the way.
@@ -225,6 +233,31 @@ fun sample() =
 
 fun plain() =
     Test.equal(Example.plain(1), ~expected = 8)
+
+
+# Each wait must preserve the comparison for the next turn or callback.
+fun equality_after_wait() =
+    let
+        fun same?(x, y) =
+            x == y
+
+        fun nested?(x : a, y : a, n : Int) uses Task.Concurrent : Bool where a : Eq =
+            let
+                Unit = Task.yield()
+            in
+            if n == 0 then
+                let
+                    check_pair = same?
+                in
+                check_pair(x, y)
+            else
+                nested?([x], [y], n - 1)
+
+        trace = Trace(calls = [1], answer = 2)
+        value = Traces(immediate = trace, suspended = trace)
+    in
+    Task.simulate(fn () -> nested?(value, value, 3))
+    |> Test.equal(~expected = True)
 
 
 fun callbacks() =

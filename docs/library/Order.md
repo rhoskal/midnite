@@ -25,6 +25,8 @@ A type with one order.
 and give `compare` the type `(T, T) -> Order.Order`.
 
 `Comparable` includes `Eq` and needs no import in a `where` clause.
+If `T` is opaque, also supply `implement Eq for T = equal?`. Equality
+isn't inferred from an `Equal` result: two `NaN`s tie but aren't equal.
 
 ```
 (let

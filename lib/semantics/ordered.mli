@@ -103,7 +103,7 @@ and operation = private
       (** Take a function as a value with the evidence selected here. *)
   | Unary of Ast.unary_op * atom
   | Binary of Ast.binary_op * atom * atom * Evidence.argument option
-      (** The last operand is the selected order, if any. Short-circuiting
+      (** The last operand is the selected comparison, if any. Short-circuiting
           operators are control flow, never binary operations here. *)
   | List of atom list
   | Field of atom * int

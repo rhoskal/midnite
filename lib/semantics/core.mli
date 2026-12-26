@@ -76,7 +76,7 @@ type binding = private {
           defines an entry point, even when it holds such a function. Use
           {!callee} for the contract of a call. *)
   parameters : int list;
-      (** Implicit runtime evidence. [Eq] is checked but currently erased. *)
+      (** Implicit runtime evidence in {!Evidence.runtime} order. *)
 }
 
 type reference = private {
@@ -108,10 +108,13 @@ val reference : t -> Ast.expr -> reference
 val constructor : t -> string Ast.located -> constructor
 (** A use of a constructor by its name token, without the qualifier. *)
 
-val ordering : t -> Ast.expr -> Evidence.argument option
-(** The order selected at a relational operator. [None] for the built-in order
-    of numbers, characters and strings. A missing use raises [Not_found]; it
-    doesn't default to the built-in order. *)
+val comparison : t -> Ast.expr -> Evidence.argument option
+(** The equality or order selected at a comparison operator. [None] for a
+    built-in scalar comparison. A missing use raises [Not_found]. *)
+
+val iter_evidence : (Evidence.argument -> unit) -> t -> unit
+(** Visit the implicit arguments used by the file, including comparisons and
+    implementations. Used to find reachable structural providers. *)
 
 val provider : t -> string Ast.located -> int list * reference
 (** At [f] in [implement ... = f], the evidence parameters of the implementation
@@ -178,8 +181,8 @@ val construct :
   unit
 (** Record a constructor use, including the head of a pattern or update. *)
 
-val order : pending -> Ast.expr -> Evidence.use -> unit
-(** Associate a relational operator with its request for an order. *)
+val compare_with : pending -> Ast.expr -> Evidence.use -> unit
+(** Associate a comparison operator with its request for equality or order. *)
 
 val field : pending -> string Ast.located -> int -> unit
 (** Record the position once the constructor is known. *)

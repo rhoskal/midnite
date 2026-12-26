@@ -234,7 +234,8 @@ fun array(
 
 
 ## The members of one object. Only requested keys are checked for
-## duplicates. Each lookup can walk all the members.
+## duplicates. Each lookup can walk all the members. As for `Json.Object`,
+## both order and repetition count for equality.
 ##
 ## ```
 ## (let
@@ -244,6 +245,17 @@ fun array(
 ##  in Ok(Pair(name, age))) == Ok(Pair("Sam", None))
 ## ```
 type Fields = Fields(List<Pair<String, Json.Value>>)
+
+
+implement Eq for Fields = equal?
+
+
+fun equal?(left : Fields, right : Fields) : Bool =
+    let
+        Fields(xs) = left
+        Fields(ys) = right
+    in
+    xs == ys
 
 
 ## Check once that a value is an object before reading its fields.

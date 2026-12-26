@@ -1,0 +1,31 @@
+import Histories exposing (Batch(..), Entry(..), direct, rest, reversed)
+
+
+fun nested?(x : a, y : a, depth : Int) : Bool where a : Eq =
+    if depth == 0 then
+        x == y
+    else
+        nested?([x], [y], depth - 1)
+
+
+fun matches(item) =
+    let
+        fun same?(other) =
+            item == other
+    in
+    same?
+
+
+fun wrap(item) =
+    Batch([Group(Batch([Item(item)]))])
+
+
+main =
+    [ direct == rest
+    , not (direct /= rest)
+    , nested?(direct, rest, 5)
+    , nested?(direct, reversed, 5)
+    , wrap(direct) == wrap(rest)
+    , wrap(rest) /= wrap(reversed)
+    , List.all?([direct, rest], matches(direct))
+    ]
