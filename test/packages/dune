@@ -81,6 +81,35 @@
   (run %{exe:test_acceptance.exe})))
 
 (executable
+ (name test_ranges)
+ (modules test_ranges ranges)
+ (libraries
+  acceptance
+  alcotest
+  common
+  scope
+  selection
+  semantics
+  standard_library
+  unix))
+
+(rule
+ (aliases runtest ranges)
+ (deps
+  (source_tree batches)
+  (source_tree intake)
+  (source_tree jobs)
+  (source_tree parser)
+  (source_tree queue)
+  (source_tree queue-batch)
+  (source_tree replicas)
+  (source_tree replicas-agree)
+  (source_tree stack)
+  (source_tree stack-lazy))
+ (action
+  (run %{exe:test_ranges.exe})))
+
+(executable
  (name offline)
  (modules offline)
  (libraries
@@ -119,6 +148,9 @@
   (source_tree stack)
   (source_tree stack-lazy)
   (source_tree batches)
+  (source_tree intake)
+  (source_tree replicas)
+  (source_tree replicas-agree)
   (source_tree queue)
   (source_tree queue-list)
   (source_tree parser)

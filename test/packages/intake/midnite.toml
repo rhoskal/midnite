@@ -1,0 +1,8 @@
+[package]
+name = "shop/intake"
+workspace = "../.."
+exposes = ["Intake"]
+
+[dependencies]
+"community/parser" = { modules = ["Parser"] }
+"tools/replicas" = { modules = ["Replicas"] }

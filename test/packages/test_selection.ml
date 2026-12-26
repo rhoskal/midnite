@@ -152,26 +152,58 @@ let all_diamonds () =
       @ List.map (release stack) available
     in
     let lookup id = Some (List.filter (fun r -> r.package = id) catalogue) in
-    let first_fit ((a, (a_needs, a_ok)), (b, (b_needs, b_ok))) =
+    let fits ((a, (a_needs, a_ok)), (b, (b_needs, b_ok))) =
       let both = [ (parser, a); (queue, b) ] in
-      if a_needs = [] && b_needs = [] then Some both
+      if a_needs = [] && b_needs = [] then [ both ]
       else
-        List.find_opt (fun v -> List.mem v a_ok && List.mem v b_ok) available
-        |> Option.map (fun v -> both @ [ (stack, v) ])
+        List.filter (fun v -> List.mem v a_ok && List.mem v b_ok) available
+        |> List.map (fun v -> both @ [ (stack, v) ])
     in
-    let expected = List.find_map first_fit (pairs left right) in
+    let expected = List.concat_map fits (pairs left right) in
     let root = project [ need queue; need parser ] in
-    match (expected, select ~policy:(policy catalogue) ~lookup root) with
+    let policy = policy catalogue in
+    let releases lock =
+      List.map (fun r -> (r.package, r.version)) lock.releases
+    in
+    (match enumerate ~budget:14 ~policy ~lookup root with
+    | Error (Conflict { target; _ }) when target = stack && expected = [] -> ()
+    | Error e -> fail (explain e)
+    | Ok all when expected <> [] && List.map releases all = expected -> ()
+    | Ok _ -> fail "range check missed, repeated or reordered a graph");
+    match (List.nth_opt expected 0, select ~policy ~lookup root) with
     | None, Error (Conflict { target; _ }) when target = stack -> ()
-    | Some wanted, Ok lock
-      when List.map (fun r -> (r.package, r.version)) lock.releases = wanted ->
-        ()
+    | Some wanted, Ok lock when releases lock = wanted -> ()
     | _, Error reason -> fail (explain reason)
     | _, Ok lock -> failf "unexpected assignment: %s" (Lockfile.encode lock)
   in
   List.iter
     (fun graph -> List.iter (verify graph) [ []; [ v1 ]; [ v12 ]; [ v12; v1 ] ])
     (pairs profiles profiles)
+
+let incomplete () =
+  let newest = release parser v12 in
+  let older = release parser v1 ~requires:[ need local ] in
+  let root = project [ need parser ] in
+  let releases = [ newest; older ] in
+  let lookup id =
+    if id = parser then Some releases
+    else fail "denied edge reached a catalogue"
+  in
+  let policy = policy releases in
+  expect (ok (select ~policy ~lookup root)) [ (parser, v12) ];
+  let all ~policy ~lookup budget = enumerate ~budget ~policy ~lookup root in
+  rejected Budget_exhausted (all ~policy ~lookup 1);
+  rejected
+    (Denied { from = parser; dependency = local })
+    (all ~policy ~lookup 2);
+  rejected
+    (Unapproved (parser, v1))
+    (all ~policy:{ policy with approved = ( = ) newest } ~lookup 2);
+  let missing id = if id = parser then Some releases else None in
+  rejected (Unavailable local)
+    (all
+       ~policy:{ policy with allow = (fun ~from:_ _ -> true) }
+       ~lookup:missing 2)
 
 let conflict () =
   let releases =
@@ -194,6 +226,9 @@ let conflict () =
 
 let cycles () =
   let root = project [ need parser; need queue ] in
+  let all rs =
+    enumerate ~budget:12 ~policy:(policy rs) ~lookup:(lookup rs) root
+  in
   let cyclic =
     [
       release parser v1 ~requires:[ need queue ];
@@ -201,7 +236,11 @@ let cycles () =
     ]
   in
   rejected (Cycle parser) (record cyclic root [ parser; queue ]);
-  expect (solve (release queue v1 :: cyclic) root) [ (parser, v1); (queue, v1) ];
+  rejected (Cycle parser) (all cyclic);
+  let choices = release queue v1 :: cyclic in
+  let selected = solve choices root in
+  expect selected [ (parser, v1); (queue, v1) ];
+  check bool "one acyclic graph" true (ok (all choices) = [ selected ]);
   rejected (Cycle app)
     (record
        [ release local v1 ~requires:[ need app ] ]
@@ -463,8 +502,9 @@ let () =
         [
           test_case "numeric order and intersecting ranges" `Quick share;
           test_case "reconsider either side of a diamond" `Quick backtrack;
-          test_case "1,024 small catalogues against enumeration" `Quick
+          test_case "first and all graphs in 1,024 small catalogues" `Quick
             all_diamonds;
+          test_case "no partial range results" `Quick incomplete;
           test_case "paths to disjoint requirements" `Quick conflict;
           test_case "cycles across separately requested packages" `Quick cycles;
         ] );

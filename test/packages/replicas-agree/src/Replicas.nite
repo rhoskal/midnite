@@ -1,0 +1,11 @@
+module Replicas exposing
+    ( choose
+    )
+
+
+## Require both replicas to agree.
+fun choose(primary, backup) =
+    if primary == backup then
+        primary
+    else
+        None

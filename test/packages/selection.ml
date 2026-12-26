@@ -37,6 +37,7 @@ type error =
   | Unapproved of id * version
   | Conflict of { root : id; target : id; requests : request list }
   | Cycle of id
+  | Budget_exhausted
   | Stale_project
   | Missing_pin of id
   | Extra_pin of id
@@ -64,6 +65,7 @@ let explain = function
   | Invalid_metadata id -> "invalid release metadata for " ^ name id
   | Unapproved (id, v) -> "unapproved release: " ^ pin (id, v)
   | Cycle id -> "dependency cycle through " ^ name id
+  | Budget_exhausted -> "stopped before checking every dependency choice"
   | Stale_project -> "the lock does not match this project's requirements"
   | Missing_pin id -> "no locked release of " ^ name id
   | Extra_pin id -> "unreachable locked release of " ^ name id
@@ -105,7 +107,16 @@ let reachable selected roots =
 let accepts { since; before; _ } v = since <= v && v < before
 let requests_for id = List.filter (fun r -> r.need.target = id)
 
-let solve ~policy ~choices project =
+type search = First | All of { mutable remaining : int }
+
+let step = function
+  | First -> Ok ()
+  | All budget when budget.remaining <= 0 -> Error Budget_exhausted
+  | All budget ->
+      budget.remaining <- budget.remaining - 1;
+      Ok ()
+
+let solve search ~policy ~choices project =
   let root = project.root in
   let conflict target requests = Error (Conflict { root; target; requests }) in
   let add selected ~from ~via acc need =
@@ -140,40 +151,52 @@ let solve ~policy ~choices project =
     in
     let pending r = Option.is_none (find selected r.need.target) in
     match List.find_opt pending requests with
-    | None -> Ok (List.sort (fun a b -> compare a.package b.package) selected)
+    | None ->
+        let releases =
+          List.sort (fun a b -> compare a.package b.package) selected
+        in
+        Ok [ { project; releases } ]
     | Some { need; via } ->
         let target = need.target in
         let reasons = requests_for target requests in
         let* candidates = choices target in
-        let rec try_next failure = function
-          | [] -> failure
+        (* For a range check, continue after a solution. A later conflict
+           doesn't erase it, but a policy or inventory failure is still fatal. *)
+        let rec try_next found failure = function
+          | [] -> if found = [] then failure else Ok (List.rev found)
           | r :: rest
             when not (List.for_all (fun q -> accepts q.need r.version) reasons)
             ->
-              try_next failure rest
+              try_next found failure rest
           | r :: _ when not (policy.approved r) ->
               Error (Unapproved (target, r.version))
           | r :: rest -> (
+              let* () = step search in
               let via = via @ [ (target, r.version) ] in
               match
                 extend (r :: selected) requests ~from:target ~via
                   (List.sort compare r.requires)
               with
-              | Error (Conflict _ | Cycle _) as failure -> try_next failure rest
+              | Error (Conflict _ | Cycle _) as next -> try_next found next rest
+              | Ok more when search <> First ->
+                  try_next (List.rev_append more found) failure rest
               | result -> result)
         in
-        try_next (conflict target reasons) candidates
+        try_next [] (conflict target reasons) candidates
   in
   if Option.is_none root.authority then Error (Invalid_metadata root)
   else
     let needs = project.dependencies @ project.test_dependencies in
-    let* releases = extend [] [] ~from:root ~via:[] needs in
-    Ok { project; releases }
+    extend [] [] ~from:root ~via:[] needs
 
-let select ~policy ~lookup project =
-  let catalogue = Hashtbl.create 8 in
-  let choices id =
-    match Hashtbl.find_opt catalogue id with
+let first ~policy ~choices project =
+  let* plans = solve First ~policy ~choices project in
+  match plans with [ lock ] -> Ok lock | _ -> assert false
+
+let catalogue lookup =
+  let cache = Hashtbl.create 8 in
+  fun id ->
+    match Hashtbl.find_opt cache id with
     | Some releases -> Ok releases
     | None -> (
         match lookup id with
@@ -192,11 +215,17 @@ let select ~policy ~lookup project =
             if not (valid_entries None releases) then
               Error (Invalid_metadata id)
             else begin
-              Hashtbl.add catalogue id releases;
+              Hashtbl.add cache id releases;
               Ok releases
             end)
-  in
-  solve ~policy ~choices (inputs project)
+
+let select ~policy ~lookup project =
+  first ~policy ~choices:(catalogue lookup) (inputs project)
+
+let enumerate ~budget ~policy ~lookup project =
+  solve
+    (All { remaining = budget })
+    ~policy ~choices:(catalogue lookup) (inputs project)
 
 let replay ?(tests = false) ~policy ~read project lock =
   let project = inputs project in
@@ -209,7 +238,7 @@ let replay ?(tests = false) ~policy ~read project lock =
       | [ _ ] -> Error (Invalid_metadata id)
       | _ -> Error (Duplicate_pin id)
     in
-    let* plan = solve ~policy ~choices project in
+    let* plan = first ~policy ~choices project in
     match
       List.find_opt (fun r -> find plan.releases r.package = None) lock.releases
     with

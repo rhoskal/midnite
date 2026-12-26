@@ -8,6 +8,8 @@
 "community/parser" = "packages/parser"
 "shop/jobs" = "packages/jobs"
 "shop/batches" = "packages/batches"
+"tools/replicas" = "packages/replicas"
+"shop/intake" = "packages/intake"
 
 [package]
 name = "midnite/check"

@@ -11,8 +11,9 @@ selects and replays releases for one example without fetching or publishing.
 A [company-only trial](#a-company-only-installation) authenticates that
 catalogue in memory. A [local acceptance trial](#accepting-a-release-once)
 checks competing submissions and compares releases against their original
-dependencies. Ordinary [scripts and projects](language.md#modules) still
-need no manifest.
+dependencies. The [range trial](#what-can-a-version-range-promise) then
+varies the pins without changing the release. Ordinary
+[scripts and projects](language.md#modules) still need no manifest.
 
 ## Try the command
 
@@ -46,6 +47,8 @@ checks the exit and output under handlers.
 | [garden/queue-batch](../test/packages/queue-batch/src/Queue/Batch.nite) | `Queue.Batch` | queue, stack | — |
 | [shop/jobs](../test/packages/jobs/src/Main.nite) | `Main` | parser, queue, queue-batch | — |
 | [shop/batches](../test/packages/batches/src/Batches.nite) | `Batches` | parser | — |
+| [tools/replicas](../test/packages/replicas/src/Replicas.nite) | `Replicas` | — | — |
+| [shop/intake](../test/packages/intake/src/Intake.nite) | `Intake` | parser, replicas | — |
 
 Testing `example` runs one suite, not the suites of three dependencies. Its
 build contains both libraries and neither test helper. See the
@@ -742,6 +745,110 @@ refuses to substitute another environment, even for a dependency. This
 conservative check can reject an unrelated rebuild. It identifies the
 needed tools; it doesn't archive or run an older compiler.
 
+## What can a version range promise?
+
+Choosing a graph that works answers **can I build this today?** An author
+who offers a range may be promising more. Another package in a consumer's
+project can force a different choice inside that range.
+
+```sh
+dune build --force @test/packages/ranges
+dune runtest --force test/packages/ranges.t
+```
+
+The [read-only survey](../test/packages/acceptance.mli) holds one release,
+language environment and local catalogue fixed. It checks every graph the
+requirements admit, not every combination of entries in the catalogue.
+For instance, Queue's upper bound rules out Stack 2 in Jobs even if Parser
+allows it. Each graph still has to pass the same permission, approval, lock
+and byte checks as replay. No fetching, running code or editing receipts.
+
+The [tests](../test/packages/test_ranges.ml) distinguish two claims:
+
+- **Builds:** the package checks in every feasible graph. One located
+  compiler error is a counterexample.
+- **Keeps the accepted API:** it also retains what clients could use under
+  the original pins. A checked breaking change refutes this stronger claim
+  even when the package itself still checks. Other differences are reported
+  for review. The comparison is from the accepted graph, not a guarantee
+  that every pair of graphs is interchangeable.
+
+**The reference graph matters even with complete coverage.** Try accepting
+Parser before Stack 2, then repeat in a separate history accepting Parser
+after Stack 2. Both end with identical releases and feasible graphs. In the
+first, Stack 2 takes `Eq` away from Parser's result. In the second, Stack 1
+*adds* `Eq` to a result that didn't promise it. The same fresh Batches build
+fails in both. To answer whether a client still works, check that client.
+
+### Checking the ends misses real failures
+
+In the [Intake experiment](../test/packages/ranges.t), the client passes two
+parsed batches to `Replicas.choose`. The first policy uses the backup if
+the primary is missing. The [second policy](../test/packages/replicas-agree/src/Replicas.nite)
+requires the results to agree, so it needs `Eq`. Replicas imports neither
+Parser nor Stack. Each Parser major uses the corresponding Stack major;
+only Stack 2 stores a function. The Parser sources are identical.
+
+| Unchanged Intake | Replicas 1 | Replicas 2 |
+|---|---|---|
+| Parser 1 | Checks | Checks |
+| Parser 2 | Checks | **Fails at `Replicas.choose(left, right)`** |
+| Parser 3 | Checks | Checks |
+
+All four corners pass. Starting with both dependencies at version 1,
+upgrading either to 2 alone also works. Both suppliers check separately.
+Intake is accepted with Parser 3 and Replicas 2. A downstream project that
+needs Parser 2 gets the failing pair under ordinary newest-first selection.
+The compiler points at the call in Intake: `choose` needs equality and
+the stack returned by `Parser.batch` can't provide it.
+
+**Even staying within one major isn't proof.** In a separate catalogue,
+keep Parser and Stack fixed. Replicas `1.1.0` adds the equality constraint
+and `1.2.0` removes it. The compiler flags a constraint change for review,
+so even the trial that refuses known same-major breaks admits it. Intake
+checks on `1.0.0` and `1.2.0` but not `1.1.0`. This is a missed break, not
+an endorsement of that version number. Conversely, changing the argument
+label on `Stack.pop` also warrants review, but neither Parser nor Batches
+uses it and both still check.
+
+### Which requirement should change?
+
+The [trial](../test/packages/ranges.ml) only suggests a bound if it excludes
+the failing graph and keeps every graph not known to refute the claim.
+For each direct dependency, any such interval must at least span the lowest
+and highest pins in those retained graphs. Check the proposed release again.
+These are separate small catalogues, not edits to published versions.
+
+- **A bound can help.** Queue needs `Stack.to_list`, private in `1.0.0` and
+  public in `1.2.0`. Selecting the newest hides the missing lower bound.
+  When `2.0.0` also changes `push` to a named argument, both failures point
+  to `>=1.2.0` and `<2.0.0`. The corrected Queue checks throughout that range
+  in this catalogue.
+- **A gap.** Restore positional `push` in Stack 3. Parser works with 1 and
+  3 but not 2. No single interval keeps both working ends and excludes 2.
+- **A combination.** In Intake, each direct pin works somewhere. Even
+  independent lists of allowed versions can't express just the five good
+  pairs. Narrowing either list sacrifices a working combination.
+- **An indirect change.** Batches passes and fails with the **same** Parser
+  `1.0.0`. The survey identifies the request from Parser to Stack that chose
+  `1.2.0` versus `2.0.0`. Parser itself builds on both but loses `Eq` in its
+  result. Narrowing Parser's requirement in `1.0.1` fixes fresh selection;
+  Batches must also stop allowing `1.0.0` to exclude the old failing graph.
+
+**Recommendation:** refuse a specific promise contradicted by a feasible
+graph, not a release merely because the compiler asks for review. Show the
+pins and failing use. A new supplier can expose a problem in an existing
+range; that doesn't make the supplier illegitimate or invalidate a working
+lock. Don't silently narrow requirements or retry with older code on a
+compiler failure.
+
+A successful survey covers only those releases at that point in history.
+Exhaustive search can grow exponentially. The experiment budgets attempted
+assignments, including dead ends. Exhaustion, missing permission or an
+unavailable environment gives **no complete result**, not a pass. Even full
+coverage doesn't test behaviour: removing `List.reverse` from Queue.Batch
+passes both checks but changes Jobs from `Some([1, 2, 3])` to `Some([1, 3, 2])`.
+
 ## Before accepting remote packages
 
 These are requirements for a distribution system, not protections provided
@@ -778,13 +885,11 @@ by the CLI. Test with independent private and public sources.
   release can't accidentally include private dependencies, paths, credentials
   or test fixtures. Check and test the actual release contents in isolation.
 
-## Next experiment
+## Open questions
 
-What should an author promise by accepting a **range** of dependency
-versions? Try the same package and unchanged clients across small complete
-catalogues. Compare evaluating every permitted graph with checking the
-oldest and newest choices. Can an intermediate version, or the combination
-of two suppliers, break a client while the endpoints work?
+Should a range declare allowed choices, or also an explicit compatibility
+promise? Who rechecks it as the catalogue grows? The trials don't add any
+version syntax, admission checks or update policy to the CLI.
 
 The lock alone doesn't preserve the meaning of imports. Replaying the same
 Jobs lock after reserving `Stack` as a standard module fails before type

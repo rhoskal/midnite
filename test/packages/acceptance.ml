@@ -506,6 +506,53 @@ let replay t id version =
   | None -> refuse Not_found
   | Some entry -> (None, (entry.receipt, recheck t h entry))
 
+let lookup h id =
+  Some
+    (List.filter_map
+       (fun e ->
+         let r = e.receipt.release in
+         if r.package = id then Some r else None)
+       h.entries)
+
+type sample = {
+  selection : lock;
+  checked : (Contract.change list, Diagnostics.t) result;
+}
+
+type survey = { through : int; baseline : receipt; samples : sample list }
+
+(* Unlike replay, deliberately vary the pins, but never the release, its
+   requirements, the installed environment or the prefix of history. *)
+let survey ~budget t id version =
+  transact t @@ fun h ->
+  let entry =
+    match find h id version with
+    | None -> refuse Not_found
+    | Some entry -> entry
+  in
+  let baseline = entry.receipt in
+  let release = baseline.release in
+  let graphs =
+    resolution
+      (enumerate ~budget ~policy:(permissions h) ~lookup:(lookup h)
+         (project release))
+  in
+  let previous = recheck t h entry in
+  if not (List.mem baseline.graph graphs) then damaged ();
+  let root = bind (release, entry.sources) in
+  let inspect selection =
+    let checked =
+      if selection = baseline.graph then Ok []
+      else
+        match compile t h release root selection with
+        | current ->
+            Ok (get (fun s -> Invalid s) (Contract.changes ~previous ~current))
+        | exception Refused (Check diagnostic) -> Error diagnostic
+    in
+    { selection; checked }
+  in
+  (None, { through = h.next - 1; baseline; samples = List.map inspect graphs })
+
 let accept ?staged t ~publisher s =
   transact ?staged t @@ fun h ->
   if not (authorized h s.owner publisher) then refuse Unauthorized;
@@ -517,16 +564,9 @@ let accept ?staged t ~publisher s =
   | Some _ -> refuse Version_taken
   | None ->
       let root = bind (release, sources) in
-      let lookup id =
-        Some
-          (List.filter_map
-             (fun e ->
-               let r = e.receipt.release in
-               if r.package = id then Some r else None)
-             h.entries)
-      in
       let graph =
-        resolution (select ~policy:(permissions h) ~lookup (project release))
+        resolution
+          (select ~policy:(permissions h) ~lookup:(lookup h) (project release))
       in
       let current = compile t h release root graph in
       let upgrade other =

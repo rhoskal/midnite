@@ -50,6 +50,7 @@ type error =
   | Unapproved of id * version
   | Conflict of { root : id; target : id; requests : request list }
   | Cycle of id
+  | Budget_exhausted
   | Stale_project
   | Missing_pin of id
   | Extra_pin of id
@@ -62,6 +63,9 @@ val stable : version -> bool
 
 val valid : requirement -> bool
 (** A named authority and a nonempty interval between stable versions. *)
+
+val accepts : requirement -> version -> bool
+(** Whether the version lies in the declared half-open interval. *)
 
 val name : id -> string
 (** Authority and scoped name, not a URL. *)
@@ -82,6 +86,17 @@ val select :
     source is unavailable, not an empty list of releases. Try direct requests
     before indirect ones, newest first. Backtrack on version conflicts and
     cycles, never on policy or input failures. *)
+
+val enumerate :
+  budget:int ->
+  policy:policy ->
+  lookup:(id -> release list option) ->
+  project ->
+  (lock list, error) result
+(** Every feasible graph in {!select} order for a small, fixed catalogue. Count
+    attempted assignments, including those leading to dead ends. No solutions is
+    a resolution error; exhaustion, denied access or unavailable inputs never
+    return partial results as if they were exhaustive. *)
 
 val replay :
   ?tests:bool ->

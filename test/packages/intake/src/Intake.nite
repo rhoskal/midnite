@@ -1,0 +1,22 @@
+module Intake exposing
+    ( accept?
+    , main
+    )
+
+import Parser
+import Replicas
+
+
+## Decide on the parsed jobs rather than the spelling of the two batches.
+fun accept?(primary, backup) =
+    let
+        left = Parser.batch(primary, String.to_int)
+        right = Parser.batch(backup, String.to_int)
+    in
+    match Replicas.choose(left, right) with
+    | Some(_) -> True
+    | None -> False
+    end
+
+
+main = Pair(accept?("1, 2", "1,2"), accept?("1, 2", "2,1"))

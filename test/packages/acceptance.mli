@@ -113,3 +113,22 @@ val replay :
   t -> Scope.id -> version -> (receipt * Semantics.Contract.t, error) result
 (** Recheck the retained sources and exact graph under current access policy.
     Never resolve again, consult a checkout or execute package code. *)
+
+type sample = private {
+  selection : lock;
+  checked : (Semantics.Contract.change list, Common.Diagnostics.t) result;
+}
+(** Either the changes from the accepted contract for these exact pins, or the
+    located compiler error under them. *)
+
+type survey = private {
+  through : int;
+  baseline : receipt;
+  samples : sample list;
+}
+
+val survey : budget:int -> t -> Scope.id -> version -> (survey, error) result
+(** Read-only range trial for one accepted release. Check all feasible graphs in
+    a single prefix of the journal ending at [through], including the original
+    graph. No partial report on missing permissions, environment or search
+    budget. Never apply a different selection to the stored receipt. *)
