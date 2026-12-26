@@ -100,6 +100,7 @@
  (deps
   ; fmt and lint reject symbolic and multiple hard links, including sandbox links.
   (sandbox none)
+  midnite.toml
   (glob_files %{project_root}/stdlib/*.nite)
   (source_tree Language)
   (source_tree Library)
@@ -132,6 +133,8 @@
 (rule
  (alias runtest)
  (deps
+  (sandbox preserve_file_kind)
+  midnite.toml
   (source_tree Language)
   (source_tree Library)
   (source_tree Support))

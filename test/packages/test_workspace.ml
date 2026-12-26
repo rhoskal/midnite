@@ -208,6 +208,17 @@ exposes = ["Api"]
        [ (root, client ^ local ^ lib); (kit, member); supplier normal ]
        [ root; kit; library; other ])
 
+let overlapping_roots () =
+  let reject members =
+    let text = app ^ "[workspace]\n" ^ members in
+    rejected "belongs to the enclosing project"
+      (check_graph [ (root, text) ] [ root ])
+  in
+  reject "'company:team/kit' = 'src'";
+  reject "'team/helpers' = 'test'";
+  reject "'company:team/kit' = 'lib/src'\n'public:team/kit' = 'lib'";
+  reject "'public:team/kit' = 'lib'\n'company:team/kit' = 'lib/test'"
+
 let missing_manifests () =
   let unavailable ~from ~path = function
     | Ok _ -> fail "expected an unreadable manifest"
@@ -302,6 +313,8 @@ let () =
             `Quick authorities;
           test_case "no cross-authority lookup, reuse or fallback" `Quick
             source_edges;
+          test_case "a source or test tree cannot have a second owner" `Quick
+            overlapping_roots;
           test_case "unreadable manifests point at the referring file" `Quick
             missing_manifests;
           test_case "point into headers, dotted keys, values and array items"

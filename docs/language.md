@@ -960,6 +960,9 @@ put `midnite.toml` beside `src/` and `test/`. The [workspace example](packages.m
 shows how to expose modules, select them from a direct dependency and make
 test helpers available only under `test/`. The CLI and editor read the local
 files without installing or fetching anything. There is no registry lookup.
+If a package has `src/`, put its production modules there. A script without
+a module header can still sit beside `src/`. Don't list a project's `src/`
+or `test/` as a second package.
 
 A dependency has a scoped name like `garden/rows`. You still write
 `import Table`. If two dependencies expose `Table`, select just one, or give one
@@ -984,8 +987,8 @@ inferred signatures. Expose the defining module or change the public API.
   imports, starting in the current directory if you omit `DIR`. It doesn't
   run code or check the test suites.
 - `midnite package diff OLD NEW` checks two local package directories with
-  the same authority and scoped name. It reports breaks, changes needing review and
-  additions. It follows public signatures into dependencies: a returned type
+  the same authority and scoped name. It reports breaks, changes needing
+  review and additions. It follows public signatures into dependencies: a returned type
   can lose `Eq` even if the function returning it hasn't changed.
   The [version suggestions](packages.md#comparing-two-local-releases)
   assume a stable API. A successful comparison exits successfully even when

@@ -151,9 +151,24 @@ let catalogue doc =
     | Some first ->
         fail value.at "`%s` cannot be the directory of both `%s` and `%s`" path
           first name);
+    (id, path, value.at)
+  in
+  (* [src/] and [test/] already have an owner. Listing one as a package
+     could give a single source file two identities, even two authorities.
+     Check after indexing every member, regardless of declaration order. *)
+  let place (id, path, at) =
+    let parent = Filename.dirname path in
+    (match Filename.basename path with
+    | ("src" | "test") as tree
+      when parent = "." || Hashtbl.mem directories parent ->
+        fail at
+          "`%s` cannot be a workspace member; `%s/` belongs to the enclosing \
+           project"
+          path tree
+    | _ -> ());
     (id, under doc.dir path)
   in
-  let members = List.map member (section doc "workspace") in
+  let members = List.map member (section doc "workspace") |> List.map place in
   match List.assoc_opt "package" doc.fields with
   | None -> members
   | Some _ ->

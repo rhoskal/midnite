@@ -84,6 +84,12 @@ checkout, not a format to publish verbatim. In this trial each authority,
 scope, package name and member directory component starts with a lowercase ASCII
 letter and uses only lowercase ASCII letters, digits and hyphens.
 
+One directory can't belong to two members. That includes listing another
+member's `src/` or `test/` as a package: the same file could otherwise
+acquire two owners. A project can itself be called `test`, as in this
+checkout. With no manifest above it, opening `test/Support/Fuzz.nite`
+checks the same package boundary as `midnite package check test`.
+
 Here's the [consumer](../test/packages/example/midnite.toml):
 
 ```toml

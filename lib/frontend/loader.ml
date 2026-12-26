@@ -360,35 +360,61 @@ let load_from ?package ~library ~entry (entry_program : Ast.program) =
       relative
     else Filename.concat root relative
   in
-  let project =
-    if Option.is_some test_root || Filename.basename directory = "src" then
-      Filename.dirname directory
-    else directory
+  let tree_root =
+    Option.is_some test_root || Filename.basename directory = "src"
   in
-  let entry, entry_package =
+  let project = if tree_root then Filename.dirname directory else directory in
+  let entry, entry_package, flat =
     match (package, entry) with
-    | Some _, _ -> (entry, package)
     | None, `File { workspace = Some access; _ } -> (
-        match access.locate (under project Workspace.manifest) with
-        | None -> (entry, None)
+        (* A standalone project may itself be called [src] or [test]. In
+           particular [test/Support] is both a collection of suites and the
+           source of a package. Probe only the two possible project roots. *)
+        let locate dir = access.locate (under dir Workspace.manifest) in
+        let found, flat =
+          match locate project with
+          | None when tree_root -> (locate directory, true)
+          | found -> (found, not tree_root)
+        in
+        match found with
+        | None -> (entry, None, false)
         | Some directory ->
             Hashtbl.clear listings;
             let package =
               Workspace.load ~at:(start_of_file path) ~read:access.files.read
-                ~directory ~reserved ~tests:(Option.is_some test_root)
+                ~directory ~reserved
+                ~tests:((not flat) && Option.is_some test_root)
             in
-            (`File access.files, Some package))
-    | _ -> (entry, None)
+            (`File access.files, Some package, flat))
+    | _ -> (entry, package, false)
   in
   let listing = listing entry in
   let sources project =
     if List.mem "src" (listing project) then under project "src" else project
   in
-  let entry_origin, application =
+  (match (entry_package, entry_program.header) with
+  | Some owner, Some header
+    when flat && List.mem "src" (listing (Workspace.directory owner)) ->
+      Diagnostics.fail header.module_name.location
+        ~hint:
+          (Printf.sprintf
+             "keep the module in `src/%s` or use a script without a header"
+             (module_path header.module_name.node))
+        (Printf.sprintf "package `%s` keeps its modules under `src/`"
+           (Workspace.name owner))
+  | _ -> ());
+  let entry_origin, application, test_root =
     match (entry, test_root) with
-    | `Standard, _ -> (Standard, directory)
-    | `File _, None -> (Application, directory)
-    | `File _, Some _ -> (Test, sources project)
+    | `Standard, _ -> (Standard, directory, None)
+    | `File _, None -> (Application, directory, None)
+    | `File _, Some _ when flat ->
+        (* Keep suite discovery without giving the same directory two roles
+           during lookup, or granting test imports to production sources. *)
+        let origin =
+          if Filename.check_suffix path suite_suffix then Test else Application
+        in
+        (origin, directory, None)
+    | `File _, Some _ -> (Test, sources project, test_root)
   in
   (* Whether the entry is where the program is, which is what a message can
      then call that directory. *)
@@ -604,7 +630,7 @@ let load_from ?package ~library ~entry (entry_program : Ast.program) =
                name.node file);
         if List.mem (List.hd (parts name.node)) reserved && not standard then
           kept_for_the_library name;
-        if origin = Test && imported_at = None then
+        if origin = Test && Option.is_some test_root && imported_at = None then
           Result.iter
             (fun source -> ambiguous name source path)
             (lookup application stem));

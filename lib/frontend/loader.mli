@@ -29,8 +29,11 @@
     A project with a [midnite.toml] can also select dependency modules from its
     local {!Workspace}. Each module keeps the import scope of its own package.
     Only files under the entry project's [test/] tree see its test dependencies.
-    Module keys include the owner even for private modules of dependencies; the
-    parsed names and locations still describe the source.
+    A package with [src/] keeps its production modules there. A directory called
+    [src] or [test] with no enclosing project manifest can have a manifest of
+    its own; its modules have the same owner as when imported. Module keys
+    include the owner even for private modules of dependencies; the parsed names
+    and locations still describe the source.
 
     An import can give its module another name with [as]. The loader checks what
     a name has to be without knowing any type: not the name the module has, not

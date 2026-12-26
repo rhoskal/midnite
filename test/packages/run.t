@@ -55,6 +55,14 @@ publish Fuzz while hiding Table, even if nobody yet calls Fuzz.check.
   midnite: could not check package in flat/test
   [123]
 
+A project directory called test is still a package when opened at a module.
+The same signature must fail without going through package check.
+
+  $ midnite check flat/test/Support/Fuzz.nite 2> leak
+  [123]
+  $ grep 'error:' leak
+  flat/test/Support/Fuzz.nite:29:5: error: `Support.Fuzz.check` is public, but its signature mentions the type `Support.Table.Row` from an internal module
+
 Use the actual source trees, with no staging, copies or changes to names.
 Only run the suites of the package being tested.
 

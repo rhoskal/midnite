@@ -89,6 +89,22 @@ The definition in the entry file also has a package owner.
   $ grep 'hint:' local
   hint: `shop/transfer` and `company:garden/stack` each define their own `Stack.Stack`; use the same package on both sides or convert between the types
 
+A second entry file cannot claim the same module identity beside src/. A
+script there has no such identity and still sees the package's real modules.
+
+  $ printf 'module Stack exposing (empty)\nempty = 1\n' > transfer/legacy/Stack.nite
+  $ midnite check transfer/legacy/Stack.nite 2> misplaced
+  [123]
+  $ grep . misplaced
+  transfer/legacy/Stack.nite:1:8: error: package `company:garden/stack` keeps its modules under `src/`
+   1 | module Stack exposing (empty)
+     |        ^^^^^
+  hint: keep the module in `src/Stack.nite` or use a script without a header
+  midnite: could not compile transfer/legacy/Stack.nite
+  $ printf 'import Stack\nmain = Stack.push(Stack.empty(), 1)\n' > transfer/legacy/demo.nite
+  $ midnite check transfer/legacy/demo.nite
+  main : Stack.Stack<Int>
+
 Effect dispatch and constraint implementations both need the defining owner.
 In particular, an implicit call to a provider is not an import by spelling.
 
