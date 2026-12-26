@@ -371,11 +371,15 @@ type printed_constructor = {
 (** A constructor of a declared type, as [midnite run] needs it to print a
     value. *)
 
+type test_display =
+  | By_name  (** The representation is private to another module. *)
+  | As_a_whole
+      (** Visible here, but a field difference needn't imply inequality. *)
+  | By_parts  (** Test diagnostics may identify a differing part. *)
+
 type printed_type = {
   written : string;  (** The type, as the entry writes it. *)
-  opaque : bool;
-      (** Whether another module keeps its constructors private. Test
-          diagnostics show the name of such a type, not its representation. *)
+  test_display : test_display;  (** How to report a failing equality test. *)
   type_parameters : string list;  (** The type variables it takes. *)
   built_by : printed_constructor list;  (** Each of its constructors. *)
 }

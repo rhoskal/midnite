@@ -1,5 +1,5 @@
 module Library.Json.DecodeTest exposing
-    ( Edit
+    ( Edit(..)
     , dotted_key_in_path
     , duplicate_before_reader
     , equivalent_keys_are_duplicates

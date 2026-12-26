@@ -1,0 +1,35 @@
+import Filter exposing (Filter(..))
+import Task
+
+
+fun check(low, high, row) =
+    let
+        direct = Not(Filter.first(low, high))
+        other = Not(Filter.first(9, 8))
+        answers = Filter.accepts?(direct, row)
+    in
+    [ answers
+    , Filter.matches?(direct, other)
+    , direct == other
+    , Some([direct]) == Some([other])
+    , List.contains?([direct], ~element = other)
+    ]
+
+
+fun again?(x, y, pause) =
+    let
+        Unit = pause()
+    in
+    List.contains?([Not(x)], ~element = Not(y))
+
+
+main =
+    let
+        row = Pair(2, fn () -> "no equality")
+    in
+    Pair(
+        [check(4, 1, row), check(1, 4, row)],
+        Task.simulate(
+            fn () -> again?(Filter.first(4, 1), Filter.first(2, 1), Task.yield)
+        )
+    )

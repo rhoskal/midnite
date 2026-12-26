@@ -39,9 +39,9 @@ implicit implementations for other Midnite modules.
   > console.log(Shape.area(Shape.Circle(2)), app.main.$);
   > '
   Report drawing main names owner shapes
-  $eq$Drawing by main of_shapes total_area
+  by main of_shapes total_area
   $eq$Shape Circle Rectangle area describe
-  $eq$UserId from_int to_int
+  $impl$1 from_int to_int
   12 Report
 
 The module of the entry cannot take the place of another module's.
@@ -440,6 +440,7 @@ its constructors to itself is shown without them.
   
   ```midnite
   type UserId
+  implement Eq for UserId
   ```
   
   ## `from_int`

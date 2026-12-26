@@ -283,6 +283,8 @@ order of the tests still comes from the header.
   > type Color = Red | Blue
   > fun code() = Test.equal(Item(code = 0), ~expected = Item(code = 1))
   > fun color() = Test.equal(Red, ~expected = Red)
+  > implement Eq for Item = equal?
+  > fun equal?(left, right) = left.code == right.code
   > EOF
   $ cat > model/test/ClientTest.nite <<'EOF'
   > module ClientTest exposing (opaque, visible)

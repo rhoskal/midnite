@@ -48,6 +48,7 @@ Timestamp.parse("0001-01-01T00:00:00+00:01") == Err(Timestamp.OutOfRange)
 
 ```midnite
 type Timestamp
+implement Eq for Timestamp
 implement Comparable for Timestamp
 ```
 

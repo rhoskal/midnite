@@ -315,6 +315,15 @@ work the same way. Their field comparisons can transfer control even through
 another module's type parameter. This needs no run-time inspection of the
 representation of an unknown type.
 
+For an [opaque type](language.md#giving-an-opaque-type-equality), use the
+owner's `Eq` declaration even in the owner's own code. Pass just the
+operations requested by that declaration. Whether a type can hold a
+function matters for [effect inference](effects.md), not for selecting
+such a comparison. In [this filter](../test/equality.t/Filter.nite), one
+field holds a function and needs no comparisons on either parameter. The
+other needs an order even for equality. The importing client needs neither
+field's layout to pass the right operations.
+
 ## Portable values
 
 - Check [every `Int` intermediate](language.md#numbers) against the signed

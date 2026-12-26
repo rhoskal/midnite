@@ -15,10 +15,19 @@ let primitive_types : (string * Types.t) list =
     ("Bytes", Bytes);
   ]
 
-(* Why two values of a declared type cannot be tested for being equal: one of
-   its constructors carries a function, or a value of another type of which
-   the same is true. *)
-type holds_function = { constructor : string; inside : string option }
+(* Keep an explanation when there is no equality rule for a type. A missing
+   prerequisite at an application of an existing rule is diagnosed there. *)
+type obstacle =
+  | Opaque of string
+  | Function_field of string * string option
+  | Unavailable of Types.need * string option
+
+let rename_obstacle name constructor = function
+  | Opaque ty -> Opaque (name ty)
+  | Function_field (tag, inside) ->
+      Function_field (constructor tag, Option.map name inside)
+  | Unavailable (need, head) ->
+      Unavailable (Types.rename_need name need, Option.map name head)
 
 type constructor = {
   of_type : string;
@@ -60,7 +69,10 @@ type declared = {
       (** [None] for a built-in type, and for a type of the standard library
           that the file has by default. For any other type of another module,
           where this file imports it. *)
-  holds_function : holds_function option;
+  holds_function : bool;
+      (** For effect variance only. Even a type storing functions can supply its
+          own equality. *)
+  no_equality : obstacle option;
   from_module : string option;
       (** The module that declares it, unless that is this file. *)
   sealed : bool;
@@ -83,7 +95,8 @@ let builtin_declarations =
          parameters = [];
          constructors = builtin_constructor_names;
          defined_at = None;
-         holds_function = None;
+         holds_function = false;
+         no_equality = None;
          from_module = None;
          sealed = false;
          readable = Several;
@@ -93,7 +106,8 @@ let builtin_declarations =
          parameters = [ "a" ];
          constructors = [ Coverage.empty_list; Coverage.cons ];
          defined_at = None;
-         holds_function = None;
+         holds_function = false;
+         no_equality = None;
          from_module = None;
          sealed = false;
          readable = Several;
@@ -1454,7 +1468,7 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
         List.map
           (fun argument ->
             let invariant =
-              invariant || Option.is_some (Names.find name types).holds_function
+              invariant || (Names.find name types).holds_function
             in
             resolve ~positive ~invariant argument)
           arguments
@@ -2383,7 +2397,7 @@ let infinite_type (at : Location.t) variable ty =
 
 (* Only some constructors may hold a function. Don't claim this value does,
    or name a constructor the file can't see. *)
-let holder_reason env name { constructor; inside } =
+let holder_reason env name constructor inside =
   match (Names.find name env.types, inside) with
   | { sealed = true; _ }, _ ->
       Printf.sprintf
@@ -2402,6 +2416,34 @@ let holder_reason env name { constructor; inside } =
       Printf.sprintf
         "the `%s` constructor can hold functions; compare their results instead"
         constructor
+
+let equality_reason env name = function
+  | Function_field (constructor, inside) ->
+      holder_reason env name constructor inside
+  | Opaque ty -> (
+      let declared = Names.find ty env.types in
+      match declared.from_module with
+      | Some owner ->
+          Printf.sprintf
+            "`%s` is opaque and `%s` doesn't implement `Eq` for it; compare \
+             what its public functions return instead"
+            ty owner
+      | None ->
+          let target =
+            match declared.parameters with
+            | [] -> ty
+            | ps -> ty ^ "<" ^ String.concat ", " ps ^ ">"
+          in
+          Printf.sprintf
+            "`%s` is opaque; define equality with `implement Eq for %s = \
+             equal?`, or compare the parts you need"
+            ty target)
+  | Unavailable (need, head) ->
+      let part =
+        match head with None -> "functions" | Some ty -> "`" ^ ty ^ "`"
+      in
+      Printf.sprintf "comparing `%s` needs `%s` for %s, which is not available"
+        name (constraint_name need) part
 
 (* Comparable includes Eq, so replace that constraint rather than adding one. *)
 let missing_constraint env name held need =
@@ -2422,8 +2464,8 @@ let unmet_reason env (need : Types.need) lacking =
     ->
       Some (missing_constraint env name held need)
   | Eq, Named (name, _) ->
-      Option.map (holder_reason env name)
-        (Names.find name env.types).holds_function
+      Option.map (equality_reason env name)
+        (Names.find name env.types).no_equality
   | Eq, _ -> Some "functions don't support equality"
   | (Comparable | Custom _), _ ->
       Some
@@ -5840,45 +5882,21 @@ let check_group env (group : Ast.decl list) : env =
         invalid_arg "Type_checker: a value in a group of declarations";
       check_functions env functions
 
-(* Which of the declared types carry a function, directly or through one
-   another, and so have no [==]. A type is added once one of its constructors
-   is found to carry a function or a type that was added before, until a
-   round adds nothing.
-
-   The first round looks at every type. After that, only a type that mentions
-   one that was just added can be added, so a round looks at those and no
-   others: going through every type each time would take a time that grows
-   with the square of how many there are, when each is held by the next. *)
+(* Conservatively propagate function storage for effect variance. Looking
+   through all the arguments here is safe; it is NOT how we infer Eq. *)
 let functions_held ~(own : Name_set.t) (types : declared Names.t)
     (constructors : constructor Names.t) : declared Names.t =
-  let rec held types ty =
-    match resolve ty with
-    | Int | Float | String | Char | Bytes | Variable _ -> None
-    | Function _ -> Some None
-    | Named (name, arguments) -> (
-        match (Names.find name types).holds_function with
-        | Some _ -> Some (Some name)
-        | None -> List.find_map (held types) arguments)
-  in
-  let carried types (declared : declared) =
-    List.find_map
-      (fun name ->
-        match (Names.find name constructors).scheme with
-        | Function (arguments, _, _) ->
-            Option.map
-              (fun inside -> { constructor = name; inside })
-              (List.find_map (held types) arguments)
-        | _ -> None)
-      declared.constructors
-  in
-  (* The types whose constructors mention each type. *)
-  let mentioned_by = Hashtbl.create 16 in
+  let mentioned_by = Hashtbl.create 16 and pending = Queue.create () in
   let rec note owner ty =
     match resolve ty with
-    | Int | Float | String | Char | Bytes | Variable _ | Function _ -> ()
+    | Int | Float | String | Char | Bytes | Variable _ -> ()
+    | Function _ -> Queue.add owner pending
     | Named (name, arguments) ->
-        Hashtbl.add mentioned_by name owner;
-        List.iter (note owner) arguments
+        if (Names.find name types).holds_function then Queue.add owner pending
+        else begin
+          if Name_set.mem name own then Hashtbl.add mentioned_by name owner;
+          List.iter (note owner) arguments
+        end
   in
   (* Only the types of this file are in question: what a type of another
      module holds was settled when that module was checked. *)
@@ -5891,37 +5909,20 @@ let functions_held ~(own : Name_set.t) (types : declared Names.t)
           | _ -> ())
         (Names.find owner types).constructors)
     own;
-  let rec settle types candidates =
-    let found =
-      Name_set.fold
-        (fun name found ->
-          let declared = Names.find name types in
-          if Option.is_some declared.holds_function then found
-          else
-            match carried types declared with
-            | Some holder -> (name, holder) :: found
-            | None -> found)
-        candidates []
-    in
-    match found with
-    | [] -> types
-    | _ ->
-        settle
-          (List.fold_left
-             (fun added (name, holder) ->
-               Names.add name
-                 { (Names.find name types) with holds_function = Some holder }
-                 added)
-             types found)
-          (List.fold_left
-             (fun next (name, _) ->
-               List.fold_left
-                 (fun next owner -> Name_set.add owner next)
-                 next
-                 (Hashtbl.find_all mentioned_by name))
-             Name_set.empty found)
+  let rec settle types =
+    match Queue.take_opt pending with
+    | None -> types
+    | Some name ->
+        let declared = Names.find name types in
+        if declared.holds_function then settle types
+        else begin
+          List.iter
+            (fun owner -> Queue.add owner pending)
+            (Hashtbl.find_all mentioned_by name);
+          settle (Names.add name { declared with holds_function = true } types)
+        end
   in
-  settle types own
+  settle types
 
 (* Groups and constraints, unlike types, have no declaration record in the
    environment. Only an explicit import has a location to show. *)
@@ -6016,7 +6017,8 @@ let declare_types ~variables:supply ~modules ~groups ~(types : declared Names.t)
                   constructor.name.node)
                 decl.constructors;
             defined_at = Some name.location;
-            holds_function = None;
+            holds_function = false;
+            no_equality = None;
             from_module = None;
             sealed = false;
             (* Until the constructors are declared, below. *)
@@ -6633,14 +6635,11 @@ let open_imports ?example_of ~occurrences ~standard
                       | Some By_default -> None
                       | None -> Some imported.imported_at)
                   | None -> declared.defined_at);
-                holds_function =
+                holds_function = declared.holds_function;
+                no_equality =
                   Option.map
-                    (fun { constructor; inside } ->
-                      {
-                        constructor = constructor_name interface constructor;
-                        inside = Option.map view inside;
-                      })
-                    declared.holds_function;
+                    (rename_obstacle view (constructor_name interface))
+                    declared.no_equality;
                 from_module = Some module_name;
                 sealed = not in_reach;
                 (* The fields of a type are read by whoever holds a value of
@@ -6965,29 +6964,29 @@ let describe_scheme env name scheme =
   let ty, limits = Effects.describe ~scope:env.effects ~avoid ~show scheme in
   (ty, limits, show)
 
-(* An exposed signature cannot mention a private type, constraint or group, even in a
-   requirement that is inferred rather than written. [env] has the type of
-   every declaration. *)
-let check_exposed_types (env : env) (program : Ast.program)
+(* Membership means the name is public. The flag records whether its
+   constructors or members are public too. *)
+let exposed_upper (header : Ast.header) =
+  List.fold_left
+    (fun names (item : Ast.exposed) ->
+      match item with
+      | ExposedValue _ -> names
+      | ExposedUpper { name; members; _ } -> Names.add name.node members names)
+    Names.empty header.exposing
+
+(* An exposed signature cannot mention a private type, constraint or group,
+   even in a requirement that is inferred rather than written. *)
+let check_exposed_types ~upper (env : env) (program : Ast.program)
     (header : Ast.header) =
   let own_types =
     List.fold_left
       (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
       Name_set.empty program.types
   in
-  let exposed_upper =
-    List.fold_left
-      (fun exposed (item : Ast.exposed) ->
-        match item with
-        | ExposedUpper { name; _ } -> Name_set.add name.node exposed
-        | ExposedValue _ -> exposed)
-      Name_set.empty header.exposing
-  in
   let check_groups location exposed scheme =
     List.iter
       (fun name ->
-        if Names.mem name env.groups && not (Name_set.mem name exposed_upper)
-        then
+        if Names.mem name env.groups && not (Names.mem name upper) then
           Diagnostics.fail location
             ~hint:
               (Printf.sprintf
@@ -7007,8 +7006,8 @@ let check_exposed_types (env : env) (program : Ast.program)
     | Function (params, _, result) ->
         List.find_map private_in (params @ [ result ])
     | Named (name, arguments) ->
-        if Name_set.mem name own_types && not (Name_set.mem name exposed_upper)
-        then Some name
+        if Name_set.mem name own_types && not (Names.mem name upper) then
+          Some name
         else List.find_map private_in arguments
   in
   let add_it hidden =
@@ -7024,7 +7023,7 @@ let check_exposed_types (env : env) (program : Ast.program)
         List.iter
           (function
             | _, Custom hidden
-              when (not (Name_set.mem hidden exposed_upper))
+              when (not (Names.mem hidden upper))
                    && List.exists
                         (fun (decl : Ast.capability) -> decl.name.node = hidden)
                         program.capabilities ->
@@ -7168,16 +7167,10 @@ let declare_capability (program : Ast.program) (env : env)
    constraint have different owners, at most one can import the other:
    imports are acyclic. Never select by the order of imports or by which
    specializations happen to be visible. *)
-let declare_instance (program : Ast.program) (env : env)
+let declare_instance ~upper (program : Ast.program) (env : env)
     (index, (decl : Ast.implementation)) =
   let need = resolve_constraint env decl.capability in
   let capability = Ast.constraint_source decl.capability in
-  if need = Eq then
-    Diagnostics.fail capability.location
-      ~hint:
-        "`==` compares the constructors and their contents; use a named \
-         predicate for a different test"
-      "`Eq` is structural and cannot be implemented";
   let bad_target at =
     Diagnostics.fail at
       ~hint:
@@ -7228,13 +7221,24 @@ let declare_instance (program : Ast.program) (env : env)
   if not (owns_type || owns_need) then
     Diagnostics.fail decl.target.location
       ~hint:
-        (if need = Comparable then
-           "only the module that declares a type can give it an order"
-         else
-           "put this implementation in the module that declares the type or \
-            the constraint")
+        (match need with
+        | Eq -> "only the file that declares a type can give it equality"
+        | Comparable ->
+            "only the module that declares a type can give it an order"
+        | Custom _ ->
+            "put this implementation in the module that declares the type or \
+             the constraint")
       (Printf.sprintf "this file cannot implement `%s` for `%s`" capability.node
          head);
+  if need = Eq && Names.find_opt head upper = Some true then
+    Diagnostics.fail decl.target.location
+      ~hint:
+        (Printf.sprintf
+           "write `%s` instead of `%s(..)` in the module header to keep this \
+            equality, or use a separate predicate for a different test"
+           head head)
+      (Printf.sprintf
+         "`%s` exposes its constructors, so it can't implement `Eq`" head);
   (match Evidence.find env.instances need head with
   | Some first ->
       Diagnostics.fail decl.target.location
@@ -7257,6 +7261,61 @@ let declare_instance (program : Ast.program) (env : env)
   ( { env with instances = Evidence.add env.instances instance },
     (decl, instance, target) )
 
+(* The owner's header, not a client's imports, determines opacity. Declare
+   every explicit rule first. Even inside the owner there is only one Eq. *)
+let derive_equality ~upper (env : env) declarations =
+  let block types name why =
+    let declared = Names.find name types in
+    Names.add name { declared with no_equality = Some why } types
+  in
+  let types, automatic =
+    List.fold_left
+      (fun (types, automatic) (decl : Ast.type_decl) ->
+        let name = decl.name.node in
+        if Evidence.find env.instances Eq name <> None then (types, automatic)
+        else if Names.find_opt name upper = Some false then
+          (block types name (Opaque name), automatic)
+        else (types, decl :: automatic))
+      (env.types, []) declarations
+  in
+  let derived, failures =
+    Equality.derive ~evidence:env.evidence env.instances (List.rev automatic)
+      ~scheme:(fun name -> (Names.find name env.constructors).scheme)
+  in
+  (* A failed dependency precedes its users. Keep the cause, not the
+     representation or a chain of increasingly large type applications. *)
+  let explain types ({ head; constructor; missing; lacking } : Equality.blocked)
+      =
+    let why =
+      match (missing, lacking) with
+      | Eq, Function _ -> Function_field (constructor, None)
+      | Eq, Named (name, _) -> (
+          match (Names.find name types).no_equality with
+          | Some (Function_field _) -> Function_field (constructor, Some name)
+          | Some why -> why
+          | None -> invalid_arg "Type_checker: missing equality without a cause"
+          )
+      | _, Function _ -> Unavailable (missing, None)
+      | _ -> Unavailable (missing, Some (fst (Evidence.head lacking)))
+    in
+    block types head why
+  in
+  let instances =
+    List.fold_left
+      (fun all eq -> Evidence.add all eq.Equality.instance)
+      env.instances derived
+  in
+  ( { env with types = List.fold_left explain types failures; instances },
+    derived )
+
+let prerequisite name held need =
+  let change =
+    if need = Comparable && Types.covers held Eq then
+      Printf.sprintf "replace `%s : Eq` with `%s : Comparable` in" name name
+    else Printf.sprintf "add `%s : %s` to" name (constraint_name need)
+  in
+  change ^ " the implementation's `where` clause"
+
 (* Check the promise on distinct rigid arguments with exactly the stated
    prerequisites. All rules, including structural ones, are now in scope. *)
 let check_order env (_, (instance : Evidence.instance), target) =
@@ -7267,12 +7326,8 @@ let check_order env (_, (instance : Evidence.instance), target) =
         Diagnostics.fail instance.declared_at
           ?hint:
             (match lacking with
-            | Variable _ ->
-                Some
-                  (Printf.sprintf
-                     "add `%s : %s` to the implementation's `where` clause"
-                     (Types.printer [ target ] lacking)
-                     (constraint_name missing))
+            | Variable { contents = Rigid (var, _, p) } ->
+                Some (prerequisite var.spelling p.needs missing)
             | _ -> unmet_reason env missing lacking)
           (Printf.sprintf
              "`Comparable` includes `Eq`, but `%s` does not have it"
@@ -7309,7 +7364,7 @@ let check_instance (env : env) (program : Ast.program)
     | Custom name ->
         let member, _ = scheme (Names.find name env.capabilities) in
         Types.specialize (Effects.typ member) ~at:target
-    | Eq -> assert false
+    | Eq -> Types.Function ([ target; target ], Uses ([], Some at), Types.bool)
   in
   let parent = env.effects in
   let env = { env with effects = Effects.enter parent } in
@@ -7318,12 +7373,10 @@ let check_instance (env : env) (program : Ast.program)
   (match Types.unify ~requirements:(requirements env) expected actual with
   | Ok () -> Effects.fits env.effects at ~actual ~expected
   | Error
-      (Unmet { missing; lacking = Variable { contents = Rigid (var, _, _) }; _ })
+      (Unmet { missing; lacking = Variable { contents = Rigid (var, _, p) }; _ })
     ->
       Diagnostics.fail at
-        ~hint:
-          (Printf.sprintf "add `%s : %s` to the implementation's `where` clause"
-             var.spelling (constraint_name missing))
+        ~hint:(prerequisite var.spelling p.needs missing)
         (Printf.sprintf "`%s` requires `%s` to have `%s`" provider.node
            var.spelling (constraint_name missing))
   | Error failure ->
@@ -7423,7 +7476,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       enclosing = [];
       effects =
         Effects.create ~variables ~covariant:(fun name _ ->
-            Option.is_none (Names.find name types).holds_function);
+            not (Names.find name types).holds_function);
       invocation = pure;
       example_equalities = ref [];
       names = opened.names;
@@ -7440,23 +7493,16 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
   let empty =
     List.fold_left (declare_capability program) empty program.capabilities
   in
+  let upper =
+    Option.fold ~none:Names.empty ~some:exposed_upper program.header
+  in
   let empty, implementations =
-    List.fold_left_map (declare_instance program) empty
+    List.fold_left_map
+      (declare_instance ~upper program)
+      empty
       (List.mapi (fun i x -> (i, x)) program.implementations)
   in
-  let derived, _ =
-    Equality.derive ~evidence:empty.evidence empty.instances program.types
-      ~scheme:(fun name -> (Names.find name empty.constructors).scheme)
-  in
-  let empty =
-    {
-      empty with
-      instances =
-        List.fold_left
-          (fun all eq -> Evidence.add all eq.Equality.instance)
-          empty.instances derived;
-    }
-  in
+  let empty, derived = derive_equality ~upper empty program.types in
   List.iter (check_order empty) implementations;
   (* A foreign function has no definition, and its signature says all of its
      type. *)
@@ -7597,7 +7643,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
   let env = List.fold_left check top_level groups in
   progress env [];
   List.iter (check_instance env program) implementations;
-  Option.iter (check_exposed_types env program) program.header;
+  Option.iter (check_exposed_types ~upper env program) program.header;
   let mentions =
     List.fold_left
       (fun mentions
@@ -7715,9 +7761,11 @@ type printed_constructor = {
   arguments : ty list;
 }
 
+type test_display = By_name | As_a_whole | By_parts
+
 type printed_type = {
   written : string;
-  opaque : bool;
+  test_display : test_display;
   type_parameters : string list;
   built_by : printed_constructor list;
 }
@@ -7883,8 +7931,14 @@ let imported_by (env : env) (imports : Ast.import list) : import list =
 (* Every declared type of a program as a file would write it: the ones it
    declares itself, [type_declarations], and the ones of the modules checked
    before it, [interfaces]. [env] is what checking the file left. *)
-let printed_types ~(interfaces : interface Names.t) (env : env)
+let printed_types ?(local = []) ~(interfaces : interface Names.t) (env : env)
     (type_declarations : type_declaration list) : printed_type list =
+  let custom =
+    List.fold_left
+      (fun names (_, (i : Evidence.instance)) ->
+        if i.need = Eq then Name_set.add i.head names else names)
+      Name_set.empty local
+  in
   let by_module = by_module env.modules.imports in
   let view = view by_module in
   let of_this_file =
@@ -7892,7 +7946,9 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
       (fun (declaration : type_declaration) ->
         {
           written = declaration.name;
-          opaque = false;
+          test_display =
+            (if Name_set.mem declaration.name custom then As_a_whole
+             else By_parts);
           type_parameters = declaration.parameters;
           built_by =
             List.map
@@ -7910,7 +7966,10 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
           (fun (name, (declared : declared)) ->
             {
               written = view (module_name ^ "." ^ name);
-              opaque = Names.find_opt name interface.exposed_types <> Some true;
+              test_display =
+                (if Names.find_opt name interface.exposed_types = Some true then
+                   By_parts
+                 else By_name);
               type_parameters = declared.parameters;
               built_by =
                 List.map
@@ -8311,15 +8370,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
               | ExposedUpper { members = false; _ } -> [])
             header.exposing
         in
-        let upper =
-          List.fold_left
-            (fun names (item : Ast.exposed) ->
-              match item with
-              | ExposedValue _ -> names
-              | ExposedUpper { name; members; _ } ->
-                  Names.add name.node members names)
-            Names.empty header.exposing
-        in
+        let upper = exposed_upper header in
         let exposed_groups, private_groups =
           Names.partition (fun name _ -> Names.mem name upper) env.groups
         in
@@ -8381,14 +8432,10 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
                     Names.add name
                       {
                         declared with
-                        holds_function =
+                        no_equality =
                           Option.map
-                            (fun (holds : holds_function) ->
-                              {
-                                holds with
-                                inside = Option.map known_as holds.inside;
-                              })
-                            declared.holds_function;
+                            (rename_obstacle known_as Fun.id)
+                            declared.no_equality;
                       }
                       types)
                   own_types Names.empty;
@@ -8443,7 +8490,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
           (Option.get program.header)
       else []
     in
-    (action, printed_types ~interfaces env type_declarations, tests)
+    (action, printed_types ~local ~interfaces env type_declarations, tests)
   in
   ( {
       syntax = Some program;

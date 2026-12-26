@@ -7,7 +7,7 @@ Write `import Http`. Pass a request to the same function you give to
 Bodies are UTF-8 text. No value in this module owns a live connection.
 
 - `HeaderError`: An invalid field name or value, a repeated singleton, or a field that the application may not set in a response.
-- `Headers`: Ordered header lines. Names are stored in lowercase. Repeated lines stay separate: in particular don't join `Set-Cookie` values with commas.
+- `Headers`: Ordered header lines. Names are stored in lowercase. Repeated lines stay separate: in particular don't join `Set-Cookie` values with commas. Equality compares the lines in order, with names in lowercase.
 - `Method`: A request method. Names are case-sensitive. A particular server may reject methods it doesn't understand before calling the application.
 - `Request`: A complete request. Path segments and query pairs are already decoded. `?x&x=` gives `Pair("x", None)` followed by `Pair("x", Some(""))`. No body is `""`.
 - `Response`: A complete answer. The server computes the length in bytes. It doesn't send a body for HEAD or for statuses 204, 205 and 304.
@@ -48,10 +48,12 @@ Http.headers([Pair("Bad Name", "x")]) == Err(Http.InvalidName)
 
 ```midnite
 type Headers
+implement Eq for Headers
 ```
 
 Ordered header lines. Names are stored in lowercase. Repeated lines
 stay separate: in particular don't join `Set-Cookie` values with commas.
+Equality compares the lines in order, with names in lowercase.
 
 ```
 Http.headers([]) == Ok(Http.request(~method = Http.Get, ~path = []).headers)

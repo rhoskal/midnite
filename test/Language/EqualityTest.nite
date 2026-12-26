@@ -1,11 +1,63 @@
 module Language.EqualityTest exposing
-    ( changing_arguments
+    ( Deferred
+    , changing_arguments
+    , first_difference
     , last_field
+    , operands
     , swapped
     )
 
 import Task
 import Test
+
+
+type Deferred<a> = Deferred(() -> a)
+
+
+fun force(value) =
+    let
+        Deferred(run) = value
+    in
+    run()
+
+
+implement Eq for Deferred<a> where a : Eq = same?
+
+
+fun same?(x, y) =
+    force(x) == force(y)
+
+
+# Deliberately fail if equality visits a field after a mismatch.
+fun first_difference() =
+    let
+        bad = Deferred(fn () -> 1 div 0)
+        one = Deferred(fn () -> 1)
+        two = Deferred(fn () -> 2)
+    in
+    Test.equal(
+        [ None /= Some(bad)
+        , Pair(one, bad) /= Pair(two, bad)
+        , [one, bad] /= [two, bad]
+        , List.contains?([one, bad], ~element = Deferred(fn () -> 1))
+        ],
+        ~expected = [True, True, True, True]
+    )
+
+
+effect Trace =
+    fun record(n : Int) : Deferred<Int>
+end
+
+
+fun operands() =
+    let
+        seen =
+            handle record(1) /= record(2) with calls = []
+            | record(n) -> Pair(Deferred(fn () -> n), n :: calls)
+            end
+    in
+    Test.equal(seen, ~expected = Pair(True, [2, 1]))
 
 
 # At successive depths the payload has type a, b, List<a>, List<b>, ...

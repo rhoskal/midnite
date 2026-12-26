@@ -31,6 +31,13 @@ import String
 type Time = Time(nanoseconds : Int)
 
 
+implement Eq for Time = equal?
+
+
+fun equal?(left : Time, right : Time) : Bool =
+    left.nanoseconds == right.nanoseconds
+
+
 implement Comparable for Time = compare
 
 

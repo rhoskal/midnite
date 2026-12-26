@@ -549,13 +549,19 @@ bits of `n` and `m` differ. For example, `-1` and `0` differ in all 64.
 
 ### Comparing
 
-Comparisons take values of the same type. `==` and `/=` compare constructors
-and their parts recursively, including lists in element order. A type that
-can hold a function can't be compared, even if this particular value holds
-none. A type parameter needs equality only if comparing the fields needs
-it. For example, in `type Marked<p, a> = Here(a) | More(Marked<List<p>, a>)`,
-`a` needs `Eq` but `p` doesn't: no constructor stores a value of type `p`.
-`NaN` is unequal to itself even inside another value.
+Comparisons take values of the same type. `==` needs `Eq`; `/=` negates
+that same test. Lists compare in element order. A type with public
+constructors compares **structurally**: same constructor, then equal fields
+in declaration order, stopping at the first difference. Each part uses its
+own equality, including [opaque values](#giving-an-opaque-type-equality).
+`NaN` is unequal to itself even inside a structural comparison.
+
+Structural equality requires equality on every possible field, not just
+those of the values at hand. Functions don't have it, so you can't compare
+two `Option<() -> Int>`s, even two `None`s. A type parameter needs equality
+only if comparing the fields needs it. In `type Marked<p, a> = Here(a) |
+More(Marked<List<p>, a>)`, `a` needs `Eq` but `p` doesn't: no constructor
+stores a value of type `p`.
 
 `<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Float`, `Char` and
 `String` have built-in orders. Characters compare by scalar value. Strings
@@ -831,6 +837,70 @@ one variable introduced by that signature. A variable can have several
 constraints, but don't repeat one or state both `Eq` and `Comparable`.
 [Effect bounds](#bounds-on-effect-variables) can share the clause.
 
+#### Giving an opaque type equality
+
+A module exposing `T` without `(..)` decides what counts as the same `T`.
+There is **no automatic equality**, even inside that module. To offer `==`,
+implement `Eq` with a pure function taking two values and returning a `Bool`.
+For example, two reversed intervals are both empty, whatever the endpoints:
+
+```midnite
+module Interval exposing
+    ( Interval
+    , between
+    , contains?
+    )
+
+import Order
+
+
+type Interval<a> = Interval(low : a, high : a)
+
+
+fun between(low, high) =
+    Interval(low, high)
+
+
+fun contains?(range, x) =
+    Order.compare(range.low, x) /= Order.Greater
+        and Order.compare(x, range.high) /= Order.Greater
+
+
+fun empty?(range) =
+    Order.compare(range.low, range.high) == Order.Greater
+
+
+implement Eq for Interval<a> where a : Comparable = equal?
+
+
+fun equal?(left, right) =
+    if empty?(left) then
+        empty?(right)
+    else
+        left.low == right.low and left.high == right.high
+```
+
+Comparing `Interval<a>` needs `a : Comparable`, not just `a : Eq`.
+So does comparing `List<Interval<a>>`. Conversely a [projection](../test/equality.t/Projection.nite)
+can compare its path without comparing either the rows or the values it
+reads. `implement Eq for Projection<row, value> = equal?` needs no `where`
+clause. Write the prerequisites you promise callers; the compiler checks
+that they're enough for the function, even if the function's own signature
+is inferred.
+
+Use the same equality everywhere. `left == right` on the two intervals
+inside `equal?` would call `equal?` again. A type exposed with `(..)` can't
+replace structural equality. A private type or a type in a script gets
+structural equality when possible unless you supply its own.
+
+Choose equality for the **value** your type represents. Different internal
+caches shouldn't make two equal values different, and public functions
+shouldn't tell equal values apart. Aim for a terminating, reflexive,
+symmetric and transitive comparison. The compiler checks the types and
+purity, not these laws. Mind the exceptions for `Float`: `NaN` isn't equal
+to itself and opposite zeros compare equal despite different reciprocals.
+Use a separate predicate for questions like “close enough?”.
+
 #### Giving a type an order
 
 ```midnite
@@ -853,16 +923,19 @@ main = List.sort([Ticket(number = 2), Ticket(number = 1)])
 The implementing function takes two values of the type and returns
 `Order.Less`, `Order.Equal` or `Order.Greater`. For a declared type, `x < y`
 tests for `Less`, `x <= y` for `Less` or `Equal`, and similarly for `>` and
-`>=`. The operands still run once, left to right. `==` stays structural.
-You can't implement `Eq` or give an order to a type without `Eq`.
+`>=`. The operands still run once, left to right. An order must make the
+same `Eq` available wherever the order is available. For example, an order
+on `Interval<a>` above must also require `a : Comparable`. The order doesn't
+supply or replace the equality test.
 
 Choose one consistent order for the **whole value**. Comparing a value
 with itself must give `Equal`. Reversing the arguments swaps `Less` and
 `Greater`. If `x` comes before `y` and `y` before `z`, `x` must come before
 `z`. Values that tie must compare alike against every other value. A tie
-counts as one key in a map or one element in a set, so distinguish different
-values even if a report would sort them together. Use `List.sort_by` for
-that report instead. The compiler checks the types, not these laws.
+counts as one key in a map or one element in a set. Equal values should
+tie, and ties should be equal, subject to the `Float` exceptions. Distinguish
+different values even if a report would sort them together. Use `List.sort_by`
+for that report instead. The compiler checks the types, not these laws.
 
 For a value with several parts, compare the next part only if the previous
 one gave `Order.Equal`. Use `Order.compare` on parts that might be `NaN`:
@@ -920,8 +993,8 @@ The signature can't introduce other type variables or effect variables.
   the signature at the chosen type, without requiring any effects. Its own
   argument labels don't change how callers use the constraint function.
 - Only the module declaring the type or the constraint can implement it.
-  For `Comparable`, that's the type's module. A script can do the same for
-  its own declarations. There's at most one implementation per pair.
+  For `Eq` and `Comparable`, that's the type's module. A script can do the
+  same for its own declarations. There's at most one implementation per pair.
 - Implement a whole named type. Use a different variable for each parameter,
   as in `Pair<a, b>`, not `Pair<a, a>` or `Pair<Int, b>`. A `where` clause
   can require constraints on those variables. In the example, encoding
@@ -1046,7 +1119,8 @@ its own declarations, not imports. There is no wildcard for a whole module.
 
 - `Shape(..)` exposes a type and all constructors. `Shape` alone makes the
   type opaque. Clients can pass values around but can't construct, inspect
-  or update them. Equality is still available if the type supports it.
+  or update them. Only the owner can [supply equality](#giving-an-opaque-type-equality).
+  Listing just `Shape` on an **import** doesn't change its equality.
   `midnite run` can display the representation even when a program can't.
 - Expose an effect group with all its operations, as in `Time(..)`, or keep
   it private. A header can't expose individual operations.
@@ -1895,8 +1969,10 @@ accidentally omitted tests.
 
 The [usual rules for public signatures](#what-a-module-exposes) apply. For
 example, if `reads` returns `Test.Check<Result<Edit, String>>` and the suite
-declares `Edit`, write `module EditTest exposing (Edit, reads)`. Only `reads`
-runs. The suite can see the fields of `Edit` in its failure reports while
+declares `Edit`, write `module EditTest exposing (Edit(..), reads)` to
+compare by constructor and fields. Only `reads` runs. With `Edit` instead
+of `Edit(..)`, [define its equality](#giving-an-opaque-type-equality) to
+use `Test.equal`. The suite can see the fields in its failure reports while
 other modules see an opaque type. Types, effect groups, constraints and
 members exposed with `(..)` don't register tests.
 

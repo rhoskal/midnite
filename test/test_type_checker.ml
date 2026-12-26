@@ -463,7 +463,7 @@ fun second() : Check<Unit> = Pass|}
 let test_suite_interface () =
   let program =
     checked_files
-      (test_entry ~exposing:"second, Size, Count(..), first, Show(..)"
+      (test_entry ~exposing:"second, Size(..), Count(..), first, Show(..)"
          {|type Size = Size(Int)
 effect Count = fun count() : Int end
 constraint Show<a> = fun show(value : a) : String end
@@ -10214,12 +10214,100 @@ main = 0|});
                "import Order as O\n\
                 fun test(x : a) where a : O.Comparable, a : Comparable = x < x\n\
                 main=1");
-          test_case "equality cannot be overridden" `Quick
-            (rejects "2:11: `Eq` is structural and cannot be implemented"
+          test_case "a public constructor fixes structural equality" `Quick
+            (files_reject
+               "Tags.nite:3:18: `Tag` exposes its constructors, so it can't \
+                implement `Eq`"
+               [
+                 ( "Tags.nite",
+                   "module Tags exposing (Tag(..))\n" ^ tagged
+                   ^ "implement Eq for Tag<a> = same?\nfun same?(x,y) = True" );
+               ]);
+          test_case "only the owner can provide equality" `Quick
+            (files_reject
+               "main.nite:2:18: this file cannot implement `Eq` for \
+                `Shape.Size`"
+               (with_shape
+                  "import Shape\n\
+                   implement Eq for Shape.Size = same?\n\
+                   fun same?(x,y) = True\n\
+                   main = 0"));
+          test_case "no replacement for built-in equality" `Quick
+            (rejects "1:18: this file cannot implement `Eq` for `Int`"
+               "implement Eq for Int = same?\nfun same?(x,y) = True\nmain = 0");
+          test_case "one equality per type even with different prerequisites"
+            `Quick
+            (rejects "3:18: `Tag` already implements `Eq`"
                (tagged
-              ^ "implement Eq for Tag<a> = same?\nfun same?(x,y) = True\nmain=1"
-               ));
-          test_case "a type holding functions cannot have an order" `Quick
+              ^ "implement Eq for Tag<a> where a : Eq = equal?\n\
+                 implement Eq for Tag<a> where a : Comparable = equal?\n\
+                 fun equal?(x, y) = x.value == y.value\n\
+                 main = 0"));
+          test_case "equality must compare exactly two values of its type"
+            `Quick
+            (rejects
+               "2:27: to implement `Eq` for `Tag<a>`, `same?` must have type \
+                `(Tag<a>, Tag<a>) -> Bool`, but it has type `(Int, Int) -> \
+                Bool`"
+               (tagged
+              ^ "implement Eq for Tag<a> = same?\n\
+                 fun same?(x : Int, y : Int) = x == y\n\
+                 main = 0"));
+          test_case "a comparison can't require the caller's handler" `Quick
+            (rejects
+               "3:24: this needs `Secret`, which the signature does not allow"
+               "type Box = Box(Int)\n\
+                effect Secret = fun ask() : Bool end\n\
+                implement Eq for Box = equal?\n\
+                fun equal?(x,y) = ask()\n\
+                main = Box(1) == Box(2)");
+          test_case "omitting a prerequisite doesn't infer it" `Quick
+            (hints "add `t : Eq` to the implementation's `where` clause"
+               (tagged
+              ^ "implement Eq for Tag<t> = same?\n\
+                 fun same?(x, y) = x.value == y.value\n\
+                 main = 0"));
+          test_case "the provider needs an order, not a second constraint"
+            `Quick
+            (hints
+               "replace `a : Eq` with `a : Comparable` in the implementation's \
+                `where` clause"
+               (tagged
+              ^ "implement Eq for Tag<a> where a : Eq = same?\n\
+                 fun same?(x, y) = not (x.value < y.value or y.value < x.value)\n\
+                 main = 0"));
+          test_case "the ordering must guarantee the equality prerequisites"
+            `Quick
+            (hints
+               "replace `a : Eq` with `a : Comparable` in the implementation's \
+                `where` clause"
+               (tagged
+              ^ "implement Comparable for Tag<a> where a : Eq = compare\n\
+                 implement Eq for Tag<a> where a : Comparable = same?\n\
+                 fun compare(x, y) = Order.Equal\n\
+                 fun same?(x,y) = True\n\
+                 main = 0"));
+          test_case "an order prerequisite is still needed under a fixed field"
+            `Quick
+            (hints
+               "comparing `Row` needs `Comparable` for `Bool`, which is not \
+                available"
+               (tagged
+              ^ "implement Eq for Tag<a> where a : Comparable = same?\n\
+                 fun same?(x,y) = x.value == y.value\n\
+                 type Row = Row(Tag<Bool>)\n\
+                 main = Row(Tag(value = True)) == Row(Tag(value = True))"));
+          test_case "an explicit rule can discard a function parameter" `Quick
+            (accepts "Bool"
+               "type Field<a> = Field(path : String, get : () -> a)\n\
+                implement Eq for Field<a> = same?\n\
+                fun same?(x,y) = x.path == y.path\n\
+                type Wrapped = Wrapped(Field<() -> Int>)\n\
+                w = Wrapped(Field(path = \"x\", get = fn () -> fn () -> 1))\n\
+                main = Some([w]) == Some([w])");
+          test_case
+            "a function field prevents an order without explicit equality"
+            `Quick
             (rejects
                "2:26: `Comparable` includes `Eq`, but `Box` does not have it"
                "type Box = Box(() -> Int)\n\
@@ -10245,6 +10333,22 @@ main = 0|});
               ^ "implement Comparable for Tag<a> = first?\n\
                  fun first?(x,y) = False\n\
                  main=1"));
+          test_case "initialization reaches a value through a structural field"
+            `Quick
+            (orders [ "offset"; "main" ]
+               "type Key = Key(n : Int)\n\
+                type Row = Row(Option<Key>)\n\
+                implement Eq for Key = equal?\n\
+                fun equal?(x, y) = x.n + offset == y.n + offset\n\
+                main = Row(Some(Key(n = 1))) == Row(Some(Key(n = 2)))\n\
+                offset = 10");
+          test_case "a structural field cannot hide a value cycle" `Quick
+            (rejects "5:1: the value `main` is defined in terms of itself"
+               "type Key = Key(Int)\n\
+                type Row = Row(Key)\n\
+                implement Eq for Key = equal?\n\
+                fun equal?(x, y) = main\n\
+                main = Row(Key(1)) == Row(Key(2))");
           test_case "initialization follows implicit references" `Quick
             (orders [ "title"; "main" ]
                (label_constraint
@@ -10318,12 +10422,22 @@ main = 0|});
                 private constraint `Label`"
                [
                  ( "Labels.nite",
-                   "module Labels exposing (Tag)\nimport Order\n"
+                   "module Labels exposing (Tag(..))\nimport Order\n"
                    ^ label_constraint ^ tagged
                    ^ "implement Comparable for Tag<a> where a : Eq, a : Label \
                       = compare\n\
                       fun compare(x,y) = Order.compare(label(x.value), \
                       label(y.value))" );
+               ]);
+          test_case "opaque equality can't require a private constraint" `Quick
+            (files_reject
+               "Tags.nite:4:1: this public implementation requires the private \
+                constraint `Label`"
+               [
+                 ( "Tags.nite",
+                   "module Tags exposing (Tag)\n" ^ label_constraint ^ tagged
+                   ^ "implement Eq for Tag<a> where a : Label = same?\n\
+                      fun same?(x,y) = label(x.value) == label(y.value)" );
                ]);
           test_case "a private constraint cannot be used by qualification"
             `Quick
@@ -10349,7 +10463,9 @@ main = 0|});
                     type Comparable = Tag\n\
                     type Token = Token(Int)\n\
                     implement Comparable for Token = compare\n\
+                    implement Eq for Token = equal?\n\
                     fun compare(x,y) = Order.Equal\n\
+                    fun equal?(x,y) = True\n\
                     fun make(x) = Token(x)" );
                  ("main.nite", "import Foo\nmain = Foo.make(1) < Foo.make(2)");
                ]);
@@ -13041,7 +13157,7 @@ main = f('a')|});
             (files_reject
                "test/SizeTest.nite:4:5: this looks like a test, but `it` is \
                 not listed in the header"
-               (test_entry ~exposing:"Size"
+               (test_entry ~exposing:"Size(..)"
                   "type Size = Size(Int)\n\
                    fun it() = Test.equal(Size(1), ~expected = Size(1))"));
           test_case "a test signature cannot mention a private type" `Quick
@@ -13806,9 +13922,53 @@ main = f('a')|});
                 here is a Shape.Size"
                (with_shape
                   "import Shape\nmain = match Shape.big with | 1 -> 1 end"));
-          test_case "equality" `Quick
-            (files_have_signatures [ "main : Bool" ]
+          test_case "no default equality through a hidden constructor" `Quick
+            (files_hint
+               "`Shape.Size` is opaque and `Shape` doesn't implement `Eq` for \
+                it; compare what its public functions return instead"
                (with_shape "import Shape\nmain = Shape.big == Shape.big"));
+          test_case "listing only the type on import doesn't hide its equality"
+            `Quick
+            (files_have_signatures [ "main : Bool" ]
+               (with_shape
+                  "import Shape exposing (Shape)\n\
+                   main = Shape.unit == Shape.unit"));
+          test_case "no private route to structural equality" `Quick
+            (files_hint
+               "`Tag` is opaque; define equality with `implement Eq for Tag<a> \
+                = equal?`, or compare the parts you need"
+               [
+                 ( "Tags.nite",
+                   "module Tags exposing (Tag)\n" ^ tagged
+                   ^ "main = [Tag(value = 1)] == [Tag(value = 1)]" );
+               ]);
+          test_case "a blocked field keeps its cause across imports" `Quick
+            (files_hint
+               "`T.Tag` is opaque and `Tags` doesn't implement `Eq` for it; \
+                compare what its public functions return instead"
+               [
+                 ( "Tags.nite",
+                   "module Tags exposing (Tag, Line(..))\n" ^ tagged
+                   ^ "type Line = Empty | Next(List<Tag<Int>>)" );
+                 ( "main.nite",
+                   "import Tags as T\n\
+                    type Lines = Lines(T.Line)\n\
+                    main = Lines(T.Empty) == Lines(T.Empty)" );
+               ]);
+          test_case
+            "the public rule needn't expose its provider or representation"
+            `Quick
+            (files_have_reference
+               (Some
+                  [
+                    "type Tag<a>\nimplement Eq for Tag<a> where a : Comparable";
+                  ])
+               [
+                 ( "Tags.nite",
+                   "module Tags exposing (Tag)\n" ^ tagged
+                   ^ "implement Eq for Tag<a> where a : Comparable = same?\n\
+                      fun same?(x,y) = x.value == y.value" );
+               ]);
           test_case "an annotation" `Quick
             (files_have_signatures
                [ "fun keep(size : Size) : Size"; "main : Size" ]
@@ -13831,9 +13991,11 @@ main = f('a')|});
                     h = H(fn (x) -> x)" );
                  ("main.nite", "import A\nmain = A.h == A.h");
                ]);
-          test_case "one that holds a function gets a hint" `Quick
+          test_case
+            "an opaque comparison hint doesn't disclose function storage" `Quick
             (files_hint
-               "`A.H` can hold a function, and functions don't support equality"
+               "`A.H` is opaque and `A` doesn't implement `Eq` for it; compare \
+                what its public functions return instead"
                [
                  ( "A.nite",
                    "module A exposing (H, h)\n\

@@ -30,6 +30,13 @@ type Snapshot =
     | Release2026f
 
 
+implement Eq for Snapshot = equal?
+
+
+fun equal?(left : Snapshot, right : Snapshot) : Bool =
+    version(left) == version(right)
+
+
 ## IANA release 2026c. Under these rules Havana repeats an hour on
 ## November 1, 2026.
 ##

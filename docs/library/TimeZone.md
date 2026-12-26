@@ -95,6 +95,7 @@ let ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f) in
 
 ```midnite
 type TimeZone
+implement Eq for TimeZone
 ```
 
 An IANA name with its rules from one snapshot. Both the spelling of

@@ -21,6 +21,7 @@ Write `import Date` or `import Date exposing (Date)`. Dates are
 
 ```midnite
 type Date
+implement Eq for Date
 implement Comparable for Date
 ```
 

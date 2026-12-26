@@ -11,6 +11,12 @@ type Token = Hidden(String)
 
 fun token(n) = Hidden("private text " <> Int.to_string(n))
 
+implement Eq for Token = equal?
+fun equal?(left, right) =
+  let Hidden(x) = left
+      Hidden(y) = right
+  in x == y
+
 type Event<a> = Event(at : Int, payload : Option<a>)
 
 fun events(last) =

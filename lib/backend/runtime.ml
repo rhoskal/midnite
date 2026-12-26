@@ -550,7 +550,7 @@ function $literal(value, type) {
       "'"
     );
   }
-  return "<function>";
+  return type === "Function" ? "<function>" : "<value>";
 }
 
 function $show(value, type, types, limit = Infinity) {
@@ -598,7 +598,9 @@ function $show(value, type, types, limit = Infinity) {
       (* Equality has already been decided. For two large values, look for
          a useful public difference, not a second verdict. Limit the work
          even for a deliberately constructed Different with two identical,
-         heavily shared values. Neither traversal opens an opaque value. *)
+         heavily shared values. Neither traversal opens an imported opaque
+         value. A local type with its own equality can be displayed here,
+         but a difference in its representation proves nothing. *)
       {|function $excerpt(text, start = 0, count = 256n) {
   const rest = text.slice(start);
   const stop = $offset(rest, count);
@@ -629,7 +631,7 @@ function $difference(left, right, type, types) {
   function find(a, b, type, depth) {
     if (--remaining < 0 || depth > maxDepth) return null;
     if (typeof type === "string") {
-      if (a === b || type === "Function") return null;
+      if (a === b || type === "Function" || type === "Unknown") return null;
       if (type === "Bytes") {
         let index = 0;
         const end = Math.min(a.length, b.length);
@@ -673,7 +675,7 @@ function $difference(left, right, type, types) {
       return null;
     }
     const constructors = types[type[0]];
-    if (typeof constructors === "string") return null;
+    if (typeof constructors === "string" || constructors.$whole) return null;
     if (a.$ !== b.$) return [brief(a, type), brief(b, type)];
     const [written, parts, names] = constructors[a.$];
     for (let i = 0; i < parts.length && remaining > 0; i++) {

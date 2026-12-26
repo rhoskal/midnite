@@ -1602,7 +1602,8 @@ let server_launcher = command_launcher ~listens:true
 (* A type as [$show] reads it: a string for a type that is built in, a list of
    the name and the arguments for a declared type or for a list, and for a
    parameter of the type being declared, its place among [parameters]. *)
-let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
+let rec described ?(example = false) ~parameters (ty : Type_checker.ty) :
+    Js.expr =
   match ty with
   | Int -> Js.String "Int"
   | Float -> Js.String "Float"
@@ -1613,17 +1614,24 @@ let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
   | Function _ -> Js.String "Function"
   | Named (identifier, arguments) ->
       Js.Array
-        (Js.String identifier :: List.map (described ~parameters) arguments)
+        (Js.String identifier
+        :: List.map (described ~example ~parameters) arguments)
   | Variable identifier -> (
       match List.find_index (String.equal identifier) parameters with
       | Some index -> Js.Number (string_of_int index)
+      | None when example ->
+          (* An example has type Bool, but the equality of its operands can
+             leave a parameter open. Don't invent a concrete type for it. *)
+          Js.String "Unknown"
       | None -> invalid_arg "Codegen: a type variable that is not a parameter")
 
 (* The declared types that a value of one of [types] can hold, as [$show]
    reads them, by the names that [printed] writes them with. *)
-let shown_types ?(hide_opaque = false)
-    (printed : Type_checker.printed_type list) (types : Type_checker.ty list) :
-    Js.expr =
+let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
+    (types : Type_checker.ty list) : Js.expr =
+  let hidden (ty : Type_checker.printed_type) =
+    for_test && ty.test_display = By_name
+  in
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
     match ty with
@@ -1637,10 +1645,7 @@ let shown_types ?(hide_opaque = false)
           Hashtbl.replace reached identifier ();
           List.iter
             (fun (printed : Type_checker.printed_type) ->
-              if
-                printed.written = identifier
-                && not (hide_opaque && printed.opaque)
-              then
+              if printed.written = identifier && not (hidden printed) then
                 List.iter
                   (fun (constructor : Type_checker.printed_constructor) ->
                     List.iter reach constructor.arguments)
@@ -1649,40 +1654,30 @@ let shown_types ?(hide_opaque = false)
         end
   in
   List.iter reach types;
-  Js.Object
-    (List.filter_map
-       (fun (printed : Type_checker.printed_type) ->
-         if not (Hashtbl.mem reached printed.written) then None
-         else if hide_opaque && printed.opaque then
-           Some (printed.written, Js.String ("<" ^ printed.written ^ ">"))
-         else
-           Some
-             ( printed.written,
-               Js.Object
-                 (List.map
-                    (fun ({ carried; written; fields; arguments } :
-                           Type_checker.printed_constructor) ->
-                      ( carried,
-                        Js.Array
-                          ([
-                             Js.String written;
-                             Js.Array
-                               (List.map
-                                  (described ~parameters:printed.type_parameters)
-                                  arguments);
-                           ]
-                          @
-                          match fields with
-                          | [] -> []
-                          | _ ->
-                              [
-                                Js.Array
-                                  (List.map
-                                     (fun field -> Js.String field)
-                                     fields);
-                              ]) ))
-                    printed.built_by) ))
-       printed)
+  let constructor parameters (c : Type_checker.printed_constructor) =
+    let parts = Js.Array (List.map (described ~parameters) c.arguments) in
+    let names =
+      match c.fields with
+      | [] -> []
+      | fields -> [ Js.Array (List.map (fun field -> Js.String field) fields) ]
+    in
+    (c.carried, Js.Array (Js.String c.written :: parts :: names))
+  in
+  let describe (ty : Type_checker.printed_type) =
+    if not (Hashtbl.mem reached ty.written) then None
+    else if hidden ty then Some (ty.written, Js.String ("<" ^ ty.written ^ ">"))
+    else
+      let flags =
+        if for_test && ty.test_display = As_a_whole then
+          [ ("$whole", Js.Bool true) ]
+        else []
+      in
+      let constructors =
+        List.map (constructor ty.type_parameters) ty.built_by
+      in
+      Some (ty.written, Js.Object (flags @ constructors))
+  in
+  Js.Object (List.filter_map describe printed)
 
 (* The requested helpers and their dependencies, in definition order. *)
 let helpers_for needs =
@@ -2040,8 +2035,7 @@ let generate_tests (checked : Type_checker.program)
           @ [
               Js.Raw run_checks;
               Js.Const
-                ( "$types",
-                  shown_types ~hide_opaque:true checked.printed payloads );
+                ("$types", shown_types ~for_test:true checked.printed payloads);
               Js.Const ("$tests", Js.Array (List.map case tests));
               Js.Raw run_tests;
             ])
@@ -2099,8 +2093,7 @@ let examples_runner (examples : Type_checker.examples list) =
           | compared ->
               Some
                 (Js.Const
-                   ( types,
-                     shown_types ~hide_opaque:true examples.printed compared )))
+                   (types, shown_types ~for_test:true examples.printed compared)))
         numbered
     @ [
         Js.Const
@@ -2119,7 +2112,7 @@ let examples_runner (examples : Type_checker.examples list) =
                                from left;
                                from right;
                                from equal;
-                               described ~parameters:[] compared;
+                               described ~example:true ~parameters:[] compared;
                                Js.Ident types;
                              ])
                      examples.each)

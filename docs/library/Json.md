@@ -23,6 +23,7 @@ and a tree of the whole document. Limit the size of untrusted inputs.
 
 ```midnite
 type Decimal
+implement Eq for Decimal
 ```
 
 A valid JSON number, even if it won't fit in an `Int` or a `Float`.

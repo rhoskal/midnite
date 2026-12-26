@@ -17,3 +17,6 @@ fun seconds(n) =
 fun parse(text) = String.to_int(text) |> Option.and_then(seconds)
 
 fun milliseconds(span) = let Span(ms) = span in ms
+
+implement Eq for Span = equal?
+fun equal?(left, right) = milliseconds(left) == milliseconds(right)

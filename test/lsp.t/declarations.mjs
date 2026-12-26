@@ -147,19 +147,19 @@ await session(async ({ request, notify }) => {
   assert.equal(await hover(command, 7, 4),
     "fun wait(span : Span.Span) uses Console.Read, Console.Write, Task.Concurrent, Task.Wait : Cli.Exit");
   const span = open("../testing.t/src/Timer/Span.nite");
-  assert.equal(await hover(span, 0, 30), "type Span");
+  assert.equal(await hover(span, 0, 30), "type Span\nimplement Eq for Span");
   assert.equal(await hover(span, 2, 5), "type Span = Span(Int)");
   assert.equal(await hover(span, 4, 4), "fun seconds(n : Int) : Option<Span>");
   assert.match(await hover(span, 16, 5), /^fun parse\(text : String\) : Option<Span>\n\nA positive duration/);
   const { result: symbols } = await request(id++, "textDocument/documentSymbol", { textDocument: span });
-  assert.deepEqual(symbols.map(s => s.name), ["Timer.Span", "Span", "Span", "seconds", "parse", "milliseconds"]);
+  assert.deepEqual(symbols.map(s => s.name), ["Timer.Span", "Span", "Span", "seconds", "parse", "milliseconds", "Eq for Span", "equal?"]);
   assert.equal(symbols[2].containerName, "Span");
   assert.deepEqual(symbols[2].location, { uri: span.uri, range: range(2, 12, 16) });
 
   const client = open("../testing.t/src/Client.nite", [
     "import Timer.Span exposing (Span, parse)", "import List exposing (map)", 'main = map(["42"], parse)',
   ].join("\n"));
-  assert.equal(await hover(client, 0, 28), "type Span");
+  assert.equal(await hover(client, 0, 28), "type Span\nimplement Eq for Span");
   assert.match(await hover(client, 0, 35), /A positive duration/);
   assert.match(await hover(client, 1, 22), /fun map\(list : List<a>, f : \(a\) uses e -> b\) uses e : List<b>\n\nWhat `f` makes/);
   // A change in another document, with the client still at version 1.

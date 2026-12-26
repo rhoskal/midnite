@@ -4335,16 +4335,6 @@ function $eq$Shape(a, b) {
   return true;
 }
 
-function $eq$Size(a, b) {
-  if (a.$ !== b.$) {
-    return false;
-  }
-  if (a.$ === "Small") {
-    return true;
-  }
-  return true;
-}
-
 function area(shape) {
   if (shape.$ === "Circle") {
     const radius = shape.$0;
@@ -4358,22 +4348,16 @@ const unit = Circle(1.0);
 
 const secret = Small;
 
-export { Circle, Dot, area, unit, $eq$Shape, $eq$Size };
+export { Circle, Dot, area, unit, $eq$Shape };
 |}
                [ shape ]);
-          test_case "a module exposing a type provides its equality" `Quick
+          test_case "no structural comparison for an opaque type" `Quick
             (generates_module "entry"
                {|function T($0) {
   return { $: "T", $0: $0 };
 }
 
-function $eq$T(a, b) {
-  return a.$0 === b.$0;
-}
-
 const x = T(1n);
-
-export { $eq$T };
 |}
                [
                  ("A.nite", "module A exposing (T)\ntype T = T(Int)\nx = T(1)");
