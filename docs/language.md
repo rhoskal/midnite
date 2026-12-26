@@ -88,14 +88,16 @@ ordinary comments or strings. In `Span.parse`, select `Span` to find uses of
 that file's alias or `parse` to find uses of the function. Open the project
 root in your editor to include unopened callers in the same source and test trees
 as [the formatter](#formatting-source-files). Otherwise the server can only
-show references it can check from open files and their imports.
+show references it can check from open files and their imports. The search
+doesn't cover other packages in a workspace.
 
 **Rename** checks the proposed change before offering edits. For example,
 renaming a local `width` to `size` turns the shorthand `~width` into
 `~width = size` without changing the function's parameter. If the search is
 incomplete, a caller fails to check or a name would refer to something else,
-the server declines the rename. It doesn't rename modules, the `main` entry
-or public standard-library names.
+the server declines the rename. It doesn't rename modules, the `main` entry,
+public standard-library names or declarations that form a package's public
+API. You can still rename a local import alias or a private helper.
 
 Editors that support versioned edits can also offer **Quick Fixes** for lint
 warnings. Replace an unused positional parameter with `_`, or add `?` to a

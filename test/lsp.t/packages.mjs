@@ -181,3 +181,34 @@ await session(async ({ request, notify, publication }) => {
   assert.equal((await request(id, "shutdown")).result, null);
   notify("exit");
 });
+
+// Opening the supplier and its tests still doesn't give a project search
+// coverage of Queue and Parser. Never offer an edit that breaks those clients.
+await session(async ({ request, notify }) => {
+  const root = files + "stack/";
+  await request(0, "initialize", { rootUri: uri(root), capabilities: {
+    workspace: { workspaceEdit: { documentChanges: true } },
+    textDocument: { rename: { prepareSupport: true } },
+  } });
+  notify("initialized", {});
+  const source = root + "src/Stack.nite";
+  for (const path of [source, root + "test/StackTest.nite"]) {
+    notify("textDocument/didOpen", { textDocument: {
+      uri: uri(path), languageId: "midnite", version: 1, text: read(path),
+    } });
+  }
+  const line = read(source).split("\n").findIndex(s => s.startsWith("fun push("));
+  const target = { textDocument: { uri: uri(source) }, position: { line, character: 4 } };
+  assert.equal((await request(1, "textDocument/prepareRename", target)).result, null);
+  const rename = await request(2, "textDocument/rename", { ...target, newName: "insert" });
+  assert.equal(rename.result, undefined);
+  assert.match(rename.error.message, /package API.*callers in other packages/);
+  const parameter = await request(3, "textDocument/rename", {
+    ...target, position: { line, character: 10 }, newName: "original",
+  });
+  assert.equal(parameter.error, undefined);
+  assert.equal(parameter.result.documentChanges.length, 1);
+  assert.equal(parameter.result.documentChanges[0].edits.length, 2);
+  await request(4, "shutdown");
+  notify("exit");
+});

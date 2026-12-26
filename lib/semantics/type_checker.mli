@@ -291,6 +291,9 @@ type checked = {
   name : Module_id.t option;
       (** The defining module, or [None] for a file without a header. *)
   standard : bool;  (** Whether it is a file of the standard library. *)
+  package_export : bool;
+      (** Whether the package exposes this module to other packages. Distinct
+          from which declarations the module exposes to its own clients. *)
   imports : import list;
       (** One for each module, the ones the file has by default first and then
           in the order the file writes them. *)

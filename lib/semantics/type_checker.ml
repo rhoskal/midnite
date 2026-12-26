@@ -7758,6 +7758,7 @@ type checked = {
   syntax : Ast.program option;
   name : Module_id.t option;
   standard : bool;
+  package_export : bool;
   imports : import list;
   exposed : string list option;
   listed : Ast.exposed list option;
@@ -8580,6 +8581,10 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       occurrences = typed_occurrences env ~effect_bounds ~observed;
       name = file.name;
       standard;
+      package_export =
+        (match (file.package, interface) with
+        | Some _, Some i -> not i.internal
+        | _ -> false);
       imports;
       exposed;
       listed =
@@ -9022,6 +9027,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
             List.concat_map (export_occurrences ~value:(fun _ -> None)) envs;
           name = None;
           standard = false;
+          package_export = false;
           imports;
           exposed = None;
           listed = None;

@@ -375,7 +375,7 @@ let run ~library ~files ~project ~on_worker_error ~input ~output =
               then project root
               else
                 Error
-                  (Printf.sprintf "Open `%s` as a project to check all callers."
+                  (Printf.sprintf "Open `%s` as a project to check its callers."
                      root)
             in
             Worker.with_worker ?sources ~library ~files ~project ~client

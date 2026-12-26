@@ -140,12 +140,16 @@ let references t ~offset ~include_declaration =
 
 let editable t site =
   match declaration t site with
-  | Some { editable = true; _ } -> true
-  | _ -> false
+  | Some { permission = Editable; _ } -> Ok ()
+  | Some { permission = Package_api; _ } ->
+      Error
+        "This name is part of the package API. Rename it and its callers \
+         together; the editor cannot check callers in other packages."
+  | _ -> Error "This declaration can't be renamed."
 
 let prepare t ~offset =
   Option.bind (selected t offset) (fun site ->
-      if editable t site then Some site.at else None)
+      if Result.is_ok (editable t site) then Some site.at else None)
 
 let valid original name =
   let token s = (Lexer.next_token (Lexer.create s "")).kind in
@@ -203,9 +207,8 @@ let changes t original edits =
   files [] edits
 
 let rename_site t (site : Bindings.site) name =
-  if not (editable t site) then Error "This declaration can't be renamed."
-  else if name = Ast.unused then
-    Error "`_` ignores a value; it doesn't bind a name."
+  let* () = editable t site in
+  if name = Ast.unused then Error "`_` ignores a value; it doesn't bind a name."
   else if name = "main" then
     Error "Choose another name; `main` is the program entry."
   else if not (valid site.name name) then

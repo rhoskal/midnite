@@ -13,10 +13,16 @@ type site = {
       *)
 }
 
+type permission =
+  | Editable
+  | Fixed
+  | Package_api
+      (** Project-local refactoring can't check callers of a package API. *)
+
 type declaration = {
   clients : Module_id.t option;
       (** A change must also be checked in clients of this module. *)
-  editable : bool;
+  permission : permission;
 }
 
 type t
