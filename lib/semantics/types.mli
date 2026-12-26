@@ -28,8 +28,8 @@
 (** What can be asked of a type that is not known. *)
 type need =
   | Eq
-      (** Two of its values can be tested for being equal. Every type has this
-          except a function type and a type that holds a function. *)
+      (** Its values support [==] and [/=], structurally or by an opaque type's
+          implementation. *)
   | Comparable
       (** Its values have an order. A type with an order has [Eq] as well. *)
   | Custom of string  (** A constraint declared in Midnite, by name. *)

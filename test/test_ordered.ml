@@ -106,7 +106,8 @@ let verify (file : Type_checker.checked) =
       match arg with
       | Bound id ->
           require (Scope.mem (Evidence id) scope) "out-of-scope evidence"
-      | Primitive -> ()
+      | Primitive | Equal _ -> ()
+      | Elements part -> evidence scope part
       | Provided { arguments; _ } -> List.iter (evidence scope) arguments
       | Let (bindings, result) ->
           let bind scope (id, arg) =

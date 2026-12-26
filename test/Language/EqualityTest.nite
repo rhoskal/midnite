@@ -1,0 +1,107 @@
+module Language.EqualityTest exposing
+    ( Delayed
+    , compare_results
+    , first_difference
+    , nested
+    , operands
+    , shared_nan
+    , signed_zero
+    )
+
+import Order
+import Test
+
+
+# The private functions have no equality. Their results can have one.
+type Delayed<a> = Delayed(() -> a)
+
+
+fun force(value) =
+    let
+        Delayed(run) = value
+    in
+    run()
+
+
+implement Comparable for Delayed<a> where a : Comparable = compare
+
+
+fun compare(left, right) =
+    Order.compare(force(left), force(right))
+
+
+implement Eq for Delayed<a> where a : Eq = equal?
+
+
+fun equal?(left, right) =
+    force(left) == force(right)
+
+
+fun compare_results() =
+    Test.equal(Delayed(fn () -> 1 + 2), ~expected = Delayed(fn () -> 3))
+
+
+# The selected equality changes at each recursive step.
+type Nested<a> =
+    | Item(a)
+    | More(Nested<List<a>>)
+
+
+fun nested() =
+    let
+        fun wrap(n) =
+            More(More(Item([[Delayed(fn () -> n)]])))
+    in
+    Test.equal([wrap(1) == wrap(1), wrap(1) /= wrap(2)], ~expected = [True, True])
+
+
+# A tie supplies the order, not equality. Even the shared list must visit
+# its element, without comparing the closure by identity.
+fun shared_nan() =
+    let
+        fun both(x : a, y : a) : Pair<Bool, Order.Order> where a : Comparable =
+            Pair(x == y, Order.compare(x, y))
+
+        nan = Delayed(fn () -> 0.0 /. 0.0)
+        shared = [Some(nan)]
+    in
+    Test.equal(
+        Pair(both(nan, nan), shared /= shared),
+        ~expected = Pair(Pair(False, Order.Equal), True)
+    )
+
+
+fun signed_zero() =
+    Test.equal(
+        Pair(0.0 == -0.0, 1.0 /. 0.0 == 1.0 /. -0.0),
+        ~expected = Pair(True, False)
+    )
+
+
+fun first_difference() =
+    let
+        bad = Delayed(fn () -> 1 div 0)
+    in
+    Test.equal(
+        [ None /= Some(bad)
+        , Pair(1, bad) /= Pair(2, bad)
+        , Some(Pair(Some(1), bad)) /= Some(Pair(Some(2), bad))
+        , [Delayed(fn () -> 1), bad] /= [Delayed(fn () -> 2), bad]
+        ],
+        ~expected = [True, True, True, True]
+    )
+
+
+effect Trace =
+    fun record(n : Int) : Delayed<Int>
+end
+
+
+fun operands() =
+    let
+        seen =
+            handle record(1) /= record(2) with calls = []
+            | record(n) -> Pair(Delayed(fn () -> n), n :: calls)
+            end
+    in
+    Test.equal(seen, ~expected = Pair(True, [2, 1]))

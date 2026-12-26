@@ -1,0 +1,45 @@
+## A first-in, first-out collection.
+module Queue exposing
+    ( Queue
+    , dequeue
+    , empty
+    , enqueue
+    , equal?
+    , to_list
+    )
+
+
+# Push onto the back stack. Transfer it only when the front runs out.
+type Queue<a> = Queue(front : List<a>, back : List<a>)
+
+
+fun empty() =
+    Queue(front = [], back = [])
+
+
+fun enqueue(queue, value) =
+    Queue(..queue, back = value :: queue.back)
+
+
+fun dequeue(queue) =
+    match queue.front with
+    | first :: rest -> Some(Pair(first, Queue(..queue, front = rest)))
+    | [] ->
+        match List.reverse(queue.back) with
+        | [] -> None
+        | first :: rest -> Some(Pair(first, Queue(front = rest, back = [])))
+        end
+    end
+
+
+## From the oldest item to the newest.
+fun to_list(queue) =
+    queue.front ++ List.reverse(queue.back)
+
+
+implement Eq for Queue<a> where a : Eq = equal?
+
+
+## Compare the items in dequeue order.
+fun equal?(left, right) =
+    to_list(left) == to_list(right)

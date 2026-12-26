@@ -9,7 +9,9 @@ let in_range = Runtime.source Runtime.In_range ^ "\n"
 let checked = in_range ^ Runtime.source Runtime.Checked ^ "\n"
 
 let primitive_order =
-  Runtime.source Runtime.Compare
+  Runtime.source Runtime.Equal_scalar
+  ^ "\n"
+  ^ Runtime.source Runtime.Compare
   ^ "\n"
   ^ Runtime.source Runtime.Order
   ^ "\n"
@@ -985,16 +987,19 @@ import * as $Geometry$Shape from "./Geometry/Shape.mjs";
        of_shape);
   check bool "no second copy of the equality" false
     (contains "example$1" of_shape);
-  check bool "an example is a function or a pair of operand functions" true
-    (String.ends_with
-       ~suffix:
-         {|
+  check bool "an equality exports its comparison alongside its operands" true
+    (contains
+       {|
 function left$1() {
   return $Geometry$Shape.side($Geometry$Shape.Square(2n));
 }
 
 function right$1() {
   return 2n;
+}
+
+function equal$1(a, b) {
+  return a === b;
 }
 
 function example$2() {
@@ -1009,8 +1014,17 @@ function right$3() {
   return $list([$Option.Some($Geometry$Shape.Dot)]);
 }
 
-export { left$1, right$1, example$2, left$3, right$3 };
+function equal$3(a, b) {
 |}
+       of_shape);
+  check bool "nested evidence from the example's imports" true
+    (contains "$Option.$eq$Option.bind(null, $Geometry$Shape.$eq$Shape)"
+       of_shape);
+  check bool "exports" true
+    (String.ends_with
+       ~suffix:
+         "export { left$1, right$1, equal$1, example$2, left$3, right$3, \
+          equal$3 };\n"
        of_shape)
 
 let test_example_locals () =
@@ -1072,17 +1086,17 @@ import * as $examples2 from "./Plain.examples.mjs";
 
 const $types2 = {};
 
-const $examples = [[$examples1.left$1, $examples1.right$1, "Int", $types1], [$examples1.example$2], [$examples1.left$3, $examples1.right$3, ["List", ["Option", ["Geometry.Shape.Shape"]]], $types1], [$examples2.left$1, $examples2.right$1, "Int", $types2]];
+const $examples = [[$examples1.left$1, $examples1.right$1, $examples1.equal$1, "Int", $types1], [$examples1.example$2], [$examples1.left$3, $examples1.right$3, $examples1.equal$3, ["List", ["Option", ["Geometry.Shape.Shape"]]], $types1], [$examples2.left$1, $examples2.right$1, $examples2.equal$1, "Int", $types2]];
 |}
        runner);
-  check bool "uses the program's equality" true
+  check bool "no untyped comparison in the runner" false
     (contains (Runtime.source Runtime.Equal) runner);
   check bool "only the values already compared reach the reporter" true
     (contains
        {|  const left = first();
   if (!second) return left;
   const right = second();
-  return $equal(left, right) ? true : [left, right];|}
+  return equal(left, right) ? true : [left, right];|}
        runner);
   check bool "a full stack is said the way the launcher says it" true
     (contains
@@ -2239,7 +2253,8 @@ export { join, main };
                "1 :: [2] ++ [3]");
           test_case "lists are compared part by part" `Quick
             (compiles_to
-               "$equal($list([1n]), $empty) && !$equal($empty, $list([1n]))"
+               "$equal_list($equal_scalar, $list([1n]), $empty) && \
+                !$equal_list($equal_scalar, $empty, $list([1n]))"
                "[1] == [] and [] /= [1]");
         ] );
       ( "list and string patterns",
@@ -3811,14 +3826,15 @@ main = with_let(3, 0)|});
           test_case "the right side of or, and a parameter that is passed along"
             `Quick
             (defines "contains"
-               {|function contains(list, wanted) {
+               {|function contains($next_$e1, list, wanted) {
   while (true) {
+    const $e1 = $next_$e1;
     if (list.$ === "[]") {
       return false;
     } else {
       const first = list.$0;
       const rest = list.$1;
-      if ($equal(first, wanted)) {
+      if ($e1(first, wanted)) {
         return true;
       } else {
         list = rest;
@@ -4120,13 +4136,13 @@ main = 1|});
 main = both(True, False)|});
           test_case "a match on the right of or goes in a branch" `Quick
             (defines "known"
-               {|function known(list, wanted) {
+               {|function known($e1, list, wanted) {
   if (list.$ === "[]") {
     return false;
   } else {
     const first = list.$0;
     const rest = list.$1;
-    if ($equal(first, wanted)) {
+    if ($e1(first, wanted)) {
       return true;
     } else if (rest.$ === "[]") {
       return false;
@@ -4155,35 +4171,12 @@ main = known([1], 1)|});
       ( "equality",
         [
           test_case "byte sequences use value equality" `Quick
-            (compiles_to "$equal($Bytes.empty(), $Bytes.from_string(\"\"))"
+            (compiles_to
+               "$equal_bytes($Bytes.empty(), $Bytes.from_string(\"\"))"
                {|Bytes.empty() == Bytes.from_string("")|});
           test_case "declared types are compared part by part" `Quick
             (generates
-               {|function $equal(a, b) {
-  while (typeof a === "object") {
-    if (a.$ !== b.$) {
-      return false;
-    }
-    if (a.$ === "$bytes") {
-      return a.equals(b);
-    }
-    let last = "$";
-    for (const key in a) {
-      if (last !== "$" && !$equal(a[last], b[last])) {
-        return false;
-      }
-      last = key;
-    }
-    if (last === "$") {
-      return true;
-    }
-    a = a[last];
-    b = b[last];
-  }
-  return a === b;
-}
-
-function Circle($0) {
+               {|function Circle($0) {
   return { $: "Circle", $0: $0 };
 }
 
@@ -4191,12 +4184,25 @@ function Rectangle($0, $1) {
   return { $: "Rectangle", $0: $0, $1: $1 };
 }
 
+function $eq$Shape(a, b) {
+  if (a.$ !== b.$) {
+    return false;
+  }
+  if (a.$ === "Circle") {
+    return a.$0 === b.$0;
+  }
+  if (!(a.$0 === b.$0)) {
+    return false;
+  }
+  return a.$1 === b.$1;
+}
+
 function same(a, b) {
-  return $equal(a, b);
+  return $eq$Shape(a, b);
 }
 
 function differ(a, b) {
-  return !$equal(a, b);
+  return !$eq$Shape(a, b);
 }
 
 const main = same(Circle(1.0), Circle(1.0)) && !differ(Circle(1.0), Circle(1.0)) && 1n === 1n && true === true;
@@ -4232,58 +4238,44 @@ main = left(|}
           test_case "an order at a type left open asks which comes first" `Quick
             (generates
                (primitive_order
-              ^ {|function max($e1, a, b) {
+              ^ {|function max($e1, $e2, a, b) {
   return $relation($e1, a, b) > 0 ? a : b;
 }
 
-const main = max($order, 3n, 7n);
+const main = max($order, $equal_scalar, 3n, 7n);
 
-const $js$max = max.bind(null, $order);
+const $js$max = max.bind(null, $order, $equal_scalar);
 
 export { $js$max as max, max as $generic$max, main };
 |}
                )
                {|fun max(a : t, b : t) : t where t : Comparable = if a > b then a else b
 main = max(3, 7)|});
-          test_case "an equality at a type left open is compared part by part"
+          test_case
+            "generic comparisons use the supplied equality, not the JS default"
             `Quick
             (generates
-               {|function $equal(a, b) {
-  while (typeof a === "object") {
-    if (a.$ !== b.$) {
-      return false;
-    }
-    if (a.$ === "$bytes") {
-      return a.equals(b);
-    }
-    let last = "$";
-    for (const key in a) {
-      if (last !== "$" && !$equal(a[last], b[last])) {
-        return false;
-      }
-      last = key;
-    }
-    if (last === "$") {
-      return true;
-    }
-    a = a[last];
-    b = b[last];
-  }
-  return a === b;
+               (Runtime.source Runtime.Equal
+               ^ "\n"
+               ^ Runtime.source Runtime.Equal_scalar
+               ^ "\n"
+               ^ {|function same($e1, a, b) {
+  return $e1(a, b);
 }
 
-function same(a, b) {
-  return $equal(a, b);
+function differ($e2, a, b) {
+  return !$e2(a, b);
 }
 
-function differ(a, b) {
-  return !$equal(a, b);
-}
+const main = same($equal_scalar, 1n, 1n) && differ($equal_scalar, true, false);
 
-const main = same(1n, 1n) && differ(true, false);
+const $js$same = same.bind(null, $equal);
 
-export { same, differ, main };
+const $js$differ = differ.bind(null, $equal);
+
+export { $js$same as same, same as $generic$same, $js$differ as differ, differ as $generic$differ, main };
 |}
+               )
                {|fun same(a, b) = a == b
 fun differ(a : t, b : t) : Bool where t : Eq = a /= b
 main = same(1, 1) and differ(True, False)|});
@@ -4291,13 +4283,13 @@ main = same(1, 1) and differ(True, False)|});
             `Quick
             (generates
                (primitive_order
-              ^ {|function f($e1, x, n) {
+              ^ {|function f($e1, $e2, x, n) {
   return $relation($e1, x, x) < 0 || n === 0n;
 }
 
-const main = f($order, 1.5, 0n);
+const main = f($order, $equal_scalar, 1.5, 0n);
 
-const $js$f = f.bind(null, $order);
+const $js$f = f.bind(null, $order, $equal_scalar);
 
 export { $js$f as f, f as $generic$f, main };
 |}
@@ -4556,31 +4548,7 @@ export { area, unit, main };
             (generates_module "entry"
                {|import * as $Shape from "./Shape.mjs";
 
-function $equal(a, b) {
-  while (typeof a === "object") {
-    if (a.$ !== b.$) {
-      return false;
-    }
-    if (a.$ === "$bytes") {
-      return a.equals(b);
-    }
-    let last = "$";
-    for (const key in a) {
-      if (last !== "$" && !$equal(a[last], b[last])) {
-        return false;
-      }
-      last = key;
-    }
-    if (last === "$") {
-      return true;
-    }
-    a = a[last];
-    b = b[last];
-  }
-  return a === b;
-}
-
-const main = $equal($Shape.unit, $Shape.unit);
+const main = $Shape.$eq$Shape($Shape.unit, $Shape.unit);
 
 export { main };
 |}
@@ -5254,12 +5222,13 @@ import * as $Pair from "./Pair.mjs";
               check bool "export" true
                 (String.ends_with
                    ~suffix:
-                     "export { empty$q, length, first, last, at, contains$q, \
-                      find, any$q, all$q, map, filter, filter_map, partition, \
-                      fold, $js$sort as sort, sort as $generic$sort, \
-                      $js$sort_by as sort_by, sort_by as $generic$sort_by, \
-                      reverse, take, drop, flatten, zip, unzip, range, join, \
-                      to_string };\n"
+                     "export { empty$q, length, first, last, at, \
+                      $js$contains$q as contains$q, contains$q as \
+                      $generic$contains$q, find, any$q, all$q, map, filter, \
+                      filter_map, partition, fold, $js$sort as sort, sort as \
+                      $generic$sort, $js$sort_by as sort_by, sort_by as \
+                      $generic$sort_by, reverse, take, drop, flatten, zip, \
+                      unzip, range, join, to_string };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick

@@ -549,10 +549,25 @@ bits of `n` and `m` differ. For example, `-1` and `0` differ in all 64.
 
 ### Comparing
 
-Comparisons take values of the same type. `==` and `/=` compare constructors
-and their parts recursively, including lists in element order. A type that
-can hold a function can't be compared, even if this particular value holds
-none. `NaN` is unequal to itself even inside another value.
+Comparisons take values of the same type. `==` needs [`Eq`](#constraints).
+`/=` negates the same comparison. Both operands run once, left to right.
+
+- Numbers, characters, strings and booleans compare by value. `NaN` isn't
+  equal to itself. `0.0` and `-0.0` are equal even though their reciprocals
+  are `Infinity` and `-Infinity`. `Bytes` compares by content. Functions
+  have no equality.
+- Lists compare elements in order. A declared type normally compares by
+  constructor, then by fields in declaration order. Each part uses its own
+  `==`. Comparison stops at the first difference. Even a shared value can
+  compare unequal to itself, as in `[nan] == [nan]` when `nan` is `NaN`.
+- This structural equality requires `Eq` for every field of every
+  constructor, not just the fields present in these two values. Types
+  exposed with `(..)` always follow this rule. Private types and types in
+  scripts follow it unless they [implement `Eq`](#giving-an-opaque-type-equality).
+  An [opaque type](#what-a-module-exposes) has no equality by default.
+- Every type argument needs `Eq` too. For example, comparing two
+  `Result<value, error>` values needs equality for both `value` and `error`,
+  even if both results are `Ok`.
 
 `<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Float`, `Char` and
 `String` have built-in orders. Characters compare by scalar value. Strings
@@ -828,6 +843,99 @@ one variable introduced by that signature. A variable can have several
 constraints, but don't repeat one or state both `Eq` and `Comparable`.
 [Effect bounds](#bounds-on-effect-variables) can share the clause.
 
+#### Giving an opaque type equality
+
+A queue can keep some items in reverse order for faster insertion. Two
+queues are equal if they give the same items in the same order, regardless
+of which list holds each item.
+
+```midnite
+module Queue exposing
+    ( Queue
+    , enqueue
+    , from_list
+    , to_list
+    )
+
+
+type Queue<a> = Queue(front : List<a>, back : List<a>)
+
+
+fun from_list(items) =
+    Queue(front = items, back = [])
+
+
+fun enqueue(queue, item) =
+    Queue(..queue, back = item :: queue.back)
+
+
+fun to_list(queue) =
+    queue.front ++ List.reverse(queue.back)
+
+
+implement Eq for Queue<a> where a : Eq = equal?
+
+
+fun equal?(left, right) =
+    to_list(left) == to_list(right)
+```
+
+Now `Queue.enqueue(Queue.from_list([1]), 2) == Queue.from_list([1, 2])`
+is `True`. The same equality works in a list, in another queue and in
+`List.contains?`. `equal?` itself is private.
+
+Only the file declaring `Queue` can give it equality. Supply one pure
+`fun` taking two queues and returning `Bool`. Midnite currently requires
+exactly `Eq` on each type parameter, even one the comparison ignores.
+Omit `where` if there are no type parameters.
+
+The rule is the same inside the module: without the implementation, `==`
+on queues is an error. With it, comparing `left == right` inside `equal?`
+would call `equal?` again. `midnite lint` warns about this direct comparison.
+Compare the parts that matter instead. These can be the results of calling
+private functions, never the functions themselves.
+
+Equal values should be interchangeable through the type's public
+operations, subject to the [usual `Float` exceptions](#comparing). For
+example, two equal queues should give the same items as you dequeue them.
+A cache needn't take part in equality. A currency does: one euro isn't
+one dollar.
+
+For a record, [match the fields in a `let`](#patterns-in-a-let) to make
+sure you revisit equality when the type changes. Adding `currency` to
+`Money(amount : Int)` would leave `left.amount == right.amount` working
+but wrong. The compiler rejects the old `Money(amount)` pattern until
+you account for the new field:
+
+```midnite
+type Money = Money(amount : Int, currency : String)
+
+
+implement Eq for Money = equal?
+
+
+fun equal?(left, right) =
+    let
+        Money(amount, currency) = left
+        Money(amount = other_amount, currency = other_currency) = right
+    in
+    amount == other_amount and currency == other_currency
+
+
+main = Money(amount = 1, currency = "EUR") == Money(amount = 1, currency = "USD")
+```
+
+Equality should be symmetric and transitive. A value should equal itself
+unless a part that matters for equality doesn't, as with `NaN`. The
+compiler doesn't check these laws. Test both different ways to build the
+same value and changes to each part that should make values unequal.
+
+You can keep the same implementation if you make `Queue` private or
+move it into a script. If you expose `Queue(..)`, you can't implement
+`Eq`: clients can see the constructors and equality follows their fields.
+Use a separate predicate for a different question, such as whether two
+queues have the same length.
+
 #### Giving a type an order
 
 ```midnite
@@ -850,8 +958,8 @@ main = List.sort([Ticket(number = 2), Ticket(number = 1)])
 The implementing function takes two values of the type and returns
 `Order.Less`, `Order.Equal` or `Order.Greater`. For a declared type, `x < y`
 tests for `Less`, `x <= y` for `Less` or `Equal`, and similarly for `>` and
-`>=`. The operands still run once, left to right. `==` stays structural.
-You can't implement `Eq` or give an order to a type without `Eq`.
+`>=`. The operands still run once, left to right. A type needs `Eq` to
+have an order. An order doesn't supply or change `==`.
 
 Choose one consistent order for the **whole value**. Comparing a value
 with itself must give `Equal`. Reversing the arguments swaps `Less` and
@@ -859,7 +967,11 @@ with itself must give `Equal`. Reversing the arguments swaps `Less` and
 `z`. Values that tie must compare alike against every other value. A tie
 counts as one key in a map or one element in a set, so distinguish different
 values even if a report would sort them together. Use `List.sort_by` for
-that report instead. The compiler checks the types, not these laws.
+that report instead. Equal values should tie, and two values that each
+equal themselves should be equal if they tie. Otherwise, reversing the
+input to `Set.from_list` can change which of two unequal values survives
+and make the sets compare unequal. The compiler checks the types, not
+these laws.
 
 For a value with several parts, compare the next part only if the previous
 one gave `Order.Equal`. Use `Order.compare` on parts that might be `NaN`:
@@ -918,7 +1030,9 @@ The signature can't introduce other type variables or effect variables.
   argument labels don't change how callers use the constraint function.
 - Only the module declaring the type or the constraint can implement it.
   For `Comparable`, that's the type's module. A script can do the same for
-  its own declarations. There's at most one implementation per pair.
+  its own declarations. Only the file declaring a type can implement `Eq`
+  for it, and only if it doesn't expose the constructors. There's at most
+  one implementation per pair.
 - Implement a whole named type. Use a different variable for each parameter,
   as in `Pair<a, b>`, not `Pair<a, a>` or `Pair<Int, b>`. A `where` clause
   can require constraints on those variables. In the example, encoding
@@ -1043,7 +1157,9 @@ its own declarations, not imports. There is no wildcard for a whole module.
 
 - `Shape(..)` exposes a type and all constructors. `Shape` alone makes the
   type opaque. Clients can pass values around but can't construct, inspect
-  or update them. Equality is still available if the type supports it.
+  or update them. For equality, look for `implement Eq for Shape` in the
+  module's reference. Listing a type without `(..)` in an *import* doesn't
+  make it opaque or change its equality.
   `midnite run` can display the representation even when a program can't.
 - Expose an effect group with all its operations, as in `Time(..)`, or keep
   it private. A header can't expose individual operations.
@@ -1272,9 +1388,10 @@ main =
 This gives `[80, 443]`. Set elements and map keys must be
 [`Comparable`](#constraints). Both collections keep ascending order and
 use [`Order.compare`](library/Order.md) to decide which keys coincide.
-In `Map.from_list` the last pair for a key wins. All `Float` `NaN`s count
-as one key for lookup or membership;
-[as usual](#comparing), `==` is false for a value containing a `NaN`.
+In `Map.from_list` the last pair for a key wins. `==` compares the
+ascending elements or key-value pairs with their own equality. All `Float`
+`NaN`s count as one key for lookup or membership, but a set containing a
+`NaN` isn't [equal to itself](#comparing).
 
 Start with `Set.empty()` or `Map.empty()` and use `insert` or `remove` to
 make a new collection. The current implementations use sorted lists: a
@@ -1892,10 +2009,11 @@ accidentally omitted tests.
 
 The [usual rules for public signatures](#what-a-module-exposes) apply. For
 example, if `reads` returns `Test.Check<Result<Edit, String>>` and the suite
-declares `Edit`, write `module EditTest exposing (Edit, reads)`. Only `reads`
-runs. The suite can see the fields of `Edit` in its failure reports while
-other modules see an opaque type. Types, effect groups, constraints and
-members exposed with `(..)` don't register tests.
+declares `Edit`, write `module EditTest exposing (Edit(..), reads)` to
+compare edits by their fields. To keep `Edit` opaque, expose `Edit` instead
+and [implement `Eq`](#giving-an-opaque-type-equality) if you need it. Only
+`reads` runs. Types, effect groups, constraints and members exposed with
+`(..)` don't register tests.
 
 - `Test.equal(actual, ~expected)` uses `==` and keeps both values on failure.
   The runner shows them without evaluating the test again.
@@ -1937,8 +2055,10 @@ shortened too.
 
 Values opaque to the test appear by type, not by constructor. To see
 why two durations differ, for instance, compare their public millisecond
-counts. Even without opaque types, two values can look alike and still
-[compare unequal](#comparing) if they contain `NaN`.
+counts. A test can see its own constructors, but the runner won't point
+to a field inside a type with a custom `Eq`: the comparison may ignore
+that field. Even without opaque types, two values can look alike and
+still [compare unequal](#comparing) if they contain `NaN`.
 
 ### Test imports and effects
 
@@ -2142,8 +2262,9 @@ functions, constructors and operations its header makes public. An exported
 
 For `fun next(n) = n + 1`, call `next(41n)` and expect `42n`, not `42`.
 For a generic function with only `Eq` and `Comparable` constraints, the
-JavaScript export uses the built-in orders. To use an order on a declared
-type or a programmer-defined constraint, export a Midnite function with
+JavaScript export assumes structural equality and built-in orders for
+those type variables. To supply an opaque type's equality, a declared
+order or a programmer-defined constraint, export a Midnite function with
 concrete types, such as `fun sort_dates(xs : List<Date.Date>) = List.sort(xs)`.
 Leave names starting with `$` to the compiler.
 
@@ -2157,6 +2278,11 @@ use `midnite run` to supply the standard command-line host.
   branches of `if` and `match`, the result of `let`, the right of `and`
   or `or`, and a final piped call. Mutual recursion, work after the call
   and installing a fresh handler around each call can still use stack.
+- Structural equality follows a chain of last fields in a loop. In a
+  custom `Eq` implementation, `==` isn't a direct self-call. For example,
+  comparing `left.caller == right.caller` for `Option<Frame>` can call
+  `Frame`'s `equal?` again and use stack for each link, even in tail
+  position. A direct tail call to `equal?` on the two callers runs as a loop.
 - `midnite run` gives the program a 256 MB stack. A built module has its
   JavaScript caller's stack. Deeply nested expressions and data can hit
   that limit. Prefer a list literal over a long chain of `::` in source.

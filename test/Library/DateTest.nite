@@ -1,5 +1,5 @@
 module Library.DateTest exposing
-    ( ConversionError
+    ( ConversionError(..)
     , backward
     , before
     , chronological_order

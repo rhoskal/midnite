@@ -18,8 +18,9 @@
       [import Geometry.Shape as Shape] the file writes [Shape.area], and neither
       [Geometry.Shape.area] there nor [Shape.area] without the [as].
     - A type that a header lists without [(..)] keeps its constructors to its
-      own file. Another file can name the type, pass its values along and
-      compare them with [==], and can match one only with a name or [_].
+      own file. Another file can name the type, pass its values along and match
+      one only with a name or [_]. Only its owner can implement [Eq] for it;
+      without an implementation it has no equality, even there.
     - A header exposes a group with all its operations, [Read(..)]. An import
       may list the group alone, the group with its operations, or individual
       operations. A group has one identity across modules, as a type does. The
@@ -91,9 +92,9 @@
       type, including the requirements of any functions it holds. A local value
       can leave part of its type to the rest of the declaration it is in.
     - A comparison works on two values of one type: a [Comparable] type for [<]
-      and its relatives, and for [==] and [/=] any type that holds no function.
-      Where the type is known by the end of the declaration the comparison is
-      written in, that is all there is to it.
+      and its relatives, and an [Eq] type for [==] and [/=]. Where the type is
+      known by the end of the declaration the comparison is written in, that is
+      all there is to it.
     - Where a [fun] leaves that type open, the comparison becomes a constraint
       on a type variable of the function, [Eq] or [Comparable], and every use of
       the function has to give it a type that meets the constraint. Declared
@@ -162,9 +163,11 @@
       waits: the value it copies has the type that the constructor builds, and
       so has the new one. It gives a new value to some of the fields and not to
       all of them.
-    - Two values of a declared type can be tested for being equal unless the
-      type carries a function, directly or through another type. Two lists can
-      be when their elements can, and no list has an order.
+    - Types exposed with [(..)] have structural equality if every field has
+      [Eq]. A private or script-local type has the same default, but can
+      implement [Eq] instead. An opaque type needs an explicit implementation.
+      Equality always requires [Eq] on every type argument. Functions have no
+      equality and lists have no order.
 
     Rules that do not depend on inference:
 
@@ -322,6 +325,8 @@ type checked = {
           a constraint on its one type variable. *)
   implementations : implementation list;
       (** The implementations declared by this file, in source order. *)
+  equalities : Equality.t list;
+      (** Structural equality providers for eligible types of this file. *)
   core : Core.t;
       (** Resolved bindings, types, evidence, field positions and invocation
           contracts, independent of the editor's optional [occurrences]. *)
@@ -369,11 +374,14 @@ type printed_constructor = {
 (** A constructor of a declared type, as [midnite run] needs it to print a
     value. *)
 
+type test_display =
+  | By_name  (** Another module keeps the constructors private. *)
+  | As_a_whole  (** Visible here, but a custom [Eq] chooses what matters. *)
+  | By_parts  (** A difference can be attributed to a constructor or field. *)
+
 type printed_type = {
   written : string;  (** The type, as the entry writes it. *)
-  opaque : bool;
-      (** Whether another module keeps its constructors private. Test
-          diagnostics show the name of such a type, not its representation. *)
+  test_display : test_display;  (** How tests may explain a mismatch. *)
   type_parameters : string list;  (** The type variables it takes. *)
   built_by : printed_constructor list;  (** Each of its constructors. *)
 }
@@ -488,10 +496,15 @@ val scope :
 
 type example_check =
   | Is_true of string  (** Call the named function and check its [Bool]. *)
-  | Are_equal of { left : string; right : string; compared : ty }
-      (** For a top-level [==], call these functions once, left to right.
-          Compare their results with Midnite equality. [compared] is their
-          common type, as the example writes it. *)
+  | Are_equal of {
+      left : string;
+      right : string;
+      equal : string;
+      compared : ty;
+    }
+      (** For a top-level [==], call [left] and [right] once, in order. Compare
+          their results with [equal]. [compared] is their common type, as the
+          example writes it. *)
 
 type example = {
   written_at : Location.t;  (** Where it is written, in its doc comment. *)
@@ -504,9 +517,9 @@ type examples = {
   file : checked;
       (** The examples as a file of the program, for the backend to compile like
           any other: a script that nobody wrote, with the imports of an example
-          and with functions that take nothing, the ones that each {!example}
-          names. Such a name has a [$] in it, which no name of a program has. A
-          module with no examples gives a file with nothing in it. *)
+          and with the functions that each {!example} names. Such a name has a
+          [$] in it, which no name of a program has. A module with no examples
+          gives a file with nothing in it. *)
   each : example list;  (** The examples, in the order they were given. *)
   printed : printed_type list;
       (** Every declared type of the program, under the name that an example of

@@ -1,11 +1,12 @@
 open Common
 open Frontend
 
-type rule = Predicate_suffix | Unused_parameter
+type rule = Predicate_suffix | Unused_parameter | Recursive_equality
 
 let id = function
   | Predicate_suffix -> "predicate-suffix"
   | Unused_parameter -> "unused-parameter"
+  | Recursive_equality -> "recursive-equality"
 
 type finding = { rule : rule; diagnostic : Diagnostics.t }
 
@@ -69,6 +70,48 @@ let unused_parameters owner params body =
                 name.node)))
     params
 
+(* The operator in a generic [fun same?(x, y) = x == y] can call that very
+   function when it supplies [Eq]. Check the provider's original arguments,
+   not just the operand type: recursion on smaller values is legitimate. *)
+let recursive_equality (file : Type_checker.checked) =
+  let providers =
+    List.filter_map
+      (fun (impl : Type_checker.implementation) ->
+        match impl.declaration.capability with
+        | Constraint { node = "Eq"; _ } -> Some impl.declaration.provider.node
+        | _ -> None)
+      file.implementations
+  in
+  let check (decl : Ast.decl) =
+    match decl.node with
+    | Function { name; params = [ x; y ]; body; _ }
+      when List.mem name.node providers ->
+        let reads (param : Ast.param) (expr : Ast.expr) =
+          match expr.node with
+          | Var use when use.node = param.name.node ->
+              (Core.reference file.core expr).binding.id
+              = (Core.binding file.core param.name).id
+          | _ -> false
+        in
+        let rec visit found (expr : Ast.expr) =
+          match expr.node with
+          | Binary (((Eq | NotEq) as op), a, b)
+            when (reads x a && reads y b) || (reads x b && reads y a) ->
+              finding Recursive_equality
+                (Location.merge a.location b.location)
+                (Printf.sprintf
+                   "`%s` calls `%s` again on the same two values when it \
+                    implements `Eq`"
+                   (Ast.binary_op_symbol op) name.node)
+                "compare the parts that matter instead of the two whole values"
+              :: found
+          | _ -> List.fold_left visit found (Ast.children expr)
+        in
+        visit [] body
+    | _ -> []
+  in
+  List.concat_map check file.functions
+
 let check (file : Type_checker.checked) =
   let predicates = ref [] and unused = ref [] in
   let signature scope name =
@@ -114,4 +157,5 @@ let check (file : Type_checker.checked) =
   let start f = f.diagnostic.location.span.start in
   List.sort
     (fun a b -> Int.compare (start a) (start b))
-    (predicate_suffix file.imports !predicates @ !unused)
+    (predicate_suffix file.imports !predicates
+    @ !unused @ recursive_equality file)

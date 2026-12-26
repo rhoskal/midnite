@@ -1,0 +1,42 @@
+## The example client doesn't import Queue. Its outer `==` must run the
+## same comparison that a Midnite function would.
+##
+## ```
+## Histories.direct == Histories.rest
+## [Some(Histories.direct)] == [Some(Histories.rest)]
+## Histories.Item(Histories.direct) == Histories.Item(Histories.rest)
+## ```
+module Histories exposing
+    ( Batch(..)
+    , Entry(..)
+    , direct
+    , rest
+    , reversed
+    )
+
+import Queue as Q
+
+
+type Batch = Batch(List<Entry>)
+
+
+type Entry =
+    | Item(Q.Queue<Int>)
+    | Group(Batch)
+
+
+fun fill(items) =
+    List.fold(items, Q.enqueue, ~initial = Q.empty())
+
+
+direct = fill([1, 2])
+
+
+rest =
+    match Q.dequeue(fill([0, 1, 2])) with
+    | Some(Pair(_, queue)) -> queue
+    | None -> Q.empty()
+    end
+
+
+reversed = fill([2, 1])

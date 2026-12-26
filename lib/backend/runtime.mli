@@ -36,10 +36,15 @@ type helper =
       (** [$float_to_string(value)]: a [Float] as text, always with a decimal
           point or an exponent. *)
   | Equal
-      (** [$equal(a, b)]: whether two values of one type are built the same way,
-          all the way down. The type checker only allows it where nothing inside
-          is a function. It loops along the last part of a value, so the length
-          of a list costs it no stack. *)
+      (** [$equal(a, b)]: default for JavaScript callers with plain data. Never
+          used to select the equality of a Midnite type. *)
+  | Equal_scalar  (** Built-in equality as an implicit argument. *)
+  | Equal_bytes  (** Compare immutable byte sequences by content. *)
+  | Equal_list  (** Compare elements with the supplied equality, in a loop. *)
+  | Equal_tail
+      (** [$equal_tail(turn, equal, a, b)]: start a loop down the last fields of
+          a structural comparison, or give the next comparison to the existing
+          loop. *)
   | Empty  (** [$empty]: the empty list. *)
   | Cons
       (** [$cons(first, rest)]: the list [rest] with [first] in front of it. *)

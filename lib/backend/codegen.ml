@@ -10,9 +10,8 @@ type context = {
   helpers : Runtime.helper list ref;
       (** The runtime helpers the program needs. *)
   own : string option;  (** The module that the file is, if it has a header. *)
-  default_orders : (string option * string, int) Hashtbl.t;
-      (** Functions with a primitive-order specialization for JavaScript
-          callers. *)
+  defaults : (string option * string, Runtime.helper list) Hashtbl.t;
+      (** Comparison defaults for JavaScript callers only. *)
   core : Core.t;
   handlers : bool ref option;
       (** [None] at top level and in a known pure invocation. Otherwise the flag
@@ -146,19 +145,20 @@ let module_file (file : Type_checker.checked) =
    Midnite callers use the generic entry, never a default implementation. *)
 let generic identifier = "$generic$" ^ exported identifier
 
-let default_orders files =
+let default_comparisons files =
   let table = Hashtbl.create 16 in
   List.iter
     (fun (file : Type_checker.checked) ->
       List.iter
         (fun (identifier, needs) ->
-          let runtime =
-            List.filter_map
-              (function _, Types.Eq -> None | _, n -> Some n)
-              needs
+          let defaults = function
+            | _, Types.Eq -> [ Runtime.Equal ]
+            | _, Types.Comparable -> [ Runtime.Order; Runtime.Equal_scalar ]
+            | _, Types.Custom _ -> []
           in
-          if runtime <> [] && List.for_all (( = ) Types.Comparable) runtime then
-            Hashtbl.add table (file.name, identifier) (List.length runtime))
+          if List.for_all (fun n -> defaults n <> []) needs then
+            Hashtbl.add table (file.name, identifier)
+              (List.concat_map defaults needs))
         file.constraints)
     files;
   table
@@ -167,7 +167,7 @@ let default_orders files =
 let exported_by context module_name identifier =
   Hashtbl.replace context.used module_name ();
   let key =
-    if Hashtbl.mem context.default_orders (Some module_name, identifier) then
+    if Hashtbl.mem context.defaults (Some module_name, identifier) then
       generic identifier
     else exported identifier
   in
@@ -207,6 +207,12 @@ let rec evidence context (arg : Evidence.argument) =
       in
       Js.Call (Js.Arrow ([], Js.Block body), [])
   | Primitive -> helper context Runtime.Order
+  | Equal Byte_sequence -> helper context Runtime.Equal_bytes
+  | Equal _ -> helper context Runtime.Equal_scalar
+  | Elements part ->
+      bind_evidence
+        (helper context Runtime.Equal_list)
+        [ evidence context part ]
   | Provided { from_module; provider; arguments } ->
       let fn = resolved context from_module provider in
       bind_evidence fn (List.map (evidence context) arguments)
@@ -601,13 +607,22 @@ and parts context target tests (patterns : Ast.pattern list) =
     (tests, [])
     (List.mapi (fun index pattern -> (index, pattern)) patterns)
 
-(* JavaScript's own equality works for values we know to be primitives.
-   A type variable can stand for a different representation on each call. *)
-let structural (typ : Core.ty) =
-  match typ with
-  | Int | Float | Char | String | Data ("Bool", []) -> false
-  | Bytes | Data _ | Variable _ -> true
-  | Arrow _ -> invalid_arg "Codegen: equality of functions"
+(* As with an ordinary direct call, pass prerequisites without first
+   allocating a bound function. This also applies to constructor fields. *)
+let equal context (arg : Evidence.argument) a b =
+  match arg with
+  | Equal (Integer | Real | Text | Character | Boolean) ->
+      Js.Binary (Js.StrictEqual, a, b)
+  | Elements part ->
+      Js.Call
+        (helper context Runtime.Equal_list, [ evidence context part; a; b ])
+  | Provided { from_module; provider; arguments } ->
+      Js.Call
+        ( resolved context from_module provider,
+          List.map (evidence context) arguments @ [ a; b ] )
+  | Equal Byte_sequence | Bound _ | Let _ ->
+      Js.Call (evidence context arg, [ a; b ])
+  | Primitive -> invalid_arg "Codegen: order used for equality"
 
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
@@ -641,14 +656,14 @@ let rec expression context (expr : Ast.expr) : Js.expr =
   | Unary (NegateFloat, operand) ->
       Js.Unary (Js.Negate, expression context operand)
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
-  | Binary (((Eq | NotEq) as op), left, right)
-    when structural (Core.type_of context.core left) ->
-      let equal =
-        Js.Call
-          ( helper context Runtime.Equal,
-            [ expression context left; expression context right ] )
-      in
-      if op = Eq then equal else Js.Unary (Js.Not, equal)
+  | Binary (((Eq | NotEq) as op), left, right) -> (
+      let a = expression context left in
+      let b = expression context right in
+      match Core.comparison context.core expr with
+      | None -> binary context op a b
+      | Some comparison ->
+          let same = equal context comparison a b in
+          if op = Eq then same else Js.Unary (Js.Not, same))
   | Binary (((Lt | LtEq | Gt | GtEq) as op), left, right) -> (
       let a = expression context left in
       let b = expression context right in
@@ -656,7 +671,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         let compared = Js.Call (helper context which, args) in
         binary context op compared (Js.Number "0")
       in
-      match Core.ordering context.core expr with
+      match Core.comparison context.core expr with
       | Some order -> compare Relation [ evidence context order; a; b ]
       | None when Core.type_of context.core left = String ->
           (* Compare characters, not JavaScript's UTF-16 units. *)
@@ -1086,16 +1101,20 @@ let constructor
    at its use. This is also what makes passing it as a callback ordinary. *)
 let member context (decl : Ast.capability) =
   let params = parameters decl.member.params in
-  let fn =
-    match (Core.binding context.core decl.member.name).parameters with
-    | [ id ] -> implicit_name id
-    | _ -> invalid_arg "Codegen: expected one implementation for a constraint"
+  (* The first argument supplies the member itself. [Order.compare] also
+     receives equality, like every function with a [Comparable] parameter. *)
+  let implicit =
+    List.map implicit_name
+      (Core.binding context.core decl.member.name).parameters
   in
   let identifier = decl.member.name.node in
   let call =
-    Js.Call (Js.Ident fn, List.map (fun param -> Js.Ident param) params)
+    Js.Call
+      ( Js.Ident (List.hd implicit),
+        List.map (fun param -> Js.Ident param) params )
   in
-  (identifier, Js.Function (name identifier, fn :: params, [ Js.Return call ]))
+  ( identifier,
+    Js.Function (name identifier, implicit @ params, [ Js.Return call ]) )
 
 (* Most [implement] declarations are aliases. When the function needs
    different evidence, adapt it here, not in every module that uses it. *)
@@ -1105,7 +1124,10 @@ let provider context (impl : Type_checker.implementation) =
   let args = List.map (evidence context) fn.evidence in
   let variable x = Js.Ident x in
   let callee = reference context fn.binding in
-  if List.map variable params = args then Js.Const (impl.binding, callee)
+  (* An equality in a tail transfer can receive a private loop argument.
+     Never pass that through as a general function's handler parameter. *)
+  if fn.binding.has_plain_entry && List.map variable params = args then
+    Js.Const (impl.binding, callee)
   else
     let ordinary =
       match fn.typ with
@@ -1139,18 +1161,106 @@ let operations context (group : Ast.effect_decl) =
       ))
     group.operations
 
+(* Generate structural providers only when used. Follow field comparisons
+   transitively, once per declaration, even for polymorphic recursion. A
+   reference from a different module also needs an export. *)
+let needed_equalities files =
+  let available = Hashtbl.create 32 and used = Hashtbl.create 16 in
+  List.iter
+    (fun (file : Type_checker.checked) ->
+      List.iter
+        (fun (eq : Equality.t) ->
+          Hashtbl.add available (file.name, eq.instance.provider) eq)
+        file.equalities)
+    files;
+  let rec visit owner (arg : Evidence.argument) =
+    let more = visit owner in
+    match arg with
+    | Primitive | Equal _ | Bound _ -> ()
+    | Elements part -> more part
+    | Let (bindings, arg) ->
+        List.iter (fun (_, arg) -> more arg) bindings;
+        more arg
+    | Provided { from_module; provider; arguments } -> (
+        List.iter more arguments;
+        let source = if from_module = None then owner else from_module in
+        let key = (source, provider) in
+        match Hashtbl.find_opt available key with
+        | None -> ()
+        | Some eq ->
+            let first = not (Hashtbl.mem used key) in
+            if first || source <> owner then
+              Hashtbl.replace used key (source <> owner);
+            if first then Equality.iter_evidence (visit source) eq)
+  in
+  List.iter
+    (fun (file : Type_checker.checked) ->
+      Core.iter_evidence (visit file.name) file.core)
+    files;
+  fun owner provider -> Hashtbl.find_opt used (owner, provider)
+
+let structural context (eq : Equality.t) =
+  let provider = eq.instance.provider in
+  let a = Js.Ident "a" and b = Js.Ident "b" in
+  let mismatch test = Js.If (test, [ Js.Return (Js.Bool false) ], []) in
+  let loops = ref false and transfers = ref false in
+  let rec fields index (plan : Equality.fields) =
+    let x = Js.Member (a, field_at index)
+    and y = Js.Member (b, field_at index) in
+    match plan with
+    | Same -> [ Js.Return (Js.Bool true) ]
+    | Check (part, rest) ->
+        mismatch (Js.Unary (Js.Not, equal context part x y))
+        :: fields (index + 1) rest
+    | Recur ->
+        loops := true;
+        [ Js.Assign ("a", x); Js.Assign ("b", y); Js.Continue ]
+    | Tail ((Equal _ | Elements _) as last) ->
+        [ Js.Return (equal context last x y) ]
+    | Tail last ->
+        (* The last field can lead back here even via an ordinary type
+           parameter of another module, as in [Option<Frame>]. *)
+        transfers := true;
+        [
+          Js.Return
+            (Js.Call
+               ( helper context Runtime.Equal_tail,
+                 [ Js.Ident "$turn"; evidence context last; x; y ] ));
+        ]
+  in
+  let rec cases (branches : Equality.branch list) =
+    match branches with
+    | [] -> assert false
+    | [ only ] -> fields 0 only.fields
+    | branch :: rest ->
+        Js.If (built_by a branch.tag, fields 0 branch.fields, []) :: cases rest
+  in
+  let body =
+    match eq.branches with
+    | [ _ ] -> cases eq.branches
+    | _ ->
+        mismatch
+          (Js.Binary (Js.StrictNotEqual, Js.Member (a, tag), Js.Member (b, tag)))
+        :: cases eq.branches
+  in
+  let params = List.map implicit_name eq.parameters @ [ "a"; "b" ] in
+  Js.Function
+    ( provider,
+      (if !transfers then params @ [ "$turn" ] else params),
+      if !loops then [ Js.Loop body ] else body )
+
 (* The ES module for one file, and the modules whose ES modules it imports.
    [others] includes the indirect imports that can supply evidence. [down]
    is how many directories the ES module is written below the one that holds
    the program, which is where its imports start from. *)
-let program ~(others : Type_checker.checked list) ~default_orders ~down
+let program ~(others : Type_checker.checked list) ~defaults ~needed ~down
     (checked : Type_checker.checked) : Js.stmt list * string list =
   let context =
     {
       helpers = ref [];
       own = checked.name;
       core = checked.core;
-      default_orders;
+      defaults;
       handlers = None;
       suspends = ref false;
       used = Hashtbl.create 16;
@@ -1168,6 +1278,17 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
   in
   let members = List.map (member context) checked.capabilities in
   let bindings = List.map (provider context) checked.implementations in
+  let equalities, equality_exports =
+    List.fold_right
+      (fun (eq : Equality.t) (defs, exports) ->
+        let id = eq.instance.provider in
+        match needed checked.name id with
+        | None -> (defs, exports)
+        | Some export ->
+            ( structural context eq :: defs,
+              if export then (id, id) :: exports else exports ))
+      checked.equalities ([], [])
+  in
   let declarations = checked.functions @ checked.values in
   let compiled =
     List.map
@@ -1251,13 +1372,13 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
       (fun identifier ->
         if not (is_exposed identifier) then []
         else
-          match Hashtbl.find_opt default_orders (checked.name, identifier) with
+          match
+            Hashtbl.find_opt context.defaults (checked.name, identifier)
+          with
           | None -> [ (name identifier, exported identifier) ]
-          | Some count ->
+          | Some comparisons ->
               let alias = "$js$" ^ exported identifier in
-              let args =
-                List.init count (fun _ -> helper context Runtime.Order)
-              in
+              let args = List.map (helper context) comparisons in
               defaults :=
                 Js.Const (alias, bind_evidence (Js.Ident (name identifier)) args)
                 :: !defaults;
@@ -1281,7 +1402,9 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
       checked.implementations
   in
   let exports =
-    match exports @ providers with [] -> [] | exports -> [ Js.Export exports ]
+    match exports @ providers @ equality_exports with
+    | [] -> []
+    | exports -> [ Js.Export exports ]
   in
   let helpers =
     Runtime.all
@@ -1291,8 +1414,8 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
   ( [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
     @ imports @ helpers
     @ List.map constructor constructors
-    @ List.map snd operations @ List.map snd members @ bindings @ compiled
-    @ List.rev !defaults @ exports,
+    @ List.map snd operations @ List.map snd members @ bindings @ equalities
+    @ compiled @ List.rev !defaults @ exports,
     List.map
       (fun (other : Type_checker.checked) -> Option.get other.name)
       imported )
@@ -1314,12 +1437,13 @@ type compiled = {
    backwards meets every importer before what it imports. *)
 let sources ~roots ~(others : Type_checker.checked list) ~down
     (files : Type_checker.checked list) =
-  let default_orders = default_orders files in
+  let defaults = default_comparisons files in
+  let needed = needed_equalities files in
   let sources =
     List.map
       (fun (file : Type_checker.checked) ->
         let statements, imported =
-          program ~others ~default_orders ~down:(down file) file
+          program ~others ~defaults ~needed ~down:(down file) file
         in
         (file, Js.to_string statements, imported))
       files
@@ -1497,9 +1621,11 @@ let rec described ~parameters (ty : Type_checker.ty) : Js.expr =
 
 (* The declared types that a value of one of [types] can hold, as [$show]
    reads them, by the names that [printed] writes them with. *)
-let shown_types ?(hide_opaque = false)
-    (printed : Type_checker.printed_type list) (types : Type_checker.ty list) :
-    Js.expr =
+let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
+    (types : Type_checker.ty list) : Js.expr =
+  let hidden (ty : Type_checker.printed_type) =
+    for_test && ty.test_display = By_name
+  in
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
     match ty with
@@ -1513,10 +1639,7 @@ let shown_types ?(hide_opaque = false)
           Hashtbl.replace reached identifier ();
           List.iter
             (fun (printed : Type_checker.printed_type) ->
-              if
-                printed.written = identifier
-                && not (hide_opaque && printed.opaque)
-              then
+              if printed.written = identifier && not (hidden printed) then
                 List.iter
                   (fun (constructor : Type_checker.printed_constructor) ->
                     List.iter reach constructor.arguments)
@@ -1525,39 +1648,31 @@ let shown_types ?(hide_opaque = false)
         end
   in
   List.iter reach types;
+  let constructor parameters (c : Type_checker.printed_constructor) =
+    let parts = Js.Array (List.map (described ~parameters) c.arguments) in
+    let names =
+      match c.fields with
+      | [] -> []
+      | fields -> [ Js.Array (List.map (fun field -> Js.String field) fields) ]
+    in
+    (c.carried, Js.Array (Js.String c.written :: parts :: names))
+  in
   Js.Object
     (List.filter_map
        (fun (printed : Type_checker.printed_type) ->
          if not (Hashtbl.mem reached printed.written) then None
-         else if hide_opaque && printed.opaque then
+         else if hidden printed then
            Some (printed.written, Js.String ("<" ^ printed.written ^ ">"))
          else
-           Some
-             ( printed.written,
-               Js.Object
-                 (List.map
-                    (fun ({ carried; written; fields; arguments } :
-                           Type_checker.printed_constructor) ->
-                      ( carried,
-                        Js.Array
-                          ([
-                             Js.String written;
-                             Js.Array
-                               (List.map
-                                  (described ~parameters:printed.type_parameters)
-                                  arguments);
-                           ]
-                          @
-                          match fields with
-                          | [] -> []
-                          | _ ->
-                              [
-                                Js.Array
-                                  (List.map
-                                     (fun field -> Js.String field)
-                                     fields);
-                              ]) ))
-                    printed.built_by) ))
+           let flags =
+             if for_test && printed.test_display = As_a_whole then
+               [ ("$whole", Js.Bool true) ]
+             else []
+           in
+           let constructors =
+             List.map (constructor printed.type_parameters) printed.built_by
+           in
+           Some (printed.written, Js.Object (flags @ constructors)))
        printed)
 
 (* The requested helpers and their dependencies, in definition order. *)
@@ -1916,8 +2031,7 @@ let generate_tests (checked : Type_checker.program)
           @ [
               Js.Raw run_checks;
               Js.Const
-                ( "$types",
-                  shown_types ~hide_opaque:true checked.printed payloads );
+                ("$types", shown_types ~for_test:true checked.printed payloads);
               Js.Const ("$tests", Js.Array (List.map case tests));
               Js.Raw run_tests;
             ])
@@ -1925,12 +2039,12 @@ let generate_tests (checked : Type_checker.program)
       { runner; modules = (entry, compiled.entry) :: compiled.modules })
 
 let run_examples =
-  {|$run_checks($examples, ([first, second]) => {
+  {|$run_checks($examples, ([first, second, equal]) => {
   const left = first();
   if (!second) return left;
   const right = second();
-  return $equal(left, right) ? true : [left, right];
-}, (answer, [, , type, types]) => {
+  return equal(left, right) ? true : [left, right];
+}, (answer, [, , , type, types]) => {
   if (answer === true) return ["pass"];
   if (answer === false) return ["false"];
   return ["different", ...$difference(answer[0], answer[1], type, types)];
@@ -1964,7 +2078,7 @@ let examples_runner (examples : Type_checker.examples list) =
               (namespace, "./" ^ examples_file examples.of_module))
             numbered);
      ]
-    @ helper_sources (helpers_for [ Runtime.Equal; Runtime.Difference ])
+    @ helper_sources (helpers_for [ Runtime.Difference ])
     @ [ Js.Raw run_checks ]
     (* The types that the sides of the examples of a module are made of, by
        the names that those examples write them with. *)
@@ -1975,8 +2089,7 @@ let examples_runner (examples : Type_checker.examples list) =
           | compared ->
               Some
                 (Js.Const
-                   ( types,
-                     shown_types ~hide_opaque:true examples.printed compared )))
+                   (types, shown_types ~for_test:true examples.printed compared)))
         numbered
     @ [
         Js.Const
@@ -1989,11 +2102,12 @@ let examples_runner (examples : Type_checker.examples list) =
                      (fun (example : Type_checker.example) ->
                        match example.check with
                        | Is_true name -> Js.Array [ from name ]
-                       | Are_equal { left; right; compared } ->
+                       | Are_equal { left; right; equal; compared } ->
                            Js.Array
                              [
                                from left;
                                from right;
+                               from equal;
                                described ~parameters:[] compared;
                                Js.Ident types;
                              ])

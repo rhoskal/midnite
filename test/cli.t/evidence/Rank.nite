@@ -5,9 +5,11 @@ import Order
 
 type Rank<a> = Rank(score : a)
 
+implement Eq for Rank<a> where a : Eq = same_score?
 implement Comparable for Rank<a> where a : Comparable = highest_first
 implement C.Encodable for Rank<a> where a : Encodable = encode_score
 
 fun rank(score) = Rank(score)
+fun same_score?(x, y) = x.score == y.score
 fun highest_first(x, y) = Order.compare(y.score, x.score)
 fun encode_score(item) = C.encode(item.score)

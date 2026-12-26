@@ -1,0 +1,24 @@
+import Histories exposing (direct, rest, reversed)
+
+
+type Chain<a> =
+    | End
+    | Link(a, Chain<a>)
+
+
+fun chain(items) =
+    List.fold(items, fn (tail, head) -> Link(head, tail), ~initial = End)
+
+
+fun large?() =
+    let
+        numbers = List.range(~from = 1, ~through = 100_000)
+        left = List.map(numbers, fn (_) -> direct)
+        right = List.map(numbers, fn (_) -> rest)
+    in
+    left == right
+        and chain(left) == chain(right)
+        and chain(reversed :: left) /= chain(rest :: right)
+
+
+main = large?()

@@ -1,0 +1,36 @@
+import Map
+import Order
+import Set
+import Tree
+
+
+type Comparison =
+    Comparison(
+        balanced : List<Int>,
+        skewed : List<Int>,
+        logical : Bool,
+        operator : Bool,
+        order : Order.Order,
+        in_list : Bool,
+        in_set : Bool,
+        sets : Bool,
+        maps : Bool
+    )
+
+
+main =
+    let
+        a = Tree.from_list([2, 1, 3])
+        b = Tree.from_list([1, 2, 3])
+    in
+    Comparison(
+        balanced = Tree.to_list(a),
+        skewed = Tree.to_list(b),
+        logical = Tree.equal?(a, b),
+        operator = a == b,
+        order = Order.compare(a, b),
+        in_list = List.contains?([a], ~element = b),
+        in_set = Set.contains?(Set.from_list([a]), ~element = b),
+        sets = Set.from_list([a]) == Set.from_list([b]),
+        maps = Map.from_list([Pair(a, b)]) == Map.from_list([Pair(b, a)])
+    )

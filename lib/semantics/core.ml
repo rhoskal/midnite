@@ -77,7 +77,7 @@ type t = {
   constructors : constructor Names.t;
   types : ty Expressions.t;
   fields : int Names.t;
-  orderings : Evidence.argument option Expressions.t;
+  comparisons : Evidence.argument option Expressions.t;
   providers : (int list * reference) Names.t;
 }
 
@@ -93,8 +93,14 @@ let is_predicate (binding : binding) =
 let reference file expr = Expressions.find file.references expr
 let constructor file token = Names.find file.constructors token
 let field_index file label = Names.find file.fields label
-let ordering file expr = Expressions.find file.orderings expr
+let comparison file expr = Expressions.find file.comparisons expr
 let provider file name = Names.find file.providers name
+
+let iter_evidence f file =
+  let use r = List.iter f r.evidence in
+  Expressions.iter (fun _ r -> use r) file.references;
+  Expressions.iter (fun _ arg -> Option.iter f arg) file.comparisons;
+  Names.iter (fun _ (_, r) -> use r) file.providers
 
 let type_of file (expr : Ast.expr) =
   match expr.node with
@@ -124,7 +130,7 @@ type pending = {
   definitions :
     (string Ast.located * kind * scope * Types.t * int list) Queue.t;
   uses : (Ast.expr * source * Types.t * Evidence.use) Queue.t;
-  orders : (Ast.expr * Evidence.use) Queue.t;
+  comparisons : (Ast.expr * Evidence.use) Queue.t;
   implementations :
     (string Ast.located * int list * source * Types.t * Evidence.use) Queue.t;
   constructions : (string Ast.located * string option * bool * Types.t) Queue.t;
@@ -138,7 +144,7 @@ let create () =
     uses = Queue.create ();
     expressions = Queue.create ();
     fields = Queue.create ();
-    orders = Queue.create ();
+    comparisons = Queue.create ();
     implementations = Queue.create ();
     constructions = Queue.create ();
   }
@@ -155,7 +161,7 @@ let implement p name ~parameters source ty evidence =
 let construct p name ~owner ~only ty =
   Queue.add (name, owner, only, ty) p.constructions
 
-let order p expr evidence = Queue.add (expr, evidence) p.orders
+let compare_with p expr evidence = Queue.add (expr, evidence) p.comparisons
 let field p label index = Queue.add (label, index) p.fields
 
 let record p (expr : Ast.expr) ty =
@@ -261,7 +267,7 @@ let finish ~owner ~known_as ~pure pending =
       constructors = Names.create (count (fun p -> p.constructions));
       types = Expressions.create (count (fun p -> p.expressions));
       fields = Names.create (count (fun p -> p.fields));
-      orderings = Expressions.create (count (fun p -> p.orders));
+      comparisons = Expressions.create (count (fun p -> p.comparisons));
       providers = Names.create (count (fun p -> p.implementations));
     }
   in
@@ -317,14 +323,14 @@ let finish ~owner ~known_as ~pure pending =
         p.constructions;
       consume
         (fun (expr, use) ->
-          let order =
+          let comparison =
             match Evidence.arguments evidence use with
             | [] -> None
-            | [ order ] -> Some order
-            | _ -> invalid_arg "Core: multiple orders for one comparison"
+            | [ arg ] -> Some arg
+            | _ -> invalid_arg "Core: multiple operations for one comparison"
           in
-          Expressions.add file.orderings expr order)
-        p.orders;
+          Expressions.add file.comparisons expr comparison)
+        p.comparisons;
       consume (fun (label, index) -> Names.add file.fields label index) p.fields;
       consume
         (fun (expr, ty) -> Expressions.add file.types expr (copy ty))

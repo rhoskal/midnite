@@ -26,3 +26,9 @@ type Tree = Tip | Branch(Tree, Tree)
 fun tree(depth) =
   if depth == 0 then Tip
   else let child = tree(depth - 1) in Branch(child, child)
+
+implement Eq for Token = equal?
+fun equal?(left, right) =
+  let Hidden(x) = left
+      Hidden(y) = right
+  in x == y

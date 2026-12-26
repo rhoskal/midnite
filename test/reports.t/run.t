@@ -28,6 +28,9 @@ The failure message is clipped between characters, outside its quotes.
   actual:   0x00
   expected: Trace.Tip
   actual:   Trace.Branch(…)
+  difference at Pair argument 2
+  expected: 4
+  actual:   3
   left:  <Trace.Token>
   right: <Trace.Token>
   difference at list index 9999 → field payload → Some argument 1
@@ -47,7 +50,7 @@ NaN is not equal to itself.
   src/Trace.nite:5:4: error: this example stops the program: division by zero
   $ tail -4 report
   1 test passed
-  9 tests failed
+  10 tests failed
   1 documentation example passed
   4 documentation examples failed
 

@@ -1,6 +1,6 @@
 (** Advice about valid Midnite, independent of formatting and execution. *)
 
-type rule = Predicate_suffix | Unused_parameter
+type rule = Predicate_suffix | Unused_parameter | Recursive_equality
 
 val id : rule -> string
 (** The stable name shown with a finding. *)

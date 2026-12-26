@@ -40,7 +40,7 @@ by the name of its file, and exports what its header exposes.
   Report drawing main names owner shapes
   by main of_shapes total_area
   Circle Rectangle area describe
-  from_int to_int
+  $impl$1 from_int to_int
   12 Report
 
 The module of the entry cannot take the place of another module's.
@@ -439,6 +439,7 @@ its constructors to itself is shown without them.
   
   ```midnite
   type UserId
+  implement Eq for UserId
   ```
   
   ## `from_int`
