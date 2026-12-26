@@ -1470,6 +1470,13 @@ let with_text source = [ text_module; ("main.nite", source) ]
 (* Functions that compare values of a type their definitions leave open. *)
 let generic_max = "fun max(a, b) = if a > b then a else b\n"
 let generic_same = "fun same(a, b) = a == b\n"
+
+let recursive_comparison argument =
+  "fun ping(n) = if n == 0 then True else pong(n - 1, [], " ^ argument
+  ^ ")\n\
+     fun pong(n, _, xs) = if xs == xs then ping(n) else False\n\
+     main = ping(3)"
+
 let label_constraint = "constraint Label<a> = fun label(x : a) : String end\n"
 
 let int_label =
@@ -10052,7 +10059,7 @@ main = 0|});
              implementation"
             `Quick
             (rejects
-               "3:11: Midnite can't tell which implementation of `Label` to \
+               "3:13: Midnite can't tell which implementation of `Label` to \
                 use in `g`"
                (label_constraint
               ^ "fun f(x) = if True then label(x) else g()\n\
@@ -10060,6 +10067,20 @@ main = 0|});
                  implement Label for List<a> where a : Label = items\n\
                  fun items(xs) = \"hi\"\n\
                  main=1"));
+          test_case "a recursive call points to the list that needs equality"
+            `Quick
+            (rejects
+               "1:56: Midnite can't tell which implementation of `Eq` to use \
+                in `ping`"
+               (recursive_comparison "[]"));
+          test_case "the hint names the argument and its callee" `Quick
+            (hints
+               "give `[]` in this call to `pong` an element type, for example \
+                by binding `empty : List<Int> = []` and passing `empty`"
+               (recursive_comparison "[]"));
+          test_case "annotating just the compared list settles the group" `Quick
+            (accepts "Bool"
+               (recursive_comparison "let empty : List<Int> = [] in empty"));
           test_case "a result-only constraint needs context too" `Quick
             (hints "add a type annotation; `a` must implement `Default`"
                "constraint Default<a> = fun default() : a end\n\

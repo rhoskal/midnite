@@ -4365,16 +4365,54 @@ let check_answer env name state (answer : Ast.expr) ~actual ~expected =
                    "the branch for `%s` must give %s, but this is %s" name
                    (a expected) (a actual))))
 
+(* A sibling's signature can still have a variable the caller cannot
+   supply. Look for the argument only once the group has been inferred:
+   two empty lists at the same call need not have the same element type. *)
+let recursive_argument name typ called_with variable =
+  match resolve typ with
+  | Function (params, _, _) when List.compare_lengths params called_with = 0 ->
+      let suggest (param, arg) =
+        let needs = Types.needs param in
+        if not (List.exists (fun (v, _) -> is_variable variable v) needs) then
+          None
+        else
+          let value = Ast.argument_value arg in
+          let hint =
+            match (value.node, resolve param) with
+            | List [], Named ("List", [ item ])
+              when is_variable variable (resolve item) ->
+                Printf.sprintf
+                  "give `[]` in this call to `%s` an element type%s" name
+                  (if custom_requirement needs <> None then ""
+                   else
+                     ", for example by binding `empty : List<Int> = []` and \
+                      passing `empty`")
+            | _ ->
+                let show = Types.printer [ param ] in
+                Printf.sprintf
+                  "annotate this argument of `%s` to settle `%s` in `%s`" name
+                  (show variable) (show param)
+          in
+          Some (value.location, hint)
+      in
+      List.find_map suggest (List.combine params called_with)
+  | _ -> None
+
 (* Each use of a generic function gets its own copy of the type. Within an
    unfinished group the uses share the definition's type and requirements. *)
-let use_value env (expr : Ast.expr) (name : string Ast.located) (entry : entry)
-    scheme =
+let use_value ~called_with env (expr : Ast.expr) (name : string Ast.located)
+    (entry : entry) scheme =
   let at = expr.location in
   let typ, asked = Effects.instantiate env.effects at scheme in
   let evidence =
     Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside at
       (match entry.origin with
-      | In_progress (_, scope) -> Recursive scope
+      | In_progress (_, definition) ->
+          Recursive
+            {
+              definition;
+              annotate = recursive_argument name.node typ called_with;
+            }
       | _ -> Use asked)
   in
   Core.refer env.core expr entry.source typ evidence;
@@ -4457,7 +4495,7 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
       let name = written.node in
       match Names.find_opt name env.names with
       | Some ({ binding = Value scheme; _ } as entry) ->
-          use_value env original written entry scheme
+          use_value ~called_with env original written entry scheme
       | Some { binding = Unresolved; _ } ->
           (* Declarations are checked after the ones they mention, so this is
              unreachable unless that ordering is wrong. *)

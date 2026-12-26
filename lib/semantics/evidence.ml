@@ -91,7 +91,10 @@ let arguments (resolved : t) use = resolved.(use)
 
 type request =
   | Use of (Types.t * need) list
-  | Recursive of scope
+  | Recursive of {
+      definition : scope;
+      annotate : Types.t -> (Location.t * string) option;
+    }
   | Comparison of Types.t * need
 
 type site = {
@@ -158,10 +161,19 @@ let resolve pending instances ~mention =
           | None ->
               (* In an inferred recursive group a variable may occur in a
                  sibling's signature but not in the signature of this caller. *)
-              Diagnostics.fail at
-                ~hint:
-                  "add a type annotation to the value that needs this \
-                   implementation"
+              let argument =
+                match request with
+                | Recursive { annotate; _ } -> annotate ty
+                | Use _ | Comparison _ -> None
+              in
+              let at, hint =
+                Option.value argument
+                  ~default:
+                    ( at,
+                      "add a type annotation to the value that needs this \
+                       implementation" )
+              in
+              Diagnostics.fail at ~hint
                 (Printf.sprintf
                    "Midnite can't tell which implementation of `%s` to use in \
                     `%s`"
@@ -202,7 +214,7 @@ let resolve pending instances ~mention =
     let needs =
       match request with
       | Use needs -> runtime needs
-      | Recursive definition -> List.map fst definition.bindings
+      | Recursive { definition; _ } -> List.map fst definition.bindings
       | Comparison (ty, need) -> (
           (* An operator asks for just its operation. Known scalars have
              dedicated instructions, even in a generic function. *)

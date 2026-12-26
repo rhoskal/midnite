@@ -89,11 +89,14 @@ val bind : pending -> scope -> (Types.t * Types.need) list -> int list
 
 type request =
   | Use of (Types.t * Types.need) list
-  | Recursive of scope
+  | Recursive of {
+      definition : scope;
+      annotate : Types.t -> (Location.t * string) option;
+    }
+      (** The needs of a function in an unfinished group are not yet known. If
+          the caller cannot supply one, [annotate] locates the argument whose
+          type would settle the variable. *)
   | Comparison of Types.t * Types.need
-      (** Instantiation of a function, a call within an unfinished group, or a
-          comparison operator. An unfinished function's needs are not yet known.
-      *)
 
 val ask :
   pending ->
