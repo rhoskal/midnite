@@ -31,7 +31,7 @@ should also be the easiest to change and test.
   check which claim wins and what happens when the caller goes away.
 
 [Language reference](docs/language.md) · [Standard library](docs/library/index.md) ·
-[Design notes](docs/decisions.md)
+[Design notes](docs/decisions.md) · [Package research conclusions](docs/package-conclusions.md)
 
 ## Development setup
 
