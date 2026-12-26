@@ -27,6 +27,10 @@ Definitions and hovers on uses follow the checked binding across modules.
 
   $ node navigation.mjs
 
+Test dependencies resolve to their original files, including unsaved changes.
+
+  $ node packages.mjs
+
 Completion and signature help work before the current expression is finished.
 
   $ node completion.mjs

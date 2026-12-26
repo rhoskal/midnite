@@ -1,0 +1,24 @@
+module Main exposing
+    ( main
+    , orders
+    )
+
+import Legacy.Stack as Old
+import Stack
+import Transfer
+
+
+## Compare arrival order before migration with pop order after it.
+##
+## ```
+## Main.orders([1, 2, 3]) == Pair([1, 2, 3], [3, 2, 1])
+## ```
+fun orders(items) =
+    let
+        before = List.fold(items, Old.push, ~initial = Old.empty())
+        after = Transfer.migrate(before)
+    in
+    Pair(Old.to_list(before), Stack.to_list(after))
+
+
+main = orders([1, 2, 3])

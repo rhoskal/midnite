@@ -1,0 +1,159 @@
+(library
+ (name scope)
+ (modules scope)
+ (libraries common))
+
+(library
+ (name selection)
+ (modules selection)
+ (libraries common scope))
+
+(library
+ (name lockfile)
+ (modules lockfile)
+ (libraries common scope selection yojson))
+
+(test
+ (name test_selection)
+ (modules test_selection)
+ (libraries common scope selection lockfile alcotest))
+
+(test
+ (name test_scope)
+ (modules test_scope)
+ (libraries common scope alcotest))
+
+(test
+ (name test_workspace)
+ (modules test_workspace)
+ (libraries common frontend alcotest))
+
+(test
+ (name test_contract)
+ (modules test_contract)
+ (libraries common frontend semantics alcotest))
+
+(library
+ (name snapshot)
+ (modules snapshot)
+ (libraries common frontend selection))
+
+(library
+ (name acceptance)
+ (modules acceptance)
+ (libraries
+  common
+  frontend
+  host
+  lockfile
+  scope
+  selection
+  semantics
+  snapshot
+  unix
+  yojson))
+
+(executable
+ (name test_acceptance)
+ (modules test_acceptance)
+ (libraries
+  acceptance
+  alcotest
+  common
+  scope
+  selection
+  semantics
+  standard_library
+  unix))
+
+(rule
+ (aliases runtest acceptance)
+ (deps
+  (source_tree batches)
+  (source_tree encoding)
+  (source_tree jobs)
+  (source_tree parser)
+  (source_tree queue)
+  (source_tree queue-batch)
+  (source_tree stack)
+  (source_tree stack-lazy))
+ (action
+  (run %{exe:test_acceptance.exe})))
+
+(executable
+ (name test_ranges)
+ (modules test_ranges ranges)
+ (libraries
+  acceptance
+  alcotest
+  common
+  scope
+  selection
+  semantics
+  standard_library
+  unix))
+
+(rule
+ (aliases runtest ranges)
+ (deps
+  (source_tree batches)
+  (source_tree intake)
+  (source_tree jobs)
+  (source_tree parser)
+  (source_tree queue)
+  (source_tree queue-batch)
+  (source_tree replicas)
+  (source_tree replicas-agree)
+  (source_tree stack)
+  (source_tree stack-lazy))
+ (action
+  (run %{exe:test_ranges.exe})))
+
+(executable
+ (name offline)
+ (modules offline)
+ (libraries
+  common
+  frontend
+  host
+  lockfile
+  scope
+  selection
+  semantics
+  snapshot
+  standard_library
+  unix))
+
+(rule
+ (aliases runtest trust)
+ (deps
+  (source_tree jobs)
+  (source_tree parser)
+  (source_tree queue)
+  (source_tree queue-batch)
+  (source_tree stack))
+ (action
+  (run python3 -I %{dep:trust.py} %{exe:offline.exe})))
+
+(cram
+ (deps
+  (sandbox preserve_file_kind)
+  offline.exe
+  %{bin:midnite}
+  ../midnite.toml
+  (source_tree ../Support)
+  (source_tree arguments)
+  (source_tree encoding)
+  (source_tree example)
+  (source_tree stack)
+  (source_tree stack-lazy)
+  (source_tree batches)
+  (source_tree intake)
+  (source_tree replicas)
+  (source_tree replicas-agree)
+  (source_tree queue)
+  (source_tree queue-list)
+  (source_tree parser)
+  (source_tree queue-batch)
+  (source_tree jobs)
+  (source_tree transfer)))

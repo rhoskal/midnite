@@ -1,0 +1,32 @@
+module StackTest exposing
+    ( empty
+    , last_in_first_out
+    , undo_push
+    )
+
+import Stack
+import Test
+
+
+fun empty() : Test.Check<Option<Pair<Int, Stack.Stack<Int>>>> =
+    Test.equal(Stack.pop(Stack.empty()), ~expected = None)
+
+
+fun last_in_first_out() =
+    Stack.empty()
+    |> Stack.push(1)
+    |> Stack.push(2)
+    |> Stack.to_list()
+    |> Test.equal(~expected = [2, 1])
+
+
+fun undo_push() =
+    let
+        original =
+            Stack.empty()
+            |> Stack.push(1)
+            |> Stack.push(2)
+    in
+    Stack.push(original, 3)
+    |> Stack.pop()
+    |> Test.equal(~expected = Some(Pair(3, original)))

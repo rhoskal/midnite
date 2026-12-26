@@ -1,0 +1,37 @@
+## Hexadecimal text for binary data.
+module Hex exposing
+    ( decode
+    , encode
+    )
+
+import Table
+
+
+## Write two lowercase digits per byte, most significant digit first.
+fun encode(bytes) =
+    let
+        fun add(chars, byte) =
+            Table.digit(byte mod 16) :: Table.digit(byte div 16) :: chars
+    in
+    Bytes.to_list(bytes)
+    |> List.fold(add, ~initial = [])
+    |> List.reverse()
+    |> List.to_string()
+
+
+## Accept either case. Reject incomplete bytes and non-hex characters.
+fun decode(text) =
+    let
+        fun read(chars, ~bytes) =
+            match chars with
+            | [] -> Bytes.from_list(List.reverse(bytes))
+            | [_] -> None
+            | a :: b :: rest ->
+                let
+                    Some(high) <- Table.lookup(a)
+                    Some(low) <- Table.lookup(b)
+                in
+                read(rest, ~bytes = (high * 16 + low) :: bytes)
+            end
+    in
+    read(String.to_list(text), ~bytes = [])

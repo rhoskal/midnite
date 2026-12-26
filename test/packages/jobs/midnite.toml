@@ -1,0 +1,9 @@
+[package]
+name = "shop/jobs"
+workspace = "../.."
+exposes = ["Main"]
+
+[dependencies]
+"community/parser" = { modules = ["Parser"] }
+"garden/queue" = { modules = ["Queue"] }
+"garden/queue-batch" = { modules = ["Queue.Batch"] }

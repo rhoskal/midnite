@@ -1,0 +1,40 @@
+## A last-in, first-out collection. Pushing and popping leave the old stack intact.
+module Stack exposing
+    ( Stack
+    , empty
+    , pop
+    , push
+    , to_list
+    )
+
+
+type Stack<a> = Stack(List<a>)
+
+
+fun empty() =
+    Stack([])
+
+
+fun push(stack, value) =
+    let
+        Stack(items) = stack
+    in
+    Stack(value :: items)
+
+
+fun pop(stack) =
+    let
+        Stack(items) = stack
+    in
+    match items with
+    | [] -> None
+    | top :: rest -> Some(Pair(top, Stack(rest)))
+    end
+
+
+## From the top of the stack to the bottom.
+fun to_list(stack) =
+    let
+        Stack(items) = stack
+    in
+    items

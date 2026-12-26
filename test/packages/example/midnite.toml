@@ -1,0 +1,11 @@
+[package]
+name = "midnite/example"
+workspace = "../.."
+exposes = ["Main"]
+
+[dependencies]
+"midnite/arguments" = { modules = ["Arguments"] }
+"community/encoding" = { modules = ["Hex"] }
+
+[test-dependencies]
+"midnite/check" = { modules = ["Support.Table"] }

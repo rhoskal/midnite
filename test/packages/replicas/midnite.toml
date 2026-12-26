@@ -1,0 +1,4 @@
+[package]
+name = "tools/replicas"
+workspace = "../.."
+exposes = ["Replicas"]

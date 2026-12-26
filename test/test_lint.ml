@@ -9,7 +9,7 @@ let lint source =
   let library = Standard_library.modules in
   let files =
     Frontend.Loader.load ~library ~path:"main.nite" ~source
-      ~files:{ read = (fun _ -> Error "missing"); list = (fun _ -> []) }
+      ~files:Frontend.Loader.empty
     |> get
   in
   let program = get (Type_checker.check_program ~library files) in

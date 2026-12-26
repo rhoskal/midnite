@@ -61,6 +61,11 @@ let entry t path =
       Some (Entry.File path)
   | _ -> None
 
+(* Manifests affect the resolution of open files, but are not Midnite entries. *)
+let input t path =
+  Filename.basename path = Frontend.Workspace.manifest
+  || Option.is_some (entry t path)
+
 let may_fix t ~path ~range =
   match entry t path with
   | None -> false
@@ -117,14 +122,12 @@ let unaffected_by paths directories valid =
   Entries.filter unaffected valid
 
 let schedule ~documents ~typing valid t =
-  let entries, unsaved =
-    Documents.unsaved documents
-    |> List.filter_map (fun ((path, _) as file) ->
-        Option.map (fun key -> (key, file)) (entry t path))
-    |> List.split
+  let unsaved =
+    Documents.unsaved documents |> List.filter (fun (path, _) -> input t path)
   in
   let entries =
-    List.filter (fun key -> not (Entries.mem key valid)) entries
+    List.filter_map (fun (path, _) -> entry t path) unsaved
+    |> List.filter (fun key -> not (Entries.mem key valid))
     |> List.sort_uniq Entry.compare
   in
   let generation = t.generation + 1 in
@@ -134,7 +137,7 @@ let schedule ~documents ~typing valid t =
 
 let document ~documents (event, (document : Documents.document)) t =
   match document.path with
-  | Some path when Option.is_some (entry t path) ->
+  | Some path when input t path ->
       let directories =
         match event with
         | Documents.Opened | Closed -> parents Paths.empty path
@@ -148,8 +151,7 @@ let watched ~documents changes t =
   let add (paths, directories) ({ uri; type_ } : FileEvent.t) =
     match Documents.local_path uri with
     | Some path
-      when Option.is_some (entry t path)
-           && Option.is_none (Documents.find documents uri) ->
+      when input t path && Option.is_none (Documents.find documents uri) ->
         let directories =
           match type_ with
           | Created | Deleted -> parents directories path

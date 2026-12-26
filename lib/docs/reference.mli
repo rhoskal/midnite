@@ -23,8 +23,8 @@ type page = {
 
 val of_program : Type_checker.program -> page list
 (** [of_program program] is a page for each module of [program] that has a
-    header, by name. The modules of the standard library are not among them: a
-    program documents what it declares. *)
+    header, by name. Standard and dependency modules are not among them: a
+    project documents what it declares. *)
 
 val of_library : Type_checker.program -> page list
 (** [of_library program] is a page for each module of the standard library that

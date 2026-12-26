@@ -51,39 +51,56 @@ let rec child directory path =
   else if parent = directory then Some (Filename.basename path)
   else child directory parent
 
-let overlay ~(files : Loader.files) ~unsaved =
-  let read path =
-    match List.assoc_opt path unsaved with
-    | Some text -> Ok text
-    | None -> files.read path
-  in
-  let list directory =
-    let add names (path, _) =
-      match child directory path with
-      | Some name when not (List.mem name names) -> name :: names
-      | _ -> names
+let overlay ~files ~unsaved =
+  let apply (files : Loader.files) =
+    let read path =
+      match List.assoc_opt path unsaved with
+      | Some text -> Ok text
+      | None -> files.read path
     in
-    List.fold_left add (files.list directory) unsaved
+    let list directory =
+      let add names (path, _) =
+        match child directory path with
+        | Some name when not (List.mem name names) -> name :: names
+        | _ -> names
+      in
+      List.fold_left add (files.list directory) unsaved
+    in
+    { files with read; list }
   in
-  { Loader.read; list }
+  let locate disk path =
+    if List.mem_assoc path unsaved then Some (Filename.dirname path)
+    else disk path
+  in
+  Loader.map_files ~locate apply files
 
 let capture ~files ~unsaved ~entry ~library_sources check =
   let files = overlay ~files ~unsaved in
   let reads = ref [] and listings = ref [] in
-  let read path =
-    let result = files.read path in
-    reads := (path, result) :: !reads;
-    result
+  let record (files : Loader.files) =
+    let read path =
+      let result = files.read path in
+      reads := (path, Result.to_option result) :: !reads;
+      result
+    in
+    let list directory =
+      listings := directory :: !listings;
+      files.list directory
+    in
+    { files with read; list }
   in
-  let list directory =
-    listings := directory :: !listings;
-    files.list directory
+  (* A manifest probe is a dependency on exactly one path, not on changes
+     anywhere under the project directory. Remember misses for file creation. *)
+  let locate disk path =
+    let dir = disk path in
+    if Option.is_none dir then reads := (path, None) :: !reads;
+    dir
   in
-  let library, result = check { Loader.read; list } in
+  let library, result = check (Loader.map_files ~locate record files) in
   let sources = !reads in
   let source path =
     match List.assoc_opt path sources with
-    | Some result -> Result.to_option result
+    | Some text -> text
     | None -> Loader.standard_source ~library path
   in
   {
@@ -227,7 +244,12 @@ let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
   let input path =
     Filename.check_suffix path Loader.extension || configured path
   in
-  let unsaved = List.filter (fun (path, _) -> input path) unsaved in
+  let unsaved =
+    List.filter
+      (fun (path, _) ->
+        input path || Filename.basename path = Workspace.manifest)
+      unsaved
+  in
   let files = overlay ~files ~unsaved in
   (* A proposed rename and the original must see exactly the same imports.
      Share reads only for the duration of this request. *)
@@ -242,7 +264,11 @@ let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
           Hashtbl.add inputs path input;
           input
   in
-  let files = Loader.{ read = once files.read; list = once files.list } in
+  let files =
+    Loader.map_files ~locate:once
+      (fun f -> { f with read = once f.read; list = once f.list })
+      files
+  in
   let source path = Result.to_option (files.read path) in
   let project tree =
     current ();
@@ -317,7 +343,8 @@ let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
     let* () = if standard then Result.map ignore examples else Ok () in
     let files =
       List.filter
-        (fun (m : Type_checker.checked) -> m.standard = standard)
+        (fun (m : Type_checker.checked) ->
+          m.standard = standard && not (Type_checker.dependency program m))
         program.modules
     in
     Ok Refactor.{ files; physical; examples }

@@ -5,6 +5,7 @@
   makeBinaryWrapper,
   nodejs-slim_24,
   ocamlPackages,
+  python3,
   doCheck ? false,
 }:
 
@@ -38,6 +39,7 @@ ocamlPackages.buildDunePackage {
       cmdliner
       jsonrpc
       lsp
+      otoml
       uucp
       yojson
     ])
@@ -46,7 +48,16 @@ ocamlPackages.buildDunePackage {
 
   inherit doCheck;
   checkInputs = [ ocamlPackages.alcotest ];
-  nativeCheckInputs = [ nodejs-slim_24 ];
+  nativeCheckInputs = [
+    nodejs-slim_24
+    # Only the private package trust experiment uses the TUF reference client.
+    (python3.withPackages (p: [
+      p.tuf
+      p.securesystemslib
+      p.cryptography
+      p.freezegun
+    ]))
+  ];
   __darwinAllowLocalNetworking = doCheck; # HTTP tests bind to loopback.
 
   postInstall = ''

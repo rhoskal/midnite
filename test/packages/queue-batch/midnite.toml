@@ -1,0 +1,8 @@
+[package]
+name = "garden/queue-batch"
+workspace = "../.."
+exposes = ["Queue.Batch"]
+
+[dependencies]
+"garden/queue" = { modules = ["Queue"] }
+"garden/stack" = { modules = ["Stack"] }

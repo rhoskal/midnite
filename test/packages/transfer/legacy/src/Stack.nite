@@ -1,0 +1,28 @@
+module Stack exposing
+    ( Stack
+    , empty
+    , push
+    , to_list
+    )
+
+
+type Stack<a> = Stack(List<a>)
+
+
+fun empty() =
+    Stack([])
+
+
+fun push(stack, value) =
+    let
+        Stack(items) = stack
+    in
+    Stack(value :: items)
+
+
+## The order in which the items arrived, oldest first.
+fun to_list(stack) =
+    let
+        Stack(items) = stack
+    in
+    List.reverse(items)

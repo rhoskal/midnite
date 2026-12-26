@@ -1,0 +1,23 @@
+## Reading a batch of values, with the last one on top.
+module Parser exposing
+    ( batch
+    )
+
+import Stack
+
+
+## Read comma-separated fields from left to right. Reject the whole batch at
+## the first bad field, including an empty one if the reader rejects it.
+fun batch(text, read) =
+    let
+        fun collect(fields, values) =
+            match fields with
+            | [] -> Some(values)
+            | field :: rest ->
+                let
+                    Some(value) <- read(String.trim(field))
+                in
+                collect(rest, Stack.push(values, value))
+            end
+    in
+    collect(String.split(text, ~separator = ","), Stack.empty())

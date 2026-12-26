@@ -90,9 +90,13 @@ let call out call =
   match (call.target, call.arguments) with
   | Computed { node = Read n; _ }, _ -> apply n
   | Named { binding; evidence = []; _ }, _ -> apply (Source binding)
-  | Construct { owner = Some "Pair"; name = "Pair"; _ }, [ a; b ] ->
+  | ( Construct
+        { owner = Some { package = None; name = "Pair" }; name = "Pair"; _ },
+      [ a; b ] ) ->
       Printf.sprintf "pair(run, %s, %s)" (atom a) (atom b)
-  | Construct { owner = Some "Result"; name = "Ok"; _ }, [ payload ] ->
+  | ( Construct
+        { owner = Some { package = None; name = "Result" }; name = "Ok"; _ },
+      [ payload ] ) ->
       Printf.sprintf "make_result(run, OK, %s)" (atom payload)
   | _ -> failwith "unsupported callee"
 
@@ -304,7 +308,12 @@ let emit channel definition =
         | On_success
             {
               value;
-              success = { owner = Some "Result"; name = "Ok"; _ };
+              success =
+                {
+                  owner = Some { package = None; name = "Result" };
+                  name = "Ok";
+                  _;
+                };
               payload = Name b;
               next = rest;
             } ->

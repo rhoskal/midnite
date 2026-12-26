@@ -9,8 +9,9 @@ let state_parameter = "$state"
 type context = {
   helpers : Runtime.helper list ref;
       (** The runtime helpers the program needs. *)
-  own : string option;  (** The module that the file is, if it has a header. *)
-  default_orders : (string option * string, int) Hashtbl.t;
+  own : Module_id.t option;
+      (** The module that the file is, if it has a header. *)
+  default_orders : (Module_id.t option * string, int) Hashtbl.t;
       (** Functions with a primitive-order specialization for JavaScript
           callers. *)
   core : Core.t;
@@ -19,7 +20,7 @@ type context = {
           says whether this body has used its handler parameter. *)
   suspends : bool ref;
       (** Whether the current block has to keep a continuation for a call. *)
-  used : (string, unit) Hashtbl.t;
+  used : (Module_id.t, unit) Hashtbl.t;
       (** The modules whose ES module the file reaches into. *)
   temporaries : int ref;
       (** How many names have been made up in the declaration being compiled. *)
@@ -116,30 +117,47 @@ let parameter_names params =
 let parameters params =
   parameter_names (List.map (fun (param : Ast.param) -> param.name) params)
 
+let package_directory = "midnite-packages"
+
+(* The root package is emitted in place. No module directory can contain a
+   hyphen, even where case doesn't distinguish Sources/ from sources/. Keep
+   local and named sources on separate paths too: a package component and a
+   module directory can differ only in case. *)
+let components ~root (id : Module_id.t) =
+  let parts = Loader.parts id.name in
+  match id.package with
+  | None -> parts
+  | Some package when Some package = root -> parts
+  | Some { authority; scope; name } ->
+      let path = scope :: name :: parts in
+      let package =
+        match authority with
+        | None -> "local" :: path
+        | Some source -> "from" :: source :: path
+      in
+      package_directory :: package
+
 (* What a file calls the ES module of [module_name], whatever the Midnite
    file calls the module. Its exports are reached through this one name. A
    Midnite name has no [$] in it, so no name of the file can be the same, no
    helper starts with a capital, and the dots of a module's name can be
    written with it: [$Geometry$Shape]. *)
 let namespace module_name =
-  "$" ^ String.concat "$" (String.split_on_char '.' module_name)
+  (* Package components can contain a hyphen, but never an underscore. *)
+  let key = String.concat "$" (components ~root:None module_name) in
+  "$" ^ String.map (function '-' -> '_' | c -> c) key
 
-(* The directories that the module [module_name] is down from the directory
-   that holds the program: one for each dot in its name. *)
-let directories module_name =
-  List.length (String.split_on_char '.' module_name) - 1
-
+let directories ~root id = List.length (components ~root id) - 1
 let standard_file name = Loader.standard_directory ^ "/" ^ name ^ ".mjs"
 
 (* Where the ES module of a file goes, from the directory that holds the
    program: a module of the program under its own name, in the directories
    that the dots in the name spell, and a module of the standard library in a
    directory of its own, which no module of a program can be called. *)
-let module_file (file : Type_checker.checked) =
+let module_file ~root (file : Type_checker.checked) =
   match file.name with
-  | Some module_name when file.standard -> standard_file module_name
-  | Some module_name ->
-      String.concat "/" (String.split_on_char '.' module_name) ^ ".mjs"
+  | Some id when file.standard -> standard_file id.name
+  | Some id -> String.concat "/" (components ~root id) ^ ".mjs"
   | None -> invalid_arg "Codegen: only the entry can be without a header"
 
 (* JavaScript callers of [max(x, y)] can still give two numbers or strings.
@@ -441,7 +459,7 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
 let implemented = List.map fst foreign_calls
 
 let foreign_key (binding : Core.binding) =
-  Option.get binding.id.owner ^ "." ^ binding.name
+  Module_id.member (Option.get binding.id.owner) binding.name
 
 let operation_slot (binding : Core.binding) =
   match binding.kind with
@@ -789,7 +807,7 @@ and handle context ~tail target state branches =
          its final value only after the target returns, even on failure. *)
       let final =
         Js.Call
-          ( resolved context (Some "Pair") "Pair",
+          ( resolved context (Some (Module_id.make "Pair")) "Pair",
             [ Js.Ident "$result"; Js.Ident state_parameter ] )
       in
       immediate context ~tail [ state_parameter ] [ initial ] (fun context ->
@@ -1143,8 +1161,8 @@ let operations context (group : Ast.effect_decl) =
    [others] includes the indirect imports that can supply evidence. [down]
    is how many directories the ES module is written below the one that holds
    the program, which is where its imports start from. *)
-let program ~(others : Type_checker.checked list) ~default_orders ~down
-    (checked : Type_checker.checked) : Js.stmt list * string list =
+let program ~root ~(others : Type_checker.checked list) ~default_orders ~down
+    (checked : Type_checker.checked) : Js.stmt list * Module_id.t list =
   let context =
     {
       helpers = ref [];
@@ -1186,11 +1204,11 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
         let other =
           List.find
             (fun (other : Type_checker.checked) ->
-              other.name = Some import.module_name)
+              other.name = Some import.identity)
             others
         in
-        if other.standard && not (Hashtbl.mem context.used import.module_name)
-        then None
+        if other.standard && not (Hashtbl.mem context.used import.identity) then
+          None
         else Some other)
       checked.imports
   in
@@ -1228,8 +1246,8 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
                  let module_name = Option.get other.name in
                  ( namespace module_name,
                    (* The modules of the standard library are side by side. *)
-                   if checked.standard then "./" ^ module_name ^ ".mjs"
-                   else up ^ module_file other ))
+                   if checked.standard then "./" ^ module_name.name ^ ".mjs"
+                   else up ^ module_file ~root other ))
                imported);
         ]
   in
@@ -1309,23 +1327,23 @@ type compiled = {
    {!program} takes, the second for each file.
 
    A module of the standard library is part of the output only if a file that
-   is part of it imports it. [roots] are the modules that the runner itself
+   is part of it imports it. [host] lists the modules that the runner itself
    imports. A file comes after the modules it imports, so going from the last
    backwards meets every importer before what it imports. *)
-let sources ~roots ~(others : Type_checker.checked list) ~down
+let sources ~root ~host ~(others : Type_checker.checked list) ~down
     (files : Type_checker.checked list) =
   let default_orders = default_orders files in
   let sources =
     List.map
       (fun (file : Type_checker.checked) ->
         let statements, imported =
-          program ~others ~default_orders ~down:(down file) file
+          program ~root ~others ~default_orders ~down:(down file) file
         in
         (file, Js.to_string statements, imported))
       files
   in
   let needed = Hashtbl.create 16 in
-  List.iter (fun name -> Hashtbl.replace needed name ()) roots;
+  List.iter (fun name -> Hashtbl.replace needed (Module_id.make name) ()) host;
   List.fold_left
     (fun kept ((file : Type_checker.checked), source, imported) ->
       let wanted =
@@ -1345,6 +1363,7 @@ let sources ~roots ~(others : Type_checker.checked list) ~down
     [] (List.rev sources)
 
 let compile ~entry_in_place ~roots (checked : Type_checker.program) =
+  let root = checked.root in
   let entry_file =
     match List.rev checked.modules with
     | entry :: _ -> entry
@@ -1357,11 +1376,12 @@ let compile ~entry_in_place ~roots (checked : Type_checker.program) =
     match file.name with
     | Some module_name
       when (not file.standard) && (file != entry_file || entry_in_place) ->
-        directories module_name
+        directories ~root module_name
     | Some _ | None -> 0
   in
   match
-    List.rev (sources ~roots ~others:checked.modules ~down checked.modules)
+    List.rev
+      (sources ~root ~host:roots ~others:checked.modules ~down checked.modules)
   with
   | [] -> invalid_arg "Codegen: a program has at least one file"
   | (_, entry) :: others ->
@@ -1371,7 +1391,7 @@ let compile ~entry_in_place ~roots (checked : Type_checker.program) =
         modules =
           List.rev_map
             (fun ((file : Type_checker.checked), source) ->
-              (module_file file, source))
+              (module_file ~root file, source))
             others;
       }
 
@@ -1726,7 +1746,10 @@ let run_main ~entry (action : Type_checker.action) =
     @ (if input then [ ("$tty", "node:tty") ] else [])
     @ (if input || needs Runtime.Host_request then [ ("$net", "node:net") ]
        else [])
-    @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
+    @ List.map
+        (fun name ->
+          (namespace (Module_id.make name), "./" ^ standard_file name))
+        roots
   in
   let frame =
     let group (name, provider) =
@@ -1744,7 +1767,7 @@ let run_main ~entry (action : Type_checker.action) =
     | _ -> [ Js.Object [ ("groups", Js.Object (List.map group selected)) ] ]
   in
   let main = Js.Member (Js.Ident entry_namespace, "main") in
-  let run = Js.Member (Js.Ident (namespace "Cli"), "run") in
+  let run = Js.Member (Js.Ident (namespace (Module_id.make "Cli")), "run") in
   let call = Js.Call (run, main :: frame) in
   let answer =
     if selected = [] then call
@@ -1894,7 +1917,9 @@ let run_tests =
 let generate_tests (checked : Type_checker.program)
     (tests : Type_checker.test list) =
   Diagnostics.catch (fun () ->
-      let entry = module_file (List.hd (List.rev checked.modules)) in
+      let entry =
+        module_file ~root:checked.root (List.hd (List.rev checked.modules))
+      in
       let compiled = compile ~entry_in_place:true ~roots:[] checked in
       let payloads =
         List.map (fun (test : Type_checker.test) -> test.payload) tests
@@ -2005,6 +2030,7 @@ let examples_runner (examples : Type_checker.examples list) =
 let generate_examples (checked : Type_checker.program)
     (examples : Type_checker.examples list) =
   Diagnostics.catch (fun () ->
+      let root = checked.root in
       (* A script is no part of this: no example sees it. *)
       let modules =
         List.filter
@@ -2013,7 +2039,8 @@ let generate_examples (checked : Type_checker.program)
       in
       let down (file : Type_checker.checked) =
         match file.name with
-        | Some module_name when not file.standard -> directories module_name
+        | Some module_name when not file.standard ->
+            directories ~root module_name
         | Some _ | None -> 0
       in
       let files =
@@ -2033,6 +2060,6 @@ let generate_examples (checked : Type_checker.program)
                   examples
               with
               | Some examples -> (examples_file examples.of_module, source)
-              | None -> (module_file file, source))
-            (sources ~roots:[] ~others:modules ~down (modules @ files));
+              | None -> (module_file ~root file, source))
+            (sources ~root ~host:[] ~others:modules ~down (modules @ files));
       })

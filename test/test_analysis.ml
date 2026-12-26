@@ -8,12 +8,11 @@ let main = "src/Main.nite"
 let shape = "src/Geometry/Shape.nite"
 let caller = "import Geometry.Shape as Shape\nmain = 1 + Shape.area\n"
 let area value = "module Geometry.Shape exposing (area)\narea = " ^ value ^ "\n"
-
-let empty : Loader.files =
-  { read = (fun _ -> Error "No such file or directory"); list = (fun _ -> []) }
+let empty = Loader.empty
 
 let backing : Loader.files =
   {
+    empty with
     read =
       (fun path ->
         if path = main then Ok caller
@@ -124,7 +123,7 @@ let test_module_entry () =
   in
   let snapshot = analyze ~files:empty ~unsaved entry in
   let application (file : Type_checker.checked) =
-    if file.standard then None else file.name
+    if file.standard then None else Option.map Module_id.key file.name
   in
   check (list string) "checked modules"
     [ "Size"; "Geometry.Shape" ]
@@ -147,6 +146,7 @@ let test_case_mismatch () =
 let test_shared_directory () =
   let files : Loader.files =
     {
+      empty with
       read = (fun _ -> Ok (area "41"));
       list =
         (function
@@ -349,6 +349,7 @@ let test_occurrences () =
   let library = Standard_library.modules in
   let files : Loader.files =
     {
+      empty with
       read =
         (fun path -> Ok (In_channel.with_open_bin path In_channel.input_all));
       list =
@@ -356,6 +357,10 @@ let test_occurrences () =
           try Array.to_list (Sys.readdir dir) with Sys_error _ -> []);
     }
   in
+  let locate path =
+    if Sys.file_exists path then Some (Filename.dirname path) else None
+  in
+  let files = { files with workspace = Some { locate; files } } in
   let sources =
     Result.get_ok (Analysis.library_sources ~library ~files ~directory:"stdlib")
   in
@@ -408,6 +413,7 @@ let library_files =
   let library = [ ("List", list ^ "\none = 1"); ("Json.Decode", decode) ] in
   let files : Loader.files =
     {
+      empty with
       list =
         (fun dir ->
           if dir = library_root then
@@ -433,7 +439,8 @@ let test_library () =
   let snapshot = analyze_library [] in
   let modules =
     List.filter_map
-      (fun (m : Type_checker.checked) -> if m.standard then m.name else None)
+      (fun (m : Type_checker.checked) ->
+        if m.standard then Option.map Module_id.key m.name else None)
       (program snapshot).modules
   in
   check (list string) "library, not application" [ "List"; "Json.Decode" ]
@@ -520,7 +527,8 @@ let test_embedded_docs () =
   check_main snapshot;
   let list =
     List.find
-      (fun (m : Type_checker.checked) -> m.standard && m.name = Some "List")
+      (fun (m : Type_checker.checked) ->
+        m.standard && m.name = Some (Module_id.make "List"))
       (program snapshot).modules
   in
   let doc = List.assoc "map" list.docs in

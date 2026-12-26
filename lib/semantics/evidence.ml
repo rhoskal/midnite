@@ -7,7 +7,7 @@ type instance = {
   need : need;
   parameters : need list list;
   provider : string;
-  from_module : string option;
+  from_module : Module_id.t option;
 }
 
 let rename name instance =
@@ -53,7 +53,7 @@ type argument =
   | Bound of int
   | Let of (int * argument) list * argument
   | Provided of {
-      from_module : string option;
+      from_module : Module_id.t option;
       provider : string;
       arguments : argument list;
     }

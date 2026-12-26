@@ -3,9 +3,7 @@ open Frontend
 open Editor
 open Assist
 
-let files : Loader.files =
-  { read = (fun _ -> Error "not found"); list = (fun _ -> []) }
-
+let files = Loader.empty
 let main = "/project/src/Main.nite"
 let library = Standard_library.modules
 

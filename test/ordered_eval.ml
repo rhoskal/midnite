@@ -49,7 +49,9 @@ let keep env names =
       | Evidence _ -> failwith "unsupported implicit argument")
     names Env.empty
 
-let tag (c : Core.constructor) = (c.owner, c.name)
+let tag (c : Core.constructor) =
+  (Option.map Common.Module_id.key c.owner, c.name)
+
 let pair a b = Data ((Some "Pair", "Pair"), [ a; b ])
 let bool b = Data ((None, if b then "True" else "False"), [])
 
@@ -127,7 +129,7 @@ let rec perform id handlers args =
 (* The fixtures run just one job. We trim at every possible wait, whether or
    not that call reaches pause. No timing or queueing is simulated here. *)
 let foreign (b : Core.binding) _ args =
-  match (b.id.owner, b.name, args) with
+  match (Option.map Common.Module_id.key b.id.owner, b.name, args) with
   | Some "Task", "schedule", [ job ] -> apply [] job []
   | Some "Task", "pause", [ answer ] -> answer
   | _ -> failwith ("unsupported foreign function " ^ b.name)

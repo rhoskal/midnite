@@ -1,0 +1,32 @@
+## Commands that take a single operand.
+module Arguments exposing
+    ( Error(..)
+    , parse
+    )
+
+import Table
+
+
+type Error =
+    | ExpectedCommand
+    | UnknownCommand(String)
+    | ExpectedOneOperand(String)
+
+
+## Use the first matching command's constructor. Keep the operand verbatim.
+fun parse(
+    words : List<String>,
+    ~commands : List<Pair<String, (String) -> a>>
+) : Result<a, Error> =
+    match words with
+    | [] -> Err(ExpectedCommand)
+    | name :: rest ->
+        match Table.lookup(commands, ~name) with
+        | None -> Err(UnknownCommand(name))
+        | Some(make) ->
+            match rest with
+            | [operand] -> Ok(make(operand))
+            | _ -> Err(ExpectedOneOperand(name))
+            end
+        end
+    end

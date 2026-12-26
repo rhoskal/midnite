@@ -9,9 +9,7 @@ let other = "/work/src/Other.nite"
 let caller = "import Geometry.Shape as Shape\nmain = 1 + Shape.area"
 let area value = "module Geometry.Shape exposing (area)\narea = " ^ value
 let client = ClientCapabilities.create ()
-
-let files : Frontend.Loader.files =
-  { read = (fun _ -> Error "not found"); list = (fun _ -> []) }
+let files = Frontend.Loader.empty
 
 (* Deliver notifications, expire a debounce and complete a check independently.
    In particular the next input can arrive before a worker result is accepted. *)
@@ -211,7 +209,7 @@ let test_watched () =
     [ (main, 1) ]
     (finish s (run ~files:{ files with list } (job s)));
   watched s Changed shape;
-  let readable = { Frontend.Loader.list; read = (fun _ -> Ok (area "1")) } in
+  let readable = { files with list; read = (fun _ -> Ok (area "1")) } in
   publications "retry failed read"
     [ (main, 0) ]
     (finish s (run ~files:readable (job s)));
@@ -305,7 +303,11 @@ let test_cancel () =
 
 let test_checker_failure () =
   let files : Frontend.Loader.files =
-    { list = (fun _ -> [ "Bad.nite" ]); read = (fun _ -> raise Exit) }
+    {
+      files with
+      list = (fun _ -> [ "Bad.nite" ]);
+      read = (fun _ -> raise Exit);
+    }
   in
   let s = session () in
   open_ s main "import Bad\nmain = Bad.value";

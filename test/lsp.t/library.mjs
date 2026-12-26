@@ -209,7 +209,7 @@ try {
     notify("initialized", {});
     const { registrations } = await serverRequest("client/registerCapability", null);
     const patterns = registrations[0].registerOptions.watchers.map(w => w.globPattern);
-    assert.deepEqual(patterns, ["**/*.nite", "**/*.nite.inc"]);
+    assert.deepEqual(patterns, ["**/*.nite", "**/midnite.toml", "**/*.nite.inc"]);
     const watched = (uri, type) => notify("workspace/didChangeWatchedFiles", {
       changes: [{ uri, type }],
     });

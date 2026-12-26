@@ -9,7 +9,8 @@ type site = {
   shorthand : Location.t option;
 }
 
-type declaration = { clients : string option; editable : bool }
+type permission = Editable | Fixed | Package_api
+type declaration = { clients : Module_id.t option; permission : permission }
 
 type t = {
   sites : site list;
@@ -17,7 +18,7 @@ type t = {
   predicates : Location.t list;
 }
 
-let local = { clients = None; editable = true }
+let local = { clients = None; permission = Editable }
 
 let collect ~physical files =
   let sites = ref [] and declarations = Hashtbl.create 64 in
@@ -63,8 +64,12 @@ let collect ~physical files =
       let declare ?(editable = true) public (name : string Ast.located) =
         let at = physical name.location in
         let clients = if public && not file.standard then file.name else None in
-        let editable = editable && not (file.standard && public) in
-        Hashtbl.replace declarations at { clients; editable };
+        let permission =
+          if (not editable) || (file.standard && public) then Fixed
+          else if file.package_export && public then Package_api
+          else Editable
+        in
+        Hashtbl.replace declarations at { clients; permission };
         sites :=
           { at; name = name.node; definition = at; shorthand = None } :: !sites
       in

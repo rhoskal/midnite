@@ -26,10 +26,19 @@
     same import. Application modules still resolve imports in the application
     alone, even when reached from a test.
 
+    A project with a [midnite.toml] can also select dependency modules from its
+    local {!Workspace}. Each module keeps the import scope of its own package.
+    Only files under the entry project's [test/] tree see its test dependencies.
+    A package with [src/] keeps its production modules there. A directory called
+    [src] or [test] with no enclosing project manifest can have a manifest of
+    its own; its modules have the same owner as when imported. Module keys
+    include the owner even for private modules of dependencies; the parsed names
+    and locations still describe the source.
+
     An import can give its module another name with [as]. The loader checks what
     a name has to be without knowing any type: not the name the module has, not
     one that an earlier import of the file gave, and not the name of a module of
-    the program or of the standard library.
+    the same package or of the standard library.
 
     A module with one of the {!reserved} names is a module of the standard
     library, which is given as text and not looked for in any directory. A name
@@ -53,9 +62,28 @@ type files = {
   list : string -> string list;
       (** The names of the files in a directory, spelled as the file system has
           them. A directory that cannot be read has none. *)
+  workspace : workspace option;
+      (** Without workspace access only ordinary imports are available. *)
 }
-(** How the loader reaches the file system. Tests pass functions over a table
-    held in memory. *)
+
+and workspace = {
+  locate : string -> string option;
+      (** Given the exact path to a possible manifest, return its absolute
+          project directory if present. Do not search parent directories. *)
+  files : files;
+      (** Physical file operations for manifest-directed lookups, distinct from
+          the ordinary source tree's link policy. *)
+}
+
+val empty : files
+(** No files, directories or workspace. *)
+
+val map_files :
+  ?locate:((string -> string option) -> string -> string option) ->
+  (files -> files) ->
+  files ->
+  files
+(** Apply an overlay or input recorder to both ordinary and workspace files. *)
 
 type origin =
   | Standard
@@ -69,14 +97,20 @@ type file = {
       (** Where the file is, as diagnostics name it: from the directory that
           holds the program, and written the way the entry's own path was given.
           A file of the standard library is at {!standard_path}. *)
-  name : string option;
-      (** The module's name, dots included, or [None] for a script. *)
+  name : Module_id.t option;
+      (** The defining module, including its package even for the entry. [None]
+          for a script, which can still have a [package] for imports. *)
   origin : origin;  (** The tree that supplied this file. *)
+  package : Workspace.t option;  (** The declaring package, if any. *)
   program : Ast.program;
       (** What the file says, with its default imports in front of the ones it
           writes. *)
 }
 (** A file of the program, parsed. *)
+
+val import_name : file -> string -> Module_id.t
+(** [import_name file spelling] gives the program-wide key of an import in
+    [file], before any [as] alias. *)
 
 val extension : string
 (** The extension of a Midnite source file, with its dot. *)
@@ -137,6 +171,29 @@ val standard_path : string -> string
 val standard_source : library:(string * string) list -> string -> string option
 (** [standard_source ~library path] is the text of the module of [library] whose
     file is at [path], as {!standard_path} names it. *)
+
+type package = private { root : Workspace.t; files : file list }
+(** A single graph rooted at every module listed in [exposes]. The last file is
+    an in-memory client with just those imports, not a source to publish. *)
+
+val load_package :
+  library:(string * string) list ->
+  workspace:workspace ->
+  directory:string ->
+  (package, Diagnostics.t) result
+(** Load all the exports of the package in the given project directory,
+    including those no other export imports. Only read from [workspace.files],
+    never load test dependencies and never run package code. *)
+
+val load_selected :
+  library:(string * string) list ->
+  files:files ->
+  root:Workspace.source ->
+  dependencies:Workspace.source list ->
+  (package, Diagnostics.t) result
+(** As [load_package], with the caller's graph from {!Workspace.bind}. [files]
+    must serve only the selected snapshot. No manifest is opened or workspace
+    catalogue consulted. *)
 
 val load_parsed :
   library:(string * string) list ->

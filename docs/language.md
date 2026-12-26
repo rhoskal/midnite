@@ -88,14 +88,16 @@ ordinary comments or strings. In `Span.parse`, select `Span` to find uses of
 that file's alias or `parse` to find uses of the function. Open the project
 root in your editor to include unopened callers in the same source and test trees
 as [the formatter](#formatting-source-files). Otherwise the server can only
-show references it can check from open files and their imports.
+show references it can check from open files and their imports. The search
+doesn't cover other packages in a workspace.
 
 **Rename** checks the proposed change before offering edits. For example,
 renaming a local `width` to `size` turns the shorthand `~width` into
 `~width = size` without changing the function's parameter. If the search is
 incomplete, a caller fails to check or a name would refer to something else,
-the server declines the rename. It doesn't rename modules, the `main` entry
-or public standard-library names.
+the server declines the rename. It doesn't rename modules, the `main` entry,
+public standard-library names or declarations that form a package's public
+API. You can still rename a local import alias or a private helper.
 
 Editors that support versioned edits can also offer **Quick Fixes** for lint
 warnings. Replace an unused positional parameter with `_`, or add `?` to a
@@ -953,6 +955,48 @@ ordinary files such as a README can stay. `init` refuses existing `src` or
 `test` entries, visible `.nite` files and other visible subdirectories.
 Adding `src/` could hide existing modules from [test discovery](#test-imports-and-effects).
 
+### Local packages (experimental)
+
+Scripts and projects need no manifest. To try packages from one checkout,
+put `midnite.toml` beside `src/` and `test/`. The [workspace example](packages.md#the-local-manifest-trial)
+shows how to expose modules, select them from a direct dependency and make
+test helpers available only under `test/`. The CLI and editor read the local
+files without installing or fetching anything. There is no registry lookup.
+If a package has `src/`, put its production modules there. A script without
+a module header can still sit beside `src/`. Don't list a project's `src/`
+or `test/` as a second package.
+
+A dependency has a scoped name like `garden/rows`. You still write
+`import Table`. If two dependencies expose `Table`, select just one, or give one
+dependency a `prefix` such as `Other` and write `import Other.Table as T`.
+`as` alone can't choose a supplier. Private modules with the same name in
+different packages are distinct. So are types declared by different packages,
+even if both have the same name and fields. A prefix distinguishes the
+imports; it doesn't convert the values.
+
+A workspace can distinguish [two sources for the same scoped name](packages.md#same-name-different-authorities),
+such as `company:garden/stack` and `public:garden/stack`. They are different
+packages. Use the full names in the catalogue and when selecting from those
+sources. The packages themselves still declare `name = "garden/stack"`.
+Names without a source stay at the importing package's source. These local
+labels don't authenticate publishers.
+
+An exposed module can use internal helpers, but its public signatures can't
+mention a type, effect or constraint from an internal module. This includes
+inferred signatures. Expose the defining module or change the public API.
+
+- `midnite package check [DIR]` checks every module in `exposes` and its
+  imports, starting in the current directory if you omit `DIR`. It doesn't
+  run code or check the test suites.
+- `midnite package diff OLD NEW` checks two local package directories with
+  the same authority and scoped name. It reports breaks, changes needing
+  review and additions. It follows public signatures into dependencies: a returned type
+  can lose `Eq` even if the function returning it hasn't changed.
+  The [version suggestions](packages.md#comparing-two-local-releases)
+  assume a stable API. A successful comparison exits successfully even when
+  it finds a break. It can't establish that behaviour stayed the same or
+  that two libraries can still [share a dependency](packages.md#one-stack-or-two).
+
 ### Files and modules
 
 A module is one file with a header. Save this as `Geometry/Shape.nite`:
@@ -1014,8 +1058,8 @@ in each file that names it unless it's [in scope by default](#names-in-scope-wit
 
 - `import Geometry.Shape` gives `Geometry.Shape.area`, not `Shape.area`.
   An `as S` replaces the full name in that file. The alias must be a fresh
-  single capitalised name, not the name of any module in the program or
-  standard library, even one the file doesn't import.
+  single capitalised name, not the name of another import or any module in
+  the same package or standard library, even one the file doesn't import.
 - `exposing` on an import **adds** unqualified names. In the example both
   `S.Rectangle` and `Rectangle` work. A type followed by `(..)` brings all
   its constructors. A constructor can't be listed separately.
@@ -2071,8 +2115,9 @@ midnite docs --library --format markdown -o library
 
 `midnite docs` requires an output directory and a module with a header,
 or `--library`. It checks the program and all example types before writing
-anything. It doesn't run the examples. A module gets a page, as does each
-reachable program module. Library pages are generated separately.
+anything. It doesn't run the examples. The named module gets a page, as
+does each reachable program module except dependencies and internal helpers
+of packages. Library pages are generated separately.
 
 Pages sit beside the index (`Geometry.Shape.html`, not a subdirectory).
 Names can't collide with `index` or each other ignoring case. Pages show
@@ -2120,12 +2165,13 @@ the backend's maximum length for a `String` or `Bytes` value.
 
 ## JavaScript output
 
-`midnite build report.nite` writes ES modules beside their sources. With
-`-o out/app.mjs` the entry goes there and imported modules go under `out`
-by module path, such as `out/Geometry/Shape.mjs`. Used library modules go
-under `midnite/`. Keep these files together. Output paths mustn't collide,
-even ignoring case. A build doesn't include the `run` launcher or its host
-handlers.
+`midnite build report.nite` writes the project's ES modules beside their
+sources. With `-o out/app.mjs` the entry goes there and imported modules go
+under `out` by module path, such as `out/Geometry/Shape.mjs`. Standard modules
+go under `midnite/` and package dependencies under `midnite-packages/`, not
+in the dependencies' source trees. Keep these files together. Output paths
+mustn't collide, even ignoring case. A build doesn't include the `run`
+launcher or its host handlers.
 
 A script exports its top-level declarations. A module exports the values,
 functions, constructors and operations its header makes public. An exported

@@ -31,7 +31,7 @@ should also be the easiest to change and test.
   check which claim wins and what happens when the caller goes away.
 
 [Language reference](docs/language.md) · [Standard library](docs/library/index.md) ·
-[Design notes](docs/decisions.md)
+[Design notes](docs/decisions.md) · [Package research conclusions](docs/package-conclusions.md)
 
 ## Development setup
 
@@ -43,7 +43,8 @@ and runs programs with Node.js.
    and all build and test dependencies. No opam switch is needed.
 2. Build the compiler with `just build` and run the tests with `just test`.
    The [native loop experiment](docs/compiler.md#native-code) uses Dune's C
-   compiler (Clang or GCC).
+   compiler (Clang or GCC). The [private package experiment](docs/packages.md#a-company-only-installation)
+   uses Python with TUF and Freezegun for tests only.
 
 The shell puts the built `midnite` on your `PATH`. From the repository
 root, use `just run` in place of `midnite` to rebuild as needed. See the

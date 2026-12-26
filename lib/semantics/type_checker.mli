@@ -36,10 +36,9 @@
       file being checked would write them: [Shape] if the file declares it or
       lists it in an import, and otherwise [Shape.Shape], with the name that the
       file calls the module. A name of a module that the file does not import
-      has the module's own name in front. So what a message shows can be written
-      in that file once the module is imported, and two types never look alike:
-      {!Frontend.Loader} makes sure that no file calls a module what another
-      module of the program is named.
+      has the module's own name in front, including the package for a
+      dependency. {!Frontend.Loader} checks aliases within each package so that
+      two types never look alike.
     - The [main] of a module belongs to its file: no other module can use it.
     - An import that a file has by default, which {!Frontend.Loader} puts in
       front of the ones it writes, is an import like any other, except that a
@@ -232,9 +231,11 @@ type type_declaration = {
 (** A [type] declaration of the program. *)
 
 type import = {
+  identity : Module_id.t;
+      (** The defining module, before prefixes and aliases. *)
   module_name : string;
-      (** The module that the file imports, by default or because it says so:
-          its own name, with its dots if it has any. *)
+      (** The name in the import, including any prefix selected by the package.
+      *)
   called : string;
       (** What the file calls the module, and writes in front of a name of it:
           the name that [as] gives it, and otherwise the module's own. *)
@@ -287,9 +288,12 @@ type checked = {
   syntax : Ast.program option;
       (** The input with its original declaration and import sites. Only the
           synthetic file made from doc examples has no syntax of its own. *)
-  name : string option;
-      (** The name of the module, or [None] for a file without a header. *)
+  name : Module_id.t option;
+      (** The defining module, or [None] for a file without a header. *)
   standard : bool;  (** Whether it is a file of the standard library. *)
+  package_export : bool;
+      (** Whether the package exposes this module to other packages. Distinct
+          from which declarations the module exposes to its own clients. *)
   imports : import list;
       (** One for each module, the ones the file has by default first and then
           in the order the file writes them. *)
@@ -408,6 +412,8 @@ val test_id : test -> string
 (** The fully qualified Midnite name, for selection and diagnostics. *)
 
 type program = {
+  root : Package_id.t option;
+      (** Package of the entry, including for a script within a package. *)
   modules : checked list;
       (** The files of the program, each after the modules it imports. The entry
           is the last. *)
@@ -454,6 +460,20 @@ val check_program :
     must name a pure [fun] taking no arguments and returning the standard
     [Test.Check] of a concrete type. This follows ordinary inference and does
     not change what any import exposes. *)
+
+val dependency : program -> checked -> bool
+(** Whether this file belongs to a package other than the entry's. *)
+
+val is_internal : program -> string -> bool
+(** Whether a named module of the entry package is internal to it. *)
+
+val check_package :
+  library:(string * string) list ->
+  Loader.package ->
+  (Contract.t, Diagnostics.t) result
+(** Check every exposed module and capture the package's client contract.
+    Ordinary {!check_program} applies the same visibility check to each public
+    module it reaches, without loading unrelated exports. *)
 
 val builtin_type_names : string list
 (** Types available without a declaration or import, even in the library. *)

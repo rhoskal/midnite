@@ -26,6 +26,7 @@ let checked_program ?(library = Standard_library.modules) ?runs files =
       (Loader.load ~library
          ~files:
            {
+             workspace = None;
              read =
                (fun path ->
                  Option.to_result ~none:"No such file or directory"
@@ -224,7 +225,8 @@ let library_modules () =
     (List.sort compare (List.map fst Standard_library.modules))
     (List.sort compare
        (List.filter_map
-          (fun (file : Type_checker.checked) -> file.name)
+          (fun (file : Type_checker.checked) ->
+            Option.map Common.Module_id.key file.name)
           modules));
   modules
 
@@ -234,7 +236,7 @@ let test_foreign_functions_have_code () =
       (fun (file : Type_checker.checked) ->
         List.map
           (fun (foreign : Ast.foreign_decl) ->
-            Option.get file.name ^ "." ^ foreign.name.node)
+            Common.Module_id.member (Option.get file.name) foreign.name.node)
           file.foreign)
       (library_modules ())
   in
@@ -249,7 +251,7 @@ let test_host_answers () =
       (fun (file : Type_checker.checked) ->
         List.map
           (fun (group : Ast.effect_decl) ->
-            ( Option.get file.name ^ "." ^ group.name.node,
+            ( Common.Module_id.member (Option.get file.name) group.name.node,
               List.map
                 (fun (op : Ast.operation) -> op.name.node)
                 group.operations ))

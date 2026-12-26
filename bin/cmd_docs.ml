@@ -27,9 +27,20 @@ let run file library output format : (unit, string) result =
   in
   (* The pages of a program, once every example on them has passed the type
      checker: a reference shows no call that the function no longer takes. *)
-  let documented program pages =
+  let documented (program : Semantics.Type_checker.program) pages =
     Result.map
-      (fun (_ : Semantics.Type_checker.examples list) -> pages)
+      (fun (_ : Semantics.Type_checker.examples list) ->
+        (* Check the examples in internal helpers too, but don't publish a
+           page for each one just because the public module uses it. *)
+        let entry =
+          Option.map Common.Module_id.name
+            (List.hd (List.rev program.modules)).name
+        in
+        List.filter
+          (fun (page : Docs.Reference.page) ->
+            Some page.name = entry
+            || not (Semantics.Type_checker.is_internal program page.name))
+          pages)
       (Docs.Reference.check_examples ~library:Standard_library.modules program
          pages)
   in
@@ -83,9 +94,10 @@ let cmd =
       `S Manpage.s_description;
       `P
         "Writes a page for the module in $(i,FILE) and one for every module of \
-         the program that it reaches through its imports, and an index that \
-         lists them. A page shows what the module exposes: each declaration \
-         with its types, and the doc comment above it.";
+         the program that it reaches through its imports, omitting \
+         dependencies and internal helpers of packages. An index lists the \
+         pages. A page shows what the module exposes: each declaration with \
+         its types, and the doc comment above it.";
       `P
         "With $(b,--library) and no $(i,FILE), writes the reference of the \
          standard library that this compiler has.";

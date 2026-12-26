@@ -21,7 +21,11 @@ let check path =
     try Array.to_list (Sys.readdir path) with Sys_error _ -> []
   in
   let source = match read path with Ok text -> text | Error e -> fail e in
-  let files = get (Loader.load ~library ~path ~source ~files:{ read; list }) in
+  let files =
+    get
+      (Loader.load ~library ~path ~source
+         ~files:{ read; list; workspace = None })
+  in
   let program = get (Type_checker.check_program ~library files) in
   List.hd (List.rev program.modules)
 
@@ -52,7 +56,7 @@ let printer () =
   fun ty -> Type_checker.string_of_ty (show ty)
 
 let qualified owner name =
-  match owner with Some owner -> owner ^ "." ^ name | None -> name
+  match owner with Some owner -> Module_id.member owner name | None -> name
 
 let evidence id = Printf.sprintf "#%d" id
 

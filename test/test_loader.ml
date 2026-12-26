@@ -16,6 +16,7 @@ let files_in ?(reads = ref []) directory (texts : (string * string) list) :
     if directory = "." then name else Filename.concat directory name
   in
   {
+    workspace = None;
     read =
       (fun path ->
         reads := path :: !reads;
@@ -70,7 +71,9 @@ let load ?reads ?(directory = ".") ?typed ?(library = Standard_library.modules)
 (* A file as the tests write it: "path" for a script and "path=Name" for a
    module. *)
 let described (file : Loader.file) =
-  match file.name with None -> file.path | Some name -> file.path ^ "=" ^ name
+  match file.name with
+  | None -> file.path
+  | Some id -> file.path ^ "=" ^ Common.Module_id.key id
 
 (* The files of a program in the order they are loaded, without the ones of
    the standard library. *)
@@ -226,7 +229,7 @@ let test_library_files_import_what_they_say () =
     (fun (file : Loader.file) ->
       if file.origin = Standard then
         check (list string) file.path
-          (match file.name with
+          (match Option.map Common.Module_id.key file.name with
           | Some "List" ->
               [
                 "Char";
@@ -309,7 +312,8 @@ let test_library_declares_foreign_functions () =
     let file =
       List.find
         (fun (file : Loader.file) ->
-          file.origin = Standard && file.name = Some name)
+          file.origin = Standard
+          && file.name = Some (Common.Module_id.make name))
         (loaded "main.nite" [ ("main.nite", "main = 1") ])
     in
     List.map
@@ -373,10 +377,12 @@ let test_programs_are_kept () =
       (load "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ])
   with
   | Ok [ shape; main ] ->
-      check (option string) "the module" (Some "Shape") shape.name;
+      check (option string) "the module" (Some "Shape")
+        (Option.map Common.Module_id.key shape.name);
       check int "its declarations" 1 (List.length shape.program.declarations);
       check bool "its header" true (Option.is_some shape.program.header);
-      check (option string) "the script" None main.name;
+      check (option string) "the script" None
+        (Option.map Common.Module_id.key main.name);
       check int "the imports it writes" 1
         (List.length
            (List.filter

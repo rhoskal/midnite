@@ -6,9 +6,7 @@ open Refactor
 let main = "/project/src/Main.nite"
 let api = "/project/src/Geometry/Shape.nite"
 let library = Standard_library.modules
-
-let files : Loader.files =
-  { read = (fun _ -> Error "not found"); list = (fun _ -> []) }
+let files = Loader.empty
 
 let project root =
   check string "project" "/project" root;
@@ -306,6 +304,33 @@ let test_project_scope () =
      ## ```\n\
      x = 1" (fun t offset -> rejected t offset "y")
 
+let test_package_api () =
+  let workspace = Loader.{ locate = (fun _ -> None); files = empty } in
+  let files = { files with workspace = Some workspace } in
+  let manifest exposes =
+    [
+      ("/project/midnite.toml", "[package]\nname='team/lib'\nexposes=" ^ exposes);
+    ]
+  in
+  let public = manifest "['Geometry.Shape']" in
+  let test ~unsaved marked run =
+    inspect ~files ~unsaved ~path:api ~project marked run
+  in
+  let predicate =
+    "module Geometry.Shape exposing (valid)\nfun $valid(n) = n > 0"
+  in
+  test ~unsaved:public predicate (fun t offset ->
+      rejected t offset "valid?";
+      check int "no partial suffix fix" 0
+        (List.length (fixes t { start = offset; stop = offset })));
+  test ~unsaved:public
+    "module Geometry.Shape exposing (box)\nfun box(~$size) = size"
+    (fun t offset -> rejected t offset "width");
+  test ~unsaved:(manifest "[]") predicate (fun t offset ->
+      check string "exposed only to this package"
+        "module Geometry.Shape exposing (valid?)\nfun valid?(n) = n > 0"
+        (renamed t offset "valid?" api))
+
 let test_implicit () =
   let source =
     "fun smaller(x : a, y : a) : a where a : Comparable = if x < y then x else y\n\
@@ -337,7 +362,7 @@ let test_inputs () =
     | "/project/src/Geometry" -> [ "Shape.nite" ]
     | _ -> []
   in
-  inspect ~files:{ read; list }
+  inspect ~files:{ files with read; list }
     "import Geometry.Shape as S\nfun wrap($arg) = S.double(arg)\nmain = wrap(0)"
     (fun t offset ->
       check string "captured"
@@ -361,6 +386,7 @@ let () =
           test "types, constructors and operations" test_namespaces;
           test "aliases and completeness" test_clients;
           test "project coverage and invalid inputs" test_project_scope;
+          test "package API and internal modules" test_package_api;
           test "implicit constraint references" test_implicit;
           test "captured sources" test_inputs;
         ] );

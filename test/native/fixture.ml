@@ -7,10 +7,7 @@ let get = function
 
 let definition ~path ~source name =
   let library = Standard_library.modules in
-  let files =
-    { Loader.read = (fun _ -> Error "missing"); list = (fun _ -> []) }
-  in
-  let files = get (Loader.load ~library ~path ~source ~files) in
+  let files = get (Loader.load ~library ~path ~source ~files:Loader.empty) in
   let program = get (Type_checker.check_program ~library files) in
   let entry = List.hd (List.rev program.modules) in
   let fn = List.find (fun d -> (Ast.decl_name d).node = name) entry.functions in

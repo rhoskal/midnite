@@ -1,0 +1,17 @@
+module TransferTest exposing
+    ( keep_top
+    )
+
+import Legacy.Stack as Old
+import Stack
+import Test
+import Transfer
+
+
+fun keep_top() =
+    Old.empty()
+    |> Old.push("first")
+    |> Old.push("last")
+    |> Transfer.migrate()
+    |> Stack.to_list()
+    |> Test.equal(~expected = ["last", "first"])

@@ -1,0 +1,31 @@
+module HexTest exposing
+    ( invalid
+    , round_trip
+    )
+
+import Hex
+import Support.Fuzz as Fuzz
+import Support.Table as Cases
+import Test
+
+
+fun invalid() =
+    Cases.each(
+        ["0", "12g0", "12 3", "0x00"],
+        fn (text) -> Test.equal(Hex.decode(text), ~expected = None)
+    )
+
+
+fun round_trip() =
+    let
+        fun generate() =
+            [Fuzz.int() mod 256, Fuzz.int() mod 256, Fuzz.int() mod 256]
+
+        fun check(octets) =
+            match Bytes.from_list(octets) with
+            | None -> Test.Fail("expected three bytes")
+            | Some(bytes) ->
+                Test.equal(Hex.decode(Hex.encode(bytes)), ~expected = Some(bytes))
+            end
+    in
+    Fuzz.check(generate, check, ~seed = 42, ~count = 100)

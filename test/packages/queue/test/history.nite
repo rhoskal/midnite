@@ -1,0 +1,27 @@
+import Queue
+
+
+type Comparison = Comparison(items : List<Int>, logical : Bool, structural : Bool)
+
+
+fun compare() =
+    let
+        fun fill(queue) =
+            queue
+            |> Queue.enqueue(1)
+            |> Queue.enqueue(2)
+
+        direct = fill(Queue.empty())
+        longer = fill(Queue.enqueue(Queue.empty(), 0))
+        Some(Pair(_, rest)) <- Queue.dequeue(longer)
+    in
+    Some(
+        Comparison(
+            items = Queue.to_list(rest),
+            logical = Queue.equal?(direct, rest),
+            structural = direct == rest
+        )
+    )
+
+
+main = compare()

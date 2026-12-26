@@ -1,0 +1,11 @@
+[package]
+name = "shop/transfer"
+exposes = ["Main", "Transfer"]
+
+[workspace]
+"company:garden/stack" = "legacy"
+"public:garden/stack" = "upstream"
+
+[dependencies]
+"company:garden/stack" = { modules = ["Stack"], prefix = "Legacy" }
+"public:garden/stack" = { modules = ["Stack"] }

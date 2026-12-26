@@ -13,6 +13,7 @@ let checked_program ?(library = Standard_library.modules) files =
       (Loader.load ~library
          ~files:
            {
+             workspace = None;
              read =
                (fun path ->
                  Option.to_result ~none:"No such file or directory"

@@ -1,0 +1,16 @@
+[workspace]
+"midnite/arguments" = "packages/arguments"
+"community/encoding" = "packages/encoding"
+"midnite/example" = "packages/example"
+"garden/stack" = "packages/stack"
+"garden/queue" = "packages/queue"
+"garden/queue-batch" = "packages/queue-batch"
+"community/parser" = "packages/parser"
+"shop/jobs" = "packages/jobs"
+"shop/batches" = "packages/batches"
+"tools/replicas" = "packages/replicas"
+"shop/intake" = "packages/intake"
+
+[package]
+name = "midnite/check"
+exposes = ["Support.Table", "Support.Fuzz"]

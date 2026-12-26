@@ -1,0 +1,11 @@
+module Replicas exposing
+    ( choose
+    )
+
+
+## Use the backup only when the primary has no value.
+fun choose(primary : Option<a>, backup : Option<a>) : Option<a> =
+    match primary with
+    | Some(_) -> primary
+    | None -> backup
+    end

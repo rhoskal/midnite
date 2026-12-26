@@ -3,14 +3,33 @@ open Common
 type files = {
   read : string -> (string, string) result;
   list : string -> string list;
+  workspace : workspace option;
 }
+
+and workspace = { locate : string -> string option; files : files }
+
+let empty =
+  {
+    read = (fun _ -> Error "No such file or directory");
+    list = (fun _ -> []);
+    workspace = None;
+  }
+
+let map_files ?(locate = Fun.id) f files =
+  let workspace =
+    Option.map
+      (fun w -> { locate = locate w.locate; files = f w.files })
+      files.workspace
+  in
+  { (f files) with workspace }
 
 type origin = Standard | Application | Test
 
 type file = {
   path : string;
-  name : string option;
+  name : Module_id.t option;
   origin : origin;
+  package : Workspace.t option;
   program : Ast.program;
 }
 
@@ -67,6 +86,18 @@ let reserved =
     "Tzdb";
   ]
 
+let target package origin name =
+  match package with
+  | None -> None
+  | Some package -> Workspace.resolve package ~test:(origin = Test) name
+
+let import_name (file : file) name =
+  if List.mem name reserved then Module_id.make name
+  else
+    match target file.package file.origin name with
+    | Some (supplier, original) -> Workspace.identity (Some supplier) original
+    | None -> Workspace.identity file.package name
+
 let defaults =
   [
     ("Int", []);
@@ -102,6 +133,7 @@ type entered = {
   stem : string;
   is_script : bool;
   origin : origin;
+  package : Workspace.t option;
   path : string;
 }
 
@@ -211,7 +243,7 @@ let directory_names ~list ~root directory =
   in
   relative directory []
 
-let load_parsed ~library ~entry (entry_program : Ast.program) =
+let load_from ?package ~library ~entry (entry_program : Ast.program) =
   Diagnostics.catch @@ fun () ->
   let path = entry_program.eof.filename in
   let parse path source =
@@ -221,7 +253,7 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
   in
   let listings : (string, string list) Hashtbl.t = Hashtbl.create 8 in
   (* What [directory] holds, asked for once. *)
-  let listing directory =
+  let listing entry directory =
     match Hashtbl.find_opt listings directory with
     | Some names -> names
     | None ->
@@ -233,19 +265,23 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
         Hashtbl.replace listings directory names;
         names
   in
+  let initial_listing = listing entry in
   (* The entry is parsed before anything else: its header says where the
      program is. A module with dots in its name is as many directories down
      from the directory that holds the program, and every other module is
      looked for from there. *)
   let entry_directory = Filename.dirname path in
   let entry_stem =
-    let actual = listed_as listing path in
+    let actual = listed_as initial_listing path in
     if Filename.check_suffix actual extension then
       Filename.chop_suffix actual extension
     else Filename.remove_extension actual
   in
+  let checking_exports = Option.is_some package in
   let test_root =
-    match tree entry_directory with Some (Test, root) -> Some root | _ -> None
+    match tree entry_directory with
+    | Some (Test, root) when not checking_exports -> Some root
+    | _ -> None
   in
   let directory, entry_name =
     match (entry, test_root, entry_program.header) with
@@ -254,7 +290,8 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
         (* A test entry has a known root even if its header leaves out a
            directory. A suite must be a module, not a runnable script. *)
         let names =
-          directory_names ~list:listing ~root entry_directory @ [ entry_stem ]
+          directory_names ~list:initial_listing ~root entry_directory
+          @ [ entry_stem ]
         in
         let stem = String.concat "." names in
         (match entry_program.header with
@@ -301,7 +338,8 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
         let rec above directory = function
           | [] -> directory
           | innermost :: outer ->
-              if listed_as listing directory <> innermost then misplaced ()
+              if listed_as initial_listing directory <> innermost then
+                misplaced ()
               else above (Filename.dirname directory) outer
         in
         match List.rev (parts name.node) with
@@ -322,22 +360,79 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
       relative
     else Filename.concat root relative
   in
-  let entry_origin, application =
-    match (entry, test_root) with
-    | `Standard, _ -> (Standard, directory)
-    | `File _, None -> (Application, directory)
-    | `File _, Some tests ->
-        let project = Filename.dirname tests in
-        let source =
-          if List.mem "src" (listing project) then under project "src"
-          else project
+  let tree_root =
+    Option.is_some test_root || Filename.basename directory = "src"
+  in
+  let project = if tree_root then Filename.dirname directory else directory in
+  let entry, entry_package, flat =
+    match (package, entry) with
+    | None, `File { workspace = Some access; _ } -> (
+        (* A standalone project may itself be called [src] or [test]. In
+           particular [test/Support] is both a collection of suites and the
+           source of a package. Probe only the two possible project roots. *)
+        let locate dir = access.locate (under dir Workspace.manifest) in
+        let found, flat =
+          match locate project with
+          | None when tree_root -> (locate directory, true)
+          | found -> (found, not tree_root)
         in
-        (Test, source)
+        match found with
+        | None -> (entry, None, false)
+        | Some directory ->
+            Hashtbl.clear listings;
+            let package =
+              Workspace.load ~at:(start_of_file path) ~read:access.files.read
+                ~directory ~reserved
+                ~tests:((not flat) && Option.is_some test_root)
+            in
+            (`File access.files, Some package, flat))
+    | _ -> (entry, package, false)
+  in
+  let listing = listing entry in
+  let sources project =
+    if List.mem "src" (listing project) then under project "src" else project
+  in
+  let beside_sources =
+    match entry_package with
+    | Some owner
+      when flat && List.mem "src" (listing (Workspace.directory owner)) ->
+        Some owner
+    | _ -> None
+  in
+  (match (beside_sources, entry_program.header) with
+  | Some owner, Some header ->
+      Diagnostics.fail header.module_name.location
+        ~hint:
+          (Printf.sprintf
+             "keep the module in `src/%s` or use a script without a header"
+             (module_path header.module_name.node))
+        (Printf.sprintf "package `%s` keeps its modules under `src/`"
+           (Workspace.name owner))
+  | _ -> ());
+  let entry_origin, application, test_root =
+    match (entry, test_root) with
+    | `Standard, _ -> (Standard, directory, None)
+    | `File _, None -> (Application, directory, None)
+    | `File _, Some _ when flat ->
+        (* Keep suite discovery without giving the same directory two roles
+           during lookup, or granting test imports to production sources. *)
+        let origin =
+          if Filename.check_suffix path suite_suffix then Test else Application
+        in
+        (origin, directory, None)
+    | `File _, Some _ -> (Test, sources project, test_root)
   in
   (* Whether the entry is where the program is, which is what a message can
      then call that directory. *)
   let entry_is_at_the_top = directory = entry_directory in
-  let finished : (origin * string, unit) Hashtbl.t = Hashtbl.create 16 in
+  (* A script in the source tree can be the target of an invalid import.
+     One beside src/ cannot: src/Stack.nite and the script Stack.nite are
+     different files. The in-memory client of the exports has no path either. *)
+  let occupies_path (file : entered) =
+    (not file.is_script)
+    || ((not checking_exports) && Option.is_none beside_sources)
+  in
+  let finished : (origin * Module_id.t, unit) Hashtbl.t = Hashtbl.create 16 in
   let in_order = ref [] in
   let has_no_header path (import : Ast.import) =
     let name = import.module_name.node in
@@ -408,30 +503,73 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
   in
   (* Resolve before consulting the cache. In particular, having already
      loaded a test helper must not make it available inside the application. *)
-  let resolve origin (name : string Ast.located) =
+  let resolve (importer : entered) (name : string Ast.located) =
     let relative = module_path name.node in
     let missing hint =
       Diagnostics.fail name.location ~hint
         (Printf.sprintf "there is no module named `%s`" name.node)
     in
-    let source = lookup application name.node in
-    match (origin, test_root) with
-    | Test, Some tests -> (
-        match (source, lookup tests name.node) with
-        | Ok first, Ok second -> ambiguous name first second
-        | Ok path, _ -> (Application, path)
-        | _, Ok path -> (Test, path)
-        | Error (Some hint), _ | _, Error (Some hint) -> missing hint
-        | Error None, Error None ->
+    let package = importer.package in
+    let root =
+      match package with
+      | None -> application
+      | Some owner -> sources (Workspace.directory owner)
+    in
+    let source = lookup root name.node in
+    let helper =
+      match (importer.origin, test_root) with
+      | Test, Some tests -> lookup tests name.node
+      | _ -> Error None
+    in
+    match (source, helper, target package importer.origin name.node) with
+    | Ok first, Ok second, _ -> ambiguous name first second
+    | Ok path, _, Some (supplier, _) | _, Ok path, Some (supplier, _) ->
+        Diagnostics.fail name.location
+          ~hint:
+            "set `prefix` on the dependency in `midnite.toml` and import its \
+             modules with that prefix"
+          (Printf.sprintf "both `%s` and package `%s` supply `%s`" path
+             (Workspace.name supplier) name.node)
+    | _, _, Some (supplier, original) -> (
+        let directory = sources (Workspace.directory supplier) in
+        match lookup directory original with
+        | Ok path -> (Some supplier, Application, original, path)
+        | Error (Some hint) -> missing hint
+        | Error None ->
+            missing
+              (Printf.sprintf
+                 "package `%s` exposes `%s`, but the file `%s` is missing"
+                 (Workspace.name supplier) original
+                 (under directory (module_path original))))
+    | Ok path, _, None -> (package, Application, name.node, path)
+    | _, Ok path, None -> (package, Test, name.node, path)
+    | Error (Some hint), _, None | _, Error (Some hint), None -> missing hint
+    | Error None, Error None, None -> (
+        match (package, importer.origin, test_root) with
+        | Some _, Application, _ when checking_exports && importer.is_script ->
+            missing
+              (Printf.sprintf
+                 "add `%s` or remove `%s` from `exposes` in `midnite.toml`"
+                 (under root relative) name.node)
+        | Some owner, Application, Some _
+          when Option.is_some (Workspace.resolve owner ~test:true name.node) ->
+            missing
+              (Printf.sprintf
+                 "`%s` is a test dependency; use it under `test/` or select it \
+                  in `[dependencies]` in `midnite.toml`"
+                 name.node)
+        | Some owner, _, _ ->
+            missing
+              (Printf.sprintf
+                 "add `%s` or select `%s` from a direct dependency of `%s` in \
+                  `midnite.toml`"
+                 (under root relative) name.node (Workspace.name owner))
+        | None, Test, Some tests ->
             missing
               (Printf.sprintf "a test can import `%s` or `%s`"
                  (under application relative)
-                 (under tests relative)))
-    | _ -> (
-        match source with
-        | Ok path -> (Application, path)
-        | Error (Some hint) -> missing hint
-        | Error None ->
+                 (under tests relative))
+        | _ ->
             let reason =
               match
                 (test_root, entry_program.header, String.contains name.node '.')
@@ -463,7 +601,7 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
      calls it. [entered] lists the files that are being loaded, this one
      excluded, innermost first. [imported_at] is the import that led here, and
      is absent for the entry. *)
-  let rec load_file ~entered ~imported_at ~origin ~stem ~file path
+  let rec load_file ~entered ~imported_at ~origin ~package ~stem ~file path
       (program : Ast.program) =
     let standard = origin = Standard in
     if standard then Hashtbl.replace standard_programs stem program;
@@ -505,12 +643,12 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
                name.node file);
         if List.mem (List.hd (parts name.node)) reserved && not standard then
           kept_for_the_library name;
-        if origin = Test && imported_at = None then
+        if origin = Test && Option.is_some test_root && imported_at = None then
           Result.iter
             (fun source -> ambiguous name source path)
             (lookup application stem));
     let here =
-      { stem; is_script = Option.is_none program.header; origin; path }
+      { stem; is_script = Option.is_none program.header; origin; package; path }
     in
     let entered = here :: entered in
     (* A file of the program imports some standard modules without saying so,
@@ -529,10 +667,9 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
       {
         path;
         name =
-          Option.map
-            (fun (header : Ast.header) -> header.module_name.node)
-            program.header;
+          Option.map (fun _ -> Workspace.identity package stem) program.header;
         origin;
+        package;
         program = { program with imports = by_default @ program.imports };
       }
       :: !in_order
@@ -547,12 +684,13 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
     with
     | Some _ -> closes_a_cycle ~entered ~origin:Standard name
     | None ->
-        if not (Hashtbl.mem finished (Standard, name.node)) then begin
+        let key = Module_id.make name.node in
+        if not (Hashtbl.mem finished (Standard, key)) then begin
           let path = standard_path name.node in
           load_file ~entered ~imported_at:(Some import) ~origin:Standard
-            ~stem:name.node ~file:(name.node ^ extension) path
+            ~package:None ~stem:name.node ~file:(name.node ^ extension) path
             (parse path (List.assoc name.node library));
-          Hashtbl.replace finished (Standard, name.node) ()
+          Hashtbl.replace finished (Standard, key) ()
         end
   (* Fail because the import of [name] leads back to a file that is being
      loaded. *)
@@ -684,7 +822,7 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
              (List.hd (parts name.node)))
         (Printf.sprintf "there is no module named `%s`" name.node)
     else begin
-      if importer.stem = name.node then
+      if occupies_path importer && importer.stem = name.node then
         Diagnostics.fail name.location
           ~hint:
             (Printf.sprintf
@@ -692,16 +830,19 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
                 import, and without `%s.` in front"
                (module_path name.node) name.node)
           "a file cannot import itself";
-      let origin, path = resolve importer.origin name in
+      let package, origin, stem, path = resolve importer name in
+      let key = Workspace.identity package stem in
       match
         List.find_opt
-          (fun file -> file.origin = origin && file.stem = name.node)
+          (fun file ->
+            file.origin = origin && occupies_path file
+            && Workspace.identity file.package file.stem = key)
           entered
       with
       | Some { is_script = true; path; _ } -> has_no_header path import
       | Some _ -> closes_a_cycle ~entered ~origin name
       | None ->
-          if not (Hashtbl.mem finished (origin, name.node)) then begin
+          if not (Hashtbl.mem finished (origin, key)) then begin
             let source =
               let files =
                 match entry with
@@ -715,10 +856,9 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
                     (Printf.sprintf "could not read the module `%s`: %s"
                        name.node reason)
             in
-            load_file ~entered ~imported_at:(Some import) ~origin
-              ~stem:name.node ~file:(module_path name.node) path
-              (parse path source);
-            Hashtbl.replace finished (origin, name.node) ()
+            load_file ~entered ~imported_at:(Some import) ~origin ~package ~stem
+              ~file:(module_path stem) path (parse path source);
+            Hashtbl.replace finished (origin, key) ()
           end
     end
   (* A file of the program imports the module of [import] by default, with
@@ -778,46 +918,99 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
         | ExposedUpper _ | ExposedValue _ -> ())
       import.exposing
   in
-  load_file ~entered:[] ~imported_at:None ~origin:entry_origin ~stem:entry_name
+  load_file ~entered:[] ~imported_at:None ~origin:entry_origin
+    ~package:entry_package ~stem:entry_name
     ~file:
       (* A name with dots is about the directories of the file too. *)
       (if String.contains entry_name '.' then path else entry_stem ^ extension)
     path entry_program;
   let loaded = List.rev !in_order in
-  (* Another name for a module cannot be the name of a module of the program,
-     whether the file imports that one or not: a type of it can reach the file
-     through a third module, and would be written under the same name. *)
+  (* A type can reach a file indirectly. Within a package its module name
+     must still be distinct from aliases. Indirect types from dependencies
+     already carry the defining package, not the client's import spelling. *)
   let named =
     List.filter_map
       (fun (file : file) ->
         match file.program.header with
         | Some header when file.origin <> Standard ->
-            Some (header.module_name.node, header.module_name.location)
+            Some
+              ( Workspace.identity file.package header.module_name.node,
+                header.module_name.location )
         | Some _ | None -> None)
       loaded
   in
   List.iter
     (fun (file : file) ->
+      let names =
+        List.map
+          (fun (i : Ast.import) -> (i.module_name.node, i.module_name.location))
+          file.program.imports
+      in
+      let conflict name =
+        match List.assoc_opt (Workspace.identity file.package name) named with
+        | Some at -> Some (at, "module declared here")
+        | None ->
+            Option.map
+              (fun at -> (at, "module imported here"))
+              (List.assoc_opt name names)
+      in
       List.iter
         (fun (import : Ast.import) ->
-          match import.alias with
-          | Some alias when List.mem_assoc alias.node named ->
-              Diagnostics.fail alias.location
-                ~related:
-                  [
-                    Diagnostics.related
-                      (List.assoc alias.node named)
-                      "module declared here";
-                  ]
-                ~hint:
-                  "choose another name after `as`, even if this file does not \
-                   import that module"
-                (Printf.sprintf "`%s` is the name of a module of this program"
-                   alias.node)
-          | Some _ | None -> ())
+          Option.iter
+            (fun (alias : string Ast.located) ->
+              match conflict alias.node with
+              | None -> ()
+              | Some (at, message) ->
+                  Diagnostics.fail alias.location
+                    ~related:[ Diagnostics.related at message ]
+                    ~hint:
+                      "choose another name after `as`, even if this file does \
+                       not import that module"
+                    (Printf.sprintf
+                       "`%s` is the name of a module of this program" alias.node))
+            import.alias)
         file.program.imports)
     loaded;
   loaded
+
+type package = { root : Workspace.t; files : file list }
+
+let load_exports ~library ~files select =
+  let ( let* ) = Result.bind in
+  let* root = Diagnostics.catch select in
+  let filename =
+    Filename.concat (Workspace.directory root) Workspace.manifest
+  in
+  (* Like a client that imports the whole public surface, but without a
+     generated source tree. Missing exports point at the manifest. *)
+  let* client = Parser.parse_program ~filename "main = 0" in
+  let import (name, location) : Ast.import =
+    {
+      module_name = Ast.mk location name;
+      exposing = [];
+      alias = None;
+      by_default = false;
+      location;
+    }
+  in
+  let imports = List.map import (Workspace.exports root) in
+  let* files =
+    load_from ~package:root ~library ~entry:(`File files)
+      { client with imports }
+  in
+  Ok { root; files }
+
+let load_package ~library ~(workspace : workspace) ~directory =
+  load_exports ~library ~files:workspace.files @@ fun () ->
+  let at = start_of_file (Filename.concat directory Workspace.manifest) in
+  Workspace.load ~at ~read:workspace.files.read ~directory ~reserved
+    ~tests:false
+
+let load_selected ~library ~files ~root ~dependencies =
+  load_exports ~library ~files @@ fun () ->
+  Workspace.selected ~reserved ~root ~dependencies
+
+let load_parsed ~library ~entry program = load_from ~library ~entry program
 
 let load ~library ~files ~path ~source =
   Result.bind

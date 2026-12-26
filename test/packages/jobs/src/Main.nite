@@ -1,0 +1,22 @@
+module Main exposing
+    ( main
+    , submit
+    )
+
+import Parser
+import Queue
+import Queue.Batch as Batch
+
+
+fun submit(pending, text) =
+    let
+        Some(jobs) <- Parser.batch(text, String.to_int)
+    in
+    Some(Batch.enqueue(pending, jobs))
+
+
+main =
+    Queue.empty()
+    |> Queue.enqueue(1)
+    |> submit("2, 3")
+    |> Option.map(Queue.to_list)

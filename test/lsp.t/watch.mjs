@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -15,9 +15,10 @@ await session(async ({ request, notify, serverRequest, publication }) => {
   const { registrations } = await serverRequest("client/registerCapability", null);
   assert.equal(registrations.length, 1);
   assert.equal(registrations[0].method, "workspace/didChangeWatchedFiles");
-  assert.deepEqual(registrations[0].registerOptions, { watchers: [{ globPattern: "**/*.nite" }] });
+  assert.deepEqual(registrations[0].registerOptions.watchers.map(w => w.globPattern),
+    ["**/*.nite", "**/midnite.toml"]);
 
-  const directory = mkdtempSync(join(tmpdir(), "midnite watch "));
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "midnite watch ")));
   try {
     const main = pathToFileURL(join(directory, "Main.nite")).href;
     const nested = join(directory, "Geometry", "Solid");
@@ -64,6 +65,27 @@ await session(async ({ request, notify, serverRequest, publication }) => {
     const messages = [await publication(), await publication()];
     assert.deepEqual(messages.find(p => p.uri === main), missing);
     assert.deepEqual(messages.find(p => p.uri === cube), { uri: cube, diagnostics: [] });
+
+    // A saved manifest alone can make an existing import visible, or hide
+    // it again. The client never opens either the manifest or the dependency.
+    const shapes = join(directory, "shapes");
+    mkdirSync(join(shapes, "src", "Geometry", "Solid"), { recursive: true });
+    writeFileSync(join(shapes, "src", "Geometry", "Solid", "Cube.nite"), side("3"));
+    writeFileSync(join(shapes, "midnite.toml"),
+      '[package]\nname = "art/shapes"\nworkspace = ".."\nexposes = ["Geometry.Solid.Cube"]');
+    const manifest = join(directory, "midnite.toml");
+    const select = (modules, type) => {
+      writeFileSync(manifest, '[package]\nname = "art/app"\nexposes = []\n' +
+        '[workspace]\n"art/shapes" = "shapes"\n[dependencies]\n' +
+        `"art/shapes" = { modules = ${modules} }`);
+      notify("workspace/didChangeWatchedFiles", { changes: [{ uri: pathToFileURL(manifest).href, type }] });
+    };
+    select('["Geometry.Solid.Cube"]', 1);
+    assert.deepEqual(await publication(), clean);
+    select('[]', 2);
+    const hidden = await publication();
+    assert.equal(hidden.uri, main);
+    assert.deepEqual(hidden.diagnostics[0].range, range(0, 7, 26));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

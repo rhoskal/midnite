@@ -1,0 +1,7 @@
+[package]
+name = "community/encoding"
+workspace = "../.."
+exposes = ["Hex"]
+
+[test-dependencies]
+"midnite/check" = { modules = ["Support.Fuzz", "Support.Table"] }

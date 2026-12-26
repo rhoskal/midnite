@@ -1,0 +1,51 @@
+module QueueTest exposing
+    ( different_histories
+    , first_in_first_out
+    )
+
+import Queue
+import Support.Fuzz as Fuzz
+import Test
+
+
+fun first_in_first_out() =
+    let
+        fun moves() =
+            let
+                start =
+                    Queue.empty()
+                    |> Queue.enqueue(1)
+                    |> Queue.enqueue(2)
+                Some(Pair(a, next)) <- Queue.dequeue(start)
+                Some(Pair(b, last)) <- Queue.dequeue(Queue.enqueue(next, 3))
+                Some(Pair(c, done)) <- Queue.dequeue(last)
+            in
+            Some(Pair([a, b, c], Queue.dequeue(done)))
+    in
+    Test.equal(moves(), ~expected = Some(Pair([1, 2, 3], None)))
+
+
+fun different_histories() =
+    let
+        fun generate() =
+            List.range(~from = 1, ~through = Fuzz.int() mod 32)
+            |> List.map(fn (_) -> Fuzz.int())
+
+        fun compare(items) =
+            let
+                fun fill(queue) =
+                    List.fold(items, Queue.enqueue, ~initial = queue)
+
+                direct = fill(Queue.empty())
+                longer = fill(Queue.enqueue(Queue.empty(), 0))
+            in
+            match Queue.dequeue(longer) with
+            | Some(Pair(0, rest)) ->
+                Test.equal(
+                    Pair(Queue.to_list(rest), Queue.equal?(direct, rest)),
+                    ~expected = Pair(items, True)
+                )
+            | _ -> Test.Fail("expected the oldest item")
+            end
+    in
+    Fuzz.check(generate, compare, ~seed = 37, ~count = 100)

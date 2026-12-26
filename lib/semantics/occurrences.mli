@@ -7,7 +7,7 @@ open Frontend
 
 type sources
 
-val sources : (string option * Ast.program) list -> sources
+val sources : (Module_id.t option * Ast.program) list -> sources
 (** Declaration tokens of the loaded modules, including the embedded library.
     Built only if a file asks for occurrences. *)
 
@@ -15,8 +15,14 @@ type t
 
 val disabled : t
 
-val create : sources -> string option -> Ast.program -> t
-(** Collect occurrences in one file, starting with its header and imports. *)
+val create :
+  resolve_import:(string -> Module_id.t) ->
+  sources ->
+  Module_id.t option ->
+  Ast.program ->
+  t
+(** Collect occurrences in one file, starting with its header and imports.
+    [resolve_import] maps imports to the keys used by [sources]. *)
 
 val enabled : t -> bool
 
@@ -26,10 +32,10 @@ val inside : t -> string -> Types.t -> t
 
 type target =
   | Binding of Location.t
-  | Module of string
-  | Member of string option
-  | Constructor of string option
-  | Field of string option * string
+  | Module of Module_id.t
+  | Member of Module_id.t option
+  | Constructor of Module_id.t option
+  | Field of Module_id.t option * string
   | Parameter of Location.t
       (** [None] means the current file. Members and constructors have separate
           namespaces. A field belongs to a particular constructor, a parameter
@@ -59,11 +65,11 @@ val declare : ?typ:Types.t -> t -> string Ast.located -> unit
 (** A binding at its own token. An underscore declares nothing. *)
 
 val declared_parameters :
-  t -> from:string option -> string -> Ast.param list option
+  t -> from:Module_id.t option -> string -> Ast.param list option
 (** The parameters of a top-level function from its declaring module, or the
     current file for [None]. *)
 
-val constructor_at : t -> from:string option -> string -> Location.t option
+val constructor_at : t -> from:Module_id.t option -> string -> Location.t option
 (** The constructor token in its declaring module. Qualified and bare names lead
     to the same token. Built-in constructors have none. *)
 
