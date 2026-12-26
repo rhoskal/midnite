@@ -59,8 +59,10 @@ let quantified supply spelling =
   let name = { spelling; declared_by = None } in
   Variable (ref (Quantified (Some name, parameter supply [])))
 
+let operations = function Comparable -> [ Comparable; Eq ] | need -> [ need ]
+
 let covers held need =
-  List.mem need held || (need = Eq && List.mem Comparable held)
+  List.exists (fun promise -> List.mem need (operations promise)) held
 
 let including held need =
   if covers held need then held

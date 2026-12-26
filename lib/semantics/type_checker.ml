@@ -391,7 +391,7 @@ type env = {
   inside : string list;  (** The declarations around, innermost first. *)
   waiting : waiting list ref;
       (** What is waiting for a type to be known, most recent first. *)
-  example_equalities : (Ast.expr * Types.t) list ref;
+  example_equalities : (Ast.expr * (Types.t * Evidence.use)) list ref;
       (** The operands of an example's outer [==] become separate functions.
           Keep their common type in the names of the example for reporting. *)
 }
@@ -4783,15 +4783,16 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
             written_in = env.inside;
           }
           :: !(env.waiting);
-      if rule = Ordering then
-        let evidence =
-          Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside
-            whole.location (Ordering left_type)
-        in
-        Core.order env.core whole evidence
-      else if op = Eq && Option.is_some env.modules.example_of then
+      let need : Types.need = if rule = Ordering then Comparable else Eq in
+      let evidence =
+        Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside
+          whole.location
+          (Comparison (left_type, need))
+      in
+      Core.compare_with env.core whole evidence;
+      if op = Eq && Option.is_some env.modules.example_of then
         env.example_equalities :=
-          (whole, left_type) :: !(env.example_equalities);
+          (whole, (left_type, evidence)) :: !(env.example_equalities);
       Types.bool
 
 (* A call: [at] is where it is written. [piped] is the value before the [|>]
@@ -7444,13 +7445,16 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       (List.mapi (fun i x -> (i, x)) program.implementations)
   in
   let derived, _ =
-    Equality.derive empty.instances program.types ~scheme:(fun name ->
-        (Names.find name empty.constructors).scheme)
+    Equality.derive ~evidence:empty.evidence empty.instances program.types
+      ~scheme:(fun name -> (Names.find name empty.constructors).scheme)
   in
   let empty =
     {
       empty with
-      instances = List.fold_left Evidence.add empty.instances derived;
+      instances =
+        List.fold_left
+          (fun all eq -> Evidence.add all eq.Equality.instance)
+          empty.instances derived;
     }
   in
   List.iter (check_order empty) implementations;
@@ -7603,6 +7607,12 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
           mentions)
       mentions implementations
   in
+  let mentions =
+    List.fold_left
+      (fun mentions eq ->
+        Names.add eq.Equality.instance.provider Name_set.empty mentions)
+      mentions derived
+  in
   let dependencies = ref mentions in
   let mention owner provider =
     let previous = Names.find owner !dependencies in
@@ -7617,7 +7627,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
   let local =
     List.map (fun (decl, instance, _) -> (decl, instance)) implementations
   in
-  (env, values, evidence, local, derived)
+  (env, values, evidence, local, List.map (Equality.resolve evidence) derived)
 
 (* What the rest of the compiler sees. *)
 
@@ -7687,6 +7697,7 @@ type checked = {
   effect_declarations : Ast.effect_decl list;
   capabilities : Ast.capability list;
   implementations : implementation list;
+  equalities : Equality.t list;
   core : Core.t;
   foreign : Ast.foreign_decl list;
   functions : Ast.decl list;
@@ -8083,7 +8094,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     * interface option
     * (unit -> action option * printed_type list * test list) =
   let standard = file.origin = Standard and program = file.program in
-  let env, values, evidence, local, derived =
+  let env, values, evidence, local, equalities =
     check_declarations ?progress ~variables:(Types.supply ()) ~occurrences
       ~standard:library ~interfaces program
   in
@@ -8358,10 +8369,11 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
                      Option.map (fun _ -> exported i) impl.public_on)
                    (List.combine local implementations)
                  @ List.filter_map
-                     (fun (i : Evidence.instance) ->
+                     (fun eq ->
+                       let i = eq.Equality.instance in
                        if Names.mem i.head exposed_types then Some (exported i)
                        else None)
-                     derived);
+                     equalities);
               types =
                 Name_set.fold
                   (fun name types ->
@@ -8488,6 +8500,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       effect_declarations = program.effects;
       capabilities = program.capabilities;
       implementations;
+      equalities;
       core;
       foreign = program.foreign;
       functions;
@@ -8628,7 +8641,12 @@ let scope ?incomplete ~library files =
 
 type example_check =
   | Is_true of string
-  | Are_equal of { left : string; right : string; compared : ty }
+  | Are_equal of {
+      left : string;
+      right : string;
+      equal : string;
+      compared : ty;
+    }
 
 type example = { written_at : Location.t; check : example_check }
 
@@ -8750,24 +8768,26 @@ let check_examples ?(occurrences = false) ~library (program : program)
   in
   (* The function that the file of the examples has for an expression. It is
      never checked: its body has been, as an example or as a part of one. *)
-  let thunk (env : env) result name (body : Ast.expr) : Ast.decl =
+  let function_ (env : env) params result name (body : Ast.expr) =
     let name = Ast.mk body.location name in
-    Core.define ~scope:Top_level env.core name Function
-      (Function ([], pure, result));
-    Ast.mk body.location
-      (Ast.Function
-         {
-           doc = None;
-           name;
-           params = [];
-           uses = [];
-           return_type = None;
-           constraints = [];
-           body;
-         })
+    let typ = Types.Function (List.map snd params, pure, result) in
+    Core.define ~scope:Top_level env.core name Function typ;
+    let decl =
+      Ast.mk body.location
+        (Ast.Function
+           {
+             doc = None;
+             name;
+             params = List.map fst params;
+             uses = [];
+             return_type = None;
+             constraints = [];
+             body;
+           })
+    in
+    (decl, export typ)
   in
   let file checked =
-    let bool = Named ("Bool", []) in
     let each =
       List.mapi
         (fun index ((example : Ast.expr), _, (env : env), _) ->
@@ -8775,19 +8795,36 @@ let check_examples ?(occurrences = false) ~library (program : program)
           let written_at = example.location in
           match example.node with
           | Binary (Eq, first, second) ->
-              (* Check the whole expression together, but give the runner just
-                 the operands. It compares the same values it can display. *)
-              let left = numbered "left" and right = numbered "right" in
-              let ty = List.assq example !(env.example_equalities) in
-              let thunk = thunk env ty in
-              let compared = export ty in
-              ( { written_at; check = Are_equal { left; right; compared } },
-                [ (thunk left first, compared); (thunk right second, compared) ]
-              )
+              (* Test the same two values the runner can display, with the
+                 operation chosen when checking the whole expression. *)
+              let left = numbered "left"
+              and right = numbered "right"
+              and equal = numbered "equal" in
+              let ty, use = List.assq example !(env.example_equalities) in
+              let parameter text =
+                let name = Ast.mk written_at text in
+                let read = Ast.mk written_at (Ast.Var name) in
+                Core.define ~scope:Lexical env.core name Value ty;
+                Core.refer env.core read (Local name) ty Evidence.none;
+                (({ Ast.name; annotation = None; named = false }, ty), read)
+              in
+              let a, x = parameter "a" and b, y = parameter "b" in
+              let compare = Ast.mk written_at (Ast.Binary (Eq, x, y)) in
+              Core.compare_with env.core compare use;
+              Core.record env.core compare Types.bool;
+              ( {
+                  written_at;
+                  check = Are_equal { left; right; equal; compared = export ty };
+                },
+                [
+                  function_ env [] ty left first;
+                  function_ env [] ty right second;
+                  function_ env [ a; b ] Types.bool equal compare;
+                ] )
           | _ ->
               let name = numbered "example" in
               ( { written_at; check = Is_true name },
-                [ (thunk env Types.bool name example, bool) ] ))
+                [ function_ env [] Types.bool name example ] ))
         checked
     in
     let functions = List.concat_map snd each in
@@ -8834,14 +8871,14 @@ let check_examples ?(occurrences = false) ~library (program : program)
           effect_declarations = [];
           capabilities = [];
           implementations = [];
+          equalities = [];
           core;
           foreign = [];
           functions = List.map fst functions;
           values = [];
           types =
             List.map
-              (fun (decl, result) ->
-                ((Ast.decl_name decl).node, Function ([], [], result)))
+              (fun (decl, typ) -> ((Ast.decl_name decl).node, typ))
               functions;
           constraints = [];
           effect_bounds = [];

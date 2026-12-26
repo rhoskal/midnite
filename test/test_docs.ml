@@ -795,9 +795,9 @@ let test_examples_come_back () =
         [
           ( "T",
             [
-              ("T.nite:8:4", "left$1 right$1 Int");
+              ("T.nite:8:4", "left$1 right$1 equal$1 Int");
               ("T.nite:9:4", "example$2");
-              ("T.nite:15:4", "left$3 right$3 List<Option<T.Size>>");
+              ("T.nite:15:4", "left$3 right$3 equal$3 List<Option<T.Size>>");
               ("T.nite:16:4", "example$4");
             ] );
         ]
@@ -809,17 +809,20 @@ let test_examples_come_back () =
                    ( Common.Location.to_string example.written_at,
                      match example.check with
                      | Is_true name -> name
-                     | Are_equal { left; right; compared } ->
-                         Printf.sprintf "%s %s %s" left right
+                     | Are_equal { left; right; equal; compared } ->
+                         Printf.sprintf "%s %s %s %s" left right equal
                            (Type_checker.string_of_ty compared) ))
                  examples.each ))
            examples);
-      check (list string) "only the operands are compiled for an equality"
+      check (list string) "compile both operands and their equality"
         [
           "fun left$1() : Int";
+          "fun equal$1(a : Int, b : Int) : Bool";
           "fun right$1() : Int";
           "fun example$2() : Bool";
           "fun left$3() : List<Option<T.Size>>";
+          "fun equal$3(a : List<Option<T.Size>>, b : List<Option<T.Size>>) : \
+           Bool";
           "fun right$3() : List<Option<T.Size>>";
           "fun example$4() : Bool";
         ]

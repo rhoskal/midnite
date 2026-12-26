@@ -106,7 +106,8 @@ let verify (file : Type_checker.checked) =
       match arg with
       | Bound id ->
           require (Scope.mem (Evidence id) scope) "out-of-scope evidence"
-      | Primitive -> ()
+      | Primitive | Equal _ -> ()
+      | Elements item -> evidence scope item
       | Provided { arguments; _ } -> List.iter (evidence scope) arguments
       | Let (bindings, result) ->
           let bind scope (id, arg) =
@@ -329,8 +330,10 @@ let library () =
 let fixture path = checked ~path (source path)
 let evaluation = lazy (fixture "Language/Evaluation.nite")
 
-let execute () =
-  let path = Filename.concat (Sys.getcwd ()) "Language/EvaluationTest.nite" in
+let execute suite () =
+  let path =
+    Filename.concat (Sys.getcwd ()) ("Language/" ^ suite ^ "Test.nite")
+  in
   Ordered_eval.run (program ~path (source path))
 
 let examples () =
@@ -477,7 +480,9 @@ let () =
         [
           test_case "function and argument order" `Quick piping;
           test_case "execute evaluation tests with trimmed frames" `Quick
-            execute;
+            (execute "Evaluation");
+          test_case "execute equality tests with trimmed frames" `Quick
+            (execute "Equality");
           test_case "evaluation, loops, handlers and HTTP" `Quick examples;
           test_case "library and documentation examples" `Quick library;
           test_case "evidence after a wait" `Quick evidence;

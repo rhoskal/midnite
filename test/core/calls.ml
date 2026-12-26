@@ -64,6 +64,17 @@ let rec argument (arg : Evidence.argument) =
   match arg with
   | Bound id -> evidence id
   | Primitive -> "primitive"
+  | Equal ty -> (
+      "Eq "
+      ^
+      match ty with
+      | Integer -> "Int"
+      | Real -> "Float"
+      | Character -> "Char"
+      | Text -> "String"
+      | Boolean -> "Bool"
+      | Byte_sequence -> "Bytes")
+  | Elements item -> "Eq List" ^ supplied [ argument item ]
   | Provided { from_module; provider; arguments } ->
       qualified from_module provider ^ supplied (List.map argument arguments)
   | Let (bindings, result) ->

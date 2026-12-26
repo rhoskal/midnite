@@ -305,13 +305,15 @@ every definition; specialise and eliminate boxes or closures when profitable.
 Compare [Go's static dictionaries](https://github.com/golang/proposal/blob/master/design/generics-implementation-dictionaries-go1.18.md#non-monomorphisable-functions)
 with [Midnite's polymorphic recursion](decisions.md#inference-at-the-definition).
 
-One missing decision: `Eq` is checked but [doesn't get a runtime argument](../lib/semantics/evidence.ml).
-JavaScript and the test interpreter can inspect tagged values. For an unboxed
-native representation, `x == y` at an abstract type needs another way to
-find the right comparison. Try `same(x, y)` recurring on `[x]` and `[y]`:
-the next turn needs equality at a different type. Decide what the runtime
-can inspect or carry that evidence through checking **before** relying on
-the current parameter and capture lists for generic native code.
+`Eq` supplies one comparison. `Comparable` supplies the order and that
+same equality. A comparison operator uses just its own operation. A function
+call supplies everything the signature promises, even when the current
+body uses only part of it. In [the equality tests](../test/Language/EqualityTest.nite)
+`later?` recurs on `Some(x)` and `Some(y)`: the next turn needs a new
+comparison, not a new copy of `later?`. [Structural providers](../lib/semantics/equality.mli)
+work the same way. Their field comparisons can transfer control even through
+another module's type parameter. This needs no run-time inspection of the
+representation of an unknown type.
 
 ## Portable values
 
@@ -322,8 +324,7 @@ the current parameter and capture lists for generic native code.
   differences matter; binary64 alone doesn't settle them. An ordering tie
   doesn't imply [structural equality](language.md#comparing), even for two
   references to the same [reading containing `NaN`](../test/Library/OrderingTest.nite).
-  JavaScript can inspect a generic value; native code may need an equality
-  function or layout information.
+  Don't skip a comparison on the strength of sharing storage.
 - Keep [Unicode scalar semantics](decisions.md#equality-numbers-and-text).
   Check construction costs separately. Copying the whole UTF-8 prefix at
   every append in [`Json.quoted`](../stdlib/Json.nite) would copy about 20 GB

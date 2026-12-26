@@ -322,6 +322,8 @@ type checked = {
           a constraint on its one type variable. *)
   implementations : implementation list;
       (** The implementations declared by this file, in source order. *)
+  equalities : Equality.t list;
+      (** Field comparisons for each type with structural equality. *)
   core : Core.t;
       (** Resolved bindings, types, evidence, field positions and invocation
           contracts, independent of the editor's optional [occurrences]. *)
@@ -488,10 +490,14 @@ val scope :
 
 type example_check =
   | Is_true of string  (** Call the named function and check its [Bool]. *)
-  | Are_equal of { left : string; right : string; compared : ty }
-      (** For a top-level [==], call these functions once, left to right.
-          Compare their results with Midnite equality. [compared] is their
-          common type, as the example writes it. *)
+  | Are_equal of {
+      left : string;
+      right : string;
+      equal : string;
+      compared : ty;
+    }
+      (** For a top-level [==], call [left] and [right] once, in order. Use
+          [equal] to compare the results at their common type [compared]. *)
 
 type example = {
   written_at : Location.t;  (** Where it is written, in its doc comment. *)
@@ -504,9 +510,9 @@ type examples = {
   file : checked;
       (** The examples as a file of the program, for the backend to compile like
           any other: a script that nobody wrote, with the imports of an example
-          and with functions that take nothing, the ones that each {!example}
-          names. Such a name has a [$] in it, which no name of a program has. A
-          module with no examples gives a file with nothing in it. *)
+          and with the functions that each {!example} names. Such a name has a
+          [$] in it, which no name of a program has. A module with no examples
+          gives a file with nothing in it. *)
   each : example list;  (** The examples, in the order they were given. *)
   printed : printed_type list;
       (** Every declared type of the program, under the name that an example of

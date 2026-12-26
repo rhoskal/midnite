@@ -1,0 +1,72 @@
+module Language.EqualityTest exposing
+    ( changing_arguments
+    , last_field
+    , swapped
+    )
+
+import Task
+import Test
+
+
+# At successive depths the payload has type a, b, List<a>, List<b>, ...
+# Even a function is fine for p: no depth can reach one as a payload.
+type Trail<p, a, b> =
+    | Leaf(a)
+    | Step(Turn<b, a, p>)
+
+
+type Turn<x, y, p> = Next(Trail<List<p>, x, List<y>>)
+
+
+fun trail(xs : List<Int>) : Trail<() -> Int, Int, Option<Bool>> =
+    Step(Next(Step(Next(Leaf(xs)))))
+
+
+fun swapped() =
+    let
+        other = Step(Next(Leaf(Some(False))))
+    in
+    Test.equal(
+        [ trail([1]) == trail([1])
+        , trail([1]) == trail([2])
+        , trail([1]) == other
+        , List.contains?([other], ~element = Step(Next(Leaf(Some(False)))))
+        ],
+        ~expected = [True, False, False, True]
+    )
+
+
+# The suspended caller has to keep the current evidence. The next turn
+# passes different evidence, and the last closure captures it.
+fun later?(x : a, y : a, n : Int) uses Task.Concurrent : Bool where a : Eq =
+    let
+        Unit = Task.yield()
+    in
+    if n == 0 then
+        List.any?([y], fn (item) -> [Some(item)] == [Some(x)])
+    else
+        later?(Some(x), Some(y), n - 1)
+
+
+fun changing_arguments() =
+    Task.simulate(fn () -> Pair(later?(1, 2, 8), later?(3, 3, 8)))
+    |> Test.equal(~expected = Pair(False, True))
+
+
+# The last comparison can come back through another module's parameter.
+type Frame = Frame(Int, Option<Frame>)
+
+
+fun stack(n, rest) =
+    if n == 0 then
+        rest
+    else
+        stack(n - 1, Frame(n, Some(rest)))
+
+
+fun last_field() =
+    let
+        left = stack(20000, Frame(1, None))
+        right = stack(20000, Frame(2, None))
+    in
+    Test.equal(Pair(left == left, left == right), ~expected = Pair(True, False))

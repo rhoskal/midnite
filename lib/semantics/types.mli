@@ -27,9 +27,7 @@
 
 (** What can be asked of a type that is not known. *)
 type need =
-  | Eq
-      (** Two of its values can be tested for being equal. Every type has this
-          except a function type and a type that holds a function. *)
+  | Eq  (** Its values support equality and inequality tests. *)
   | Comparable
       (** Its values have an order. A type with an order has [Eq] as well. *)
   | Custom of string  (** A constraint declared in Midnite, by name. *)
@@ -126,6 +124,10 @@ val quantified : supply -> string -> t
 val rigid : supply -> level:int -> owner:string -> string -> t
 (** [rigid supply ~level ~owner name] is a new rigid variable called [name]
     introduced by [owner], with no need until {!add_need} states one. *)
+
+val operations : need -> need list
+(** The operation itself followed by the others it promises on the same type. In
+    particular [Comparable] promises an order and an independent equality. *)
 
 val covers : need list -> need -> bool
 (** [covers held need] is whether a type that is known to meet [held] meets

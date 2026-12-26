@@ -45,8 +45,19 @@ val inputs : instance -> Types.t list -> (Types.t * Types.need) list
 val requirements : instances -> Types.requirements
 (** The rules used in unification, comparisons and structural derivation. *)
 
+type primitive =
+  | Integer
+  | Real
+  | Character
+  | Text
+  | Boolean
+  | Byte_sequence
+      (** The primitive types with a built-in equality operation. *)
+
 type argument =
   | Primitive  (** The built-in ordering of numbers, characters and strings. *)
+  | Equal of primitive  (** Equality at a known primitive type. *)
+  | Elements of argument  (** List equality given the element equality. *)
   | Bound of int
       (** A parameter of an enclosing function or a local binding. *)
   | Let of (int * argument) list * argument
@@ -82,16 +93,20 @@ val scope : unit -> scope
 (** Start a function or implementation. A recursive use can refer to this scope
     before we know the function's constraints. *)
 
+val runtime : ('a * Types.need) list -> ('a * Types.need) list
+(** Expand each promised constraint to the operations a caller must supply, in
+    argument order. Used at both definitions and calls. *)
+
 val bind : pending -> scope -> (Types.t * Types.need) list -> int list
 (** Bind the generalized constraints and return the implicit parameters in
-    order. Structural equality needs no argument on the JavaScript backend. *)
+    {!runtime} order. *)
 
 type request =
   | Use of (Types.t * Types.need) list
   | Recursive of scope
-  | Ordering of Types.t
+  | Comparison of Types.t * Types.need
       (** Instantiation of a function, a call within an unfinished group, or a
-          relational operator. An unfinished function's needs are not yet known.
+          comparison operator. An unfinished function's needs are not yet known.
       *)
 
 val ask :

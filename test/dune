@@ -37,6 +37,7 @@
  (modules test_ordered ordered_eval)
  (libraries common frontend semantics docs standard_library alcotest)
  (deps
+  Language/EqualityTest.nite
   Language/Evaluation.nite
   Language/EvaluationTest.nite
   cli.t/evidence/Codec.nite

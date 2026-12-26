@@ -2145,8 +2145,9 @@ functions, constructors and operations its header makes public. An exported
 
 For `fun next(n) = n + 1`, call `next(41n)` and expect `42n`, not `42`.
 For a generic function with only `Eq` and `Comparable` constraints, the
-JavaScript export uses the built-in orders. To use an order on a declared
-type or a programmer-defined constraint, export a Midnite function with
+JavaScript export assumes ordinary structural data for `Eq` and built-in
+orders for `Comparable`. For a type with its own comparison or a
+programmer-defined constraint, export a Midnite function with
 concrete types, such as `fun sort_dates(xs : List<Date.Date>) = List.sort(xs)`.
 Leave names starting with `$` to the compiler.
 

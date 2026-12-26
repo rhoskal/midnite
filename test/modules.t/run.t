@@ -19,7 +19,8 @@ command runs.
   Report(UserId.UserId(7), [Circle(1.0), Rectangle(2.0, 3.0)], ["a circle", "a rectangle"], 9.0, True)
 
 Building writes a JavaScript module for each file. One module imports another
-by the name of its file, and exports what its header exposes.
+by the name of its file, and exports what its header exposes, including
+implicit implementations for other Midnite modules.
 
   $ mkdir out
   $ midnite build geometry/report.nite -o out/app.mjs
@@ -38,9 +39,9 @@ by the name of its file, and exports what its header exposes.
   > console.log(Shape.area(Shape.Circle(2)), app.main.$);
   > '
   Report drawing main names owner shapes
-  by main of_shapes total_area
-  Circle Rectangle area describe
-  from_int to_int
+  $eq$Drawing by main of_shapes total_area
+  $eq$Shape Circle Rectangle area describe
+  $eq$UserId from_int to_int
   12 Report
 
 The module of the entry cannot take the place of another module's.

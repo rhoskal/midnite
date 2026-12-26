@@ -8,6 +8,20 @@ type blocked = {
   lacking : Types.t;
 }
 
+type 'a provider = {
+  instance : Evidence.instance;
+  parameters : int list;
+  branches : (string * 'a) list;
+}
+
+type fields =
+  | Same
+  | Check of Evidence.argument * fields
+  | Tail of Evidence.argument
+  | Recur
+
+type t = fields provider
+
 type candidate = {
   variables : Types.t list;
   branches : (string * Types.t list) list;
@@ -44,7 +58,7 @@ let candidate ~scheme (decl : Ast.type_decl) =
   in
   { variables; branches; rule = Some rule; users = Names.empty; queued = false }
 
-let derive ~scheme instances declarations =
+let derive ~scheme ~evidence instances declarations =
   let rules = Hashtbl.create 16 and pending = Queue.create () in
   let schedule node =
     if not node.queued then begin
@@ -108,4 +122,41 @@ let derive ~scheme instances declarations =
     node.queued <- false;
     Option.iter (revise node) node.rule
   done;
-  (List.filter_map (fun node -> node.rule) nodes, List.rev !failures)
+  (* Only now bind the final requirements, in exactly the order a caller
+     supplies them. A branch requests one operation per field. *)
+  let prepare node (instance : Evidence.instance) =
+    let scope = Evidence.scope () in
+    let parameters =
+      Evidence.bind evidence scope (Evidence.inputs instance node.variables)
+    in
+    let branch (tag, parts) =
+      let needs = List.map (fun ty -> (ty, Types.Eq)) parts in
+      let use =
+        Evidence.ask evidence ~enclosing:[ scope ] ~inside:[ instance.provider ]
+          instance.declared_at (Use needs)
+      in
+      (tag, use)
+    in
+    { instance; parameters; branches = List.map branch node.branches }
+  in
+  let ready node = Option.map (prepare node) node.rule in
+  (List.filter_map ready nodes, List.rev !failures)
+
+let resolve evidence (provider : Evidence.use provider) =
+  (* Even a recursive use can change the arguments, e.g. T<List<a>>.
+     Loop locally only if every operation is passed straight through. *)
+  let self =
+    Evidence.Provided
+      {
+        from_module = None;
+        provider = provider.instance.provider;
+        arguments = List.map (fun id -> Evidence.Bound id) provider.parameters;
+      }
+  in
+  let rec fields = function
+    | [] -> Same
+    | [ last ] -> if last = self then Recur else Tail last
+    | arg :: rest -> Check (arg, fields rest)
+  in
+  let branch (tag, use) = (tag, fields (Evidence.arguments evidence use)) in
+  { provider with branches = List.map branch provider.branches }
