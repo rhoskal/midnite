@@ -552,7 +552,10 @@ bits of `n` and `m` differ. For example, `-1` and `0` differ in all 64.
 Comparisons take values of the same type. `==` and `/=` compare constructors
 and their parts recursively, including lists in element order. A type that
 can hold a function can't be compared, even if this particular value holds
-none. `NaN` is unequal to itself even inside another value.
+none. A type parameter needs equality only if comparing the fields needs
+it. For example, in `type Marked<p, a> = Here(a) | More(Marked<List<p>, a>)`,
+`a` needs `Eq` but `p` doesn't: no constructor stores a value of type `p`.
+`NaN` is unequal to itself even inside another value.
 
 `<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Float`, `Char` and
 `String` have built-in orders. Characters compare by scalar value. Strings

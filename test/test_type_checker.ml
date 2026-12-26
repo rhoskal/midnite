@@ -1441,6 +1441,9 @@ let tree_type = "type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)\n"
 let pair_type = "type Both<a, b> = Both(a, b)\n"
 let handler_type = "type Handler = Handler((Int) -> Int)\n"
 
+(* Only the second parameter can ever occur as data. *)
+let marked = "type Marked<p, a> = Here(a) | More(Marked<List<p>, a>)\n"
+
 (* Types whose constructors name their data. *)
 let point_type = "type Point = Point(x : Float, y : Float)\n"
 
@@ -9437,6 +9440,35 @@ main = 0|});
           test_case "a type variable inside a constructor" `Quick
             (rejects "1:33: `==` needs `t : Eq` to compare `Option<t>` values"
                "fun same(a : t, b : t) : Bool = Some(a) == Some(b)\nmain = 1");
+          test_case "equality asks for stored data, not every parameter" `Quick
+            (has_signature "matches?"
+               "fun matches?(x : Marked<a, b>, y : b) : Bool where b : Eq"
+               (marked ^ "fun matches?(x, y) = x == Here(y)\nmain=1"));
+          test_case "no evidence needed for an undetermined marker" `Quick
+            (accepts "Bool" (marked ^ "main = Here(1) == Here(2)"));
+          test_case "a function as marker through a concrete field" `Quick
+            (accepts "Bool"
+               (marked
+              ^ "type Entry = Entry(Marked<() -> Int, String>)\n\
+                 main = List.contains?([Entry(Here(\"a\"))], \
+                 ~element=Entry(Here(\"b\")))"));
+          test_case "a function as payload still needs equality" `Quick
+            (hints "this type can hold functions; compare their results instead"
+               (marked ^ "main = Here(fn () -> 0) == Here(fn () -> 0)"));
+          test_case "mutual recursion propagates requirements by position"
+            `Quick
+            (has_signature "matches?"
+               "fun matches?(x : Left<a, b, c>, y : a) : Bool where a : Eq, b \
+                : Eq"
+               "type Left<u,v,w> = Stop(u) | Next(Right<w, v, u>)\n\
+                type Right<p,q,r> = Back(Left<q, r, List<p>>)\n\
+                fun matches?(x, y) = x == Stop(y)\n\
+                main=1");
+          test_case "a function becomes a payload after two substitutions"
+            `Quick
+            (rejects "2:8: `==` can't compare values of type `Turn<Int, a>`"
+               "type Turn<a,b> = End(a) | Next(Turn<b, () -> a>)\n\
+                main = End(0) == End(0)");
           test_case "a type that carries a function" `Quick
             (rejects "2:42: `==` can't compare values of type `Handler`"
                (handler_type
@@ -10200,6 +10232,13 @@ main = 0|});
                "implement Comparable for Bool = first?\n\
                 fun first?(x, y) = False\n\
                 main = 1");
+          test_case "an order need only imply the derived prerequisites" `Quick
+            (accepts "Bool"
+               ("import Order\n" ^ marked
+              ^ "implement Comparable for Marked<p,a> where a : Comparable = \
+                 compare\n\
+                 fun compare(x, y) = Order.Equal\n\
+                 main = Here(1) < Here(2)"));
           test_case "a generic order still has to imply equality" `Quick
             (hints "add `a : Eq` to the implementation's `where` clause"
                (tagged

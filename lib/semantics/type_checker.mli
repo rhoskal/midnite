@@ -91,9 +91,9 @@
       type, including the requirements of any functions it holds. A local value
       can leave part of its type to the rest of the declaration it is in.
     - A comparison works on two values of one type: a [Comparable] type for [<]
-      and its relatives, and for [==] and [/=] any type that holds no function.
-      Where the type is known by the end of the declaration the comparison is
-      written in, that is all there is to it.
+      and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
+      the prerequisites of structural equality from the fields of the
+      constructors, including mutually recursive types.
     - Where a [fun] leaves that type open, the comparison becomes a constraint
       on a type variable of the function, [Eq] or [Comparable], and every use of
       the function has to give it a type that meets the constraint. Declared

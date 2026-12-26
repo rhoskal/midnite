@@ -27,12 +27,23 @@ val head : Types.t -> string * Types.t list
 (** The name and arguments of a resolved named or primitive type, used as the
     implementation key both at a declaration and at a use. *)
 
-val find : instance list -> Types.need -> string -> instance option
-(** The implementation for a constraint and type constructor, if declared. *)
+type instances
+(** The declared and derived implementations in scope, indexed by type. *)
 
-val requirements :
-  has_equality:(string -> bool) -> instance list -> Types.requirements
-(** The requirements used both in ordinary unification and at comparisons. *)
+val empty : instances
+(** No implementations besides the built-ins. *)
+
+val add : instances -> instance -> instances
+(** Add an implementation after checking uniqueness. *)
+
+val find : instances -> Types.need -> string -> instance option
+(** The implementation for a constraint and type constructor, if present. *)
+
+val inputs : instance -> Types.t list -> (Types.t * Types.need) list
+(** Apply the prerequisites to the actual arguments of the type, in order. *)
+
+val requirements : instances -> Types.requirements
+(** The rules used in unification, comparisons and structural derivation. *)
 
 type argument =
   | Primitive  (** The built-in ordering of numbers, characters and strings. *)
@@ -94,7 +105,6 @@ val ask :
     the enclosing declarations, innermost first. Keep the result at the use
     until {!resolve}. *)
 
-val resolve :
-  pending -> instance list -> mention:(string -> string -> unit) -> t
+val resolve : pending -> instances -> mention:(string -> string -> unit) -> t
 (** Supply all implicit arguments. [mention owner provider] records the same
     initialization dependency as an explicit use of [provider] by [owner]. *)

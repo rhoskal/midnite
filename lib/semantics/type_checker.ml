@@ -370,7 +370,7 @@ type env = {
           operations. *)
   capabilities : string Names.t;
       (** Each constraint in scope with its function, as this file names it. *)
-  instances : Evidence.instance list;
+  instances : Evidence.instances;
       (** All implementations that types in this file can have. *)
   variables : Types.supply;
   core : Core.pending;
@@ -2461,13 +2461,7 @@ let unmet_hint env ~expected ~actual
       | Some reason -> required ^ "; " ^ reason
       | None -> required)
 
-(* Whether two values of the declared type [name] can be tested for being
-   equal, provided the types it is applied to can. *)
-let has_equality env name =
-  Option.is_none (Names.find name env.types).holds_function
-
-let requirements env =
-  Evidence.requirements ~has_equality:(has_equality env) env.instances
+let requirements env = Evidence.requirements env.instances
 
 (* Make [actual] the same type as [expected], solving what is still unknown in
    either. [otherwise] reports a mismatch, which every place words in its own
@@ -2534,35 +2528,12 @@ let check_result env kind earlier (expr : Ast.expr) actual =
         (Printf.sprintf "%s must have the same type, but %s" what conflict));
   next
 
-(* What stands in the way of testing two values of a type for being equal. *)
-type obstacle =
-  | A_function  (** A function type somewhere in the type. *)
-  | A_holder of string * holds_function
-      (** A declared type, given by name, that carries a function. *)
-  | A_type_variable of string * Types.need list
-      (** A variable whose signature does not promise equality. *)
-
-(* The first thing in [ty] that rules out [==], if anything does. What is
-   still unknown is not an obstacle yet. *)
-let rec obstacle env ty =
-  match resolve ty with
-  | Int | Float | String | Char | Bytes -> None
-  | Function _ -> Some A_function
-  | Named (name, arguments) -> (
-      match (Names.find name env.types).holds_function with
-      | Some holds -> Some (A_holder (name, holds))
-      | None -> List.find_map (obstacle env) arguments)
-  | Variable { contents = Rigid (name, _, { needs = held; _ }) }
-    when not (Types.covers held Eq) ->
-      Some (A_type_variable (name.spelling, held))
-  | Variable _ -> None
-
 (* Fail if [ty], the type of [operand], is known and is one that the
    comparison [op] cannot work on. *)
 let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
   let symbol = Ast.binary_op_symbol op in
   let cannot_compare hint =
-    Diagnostics.fail operand.location ~hint
+    Diagnostics.fail operand.location ?hint
       (Printf.sprintf "`%s` can't compare values of type `%s`" symbol
          (Types.printer [ ty ] ty))
   in
@@ -2585,8 +2556,8 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
       ~hint:(missing_constraint env name held need)
       message
   in
-  match (rule_of op, resolve ty, obstacle env ty) with
-  | Ordering, ((Bytes | Named _ | Function _) as known), _ -> (
+  match (rule_of op, resolve ty) with
+  | Ordering, ((Bytes | Named _ | Function _) as known) -> (
       match
         Types.outstanding ~requirements:(requirements env) Comparable known
       with
@@ -2618,7 +2589,7 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
                   if
                     declared.from_module <> None
                     || declared.parameters <> []
-                    || declared.holds_function <> None
+                    || Evidence.find env.instances Eq name = None
                   then
                     Some
                       "compare keys with an order, or take the values apart \
@@ -2634,26 +2605,24 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
             (Printf.sprintf
                "`%s` needs a type that implements `Comparable`, but this is %s"
                symbol (a ty)))
-  | Equality, Function _, _ ->
+  | Equality, Function _ ->
       (* Whether two functions are the same has no answer that every backend
          would agree on, so the question cannot be asked. *)
       Diagnostics.fail operand.location
         ~hint:"call the function first if you want to compare its result"
         (Printf.sprintf "this has type `%s`, and `%s` can't compare functions"
            (Types.printer [ ty ] ty) symbol)
-  | Equality, _, Some A_function ->
-      cannot_compare
-        "this type can hold functions; compare their results instead"
-  | Equality, _, Some (A_holder (name, holds)) ->
-      cannot_compare (holder_reason env name holds)
-  | ( Ordering,
-      Variable
-        { contents = Rigid ({ spelling = name; _ }, _, { needs = stated; _ }) },
-      _ )
-    when not (Types.covers stated Comparable) ->
-      needs_constraint name stated Comparable
-  | Equality, _, Some (A_type_variable (name, held)) ->
-      needs_constraint name held Eq
+  | ((Equality | Ordering) as rule), _ -> (
+      let need : Types.need = if rule = Ordering then Comparable else Eq in
+      match Types.outstanding ~requirements:(requirements env) need ty with
+      | Ok _ -> ()
+      | Error (missing, Variable { contents = Rigid (name, _, p) }) ->
+          needs_constraint name.spelling p.needs missing
+      | Error (Eq, Function _) ->
+          cannot_compare
+            (Some "this type can hold functions; compare their results instead")
+      | Error (missing, lacking) ->
+          cannot_compare (unmet_reason env missing lacking))
   | _ -> ()
 
 (* Unlike the two built-in constraints, a declared one need not hold for
@@ -6366,7 +6335,7 @@ type opened = {
       (** The built-in constructors and the ones the imports expose. *)
   names : entry Names.t;  (** The values and functions the imports expose. *)
   capabilities : string Names.t;
-  instances : Evidence.instance list;
+  instances : Evidence.instances;
 }
 
 (* One name in the [exposing] list of an import or a module header. *)
@@ -6625,8 +6594,10 @@ let open_imports ?example_of ~occurrences ~standard
   let instances =
     Names.fold
       (fun _ (interface : interface) all ->
-        List.map (Evidence.rename view) interface.instances @ all)
-      interfaces []
+        List.fold_left
+          (fun all i -> Evidence.add all (Evidence.rename view i))
+          all interface.instances)
+      interfaces Evidence.empty
   in
   (* The name this file writes a constructor of [interface] with. *)
   let constructor_name (interface : interface) name =
@@ -7271,23 +7242,6 @@ let declare_instance (program : Ast.program) (env : env)
         ~hint:"keep just one implementation"
         (Printf.sprintf "`%s` already implements `%s`" head capability.node)
   | None -> ());
-  if need = Comparable then
-    begin match
-      Types.outstanding ~requirements:(requirements env) Eq target
-    with
-    | Ok _ -> ()
-    | Error (_, lacking) ->
-        Diagnostics.fail decl.target.location
-          ~hint:
-            (match lacking with
-            | Variable _ ->
-                Printf.sprintf
-                  "add `%s : Eq` to the implementation's `where` clause"
-                  (Types.printer [ target ] lacking)
-            | _ -> "a type that holds a function cannot be tested for equality")
-          (Printf.sprintf
-             "`Comparable` includes `Eq`, but `%s` does not have it" head)
-    end;
   let parameters = List.map (fun arg -> List.map snd (Types.needs arg)) args in
   let instance =
     {
@@ -7299,7 +7253,29 @@ let declare_instance (program : Ast.program) (env : env)
       from_module = None;
     }
   in
-  ({ env with instances = instance :: env.instances }, (decl, instance, target))
+  ( { env with instances = Evidence.add env.instances instance },
+    (decl, instance, target) )
+
+(* Check the promise on distinct rigid arguments with exactly the stated
+   prerequisites. All rules, including structural ones, are now in scope. *)
+let check_order env (_, (instance : Evidence.instance), target) =
+  if instance.need = Comparable then
+    match Types.outstanding ~requirements:(requirements env) Eq target with
+    | Ok _ -> ()
+    | Error (missing, lacking) ->
+        Diagnostics.fail instance.declared_at
+          ?hint:
+            (match lacking with
+            | Variable _ ->
+                Some
+                  (Printf.sprintf
+                     "add `%s : %s` to the implementation's `where` clause"
+                     (Types.printer [ target ] lacking)
+                     (constraint_name missing))
+            | _ -> unmet_reason env missing lacking)
+          (Printf.sprintf
+             "`Comparable` includes `Eq`, but `%s` does not have it"
+             instance.head)
 
 (* [implement ... = f] defines a binding with the stated prerequisites. Its
    right side is a use of [f] at a particular type, just like a use in a
@@ -7467,6 +7443,17 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
     List.fold_left_map (declare_instance program) empty
       (List.mapi (fun i x -> (i, x)) program.implementations)
   in
+  let derived, _ =
+    Equality.derive empty.instances program.types ~scheme:(fun name ->
+        (Names.find name empty.constructors).scheme)
+  in
+  let empty =
+    {
+      empty with
+      instances = List.fold_left Evidence.add empty.instances derived;
+    }
+  in
+  List.iter (check_order empty) implementations;
   (* A foreign function has no definition, and its signature says all of its
      type. *)
   let with_foreign =
@@ -7630,7 +7617,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
   let local =
     List.map (fun (decl, instance, _) -> (decl, instance)) implementations
   in
-  (env, values, evidence, local)
+  (env, values, evidence, local, derived)
 
 (* What the rest of the compiler sees. *)
 
@@ -8096,7 +8083,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     * interface option
     * (unit -> action option * printed_type list * test list) =
   let standard = file.origin = Standard and program = file.program in
-  let env, values, evidence, local =
+  let env, values, evidence, local, derived =
     check_declarations ?progress ~variables:(Types.supply ()) ~occurrences
       ~standard:library ~interfaces program
   in
@@ -8362,17 +8349,19 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
               exposed_capabilities;
               private_capabilities;
               instances =
-                List.filter_map
-                  (fun ((_, (instance : Evidence.instance)), impl) ->
-                    Option.map
-                      (fun _ ->
-                        Evidence.rename known_as
-                          {
-                            instance with
-                            from_module = Some header.module_name.node;
-                          })
-                      impl.public_on)
-                  (List.combine local implementations);
+                (let exported (i : Evidence.instance) =
+                   Evidence.rename known_as
+                     { i with from_module = Some header.module_name.node }
+                 in
+                 List.filter_map
+                   (fun ((_, i), impl) ->
+                     Option.map (fun _ -> exported i) impl.public_on)
+                   (List.combine local implementations)
+                 @ List.filter_map
+                     (fun (i : Evidence.instance) ->
+                       if Names.mem i.head exposed_types then Some (exported i)
+                       else None)
+                     derived);
               types =
                 Name_set.fold
                   (fun name types ->
@@ -8735,7 +8724,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
       if occurrences then Occurrences.create (Lazy.force sources) None syntax
       else Occurrences.disabled
     in
-    let env, _, evidence, _ =
+    let env, _, evidence, _, _ =
       check_declarations ~variables ~example_of:module_name ~occurrences
         ~standard:(Name_set.of_list (List.map fst library))
         ~interfaces:program.interfaces syntax

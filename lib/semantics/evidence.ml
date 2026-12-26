@@ -18,8 +18,22 @@ let rename name instance =
     parameters = List.map (List.map (rename_need name)) instance.parameters;
   }
 
+(* A file can contribute a rule per type, even without an [implement]. *)
+module Heads = Map.Make (String)
+
+type instances = instance list Heads.t
+
+let empty = Heads.empty
+
+let add instances instance =
+  Heads.update instance.head
+    (fun old -> Some (instance :: Option.value old ~default:[]))
+    instances
+
 let find instances need head =
-  List.find_opt (fun i -> i.need = need && i.head = head) instances
+  Option.bind
+    (Heads.find_opt head instances)
+    (List.find_opt (fun i -> i.need = need))
 
 let head = function
   | Int -> ("Int", [])
@@ -30,23 +44,22 @@ let head = function
   | Named (name, args) -> (name, args)
   | Function _ | Variable _ -> invalid_arg "Evidence: not a type constructor"
 
-let children instance args =
+let inputs instance args =
   List.map2
     (fun arg needs -> List.map (fun need -> (arg, need)) needs)
     args instance.parameters
   |> List.concat
 
-let requirements ~has_equality instances need ty =
+let requirements instances need ty =
   match (need, ty) with
-  | (Comparable | Eq), (Int | Float | Char | String) | Eq, Bytes -> Some []
-  | Eq, Named (name, args) when has_equality name ->
-      Some (List.map (fun arg -> (arg, Eq)) args)
-  | Eq, _ | _, Function _ -> None
+  | (Comparable | Eq), (Int | Float | Char | String)
+  | Eq, (Bytes | Named ("Bool", [])) ->
+      Some []
+  | Eq, Named ("List", [ item ]) -> Some [ (item, Eq) ]
+  | _, Function _ -> None
   | _ ->
       let name, args = head ty in
-      Option.map
-        (fun instance -> children instance args)
-        (find instances need name)
+      Option.map (fun i -> inputs i args) (find instances need name)
 
 type argument =
   | Primitive
@@ -145,7 +158,7 @@ let resolve pending instances ~mention =
           let name, args = head known in
           let instance = Option.get (find instances need name) in
           let arguments =
-            children instance args |> List.filter runtime |> List.map child
+            inputs instance args |> List.filter runtime |> List.map child
           in
           let { from_module; provider; _ } = instance in
           if from_module = None then mention owner provider;
