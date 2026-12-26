@@ -105,22 +105,39 @@ let key_text raw =
       String.sub raw 1 (String.length raw - 2)
   | _ -> raw
 
-(* Index field paths, not just spellings: a module can occur twice in one
-   array, and [dependencies] and [test-dependencies] can share a supplier.
-   Only the manifest's tables, inline tables and arrays need positions. *)
-let index tokens =
-  let sites = Hashtbl.create 16 and parents = Hashtbl.create 4 in
-  let duplicate = ref None in
-  let note path key at =
-    if Hashtbl.mem sites path && !duplicate = None then duplicate := Some key;
-    Hashtbl.replace sites path (key, at)
+(* Index one field or array position at a time. Hashing entire reversed paths
+   puts all sufficiently nested [0][0]... paths in the same bucket, with a
+   long common prefix to compare on every lookup. *)
+module Fields = Map.Make (String)
+
+type site = {
+  mutable field : Location.t;
+  mutable value_at : Location.t option;
+  mutable children : site Fields.t;
+}
+
+let site field = { field; value_at = None; children = Fields.empty }
+
+let child parent name fallback =
+  match Fields.find_opt name parent.children with
+  | Some here -> here
+  | None ->
+      let here = site fallback in
+      parent.children <- Fields.add name here parent.children;
+      here
+
+let index start tokens =
+  let root = site start and duplicate = ref None in
+  let note here key at =
+    if Option.is_some here.value_at && !duplicate = None then
+      duplicate := Some key;
+    here.field <- key;
+    here.value_at <- Some at
   in
   let rec path parent (raw, at) rest =
-    let here = key_text raw :: parent in
+    let here = child parent (key_text raw) at in
     match rest with
-    | (".", _) :: next :: more ->
-        if not (Hashtbl.mem parents here) then Hashtbl.add parents here (at, at);
-        path here next more
+    | (".", _) :: next :: more -> path here next more
     | _ -> (here, at, rest)
   in
   let rec fields parent = function
@@ -129,7 +146,7 @@ let index tokens =
     | (("," | "]"), _) :: rest -> fields parent rest
     | ("[", _) :: (("[", _) :: _ as rest) -> fields parent rest
     | ("[", _) :: first :: rest ->
-        let section, key, rest = path [] first rest in
+        let section, key, rest = path root first rest in
         note section key key;
         fields section rest
     | first :: rest -> (
@@ -149,15 +166,10 @@ let index tokens =
     | ("]", _) :: rest -> rest
     | (",", _) :: rest -> items parent i rest
     | (_, at) :: _ as rest ->
-        items parent (i + 1) (value (string_of_int i :: parent) at rest)
+        items parent (i + 1) (value (child parent (string_of_int i) at) at rest)
   in
-  ignore (fields [] tokens);
-  let find path =
-    match Hashtbl.find_opt sites path with
-    | Some _ as site -> site
-    | None -> Hashtbl.find_opt parents path
-  in
-  (find, !duplicate)
+  ignore (fields root tokens);
+  (root, !duplicate)
 
 let parse ~filename text =
   let start = location filename (1, 1) 0 0 in
@@ -166,7 +178,7 @@ let parse ~filename text =
       (Printf.sprintf "invalid `%s`: %s" (Filename.basename filename) message)
   in
   let tokens = lazy (tokens filename text) in
-  let sites = lazy (index (Lazy.force tokens)) in
+  let sites = lazy (index start (Lazy.force tokens)) in
   let parsed =
     (* [from_string_result] loses the syntax position and can still raise
        [Type_error] when converting an integer outside OCaml's range. *)
@@ -196,21 +208,19 @@ let parse ~filename text =
         invalid (Option.value ~default:start literal) message
     | Failure _ | Invalid_argument _ -> invalid start "check the TOML syntax"
   in
-  let find, _ = Lazy.force sites in
-  let rec annotate path parent node =
-    let key, at = Option.value ~default:(parent, parent) (find path) in
+  let root, _ = Lazy.force sites in
+  let rec annotate here node =
+    let key = here.field in
+    let at = Option.value ~default:key here.value_at in
+    let nested name = annotate (child here name at) in
     let value =
       match node with
       | Otoml.TomlTable fields | TomlInlineTable fields ->
-          Table
-            (List.map
-               (fun (name, node) -> (name, annotate (name :: path) at node))
-               fields)
-      | TomlArray xs ->
-          Array (List.mapi (fun i -> annotate (string_of_int i :: path) at) xs)
+          Table (List.map (fun (name, node) -> (name, nested name node)) fields)
+      | TomlArray xs -> Array (List.mapi (fun i -> nested (string_of_int i)) xs)
       | TomlString s -> Text s
       | _ -> Other
     in
     { key; at; value }
   in
-  annotate [] start parsed
+  annotate root parsed

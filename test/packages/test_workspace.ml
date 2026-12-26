@@ -343,6 +343,23 @@ let locations () =
   points "[package]\n\"n\\u0061me\" = 'bad'" "'bad'" 2 15;
   points "[package]\nname = 'team/app'\n[bogus.child]" "bogus" 3 2
 
+let deep_paths () =
+  let depth = 2048 in
+  let repeat s = String.concat "" (List.init depth (fun _ -> s)) in
+  let check_at text reason column =
+    let result = check_graph [ (root, text) ] [ root ] in
+    rejected reason result;
+    let d = Result.get_error result in
+    check int "first invalid field or item" column d.location.position.column
+  in
+  let fields = "[package]\nname='team/app'\nexposes = " in
+  let nested = String.make depth '[' ^ "'Api'" ^ String.make depth ']' in
+  check_at (fields ^ nested) "expected a string" 12;
+  check_at (app ^ repeat "x." ^ "y=1") "unknown manifest key `x`" 1;
+  check_at
+    (fields ^ repeat "{x=" ^ "1" ^ String.make depth '}')
+    "expected an array" 11
+
 let invalid_graph () =
   let try_ reason text =
     rejected reason (check_graph [ (root, text) ] [ root ])
@@ -405,6 +422,8 @@ let () =
             missing_manifests;
           test_case "point into headers, dotted keys, values and array items"
             `Quick locations;
+          test_case "deep arrays, inline tables and dotted keys" `Quick
+            deep_paths;
           test_case "reject invalid inputs before loading source" `Quick
             invalid_graph;
         ] );

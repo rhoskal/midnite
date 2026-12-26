@@ -73,7 +73,15 @@ await session(async ({ request, notify, publication }) => {
   assert.equal(selection.uri, uri(manifest));
   assert.match(selection.diagnostics[0].message, /expected a non-standard module name/);
   assert.deepEqual(selection.diagnostics[0].range, range(3, prefix.length, prefix.length + invalid.length));
-  changeManifest(3, read(manifest));
+  // Deeply nested values have thousands of identical array positions.
+  // The diagnostic should still point at the first non-string item.
+  const nested = "[".repeat(2048) + '"Arguments"' + "]".repeat(2048);
+  changeManifest(3, read(manifest).replace('["Arguments"]', nested));
+  const deep = await publication();
+  assert.equal(deep.uri, uri(manifest));
+  assert.match(deep.diagnostics[0].message, /expected a string for `exposes`/);
+  assert.deepEqual(deep.diagnostics[0].range, range(3, 11, 12));
+  changeManifest(4, read(manifest));
   assert.deepEqual(await publication(), { uri: uri(manifest), diagnostics: [] });
   assert.deepEqual(await definition(suite, "examples("), target(50));
   close(manifest);
