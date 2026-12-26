@@ -31,6 +31,15 @@ with the written one, including through a generic call after a suspension.
   Compiled client.nite to together/client.mjs
   $ for name in Interval Projection Filter; do cmp alone/$name.mjs together/$name.mjs || exit 1; done
 
+Use keys from a third module as endpoints. The Ordered evaluator runs this
+same suite with trimmed frames. The filter needs the order for empty ranges
+and equality for the endpoints of nonempty ranges, both after the wait.
+
+  $ midnite check test/RulesTest.nite | grep '^fun same?'
+  fun same?(a : a, b : a, c : a, d : a) uses Task.Concurrent : Bool where a : Comparable
+  $ midnite test test/RulesTest.nite --exact RulesTest.after_wait
+  1 test passed
+
 A previous successful instantiation mustn't make Interval<Bool> comparable.
 The endpoints have Eq but not Comparable. Check every route, including a
 written constraint and an inferred one, with the same library in scope.

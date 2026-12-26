@@ -4,6 +4,7 @@ module Language.EqualityTest exposing
     , first_difference
     , last_field
     , operands
+    , recursive_provider
     , swapped
     )
 
@@ -58,6 +59,41 @@ fun operands() =
             end
     in
     Test.equal(seen, ~expected = Pair(True, [2, 1]))
+
+
+# The generic function needs the very equality it implements, but only
+# calls it on children. Selecting the function must not unfold it.
+constraint Children<a> =
+    fun children(x : a) : List<a>
+end
+
+
+fun same_children?(x, y) =
+    children(x) == children(y)
+
+
+type Tree = Node(List<Tree>)
+
+
+implement Children for Tree = branches
+
+
+fun branches(tree) =
+    let
+        Node(xs) = tree
+    in
+    xs
+
+
+implement Eq for Tree = same_children?
+
+
+fun recursive_provider() =
+    let
+        leaf = Node([])
+        tree = Node([leaf, Node([leaf])])
+    in
+    Test.equal([tree == tree, tree == Node([leaf, leaf])], ~expected = [True, False])
 
 
 # At successive depths the payload has type a, b, List<a>, List<b>, ...

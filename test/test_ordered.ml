@@ -331,9 +331,7 @@ let fixture path = checked ~path (source path)
 let evaluation = lazy (fixture "Language/Evaluation.nite")
 
 let execute suite () =
-  let path =
-    Filename.concat (Sys.getcwd ()) ("Language/" ^ suite ^ "Test.nite")
-  in
+  let path = Filename.concat (Sys.getcwd ()) suite in
   Ordered_eval.run (program ~path (source path))
 
 let examples () =
@@ -480,9 +478,11 @@ let () =
         [
           test_case "function and argument order" `Quick piping;
           test_case "execute evaluation tests with trimmed frames" `Quick
-            (execute "Evaluation");
+            (execute "Language/EvaluationTest.nite");
           test_case "execute equality tests with trimmed frames" `Quick
-            (execute "Equality");
+            (execute "Language/EqualityTest.nite");
+          test_case "compare opaque keys after trimming the caller" `Quick
+            (execute "equality.t/test/RulesTest.nite");
           test_case "evaluation, loops, handlers and HTTP" `Quick examples;
           test_case "library and documentation examples" `Quick library;
           test_case "evidence after a wait" `Quick evidence;

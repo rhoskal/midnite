@@ -185,7 +185,15 @@ let run (program : Type_checker.program) =
         let owner = if from_module = None then env.owner else from_module in
         let make = Hashtbl.find providers (owner, provider) in
         make (List.map (evidence env) arguments)
-    | Primitive -> failwith "unsupported order"
+    | Primitive ->
+        Fn
+          (fun _ -> function
+            | [ Scalar (Int x); Scalar (Int y) ] ->
+                let tag =
+                  if x < y then "Less" else if x > y then "Greater" else "Equal"
+                in
+                Data ((Some "Order", tag), [])
+            | _ -> failwith "unsupported primitive order")
   in
   let reference env (use : Core.reference) =
     let fn = read env (Source use.binding) in
@@ -346,9 +354,21 @@ let run (program : Type_checker.program) =
       Hashtbl.add providers (file.name, name) (fun args ->
           make (List.fold_left2 supply initial params args))
     in
+    let member (decl : Ast.capability) =
+      let b = Core.binding file.core decl.member.name in
+      (* The first operation implements this member. A promise like
+         Comparable also supplies other operations, not ordinary arguments. *)
+      let invoke _ args =
+        apply [] (List.hd args) (List.drop (List.length b.parameters) args)
+      in
+      Hashtbl.add globals b.id (Fn invoke)
+    in
     let implement (i : Type_checker.implementation) =
       let ids, use = Core.provider file.core i.declaration.provider in
-      register i.binding ids (fun env -> reference env use)
+      (* The adapter can pass itself to the generic function. Resolve that
+         reference at invocation, not when binding its prerequisites. *)
+      register i.binding ids (fun env ->
+          Fn (fun _ args -> apply [] (reference env use) args))
     in
     let derive (eq : Equality.t) =
       register eq.instance.provider eq.parameters (fun env ->
@@ -368,6 +388,7 @@ let run (program : Type_checker.program) =
           in
           predicate same)
     in
+    List.iter member file.capabilities;
     List.iter derive file.equalities;
     List.iter implement file.implementations;
     let declare decl =
