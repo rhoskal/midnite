@@ -7032,29 +7032,29 @@ let describe_scheme env name scheme =
   let ty, limits = Effects.describe ~scope:env.effects ~avoid ~show scheme in
   (ty, limits, show)
 
+(* A missing entry is private; [false] exposes just the name and [true]
+   exposes its members too. Only the defining header makes this choice. *)
+let exposed_upper (header : Ast.header) =
+  List.fold_left
+    (fun names -> function
+      | Ast.ExposedValue _ -> names
+      | ExposedUpper { name; members; _ } -> Names.add name.node members names)
+    Names.empty header.exposing
+
 (* An exposed signature cannot mention a private type, constraint or group, even in a
    requirement that is inferred rather than written. [env] has the type of
    every declaration. *)
-let check_exposed_types (env : env) (program : Ast.program)
+let check_exposed_types ~upper (env : env) (program : Ast.program)
     (header : Ast.header) =
   let own_types =
     List.fold_left
       (fun own (decl : Ast.type_decl) -> Name_set.add decl.name.node own)
       Name_set.empty program.types
   in
-  let exposed_upper =
-    List.fold_left
-      (fun exposed (item : Ast.exposed) ->
-        match item with
-        | ExposedUpper { name; _ } -> Name_set.add name.node exposed
-        | ExposedValue _ -> exposed)
-      Name_set.empty header.exposing
-  in
   let check_groups location exposed scheme =
     List.iter
       (fun name ->
-        if Names.mem name env.groups && not (Name_set.mem name exposed_upper)
-        then
+        if Names.mem name env.groups && not (Names.mem name upper) then
           Diagnostics.fail location
             ~hint:
               (Printf.sprintf
@@ -7074,8 +7074,8 @@ let check_exposed_types (env : env) (program : Ast.program)
     | Function (params, _, result) ->
         List.find_map private_in (params @ [ result ])
     | Named (name, arguments) ->
-        if Name_set.mem name own_types && not (Name_set.mem name exposed_upper)
-        then Some name
+        if Name_set.mem name own_types && not (Names.mem name upper) then
+          Some name
         else List.find_map private_in arguments
   in
   let add_it hidden =
@@ -7091,7 +7091,7 @@ let check_exposed_types (env : env) (program : Ast.program)
         List.iter
           (function
             | _, Custom hidden
-              when (not (Name_set.mem hidden exposed_upper))
+              when (not (Names.mem hidden upper))
                    && List.exists
                         (fun (decl : Ast.capability) -> decl.name.node = hidden)
                         program.capabilities ->
@@ -7235,7 +7235,7 @@ let declare_capability (program : Ast.program) (env : env)
    constraint have different owners, at most one can import the other:
    imports are acyclic. Never select by the order of imports or by which
    specializations happen to be visible. *)
-let declare_instance ~opaque (program : Ast.program) (env : env)
+let declare_instance ~upper (program : Ast.program) (env : env)
     (index, (decl : Ast.implementation)) =
   let need = resolve_constraint env decl.capability in
   let capability = Ast.constraint_source decl.capability in
@@ -7290,8 +7290,7 @@ let declare_instance ~opaque (program : Ast.program) (env : env)
     Diagnostics.fail decl.target.location
       ~hint:
         (match need with
-        | Eq ->
-            "only the module that declares an opaque type can give it equality"
+        | Eq -> "only the file that declares a type can give it equality"
         | Comparable ->
             "only the module that declares a type can give it an order"
         | Custom _ ->
@@ -7309,13 +7308,15 @@ let declare_instance ~opaque (program : Ast.program) (env : env)
   | None -> ());
   let parameters = List.map (fun arg -> List.map snd (Types.needs arg)) args in
   if need = Eq then begin
-    if not (Name_set.mem head opaque) then
+    if Names.find_opt head upper = Some true then
       Diagnostics.fail decl.target.location
         ~hint:
-          "equality for this type follows its constructors and fields; use a \
-           named predicate for a different test"
+          (Printf.sprintf
+             "write `%s` instead of `%s(..)` in the module header to keep this \
+              equality, or use a separate predicate for a different test"
+             head head)
         (Printf.sprintf
-           "only an opaque type can implement `Eq`, but `%s` is not opaque" head);
+           "`%s` exposes its constructors, so it can't implement `Eq`" head);
     if not (List.for_all (( = ) [ Eq ]) parameters) then
       Diagnostics.fail decl.target.location
         ~hint:
@@ -7339,15 +7340,14 @@ let declare_instance ~opaque (program : Ast.program) (env : env)
 
 (* All explicit instances are in scope before deriving or checking any of
    them. In particular an order may precede the type's equality. *)
-let derive_equality ~opaque (env : env) declarations =
+let derive_equality ~upper (env : env) declarations =
   let automatic, types =
     List.fold_left
       (fun (automatic, types) (decl : Ast.type_decl) ->
         let name = decl.name.node in
-        if not (Name_set.mem name opaque) then
+        if Evidence.find env.instances Eq name <> None then (automatic, types)
+        else if Names.find_opt name upper <> Some false then
           (Name_set.add name automatic, types)
-        else if Evidence.find env.instances Eq name <> None then
-          (automatic, types)
         else
           let declared = Names.find name types in
           ( automatic,
@@ -7564,24 +7564,16 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
   let empty =
     List.fold_left (declare_capability program) empty program.capabilities
   in
-  let opaque =
-    match program.header with
-    | None -> Name_set.empty
-    | Some header ->
-        List.fold_left
-          (fun names -> function
-            | Ast.ExposedUpper { name; members = false; _ } ->
-                Name_set.add name.node names
-            | _ -> names)
-          Name_set.empty header.exposing
+  let upper =
+    Option.fold ~none:Names.empty ~some:exposed_upper program.header
   in
   let empty, implementations =
     List.fold_left_map
-      (declare_instance ~opaque program)
+      (declare_instance ~upper program)
       empty
       (List.mapi (fun i x -> (i, x)) program.implementations)
   in
-  let empty, derived = derive_equality ~opaque empty program.types in
+  let empty, derived = derive_equality ~upper empty program.types in
   List.iter (check_order empty) implementations;
   (* A foreign function has no definition, and its signature says all of its
      type. *)
@@ -7722,7 +7714,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
   let env = List.fold_left check top_level groups in
   progress env [];
   List.iter (check_instance env program) implementations;
-  Option.iter (check_exposed_types env program) program.header;
+  Option.iter (check_exposed_types ~upper env program) program.header;
   let mentions =
     List.fold_left
       (fun mentions
@@ -8437,15 +8429,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
               | ExposedUpper { members = false; _ } -> [])
             header.exposing
         in
-        let upper =
-          List.fold_left
-            (fun names (item : Ast.exposed) ->
-              match item with
-              | ExposedValue _ -> names
-              | ExposedUpper { name; members; _ } ->
-                  Names.add name.node members names)
-            Names.empty header.exposing
-        in
+        let upper = exposed_upper header in
         let exposed_groups, private_groups =
           Names.partition (fun name _ -> Names.mem name upper) env.groups
         in

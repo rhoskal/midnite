@@ -75,10 +75,13 @@ allocated just to discover a mismatch at the first element.
 
 ## Decision
 
-Keep structural equality for transparent data, scripts and private types,
-using each part's own `Eq`. An exported `T` without `(..)` gets **no `Eq`
-by default**, even in its own module. Only its owner may supply one, with
-the existing `implement` syntax:
+A type exposed with `(..)` compares structurally, using each part's own
+`Eq`. Private types and types in scripts have the same default but can
+supply their own equality. That lets a queue move between a script, a
+private helper and a public abstraction without changing what `==` means.
+An exported `T` without `(..)` gets **no `Eq` by default**, even in its
+own module. Only its owner may supply one, with the existing `implement`
+syntax:
 
 ```midnite
 implement Eq for Queue<a> where a : Eq = equal?
@@ -87,7 +90,7 @@ fun equal?(left, right) =
     to_list(left) == to_list(right)
 ```
 
-The implementation is public with the type; the function can be private.
+When the type is public its implementation is too; the function can be private.
 `==` on queues in this function would call it again, not access a secret
 structural operator. Keep `Eq` on each type parameter for now, not arbitrary
 prerequisites. This preserves inference through recursive wrappers and keeps

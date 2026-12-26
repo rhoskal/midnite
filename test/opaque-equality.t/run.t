@@ -13,6 +13,19 @@ Equality, including through a queue of queues, sees only dequeue order.
   $ midnite run history.nite
   Some(Comparison(direct = [1, 2], removed = 0, rest = [1, 2], logical = True, operator = True, nested = True, member = True, outer = True))
 
+Removing the type from the header, or removing the header altogether,
+keeps the same implementation. Only the split between the stacks differs.
+
+  $ for header in 'module Trial exposing (Queue, main)' 'module Trial exposing (main)' ''; do
+  >   echo "$header" > Trial.nite
+  >   awk '/^type Queue/ { body = 1 } body' Queue.nite >> Trial.nite
+  >   echo 'main = [Queue(front = [], back = [2, 1])] == [Queue(front = [1, 2], back = [])]' >> Trial.nite
+  >   midnite run Trial.nite
+  > done
+  True
+  True
+  True
+
 The order and equality see the same elements despite different roots.
 Sets and maps compare entries with their own equality, not tree shape.
 

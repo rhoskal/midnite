@@ -163,9 +163,11 @@
       waits: the value it copies has the type that the constructor builds, and
       so has the new one. It gives a new value to some of the fields and not to
       all of them.
-    - Except for opaque types, declared types have structural equality when
-      every constructor field has [Eq]. Equality always requires [Eq] on every
-      type argument. Functions have no equality and lists have no order.
+    - Types exposed with [(..)] have structural equality if every field has
+      [Eq]. A private or script-local type has the same default, but can
+      implement [Eq] instead. An opaque type needs an explicit implementation.
+      Equality always requires [Eq] on every type argument. Functions have no
+      equality and lists have no order.
 
     Rules that do not depend on inference:
 

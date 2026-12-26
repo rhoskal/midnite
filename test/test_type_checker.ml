@@ -10185,10 +10185,10 @@ main = 0|});
                "import Order as O\n\
                 fun test(x : a) where a : O.Comparable, a : Comparable = x < x\n\
                 main=1");
-          test_case "equality cannot be overridden" `Quick
+          test_case "script equality has the same prerequisites" `Quick
             (rejects
-               "2:18: only an opaque type can implement `Eq`, but `Tag` is not \
-                opaque"
+               "2:18: an `Eq` implementation needs exactly `Eq` on every type \
+                parameter"
                (tagged
               ^ "implement Eq for Tag<a> = same?\nfun same?(x,y) = True\nmain=1"
                ));
@@ -13855,21 +13855,26 @@ main = let x : Tag<Int> = Tags.one in x == Tags.one|}
                ]);
           test_case "not on a public constructor" `Quick
             (files_reject
-               "Tags.nite:3:18: only an opaque type can implement `Eq`, but \
-                `Tag` is not opaque"
+               "Tags.nite:3:18: `Tag` exposes its constructors, so it can't \
+                implement `Eq`"
                [
                  ( "Tags.nite",
                    "module Tags exposing (Tag(..))\n" ^ tagged
                    ^ "implement Eq for Tag<a> where a : Eq = equal?" );
                ]);
-          test_case "not on a completely private type" `Quick
-            (files_reject
-               "Tags.nite:3:18: only an opaque type can implement `Eq`, but \
-                `Tag` is not opaque"
+          test_case "private equality stops derivation at a function field"
+            `Quick
+            (files_have_signatures [ "main : Bool" ]
                [
                  ( "Tags.nite",
-                   "module Tags exposing (one)\n" ^ tagged
-                   ^ "implement Eq for Tag<a> where a : Eq = equal?\none = 1" );
+                   {|module Tags exposing (same)
+type Tag = Tag(run : () -> Int)
+implement Eq for Tag = equal?
+fun equal?(x, y) = x.run() == y.run()
+type Box = Box(Tag)
+same = Box(Tag(run = fn () -> 1)) == Box(Tag(run = fn () -> 1))|}
+                 );
+                 ("main.nite", "import Tags\nmain = Tags.same");
                ]);
           test_case "not in a client" `Quick
             (files_reject

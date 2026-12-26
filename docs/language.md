@@ -559,10 +559,10 @@ Comparisons take values of the same type. `==` needs [`Eq`](#constraints).
   `==`. Comparison stops at the first difference. Even a shared value can
   compare unequal to itself, as in `[nan] == [nan]` when `nan` is `NaN`.
 - This structural equality requires `Eq` for every field of every
-  constructor, not just the fields present in these two values. It applies
-  to types exposed with `(..)`, types private to a module and types in a
-  script. An [opaque type](#what-a-module-exposes) has no equality unless
-  its module [implements `Eq`](#giving-an-opaque-type-equality).
+  constructor, not just the fields present in these two values. Types
+  exposed with `(..)` always follow this rule. Private types and types in
+  scripts follow it unless they [implement `Eq`](#giving-an-opaque-type-equality).
+  An [opaque type](#what-a-module-exposes) has no equality by default.
 - Every type argument needs `Eq` too. For example, comparing two
   `Result<value, error>` values needs equality for both `value` and `error`,
   even if both results are `Ok`.
@@ -882,8 +882,8 @@ Now `Queue.enqueue(Queue.from_list([1]), 2) == Queue.from_list([1, 2])`
 is `True`. The same equality works in a list, in another queue and in
 `List.contains?`. `equal?` itself is private.
 
-Only the module exposing `Queue` without `(..)` can give it equality.
-Supply one pure `fun` taking two queues and returning `Bool`. Require
+Only the file declaring `Queue` can give it equality. Supply one pure
+`fun` taking two queues and returning `Bool`. Require
 exactly `Eq` on each type parameter; omit `where` if there are none.
 The rule is the same inside the module: without the implementation, `==`
 on queues is an error. With it, comparing `left == right` inside `equal?`
@@ -894,8 +894,11 @@ Equality should be symmetric and transitive. A value should equal itself
 unless a part that matters for equality doesn't, as with `NaN`. Test values
 built in different ways, not just two copies of the same expression.
 
+You can keep the same implementation if you make `Queue` private or
+move it into a script. If you expose `Queue(..)`, you can't implement
+`Eq`: clients can see the constructors and equality follows their fields.
 Use a separate predicate for a different question, such as whether two
-queues have the same length. You can't override structural equality.
+queues have the same length.
 
 #### Giving a type an order
 
@@ -989,8 +992,9 @@ The signature can't introduce other type variables or effect variables.
   argument labels don't change how callers use the constraint function.
 - Only the module declaring the type or the constraint can implement it.
   For `Comparable`, that's the type's module. A script can do the same for
-  its own declarations. Only an opaque type's module can implement `Eq`.
-  There's at most one implementation per pair.
+  its own declarations. Only the file declaring a type can implement `Eq`
+  for it, and only if it doesn't expose the constructors. There's at most
+  one implementation per pair.
 - Implement a whole named type. Use a different variable for each parameter,
   as in `Pair<a, b>`, not `Pair<a, a>` or `Pair<Int, b>`. A `where` clause
   can require constraints on those variables. In the example, encoding
