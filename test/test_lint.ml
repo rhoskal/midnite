@@ -141,6 +141,35 @@ main = (fn (_, _) -> 1)(2, 3)|});
                [ unused "x" ]
                "main = Pair((fn (x) -> 0)(2), (fn (x) -> x)(1))");
         ] );
+      ( "recursive-equality",
+        [
+          test_case "the implementing function can itself be generic" `Quick
+            (findings
+               [ ("recursive-equality", "x == y") ]
+               {|type Count = Count(Int)
+implement Eq for Count = same?
+fun same?(x, y) = x == y
+main = 0|});
+          test_case "an inequality reverses the same comparison" `Quick
+            (findings
+               [ ("recursive-equality", "right /= left") ]
+               {|type Count = Count(Int)
+fun equal?(left : Count, right : Count) = not (right /= left)
+implement Eq for Count = equal?
+main = 0|});
+          test_case "smaller arguments and unrelated predicates are fine" `Quick
+            (findings []
+               {|type Count = Zero | More(Count)
+implement Eq for Count = compare?
+fun compare?(x, y) =
+    match Pair(x, y) with
+    | Pair(More(a), More(b)) -> a == b
+    | Pair(Zero, Zero) -> True
+    | _ -> False
+    end
+fun equal?(x : Count, y : Count) = x == y
+main = 0|});
+        ] );
       ( "library",
         [
           test_case "the embedded standard library is clean" `Quick (fun () ->

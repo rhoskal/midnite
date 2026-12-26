@@ -889,8 +889,9 @@ Only the file declaring `Queue` can give it equality. Supply one pure
 each type parameter; omit `where` if there are none.
 The rule is the same inside the module: without the implementation, `==`
 on queues is an error. With it, comparing `left == right` inside `equal?`
-would call `equal?` again. Compare the parts that matter instead. These can
-be the results of calling private functions, never the functions themselves.
+would call `equal?` again. `midnite lint` warns about this direct comparison.
+Compare the parts that matter instead. These can be the results of calling
+private functions, never the functions themselves.
 
 Equal values should be interchangeable through the type's public
 operations, subject to the [usual `Float` exceptions](#comparing). For
