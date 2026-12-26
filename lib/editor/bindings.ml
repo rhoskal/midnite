@@ -9,7 +9,7 @@ type site = {
   shorthand : Location.t option;
 }
 
-type declaration = { clients : string option; editable : bool }
+type declaration = { clients : Module_id.t option; editable : bool }
 
 type t = {
   sites : site list;

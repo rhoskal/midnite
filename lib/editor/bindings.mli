@@ -14,7 +14,7 @@ type site = {
 }
 
 type declaration = {
-  clients : string option;
+  clients : Module_id.t option;
       (** A change must also be checked in clients of this module. *)
   editable : bool;
 }

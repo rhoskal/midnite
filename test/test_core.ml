@@ -135,7 +135,10 @@ main = both()|}
   in
   let file = List.hd files in
   let library =
-    List.find (fun (f : Type_checker.checked) -> f.name = Some "File") files
+    List.find
+      (fun (f : Type_checker.checked) ->
+        f.name = Some (Common.Module_id.make "File"))
+      files
   in
   let group =
     List.find
@@ -330,8 +333,8 @@ main = describe(Less)|}
       let less = Core.constructor core q.name in
       let order : Core.ty = Data ("Order.Order", []) in
       check bool "pattern" true
-        (less.owner = Some "Order" && less.name = "Less" && (not less.only)
-       && less.typ = order);
+        (less.owner = Some (Common.Module_id.make "Order")
+        && less.name = "Less" && (not less.only) && less.typ = order);
       match inputs body with
       | ( pair,
           [
@@ -345,7 +348,8 @@ main = describe(Less)|}
           check bool "one constructor, instantiated here" true
             (match Core.callee core pair with
             | Constructor c, _ ->
-                c.only && c.owner = Some "Pair"
+                c.only
+                && c.owner = Some (Common.Module_id.make "Pair")
                 && c.typ = Arrow ([ order; order ], [], result)
             | _ -> false)
       | _ -> fail "expected Pair")

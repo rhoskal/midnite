@@ -344,8 +344,7 @@ let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
     let files =
       List.filter
         (fun (m : Type_checker.checked) ->
-          m.standard = standard
-          && not (Option.fold ~none:false ~some:Workspace.dependency m.name))
+          m.standard = standard && not (Type_checker.dependency program m))
         program.modules
     in
     Ok Refactor.{ files; physical; examples }

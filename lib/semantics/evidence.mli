@@ -12,7 +12,7 @@ type instance = {
   need : Types.need;
   parameters : Types.need list list;
   provider : string;
-  from_module : string option;
+  from_module : Module_id.t option;
 }
 (** [implement Show for Box<a> where a : Show = show_box] has head [Box], need
     [Show] and one parameter needing [Show]. [provider] names the binding of the
@@ -42,7 +42,7 @@ type argument =
       (** Shared prerequisites, in dependency order, and the resulting argument.
       *)
   | Provided of {
-      from_module : string option;
+      from_module : Module_id.t option;
       provider : string;
       arguments : argument list;
     }  (** A declared implementation, with evidence for its own constraints. *)

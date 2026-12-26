@@ -231,7 +231,8 @@ type type_declaration = {
 (** A [type] declaration of the program. *)
 
 type import = {
-  identity : string;  (** The program-wide key of the defining module. *)
+  identity : Module_id.t;
+      (** The defining module, before prefixes and aliases. *)
   module_name : string;
       (** The name in the import, including any prefix selected by the package.
       *)
@@ -287,9 +288,8 @@ type checked = {
   syntax : Ast.program option;
       (** The input with its original declaration and import sites. Only the
           synthetic file made from doc examples has no syntax of its own. *)
-  name : string option;
-      (** The program-wide module key, or [None] for a file without a header.
-          The name as declared is in [syntax]. *)
+  name : Module_id.t option;
+      (** The defining module, or [None] for a file without a header. *)
   standard : bool;  (** Whether it is a file of the standard library. *)
   imports : import list;
       (** One for each module, the ones the file has by default first and then
@@ -409,6 +409,8 @@ val test_id : test -> string
 (** The fully qualified Midnite name, for selection and diagnostics. *)
 
 type program = {
+  root : Package_id.t option;
+      (** Package of the entry, including for a script within a package. *)
   modules : checked list;
       (** The files of the program, each after the modules it imports. The entry
           is the last. *)
@@ -456,8 +458,11 @@ val check_program :
     [Test.Check] of a concrete type. This follows ordinary inference and does
     not change what any import exposes. *)
 
+val dependency : program -> checked -> bool
+(** Whether this file belongs to a package other than the entry's. *)
+
 val is_internal : program -> string -> bool
-(** Whether a module key denotes a module internal to its declaring package. *)
+(** Whether a named module of the entry package is internal to it. *)
 
 val check_package :
   library:(string * string) list ->

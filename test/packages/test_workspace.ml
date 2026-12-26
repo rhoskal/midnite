@@ -109,6 +109,105 @@ let membership () =
   rejected "expected package"
     (check_graph [ (root, catalog ^ normal); (kit, app) ] [ root; kit ])
 
+let authorities () =
+  let other = "/work/other/midnite.toml" in
+  let sources =
+    app
+    ^ {|[workspace]
+"company:team/kit" = "kit"
+"public:team/kit" = "other"
+|}
+  in
+  let both =
+    sources
+    ^ {|[dependencies]
+"company:team/kit" = { modules = ["Check"] }
+"public:team/kit" = { modules = ["Check"], prefix = "Other" }
+|}
+  in
+  let inputs = [ (root, both); (kit, member); (other, member) ] in
+  let client = accepted (check_graph inputs [ root; kit; other ]) in
+  let module_id spelling =
+    let package, name =
+      Option.get (Workspace.resolve client ~test:false spelling)
+    in
+    Workspace.identity (Some package) name
+  in
+  let own = accepted (check_graph ~root:"/work/kit" inputs [ kit; root ]) in
+  let here = Workspace.identity (Some own) "Check" in
+  check bool "same as entry and import" true (here = module_id "Check");
+  check bool "same name, different authority" false
+    (here = module_id "Other.Check");
+  check string "import does not rename the module" "public:team/kit:Check"
+    (Common.Module_id.key (module_id "Other.Check"));
+  check bool "not a dependency of itself" false
+    (Common.Module_id.dependency ~root:(Some (Workspace.id own)) here);
+  check bool "dependency of the client" true
+    (Common.Module_id.dependency ~root:(Some (Workspace.id client)) here);
+  rejected "not in the local workspace"
+    (check_graph [ (root, sources ^ normal) ] [ root ]);
+  rejected "directory of both"
+    (check_graph [ (root, catalog ^ "'public:team/kit' = 'kit'") ] [ root ]);
+  rejected "only the workspace can assign an authority"
+    (check_graph
+       [
+         (root, both);
+         (kit, "[package]\nname = 'company:team/kit'\nexposes = []");
+       ]
+       [ root; kit ])
+
+let source_edges () =
+  let client =
+    app
+    ^ {|[workspace]
+"company:team/kit" = "kit"
+"public:team/lib" = "lib"
+"public:team/kit" = "other"
+[dependencies]
+|}
+  in
+  let local = "'company:team/kit' = { modules = ['Check'] }\n" in
+  let lib = "'public:team/lib' = { modules = ['Api'] }" in
+  let library = "/work/lib/midnite.toml"
+  and other = "/work/other/midnite.toml" in
+  let supplier edge =
+    ( library,
+      {|[package]
+name = "team/lib"
+workspace = ".."
+exposes = ["Api"]
+|} ^ edge
+    )
+  in
+  let graph =
+    accepted
+      (check_graph
+         [
+           (root, client ^ local ^ lib);
+           (kit, member);
+           supplier normal;
+           (other, member);
+         ]
+         [ root; kit; library; other ])
+  in
+  let supplying package name =
+    fst (Option.get (Workspace.resolve package ~test:false name))
+  in
+  check string "implicit edge stays at the requester's authority"
+    "public:team/kit"
+    (Workspace.name (supplying (supplying graph "Api") "Check"));
+  let forbidden = supplier ("[dependencies]\n" ^ local) in
+  rejected "another authority"
+    (check_graph [ (root, client ^ lib); forbidden ] [ root; library ]);
+  rejected "another authority"
+    (check_graph
+       [ (root, client ^ local ^ lib); (kit, member); forbidden ]
+       [ root; kit; library ]);
+  rejected "could not read `/work/other/midnite.toml`"
+    (check_graph
+       [ (root, client ^ local ^ lib); (kit, member); supplier normal ]
+       [ root; kit; library; other ])
+
 let missing_manifests () =
   let unavailable ~from ~path = function
     | Ok _ -> fail "expected an unreadable manifest"
@@ -199,6 +298,10 @@ let () =
             private_paths;
           test_case "scope and directory must agree in both directions" `Quick
             membership;
+          test_case "one owner as entry or dependency, distinct authorities"
+            `Quick authorities;
+          test_case "no cross-authority lookup, reuse or fallback" `Quick
+            source_edges;
           test_case "unreadable manifests point at the referring file" `Quick
             missing_manifests;
           test_case "point into headers, dotted keys, values and array items"

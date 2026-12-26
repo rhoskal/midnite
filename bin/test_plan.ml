@@ -123,10 +123,10 @@ let add_companions selection path (program : Type_checker.program) candidates =
   let root =
     match entry.name with
     | None -> Filename.dirname path
-    | Some name ->
+    | Some id ->
         List.fold_left
           (fun dir _ -> Filename.dirname dir)
-          path (Loader.parts name)
+          path (Loader.parts id.name)
   in
   let project =
     if Filename.basename root = "src" then Filename.dirname root else root
@@ -141,8 +141,9 @@ let add_companions selection path (program : Type_checker.program) candidates =
   in
   let include_module found (file : Type_checker.checked) =
     match file.name with
-    | Some name when (not file.standard) && not (Workspace.dependency name) ->
-        let candidate = under test (Loader.module_path (name ^ "Test")) in
+    | Some id
+      when (not file.standard) && not (Type_checker.dependency program file) ->
+        let candidate = under test (Loader.module_path (id.name ^ "Test")) in
         if keep candidate then
           {
             roots = Paths.add test found.roots;

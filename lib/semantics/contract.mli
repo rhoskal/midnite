@@ -40,7 +40,7 @@ type t
     source locations, variable identities or implementation bodies remain. *)
 
 val package :
-  name:string ->
+  id:Package_id.t ->
   covariant:(string -> int -> bool) ->
   representation:(string -> Types.t list) ->
   dependency:(string -> declaration list option) ->
@@ -54,8 +54,11 @@ val package :
     for standard and root modules. Follow references through public signatures,
     without adding these modules to the package's own exports. *)
 
+val id : t -> Package_id.t
+(** The package this contract describes. Not proof of origin. *)
+
 val name : t -> string
-(** The package's scoped name, not a verified publisher identity. *)
+(** The full package name, including its authority when assigned. *)
 
 val modules : t -> string list
 (** Every exposed module, including one with no importable values. *)
@@ -64,8 +67,9 @@ type impact = Breaking | Review | Addition
 type change = { impact : impact; message : string }
 
 val changes : previous:t -> current:t -> (change list, string) result
-(** Compare snapshots of the same scoped name. [Breaking] identifies a source
-    incompatibility, [Review] a changed contract without a compatibility
-    judgement. A change elsewhere in a module supplying a public type, effect or
-    constraint can require [Review] without breaking the package's own API. An
-    empty list is not a promise about behaviour or version selection. *)
+(** Compare snapshots of the same package, including its authority. [Breaking]
+    identifies a source incompatibility, [Review] a changed contract without a
+    compatibility judgement. A change elsewhere in a module supplying a public
+    type, effect or constraint can require [Review] without breaking the
+    package's own API. An empty list is not a promise about behaviour or version
+    selection. *)

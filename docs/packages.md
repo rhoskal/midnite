@@ -55,8 +55,9 @@ the collision to publication: who gets `rows`? Scopes let both publish it
 without putting the publisher in every module header or call. There are
 three different choices:
 
-- **Source**: who is authoritative for this package? The workspace is one
-  local source. Two independent registries could each have a `garden/rows`.
+- **Authority**: who is authoritative for this package? The workspace has
+  an unnamed local source and can label independent sources. Both `company`
+  and `public` can have a `garden/rows`.
 - **Package**: which publisher's `rows` at that source? `garden/rows` and
   `work-shop/rows` are different packages, even at the same version.
 - **Import**: what does this client call a module? Usually just `Table`.
@@ -79,8 +80,8 @@ which uses the existing `Support/` sources. A member names the ancestor
 containing the catalogue, and the catalogue must name that member at that
 path. This avoids a search through parent directories and stops a dependency
 from supplying a path for another package. It's a model for working on one
-checkout, not a format to publish verbatim. In this trial each scope,
-package name and member directory component starts with a lowercase ASCII
+checkout, not a format to publish verbatim. In this trial each authority,
+scope, package name and member directory component starts with a lowercase ASCII
 letter and uses only lowercase ASCII letters, digits and hyphens.
 
 Here's the [consumer](../test/packages/example/midnite.toml):
@@ -108,6 +109,50 @@ packages it imports. If two selections compete for the same spelling, the
 [diagnostic](../test/packages/visibility.t) points at both entries in the
 manifest. You can correct a malformed value in an unsaved manifest and
 [keep navigating](../test/lsp.t/packages.mjs) in the same editor session.
+
+## Same name, different authorities
+
+The [migration project](../test/packages/transfer/midnite.toml) uses two
+packages that both declare `name = "garden/stack"` and `module Stack`.
+The **catalogue** assigns the authority, not the package being loaded:
+
+```toml
+[workspace]
+"company:garden/stack" = "legacy"
+"public:garden/stack" = "upstream"
+
+[dependencies]
+"company:garden/stack" = { modules = ["Stack"], prefix = "Legacy" }
+"public:garden/stack" = { modules = ["Stack"] }
+```
+
+The [adapter](../test/packages/transfer/src/Transfer.nite) imports
+`Legacy.Stack as Old` and `Stack`. Its inferred signature is
+`fun migrate(previous : Old.Stack<a>) : Stack.Stack<a>`. Same fields, same
+function names, different types. The old `to_list` gives arrival order;
+the new one gives pop order. The adapter replays the history with the new
+`push`, rather than passing an old stack to it.
+
+```sh
+midnite run test/packages/transfer/src/Main.nite
+# Pair([1, 2, 3], [3, 2, 1])
+```
+
+The [experiment](../test/packages/authority.t) moves one directory without
+changing its authority or contents. Both the public contract and the emitted
+program stay identical. Swapping just the two dependency selections changes
+`migrate`'s contract. The [editor](../test/lsp.t/packages.mjs) follows the
+swap to the other definition even before saving the manifest. Opening a
+supplier directly doesn't make it a different package. Its role as the entry
+or a dependency matters for documentation and test discovery, not identity.
+
+In a local workspace an unqualified dependency stays at its importer's
+source. A local member may request a named source explicitly. A member
+from a named source may not reach into a different source, even if the
+application already loaded the package. A miss never tries another source.
+These are [local graph rules](../test/packages/test_workspace.ml), **not
+trust decisions**. A checkout can label any directory `company`; it can't
+establish who published the files. There are no endpoints or credentials.
 
 ## Why not just add more source directories?
 
@@ -198,8 +243,8 @@ by changing only the manifest.
 
 For [semantic versioning](https://semver.org/spec/v2.0.0.html), try
 `midnite package diff OLD NEW` with two local directories. The compiler
-checks both from source and requires the same scoped name. It compares what
-clients import, not Markdown, compiler-generated identifiers or function
+checks both from source and requires the same authority and scoped name.
+It compares what clients import, not Markdown, compiler-generated identifiers or function
 bodies. An alias, a positional parameter name and a type variable's spelling
 can change without changing the contract. A named argument label can't.
 
@@ -299,8 +344,8 @@ callers without saving it.
 
 Now change `Stack.push(stack, value)` to `Stack.push(stack, ~value)` and adapt
 only the parser. The [upgrade trial](../test/packages/versions.t) tries three
-ways of connecting the unchanged client. The workspace has only one slot per
-scoped name, so a second name, `garden/stack-old`, models a separate type
+ways of connecting the unchanged client. At one authority the workspace has
+only one slot per scoped name, so `garden/stack-old` models a separate type
 identity. The two `Stack` declarations still have identical representations.
 
 | Parser uses | Queue.Batch uses | Queue uses | Result |

@@ -2,9 +2,9 @@ open Common
 open Frontend
 
 type sources = {
-  headers : (string, Location.t) Hashtbl.t;
-  members : (string option * string, Location.t) Hashtbl.t;
-  constructors : (string option * string, Location.t) Hashtbl.t;
+  headers : (Module_id.t, Location.t) Hashtbl.t;
+  members : (Module_id.t option * string, Location.t) Hashtbl.t;
+  constructors : (Module_id.t option * string, Location.t) Hashtbl.t;
   fields : (Location.t * string, Location.t) Hashtbl.t;
   params : (Location.t, Ast.param list) Hashtbl.t;
 }
@@ -90,7 +90,7 @@ type item = {
 
 type collection = {
   sources : sources;
-  own : string option;
+  own : Module_id.t option;
   enclosing : (string * Types.t) list;
   items : (Location.t, item) Hashtbl.t;
   labels : (Location.t, Location.t) Hashtbl.t;
@@ -106,10 +106,10 @@ let inside t name ty =
 
 type target =
   | Binding of Location.t
-  | Module of string
-  | Member of string option
-  | Constructor of string option
-  | Field of string option * string
+  | Module of Module_id.t
+  | Member of Module_id.t option
+  | Constructor of Module_id.t option
+  | Field of Module_id.t option * string
   | Parameter of Location.t
 
 let unqualified key =
@@ -177,7 +177,7 @@ let declare ?typ t (name : string Ast.located) =
 let parameters t at params =
   Option.iter (fun c -> parameters_of c.sources at params) t
 
-let create ?(resolve_import = Fun.id) sources own (program : Ast.program) =
+let create ~resolve_import sources own (program : Ast.program) =
   let t =
     Some
       {

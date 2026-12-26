@@ -969,6 +969,13 @@ different packages are distinct. So are types declared by different packages,
 even if both have the same name and fields. A prefix distinguishes the
 imports; it doesn't convert the values.
 
+A workspace can distinguish [two sources for the same scoped name](packages.md#same-name-different-authorities),
+such as `company:garden/stack` and `public:garden/stack`. They are different
+packages. Use the full names in the catalogue and when selecting from those
+sources. The packages themselves still declare `name = "garden/stack"`.
+Names without a source stay at the importing package's source. These local
+labels don't authenticate publishers.
+
 An exposed module can use internal helpers, but its public signatures can't
 mention a type, effect or constraint from an internal module. This includes
 inferred signatures. Expose the defining module or change the public API.
@@ -977,7 +984,7 @@ inferred signatures. Expose the defining module or change the public API.
   imports, starting in the current directory if you omit `DIR`. It doesn't
   run code or check the test suites.
 - `midnite package diff OLD NEW` checks two local package directories with
-  the same scoped name. It reports source breaks, changes needing review and
+  the same authority and scoped name. It reports breaks, changes needing review and
   additions. It follows public signatures into dependencies: a returned type
   can lose `Eq` even if the function returning it hasn't changed.
   The [version suggestions](packages.md#comparing-two-local-releases)

@@ -123,7 +123,7 @@ let test_module_entry () =
   in
   let snapshot = analyze ~files:empty ~unsaved entry in
   let application (file : Type_checker.checked) =
-    if file.standard then None else file.name
+    if file.standard then None else Option.map Module_id.key file.name
   in
   check (list string) "checked modules"
     [ "Size"; "Geometry.Shape" ]
@@ -439,7 +439,8 @@ let test_library () =
   let snapshot = analyze_library [] in
   let modules =
     List.filter_map
-      (fun (m : Type_checker.checked) -> if m.standard then m.name else None)
+      (fun (m : Type_checker.checked) ->
+        if m.standard then Option.map Module_id.key m.name else None)
       (program snapshot).modules
   in
   check (list string) "library, not application" [ "List"; "Json.Decode" ]
@@ -526,7 +527,8 @@ let test_embedded_docs () =
   check_main snapshot;
   let list =
     List.find
-      (fun (m : Type_checker.checked) -> m.standard && m.name = Some "List")
+      (fun (m : Type_checker.checked) ->
+        m.standard && m.name = Some (Module_id.make "List"))
       (program snapshot).modules
   in
   let doc = List.assoc "map" list.docs in

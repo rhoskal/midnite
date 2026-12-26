@@ -1,0 +1,12 @@
+module Transfer exposing
+    ( migrate
+    )
+
+import Legacy.Stack as Old
+import Stack
+
+
+## Replay the old stack's history so the same item ends up on top.
+fun migrate(previous) =
+    Old.to_list(previous)
+    |> List.fold(Stack.push, ~initial = Stack.empty())

@@ -208,6 +208,14 @@ module can return a value of that module's type. A diagnostic saying
 entry header to locate the program likewise keeps imports independent of
 the directory from which the command happens to run.
 
+**Why not identify a package by its directory or just its name?** Moving
+unchanged sources to a mirror shouldn't change any type. Conversely, two
+independent publishers can control the same scope at different authorities.
+The [migration trial](packages.md#same-name-different-authorities) gives
+them separate types even with identical declarations. The cost is that
+switching authorities is an explicit migration, even for a compatible fork.
+An authority label in a checkout isn't evidence of who controls that scope.
+
 **Why expose operations together?** A hidden constructor can protect an
 invariant. A hidden operation would leave clients able to name an effect
 group but unable to write a complete handler for it. Adding an operation

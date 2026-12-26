@@ -131,7 +131,8 @@ let library_functions ?(constructors = []) module_name expected () =
   let exposed =
     List.find_map
       (fun (file : Type_checker.checked) ->
-        if file.standard && file.name = Some module_name then file.exposed
+        if file.standard && file.name = Some (Common.Module_id.make module_name)
+        then file.exposed
         else None)
       (match check_files [ ("test.nite", import ^ "main = 1") ] with
       | Ok program -> program.modules
@@ -972,7 +973,7 @@ let library_inference () =
           let a = profile written name and b = profile inferred name in
           if a <> b then
             failf "%s.%s: declared %s but inferred %s (including constraints)"
-              (Option.get written.name) name
+              (Option.get written.name).name name
               (Type_checker.string_of_ty (fst a))
               (Type_checker.string_of_ty (fst b)))
         written.functions)
@@ -1036,14 +1037,15 @@ let files_have_docs ?library expected files () =
        (fun (checked : Type_checker.checked) ->
          let of_the_library =
            match checked.name with
-           | Some name -> List.mem_assoc name Standard_library.modules
+           | Some id -> List.mem_assoc id.name Standard_library.modules
            | None -> false
          in
          if of_the_library || (checked.module_doc = None && checked.docs = [])
          then None
          else
            Some
-             ( Option.value checked.name ~default:"(no header)",
+             ( Option.fold checked.name ~none:"(no header)"
+                 ~some:Common.Module_id.key,
                Option.map Doc_comment.summary checked.module_doc,
                List.map
                  (fun (name, doc) -> (name, Doc_comment.summary doc))
@@ -1136,7 +1138,8 @@ let test_foreign_functions_are_typed () =
   in
   let file =
     List.find
-      (fun (checked : Type_checker.checked) -> checked.name = Some "Bool")
+      (fun (checked : Type_checker.checked) ->
+        checked.name = Some (Common.Module_id.make "Bool"))
       program.modules
   in
   check
@@ -1192,7 +1195,9 @@ let test_what_a_file_imports () =
   let names standard =
     List.filter_map
       (fun (file : Type_checker.checked) ->
-        if file.standard = standard then Some file.name else None)
+        if file.standard = standard then
+          Some (Option.map Common.Module_id.key file.name)
+        else None)
       program.modules
   in
   check
@@ -1274,7 +1279,8 @@ let test_what_a_module_exposes () =
         "exposed"
         (Some [ "Circle"; "Rectangle"; "area"; "unit"; "big" ])
         shape.exposed;
-      check (option string) "name" (Some "Shape") shape.name;
+      check (option string) "name" (Some "Shape")
+        (Option.map Common.Module_id.key shape.name);
       check bool "no main" true (Option.is_none shape.main_type)
   | _ -> fail "expected one file"
 
@@ -4887,7 +4893,7 @@ main = [Device.Clock.now]|}));
               let clock =
                 List.find
                   (fun (file : Type_checker.checked) ->
-                    file.name = Some "Device.Clock")
+                    file.name = Some (Common.Module_id.make "Device.Clock"))
                   program.modules
               in
               check

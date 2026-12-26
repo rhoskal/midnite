@@ -1,0 +1,4 @@
+[package]
+name = "garden/stack"
+workspace = ".."
+exposes = ["Stack"]

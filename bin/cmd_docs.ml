@@ -32,7 +32,10 @@ let run file library output format : (unit, string) result =
       (fun (_ : Semantics.Type_checker.examples list) ->
         (* Check the examples in internal helpers too, but don't publish a
            page for each one just because the public module uses it. *)
-        let entry = (List.hd (List.rev program.modules)).name in
+        let entry =
+          Option.map Common.Module_id.name
+            (List.hd (List.rev program.modules)).name
+        in
         List.filter
           (fun (page : Docs.Reference.page) ->
             Some page.name = entry

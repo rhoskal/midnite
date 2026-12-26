@@ -62,4 +62,5 @@
   (source_tree queue-list)
   (source_tree parser)
   (source_tree queue-batch)
-  (source_tree jobs)))
+  (source_tree jobs)
+  (source_tree transfer)))

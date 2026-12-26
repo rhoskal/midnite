@@ -5,7 +5,7 @@
 open Common
 open Frontend
 
-type id = private { owner : string option; index : int }
+type id = private { owner : Module_id.t option; index : int }
 (** A binding in one checked entry and its imports. Aliases keep the defining
     module's identity. The index is local to the file, not a source offset.
     [owner = None] denotes the current script or synthetic file of examples;
@@ -32,7 +32,7 @@ type ty =
   | Arrow of ty list * Requirements.group list * ty
 
 type constructor = private {
-  owner : string option;
+  owner : Module_id.t option;
   name : string;
   only : bool;  (** The only constructor of its type. *)
   typ : ty;
@@ -172,7 +172,7 @@ val implement :
 val construct :
   pending ->
   string Ast.located ->
-  owner:string option ->
+  owner:Module_id.t option ->
   only:bool ->
   Types.t ->
   unit
@@ -188,7 +188,7 @@ val record : pending -> Ast.expr -> Types.t -> unit
 (** Remember the type until the enclosing declarations have settled. *)
 
 val finish :
-  owner:string option ->
+  owner:Module_id.t option ->
   known_as:(string -> string) ->
   pure:string Ast.located list ->
   (pending * Evidence.t * (Requirements.variable -> Requirements.group list))

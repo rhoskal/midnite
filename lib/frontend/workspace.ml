@@ -4,9 +4,8 @@ let manifest = "midnite.toml"
 let under dir path = if dir = "." then path else Filename.concat dir path
 
 type t = {
-  name : string;
+  id : Package_id.t;
   directory : string;
-  root : bool;
   exports : (string * Location.t) list;
   imports : (string * selection) list;
   tests : (string * selection) list;
@@ -15,7 +14,8 @@ type t = {
 and selection = { supplier : t; original : string; selected_at : Location.t }
 
 let directory t = t.directory
-let name t = t.name
+let id t = t.id
+let name t = Package_id.to_string t.id
 let exports t = t.exports
 let exposes t name = List.mem_assoc name t.exports
 
@@ -23,30 +23,7 @@ let resolve t ~test spelling =
   List.assoc_opt spelling (if test then t.tests else t.imports)
   |> Option.map (fun s -> (s.supplier, s.original))
 
-(* Neither separator can appear in a Midnite module name. This keeps indirect
-   types distinct even if neither defining module is imported in the client. *)
-let identity package name =
-  match package with
-  | Some { root = false; name = owner; _ } -> owner ^ ":" ^ name
-  | _ -> name
-
-let dependency key = String.contains key ':'
-
-let supplier key =
-  match String.index_opt key ':' with
-  | None -> None
-  | Some i ->
-      let owner = String.sub key 0 i in
-      let module_name = String.sub key (i + 1) (String.length key - i - 1) in
-      Some (owner, module_name)
-
-let components key =
-  match supplier key with
-  | None -> String.split_on_char '.' key
-  | Some (owner, module_name) ->
-      ("packages" :: String.split_on_char '/' owner)
-      @ String.split_on_char '.' module_name
-
+let identity package name = Module_id.make ?package:(Option.map id package) name
 let fail at fmt = Printf.ksprintf (Diagnostics.fail at) fmt
 
 let table key (v : Manifest.t) =
@@ -71,17 +48,18 @@ let string key (v : Manifest.t) =
   | Text text -> text
   | _ -> fail v.at "expected a string for `%s`" key
 
-let slug s =
-  s <> ""
-  && s.[0] >= 'a'
-  && s.[0] <= 'z'
-  && String.for_all
-       (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false)
-       s
+let package_id ?from at name =
+  match Package_id.of_string ?from name with
+  | Some id -> id
+  | None -> fail at "expected `scope/name` or `authority:scope/name`"
 
-let scoped at name =
-  match String.split_on_char '/' name with
-  | [ scope; package ] when slug scope && slug package -> name
+let declared_id at name =
+  match Package_id.of_string name with
+  | Some ({ authority = None; _ } as id) -> id
+  | Some _ ->
+      fail at
+        "a package declares `scope/name`; only the workspace can assign an \
+         authority"
   | _ ->
       fail at
         "expected `scope/name`, such as `midnite/check`, for a package name"
@@ -130,7 +108,7 @@ let section doc key =
   | Some value -> table key value
 
 type package = {
-  declared : string;
+  declared : Package_id.t;
   named_at : Location.t;
   home : string;
   home_at : Location.t;
@@ -142,7 +120,7 @@ let package doc =
   let fields = table "package" header in
   keys [ "name"; "workspace"; "exposes" ] fields;
   let name = required header.key "name" fields in
-  let declared = scoped name.at (string "name" name) in
+  let declared = declared_id name.at (string "name" name) in
   (* A member can refer to an ancestor's catalogue, not supply a directory
      for a dependency. The catalogue must name the member at this exact path. *)
   let home, home_at =
@@ -161,11 +139,19 @@ let package doc =
   { declared; named_at = name.at; home; home_at; package_fields = fields }
 
 let catalogue doc =
+  let directories = Hashtbl.create 8 in
   let member (name, value) =
     let path = string name value in
-    if not (List.for_all slug (String.split_on_char '/' path)) then
+    if not (List.for_all Package_id.valid_part (String.split_on_char '/' path))
+    then
       fail value.at "a workspace member needs a directory below the workspace";
-    (scoped value.key name, under doc.dir path)
+    let id = package_id value.key name in
+    (match Hashtbl.find_opt directories path with
+    | None -> Hashtbl.add directories path name
+    | Some first ->
+        fail value.at "`%s` cannot be the directory of both `%s` and `%s`" path
+          first name);
+    (id, under doc.dir path)
   in
   let members = List.map member (section doc "workspace") in
   match List.assoc_opt "package" doc.fields with
@@ -174,41 +160,49 @@ let catalogue doc =
       let p = package doc in
       if p.home <> doc.dir || List.mem_assoc p.declared members then
         fail p.named_at "the workspace must declare `%s` in just one directory"
-          p.declared;
+          (Package_id.scoped p.declared);
       (p.declared, doc.dir) :: members
 
 let load ~at ~read ~directory ~reserved ~tests =
   let entry = document ~from:at read directory in
   let project = package entry in
-  let root = project.declared and home = project.home in
+  let home = project.home in
   let workspace =
     if home = directory then entry else document ~from:project.home_at read home
   in
   let members = catalogue workspace in
-  if List.assoc_opt root members <> Some directory then
-    fail project.named_at "`%s` is not a member at this path in `%s`" root
-      workspace.at.filename;
+  let agrees id p = Package_id.scoped id = Package_id.scoped p.declared in
+  let root =
+    match List.find_opt (fun (_, dir) -> dir = directory) members with
+    | Some (id, _) when agrees id project -> id
+    | _ ->
+        fail project.named_at "`%s` is not a member at this path in `%s`"
+          (Package_id.scoped project.declared)
+          workspace.at.filename
+  in
   let selected = Hashtbl.create 8 in
-  let rec visit path from name =
-    match Hashtbl.find_opt selected name with
+  let rec visit path from id =
+    let label = Package_id.to_string id in
+    match Hashtbl.find_opt selected id with
     | Some t -> t
     | None ->
-        if List.mem name path then
-          fail from "this dependency closes a package cycle through `%s`" name;
+        if List.mem id path then
+          fail from "this dependency closes a package cycle through `%s`" label;
         let doc =
-          match List.assoc_opt name members with
+          match List.assoc_opt id members with
           | None ->
-              fail from "`%s` is not in the local workspace `%s`" name
+              fail from "`%s` is not in the local workspace `%s`" label
                 workspace.at.filename
           | Some dir when dir = directory -> entry
           | Some dir when dir = home -> workspace
           | Some dir -> document ~from read dir
         in
-        let p = if name = root then project else package doc in
-        if p.declared <> name || p.home <> home then
+        let p = if id = root then project else package doc in
+        if (not (agrees id p)) || p.home <> home then
           fail
-            (if p.declared <> name then p.named_at else p.home_at)
-            "expected package `%s` in workspace `%s`" name workspace.at.filename;
+            (if not (agrees id p) then p.named_at else p.home_at)
+            "expected package `%s` in workspace `%s`" label
+            workspace.at.filename;
         (match List.assoc_opt "workspace" doc.fields with
         | Some field when doc.dir <> home ->
             fail field.key
@@ -237,9 +231,16 @@ let load ~at ~read ~directory ~reserved ~tests =
             | None -> ""
             | Some value -> module_name reserved "prefix" value ^ "."
           in
-          let supplier =
-            visit (name :: path) spec.key (scoped spec.key owner)
-          in
+          let target = package_id ~from:id spec.key owner in
+          (* Local code can select named sources from the catalogue. A member
+             of a named source cannot opt into another source, even if that
+             package was already loaded by the application. *)
+          if Option.is_some id.authority && target.authority <> id.authority
+          then
+            fail spec.key "`%s` cannot select `%s` from another authority" label
+              owner;
+          let supplier = visit (id :: path) spec.key target in
+          let owner = name supplier in
           List.fold_left
             (fun imports (original, selected_at) ->
               let spelling = prefix ^ original in
@@ -249,7 +250,7 @@ let load ~at ~read ~directory ~reserved ~tests =
               if
                 List.exists
                   (fun (_, s) ->
-                    s.supplier.name = owner && s.original = original)
+                    s.supplier.id = target && s.original = original)
                   imports
               then
                 fail selected_at
@@ -267,7 +268,7 @@ let load ~at ~read ~directory ~reserved ~tests =
                       "set `prefix` on one dependency and import its modules \
                        with that prefix"
                     (Printf.sprintf "both `%s` and `%s` supply `%s`"
-                       other.supplier.name owner spelling)
+                       (name other.supplier) owner spelling)
               | None ->
                   (spelling, { supplier; original; selected_at }) :: imports)
             imports wanted
@@ -286,19 +287,16 @@ let load ~at ~read ~directory ~reserved ~tests =
                     "give the dependency a `prefix` or remove this module from \
                      `exposes`"
                   (Printf.sprintf
-                     "`%s` both exposes `%s` and selects it from `%s`" name
-                     spelling s.supplier.name))
+                     "`%s` both exposes `%s` and selects it from `%s`" label
+                     spelling (name s.supplier)))
           exports;
-        let is_root = name = root in
         let tests =
-          if tests && is_root then
+          if tests && id = root then
             List.fold_left add imports (section doc "test-dependencies")
           else imports
         in
-        let t =
-          { name; directory = doc.dir; root = is_root; exports; imports; tests }
-        in
-        Hashtbl.add selected name t;
+        let t = { id; directory = doc.dir; exports; imports; tests } in
+        Hashtbl.add selected id t;
         t
   in
   visit [] entry.at root

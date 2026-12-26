@@ -11,7 +11,11 @@ const uri = path => pathToFileURL(path).href;
 const read = path => readFileSync(path, "utf8");
 
 await session(async ({ request, notify, publication }) => {
-  await request(0, "initialize", { capabilities: {} });
+  const project = files + "transfer/";
+  await request(0, "initialize", { rootUri: uri(project), capabilities: {
+    workspace: { workspaceEdit: { documentChanges: true } },
+    textDocument: { rename: { prepareSupport: true } },
+  } });
   notify("initialized", {});
   let id = 1;
   function open(path, text = read(path)) {
@@ -19,11 +23,14 @@ await session(async ({ request, notify, publication }) => {
     notify("textDocument/didOpen", { textDocument: { uri: uri(path), languageId, version: 1, text } });
   }
   const close = path => notify("textDocument/didClose", { textDocument: { uri: uri(path) } });
-  async function definition(path, use) {
+  function at(path, use) {
     const lines = read(path).split("\n");
     const line = lines.findIndex(text => text.includes(use));
-    const position = { line, character: lines[line].indexOf(use) };
-    const reply = await request(id++, "textDocument/definition", { textDocument: { uri: uri(path) }, position });
+    assert.notEqual(line, -1, use);
+    return { textDocument: { uri: uri(path) }, position: { line, character: lines[line].indexOf(use) } };
+  }
+  async function definition(path, use) {
+    const reply = await request(id++, "textDocument/definition", at(path, use));
     assert.equal(reply.error, undefined);
     return reply.result;
   }
@@ -124,6 +131,45 @@ await session(async ({ request, notify, publication }) => {
   const fixed = [await publication(), await publication()];
   assert.deepEqual(fixed.map(p => p.uri).sort(), [uri(parser), uri(queue)].sort());
   for (const { diagnostics } of fixed) assert.deepEqual(diagnostics, []);
+  close(jobs);
+  close(parser);
+  close(queue);
+
+  // Identical declaration tokens and paths relative to two package roots.
+  // Follow the authority, not the import alias, file order or short name.
+  const entry = project + "src/Main.nite";
+  const legacy = project + "legacy/src/Stack.nite";
+  const upstream = project + "upstream/src/Stack.nite";
+  const catalog = project + "midnite.toml";
+  open(entry);
+  assert.equal((await definition(entry, "Legacy.Stack")).uri, uri(legacy));
+  assert.equal((await definition(entry, "Stack.to_list")).uri, uri(upstream));
+  const before = await definition(entry, "to_list(before");
+  const after = await definition(entry, "to_list(after");
+  assert.equal(before.uri, uri(legacy));
+  assert.deepEqual(after, { ...before, uri: uri(upstream) });
+  open(legacy, "# unsaved\n" + read(legacy));
+  assert.equal((await definition(entry, "to_list(before")).range.start.line, before.range.start.line + 1);
+  assert.deepEqual(await definition(entry, "to_list(after"), after);
+  close(legacy);
+
+  // Swapping only the manifest selections must invalidate both definition targets.
+  open(catalog, read(catalog).replace(/(company|public):garden\/stack(?=" = \{)/g,
+    (_, source) => (source === "public" ? "company" : "public") + ":garden/stack"));
+  assert.deepEqual(await definition(entry, "to_list(before"), after);
+  assert.deepEqual(await definition(entry, "to_list(after"), before);
+  close(catalog);
+  assert.deepEqual(await definition(entry, "to_list(before"), before);
+
+  // The consumer owns the alias but neither supplier's declaration.
+  const prepare = await request(id++, "textDocument/prepareRename", at(entry, "to_list(before"));
+  assert.equal(prepare.result, null);
+  const rename = await request(id++, "textDocument/rename", { ...at(entry, "Old.to_list"), newName: "Previous" });
+  assert.equal(rename.error, undefined);
+  const [edit] = rename.result.documentChanges;
+  assert.equal(rename.result.documentChanges.length, 1);
+  assert.equal(edit.textDocument.uri, uri(entry));
+  assert.deepEqual(edit.edits.map(e => e.newText), Array(4).fill("Previous"));
   assert.equal((await request(id, "shutdown")).result, null);
   notify("exit");
 });

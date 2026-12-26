@@ -173,6 +173,7 @@
   (source_tree packages/queue)
   (source_tree packages/queue-batch)
   (source_tree packages/stack)
+  (source_tree packages/transfer)
   cli.t/library/requirements.nite
   testing.t/src/Timer/Command.nite
   testing.t/src/Timer/Span.nite

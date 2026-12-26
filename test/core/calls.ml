@@ -56,7 +56,7 @@ let printer () =
   fun ty -> Type_checker.string_of_ty (show ty)
 
 let qualified owner name =
-  match owner with Some owner -> owner ^ "." ^ name | None -> name
+  match owner with Some owner -> Module_id.member owner name | None -> name
 
 let evidence id = Printf.sprintf "#%d" id
 

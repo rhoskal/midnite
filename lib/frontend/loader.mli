@@ -94,8 +94,9 @@ type file = {
       (** Where the file is, as diagnostics name it: from the directory that
           holds the program, and written the way the entry's own path was given.
           A file of the standard library is at {!standard_path}. *)
-  name : string option;
-      (** The program-wide module key, or [None] for a script. *)
+  name : Module_id.t option;
+      (** The defining module, including its package even for the entry. [None]
+          for a script, which can still have a [package] for imports. *)
   origin : origin;  (** The tree that supplied this file. *)
   package : Workspace.t option;  (** The declaring package, if any. *)
   program : Ast.program;
@@ -104,7 +105,7 @@ type file = {
 }
 (** A file of the program, parsed. *)
 
-val import_name : file -> string -> string
+val import_name : file -> string -> Module_id.t
 (** [import_name file spelling] gives the program-wide key of an import in
     [file], before any [as] alias. *)
 

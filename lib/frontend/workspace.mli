@@ -1,6 +1,6 @@
-(** Local package experiment. A workspace is one source: only its catalogue can
-    bind a scoped package name to a directory. An edge selects a finite set of
-    modules, optionally under a prefix chosen by the importer. *)
+(** Local package experiment. Only the workspace catalogue binds an authority
+    and scoped name to a directory. An edge selects a finite set of modules,
+    optionally under a prefix chosen by the importer. *)
 
 val manifest : string
 (** The file next to [src/] and [test/] that opts a project in. *)
@@ -23,8 +23,12 @@ val load :
 val directory : t -> string
 (** The project directory of this package. *)
 
+val id : t -> Common.Package_id.t
+(** The identity assigned by the catalogue, not by a package claiming an
+    authority in its own declaration. *)
+
 val name : t -> string
-(** The scoped name within the workspace, for diagnostics. *)
+(** The full package name for diagnostics. *)
 
 val exports : t -> (string * Common.Location.t) list
 (** The package's own public modules and their selections in the manifest, in
@@ -37,18 +41,5 @@ val resolve : t -> test:bool -> string -> (t * string) option
 (** Look up a dependency module by its local import spelling. The result gives
     the owner and the name in that owner's source tree. *)
 
-val identity : t option -> string -> string
-(** Program-wide key of a module. Standard and root modules keep their names; a
-    dependency module's key includes its defining package, never an alias. *)
-
-val dependency : string -> bool
-(** Whether a module key denotes a dependency rather than the entry project or
-    standard library. *)
-
-val supplier : string -> (string * string) option
-(** For a dependency module key, the scoped package name and the module name in
-    its own source, without the consumer's prefix or alias. *)
-
-val components : string -> string list
-(** Path components for emitting a module key. Dependencies have a lowercase
-    directory of their own, separate from user and standard modules. *)
+val identity : t option -> string -> Common.Module_id.t
+(** The same module key whether this package is the entry or a dependency. *)

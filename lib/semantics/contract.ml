@@ -161,13 +161,14 @@ type item =
   | Prerequisites of Types.need list list
 
 type t = {
-  name : string;
+  id : Package_id.t;
   modules : item Names.t Names.t;
   shared : item Names.t Names.t;
   observed : Keys.t;
 }
 
-let name t = t.name
+let id t = t.id
+let name t = Package_id.to_string t.id
 let modules t = List.map fst (Names.bindings t.modules)
 
 let ordinary ty =
@@ -267,7 +268,7 @@ let freeze ~covariant { scheme; labels; at; _ } =
     invocations = Effects.client_bounds ~at ~covariant scheme;
   }
 
-let package ~name ~covariant ~representation ~dependency modules =
+let package ~id ~covariant ~representation ~dependency modules =
   let collect entry xs = List.to_seq xs |> Seq.map entry |> Names.of_seq in
   let signature (s : signature) = (s.name, freeze ~covariant s) in
   let item owner = function
@@ -294,9 +295,10 @@ let package ~name ~covariant ~representation ~dependency modules =
   in
   let shared, observed = shared_modules ~dependency modules in
   let freeze owner exports = collect (item owner) exports in
+  let local name = freeze (Module_id.key (Module_id.make ~package:id name)) in
   {
-    name;
-    modules = Names.mapi freeze (Names.of_list modules);
+    id;
+    modules = Names.mapi local (Names.of_list modules);
     shared = Names.mapi freeze shared;
     observed;
   }
@@ -412,10 +414,10 @@ let compare_item name old now =
   | None, None -> []
 
 let changes ~previous ~current =
-  if previous.name <> current.name then
+  if previous.id <> current.id then
     Error
       (Printf.sprintf "cannot compare different packages: `%s` and `%s`"
-         previous.name current.name)
+         (name previous) (name current))
   else
     let compare_member ~shared name key before after =
       let subject =

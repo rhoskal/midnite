@@ -13,8 +13,9 @@ let pages ~standard (program : Type_checker.program) =
   List.filter_map
     (fun (checked : Type_checker.checked) ->
       match (checked.name, Type_checker.reference checked) with
-      | Some name, Some exposes
-        when checked.standard = standard && not (Workspace.dependency name) ->
+      | Some id, Some exposes
+        when checked.standard = standard
+             && not (Type_checker.dependency program checked) ->
           let exposed name =
             List.exists
               (fun (documented : Type_checker.documented) ->
@@ -23,7 +24,7 @@ let pages ~standard (program : Type_checker.program) =
           in
           Some
             {
-              name;
+              name = id.name;
               doc = checked.module_doc;
               exposes;
               keeps =

@@ -27,7 +27,7 @@ type origin = Standard | Application | Test
 
 type file = {
   path : string;
-  name : string option;
+  name : Module_id.t option;
   origin : origin;
   package : Workspace.t option;
   program : Ast.program;
@@ -92,7 +92,7 @@ let target package origin name =
   | Some package -> Workspace.resolve package ~test:(origin = Test) name
 
 let import_name (file : file) name =
-  if List.mem name reserved then name
+  if List.mem name reserved then Module_id.make name
   else
     match target file.package file.origin name with
     | Some (supplier, original) -> Workspace.identity (Some supplier) original
@@ -393,7 +393,7 @@ let load_from ?package ~library ~entry (entry_program : Ast.program) =
   (* Whether the entry is where the program is, which is what a message can
      then call that directory. *)
   let entry_is_at_the_top = directory = entry_directory in
-  let finished : (origin * string, unit) Hashtbl.t = Hashtbl.create 16 in
+  let finished : (origin * Module_id.t, unit) Hashtbl.t = Hashtbl.create 16 in
   let in_order = ref [] in
   let has_no_header path (import : Ast.import) =
     let name = import.module_name.node in
@@ -645,12 +645,13 @@ let load_from ?package ~library ~entry (entry_program : Ast.program) =
     with
     | Some _ -> closes_a_cycle ~entered ~origin:Standard name
     | None ->
-        if not (Hashtbl.mem finished (Standard, name.node)) then begin
+        let key = Module_id.make name.node in
+        if not (Hashtbl.mem finished (Standard, key)) then begin
           let path = standard_path name.node in
           load_file ~entered ~imported_at:(Some import) ~origin:Standard
             ~package:None ~stem:name.node ~file:(name.node ^ extension) path
             (parse path (List.assoc name.node library));
-          Hashtbl.replace finished (Standard, name.node) ()
+          Hashtbl.replace finished (Standard, key) ()
         end
   (* Fail because the import of [name] leads back to a file that is being
      loaded. *)

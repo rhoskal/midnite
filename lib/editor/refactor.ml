@@ -82,8 +82,8 @@ let clients t directory name =
 let dependents t (site : Bindings.site) =
   match declaration t site with
   | Some { clients = None; _ } -> ([], None)
-  | Some { clients = Some name; _ } ->
-      clients t (source_root site.definition.filename name) name
+  | Some { clients = Some id; _ } ->
+      clients t (source_root site.definition.filename id.name) id.name
   | None ->
       (* Embedded names such as Comparable may be in scope without any
          explicit import. There is no source declaration to edit. *)
@@ -91,7 +91,7 @@ let dependents t (site : Bindings.site) =
       let directory =
         match entry.name with
         | None -> Filename.dirname t.path
-        | Some name -> source_root t.path name
+        | Some id -> source_root t.path id.name
       in
       let paths, problem = t.project directory in
       (List.filter (( <> ) t.path) paths, problem)

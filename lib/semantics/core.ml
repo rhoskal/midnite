@@ -1,8 +1,8 @@
 open Common
 open Frontend
 
-type id = { owner : string option; index : int }
-type variable = string option * int
+type id = { owner : Module_id.t option; index : int }
+type variable = Module_id.t option * int
 
 type ty =
   | Int
@@ -15,7 +15,7 @@ type ty =
   | Arrow of ty list * Requirements.group list * ty
 
 type constructor = {
-  owner : string option;
+  owner : Module_id.t option;
   name : string;
   only : bool;
   typ : ty;
@@ -127,7 +127,8 @@ type pending = {
   orders : (Ast.expr * Evidence.use) Queue.t;
   implementations :
     (string Ast.located * int list * source * Types.t * Evidence.use) Queue.t;
-  constructions : (string Ast.located * string option * bool * Types.t) Queue.t;
+  constructions :
+    (string Ast.located * Module_id.t option * bool * Types.t) Queue.t;
   expressions : (Ast.expr * Types.t) Queue.t;
   fields : (string Ast.located * int) Queue.t;
 }
