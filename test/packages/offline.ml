@@ -5,7 +5,12 @@ let stop message =
   prerr_endline message;
   exit 1
 
-type action = Select of version | Replay | Fixtures | Check_scope of string
+type action =
+  | Select of version
+  | Replay
+  | Fixtures
+  | Check_scope of string
+  | Check_pin
 
 let first = (1, 0, 0)
 let next_parser = (1, 1, 0)
@@ -23,10 +28,14 @@ let authority, action, records =
   | [| _; "company"; "fixtures" |] -> ("company", Fixtures, None)
   | [| _; "company"; "check-scope"; scope |] ->
       ("company", Check_scope scope, None)
-  | [| _; "company"; "select"; "--test-records"; file |] ->
-      ("company", Select first, Some file)
+  | [| _; "company"; "check-pin" |] -> ("company", Check_pin, None)
+  | [| _; "company"; "select"; "--test-records"; file; unavailable |] ->
+      let scopes =
+        if unavailable = "" then [] else String.split_on_char ',' unavailable
+      in
+      ("company", Select first, Some (file, scopes))
   | [| _; "company"; "replay"; "--test-records"; file |] ->
-      ("company", Replay, Some file)
+      ("company", Replay, Some (file, []))
   | _ ->
       stop
         "usage: offline.exe (company | public) (select [--new-parser] | replay)"
@@ -77,9 +86,10 @@ let policy approved =
     approved = (fun r -> List.mem r approved);
   }
 
-let lookup approved id =
+let lookup approved unavailable id =
   Printf.eprintf "catalogue %s\n%!" (name id);
-  Some (List.filter (fun r -> r.package = id) approved)
+  if List.mem id.scope unavailable then None
+  else Some (List.filter (fun r -> r.package = id) approved)
 
 let physical path =
   let open Host.Directory in
@@ -105,7 +115,26 @@ let read id version =
   with Unix.Unix_error _ -> None
 
 let decoded = function Ok x -> x | Error message -> stop message
-let get = function Ok x -> x | Error e -> stop (explain e)
+
+let get = function
+  | Ok x -> x
+  | Error e ->
+      (* Give the test parent the failed lookup on stdout. It can explain
+         its own decision without parsing diagnostics or an unchecked lock. *)
+      (if Option.is_some records then
+         match e with
+         | Unavailable id -> print_string id.scope
+         | Unapproved (id, version) ->
+             Printf.printf "%s@%s" (name id) (number version)
+         | Conflict { target; requests; _ } ->
+             let packages =
+               List.concat_map (fun r -> List.map fst r.via) requests
+             in
+             List.sort_uniq compare (target :: packages)
+             |> List.iter (fun id -> print_endline (name id))
+         | _ -> ());
+      stop (explain e)
+
 let targets requirements = List.map (fun r -> r.target) requirements
 let absolute path = Filename.concat (Sys.getcwd ()) path
 
@@ -162,15 +191,21 @@ let inputs since =
       ~test_dependencies:(targets project.test_dependencies)
       (physical "jobs/midnite.toml")
   in
-  let approved =
+  let approved, unavailable =
     match records with
-    | None -> fixtures
-    | Some file -> decoded (Lockfile.decode_releases (physical file))
+    | None -> (fixtures, [])
+    | Some (file, scopes) ->
+        (decoded (Lockfile.decode_releases (physical file)), scopes)
   in
-  (project, root, approved)
+  (project, root, policy approved, lookup approved unavailable)
 
 let run = function
   | Fixtures -> print_string (Lockfile.encode_releases fixtures)
+  | Check_pin -> (
+      match Lockfile.pin (In_channel.input_all stdin) with
+      | Some (id, _) when id.authority = Some authority -> print_string id.scope
+      | _ ->
+          stop "expected a company release such as company:garden/stack@1.2.0")
   | Check_scope scope ->
       (* TUF delegates a target path, not the names inside that target. *)
       let rows =
@@ -183,15 +218,12 @@ let run = function
         rows;
       print_string (Lockfile.encode_releases rows)
   | Select since ->
-      let project, _, approved = inputs since in
-      let selection =
-        select ~policy:(policy approved) ~lookup:(lookup approved) project
-      in
-      print_string (Lockfile.encode (get selection))
+      let project, _, policy, lookup = inputs since in
+      print_string (Lockfile.encode (get (select ~policy ~lookup project)))
   | Replay ->
-      let project, root, approved = inputs first in
+      let project, root, policy, _ = inputs first in
       let lock = decoded (Lockfile.decode (In_channel.input_all stdin)) in
-      check root (get (replay ~policy:(policy approved) ~read project lock))
+      check root (get (replay ~policy ~read project lock))
 
 let () =
   try run action with

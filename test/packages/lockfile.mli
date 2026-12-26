@@ -1,5 +1,9 @@
 (** Review copy for the selection experiment, not a Midnite file format. *)
 
+val pin : string -> (Scope.id * Selection.version) option
+(** Read [authority:scope/name@major.minor.patch] with exactly the identity and
+    version rules used in a release record. *)
+
 val encode_releases : Selection.release list -> string
 (** Test publisher inputs, without a lock or any project requirements. *)
 

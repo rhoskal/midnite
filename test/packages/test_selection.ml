@@ -401,6 +401,20 @@ let edited_lock () =
   | Conflict { target; _ } when target = stack -> ()
   | e -> failf "expected a version conflict, got %s" (explain e)
 
+let notice_keys () =
+  check bool "canonical pin" true
+    (Lockfile.pin "public:garden/stack@1.2.0" = Some (stack, v12));
+  List.iter
+    (fun key -> check bool key true (Option.is_none (Lockfile.pin key)))
+    [
+      "garden/stack@1.2.0";
+      "Public:garden/stack@1.2.0";
+      "public:garden/stack@1.2";
+      "public:garden/stack@1.02.0";
+      "public:garden/stack@1.2.0@2.0.0";
+      "public:garden/stack@1.2.0\n";
+    ]
+
 let record_inputs () =
   let valid = Lockfile.encode_releases dependencies in
   check bool "records round trip" true
@@ -464,6 +478,7 @@ let () =
             no_downgrade;
           test_case "approval is not freshness" `Quick stale_catalogue;
           test_case "issuer records are not a lock" `Quick record_inputs;
+          test_case "notice keys identify exact releases" `Quick notice_keys;
         ] );
       ( "lock",
         [

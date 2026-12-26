@@ -51,6 +51,12 @@ let version s =
       (a, b, c)
   | _ -> invalid ()
 
+let pin text =
+  match String.split_on_char '@' text with
+  | [ package; number ] -> (
+      try Some (id package, version number) with Invalid -> None)
+  | _ -> None
+
 let need = function
   | `List [ `String target; `String since; `String before ] ->
       let since = version since and before = version before in

@@ -523,13 +523,22 @@ bytes from memory. No sockets, public service or package downloads. The
 company supplies the initial trusted root **outside the checkout**. Putting
 a different, correctly self-signed root beside `jobs` doesn't change it.
 
-The company signs notices and delegates one catalogue file to `garden` and
-one to `community`. Both are publishers **at `company`**. TUF authenticates
-the file at the delegated path. It doesn't know what a Midnite package is.
-The [OCaml driver](../test/packages/offline.ml) checks the records inside:
-even a properly signed `garden.json` can't speak for `company:community/parser`
-or `public:garden/stack`. A publisher can declare a dependency, but can't
-grant access to its authority.
+The company signs notices and delegates one catalogue apiece to `garden`,
+`community` and an unused publisher, `idle`. All three are **at `company`**.
+TUF normally lets the top-level targets role supply `garden.json` directly.
+This trial requires a single hop to the `garden` role instead, even if a
+previously verified `garden.json` is on disk. The company still chooses and
+can replace the publisher key. This isn't protection from the company.
+
+TUF authenticates a file, not the Midnite names inside. The [OCaml driver](../test/packages/offline.ml)
+checks that even a properly signed `garden.json` can't speak for
+`company:community/parser` or `public:garden/stack`. A publisher can declare
+a dependency, but can't grant access to its authority. Company notices must
+identify a release using the same name and version rules as the selector
+and a known publisher. A malformed notice stops use of that company's
+approvals until corrected; it isn't an empty list of withdrawals. A valid
+withdrawal needn't be in today's publisher list. Only the issuer can check
+the intended release against a complete publication history.
 
 A fresh selection explicitly refreshes the installation. Replay consults
 only the installation's decisions, the lock, project and cache. Both use the
@@ -545,28 +554,38 @@ These are **policies tested**, not rules imposed by TUF or by Midnite:
 
 | What the installation learns | Fresh selection | Replay of the old lock |
 |---|---|---|
-| New publisher key, same release records signed again | Same graph | Works without editing the lock |
+| Advisory on a selected release | Reports it without changing version preference | Reports it and still checks the release |
+| Company delists `1.2.0`, publisher still authenticates it | Excludes `1.2.0` | Works, even on a new installation |
+| Same publisher key omits `1.2.0` | Excludes `1.2.0` | Earlier approval keeps its original deadline; no new approval |
+| New publisher key signs the same records | Same graph | Works without editing the lock |
 | New key offers only the patch in `1.x` | Picks `1.2.1` | Refused until the old record is approved again |
-| Patch available, advisory on `1.2.0` | Picks `1.2.1` | Reports the advisory, still checks `1.2.0` |
 | Company withdraws `1.2.0`, publisher still lists it | Excludes `1.2.0` | Refused before opening the cache |
-| Only expired metadata available | Refused | Refused by default |
-| Retired key signs an update, or a target fails verification | Refused | No fallback to earlier approvals |
+| Mirror unreachable | Refused | Earlier approval or explicit exception keeps its original deadline |
+| `idle` has expired, malformed or missing metadata | Reports `idle` unavailable; Jobs still selects | No effect on Jobs |
+| `garden` supplies a malformed list | No selection needing `garden` | No new approval or extension |
+| `garden` signature or hash fails verification | No selection needing `garden` | Drops that publisher's approvals |
 
-**Compare a strict deadline with an explicit exception.** The strict policy
-stops at the earliest expiry, including a delegated publisher's. In the
-second trial a reviewer can authorise one exact lock while approval is still
-current. The timestamp lasts a day; the exception lasts three days **from
-review**. These are test intervals. After a day the exception still lets the
-developer check the app. It can't select, renew itself, approve even a
-whitespace edit to the lock or excuse a changed cache file.
+A publisher failure isn't an empty catalogue. If the solver needs that
+publisher, it stops rather than backing up to a version that avoids it.
+The trial refreshes a fixed set of catalogues, even when provisioning a
+machine before checkout. It doesn't model discovery or fetching at scale.
+
+**Compare a strict deadline with an explicit exception.** Ordinary replay
+stops at the earliest expiry of the company metadata and the approvals
+needed by the lock. A new selection and a review must still be current when
+they finish. A reviewer can authorise one exact lock for three days **from
+review**. The timestamp lasts a day. These are test intervals. After a day
+the exception still lets the developer check the app. It can't select, renew
+itself, approve even a whitespace edit to the lock or excuse changed bytes.
 
 The cost is visible on two machines. One learns of a withdrawal and stops.
 The disconnected one still checks the withdrawn release until it refreshes
 or its separate permission runs out. **Offline verification cannot discover
-new withdrawals.** The trial cancels the exception at the start of any
-refresh. It remembers a verified withdrawal even if the next file is corrupt
-or a later notice list omits it. That conservative choice also means a
-broken mirror can interrupt work. Don't silently switch policies on failure.
+new withdrawals.** A failed connection doesn't erase a review. A verified
+withdrawal does, even if the next download fails. The issuer keeps withdrawals
+in every later notice list, so a new client learns them too. A client that
+sees a known withdrawal disappear refuses that inconsistent history. This
+trial has no way to reinstate a withdrawn version. Use a new version.
 
 ### What does a new machine know?
 
@@ -578,16 +597,26 @@ broken mirror can interrupt work. Don't silently switch policies on failure.
   That establishes a minimum, not proof that 3 doesn't exist.
 - **Replacement.** Publish new, validly signed metadata giving `1.2.0` the
   patch's digest. TUF accepts the update. A machine that remembers the first
-  record rejects the change, even if only the dependency requirements change.
-  One without that history selects the replacement and checks it against the
-  matching cache. The original lock no longer passes. A valid new signature
-  doesn't make releases immutable.
+  record quarantines **that version**, even if only the requirements change
+  or a new publisher key signs it. A conflict on `2.0.0` doesn't stop Jobs
+  using `1.2.0`. Selection reports the quarantine even if it finds a usable
+  alternative. A machine without that history selects the replacement and
+  checks it against the matching cache. A valid new signature doesn't make
+  releases immutable. If the first record was fraudulent, withdrawing that
+  version and releasing a new one avoids reusing a disputed name.
+- **Authority labels.** A lock doesn't say which keys to trust. Two unrelated
+  installations called `company` can replay the same lock **only if each
+  approves the exact records independently**. The updater follows a signed
+  root rotation starting from the installed bootstrap. Swapping out that
+  bootstrap is not a rotation. Organisations still need a shared, stable
+  meaning for each authority label.
 
 Keep the observed records and withdrawals as well as TUF's metadata outside
 the checkout and disposable source cache. Losing that history changes the
 answer. The trial assumes a protected installation directory, one writer and
-a trustworthy clock. It doesn't secure that storage, authenticate human
-reviewers or establish a publication history for a first-time client.
+a trustworthy clock. It rejects times before the last observed check, which
+can't detect a clock that simply stops. It doesn't secure storage, authenticate
+human reviewers or establish a publication history for a first-time client.
 
 ## Before accepting remote packages
 
