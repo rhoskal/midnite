@@ -6,9 +6,7 @@ open Refactor
 let main = "/project/src/Main.nite"
 let api = "/project/src/Geometry/Shape.nite"
 let library = Standard_library.modules
-
-let files : Loader.files =
-  { read = (fun _ -> Error "not found"); list = (fun _ -> []) }
+let files = Loader.empty
 
 let project root =
   check string "project" "/project" root;
@@ -337,7 +335,7 @@ let test_inputs () =
     | "/project/src/Geometry" -> [ "Shape.nite" ]
     | _ -> []
   in
-  inspect ~files:{ read; list }
+  inspect ~files:{ files with read; list }
     "import Geometry.Shape as S\nfun wrap($arg) = S.double(arg)\nmain = wrap(0)"
     (fun t offset ->
       check string "captured"

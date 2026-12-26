@@ -11,6 +11,7 @@ let load_files ~library files =
   Loader.load ~library
     ~files:
       {
+        workspace = None;
         read =
           (fun path ->
             Option.to_result ~none:"No such file or directory"

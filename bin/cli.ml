@@ -60,6 +60,48 @@ let one_file modules =
   in
   first_two (List.map fst modules)
 
+(* A manifest can select files the user didn't name. Only allow physical
+   directories and singly linked regular files, including the manifests. *)
+let workspace : Loader.workspace =
+  let module Directory = Host.Directory in
+  let list directory =
+    try Directory.with_existing directory Directory.names
+    with Unix.Unix_error _ -> []
+  in
+  let read path =
+    try
+      Directory.with_existing (Filename.dirname path) @@ fun dir ->
+      let file = Directory.file_at dir (Filename.basename path) Read in
+      Ok (Directory.using file Directory.read_all)
+    with Unix.Unix_error (error, _, _) ->
+      Error
+        (match error with
+        | ELOOP | EACCES ->
+            "expected a physical path to a singly linked regular file"
+        | _ -> Unix.error_message error)
+  in
+  let absolute path =
+    let start =
+      if Filename.is_relative path then Sys.getcwd () else Filename.dir_sep
+    in
+    List.fold_left
+      (fun dir -> function
+        | "" | "." -> dir
+        | ".." -> Filename.dirname dir
+        | part -> Filename.concat dir part)
+      start
+      (String.split_on_char '/' path)
+  in
+  let locate path =
+    let directory = Filename.dirname path in
+    match Sys.readdir directory with
+    | entries when Array.mem (Filename.basename path) entries ->
+        Some (absolute directory)
+    | _ -> None
+    | exception Sys_error _ -> None
+  in
+  { locate; files = { read; list; workspace = None } }
+
 let files : Loader.files =
   let list directory =
     match Sys.readdir directory with
@@ -70,19 +112,22 @@ let files : Loader.files =
     try Ok (In_channel.with_open_bin path In_channel.input_all)
     with Sys_error message -> Error message
   in
-  { read; list }
+  { read; list; workspace = Some workspace }
 
 (* Don't lose the tree (or the leading directories of a module name) when
    called from inside it, or when given a path like [test/./Timer]. Resolve
    [..] through the file system but keep linked sources under their own names. *)
 let tree_path ~testing path =
+  let packaged root =
+    List.mem Workspace.manifest (files.list (Filename.dirname root))
+  in
   let start =
     if not (Filename.is_relative path) then Filename.dir_sep
     else
       let cwd = Sys.getcwd () in
       match Loader.tree cwd with
       | Some (Test, _) -> cwd
-      | Some (Application, _) when testing -> cwd
+      | Some (Application, root) when testing || packaged root -> cwd
       | _ -> "."
   in
   let step dir = function
@@ -104,6 +149,7 @@ let tree_path ~testing path =
   else
     match Loader.tree (Filename.dirname clean) with
     | Some (Test, _) -> clean
+    | Some (Application, root) when packaged root -> clean
     | _ -> path
 
 type problem =
@@ -116,29 +162,59 @@ type problem =
 let report_with ~source diagnostic =
   prerr_endline (Common.Diagnostics.render_with ~source diagnostic)
 
-let compile_file ?source ?runs ?(refuses = fun _ -> None) ~emit path =
-  if not (Filename.check_suffix path extension) then
-    Error (Input (Printf.sprintf "%s is not a %s file" path extension))
-  else
-    (* A diagnostic can point into several files. Show the sources that were
-       checked, including an entry supplied by the caller. *)
-    let sources = Hashtbl.create 8 in
+(* A diagnostic can point into several files. Only render sources actually
+   checked, including an entry supplied by the caller. *)
+let recording ?entry () =
+  let sources = Hashtbl.create 8 in
+  let record (input : Loader.files) =
     let read file =
       let result =
-        match source with
-        | Some text when file = path -> Ok text
-        | _ -> files.read file
+        match entry with
+        | Some (path, text) when file = path -> Ok text
+        | _ -> input.read file
       in
       Result.iter (Hashtbl.replace sources file) result;
       result
     in
-    match read path with
+    { input with read }
+  in
+  let source file =
+    match Hashtbl.find_opt sources file with
+    | Some _ as text -> text
+    | None -> Loader.standard_source ~library:Standard_library.modules file
+  in
+  (record, source)
+
+let check_package directory =
+  let path = Filename.concat directory Workspace.manifest in
+  match workspace.locate path with
+  | None -> Error (Printf.sprintf "expected a package manifest at %s" path)
+  | Some root -> (
+      let library = Standard_library.modules in
+      let record, source = recording () in
+      let workspace = { workspace with files = record workspace.files } in
+      match
+        Result.bind
+          (Loader.load_package ~library ~workspace ~directory:root)
+          (Type_checker.check_package ~library)
+      with
+      | Ok contract -> Ok contract
+      | Error diagnostic ->
+          report_with ~source diagnostic;
+          Error (Printf.sprintf "could not check package in %s" directory))
+
+let compile_file ?source ?runs ?(refuses = fun _ -> None) ~emit path =
+  if not (Filename.check_suffix path extension) then
+    Error (Input (Printf.sprintf "%s is not a %s file" path extension))
+  else
+    let entry = Option.map (fun text -> (path, text)) source in
+    let record, source = recording ?entry () in
+    let files = Loader.map_files record files in
+    match files.read path with
     | Error message -> Error (Input message)
-    | Ok source -> (
+    | Ok text -> (
         let library = Standard_library.modules in
-        let loaded =
-          Loader.load ~library ~files:{ files with read } ~path ~source
-        in
+        let loaded = Loader.load ~library ~files ~path ~source:text in
         (* The entry is the last of the files. What a command refuses about
            it, it refuses before the program is checked. *)
         let refused =
@@ -155,13 +231,7 @@ let compile_file ?source ?runs ?(refuses = fun _ -> None) ~emit path =
                 emit
             with
             | Ok output -> Ok output
-            | Error diagnostic ->
-                let source file =
-                  match Hashtbl.find_opt sources file with
-                  | Some _ as text -> text
-                  | None -> Loader.standard_source ~library file
-                in
-                Error (Diagnostic { source; diagnostic })))
+            | Error diagnostic -> Error (Diagnostic { source; diagnostic })))
 
 let check_source ~source path =
   let emit (program : Type_checker.program) =

@@ -15,8 +15,14 @@ type t
 
 val disabled : t
 
-val create : sources -> string option -> Ast.program -> t
-(** Collect occurrences in one file, starting with its header and imports. *)
+val create :
+  ?resolve_import:(string -> string) ->
+  sources ->
+  string option ->
+  Ast.program ->
+  t
+(** Collect occurrences in one file, starting with its header and imports.
+    [resolve_import] maps imports to the keys used by [sources]. *)
 
 val enabled : t -> bool
 

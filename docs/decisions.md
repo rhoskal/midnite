@@ -290,13 +290,24 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   type opt out of `Eq`, supply its own equality, or hide it along with its
   constructors? An `opaque` marker could also catch accidental exposure by a
   header edit. [Declaring an order](#extending-constraints) doesn't solve
-  equality for different representations of the same value.
+  equality for different representations of the same value. The
+  [queue experiment](packages.md#same-items-different-histories) makes `==`
+  change its answer without changing a single public signature.
 - **Aliases.** `type Names = List<String>` is distinguishable from a wrapper.
   `type Meters = Float` looks like a nullary constructor. How would aliases
   work without making parsing depend on scope or diagnostics pick a spelling?
 - **Library growth.** Adding a module like `Clock` can displace a user's module.
-  Should packages or the library have a namespace? And `Option.to_result`
-  and `Result.to_option` in their natural homes would create an import cycle.
+  Should packages or the library have a namespace? The [package experiment](packages.md)
+  puts two libraries with private `Table` modules in the same command and
+  tries publisher scopes in the manifest rather than in source imports.
+  `Option.to_result` and `Result.to_option` in their natural homes would
+  create an import cycle.
+- **Shared dependencies.** One release per package makes a type mean the
+  same thing along every import path. It can also reject a program where
+  different releases stay behind different APIs. In the [stack trial](packages.md#one-stack-or-two),
+  a private second stack works inside a queue but not between two libraries
+  that hand stacks to each other. What would establish that a second copy
+  is safe, including for constraints, effects and equality?
 - **Text.** Should the compiler pin the Unicode version for normalisation
   and grapheme boundaries too? Would interpolation earn a second spelling
   of `<>` if the expression inside had to be a `String`?

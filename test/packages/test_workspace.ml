@@ -1,0 +1,209 @@
+open Alcotest
+open Frontend
+
+(* Keep every attempted read, including failed ones. A rejected path or
+   package name must not be probed just to improve the error message. *)
+let check_graph ?(tests = false) ?(root = "/work") inputs expected_reads =
+  let reads = ref [] in
+  let read path =
+    reads := path :: !reads;
+    List.assoc_opt path inputs |> Option.to_result ~none:"missing"
+  in
+  let at =
+    Common.Location.
+      {
+        filename = "Main.nite";
+        span = { start = 0; stop = 0 };
+        position = { line = 1; column = 1 };
+      }
+  in
+  let result =
+    Common.Diagnostics.catch (fun () ->
+        Workspace.load ~at ~read ~directory:root ~reserved:Loader.reserved
+          ~tests)
+  in
+  check (list string) "only expected reads" expected_reads (List.rev !reads);
+  result
+
+let accepted = function
+  | Ok graph -> graph
+  | Error (d : Common.Diagnostics.t) -> fail d.message
+
+let rejected reason = function
+  | Error (d : Common.Diagnostics.t)
+    when String.includes ~affix:reason d.message ->
+      ()
+  | Error d -> failf "expected %s, got %s" reason d.message
+  | Ok _ -> failf "expected %s" reason
+
+let root = "/work/midnite.toml"
+let kit = "/work/kit/midnite.toml"
+let app = "[package]\nname = 'team/app'\nexposes = []\n"
+
+let member =
+  "[package]\nworkspace = '..'\nname = 'team/kit'\nexposes = ['Check']\n"
+
+let catalog = app ^ "[workspace]\n\"team/kit\" = 'kit'\n"
+let normal = "[dependencies]\n\"team/kit\" = { modules = ['Check'] }\n"
+
+let isolated_tests () =
+  let inputs =
+    [
+      ( root,
+        catalog ^ "[test-dependencies]\n\"team/kit\" = { modules = ['Check'] }"
+      );
+      ( kit,
+        member
+        ^ "[test-dependencies]\n\"team/unavailable\" = { modules = ['Other'] }"
+      );
+    ]
+  in
+  let production = accepted (check_graph inputs [ root ]) in
+  let suite = accepted (check_graph ~tests:true inputs [ root; kit ]) in
+  let visible package test =
+    Option.is_some (Workspace.resolve package ~test "Check")
+  in
+  check bool "no test graph in production" false (visible production true);
+  check bool "no privilege passed to application modules" false
+    (visible suite false);
+  check bool "test client" true (visible suite true)
+
+let private_paths () =
+  List.iter
+    (fun path ->
+      let text =
+        app ^ "[workspace]\n\"team/kit\" = '" ^ path ^ "'\n" ^ normal
+      in
+      rejected "below the workspace" (check_graph [ (root, text) ] [ root ]))
+    [ "/outside"; "../kit"; "kit/../outside"; "kit//other" ];
+  rejected "must name an ancestor"
+    (check_graph
+       [
+         ( kit,
+           "[package]\n\
+            name = 'team/kit'\n\
+            workspace = '../outside'\n\
+            exposes = []" );
+       ]
+       ~root:"/work/kit" [ kit ]);
+  rejected "only the workspace root"
+    (check_graph
+       [
+         (root, catalog ^ normal);
+         (kit, member ^ "[workspace]\n\"other/data\" = 'data'");
+       ]
+       [ root; kit ])
+
+let membership () =
+  rejected "not in the local workspace"
+    (check_graph
+       [
+         (root, app ^ "[workspace]\n\"another/kit\" = 'kit'\n" ^ normal);
+         (kit, member);
+       ]
+       [ root ]);
+  rejected "not a member at this path"
+    (check_graph ~root:"/work/kit"
+       [ (kit, member); (root, app ^ "[workspace]\n\"team/kit\" = 'other'") ]
+       [ kit; root ]);
+  rejected "expected package"
+    (check_graph [ (root, catalog ^ normal); (kit, app) ] [ root; kit ])
+
+let missing_manifests () =
+  let unavailable ~from ~path = function
+    | Ok _ -> fail "expected an unreadable manifest"
+    | Error (d : Common.Diagnostics.t) ->
+        check string "referring file" from d.location.filename;
+        check string "missing input"
+          (Printf.sprintf "could not read `%s`: missing" path)
+          d.message
+  in
+  unavailable ~from:"Main.nite" ~path:root (check_graph [] [ root ]);
+  unavailable ~from:kit ~path:root
+    (check_graph ~root:"/work/kit" [ (kit, member) ] [ kit; root ]);
+  unavailable ~from:root ~path:kit
+    (check_graph [ (root, catalog ^ normal) ] [ root; kit ])
+
+let locations () =
+  let points text fragment line column =
+    match check_graph [ (root, text) ] [ root ] with
+    | Ok _ -> fail "expected a manifest diagnostic"
+    | Error d ->
+        let at = d.location in
+        check string "manifest" root at.filename;
+        check int "line" line at.position.line;
+        check int "character, not byte" column at.position.column;
+        check string "underlined text" fragment
+          (String.sub text at.span.start (at.span.stop - at.span.start))
+  in
+  points (app ^ "z = 99999999999999999999999") "99999999999999999999999" 4 5;
+  points (app ^ "name = 'other/app'") "name" 4 1;
+  points (app ^ "[[unknown]]") "unknown" 4 3;
+  points
+    (app ^ "[dependencies]\n'other/lib' = { modules = ['Api'] }")
+    "'other/lib'" 5 1;
+  points "package = { name = 'λ', mystery = 1 }" "mystery" 1 25;
+  points "# name = 'bad'\r\npackage.name = 'bad'\r\n" "'bad'" 2 16;
+  points "[package]\nname = 'team/app'\nexposes = ['Api', # 'Api'\n  'Api']"
+    "'Api'" 4 3;
+  points "[package]\nname = 'team/app'\nexposes = ['Api'] ]" "]" 3 19;
+  points "[package]\nname = 'team/app'\nexposes = [\"\"\"Api\"\"\", 'File']"
+    "'File'" 3 23;
+  points "[package]\n\"n\\u0061me\" = 'bad'" "'bad'" 2 15;
+  points "[package]\nname = 'team/app'\n[bogus.child]" "bogus" 3 2
+
+let invalid_graph () =
+  let try_ reason text =
+    rejected reason (check_graph [ (root, text) ] [ root ])
+  in
+  try_ "invalid `midnite.toml`" "[package";
+  try_ "scope/name" "[package]\nname = 'ambiguous'\nexposes = []";
+  try_ "listed twice" "[package]\nname = 'team/app'\nexposes = ['A', 'A']";
+  let conflict =
+    "[package]\n\
+     name = 'team/app'\n\
+     exposes = ['Check']\n\
+     [workspace]\n\
+     \"team/kit\" = 'kit'\n" ^ normal
+  in
+  rejected "both exposes"
+    (check_graph [ (root, conflict); (kit, member) ] [ root; kit ]);
+  try_ "non-standard module"
+    (catalog
+   ^ "[dependencies]\n\"team/kit\" = { modules = ['Check'], prefix = 'File' }");
+  let with_kit extra =
+    check_graph
+      [ (root, catalog ^ normal); (kit, member ^ extra) ]
+      [ root; kit ]
+  in
+  rejected "package cycle"
+    (with_kit "[dependencies]\n\"team/app\" = { modules = [] }");
+  rejected "selected twice"
+    (check_graph ~tests:true
+       [
+         ( root,
+           catalog ^ normal
+           ^ "[test-dependencies]\n\
+              \"team/kit\" = { modules = ['Check'], prefix = 'Other' }" );
+         (kit, member);
+       ]
+       [ root; kit ])
+
+let () =
+  run "Local workspace"
+    [
+      ( "graph",
+        [
+          test_case "root tests only" `Quick isolated_tests;
+          test_case "no arbitrary paths or nested catalogues" `Quick
+            private_paths;
+          test_case "scope and directory must agree in both directions" `Quick
+            membership;
+          test_case "unreadable manifests point at the referring file" `Quick
+            missing_manifests;
+          test_case "point into headers, dotted keys, values and array items"
+            `Quick locations;
+          test_case "reject invalid inputs before loading source" `Quick
+            invalid_graph;
+        ] );
+    ]

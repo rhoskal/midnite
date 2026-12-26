@@ -38,6 +38,7 @@ ocamlPackages.buildDunePackage {
       cmdliner
       jsonrpc
       lsp
+      otoml
       uucp
       yojson
     ])

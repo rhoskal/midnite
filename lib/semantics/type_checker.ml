@@ -207,7 +207,10 @@ let value_target entry =
    types in here are named. A built-in type goes by its name alone. An
    effect group has the same rule as a declared type. *)
 type interface = {
-  module_name : string;
+  identity : string;
+      (** Program-wide key, including the owner for a dependency. *)
+  module_name : string;  (** Spelling before [as] in the importing file. *)
+  internal : bool;  (** A package module not listed in its [exposes]. *)
   standard : bool;
       (** Whether it is a module of the standard library. What such a module
           keeps to itself is not there for a program: nobody can expose it. *)
@@ -568,7 +571,7 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
   match Names.find_opt qualifier.node modules.imports with
   | Some imported ->
       Occurrences.record modules.occurrences qualifier
-        (Module imported.interface.module_name);
+        (Module imported.interface.identity);
       imported
   | None ->
       Names.iter
@@ -1317,7 +1320,7 @@ let resolve_requirements ~modules ~groups ~types ~owner_of ~effect_variable
           let imported = module_of modules ~types ~owner_of name in
           ignore (offers_group imported.interface name.name);
           Occurrences.record modules.occurrences name.name
-            (Member (Some imported.interface.module_name));
+            (Member (Some imported.interface.identity));
           ( Requirements.Group (upper_key imported name),
             Location.merge name.qualifier.location name.name.location )
       | Ast.EffectVariable name ->
@@ -1608,7 +1611,7 @@ let resolve_constraint env (name : Ast.constraint_name) : Types.need =
       in
       ignore (offers_capability imported.interface qualified.name);
       Occurrences.record env.modules.occurrences qualified.name
-        (Member (Some imported.interface.module_name));
+        (Member (Some imported.interface.identity));
       if qualified.name.node = "Comparable" then Comparable
       else Custom (upper_key imported qualified)
   | Constraint { node = "Eq"; _ } -> Eq
@@ -2344,6 +2347,44 @@ let joined_hint (expr : Ast.expr) ~expected ~actual =
   | Binary (Concat, _, _), Named ("Bool", []), String -> Some differ_hint
   | _ -> None
 
+(* The same type name can reach a client through two public signatures.
+   Look through local aliases too: a prefix can distinguish imports, but
+   cannot turn one package's values into another's. *)
+let package_hint env ~expected ~actual =
+  let definition name =
+    match Names.find_opt name env.types with
+    | Some { from_module = Some key; _ } ->
+        Option.map
+          (fun (owner, original) ->
+            let member = List.hd (List.rev (Loader.parts name)) in
+            (owner, original ^ "." ^ member))
+          (Workspace.supplier key)
+    | _ -> None
+  in
+  let rec compare_types left right =
+    match (resolve left, resolve right) with
+    | Named (a, xs), Named (b, ys) when a = b -> compare_arguments xs ys
+    | Named (a, _), Named (b, _) -> (
+        match (definition a, definition b) with
+        | Some (one, name), Some (other, second)
+          when one <> other && name = second ->
+            Some
+              (Printf.sprintf
+                 "`%s` and `%s` each define their own `%s`; use the same \
+                  package on both sides or convert between the types"
+                 one other name)
+        | _ -> None)
+    | _ -> None
+  and compare_arguments xs ys =
+    match (xs, ys) with
+    | x :: xs, y :: ys -> (
+        match compare_types x y with
+        | Some _ as hint -> hint
+        | None -> compare_arguments xs ys)
+    | _ -> None
+  in
+  compare_types expected actual
+
 (* The hint for a mismatch at [expr] that nothing more specific explains.
    [unmet] is what {!unify_at} has to say when the two types differ only
    because of a constraint. *)
@@ -2354,6 +2395,7 @@ let mismatch_hint env (expr : Ast.expr) unmet ~expected ~actual =
       unapplied_hint expr ~expected ~actual;
       joined_hint expr ~expected ~actual;
       unmet;
+      package_hint env ~expected ~actual;
       type_variable_hint env ~expected ~actual;
       settled_hint env expr;
     ]
@@ -2463,8 +2505,10 @@ let unmet_hint env ~expected ~actual
 
 (* Whether two values of the declared type [name] can be tested for being
    equal, provided the types it is applied to can. *)
-let has_equality env name =
-  Option.is_none (Names.find name env.types).holds_function
+let supports_equality (declared : declared) =
+  Option.is_none declared.holds_function
+
+let has_equality env name = supports_equality (Names.find name env.types)
 
 let requirements env =
   Evidence.requirements ~has_equality:(has_equality env) env.instances
@@ -5981,7 +6025,7 @@ let declare_types ~variables:supply ~modules ~groups ~(types : declared Names.t)
     List.mem_assoc name primitive_types || Names.mem name types
   in
   let called from =
-    match offering modules (fun i -> i.module_name = from) with
+    match offering modules (fun i -> i.identity = from) with
     | Some imported -> imported.called
     | None -> from
   in
@@ -6293,7 +6337,7 @@ let declare_types ~variables:supply ~modules ~groups ~(types : declared Names.t)
 let by_module (imports : imported Names.t) : imported Names.t =
   Names.fold
     (fun _ (imported : imported) modules ->
-      Names.add imported.interface.module_name imported modules)
+      Names.add imported.interface.identity imported modules)
     imports Names.empty
 
 (* The name a file gives a type, constraint or group known to the program as
@@ -6324,7 +6368,7 @@ let program_name (modules : modules) ~(own : Name_set.t) name =
          is called what another one is. *)
       match Names.find_opt (String.sub name 0 dot) modules.imports with
       | Some imported ->
-          imported.interface.module_name
+          imported.interface.identity
           ^ String.sub name dot (String.length name - dot)
       | None -> name)
   | None -> (
@@ -6337,7 +6381,7 @@ let program_name (modules : modules) ~(own : Name_set.t) name =
           Names.fold
             (fun _ (imported : imported) found ->
               if Names.mem name imported.bare_upper then
-                Some imported.interface.module_name
+                Some imported.interface.identity
               else found)
             modules.imports None
         with
@@ -6381,7 +6425,7 @@ let list_name seen (name : string Ast.located) =
 
 (* Read the imports of [program], given the [interfaces] of the modules that
    were checked before it, by name. *)
-let open_imports ?example_of ~occurrences ~standard
+let open_imports ?example_of ~own ~resolve_import ~occurrences ~standard
     ~(interfaces : interface Names.t) (program : Ast.program) : opened =
   (* Where each name that an import lists was listed, and for which module:
      two imports cannot bring the same name. *)
@@ -6398,8 +6442,9 @@ let open_imports ?example_of ~occurrences ~standard
       | None -> module_name
     in
     let interface =
-      match Names.find_opt module_name interfaces with
-      | Some interface -> interface
+      match Names.find_opt (resolve_import module_name) interfaces with
+      | Some interface when interface.module_name = module_name -> interface
+      | Some interface -> { interface with module_name }
       | None ->
           Diagnostics.fail import.module_name.location
             (Printf.sprintf "there is no module named `%s`" module_name)
@@ -6457,7 +6502,8 @@ let open_imports ?example_of ~occurrences ~standard
       let already =
         match Hashtbl.find_opt listed_upper name.node with
         | Some (other, _)
-          when kind (Names.find other interfaces) <> kind interface ->
+          when kind (Names.find (resolve_import other) interfaces)
+               <> kind interface ->
             Printf.sprintf "`%s` is already imported" name.node
         | _ ->
             Printf.sprintf "the %s `%s` is already imported" (kind interface)
@@ -6564,8 +6610,10 @@ let open_imports ?example_of ~occurrences ~standard
                                `(..)` here, and `%s.%s` for this one"
                               constructor
                               (Names.find constructor
-                                 (Names.find other interfaces).constructors)
-                                .of_type name.node called constructor))
+                                 (Names.find (resolve_import other) interfaces)
+                                   .constructors)
+                                .of_type
+                              name.node called constructor))
                       constructors;
                     {
                       imported with
@@ -6603,7 +6651,7 @@ let open_imports ?example_of ~occurrences ~standard
         Names.fold
           (fun name _ groups ->
             if Names.mem name imported.bare_upper then
-              Names.add name imported.interface.module_name groups
+              Names.add name imported.interface.identity groups
             else groups)
           imported.interface.exposed_groups groups)
       imports Names.empty
@@ -6615,7 +6663,7 @@ let open_imports ?example_of ~occurrences ~standard
       (fun called (imported : imported) visible ->
         Names.fold
           (fun name member visible ->
-            let key = view (imported.interface.module_name ^ "." ^ name) in
+            let key = view (imported.interface.identity ^ "." ^ name) in
             Names.add key (called ^ "." ^ member) visible)
           imported.interface.exposed_capabilities visible)
       imports Names.empty
@@ -6630,10 +6678,10 @@ let open_imports ?example_of ~occurrences ~standard
   in
   (* The name this file writes a constructor of [interface] with. *)
   let constructor_name (interface : interface) name =
-    match Names.find_opt interface.module_name by_module with
+    match Names.find_opt interface.identity by_module with
     | Some imported when Names.mem name imported.bare_constructors -> name
     | Some imported -> imported.called ^ "." ^ name
-    | None -> interface.module_name ^ "." ^ name
+    | None -> interface.identity ^ "." ^ name
   in
   let types =
     Names.fold
@@ -6702,7 +6750,7 @@ let open_imports ?example_of ~occurrences ~standard
     Names.fold
       (fun _ (imported : imported) constructors ->
         let interface = imported.interface in
-        let module_name = interface.module_name in
+        let module_name = interface.identity in
         Names.fold
           (fun name (constructor : constructor) constructors ->
             match
@@ -6759,18 +6807,7 @@ let open_imports ?example_of ~occurrences ~standard
       imports Names.empty
   in
   {
-    modules =
-      {
-        own =
-          Option.map
-            (fun (header : Ast.header) -> header.module_name.node)
-            program.header;
-        imports;
-        bare_groups;
-        occurrences;
-        standard;
-        example_of;
-      };
+    modules = { own; imports; bare_groups; occurrences; standard; example_of };
     types;
     constructors;
     names;
@@ -7380,10 +7417,11 @@ let check_instance (env : env) (program : Ast.program)
    with the type of each declaration, and the top-level values in the order
    they are computed. [interfaces] is what the modules checked before this
    file offer. *)
-let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
-    ~occurrences ~standard ~interfaces (program : Ast.program) =
+let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables ~own
+    ~resolve_import ~occurrences ~standard ~interfaces (program : Ast.program) =
   let opened =
-    open_imports ?example_of ~occurrences ~standard ~interfaces program
+    open_imports ?example_of ~own ~resolve_import ~occurrences ~standard
+      ~interfaces program
   in
   (* Bring every top-level name into scope first, so declarations can refer to
      each other in any order. Only a [fun] whose signature says everything has
@@ -7446,7 +7484,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       enclosing = [];
       effects =
         Effects.create ~variables ~covariant:(fun name _ ->
-            Option.is_none (Names.find name types).holds_function);
+            supports_equality (Names.find name types));
       invocation = pure;
       example_equalities = ref [];
       names = opened.names;
@@ -7660,6 +7698,7 @@ type type_declaration = {
 type need = Types.need = Eq | Comparable | Custom of string
 
 type import = {
+  identity : string;
   module_name : string;
   called : string;
   values : string list;
@@ -7725,6 +7764,58 @@ type printed_type = {
 }
 
 type interfaces = interface Names.t
+
+(* Start from the same interfaces that other files import. Names here are
+   already resolved, including those only inference has seen. *)
+let exports (i : interface) =
+  let values =
+    Names.bindings i.values
+    |> List.map (fun (name, (scheme, (binding : Core.binding))) ->
+        let labels =
+          Option.value ~default:[] (Names.find_opt name i.parameters)
+          |> List.mapi (fun index (label, named) ->
+              if named then Some (index, label) else None)
+          |> List.filter_map Fun.id
+        in
+        Contract.Value { name; at = binding.location; scheme; labels })
+  in
+  let constructor name : Contract.signature =
+    let c = Names.find name i.constructors in
+    {
+      name;
+      at = Option.get c.declared_at;
+      scheme = Effects.plain c.scheme;
+      labels = List.mapi (fun index field -> (index, field)) c.fields;
+    }
+  in
+  let data =
+    Names.bindings i.exposed_types
+    |> List.map (fun (name, visible) ->
+        let d = Names.find name i.types in
+        Contract.Data
+          {
+            name;
+            arity = List.length d.parameters;
+            equality = supports_equality d;
+            constructors =
+              (if visible then Some (List.map constructor d.constructors)
+               else None);
+          })
+  in
+  values @ data
+  @ List.map
+      (fun (name, ops) -> Contract.Effect (name, ops))
+      (Names.bindings i.exposed_groups)
+  @ List.map
+      (fun (name, member) -> Contract.Constraint (name, member))
+      (Names.bindings i.exposed_capabilities)
+  @ List.map (fun instance -> Contract.Implementation instance) i.instances
+
+let internal_module interfaces name =
+  match Names.find_opt name interfaces with
+  | Some { internal = true; module_name; _ } -> Some module_name
+  | _ -> None
+
 type action = { main_at : Location.t; requires : (string * string) list }
 
 type test = {
@@ -7873,6 +7964,7 @@ let imported_by (env : env) (imports : Ast.import list) : import list =
         imports
         @ [
             {
+              identity = imported.interface.identity;
               module_name;
               called;
               values = List.map fst (Names.bindings imported.bare_values);
@@ -8096,9 +8188,19 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     * interface option
     * (unit -> action option * printed_type list * test list) =
   let standard = file.origin = Standard and program = file.program in
+  (* The application cannot be upstream of a dependency. Its unqualified
+     module names must not compete with aliases inside the dependency. *)
+  let interfaces =
+    if Option.fold ~none:false ~some:Workspace.dependency file.name then
+      Names.filter
+        (fun key (i : interface) -> i.standard || Workspace.dependency key)
+        interfaces
+    else interfaces
+  in
   let env, values, evidence, local =
     check_declarations ?progress ~variables:(Types.supply ()) ~occurrences
-      ~standard:library ~interfaces program
+      ~own:file.name ~resolve_import:(Loader.import_name file) ~standard:library
+      ~interfaces program
   in
   let functions =
     List.filter (fun decl -> not (is_value decl)) program.declarations
@@ -8337,7 +8439,13 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
         ( Some exposed,
           Some
             {
+              identity = Option.get file.name;
               module_name = header.module_name.node;
+              internal =
+                (match file.package with
+                | None -> false
+                | Some owner ->
+                    not (Workspace.exposes owner header.module_name.node));
               standard;
               values =
                 Name_set.fold
@@ -8367,10 +8475,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
                     Option.map
                       (fun _ ->
                         Evidence.rename known_as
-                          {
-                            instance with
-                            from_module = Some header.module_name.node;
-                          })
+                          { instance with from_module = file.name })
                       impl.public_on)
                   (List.combine local implementations);
               types =
@@ -8409,6 +8514,12 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
                   own_types Names.empty;
             } )
   in
+  (match (file.origin, file.package, interface) with
+  | Application, Some owner, Some i when not i.internal ->
+      Contract.check ~package:(Workspace.name owner) ~module_name:i.module_name
+        ~internal:(internal_module interfaces)
+        (exports i)
+  | _ -> ());
   (* Only the standard [Cli.Program] at the outside of the type of [main]
      asks to run an action. The entry need not import [Cli] itself, and may
      have other names for the type and the groups that the action needs. *)
@@ -8447,10 +8558,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
   ( {
       syntax = Some program;
       occurrences = typed_occurrences env ~effect_bounds ~observed;
-      name =
-        Option.map
-          (fun (header : Ast.header) -> header.module_name.node)
-          program.header;
+      name = file.name;
       standard;
       imports;
       exposed;
@@ -8520,7 +8628,8 @@ let check_files ~occurrences ~library (files : Loader.file list) finish =
   in
   let collect ~entry (file : Loader.file) =
     if occurrences ~entry file then
-      Occurrences.create (Lazy.force sources) file.name file.program
+      Occurrences.create ~resolve_import:(Loader.import_name file)
+        (Lazy.force sources) file.name file.program
     else Occurrences.disabled
   in
   let rec check interfaces checked = function
@@ -8537,8 +8646,7 @@ let check_files ~occurrences ~library (files : Loader.file list) finish =
         in
         check
           (match interface with
-          | Some interface ->
-              Names.add interface.module_name interface interfaces
+          | Some interface -> Names.add interface.identity interface interfaces
           | None -> interfaces)
           (file :: checked) rest
   in
@@ -8566,9 +8674,47 @@ let check_program ?(runs = false) ?(occurrences = fun _ -> false) ~library files
     printed;
     interfaces =
       (match interface with
-      | Some interface -> Names.add interface.module_name interface interfaces
+      | Some interface -> Names.add interface.identity interface interfaces
       | None -> interfaces);
   }
+
+let is_internal program name =
+  Option.is_some (internal_module program.interfaces name)
+
+let check_package ~library (package : Loader.package) =
+  Result.bind (check_program ~library package.files) @@ fun program ->
+  Diagnostics.catch @@ fun () ->
+  let interface name = Names.find name program.interfaces in
+  let data key =
+    match String.rindex_opt key '.' with
+    | None -> None (* built-in *)
+    | Some dot ->
+        let owner = interface (String.sub key 0 dot) in
+        let name = String.sub key (dot + 1) (String.length key - dot - 1) in
+        Some (owner, Names.find name owner.types)
+  in
+  let covariant key _ =
+    match data key with None -> true | Some (_, d) -> supports_equality d
+  in
+  let representation key =
+    match data key with
+    | None | Some ({ standard = true; _ }, _) -> []
+    | Some (owner, d) ->
+        List.map
+          (fun c -> (Names.find c owner.constructors).scheme)
+          d.constructors
+  in
+  let modules =
+    List.map
+      (fun (name, _) -> (name, exports (interface name)))
+      (Workspace.exports package.root)
+  in
+  let dependency key =
+    if Workspace.dependency key then Some (exports (interface key)) else None
+  in
+  Contract.package
+    ~name:(Workspace.name package.root)
+    ~covariant ~representation ~dependency modules
 
 type scope = {
   syntax : Ast.program;
@@ -8605,7 +8751,7 @@ let scope ?incomplete ~library files =
   let imported =
     List.map
       (fun (i : import) ->
-        (i, List.find (fun (c : checked) -> c.name = Some i.module_name) checked))
+        (i, List.find (fun (c : checked) -> c.name = Some i.identity) checked))
       (imported_by env file.program.imports)
   in
   let binding (name, (entry : entry)) =
@@ -8737,6 +8883,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
     in
     let env, _, evidence, _ =
       check_declarations ~variables ~example_of:module_name ~occurrences
+        ~own:None ~resolve_import:Fun.id
         ~standard:(Name_set.of_list (List.map fst library))
         ~interfaces:program.interfaces syntax
     in

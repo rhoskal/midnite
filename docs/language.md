@@ -953,6 +953,38 @@ ordinary files such as a README can stay. `init` refuses existing `src` or
 `test` entries, visible `.nite` files and other visible subdirectories.
 Adding `src/` could hide existing modules from [test discovery](#test-imports-and-effects).
 
+### Local packages (experimental)
+
+Scripts and projects need no manifest. To try packages from one checkout,
+put `midnite.toml` beside `src/` and `test/`. The [workspace example](packages.md#the-local-manifest-trial)
+shows how to expose modules, select them from a direct dependency and make
+test helpers available only under `test/`. The CLI and editor read the local
+files without installing or fetching anything. There is no registry lookup.
+
+A dependency has a scoped name like `garden/rows`. You still write
+`import Table`. If two dependencies expose `Table`, select just one, or give one
+dependency a `prefix` such as `Other` and write `import Other.Table as T`.
+`as` alone can't choose a supplier. Private modules with the same name in
+different packages are distinct. So are types declared by different packages,
+even if both have the same name and fields. A prefix distinguishes the
+imports; it doesn't convert the values.
+
+An exposed module can use internal helpers, but its public signatures can't
+mention a type, effect or constraint from an internal module. This includes
+inferred signatures. Expose the defining module or change the public API.
+
+- `midnite package check [DIR]` checks every module in `exposes` and its
+  imports, starting in the current directory if you omit `DIR`. It doesn't
+  run code or check the test suites.
+- `midnite package diff OLD NEW` checks two local package directories with
+  the same scoped name. It reports source breaks, changes needing review and
+  additions. It follows public signatures into dependencies: a returned type
+  can lose `Eq` even if the function returning it hasn't changed.
+  The [version suggestions](packages.md#comparing-two-local-releases)
+  assume a stable API. A successful comparison exits successfully even when
+  it finds a break. It can't establish that behaviour stayed the same or
+  that two libraries can still [share a dependency](packages.md#one-stack-or-two).
+
 ### Files and modules
 
 A module is one file with a header. Save this as `Geometry/Shape.nite`:
@@ -1014,8 +1046,8 @@ in each file that names it unless it's [in scope by default](#names-in-scope-wit
 
 - `import Geometry.Shape` gives `Geometry.Shape.area`, not `Shape.area`.
   An `as S` replaces the full name in that file. The alias must be a fresh
-  single capitalised name, not the name of any module in the program or
-  standard library, even one the file doesn't import.
+  single capitalised name, not the name of another import or any module in
+  the same package or standard library, even one the file doesn't import.
 - `exposing` on an import **adds** unqualified names. In the example both
   `S.Rectangle` and `Rectangle` work. A type followed by `(..)` brings all
   its constructors. A constructor can't be listed separately.
@@ -2071,8 +2103,9 @@ midnite docs --library --format markdown -o library
 
 `midnite docs` requires an output directory and a module with a header,
 or `--library`. It checks the program and all example types before writing
-anything. It doesn't run the examples. A module gets a page, as does each
-reachable program module. Library pages are generated separately.
+anything. It doesn't run the examples. The named module gets a page, as
+does each reachable program module except dependencies and internal helpers
+of packages. Library pages are generated separately.
 
 Pages sit beside the index (`Geometry.Shape.html`, not a subdirectory).
 Names can't collide with `index` or each other ignoring case. Pages show

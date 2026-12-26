@@ -1,0 +1,21 @@
+module JobsTest exposing
+    ( append_in_order
+    , reject_entire_batch
+    )
+
+import Main
+import Queue
+import Test
+
+
+fun append_in_order() =
+    Queue.empty()
+    |> Queue.enqueue(8)
+    |> Main.submit("13, 21, 34")
+    |> Option.map(Queue.to_list)
+    |> Test.equal(~expected = Some([8, 13, 21, 34]))
+
+
+fun reject_entire_batch() =
+    Main.submit(Queue.empty(), "2, , 3")
+    |> Test.equal(~expected = None)

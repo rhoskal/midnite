@@ -8,10 +8,7 @@ let get = function
 
 let checked ?(path = "main.nite") source =
   let library = Standard_library.modules in
-  let files =
-    { Loader.read = (fun _ -> Error "missing"); list = (fun _ -> []) }
-  in
-  let files = get (Loader.load ~library ~path ~source ~files) in
+  let files = get (Loader.load ~library ~path ~source ~files:Loader.empty) in
   let program = get (Type_checker.check_program ~library files) in
   List.hd (List.rev program.modules)
 

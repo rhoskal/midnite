@@ -585,6 +585,28 @@ let solve initializing ~keep conditions =
   | Error problem -> conflict initializing problem
   | Ok projection -> projection
 
+(* Check one use against a client with a fresh allowance at each arrow.
+   Allocate the client's rows first so their numbers depend only on the
+   shape of the type, not on inference, aliases or written parameter names.
+   Project away the instantiation just as we would for a forwarding function. *)
+let client_bounds ~at ~covariant scheme =
+  let scope = create ~variables:(Types.supply ()) ~covariant in
+  let rec client ty =
+    match resolve ty with
+    | Function (params, _, result) ->
+        let call = fresh scope in
+        let params = List.map client params in
+        Function (params, call, client result)
+    | Named (name, args) -> Named (name, List.map client args)
+    | ty -> ty
+  in
+  let expected = client scheme.ty in
+  let keep = List.init !(scope.next) Fun.id in
+  let actual, _ = instantiate scope at scheme in
+  fits scope at ~actual ~expected;
+  settle scope;
+  List.map snd (solve None ~keep scope.conditions)
+
 let is_parameter = function Parameter _ -> true | Group _ -> false
 
 (* Check the promises before turning parameters into unknowns. A concrete

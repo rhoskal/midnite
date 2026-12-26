@@ -26,6 +26,7 @@
   cmd_init
   cmd_lint
   cmd_lsp
+  cmd_package
   cmd_repl
   cmd_run
   cmd_test))

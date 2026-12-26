@@ -1,0 +1,48 @@
+## A first-in, first-out collection.
+module Queue exposing
+    ( Queue
+    , dequeue
+    , empty
+    , enqueue
+    , equal?
+    , to_list
+    )
+
+import Stack exposing (Stack)
+
+
+# New items accumulate in reverse order. Only turn them around when the
+# front is empty, so a run of enqueues doesn't keep copying the whole queue.
+type Queue<a> = Queue(front : Stack<a>, back : Stack<a>)
+
+
+fun empty() =
+    Queue(front = Stack.empty(), back = Stack.empty())
+
+
+fun enqueue(queue, value) =
+    Queue(..queue, back = Stack.push(queue.back, value))
+
+
+fun dequeue(queue) =
+    match Stack.pop(queue.front) with
+    | Some(Pair(first, rest)) -> Some(Pair(first, Queue(..queue, front = rest)))
+    | None ->
+        let
+            front =
+                Stack.to_list(queue.back)
+                |> List.fold(Stack.push, ~initial = Stack.empty())
+            Some(Pair(first, rest)) <- Stack.pop(front)
+        in
+        Some(Pair(first, Queue(front = rest, back = Stack.empty())))
+    end
+
+
+## From the oldest item to the newest.
+fun to_list(queue) =
+    Stack.to_list(queue.front) ++ List.reverse(Stack.to_list(queue.back))
+
+
+## Compare the items in dequeue order.
+fun equal?(left, right) =
+    to_list(left) == to_list(right)

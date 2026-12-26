@@ -141,7 +141,7 @@ let add_companions selection path (program : Type_checker.program) candidates =
   in
   let include_module found (file : Type_checker.checked) =
     match file.name with
-    | Some name when not file.standard ->
+    | Some name when (not file.standard) && not (Workspace.dependency name) ->
         let candidate = under test (Loader.module_path (name ^ "Test")) in
         if keep candidate then
           {

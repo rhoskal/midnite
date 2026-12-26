@@ -21,7 +21,11 @@ let check path =
     try Array.to_list (Sys.readdir path) with Sys_error _ -> []
   in
   let source = match read path with Ok text -> text | Error e -> fail e in
-  let files = get (Loader.load ~library ~path ~source ~files:{ read; list }) in
+  let files =
+    get
+      (Loader.load ~library ~path ~source
+         ~files:{ read; list; workspace = None })
+  in
   let program = get (Type_checker.check_program ~library files) in
   List.hd (List.rev program.modules)
 

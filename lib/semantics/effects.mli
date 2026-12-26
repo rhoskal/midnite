@@ -79,6 +79,16 @@ val instantiate :
 (** Fresh ordinary variables and requirements for one use. A captured variable
     stays shared between all uses. *)
 
+val client_bounds :
+  at:Location.t ->
+  covariant:(string -> int -> bool) ->
+  scheme ->
+  Requirements.bounds list
+(** The invocation contract of a public binding, as seen by a client. Arrows are
+    numbered from zero, outermost first, then parameters and result in order.
+    Bounds and paths refer to those numbers, not to inference variables or the
+    spellings supplied by {!describe}. *)
+
 type definition = {
   name : string Frontend.Ast.located;
   params : Frontend.Ast.param list;

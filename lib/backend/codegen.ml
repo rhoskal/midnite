@@ -122,13 +122,13 @@ let parameters params =
    helper starts with a capital, and the dots of a module's name can be
    written with it: [$Geometry$Shape]. *)
 let namespace module_name =
-  "$" ^ String.concat "$" (String.split_on_char '.' module_name)
+  (* Package components can contain a hyphen, but never an underscore. *)
+  let key = String.concat "$" (Workspace.components module_name) in
+  "$" ^ String.map (function '-' -> '_' | c -> c) key
 
 (* The directories that the module [module_name] is down from the directory
    that holds the program: one for each dot in its name. *)
-let directories module_name =
-  List.length (String.split_on_char '.' module_name) - 1
-
+let directories module_name = List.length (Workspace.components module_name) - 1
 let standard_file name = Loader.standard_directory ^ "/" ^ name ^ ".mjs"
 
 (* Where the ES module of a file goes, from the directory that holds the
@@ -139,7 +139,7 @@ let module_file (file : Type_checker.checked) =
   match file.name with
   | Some module_name when file.standard -> standard_file module_name
   | Some module_name ->
-      String.concat "/" (String.split_on_char '.' module_name) ^ ".mjs"
+      String.concat "/" (Workspace.components module_name) ^ ".mjs"
   | None -> invalid_arg "Codegen: only the entry can be without a header"
 
 (* JavaScript callers of [max(x, y)] can still give two numbers or strings.
@@ -1186,11 +1186,11 @@ let program ~(others : Type_checker.checked list) ~default_orders ~down
         let other =
           List.find
             (fun (other : Type_checker.checked) ->
-              other.name = Some import.module_name)
+              other.name = Some import.identity)
             others
         in
-        if other.standard && not (Hashtbl.mem context.used import.module_name)
-        then None
+        if other.standard && not (Hashtbl.mem context.used import.identity) then
+          None
         else Some other)
       checked.imports
   in

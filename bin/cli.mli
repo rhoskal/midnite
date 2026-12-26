@@ -49,6 +49,10 @@ type problem =
       diagnostic : Common.Diagnostics.t;
     }
 
+val check_package : string -> (Semantics.Contract.t, string) result
+(** Check every exposed module of a local package through the workspace's
+    physical file operations. Report compiler diagnostics as for {!compile}. *)
+
 val check_source :
   source:string -> string -> (Semantics.Type_checker.checked, problem) result
 (** Check an already read source and its imports, returning only the entry.

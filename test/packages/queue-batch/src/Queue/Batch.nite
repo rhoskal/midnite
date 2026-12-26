@@ -1,0 +1,14 @@
+## A bridge between two collections.
+module Queue.Batch exposing
+    ( enqueue
+    )
+
+import Queue
+import Stack
+
+
+## Append the batch in push order, oldest first.
+fun enqueue(queue, batch) =
+    Stack.to_list(batch)
+    |> List.reverse()
+    |> List.fold(Queue.enqueue, ~initial = queue)

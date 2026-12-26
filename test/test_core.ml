@@ -9,9 +9,8 @@ let get = function
 let program ?(rewrite = Fun.id) source =
   let library = Standard_library.modules in
   let files =
-    { Loader.read = (fun _ -> Error "missing"); list = (fun _ -> []) }
+    get (Loader.load ~library ~path:"main.nite" ~source ~files:Loader.empty)
   in
-  let files = get (Loader.load ~library ~path:"main.nite" ~source ~files) in
   let files =
     List.map
       (fun (file : Loader.file) ->

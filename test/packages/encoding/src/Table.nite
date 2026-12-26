@@ -1,0 +1,20 @@
+module Table exposing
+    ( digit
+    , lookup
+    )
+
+
+fun digit(n) =
+    String.at("0123456789abcdef", ~index = n)
+    |> Option.with_default(~fallback = '?')
+
+
+fun lookup(c) =
+    if Char.digit?(c) then
+        Some(Char.to_int(c) - Char.to_int('0'))
+    else if 'a' <= c and c <= 'f' then
+        Some(Char.to_int(c) - Char.to_int('a') + 10)
+    else if 'A' <= c and c <= 'F' then
+        Some(Char.to_int(c) - Char.to_int('A') + 10)
+    else
+        None

@@ -1,0 +1,50 @@
+module Main exposing
+    ( main
+    , program
+    )
+
+import Arguments
+import Cli
+import Console
+import Hex
+
+
+type Command =
+    | Encode(String)
+    | Decode(String)
+
+
+fun convert(words) =
+    let
+        commands = [Pair("encode", Encode), Pair("decode", Decode)]
+    in
+    match Arguments.parse(words, ~commands) with
+    | Err(_) -> Err("Usage: encode TEXT or decode HEX")
+    | Ok(Encode(text)) -> Ok(Hex.encode(Bytes.from_string(text)))
+    | Ok(Decode(text)) ->
+        match Hex.decode(text) with
+        | None -> Err("Expected pairs of hex digits.")
+        | Some(bytes) ->
+            match Bytes.to_string(bytes) with
+            | None -> Err("Not UTF-8 text.")
+            | Some(decoded) -> Ok(decoded)
+            end
+        end
+    end
+
+
+fun start() =
+    match convert(Cli.arguments()) with
+    | Err(message) -> Cli.Failure(message)
+    | Ok(answer) ->
+        match Console.write_line(answer) with
+        | Ok(Unit) -> Cli.Success
+        | Err(_) -> Cli.Failure("Could not write the answer.")
+        end
+    end
+
+
+program = Cli.program(start)
+
+
+main = program

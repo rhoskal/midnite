@@ -16,6 +16,7 @@ let files_in ?(reads = ref []) directory (texts : (string * string) list) :
     if directory = "." then name else Filename.concat directory name
   in
   {
+    workspace = None;
     read =
       (fun path ->
         reads := path :: !reads;

@@ -1,0 +1,30 @@
+module CommandTest exposing
+    ( transcripts
+    )
+
+import Cli
+import Console
+import Main
+import Support.Table as Table
+import Test
+
+
+fun run(words) =
+    handle Cli.run(Main.program) with lines = []
+    | Cli.arguments() -> Pair(words, lines)
+    | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
+    end
+
+
+fun transcripts() =
+    Table.examples(
+        [ Pair(["encode", "é"], Pair(Cli.Success, ["c3a9"]))
+        , Pair(["decode", "C3a9"], Pair(Cli.Success, ["é"]))
+        , Pair(
+              ["decode", "00f"],
+              Pair(Cli.Failure("Expected pairs of hex digits."), [])
+          )
+        , Pair(["decode", "ff"], Pair(Cli.Failure("Not UTF-8 text."), []))
+        ],
+        run
+    )

@@ -317,10 +317,11 @@ let watch ~sources (client : ClientCapabilities.t) =
       in
       let pattern = "**/*" ^ Frontend.Loader.extension in
       let watchers =
+        [ watcher pattern; watcher ("**/" ^ Frontend.Workspace.manifest) ]
+        @
         match sources with
-        | None -> [ watcher pattern ]
-        | Some _ ->
-            [ watcher pattern; watcher (Frontend.Library_source.table pattern) ]
+        | None -> []
+        | Some _ -> [ watcher (Frontend.Library_source.table pattern) ]
       in
       let registerOptions =
         DidChangeWatchedFilesRegistrationOptions.yojson_of_t { watchers }

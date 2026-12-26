@@ -13,7 +13,8 @@ let pages ~standard (program : Type_checker.program) =
   List.filter_map
     (fun (checked : Type_checker.checked) ->
       match (checked.name, Type_checker.reference checked) with
-      | Some name, Some exposes when checked.standard = standard ->
+      | Some name, Some exposes
+        when checked.standard = standard && not (Workspace.dependency name) ->
           let exposed name =
             List.exists
               (fun (documented : Type_checker.documented) ->
@@ -45,12 +46,7 @@ let library_files ~library =
         else Some (Printf.sprintf "import %s\n" name))
       library
   in
-  Loader.load ~library
-    ~files:
-      {
-        read = (fun _ -> Error "No such file or directory");
-        list = (fun _ -> []);
-      }
+  Loader.load ~library ~files:Loader.empty
     ~path:("library" ^ Loader.extension)
     ~source:(String.concat "" imports ^ "main = 0")
 

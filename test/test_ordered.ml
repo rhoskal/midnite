@@ -18,7 +18,9 @@ let program ?(path = "main.nite") text =
     try Array.to_list (Sys.readdir path) with Sys_error _ -> []
   in
   let files =
-    get (Loader.load ~library ~path ~source:text ~files:{ read; list })
+    get
+      (Loader.load ~library ~path ~source:text
+         ~files:{ read; list; workspace = None })
   in
   get (Type_checker.check_program ~library files)
 

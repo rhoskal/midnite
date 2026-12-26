@@ -1,0 +1,22 @@
+module ArgumentsTest exposing
+    ( commands
+    )
+
+import Arguments
+import Support.Table as Cases
+import Test
+
+
+fun commands() =
+    let
+        fun parse(words) =
+            Arguments.parse(words, ~commands = [Pair("show", String.length)])
+    in
+    Cases.examples(
+        [ Pair(["show", "a b"], Ok(3))
+        , Pair([], Err(Arguments.ExpectedCommand))
+        , Pair(["hide"], Err(Arguments.UnknownCommand("hide")))
+        , Pair(["show", "a", "b"], Err(Arguments.ExpectedOneOperand("show")))
+        ],
+        parse
+    )

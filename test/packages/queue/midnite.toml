@@ -1,0 +1,10 @@
+[package]
+name = "garden/queue"
+workspace = "../.."
+exposes = ["Queue"]
+
+[dependencies]
+"garden/stack" = { modules = ["Stack"] }
+
+[test-dependencies]
+"midnite/check" = { modules = ["Support.Fuzz"] }

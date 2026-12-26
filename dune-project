@@ -34,6 +34,7 @@
   cmdliner
   (jsonrpc (>= 1.28.1))
   (lsp (>= 1.28.1))
+  (otoml (>= 2.0.0))
   (uucp (and :build (= 18.0.0)))
   yojson)
 

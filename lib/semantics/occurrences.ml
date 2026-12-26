@@ -34,7 +34,7 @@ let sources programs =
     let operation (op : Ast.operation) = fn op.name op.params in
     Option.iter
       (fun (h : Ast.header) ->
-        Hashtbl.replace sites.headers h.module_name.node h.module_name.location)
+        Hashtbl.replace sites.headers (Option.get own) h.module_name.location)
       program.header;
     List.iter
       (fun (d : Ast.type_decl) ->
@@ -177,7 +177,7 @@ let declare ?typ t (name : string Ast.located) =
 let parameters t at params =
   Option.iter (fun c -> parameters_of c.sources at params) t
 
-let create sources own (program : Ast.program) =
+let create ?(resolve_import = Fun.id) sources own (program : Ast.program) =
   let t =
     Some
       {
@@ -195,10 +195,11 @@ let create sources own (program : Ast.program) =
   List.iter
     (fun (i : Ast.import) ->
       if not i.by_default then begin
-        let module_ = Module i.module_name.node in
+        let identity = resolve_import i.module_name.node in
+        let module_ = Module identity in
         record t i.module_name module_;
         Option.iter (fun alias -> record t alias module_) i.alias;
-        exposing (Some i.module_name.node) i.exposing
+        exposing (Some identity) i.exposing
       end)
     program.imports;
   t

@@ -56,7 +56,8 @@
   (sandbox always)
   (glob_files %{project_root}/stdlib/*.nite)
   (glob_files %{project_root}/stdlib/*.nite.inc)
-  (glob_files_rec *.nite))
+  (glob_files_rec *.nite)
+  (glob_files_rec midnite.toml))
  (action
   (chdir
    %{workspace_root}
@@ -161,6 +162,17 @@
 (cram
  (applies_to lsp)
  (deps
+  (sandbox preserve_file_kind)
+  midnite.toml
+  Support/Table.nite
+  (source_tree packages/arguments)
+  (source_tree packages/encoding)
+  (source_tree packages/example)
+  (source_tree packages/jobs)
+  (source_tree packages/parser)
+  (source_tree packages/queue)
+  (source_tree packages/queue-batch)
+  (source_tree packages/stack)
   cli.t/library/requirements.nite
   testing.t/src/Timer/Command.nite
   testing.t/src/Timer/Span.nite

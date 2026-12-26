@@ -1,0 +1,14 @@
+module Table exposing
+    ( lookup
+    )
+
+
+fun lookup(entries, ~name) =
+    match entries with
+    | [] -> None
+    | Pair(key, value) :: rest ->
+        if name == key then
+            Some(value)
+        else
+            lookup(rest, ~name)
+    end

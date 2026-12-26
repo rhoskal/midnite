@@ -1,0 +1,64 @@
+(library
+ (name scope)
+ (modules scope))
+
+(library
+ (name selection)
+ (modules selection)
+ (libraries scope))
+
+(library
+ (name lockfile)
+ (modules lockfile)
+ (libraries scope selection yojson))
+
+(test
+ (name test_selection)
+ (modules test_selection)
+ (libraries scope selection lockfile alcotest))
+
+(test
+ (name test_scope)
+ (modules test_scope)
+ (libraries scope alcotest))
+
+(test
+ (name test_workspace)
+ (modules test_workspace)
+ (libraries common frontend alcotest))
+
+(test
+ (name test_contract)
+ (modules test_contract)
+ (libraries common frontend semantics alcotest))
+
+(executable
+ (name offline)
+ (modules offline)
+ (libraries
+  common
+  frontend
+  host
+  lockfile
+  scope
+  selection
+  semantics
+  standard_library
+  unix))
+
+(cram
+ (deps
+  (sandbox preserve_file_kind)
+  offline.exe
+  %{bin:midnite}
+  ../midnite.toml
+  (source_tree ../Support)
+  (source_tree arguments)
+  (source_tree encoding)
+  (source_tree example)
+  (source_tree stack)
+  (source_tree queue)
+  (source_tree queue-list)
+  (source_tree parser)
+  (source_tree queue-batch)
+  (source_tree jobs)))
