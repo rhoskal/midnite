@@ -2239,6 +2239,31 @@ let () =
                "fun int_to_string(n) = Int.to_string(n)\n\
                 main = int_to_string(1)");
         ] );
+      ( "Float64.Convert",
+        [
+          test_case "conversion needs its own import" `Quick
+            (rejects "2:8: the module `Float64.Convert` is not imported"
+               "import Float64\nmain = Float64.Convert.to_decimal(1.0f64)");
+          test_case "the optional conversions" `Quick
+            (library_functions "Float64.Convert"
+               [
+                 ("from_decimal", "(Decimal.Decimal) -> Option<Float64.Float64>");
+                 ( "from_rational",
+                   "(Rational.Rational) -> Option<Float64.Float64>" );
+                 ("from_wide", "(Int.Wide.Wide) -> Option<Float64.Float64>");
+                 ("to_decimal", "(Float64.Float64) -> Option<Decimal.Decimal>");
+                 ( "to_rational",
+                   "(Float64.Float64) -> Option<Rational.Rational>" );
+                 ( "to_wide",
+                   "(Float64.Float64, Rounding.Mode) -> Option<Int.Wide.Wide>"
+                 );
+               ]);
+          test_case "integer conversion names its rounding rule" `Quick
+            (hints "write `~rounding = …`"
+               "import Float64.Convert as C\n\
+                import Rounding\n\
+                main = C.to_wide(1.0f64, Rounding.Exact)");
+        ] );
       ( "Int.Wide",
         [
           test_case "importing Int doesn't import Int.Wide" `Quick

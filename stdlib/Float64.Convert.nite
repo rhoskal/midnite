@@ -1,0 +1,330 @@
+## Convert between binary64 and exact numbers.
+##
+## Write `import Float64.Convert`. Going to a `Decimal` or a
+## `Rational` preserves the **stored** finite number, not the digits
+## that were rounded to make it. Both signs of zero become one zero.
+## Going to `Float64` rounds once to nearest, breaking ties towards
+## the even last bit. A tiny number can round to signed zero.
+##
+## For `Int`, use `Float64.from_int` and `Float64.to_int` directly.
+module Float64.Convert exposing
+    ( from_decimal
+    , from_rational
+    , from_wide
+    , to_decimal
+    , to_rational
+    , to_wide
+    )
+
+import Decimal as D exposing (Decimal)
+import Float64 as F exposing (Float64)
+import Int.Wide as W exposing (Wide)
+import List
+import Option exposing (Option(..))
+import Pair exposing (Pair(..))
+import Rational as Q exposing (Rational)
+import Result exposing (Result(..))
+import Rounding
+
+
+fun possible(result : Result<a, error>) : Option<a> =
+    match result with
+    | Ok(value) -> Some(value)
+    | Err(_) -> None
+    end
+
+
+fun product(left : Wide, right : Wide) : Option<Wide> =
+    W.multiply(left, right)
+    |> possible()
+
+
+one = W.from_int(1)
+
+
+unit = 2 ^ 52
+
+
+lower = F.from_int(unit)
+
+
+upper = F.from_int(unit * 2)
+
+
+type Power = Power(factor : Wide, binary : Float64)
+
+
+# The same powers of two in both representations. Trying shifts of
+# 512, 512, 512, 256, 128, ..., 1 bits in order covers 0 through 2,047
+# bits without needing a Float64 for 2^1024.
+powers : Option<List<Power>> =
+    let
+        fun build(p : Power, ~squares, ~rest) =
+            if squares == 0 then
+                Some(p :: p :: p :: rest)
+            else
+                let
+                    Some(square) <- product(p.factor, p.factor)
+                    next = Power(factor = square, binary = p.binary *. p.binary)
+                in
+                build(next, ~squares = squares - 1, ~rest = p :: rest)
+    in
+    build(Power(factor = W.from_int(2), binary = 2.0f64), ~squares = 9, ~rest = [])
+
+
+# Move a positive finite number into [2^52, 2^53), where it is an exact
+# integer. Even the smallest subnormal needs only 1,126 bits of shift.
+fun unpack(magnitude : Float64) : Option<Rational> =
+    let
+        up = F.less?(magnitude, lower)
+
+        fun shift(ps, ~value, ~scale) =
+            match ps with
+            | [] ->
+                let
+                    Some(n) <- F.to_int(value, ~rounding = Rounding.Exact)
+                    whole = W.from_int(n)
+                in
+                if up then
+                    Q.wide_fraction(whole, ~over = scale)
+                    |> possible()
+                else
+                    let
+                        Some(count) <- product(whole, scale)
+                    in
+                    Q.from_wide(count)
+                    |> possible()
+            | p :: rest ->
+                let
+                    moved =
+                        if up then
+                            value *. p.binary
+                        else
+                            value /. p.binary
+                    fits =
+                        if up then
+                            F.less?(moved, upper)
+                        else
+                            F.at_most?(lower, moved)
+                in
+                if fits then
+                    let
+                        Some(next) <- product(scale, p.factor)
+                    in
+                    shift(rest, ~value = moved, ~scale = next)
+                else
+                    shift(rest, ~value, ~scale)
+            end
+
+        Some(steps) <- powers
+    in
+    shift(steps, ~value = magnitude, ~scale = one)
+
+
+## The exact fraction, or `None` for an infinity or NaN. Its denominator
+## is always a power of two, including one for whole numbers.
+##
+## ```
+## Float64.Convert.to_rational(0.1f64) |> Option.map(Rational.to_string)
+##   == Some("3602879701896397/36028797018963968")
+## Float64.Convert.to_rational(-0.0f64) == Some(Rational.from_int(0))
+## ```
+fun to_rational(x : Float64) : Option<Rational> =
+    if not F.finite?(x) then
+        None
+    else
+        match F.to_int(x, ~rounding = Rounding.Exact) with
+        | Some(n) -> Some(Q.from_int(n))
+        | None ->
+            let
+                Some(value) <-
+                    F.abs(x)
+                    |> unpack()
+            in
+            Some(
+                if F.less?(x, 0.0f64) then
+                    Q.negate(value)
+                else
+                    value
+            )
+        end
+
+
+## The exact decimal, or `None` for an infinity or NaN. Every finite
+## `Float64` fits: at most 309 digits before the point and 1,074 after.
+## `Float64.to_string` instead gives a short spelling that reads back
+## as the same `Float64`.
+##
+## ```
+## Float64.Convert.to_decimal(0.1f64) |> Option.map(Decimal.to_string)
+##   == Some("0.1000000000000000055511151231257827021181583404541015625")
+## Float64.Convert.to_decimal(1.0f64 /. 0.0f64) == None
+## ```
+fun to_decimal(x : Float64) : Option<Decimal> =
+    let
+        Some(q) <- to_rational(x)
+        # Don't build and strip 1,100 decimal places for a short fraction.
+        # A denominator 2^k needs k places. With d decimal digits, k < 4d.
+        divisor = Q.denominator(q)
+        places =
+            if divisor == one then
+                0
+            else
+                let
+                    bound = 4 * W.digit_count(divisor)
+                in
+                if bound < D.max_places then
+                    bound
+                else
+                    D.max_places
+    in
+    Q.to_decimal(q, ~places, ~rounding = Rounding.Exact)
+    |> possible()
+
+
+## Round to a wide integer. Only infinities and NaN give `None`, except
+## that `Rounding.Exact` also refuses a fraction.
+##
+## ```
+## Float64.Convert.to_wide(1.0e20f64, ~rounding = Rounding.Exact)
+##   |> Option.map(Int.Wide.to_string) == Some("100000000000000000000")
+## Float64.Convert.to_wide(-2.5f64, ~rounding = Rounding.Floor) == Some(Int.Wide.from_int(-3))
+## ```
+fun to_wide(x : Float64, ~rounding : Rounding.Mode) : Option<Wide> =
+    let
+        Some(q) <- to_rational(x)
+    in
+    Q.to_wide(q, ~rounding)
+    |> possible()
+
+
+# The reciprocal of the smallest normal number, in steps that fit in Int.
+normal_scale =
+    let
+        fun grow(n, ~bits) =
+            if bits <= 52 then
+                product(n, W.from_int(2 ^ bits))
+            else
+                let
+                    Some(next) <- product(n, W.from_int(unit))
+                in
+                grow(next, ~bits = bits - 52)
+    in
+    grow(one, ~bits = 1022)
+
+
+# The first spacing is 2^-1074. Double it k times, where k is the
+# largest shift in 0..2047 for which n / over >= 2^(k-1022). If no
+# such shift exists, keep the first spacing for subnormal numbers.
+#
+# At each step d = over * 2^k, so the test is n * 2^1022 >= d. The
+# final count of spacings is n * 2^1074 / d. Neither side needs more
+# than 2,047 decimal digits plus 2,047 bits, well within a Wide.
+fun nearest(n : Wide, ~over : Wide) : Option<Float64> =
+    let
+        Some(steps) <- powers
+        Some(base) <- normal_scale
+        Some(scaled) <- product(n, base)
+
+        fun move(ps, ~d, ~spacing) =
+            match ps with
+            | [] ->
+                let
+                    Some(numerator) <- product(scaled, W.from_int(unit))
+                    Some(rounded) <-
+                        W.divide(numerator, d, ~rounding = Rounding.NearestEven)
+                        |> possible()
+                    Some(i) <- W.to_int(rounded)
+                in
+                # A carry to 2^53 is exact too. Anything larger, or a
+                # carry out of the last finite exponent, is overflow.
+                if i > unit * 2 then
+                    None
+                else
+                    let
+                        value = F.from_int(i) *. spacing
+                    in
+                    if F.finite?(value) then
+                        Some(value)
+                    else
+                        None
+            | p :: rest ->
+                let
+                    Some(shifted) <- product(d, p.factor)
+                in
+                if scaled >= shifted then
+                    move(rest, ~d = shifted, ~spacing = spacing *. p.binary)
+                else
+                    move(rest, ~d, ~spacing)
+            end
+    in
+    move(steps, ~d = over, ~spacing = 5.0e-324f64)
+
+
+fun signed(n : Wide, ~over : Wide) : Option<Float64> =
+    let
+        Some(value) <-
+            W.abs(n)
+            |> nearest(~over)
+    in
+    Some(
+        if n < W.from_int(0) then
+            -.value
+        else
+            value
+    )
+
+
+## Round the fraction once, or give `None` on overflow. Rounding the
+## numerator and denominator separately before dividing can give a
+## different answer.
+##
+## ```
+## (let Ok(q) <- Rational.fraction(9007199254740995, ~over = 3)
+##  in Ok(Float64.Convert.from_rational(q) |> Option.map(Float64.to_string)))
+##   == Ok(Some("3002399751580331.5"))
+## ```
+fun from_rational(x : Rational) : Option<Float64> =
+    let
+        n = Q.numerator(x)
+        d = Q.denominator(x)
+    in
+    match Pair(W.to_int(n), W.to_int(d)) with
+    | Pair(Some(a), Some(1)) -> Some(F.from_int(a))
+    | Pair(Some(a), Some(b)) ->
+        # A single binary64 division suffices when both inputs are exact.
+        if a >= -(unit * 2) and a <= unit * 2 and b <= unit * 2 then
+            Some(F.from_int(a) /. F.from_int(b))
+        else
+            signed(n, ~over = d)
+    | _ -> signed(n, ~over = d)
+    end
+
+
+## Round the decimal once, or give `None` on overflow. The sign of a tiny
+## nonzero number survives even if it rounds to zero.
+##
+## ```
+## (let Ok(x) <- Decimal.from_string("-1e-400")
+##  in Ok(Float64.Convert.from_decimal(x) |> Option.map(Float64.to_string)))
+##   == Ok(Some("-0.0"))
+## ```
+fun from_decimal(x : Decimal) : Option<Float64> =
+    Q.from_decimal(x)
+    |> from_rational()
+
+
+## Round a wide integer once, or give `None` on overflow.
+##
+## ```
+## Float64.Convert.from_wide(Int.Wide.from_int(9007199254740993))
+##   |> Option.map(Float64.to_string) == Some("9007199254740992.0")
+## ```
+fun from_wide(x : Wide) : Option<Float64> =
+    let
+        # An integer too large for Rational is far outside binary64 too.
+        Some(q) <-
+            Q.from_wide(x)
+            |> possible()
+    in
+    from_rational(q)

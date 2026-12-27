@@ -138,6 +138,7 @@ The reference of the standard library comes out of the compiler.
   Decimal.md
   Env.md
   File.md
+  Float64.Convert.md
   Float64.md
   Function.md
   Http.Server.md
@@ -482,7 +483,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 565 examples of the standard library are `True`
+  The 574 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

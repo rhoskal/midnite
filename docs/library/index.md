@@ -11,6 +11,7 @@
 - [Env](Env.md): Read individual environment variables.
 - [File](File.md): Directories and UTF-8 text files.
 - [Float64](Float64.md): Approximate binary arithmetic for measurements and numerical work.
+- [Float64.Convert](Float64.Convert.md): Convert between binary64 and exact numbers.
 - [Function](Function.md): Functions to pass to other functions.
 - [Http](Http.md): Requests and responses as values (experimental).
 - [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).

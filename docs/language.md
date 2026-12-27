@@ -548,6 +548,20 @@ is `Float64.add`. With `import Float64 as F`, they're `F.Float64` and `F.add`.
   non-finite inputs or results outside `Int`. `Rounding.Exact` also refuses
   a fraction. It checks the value you have, not the digits you started with.
 
+To cross between `Float64` and the other exact types, write
+`import Float64.Convert as C`. [`C.to_decimal` and `C.to_rational`](library/Float64.Convert.md)
+give the **exact value stored** or `None` for infinities and NaN. Both
+signs of zero become zero. `C.to_wide` takes a rounding rule like
+`F.to_int`. In the other direction, `C.from_decimal`, `C.from_rational`
+and `C.from_wide` round once to nearest, ties to even. Overflow gives
+`None`, and a tiny negative number can round to `-0.0f64`.
+
+For example, `2.675f64` is slightly **below** 2.675. Its exact decimal
+rounds to 2.67 at two places with `NearestEven`. `F.to_string` writes
+`"2.675"` because those digits read back as the same `Float64`. If the
+digits were the price you wanted, read them directly as a `Decimal`:
+the exact tie rounds to 2.68.
+
 ### Reading a number
 
 [`String.to_int`](library/String.md) reads a decimal integer.

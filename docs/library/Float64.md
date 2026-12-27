@@ -13,6 +13,9 @@ number). Neither stops the program.
 Use `equal?`, `less?` and `at_most?` for numerical comparisons. For
 data such as the keys of a map, use `key` instead.
 
+Use `Float64.Convert` to convert to and from `Decimal`, `Rational`
+and `Int.Wide`.
+
 - `Float64`: An IEEE 754 binary64 number. The nearest representable number to a decimal literal needn't be exactly the number you wrote.
 - `Key`: A key with `Eq` and `Comparable`. Negative zero comes immediately before positive zero. All NaNs share one key after positive infinity.
 - `abs`: The absolute value. Either zero gives positive zero.

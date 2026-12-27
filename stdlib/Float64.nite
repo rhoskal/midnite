@@ -10,6 +10,9 @@
 ##
 ## Use `equal?`, `less?` and `at_most?` for numerical comparisons. For
 ## data such as the keys of a map, use `key` instead.
+##
+## Use `Float64.Convert` to convert to and from `Decimal`, `Rational`
+## and `Int.Wide`.
 module Float64 exposing
     ( Float64
     , Key
