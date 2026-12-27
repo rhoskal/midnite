@@ -453,6 +453,49 @@ For a posted amount, keep the currency and the integer count of its units.
   or trailing fractional zeros. To pad to two places or refuse extra digits,
   use `D.to_fixed(x, ~places = 2, ~rounding = Rounding.Exact)`.
 
+### Exact fractions
+
+Use [`Rational`](library/Rational.md) when you need to keep calculating
+with the result of a division. No number of decimal places can hold a third
+exactly. `Q.fraction(1, ~over = 3)` keeps the third, so multiplying it by
+three gives exactly one.
+
+For example, at 30,000/1,001 frames per second and 48,000 audio samples
+per second, where does frame five start, counting from zero?
+
+```midnite
+import Rational as Q
+import Rounding
+
+
+fun sample_at(frame) =
+    let
+        Ok(rate) <- Q.fraction(30_000, ~over = 1_001)
+        Ok(seconds) <- Q.divide(Q.from_int(frame), rate)
+        Ok(position) <- Q.multiply(seconds, Q.from_int(48_000))
+    in
+    Q.to_int(position, ~rounding = Rounding.NearestEven)
+
+
+main = sample_at(5)
+```
+
+This gives `Ok(8008)`. Rounding each frame to 1,602 samples first would
+put the cut two samples late.
+
+- `Q.add`, `Q.subtract`, `Q.multiply` and `Q.divide` never round. A zero
+  divisor gives `Err(Q.DivisionByZero)`. Each result in lowest terms can
+  have up to 2,047 digits in each part, or you get `Err(Q.TooManyDigits)`.
+  Even a small value can outgrow this limit as denominators accumulate.
+- `Q.from_decimal` converts **every** `Decimal` exactly. In the other
+  direction, choose places and a rule, just as for decimal division.
+  `Q.to_decimal(x, ~places = D.max_places, ~rounding = Rounding.Exact)`
+  refuses a third. To post cents directly, use
+  `Q.to_units(x, ~places = 2, ~rounding = Rounding.NearestEven)`.
+- `Q.from_string` accepts a whole number or a fraction like `"2/-6"`.
+  `Q.to_string` writes `"-1/3"` for that value. Equality and order are
+  numerical, so both spellings give the same map key.
+
 ### Approximate numbers
 
 Use [`Float64`](library/Float64.md) for measurements and numerical work

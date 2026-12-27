@@ -23,6 +23,7 @@
 - [Option](Option.md): A value that may not be there.
 - [Order](Order.md): Compare two values in the order used by `List.sort`, `Set` and `Map`.
 - [Pair](Pair.md): Two values together.
+- [Rational](Rational.md): Exact fractions for calculations that continue after division.
 - [Result](Result.md): What an operation that can fail gives back.
 - [Rounding](Rounding.md): How to turn a fraction into a whole number.
 - [Set](Set.md): Distinct elements, in ascending order.

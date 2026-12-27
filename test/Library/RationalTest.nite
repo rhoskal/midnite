@@ -1,0 +1,471 @@
+module Library.RationalTest exposing
+    ( arithmetic
+    , canonical_text
+    , decimal_limits
+    , decimal_round_trip
+    , division_by_zero
+    , final_posting
+    , input_limits
+    , integer_limits
+    , invalid_places
+    , invalid_text
+    , near_neighbours
+    , order
+    , parts
+    , reduced_limits
+    , rounding_modes
+    , shared_factors
+    , wide_intermediates
+    , wide_units
+    )
+
+import Decimal as D
+import Int.Wide as W
+import Map
+import Order
+import Rational as Q
+import Rounding exposing (Mode(..))
+import Set
+import Support.Table as Table
+import Test
+
+
+zero = Q.from_int(0)
+
+
+one = Q.from_int(1)
+
+
+largest = String.repeat("9", ~times = Q.max_digits)
+
+
+previous = String.repeat("9", ~times = Q.max_digits - 1) <> "8"
+
+
+fun read(text) =
+    Q.from_string(text)
+    |> Result.map(Q.to_string)
+
+
+fun canonical_text() =
+    Table.examples(
+        [ Pair("0/-900", Ok("0"))
+        , Pair("-000", Ok("0"))
+        , Pair("-00002/-0006", Ok("1/3"))
+        , Pair("72/-36", Ok("-2"))
+        , Pair("-30/45", Ok("-2/3"))
+        , Pair("-9223372036854775808/-1", Ok("9223372036854775808"))
+        , Pair("-" <> largest <> "/" <> previous, Ok("-" <> largest <> "/" <> previous))
+        ],
+        read
+    )
+
+
+fun invalid_text() =
+    Table.each(
+        [ ""
+        , "-"
+        , "/"
+        , "1/"
+        , "/3"
+        , "1//2"
+        , "0/1/2"
+        , "1/-"
+        , "1/--2"
+        , "+1/3"
+        , "1/+3"
+        , " 3"
+        , "1 /2"
+        , "1/2\n"
+        , "3.5"
+        , "1/3.0"
+        , "1e2"
+        , "1_000"
+        , "0x10"
+        , "٢/3"
+        , "2/٣"
+        ],
+        fn (text) -> Test.equal(read(text), ~expected = Err(Q.InvalidFormat))
+    )
+
+
+fun input_limits() =
+    let
+        full = String.repeat("9", ~times = W.max_digits)
+        raw = "-" <> full <> "/-" <> full
+        zeros = String.repeat("0", ~times = W.max_digits)
+        moons = String.repeat("🌙", ~times = W.max_digits)
+    in
+    Table.examples(
+        [ Pair(raw, Ok("1"))
+        , Pair(raw <> "!", Err(Q.InputTooLong))
+        , Pair(zeros, Ok("0"))
+        , Pair(zeros <> "1", Err(Q.InputTooLong))
+        , Pair("1/-" <> zeros <> "1", Err(Q.InputTooLong))
+        , Pair("0/" <> full, Ok("0"))
+        , Pair(full <> "/0", Err(Q.DivisionByZero))
+        , Pair("-" <> moons <> "/-" <> moons, Err(Q.InvalidFormat))
+        , Pair("-" <> moons <> "/-" <> moons <> "!", Err(Q.InputTooLong))
+        ],
+        read
+    )
+
+
+fun parts() =
+    let
+        fun split(input) =
+            let
+                Pair(n, over) = input
+                Ok(ratio) <- Q.fraction(n, ~over)
+                top = Q.numerator(ratio)
+                bottom = Q.denominator(ratio)
+                Ok(restored) <- Q.wide_fraction(top, ~over = bottom)
+            in
+            Ok(Pair(restored == ratio, Pair(W.to_string(top), W.to_string(bottom))))
+    in
+    Table.examples(
+        [ Pair(Pair(42, -63), Ok(Pair(True, Pair("-2", "3"))))
+        , Pair(Pair(-4, -2), Ok(Pair(True, Pair("2", "1"))))
+        , Pair(Pair(0, Int.min_value), Ok(Pair(True, Pair("0", "1"))))
+        , Pair(
+              Pair(1, Int.min_value),
+              Ok(Pair(True, Pair("-1", "9223372036854775808")))
+          )
+        , Pair(
+              Pair(Int.min_value, -1),
+              Ok(Pair(True, Pair("9223372036854775808", "1")))
+          )
+        ],
+        split
+    )
+
+
+fun division_by_zero() =
+    [ Q.fraction(0, ~over = 0)
+    , Q.wide_fraction(W.from_int(1), ~over = W.from_int(0))
+    , Q.from_string("1/-0000")
+    , Q.divide(zero, zero)
+    , Q.divide(one, Q.negate(zero))
+    ]
+    |> Table.each(fn (answer) -> Test.equal(answer, ~expected = Err(Q.DivisionByZero)))
+
+
+fun arithmetic() =
+    let
+        fun calculate() =
+            let
+                Ok(a) <- Q.fraction(3, ~over = 5)
+                Ok(b) <- Q.fraction(-2, ~over = 3)
+                Ok(sum) <- Q.add(a, b)
+                Ok(difference) <- Q.subtract(a, b)
+                Ok(product) <- Q.multiply(a, b)
+                Ok(quotient) <- Q.divide(a, b)
+                Ok(recovered) <- Q.multiply(quotient, b)
+                Ok(nothing) <- Q.add(b, Q.abs(b))
+            in
+            Ok(
+                List.map(
+                    [sum, difference, product, quotient, recovered, nothing],
+                    Q.to_string
+                )
+            )
+    in
+    calculate()
+    |> Test.equal(~expected = Ok(["-1/15", "19/15", "-2/5", "-9/10", "3/5", "0"]))
+
+
+# The denominators share 12. A sum may cancel some, all or none of it.
+fun shared_factors() =
+    let
+        fun combine(input) =
+            let
+                Pair(left, right) = input
+                Ok(x) <- Q.from_string(left)
+                Ok(y) <- Q.from_string(right)
+                Ok(sum) <- Q.add(x, y)
+                Ok(reversed) <- Q.add(y, x)
+                Ok(original) <- Q.subtract(sum, y)
+            in
+            Ok(Pair(Q.to_string(sum), reversed == sum and original == x))
+    in
+    Table.examples(
+        [ Pair(Pair("1/36", "1/60"), Ok(Pair("2/45", True)))
+        , Pair(Pair("1/60", "7/12"), Ok(Pair("3/5", True)))
+        , Pair(Pair("1/36", "1/24"), Ok(Pair("5/72", True)))
+        , Pair(Pair("1/36", "-1/36"), Ok(Pair("0", True)))
+        , Pair(Pair("0", "-1/36"), Ok(Pair("-1/36", True)))
+        ],
+        combine
+    )
+
+
+fun reduced_limits() =
+    let
+        over = "1" <> String.repeat("0", ~times = Q.max_digits)
+
+        fun results() =
+            let
+                Ok(high) <- Q.from_string(largest)
+                Ok(tiny) <- Q.from_string("1/" <> largest)
+                two = Q.from_int(2)
+            in
+            Ok(
+                [ Q.from_string(over)
+                , Q.from_string("1/" <> over)
+                , Q.from_string("-" <> over)
+                , Q.add(high, one)
+                , Q.subtract(Q.negate(high), one)
+                , Q.multiply(two, high)
+                , Q.divide(tiny, two)
+                ]
+            )
+    in
+    match results() with
+    | Err(_) -> Test.Fail("a part with exactly max_digits digits must fit")
+    | Ok(answers) ->
+        Table.each(
+            answers,
+            fn (answer) -> Test.equal(answer, ~expected = Err(Q.TooManyDigits))
+        )
+    end
+
+
+# For n = 10^2047 - 1 the two cross-products in n/(n-1) + n/(n-1)
+# sum to 4,095 digits. The denominator is even, so the answer fits.
+fun wide_intermediates() =
+    let
+        half = "4" <> String.repeat("9", ~times = Q.max_digits - 1)
+
+        fun answers() =
+            let
+                Ok(x) <- Q.from_string(largest <> "/" <> previous)
+                Ok(inverse) <- Q.from_string(previous <> "/" <> largest)
+                Ok(sum) <- Q.add(x, x)
+                Ok(difference) <- Q.subtract(x, x)
+                Ok(product) <- Q.multiply(x, inverse)
+                Ok(quotient) <- Q.divide(x, Q.negate(x))
+            in
+            Ok(List.map([sum, difference, product, quotient], Q.to_string))
+    in
+    answers()
+    |> Test.equal(~expected = Ok([largest <> "/" <> half, "0", "1", "-1"]))
+
+
+# These two cross-products differ by one in their 4,094th digit.
+fun near_neighbours() =
+    let
+        before = String.repeat("9", ~times = Q.max_digits - 1) <> "7"
+
+        fun keys() =
+            let
+                Ok(a) <- Q.from_string(largest <> "/" <> previous)
+                Ok(b) <- Q.from_string(previous <> "/" <> before)
+                Ok(again) <- Q.from_string(largest <> "0/" <> previous <> "0")
+                map = Map.from_list([Pair(a, 1), Pair(b, 2), Pair(again, 3)])
+                set = Set.from_list([b, a, again, Q.negate(a), Q.negate(b), zero])
+            in
+            Ok(
+                [ a /= b
+                , a == again
+                , a < b
+                , Q.negate(b) < Q.negate(a)
+                , Map.values(map) == [3, 2]
+                , Set.to_list(set) == [Q.negate(b), Q.negate(a), zero, a, b]
+                ]
+            )
+    in
+    keys()
+    |> Test.equal(~expected = Ok([True, True, True, True, True, True]))
+
+
+fun order() =
+    let
+        samples =
+            List.range(~from = -3, ~through = 3)
+            |> List.map(fn (n) -> List.map([1, 2, 3, 4], fn (d) -> Pair(n, d)))
+            |> List.flatten()
+
+        fun compare(input) =
+            let
+                Pair(Pair(a, b), Pair(c, d)) = input
+                Ok(x) <- Q.fraction(a, ~over = b)
+                Ok(y) <- Q.fraction(c, ~over = d)
+            in
+            Ok(Pair(x == y, Order.compare(x, y)))
+
+        fun check(input) =
+            let
+                Pair(Pair(a, b), Pair(c, d)) = input
+            in
+            Test.equal(
+                compare(input),
+                ~expected = Ok(Pair(a * d == b * c, Order.compare(a * d, b * c)))
+            )
+    in
+    List.map(samples, fn (x) -> List.map(samples, fn (y) -> Pair(x, y)))
+    |> List.flatten()
+    |> Table.each(check)
+
+
+modes = [Truncate, Floor, Ceiling, NearestEven, NearestAway, NearestTiesPositive, Exact]
+
+
+fun rounding_modes() =
+    let
+        fun answers(input) =
+            let
+                Pair(n, d) = input
+                Ok(x) <- Q.fraction(n, ~over = d)
+            in
+            Ok(List.map(modes, fn (rounding) -> Q.to_int(x, ~rounding)))
+
+        fun rounded(values) =
+            Ok(List.map(values, Ok) ++ [Err(Q.Inexact)])
+    in
+    Table.examples(
+        [ Pair(Pair(5, 2), rounded([2, 2, 3, 2, 3, 3]))
+        , Pair(Pair(5, -2), rounded([-2, -3, -2, -2, -3, -2]))
+        , Pair(Pair(-7, 2), rounded([-3, -4, -3, -4, -4, -3]))
+        , Pair(Pair(-1, -3), rounded([0, 0, 1, 0, 0, 0]))
+        , Pair(Pair(-1, 3), rounded([0, -1, 0, 0, 0, 0]))
+        , Pair(Pair(6, -2), Ok(List.map(modes, fn (_) -> Ok(-3))))
+        ],
+        answers
+    )
+
+
+fun integer_limits() =
+    let
+        fun convert(input) =
+            let
+                Pair(text, rounding) = input
+                Ok(x) <- Q.from_string(text)
+            in
+            Q.to_int(x, ~rounding)
+    in
+    Table.examples(
+        [ Pair(Pair("-18446744073709551617/2", NearestEven), Ok(Int.min_value))
+        , Pair(Pair("-18446744073709551617/2", NearestAway), Err(Q.IntOverflow))
+        , Pair(Pair("18446744073709551615/2", Truncate), Ok(Int.max_value))
+        , Pair(Pair("18446744073709551615/2", NearestEven), Err(Q.IntOverflow))
+        , Pair(Pair("18446744073709551617/2", Exact), Err(Q.Inexact))
+        ],
+        convert
+    )
+
+
+fun wide_units() =
+    let
+        fun check() =
+            let
+                Ok(high) <- Q.from_string(largest)
+                Ok(integer) <- Q.to_wide(high, ~rounding = Exact)
+                Ok(shifted) <-
+                    Q.to_wide_units(high, ~places = D.max_places, ~rounding = Exact)
+            in
+            Ok(
+                [ Q.from_wide(integer) == Ok(high)
+                , Q.from_wide(shifted) == Err(Q.TooManyDigits)
+                , W.to_string(shifted)
+                      == largest <> String.repeat("0", ~times = D.max_places)
+                ]
+            )
+    in
+    check()
+    |> Test.equal(~expected = Ok([True, True, True]))
+
+
+# Keep sixths until the last step. Even at the maximum precision,
+# rounding each one first changes which side of the tie the sum is on.
+fun final_posting() =
+    let
+        fun postings() =
+            let
+                Ok(part) <- Q.fraction(1, ~over = 6)
+                Ok(total) <- Q.multiply(part, Q.from_int(3))
+                Ok(cents) <- Q.to_int(total, ~rounding = NearestEven)
+                Ok(rounded) <-
+                    Q.to_decimal(part, ~places = D.max_places, ~rounding = NearestEven)
+                early = Q.from_decimal(rounded)
+                Ok(sum) <- Q.multiply(early, Q.from_int(3))
+                Ok(wrong) <- Q.to_int(sum, ~rounding = NearestEven)
+                Ok(price) <- Q.fraction(1, ~over = 22)
+                Ok(units) <- Q.to_units(price, ~places = 2, ~rounding = NearestEven)
+            in
+            Ok([cents, wrong, units])
+    in
+    postings()
+    |> Test.equal(~expected = Ok([0, 1, 5]))
+
+
+fun decimal_round_trip() =
+    let
+        largest_decimal =
+            String.repeat("9", ~times = D.max_whole_digits)
+                <> "."
+                <> String.repeat("9", ~times = D.max_places)
+
+        fun restore(text) =
+            let
+                Ok(x) <- D.from_string(text)
+                back =
+                    Q.to_decimal(
+                        Q.from_decimal(x),
+                        ~places = D.max_places,
+                        ~rounding = Exact
+                    )
+            in
+            Ok(back == Ok(x))
+    in
+    Table.each(
+        [ "-0.00"
+        , "1.25"
+        , "-0.125"
+        , "9007199254740993.0001"
+        , "1e-1100"
+        , largest_decimal
+        , "-" <> largest_decimal
+        ],
+        fn (text) -> Test.equal(restore(text), ~expected = Ok(True))
+    )
+
+
+fun decimal_limits() =
+    let
+        whole = String.repeat("9", ~times = D.max_whole_digits)
+        tiny = "1/1" <> String.repeat("0", ~times = D.max_places + 1)
+
+        fun convert(input) =
+            let
+                Pair(text, Pair(places, rounding)) = input
+                Ok(x) <- Q.from_string(text)
+            in
+            Q.to_decimal(x, ~places, ~rounding)
+            |> Result.map(D.to_string)
+    in
+    Table.examples(
+        [ Pair(Pair("1/8", Pair(2, Exact)), Err(Q.Inexact))
+        , Pair(Pair("1/8", Pair(3, Exact)), Ok("0.125"))
+        , Pair(Pair("1/3", Pair(D.max_places, Exact)), Err(Q.Inexact))
+        , Pair(Pair(tiny, Pair(D.max_places, Exact)), Err(Q.Inexact))
+        , Pair(Pair(tiny, Pair(D.max_places, NearestEven)), Ok("0"))
+        , Pair(Pair(whole <> "5/10", Pair(0, NearestEven)), Err(Q.DecimalOverflow))
+        , Pair(Pair(whole <> "5/10", Pair(0, Floor)), Ok(whole))
+        , Pair(Pair(largest <> "/2", Pair(0, Exact)), Err(Q.Inexact))
+        , Pair(Pair(largest, Pair(D.max_places, Exact)), Err(Q.DecimalOverflow))
+        ],
+        convert
+    )
+
+
+fun invalid_places() =
+    let
+        fun check(places) =
+            Test.expect(
+                Q.to_decimal(zero, ~places, ~rounding = Exact) == Err(Q.InvalidPlaces)
+                    and Q.to_units(one, ~places, ~rounding = Ceiling)
+                        == Err(Q.InvalidPlaces),
+                ~message = "expected invalid places"
+            )
+    in
+    Table.each([Int.min_value, -1, D.max_places + 1, Int.max_value], check)

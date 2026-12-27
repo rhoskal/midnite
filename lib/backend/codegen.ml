@@ -381,6 +381,7 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Int.Wide.read", convert "BigInt");
     ("Int.Wide.to_string", convert "String");
     ("Int.Wide.order", runtime Order);
+    ("Int.Wide.compare_products", runtime Compare_products);
     ( "Int.Wide.negate",
       fun _ -> function
         | [ n ] -> Js.Unary (Negate, n)

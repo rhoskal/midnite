@@ -1,6 +1,8 @@
 module Library.Int.WideTest exposing
     ( arithmetic_limits
+    , cancel_common
     , common_factor
+    , compare_products
     , coprime_at_the_limit
     , data_order
     , division
@@ -21,6 +23,7 @@ module Library.Int.WideTest exposing
     )
 
 import Int.Wide as W
+import Order exposing (Order(..))
 import Rounding exposing (Mode(..))
 import Set
 import Support.Table as Table
@@ -210,6 +213,32 @@ fun product_limit() =
     )
 
 
+# Both products need twice the width of a Wide and differ by just one:
+# n * (n - 2) = (n - 1)^2 - 1.
+fun compare_products() =
+    let
+        fun orders() =
+            let
+                Ok(n) <- W.from_string(nines)
+                Ok(x) <- W.subtract(n, one)
+                Ok(y) <- W.subtract(x, one)
+                left = Pair(n, y)
+                right = Pair(x, x)
+            in
+            Ok(
+                [ W.compare_products(left, right)
+                , W.compare_products(right, left)
+                , W.compare_products(left, Pair(W.negate(y), W.negate(n)))
+                , W.compare_products(Pair(n, W.negate(y)), Pair(W.negate(x), x))
+                , W.compare_products(Pair(zero, n), Pair(zero, zero))
+                , W.compare_products(Pair(one, W.negate(n)), left)
+                ]
+            )
+    in
+    orders()
+    |> Test.equal(~expected = Ok([Less, Greater, Equal, Greater, Equal, Less]))
+
+
 # Adding a/b to itself forms two copies of a*b. Here b is even, so the
 # reduced answer a/(b/2) fits even when the sum of the products doesn't.
 fun fraction_products() =
@@ -235,6 +264,27 @@ fun fraction_products() =
     )
 
 
+fun cancel_common() =
+    let
+        fun reduce(input) =
+            let
+                Pair(x, y) = input
+                Pair(a, b) = W.cancel_common(W.from_int(x), W.from_int(y))
+            in
+            Pair(W.to_string(a), W.to_string(b))
+    in
+    Table.examples(
+        [ Pair(Pair(0, 0), Pair("0", "0"))
+        , Pair(Pair(0, Int.min_value), Pair("0", "-1"))
+        , Pair(Pair(42, 0), Pair("1", "0"))
+        , Pair(Pair(-18, -30), Pair("-3", "-5"))
+        , Pair(Pair(30, -18), Pair("5", "-3"))
+        , Pair(Pair(37, 23), Pair("37", "23"))
+        ],
+        reduce
+    )
+
+
 fun common_factor() =
     let
         fun reduce() =
@@ -246,10 +296,12 @@ fun common_factor() =
                 Ok(x) <- W.divide(a, divisor, ~rounding = Exact)
                 Ok(y) <- W.divide(b, divisor, ~rounding = Exact)
             in
-            Ok(Pair(x, y))
+            Ok([Pair(x, y), W.cancel_common(a, b)])
+
+        expected = Pair(W.from_int(-5), W.from_int(-3))
     in
     reduce()
-    |> Test.equal(~expected = Ok(Pair(W.from_int(-5), W.from_int(-3))))
+    |> Test.equal(~expected = Ok([expected, expected]))
 
 
 # The low bits matter even where adjacent integers round to the same Float64.

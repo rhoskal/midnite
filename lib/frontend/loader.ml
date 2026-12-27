@@ -60,6 +60,7 @@ let reserved =
     "Json.Decode";
     "Map";
     "Order";
+    "Rational";
     "Rounding";
     "Set";
     "Task";

@@ -2259,6 +2259,12 @@ let () =
                  ( "multiply",
                    "(Int.Wide.Wide, Int.Wide.Wide) -> Result<Int.Wide.Wide, \
                     Int.Wide.Error>" );
+                 ( "cancel_common",
+                   "(Int.Wide.Wide, Int.Wide.Wide) -> Pair<Int.Wide.Wide, \
+                    Int.Wide.Wide>" );
+                 ( "compare_products",
+                   "(Pair<Int.Wide.Wide, Int.Wide.Wide>, Pair<Int.Wide.Wide, \
+                    Int.Wide.Wide>) -> Order.Order" );
                  ("gcd", "(Int.Wide.Wide, Int.Wide.Wide) -> Int.Wide.Wide");
                  ( "divide",
                    "(Int.Wide.Wide, Int.Wide.Wide, Rounding.Mode) -> \
@@ -2309,6 +2315,14 @@ let () =
                  ("from_int", "(Int) -> Decimal.Decimal");
                  ( "from_units",
                    "(Int, Int) -> Result<Decimal.Decimal, Decimal.Error>" );
+                 ( "from_wide_units",
+                   "(Int.Wide.Wide, Int) -> Result<Decimal.Decimal, \
+                    Decimal.Error>" );
+                 ( "as_ratio",
+                   "(Decimal.Decimal) -> Pair<Int.Wide.Wide, Int.Wide.Wide>" );
+                 ( "to_wide_units",
+                   "(Decimal.Decimal, Int, Rounding.Mode) -> \
+                    Result<Int.Wide.Wide, Decimal.Error>" );
                  ( "from_string",
                    "(String) -> Result<Decimal.Decimal, Decimal.Error>" );
                  ( "to_int",
@@ -2339,7 +2353,7 @@ let () =
                    "(Decimal.Decimal, Int, Rounding.Mode) -> \
                     Result<Decimal.Decimal, Decimal.Error>" );
                ]);
-          test_case "only the library can build a coefficient and scale" `Quick
+          test_case "the unchecked decimal constructor stays private" `Quick
             (rejects "2:10: the constructor `Decimal` is private to `Decimal`"
                "import Decimal as D\nmain = D.Decimal(1, -1)");
           test_case "the scale of a division is named" `Quick
@@ -2353,6 +2367,84 @@ let () =
                "import Decimal as D\n\
                 import Rounding\n\
                 main = D.round(D.from_int(1), Rounding.Exact, ~places = 2)");
+        ] );
+      ( "Rational",
+        [
+          test_case "Rational needs an import" `Quick
+            (rejects "1:8: the module `Rational` is not imported"
+               "main = Rational.from_int(0)");
+          test_case "the limits, conversions and arithmetic" `Quick
+            (library_functions "Rational"
+               ~constructors:
+                 [
+                   "InputTooLong";
+                   "InvalidFormat";
+                   "TooManyDigits";
+                   "DivisionByZero";
+                   "InvalidPlaces";
+                   "Inexact";
+                   "IntOverflow";
+                   "DecimalOverflow";
+                 ]
+               [
+                 ("max_digits", "Int");
+                 ("max_input_length", "Int");
+                 ("from_int", "(Int) -> Rational.Rational");
+                 ( "fraction",
+                   "(Int, Int) -> Result<Rational.Rational, Rational.Error>" );
+                 ( "wide_fraction",
+                   "(Int.Wide.Wide, Int.Wide.Wide) -> \
+                    Result<Rational.Rational, Rational.Error>" );
+                 ( "from_string",
+                   "(String) -> Result<Rational.Rational, Rational.Error>" );
+                 ("from_decimal", "(Decimal.Decimal) -> Rational.Rational");
+                 ( "from_wide",
+                   "(Int.Wide.Wide) -> Result<Rational.Rational, \
+                    Rational.Error>" );
+                 ( "to_wide_units",
+                   "(Rational.Rational, Int, Rounding.Mode) -> \
+                    Result<Int.Wide.Wide, Rational.Error>" );
+                 ("numerator", "(Rational.Rational) -> Int.Wide.Wide");
+                 ("denominator", "(Rational.Rational) -> Int.Wide.Wide");
+                 ( "to_int",
+                   "(Rational.Rational, Rounding.Mode) -> Result<Int, \
+                    Rational.Error>" );
+                 ( "to_units",
+                   "(Rational.Rational, Int, Rounding.Mode) -> Result<Int, \
+                    Rational.Error>" );
+                 ( "to_wide",
+                   "(Rational.Rational, Rounding.Mode) -> \
+                    Result<Int.Wide.Wide, Rational.Error>" );
+                 ( "to_decimal",
+                   "(Rational.Rational, Int, Rounding.Mode) -> \
+                    Result<Decimal.Decimal, Rational.Error>" );
+                 ("to_string", "(Rational.Rational) -> String");
+                 ("negate", "(Rational.Rational) -> Rational.Rational");
+                 ("abs", "(Rational.Rational) -> Rational.Rational");
+                 ( "add",
+                   "(Rational.Rational, Rational.Rational) -> \
+                    Result<Rational.Rational, Rational.Error>" );
+                 ( "subtract",
+                   "(Rational.Rational, Rational.Rational) -> \
+                    Result<Rational.Rational, Rational.Error>" );
+                 ( "multiply",
+                   "(Rational.Rational, Rational.Rational) -> \
+                    Result<Rational.Rational, Rational.Error>" );
+                 ( "divide",
+                   "(Rational.Rational, Rational.Rational) -> \
+                    Result<Rational.Rational, Rational.Error>" );
+               ]);
+          test_case "a fraction cannot bypass reduction" `Quick
+            (rejects "2:10: the constructor `Rational` is private to `Rational`"
+               "import Rational as Q\nmain = Q.Rational(1, 0)");
+          test_case "a denominator is named" `Quick
+            (hints "write `~over = …`"
+               "import Rational as Q\nmain = Q.fraction(1, 3)");
+          test_case "no implicit conversion from a whole number" `Quick
+            (rejects
+               "2:34: argument 2 of `Q.multiply` must be a Q.Rational, but \
+                this is an Int"
+               "import Rational as Q\nmain = Q.multiply(Q.from_int(2), 3)");
         ] );
       ( "Bitwise",
         [

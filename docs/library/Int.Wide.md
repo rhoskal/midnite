@@ -23,6 +23,8 @@ Write `import Int.Wide` and `import Rounding` to try this example:
 - `Wide`: A signed integer. Equality and order are numerical. There is one zero.
 - `abs`: The magnitude of `n`.
 - `add`: The exact sum, or `TooManyDigits` if the sum doesn't fit.
+- `cancel_common`: Divide both integers by their greatest common divisor, keeping their signs. Two zeros stay as they are. Use this to cancel common factors before a multiplication without a rounding step.
+- `compare_products`: Compare `a * b` with `c * d` given `Pair(a, b)` and `Pair(c, d)`. The products needn't fit in a `Wide`. For example, to order two fractions with positive denominators, compare their cross-products. Never turn a failed multiplication into a tie: a set or map would count two different keys as one.
 - `digit_count`: How many decimal digits are in the magnitude of `n`. Zero has one.
 - `divide`: Divide by a signed, nonzero integer and round once to a whole number. Write `import Rounding` to choose the rule. A zero divisor always gives `DivisionByZero`. Use `Rounding.Exact` to require divisibility.
 - `from_int`: Widen an `Int` without losing any digits.
@@ -97,6 +99,42 @@ The exact sum, or `TooManyDigits` if the sum doesn't fit.
 ```
 Int.Wide.add(Int.Wide.from_int(Int.max_value), Int.Wide.from_int(1))
   == Int.Wide.from_string("9223372036854775808")
+```
+
+## `cancel_common`
+
+```midnite
+fun cancel_common(left : Wide, right : Wide) : Pair<Wide, Wide>
+```
+
+Divide both integers by their greatest common divisor, keeping their
+signs. Two zeros stay as they are. Use this to cancel common factors
+before a multiplication without a rounding step.
+
+```
+Int.Wide.cancel_common(Int.Wide.from_int(-18), Int.Wide.from_int(24))
+  == Pair(Int.Wide.from_int(-3), Int.Wide.from_int(4))
+```
+
+## `compare_products`
+
+```midnite
+fun compare_products(left : Pair<Wide, Wide>, right : Pair<Wide, Wide>) : Order.Order
+```
+
+Compare `a * b` with `c * d` given `Pair(a, b)` and `Pair(c, d)`.
+The products needn't fit in a `Wide`. For example, to order two
+fractions with positive denominators, compare their cross-products.
+Never turn a failed multiplication into a tie: a set or map would
+count two different keys as one.
+
+```
+(let
+   a = Int.Wide.from_int(2)
+   b = Int.Wide.from_int(3)
+   c = Int.Wide.from_int(4)
+   d = Int.Wide.from_int(5)
+ in Int.Wide.compare_products(Pair(a, d), Pair(c, b))) == Order.Less
 ```
 
 ## `digit_count`
@@ -182,14 +220,10 @@ The limit applies to every result, even if the next operation would
 make it smaller.
 
 Leave room for intermediate results when building a type of your own.
-To order fractions with positive denominators, for example, compare
-the two cross-products. Both fit if each numerator and denominator has
-at most 2,048 digits. Never treat a failed comparison as a tie: a set
-or map would count two different keys as one.
-
-To add the fractions, 2,047 digits per part leaves room for the sum
-of the cross-products too. Reduce the result before checking it against
-your own limit.
+For example, adding two fractions with up to 2,047 digits per part
+leaves room for the sum of their cross-products. Reduce the answer
+before checking it against your own limit. To compare products without
+keeping them, use `compare_products` instead.
 
 ```
 Int.Wide.max_digits == 4096
