@@ -36,7 +36,7 @@ export async function run(file, args, check, { status = 0, signal = null, error,
   }
   try {
     const port = await check({
-      child, ready, out,
+      child, ready, out, err,
       expect: async line => assert.equal(await out(), line),
       resume: () => child.stdin.write("go\n"),
       stop: (signal = "SIGTERM") => child.kill(signal),

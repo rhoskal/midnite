@@ -165,6 +165,7 @@ type Slot =
         active : () uses Listen -> Bool,
         abandoned : () uses Listen -> Unit,
         send : (Http.Response) uses Listen -> Unit,
+        report : (String) uses Listen -> Unit,
         release : () uses Listen -> Unit
     )
 
@@ -191,10 +192,19 @@ foreign fun prepare(
         () uses Listen -> Bool,
         () uses Listen -> Unit,
         (Http.Response) uses Listen -> Unit,
+        (String) uses Listen -> Unit,
         () uses Listen -> Unit
     ) ->
         Slot
 ) uses Listen : Listener
+
+
+# Run one request under the caller's handlers. On an arithmetic failure,
+# cancel its other jobs and join them before reporting the failure.
+foreign fun supervise(
+    job : () uses e -> Unit,
+    ~failed : (String) uses Listen -> Unit
+) uses Listen, Task.Concurrent, e : Unit
 
 
 fun worker(
@@ -213,7 +223,18 @@ fun worker(
                         else
                             Unit
 
-                    Unit = Task.race(slot.abandoned, reply)
+                    fun failed(reason) =
+                        let
+                            Unit = slot.report(reason)
+                            response =
+                                Http.Response(
+                                    ..Http.ok(""),
+                                    status = Http.InternalServerError
+                                )
+                        in
+                        slot.send(response)
+
+                    Unit = Task.race(slot.abandoned, fn () -> supervise(reply, ~failed))
                 in
                 True
             end
@@ -232,9 +253,12 @@ fun worker(
 ## can reject a request without running the application. A lost client or
 ## expired deadline cancels the job but doesn't undo completed operations.
 ##
-## The host reports an invalid or oversized response on standard error and
-## sends 500. A runtime failure in `respond` or its cleanup instead cancels
-## the other requests and ends the whole command after cleanup.
+## An arithmetic failure such as division by zero in `respond`, its jobs
+## or their cleanup stops just that request. The server waits for cleanup,
+## reports the failure on standard error and sends an empty 500 if it can
+## still reply. An invalid or oversized response also gets an empty 500.
+## Completed changes aren't undone. For expected errors, return a response
+## yourself. A request failure isn't an `Err` from `serve`.
 ##
 ## On SIGTERM, stop accepting and finish admitted requests. Return `Ok(Unit)`
 ## after a clean shutdown or `Err(DrainTimedOut)` after cancelling survivors.

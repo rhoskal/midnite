@@ -110,9 +110,12 @@ shared storage around this call, not inside `respond`. A busy server
 can reject a request without running the application. A lost client or
 expired deadline cancels the job but doesn't undo completed operations.
 
-The host reports an invalid or oversized response on standard error and
-sends 500. A runtime failure in `respond` or its cleanup instead cancels
-the other requests and ends the whole command after cleanup.
+An arithmetic failure such as division by zero in `respond`, its jobs
+or their cleanup stops just that request. The server waits for cleanup,
+reports the failure on standard error and sends an empty 500 if it can
+still reply. An invalid or oversized response also gets an empty 500.
+Completed changes aren't undone. For expected errors, return a response
+yourself. A request failure isn't an `Err` from `serve`.
 
 On SIGTERM, stop accepting and finish admitted requests. Return `Ok(Unit)`
 after a clean shutdown or `Err(DrainTimedOut)` after cancelling survivors.

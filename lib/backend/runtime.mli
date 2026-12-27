@@ -18,6 +18,9 @@ type helper =
   | In_range
       (** [$in_range(value)]: whether a [bigint] or a whole [number] is between
           the smallest and largest [Int], inclusive. *)
+  | Arithmetic_error
+      (** [$arithmetic_error(message)]: a Midnite operator failure, distinct
+          from cancellation and host exceptions even across modules. *)
   | Checked  (** [$checked(value)]: a [bigint] result, failing on overflow. *)
   | Int_result
       (** [$int_result(value)]: an [Ok] with the [Int], or [Err(Overflow)]. *)
@@ -133,6 +136,9 @@ type helper =
   | Together  (** [$together]: two jobs joined with a combining function. *)
   | Map_jobs  (** [$map_jobs]: bounded traversal in input order. *)
   | Race  (** [$race]: first answer, cancelling and joining the other job. *)
+  | Supervise
+      (** [$supervise(job, failed, handlers)]: isolate a request's arithmetic
+          failures. Call [failed] only after joining the request's jobs. *)
   | Pause  (** [$pause_job]: resume with a value after a turn. *)
   | Delay  (** [$delay]: resume with a value after a timer. *)
   | Ensure

@@ -44,6 +44,8 @@ fun paused(request, ~stage) =
                     Unit =
                         if stage == "after" then
                             wait(stage)
+                        else if stage == "fail" then
+                            note(Int.to_string(1 mod 0))
                         else
                             Unit
                 in
@@ -87,10 +89,68 @@ fun blocked() =
     Task.ensure(reply, ~cleanup)
 
 
+fun nested() =
+    let
+        fun release() =
+            let
+                Unit = note("released sibling")
+            in
+            note(Int.to_string(1 mod 0))
+
+        fun sibling() =
+            Task.ensure(fn () -> Task.sleep(~milliseconds = 60_000), ~cleanup = release)
+
+        fun fail() =
+            Task.ensure(fn () -> 1 div 0, ~cleanup = fn () -> wait("cleaning child"))
+
+        fun children() =
+            Task.both(fail, fn () -> 0)
+
+        Pair(Unit, Pair(n, _)) = Task.both(sibling, children)
+    in
+    Http.ok(Int.to_string(n))
+
+
+fun many() =
+    let
+        fun fail() =
+            note(Int.to_string(1 mod 0))
+
+        fun job(n) =
+            if n < 32 then
+                Task.ensure(
+                    fn () -> Task.sleep(~milliseconds = 60_000),
+                    ~cleanup = fail
+                )
+            else if n == 32 then
+                fail()
+            else
+                note("started after failure")
+    in
+    List.range(~from = 1, ~through = 33)
+    |> Task.map(job, ~limit = 32)
+    |> List.length()
+    |> Int.to_string()
+    |> Http.ok()
+
+
+fun bad_cleanup() =
+    let
+        Unit = wait("cleaning")
+    in
+    note(Int.to_string(1 mod 0))
+
+
 fun respond(request : Http.Request) =
     match request.path with
     | ["hold", id] -> hold(id)
     | ["blocked"] -> blocked()
+    | ["nested"] -> nested()
+    | ["many"] -> many()
+    | ["cleanup"] -> Task.ensure(fn () -> Http.ok("unused"), ~cleanup = bad_cleanup)
+    | ["both"] ->
+        Task.ensure(fn () -> Http.ok(Int.to_string(1 div 0)), ~cleanup = bad_cleanup)
+    | ["lost"] -> Task.ensure(fn () -> hold("lost"), ~cleanup = bad_cleanup)
     | ["fail"] ->
         Task.ensure(
             fn () -> Http.ok(Int.to_string(1 div 0)),
@@ -125,6 +185,11 @@ fun run(mode) =
         fun cancel() =
             let
                 Unit = wait("cancel gate")
+                Unit =
+                    if mode == ["outside"] then
+                        note(Int.to_string(1 div 0))
+                    else
+                        Unit
             in
             Ok(Unit)
 
@@ -146,6 +211,7 @@ fun run(mode) =
         listen()
     | ["background"] -> Task.race(listen, background)
     | ["race"] -> Task.race(listen, cancel)
+    | ["outside"] -> Task.race(listen, cancel)
     | ["restart"] ->
         let
             Ok(Unit) <- listen()
