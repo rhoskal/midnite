@@ -100,6 +100,14 @@ let binary (op : Ast.binary_op) a b =
   | Eq, _, _ -> bool (scalar_equal a b)
   | NotEq, _, _ -> bool (not (scalar_equal a b))
   | _, Scalar (Int x), Scalar (Int y) -> integer op x y
+  | AddFloat64, Scalar (Float64 x), Scalar (Float64 y) ->
+      Scalar (Float64 (x +. y))
+  | SubFloat64, Scalar (Float64 x), Scalar (Float64 y) ->
+      Scalar (Float64 (x -. y))
+  | MulFloat64, Scalar (Float64 x), Scalar (Float64 y) ->
+      Scalar (Float64 (x *. y))
+  | DivFloat64, Scalar (Float64 x), Scalar (Float64 y) ->
+      Scalar (Float64 (x /. y))
   | Concat, Scalar (String x), Scalar (String y) -> Scalar (String (x ^ y))
   | Cons, x, Elements xs -> Elements (x :: xs)
   | Append, Elements xs, Elements ys -> Elements (xs @ ys)
@@ -144,6 +152,10 @@ let rec perform id handlers args =
    not that call reaches pause. No timing or queueing is simulated here. *)
 let foreign (b : Core.binding) _ args =
   match (b.id.owner, b.name, args) with
+  | Some "Float64", "from_int", [ Scalar (Int n) ] ->
+      Scalar (Float64 (Int64.to_float n))
+  | Some "Float64", "equal?", [ Scalar (Float64 x); Scalar (Float64 y) ] ->
+      bool (x = y)
   | Some "Task", "schedule", [ job ] -> apply [] job []
   | Some "Task", "pause", [ answer ] -> answer
   | _ -> failwith ("unsupported foreign function " ^ b.name)
@@ -307,6 +319,10 @@ let run (program : Type_checker.program) =
     match op with
     | Atom x -> operand !frame x
     | Unary (Not, a) -> bool (not (truth (at a)))
+    | Unary (NegateFloat64, a) -> (
+        match at a with
+        | Scalar (Float64 x) -> Scalar (Float64 (-.x))
+        | _ -> failwith "expected Float64")
     | Unary (Negate, a) ->
         integer Sub 0L
           (match at a with Scalar (Int n) -> n | _ -> failwith "expected Int")

@@ -204,22 +204,12 @@ let peek parser =
   | Token.Dot ->
       Diagnostics.fail parser.current.location "unexpected character `.`"
   | Token.DotDot -> Diagnostics.fail parser.current.location not_a_range
-  | (PlusDot | MinusDot | TimesDot | DivDot | PowerDot) as op ->
-      let hint =
-        match op with
-        | PlusDot -> "use `Float64.add(x, y)` after `import Float64`"
-        | MinusDot ->
-            "use `Float64.subtract(x, y)` or `Float64.negate(x)` after `import \
-             Float64`"
-        | TimesDot -> "use `Float64.multiply(x, y)` after `import Float64`"
-        | DivDot -> "use `Float64.divide(x, y)` after `import Float64`"
-        | _ ->
-            "`^` is for Ints; Float64 has no power operation, but \
-             `Float64.sqrt(x)` takes a square root"
-      in
-      Diagnostics.fail parser.current.location ~hint
-        (Printf.sprintf "`%s` is reserved, not an arithmetic operator"
-           parser.current.lexeme)
+  | PowerDot ->
+      Diagnostics.fail parser.current.location
+        ~hint:
+          "`^` is for Ints; Float64 has a `sqrt` function but no general power \
+           operation"
+        "`^.` is reserved, not an arithmetic operator"
   | _ -> parser.current
 
 (* Only after a prefix minus, in an expression or a pattern, can the
@@ -518,7 +508,11 @@ let infix_operator (kind : Token.token_kind) =
   | LessGreater -> Some (Ast.Concat, 16, 15)
   | Plus -> Some (Ast.Add, 17, 18)
   | Minus -> Some (Ast.Sub, 17, 18)
+  | PlusDot -> Some (Ast.AddFloat64, 17, 18)
+  | MinusDot -> Some (Ast.SubFloat64, 17, 18)
   | Times -> Some (Ast.Mul, 19, 20)
+  | TimesDot -> Some (Ast.MulFloat64, 19, 20)
+  | DivDot -> Some (Ast.DivFloat64, 19, 20)
   | Div -> Some (Ast.Div, 19, 20)
   | Mod -> Some (Ast.Mod, 19, 20)
   | Power -> Some (Ast.Pow, 24, 23)
@@ -1483,6 +1477,9 @@ and parse_prefix parser : Ast.expr =
             (Location.merge tok.location next.location)
             (Ast.Float64 (-.value))
       | _ -> prefix Ast.Negate negate_power)
+  | MinusDot ->
+      ignore (advance parser);
+      prefix Ast.NegateFloat64 negate_power
   | Not ->
       ignore (advance parser);
       prefix Ast.Not not_power

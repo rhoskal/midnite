@@ -61,7 +61,7 @@ type token_kind =
   | TimesDot  (** [*.] *)
   | DivDot  (** [/.] *)
   | Power  (** [^] *)
-  | PowerDot  (** [^.] *)
+  | PowerDot  (** [^.]: reserved, not an operator *)
   | ColonColon  (** [::], which puts an element in front of a list *)
   | PlusPlus  (** [++], which appends two lists *)
   | LessGreater  (** [<>], which joins two strings *)

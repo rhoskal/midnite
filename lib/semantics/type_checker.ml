@@ -298,7 +298,8 @@ type modules = {
   bare_groups : string Names.t;
       (** The effect groups listed by the imports, each with its module. *)
   float64 : string;
-      (** The name a literal's type has here, even without an import. *)
+      (** The type name for [f64] literals and dotted operators here, even
+          without an import. *)
   standard : Name_set.t;
       (** The modules that the standard library has, imported or not. *)
   example_of : string option;
@@ -2109,8 +2110,7 @@ let check_named_parameters (fn : unfinished) =
 
 (* How an operator's operands and result are typed. *)
 type rule =
-  | Fixed of Types.t * Types.t
-      (** Both operands have the first type; result is the second. *)
+  | Fixed of Types.t  (** Both operands and the result have this type. *)
   | Equality  (** Operands of the same type, whatever it is. *)
   | Ordering  (** Two values of a type that implements [Comparable]. *)
   | In_front
@@ -2118,11 +2118,13 @@ type rule =
           result is a list of the same type. *)
   | Appended  (** Two lists of one type; the result is another. *)
 
-let rule_of (op : Ast.binary_op) =
+let rule_of modules (op : Ast.binary_op) =
   match op with
-  | Add | Sub | Mul | Div | Mod | Pow -> Fixed (Int, Int)
-  | And | Or -> Fixed (Types.bool, Types.bool)
-  | Concat -> Fixed (String, String)
+  | Add | Sub | Mul | Div | Mod | Pow -> Fixed Int
+  | AddFloat64 | SubFloat64 | MulFloat64 | DivFloat64 ->
+      Fixed (Float64 modules.float64)
+  | And | Or -> Fixed Types.bool
+  | Concat -> Fixed String
   | Eq | NotEq -> Equality
   | Lt | LtEq | Gt | GtEq -> Ordering
   | Cons -> In_front
@@ -2298,18 +2300,18 @@ let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
           (* [a <> b], as SQL and OCaml write "not equal": neither side is a
              String, so nothing was meant to be joined. *)
           Some differ_hint)
+  | Float64 _, (Int | String) -> conversion_hint env operand ~expected ~actual
   | Int, Float64 _ ->
       Option.map
-        (fun name ->
-          float64_hint env.modules (fun f ->
-              Printf.sprintf
-                "`%s` works on Ints; use `%s.%s(x, y)` for two Float64 values"
-                symbol f name))
+        (fun dotted ->
+          Printf.sprintf "`%s` works on Ints; use `%s` for two Float64 values"
+            symbol
+            (Ast.binary_op_symbol dotted))
         (match op with
-        | Add -> Some "add"
-        | Sub -> Some "subtract"
-        | Mul -> Some "multiply"
-        | Div -> Some "divide"
+        | Add -> Some Ast.AddFloat64
+        | Sub -> Some SubFloat64
+        | Mul -> Some MulFloat64
+        | Div -> Some DivFloat64
         | _ -> None)
   | _ -> None
 
@@ -2746,7 +2748,7 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
       ~hint:(through env via (missing_constraint env name held need))
       message
   in
-  match (rule_of op, resolve ty) with
+  match (rule_of env.modules op, resolve ty) with
   | Ordering, ((Bytes | Named _ | Function _) as known) -> (
       match
         Types.outstanding ~requirements:(requirements env) Comparable known
@@ -2867,7 +2869,7 @@ let rec short_expression (expr : Ast.expr) =
 
 (* A function's type comes from its definition alone. Direct the reader there,
    not to a call site. *)
-let unsettled (waiting : waiting) unknown ~owner ~is_function =
+let unsettled modules (waiting : waiting) unknown ~owner ~is_function =
   let here = if is_function then Printf.sprintf " in `%s`" owner else "" in
   let variables = List.map fst unknown in
   let custom (variable, need) show =
@@ -2898,7 +2900,7 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
             | None -> "these values"
           in
           Printf.sprintf "`%s` needs `%s`, but the type of %s is unknown" symbol
-            (if rule_of op = Ordering then "Comparable" else "Eq")
+            (if rule_of modules op = Ordering then "Comparable" else "Eq")
             what
       in
       let hint =
@@ -3393,7 +3395,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
           check_comparable { env with type_variables } op left compared;
           [
             ( compared,
-              match rule_of op with
+              match rule_of env.modules op with
               | Ordering -> Types.Comparable
               | Equality | Fixed _ | In_front | Appended -> Types.Eq );
           ]
@@ -3438,7 +3440,8 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
           | Some owner -> owner
           | None -> List.hd owners
         in
-        unsettled waiting undecided ~owner ~is_function:are_functions
+        unsettled env.modules waiting undecided ~owner
+          ~is_function:are_functions
   in
   env.waiting := List.rev (List.filter keeps_waiting (List.rev !(env.waiting)))
 
@@ -4631,18 +4634,18 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
             (Printf.sprintf "there is no value named `%s` in scope" name))
   | Unary (op, operand) ->
       let expected : Types.t =
-        match op with Negate -> Int | Not -> Types.bool
+        match op with
+        | Negate -> Int
+        | NegateFloat64 -> Float64 env.modules.float64
+        | Not -> Types.bool
       in
       let actual = infer env operand in
       unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
           Diagnostics.fail operand.location
             ?hint:
               (match (op, resolve actual) with
-              | Negate, Float64 _ ->
-                  Some
-                    (float64_hint env.modules (fun f ->
-                         Printf.sprintf "use `%s.negate(x)` to negate a Float64"
-                           f))
+              | Negate, Float64 _ -> Some "use `-.x` to negate a Float64"
+              | NegateFloat64, Int -> Some "use `-x` to negate an Int"
               | _ -> mismatch_hint env operand unmet ~expected ~actual)
             (Printf.sprintf "`%s` needs %s, but this is %s"
                (Ast.unary_op_symbol op) (a expected) (a actual)));
@@ -4859,8 +4862,8 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
   let type_of (operand : Ast.expr) =
     Result.to_option (Diagnostics.catch (fun () -> infer env operand))
   in
-  match rule_of op with
-  | Fixed (expected, result) ->
+  match rule_of env.modules op with
+  | Fixed expected ->
       let check_operand ~beside (operand : Ast.expr) =
         let actual = infer env operand in
         unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
@@ -4877,7 +4880,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       in
       check_operand ~beside:(fun () -> type_of right) left;
       check_operand ~beside:(fun () -> None) right;
-      result
+      expected
   | In_front ->
       let element = joined env left.location (infer env left) in
       let expected = Types.list element in

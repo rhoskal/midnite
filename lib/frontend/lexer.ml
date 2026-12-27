@@ -1137,8 +1137,7 @@ let next_token lexer =
       misspelled lexer 2 "write `div` to divide Ints, or `#` to start a comment"
   | Some '/', _ ->
       misspelled lexer 1
-        "write `div` to divide Ints or use `Float64.divide` for approximate \
-         division"
+        "write `div` to divide Ints or `/.` to divide Float64 values"
   | Some '^', Some '.' -> fixed lexer 2 Token.PowerDot
   | Some '^', _ -> fixed lexer 1 Token.Power
   | Some '=', Some '=' -> fixed lexer 2 Token.EqualEqual

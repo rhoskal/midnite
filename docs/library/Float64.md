@@ -2,9 +2,9 @@
 
 Approximate binary arithmetic for measurements and numerical work.
 
-Write `import Float64 as F exposing (Float64)` to use `Float64` in a
-signature and `F.add(x, y)` in a calculation. The `f64` on a literal
-chooses this arithmetic even in a file without the import.
+A formula like `a +. t *. (b -. a)` and a literal like `0.5f64` need
+no import. Write `import Float64 as F exposing (Float64)` to name the
+type in a signature or pass a function like `F.add` to `List.fold`.
 
 Each operation rounds separately. Overflow can give an infinity and
 an undefined result such as zero divided by zero gives NaN (not a
@@ -16,21 +16,21 @@ data such as the keys of a map, use `key` instead.
 - `Float64`: An IEEE 754 binary64 number. The nearest representable number to a decimal literal needn't be exactly the number you wrote.
 - `Key`: A key with `Eq` and `Comparable`. Negative zero comes immediately before positive zero. All NaNs share one key after positive infinity.
 - `abs`: The absolute value. Either zero gives positive zero.
-- `add`: Add two numbers. Like subtraction, multiplication, division and square root, this rounds to the nearest representable result, breaking ties towards the one with an even last bit.
+- `add`: Add two numbers, as in `left +. right`. Like subtraction, multiplication, division and square root, this rounds to the nearest representable result, breaking ties towards the one with an even last bit.
 - `at_most?`: Whether `left` is less than or equal to `right`. False if either is NaN.
 - `compare`: Compare two numbers. The two zeros tie. NaN is unordered.
-- `divide`: Divide `left` by `right`. A nonzero finite number divided by zero gives an infinity whose sign depends on both operands, including the zero.
+- `divide`: Divide `left` by `right`, as in `left /. right`. A nonzero finite number divided by zero gives an infinity whose sign depends on both operands, including the zero.
 - `equal?`: Numerical equality, not a tolerance test. The two zeros compare equal. NaN compares equal to nothing, not even itself.
 - `finite?`: Whether `x` is neither an infinity nor NaN.
 - `from_int`: The nearest representable number, breaking ties towards an even last bit. A large integer can lose digits.
 - `from_string`: Read a finite number from the whole string. Write decimal digits, optionally preceded by `-`, optionally followed by a point and more digits. An exponent is `e` or `E`, an optional `+` or `-` and digits. Don't include whitespace, underscores or the source suffix `f64`.
-- `key`: Use a number as data, for example as a map key or a sort key.
+- `key`: Use a number as data, for example as a map key or a sort key. Keep the sign of zero when caching a result like `1.0f64 /. x`.
 - `less?`: Whether `left` is less than `right`. False if either is NaN.
-- `multiply`: Multiply two numbers.
+- `multiply`: Multiply two numbers, as in `left *. right`.
 - `nan?`: Whether `x` is NaN.
-- `negate`: Change the sign, even of zero.
+- `negate`: Change the sign, even of zero, as in `-.x`.
 - `sqrt`: The square root. Negative zero stays negative zero. Numbers below zero give NaN.
-- `subtract`: Subtract `right` from `left`.
+- `subtract`: Subtract `right` from `left`, as in `left -. right`.
 - `to_int`: Round to an `Int` using the given rule. Like `truncate`, this gives `None` for a non-finite or out-of-range result. `Rounding.Exact` also gives `None` if the number has a fraction. It checks the number you have, not the digits it was read from.
 - `to_string`: Write the fewest significant digits that read back as the same finite number. Use exponent notation for decimal exponents below -6 or above 20. Otherwise keep a point even on whole numbers. The other results are `"Infinity"`, `"-Infinity"` and `"NaN"`, which `from_string` doesn't accept.
 - `truncate`: Drop the fraction. NaN, infinities and results outside `Int` give `None`.
@@ -46,7 +46,7 @@ An IEEE 754 binary64 number. The nearest representable number to a
 decimal literal needn't be exactly the number you wrote.
 
 ```
-Float64.to_string(Float64.add(0.1f64, 0.2f64)) == "0.30000000000000004"
+Float64.to_string(0.1f64 +. 0.2f64) == "0.30000000000000004"
 ```
 
 ## `Key`
@@ -82,12 +82,14 @@ Float64.to_string(Float64.abs(-0.0f64)) == "0.0"
 fun add(left : Float64, right : Float64) : Float64
 ```
 
-Add two numbers. Like subtraction, multiplication, division and square
-root, this rounds to the nearest representable result, breaking ties
-towards the one with an even last bit.
+Add two numbers, as in `left +. right`. Like subtraction, multiplication,
+division and square root, this rounds to the nearest representable
+result, breaking ties towards the one with an even last bit.
 
 ```
 Float64.equal?(Float64.add(1.25f64, 0.5f64), 1.75f64)
+List.fold([1.0f64, 2.0f64], Float64.add, ~initial = 0.0f64)
+  |> Float64.equal?(3.0f64)
 ```
 
 ## `at_most?`
@@ -121,8 +123,9 @@ Float64.compare(Float64.sqrt(-1.0f64), 1.0f64) == None
 fun divide(left : Float64, right : Float64) : Float64
 ```
 
-Divide `left` by `right`. A nonzero finite number divided by zero gives an
-infinity whose sign depends on both operands, including the zero.
+Divide `left` by `right`, as in `left /. right`. A nonzero finite number
+divided by zero gives an infinity whose sign depends on both operands,
+including the zero.
 
 ```
 Float64.to_string(Float64.divide(1.0f64, -0.0f64)) == "-Infinity"
@@ -198,9 +201,22 @@ fun key(x : Float64) : Key
 ```
 
 Use a number as data, for example as a map key or a sort key.
+Keep the sign of zero when caching a result like `1.0f64 /. x`.
 
 ```
 Float64.key(Float64.sqrt(-1.0f64)) == Float64.key(Float64.divide(0.0f64, 0.0f64))
+```
+
+If both zeros mean the same measurement, give them the same key:
+
+```
+let
+    fun reading_key(x) =
+        Float64.key(if Float64.equal?(x, 0.0f64) then 0.0f64 else x)
+  in
+  List.map([-1.0f64, -0.0f64, 0.0f64, 1.0f64], reading_key)
+    |> Set.from_list()
+    |> Set.size() == 3
 ```
 
 ## `less?`
@@ -222,7 +238,7 @@ not Float64.less?(-0.0f64, 0.0f64)
 fun multiply(left : Float64, right : Float64) : Float64
 ```
 
-Multiply two numbers.
+Multiply two numbers, as in `left *. right`.
 
 ```
 Float64.equal?(Float64.multiply(3.0f64, 0.5f64), 1.5f64)
@@ -246,7 +262,7 @@ Float64.nan?(Float64.sqrt(-1.0f64))
 fun negate(x : Float64) : Float64
 ```
 
-Change the sign, even of zero.
+Change the sign, even of zero, as in `-.x`.
 
 ```
 Float64.to_string(Float64.negate(0.0f64)) == "-0.0"
@@ -272,7 +288,7 @@ Float64.nan?(Float64.sqrt(-1.0f64))
 fun subtract(left : Float64, right : Float64) : Float64
 ```
 
-Subtract `right` from `left`.
+Subtract `right` from `left`, as in `left -. right`.
 
 ```
 Float64.equal?(Float64.subtract(1.25f64, 0.5f64), 0.75f64)

@@ -1911,6 +1911,14 @@ main = B.shift_right_logical(top(1), ~by = 63)|});
             (float64_compiles_to "1.5 + 2.5 * 2.0 - 1.0 / 4.0"
                "F.subtract(F.add(1.5f64, F.multiply(2.5f64, 2.0f64)), \
                 F.divide(1.0f64, 4.0f64))");
+          test_case "dotted arithmetic lowers like the named functions" `Quick
+            (compiles_to "1.5 + 2.5 * 2.0 - 1.0 / 4.0"
+               "1.5f64 +. 2.5f64 *. 2.0f64 -. 1.0f64 /. 4.0f64");
+          test_case "dotted arithmetic preserves right grouping" `Quick
+            (compiles_to "1.0 + (2.0 + 3.0)" "1.0f64 +. (2.0f64 +. 3.0f64)");
+          test_case "negating a signed Float64 literal is not a decrement"
+            `Quick
+            (compiles_to "-(-0.0)" "-.(-0.0f64)");
           test_case "numerical predicates do not go through generic evidence"
             `Quick
             (float64_compiles_to "1.0 === 2.0 || 1.0 < 2.0 && 1.0 <= 2.0"

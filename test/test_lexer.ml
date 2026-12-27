@@ -562,10 +562,13 @@ let test_copy () =
   check string "without moving the original" "two"
     (Lexer.next_token lexer).lexeme
 
-let test_reserved_dotted_tokens () =
-  check (list string) "kinds"
+let test_dotted_tokens () =
+  check (list string) "operators and reserved power"
     [ "PlusDot"; "MinusDot"; "TimesDot"; "DivDot"; "PowerDot" ]
-    (kinds "+. -. *. /. ^.")
+    (kinds "+. -. *. /. ^.");
+  check (list string) "negation and a signed literal"
+    [ "MinusDot"; "LowerIdent"; "DivDot"; "Minus"; "Float64" ]
+    (kinds "-.x/.-0.0f64")
 
 let test_comparison_operators () =
   check (list string) "kinds"
@@ -1067,7 +1070,7 @@ let test_list_tokens () =
   check (list string) "the comparisons are unaffected"
     [ "Less"; "LessEqual"; "LessGreater"; "Greater"; "GreaterEqual" ]
     (kinds "< <= <> > >=");
-  check (list string) "and so are the reserved dotted tokens"
+  check (list string) "the three ways to start with a plus"
     [ "Plus"; "PlusDot"; "PlusPlus" ]
     (kinds "+ +. ++")
 
@@ -1104,7 +1107,7 @@ let test_dots () =
     (kinds "Shape(..)");
   check (list string) "two dots between numbers" [ "Int"; "DotDot"; "Int" ]
     (kinds "1..5");
-  check (list string) "next to reserved dotted tokens"
+  check (list string) "module names next to dotted arithmetic"
     [
       "Float64";
       "TimesDot";
@@ -1714,8 +1717,8 @@ let test_division_and_power_spellings () =
   (* A plain [/] would have to pick between Int and Float64 division, so it is
      not an operator at all. *)
   check string "slash"
-    "`/` is not an operator in Midnite; write `div` to divide Ints or use \
-     `Float64.divide` for approximate division"
+    "`/` is not an operator in Midnite; write `div` to divide Ints or `/.` to \
+     divide Float64 values"
     (error_message "/");
   check string "double slash"
     "`//` is not an operator in Midnite; write `div` to divide Ints, or `#` to \
@@ -1816,7 +1819,7 @@ let () =
         ] );
       ( "operators",
         [
-          test_case "reserved dotted tokens" `Quick test_reserved_dotted_tokens;
+          test_case "dotted tokens" `Quick test_dotted_tokens;
           test_case "comparison operators" `Quick test_comparison_operators;
           test_case "punctuation" `Quick test_punctuation;
           test_case "bar" `Quick test_bar;

@@ -38,13 +38,13 @@ Starting with `Int` gives `List<Int>`, then `List<List<Int>>` and so on.
 No finite set of specialisations covers arbitrary `n`. Passing an element
 comparison keeps that recursion possible without inspecting unknown values.
 
-**Why name approximate arithmetic?** In `fun before?(x, y) = -x < -y`
-the minus settles the type. `-1.5f64` identifies its own type too, without
-changing what an operator means or consulting the imports. A documentation
-example can pass a measurement to the module it documents even if it can't
-import `Float64`. Use ordinary imports for names such as `F.negate` and
-`F.Float64`. Nested calls can be harder to read in a formula, but a second
-set of operators would commit the notation to one kind of number.
+**Why dotted arithmetic?** In `y +. h *. (a -. b)` the operators settle
+all four types. It's easier to check the formula against an algorithm than
+`F.add(y, F.multiply(h, F.subtract(a, b)))`. The cost is dedicating these
+operators to `Float64`. Like `-1.5f64`, they identify their own arithmetic:
+no expected type or import can change it. A documentation example can
+calculate a measurement even if it can't import `Float64`. Ordinary imports
+bring names into scope, including `F.add` to pass to `List.fold`.
 
 ## Extending constraints
 
@@ -120,7 +120,9 @@ shouldn't miss because the time came from dividing zero by a negative
 velocity. But their reciprocals have opposite signs. And numerical equality
 would make a set containing `NaN` unequal to itself. Use [predicates](library/Float64.md)
 for numbers and a key for data. A key distinguishes the zeros and makes
-all NaNs equal. Its order ties exactly where its equality holds.
+all NaNs equal. Its order ties exactly where its equality holds. A cache
+of reciprocals needs both zeros; a tally of measurements can turn both
+into positive zero before taking the key.
 
 **Why return `Order` rather than `Bool`?** The first trial reused the
 calendar modules' `before?` functions. To distinguish a tie from a later
@@ -340,11 +342,11 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   shorthand? Are parameters and record patterns where no shadowing costs too
   much? Real pipelines and callbacks are better tests than isolated calls.
 - **Portability.** Which tail calls should be guaranteed to run in constant
-  stack space? Is binary64 part of the language? Should any arithmetic traps
-  become values? The original aim was to emit native code directly rather
-  than through LLVM. [Deploying one executable](compiler.md) leaves both
-  options open. A second backend would also test what a user-declared
-  foreign function can safely promise.
+  stack space? Which other binary64 operations can agree across backends?
+  Should any arithmetic traps become values? The original aim was to emit
+  native code directly rather than through LLVM. [Deploying one executable](compiler.md)
+  leaves both options open. A second backend would also test what a
+  user-declared foreign function can safely promise.
 - **Diagnostics.** In `f(x) + f(1.5f64) + x`, the use that fixes `x`'s type
   doesn't mention `x`. Show that use or the whole chain? Neither side is
   necessarily the mistake. Rechecking only a failing declaration with a

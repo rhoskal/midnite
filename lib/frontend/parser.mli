@@ -14,9 +14,9 @@
     + [|>] (what stands on its right is a call)
     + [::] [++] (right-associative)
     + [<>] (right-associative)
-    + [+] [-]
-    + [*] [div] [mod]
-    + [-] (prefix)
+    + [+] [-] [+.] [-.]
+    + [*] [div] [mod] [*.] [/.]
+    + [-] [-.] (prefix)
     + [^] (right-associative)
     + function call
 
@@ -130,10 +130,10 @@
     else.
 
     A [-] directly before a [Float64] literal is part of the literal, as in
-    [-0.0f64]. The digits of 2^63 are only allowed as the whole operand of a
-    prefix [-], or after [-] in a pattern. The two tokens together give the
-    smallest [Int]. A power still binds more tightly than [-], so
-    [-9223372036854775808 ^ 0] is an error.
+    [-0.0f64]. Prefix [-.] always negates an expression. The digits of 2^63 are
+    only allowed as the whole operand of a prefix [-], or after [-] in a
+    pattern. The two tokens together give the smallest [Int]. A power still
+    binds more tightly than [-], so [-9223372036854775808 ^ 0] is an error.
 
     A doc comment is lines that start with [##], and it is not a token: the
     lexer hands its lines over beside the token that follows them. The header of

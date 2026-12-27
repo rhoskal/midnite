@@ -1,5 +1,6 @@
 module Language.Float64Test exposing
     ( division_by_zero
+    , dotted_arithmetic
     , gradual_underflow
     , higher_order
     , literal_rounding
@@ -93,6 +94,25 @@ fun no_reassociation() =
 fun no_reciprocal_substitution() =
     F.divide(smallest, smallest)
     |> Test.equal_by(F.key, ~expected = 1.0f64)
+
+
+# Operators have the same rounding boundaries as the named functions above.
+fun dotted_arithmetic() =
+    let
+        x = 1.0f64 /. 134217728.0f64
+    in
+    [ (1.0f64 +. x) *. (1.0f64 -. x) -. 1.0f64
+    , 1.0e20f64 +. (-1.0e20f64 +. 1.0f64)
+    , smallest /. smallest
+    , -.smallest /. 2.0f64
+    , 1.0f64 /. -0.0f64
+    , infinity -. infinity
+    , -.(-0.0f64)
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected = [0.0f64, 0.0f64, 1.0f64, -0.0f64, F.negate(infinity), nan, 0.0f64]
+    )
 
 
 fun higher_order() =

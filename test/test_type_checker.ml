@@ -1767,6 +1767,27 @@ let () =
             (accepts "Int" "main = 0x1f64 + 1");
           test_case "a Float64 literal needs no import" `Quick
             (accepts "Float64.Float64" "main = 1.5e3f64");
+          test_case "dotted operators fix the type without a literal or import"
+            `Quick
+            (signatures
+               [
+                 "fun scale(x : Float64.Float64, y : Float64.Float64) : \
+                  Float64.Float64";
+                 "main : Float64.Float64";
+               ]
+               "fun scale(x, y) = -.x *. y\nmain = scale(2.0f64, 3.0f64)");
+          test_case "dotted arithmetic respects the exposed type name" `Quick
+            (accepts "Float64"
+               "import Float64 as F exposing (Float64)\nmain = 1.0f64 -. 2.0f64");
+          test_case "dotted results keep the local alias for constraints" `Quick
+            (accepts "List<String>"
+               "import Float64 as F\n\
+                constraint Printable<a> = fun print(x : a) : String end\n\
+                implement Printable for F.Float64 = as_text\n\
+                fun as_text(x) = F.to_string(x)\n\
+                fun double(x) = x +. x\n\
+                fun negate(x) = -.x\n\
+                main = [print(double(1.0f64)), print(negate(1.0f64))]");
           test_case "an import does not change the type of Int arithmetic"
             `Quick
             (accepts "Int" "import Float64\nmain = 2 + 3 * 4");
@@ -1799,6 +1820,14 @@ let () =
                "1:12: `+` needs an Int on each side, but this is a \
                 Float64.Float64"
                "main = 1 + 2.5f64");
+          test_case "dotted arithmetic doesn't widen an Int" `Quick
+            (rejects
+               "1:18: `+.` needs a Float64.Float64 on each side, but this is \
+                an Int"
+               "main = 1.0f64 +. 2");
+          test_case "dotted results have no implicit equality" `Quick
+            (rejects "1:8: `==` can't compare values of type `Float64.Float64`"
+               "main = 1.0f64 +. 2.0f64 == 3.0f64");
           test_case "no implicit widening of an Int" `Quick
             (rejects
                "2:27: argument 2 of `F.multiply` must be a F.Float64, but this \
@@ -1855,19 +1884,27 @@ let () =
         ] );
       ( "hints",
         [
-          test_case "points to the named operation and the import" `Quick
+          test_case "dotted alternatives require no imports" `Quick (fun () ->
+              List.iter
+                (fun (op, dotted) ->
+                  hints
+                    (Printf.sprintf
+                       "`%s` works on Ints; use `%s` for two Float64 values" op
+                       dotted)
+                    ("main = 1.5f64 " ^ op ^ " 2.5f64")
+                    ())
+                [ ("+", "+."); ("-", "-."); ("*", "*."); ("div", "/.") ]);
+          test_case "negating a Float64 expression" `Quick
+            (hints "use `-.x` to negate a Float64" "x = 1.5f64\nmain = -x");
+          test_case "negating an Int expression" `Quick
+            (hints "use `-x` to negate an Int" "x = 2\nmain = -.x");
+          test_case "an exact literal for a dotted operand" `Quick
+            (hints "write this number as `2.0f64`" "main = 1.0f64 /. 2");
+          test_case "rounding an operand requires an explicit choice" `Quick
             (hints
-               "`+` works on Ints; use `Float64.add(x, y)` for two Float64 \
-                values after `import Float64`"
-               "main = 1.5f64 + 2.5f64");
-          test_case "points to division by the imported name" `Quick
-            (hints
-               "`div` works on Ints; use `F.divide(x, y)` for two Float64 \
-                values"
-               "import Float64 as F\nmain = 7.0f64 div 2.0f64");
-          test_case "suggests named negation" `Quick
-            (hints "use `F.negate(x)` to negate a Float64"
-               "import Float64 as F\nx = 1.5f64\nmain = -x");
+               "a Float64 can't represent this Int exactly; to allow rounding, \
+                use `F.from_int(9007199254740993)`"
+               "import Float64 as F\nmain = 9007199254740993 *. 1.0f64");
           test_case "suggests from_int for an argument" `Quick
             (hints "convert this Int with `F.from_int(…)`"
                "import Float64 as F\nn = 3\nmain = F.sqrt(n)");
@@ -4299,7 +4336,7 @@ main = 0|});
             (has_no_hint
                "fun f(x : Bool) = if x then x and 1 else False\nmain = 1");
           test_case "a more specific hint wins" `Quick
-            (hints "`+` works on Ints; use `F.add(x, y)` for two Float64 values"
+            (hints "`+` works on Ints; use `+.` for two Float64 values"
                "import Float64 as F\nfun f(x) = F.add(x, 1.0f64) + x\nmain = 1");
           test_case "a return type settled by a recursive call" `Quick
             (rejects

@@ -341,11 +341,12 @@ changes. The same applies to generated provider names.
   quotient overflow: if the remainder is nonzero, `Rounding.Exact` reports
   `Inexact` first.
   See [integer limits](../test/cli.t/integer_limits.mjs).
-- Keep each [Float64 operation](../test/Language/Float64Test.nite) at
-  binary64 precision, nearest with ties to even. Preserve subnormals,
-  signed zeros and infinities. Expose one NaN, not its payload. Don't
-  reassociate, replace a division with multiplication by a rounded
-  reciprocal or contract a multiply and an addition into one rounding.
+- A dotted operator and its named function, such as `x +. y` and
+  `Float64.add(x, y)`, are the same [operation](../test/Language/Float64Test.nite).
+  Round each separately at binary64 precision, nearest with ties to even.
+  Preserve subnormals, signed zeros and infinities. Expose one NaN, not its
+  payload. Don't reassociate, replace a division with multiplication by a
+  rounded reciprocal or contract a multiply and an addition into one rounding.
   Check the destination range **before** a native conversion to `Int`.
   Test [text and integer boundaries](../test/Library/Float64Test.nite)
   independently of arithmetic.

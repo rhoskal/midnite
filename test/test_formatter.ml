@@ -278,6 +278,8 @@ let local_functions () =
 |}
 
 let operators () =
+  expect "main=-.x-.(y+.1.0f64)*.z/.-0.0f64"
+    "main = -.x -. (y +. 1.0f64) *. z /. -0.0f64\n";
   expect
     {|fun separators?(text,clock)=if String.at(text,~index=10)/=Some('T') or String.at(clock,~index=5)/=Some(':') then False else True
 fun describe(error:Error):String=Int.to_string(error.line)<>":"<>Int.to_string(error.column)<>": "<>error.message|}

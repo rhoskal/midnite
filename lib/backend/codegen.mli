@@ -153,17 +153,18 @@
     needs no stack proportional to their number.
 
     An [Int] is a JavaScript [bigint], including in the arguments and results of
-    exported functions. A [Float64] is a JavaScript [number]. Its arithmetic and
-    numerical predicates use JavaScript primitives directly. Every arithmetic
-    operation on [Int]s whose answer might not fit in 64 signed bits checks it
-    before returning. [div] rounds down, unlike JavaScript's division, and [mod]
-    gives the corresponding remainder. The functions of [Bitwise] use the
-    operators on [bigint]s. Shifts check the count before moving the bits, and
-    only a shift can discard bits to leave a signed 64-bit result. These checks
-    and the conversion from [Float64] to [Int] call the helpers in {!Runtime},
-    and each module starts with the ones it uses. Nothing compares a value by
-    identity, so two modules with a copy of a helper each agree on every value
-    they exchange. *)
+    exported functions. A [Float64] is a JavaScript [number]. Its dotted
+    operators and named arithmetic compile to the same JavaScript primitives.
+    Numerical predicates use primitives directly too. Every arithmetic operation
+    on [Int]s whose answer might not fit in 64 signed bits checks it before
+    returning. [div] rounds down, unlike JavaScript's division, and [mod] gives
+    the corresponding remainder. The functions of [Bitwise] use the operators on
+    [bigint]s. Shifts check the count before moving the bits, and only a shift
+    can discard bits to leave a signed 64-bit result. These checks and the
+    conversion from [Float64] to [Int] call the helpers in {!Runtime}, and each
+    module starts with the ones it uses. Nothing compares a value by identity,
+    so two modules with a copy of a helper each agree on every value they
+    exchange. *)
 
 open Common
 open Semantics

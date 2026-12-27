@@ -1,8 +1,8 @@
 ## Approximate binary arithmetic for measurements and numerical work.
 ##
-## Write `import Float64 as F exposing (Float64)` to use `Float64` in a
-## signature and `F.add(x, y)` in a calculation. The `f64` on a literal
-## chooses this arithmetic even in a file without the import.
+## A formula like `a +. t *. (b -. a)` and a literal like `0.5f64` need
+## no import. Write `import Float64 as F exposing (Float64)` to name the
+## type in a signature or pass a function like `F.add` to `List.fold`.
 ##
 ## Each operation rounds separately. Overflow can give an infinity and
 ## an undefined result such as zero divided by zero gives NaN (not a
@@ -44,22 +44,24 @@ import Rounding
 ## decimal literal needn't be exactly the number you wrote.
 ##
 ## ```
-## Float64.to_string(Float64.add(0.1f64, 0.2f64)) == "0.30000000000000004"
+## Float64.to_string(0.1f64 +. 0.2f64) == "0.30000000000000004"
 ## ```
 foreign type Float64
 
 
-## Add two numbers. Like subtraction, multiplication, division and square
-## root, this rounds to the nearest representable result, breaking ties
-## towards the one with an even last bit.
+## Add two numbers, as in `left +. right`. Like subtraction, multiplication,
+## division and square root, this rounds to the nearest representable
+## result, breaking ties towards the one with an even last bit.
 ##
 ## ```
 ## Float64.equal?(Float64.add(1.25f64, 0.5f64), 1.75f64)
+## List.fold([1.0f64, 2.0f64], Float64.add, ~initial = 0.0f64)
+##   |> Float64.equal?(3.0f64)
 ## ```
 foreign fun add(left : Float64, right : Float64) : Float64
 
 
-## Subtract `right` from `left`.
+## Subtract `right` from `left`, as in `left -. right`.
 ##
 ## ```
 ## Float64.equal?(Float64.subtract(1.25f64, 0.5f64), 0.75f64)
@@ -67,7 +69,7 @@ foreign fun add(left : Float64, right : Float64) : Float64
 foreign fun subtract(left : Float64, right : Float64) : Float64
 
 
-## Multiply two numbers.
+## Multiply two numbers, as in `left *. right`.
 ##
 ## ```
 ## Float64.equal?(Float64.multiply(3.0f64, 0.5f64), 1.5f64)
@@ -75,8 +77,9 @@ foreign fun subtract(left : Float64, right : Float64) : Float64
 foreign fun multiply(left : Float64, right : Float64) : Float64
 
 
-## Divide `left` by `right`. A nonzero finite number divided by zero gives an
-## infinity whose sign depends on both operands, including the zero.
+## Divide `left` by `right`, as in `left /. right`. A nonzero finite number
+## divided by zero gives an infinity whose sign depends on both operands,
+## including the zero.
 ##
 ## ```
 ## Float64.to_string(Float64.divide(1.0f64, -0.0f64)) == "-Infinity"
@@ -85,7 +88,7 @@ foreign fun multiply(left : Float64, right : Float64) : Float64
 foreign fun divide(left : Float64, right : Float64) : Float64
 
 
-## Change the sign, even of zero.
+## Change the sign, even of zero, as in `-.x`.
 ##
 ## ```
 ## Float64.to_string(Float64.negate(0.0f64)) == "-0.0"
@@ -188,9 +191,22 @@ type Key = Key(number : Float64)
 
 
 ## Use a number as data, for example as a map key or a sort key.
+## Keep the sign of zero when caching a result like `1.0f64 /. x`.
 ##
 ## ```
 ## Float64.key(Float64.sqrt(-1.0f64)) == Float64.key(Float64.divide(0.0f64, 0.0f64))
+## ```
+##
+## If both zeros mean the same measurement, give them the same key:
+##
+## ```
+## let
+##     fun reading_key(x) =
+##         Float64.key(if Float64.equal?(x, 0.0f64) then 0.0f64 else x)
+##   in
+##   List.map([-1.0f64, -0.0f64, 0.0f64, 1.0f64], reading_key)
+##     |> Set.from_list()
+##     |> Set.size() == 3
 ## ```
 fun key(x : Float64) : Key =
     Key(number = x)
@@ -219,8 +235,7 @@ fun compare_keys(left : Key, right : Key) : Order.Order =
         Order.Less
     else if equal?(x, 0.0f64) and equal?(y, 0.0f64) then
         # The reciprocals distinguish the two signs of zero.
-        divide(1.0f64, x)
-        |> ordered(divide(1.0f64, y))
+        ordered(1.0f64 /. x, 1.0f64 /. y)
     else
         ordered(x, y)
 
@@ -267,7 +282,7 @@ foreign fun truncate(x : Float64) : Option<Int>
 fun to_int(x : Float64, ~rounding : Rounding.Mode) : Option<Int> =
     let
         Some(n) <- truncate(x)
-        fraction = subtract(x, from_int(n))
+        fraction = x -. from_int(n)
     in
     if equal?(fraction, 0.0f64) then
         Some(n)

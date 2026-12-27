@@ -232,6 +232,12 @@ let float_literal value =
    each operation, including one inside another. *)
 let checked context value = Js.Call (helper context Runtime.Checked, [ value ])
 
+let unary context (op : Ast.unary_op) operand =
+  match op with
+  | Negate -> checked context (Js.Unary (Js.Negate, operand))
+  | NegateFloat64 -> Js.Unary (Js.Negate, operand)
+  | Not -> Js.Unary (Js.Not, operand)
+
 let binary context (op : Ast.binary_op) left right =
   let operator op = Js.Binary (op, left, right) in
   let call wanted = Js.Call (helper context wanted, [ left; right ]) in
@@ -243,6 +249,10 @@ let binary context (op : Ast.binary_op) left right =
   | Div -> call Div
   | Mod -> call Mod
   | Pow -> call Pow
+  | AddFloat64 -> operator Add
+  | SubFloat64 -> operator Subtract
+  | MulFloat64 -> operator Multiply
+  | DivFloat64 -> operator Divide
   | Eq -> operator StrictEqual
   | NotEq -> operator StrictNotEqual
   | Lt -> operator Less
@@ -265,7 +275,12 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
           (helper context Runtime.Int_result, [ Js.Binary (op, left, right) ])
     | _ -> invalid_arg "Codegen: a binary Int operation takes two arguments"
   in
-  let binary op _ = function
+  (* Named Float64 arithmetic uses the same lowering as the operators. *)
+  let infix op context = function
+    | [ x; y ] -> binary context op x y
+    | _ -> invalid_arg "Codegen: an infix operator takes two arguments"
+  in
+  let js_binary op _ = function
     | [ x; y ] -> Js.Binary (op, x, y)
     | _ -> invalid_arg "Codegen: a binary operation takes two arguments"
   in
@@ -324,9 +339,9 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
                 ] )
         | _ -> invalid_arg "Codegen: expected the private listener factory" );
     (* Combining two signed 64-bit values or inverting one still fits. *)
-    ("Bitwise.band", binary BitAnd);
-    ("Bitwise.bor", binary BitOr);
-    ("Bitwise.bxor", binary BitXor);
+    ("Bitwise.band", js_binary BitAnd);
+    ("Bitwise.bor", js_binary BitOr);
+    ("Bitwise.bxor", js_binary BitXor);
     ( "Bitwise.bnot",
       fun _ -> function
         | [ n ] -> Js.Unary (BitNot, n)
@@ -355,19 +370,19 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Float64.from_string", runtime Read_float64);
     ("Float64.to_string", runtime Float_to_string);
     ("Float64.truncate", runtime Truncate);
-    ("Float64.add", binary Add);
-    ("Float64.subtract", binary Subtract);
-    ("Float64.multiply", binary Multiply);
-    ("Float64.divide", binary Divide);
+    ("Float64.add", infix AddFloat64);
+    ("Float64.subtract", infix SubFloat64);
+    ("Float64.multiply", infix MulFloat64);
+    ("Float64.divide", infix DivFloat64);
     ( "Float64.negate",
-      fun _ -> function
-        | [ x ] -> Js.Unary (Negate, x)
+      fun context -> function
+        | [ x ] -> unary context NegateFloat64 x
         | _ -> invalid_arg "Codegen: Float64.negate takes one argument" );
     ("Float64.sqrt", math "sqrt");
     ("Float64.abs", math "abs");
-    ("Float64.equal?", binary StrictEqual);
-    ("Float64.less?", binary Less);
-    ("Float64.at_most?", binary LessEqual);
+    ("Float64.equal?", js_binary StrictEqual);
+    ("Float64.less?", js_binary Less);
+    ("Float64.at_most?", js_binary LessEqual);
     ( "Float64.finite?",
       fun _ arguments ->
         Js.Call (Js.Member (Js.Ident "Number", "isFinite"), arguments) );
@@ -643,9 +658,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       Js.Call
         ( helper context Runtime.List,
           [ Js.Array (List.map (expression context) elements) ] )
-  | Unary (Negate, operand) ->
-      checked context (Js.Unary (Js.Negate, expression context operand))
-  | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
+  | Unary (op, operand) -> unary context op (expression context operand)
   | Binary (((Eq | NotEq) as op), left, right) -> (
       let a = expression context left in
       let b = expression context right in

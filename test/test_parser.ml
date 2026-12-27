@@ -1232,20 +1232,10 @@ let () =
             (parses_as "(<= (+ a 1) (* b 2))" "a + 1 <= b * 2");
           test_case "mod binds like multiplication" `Quick
             (parses_as "(== (+ a (mod b 2)) 0)" "a + b mod 2 == 0");
-          test_case "dotted arithmetic is reserved" `Quick (fun () ->
-              List.iter
-                (fun (symbol, name) ->
-                  let source = "main = a " ^ symbol ^ " b" in
-                  fails_with
-                    (Printf.sprintf
-                       "1:10: `%s` is reserved, not an arithmetic operator"
-                       symbol)
-                    source ();
-                  hints
-                    (Printf.sprintf
-                       "use `Float64.%s(x, y)` after `import Float64`" name)
-                    source ())
-                [ ("+.", "add"); ("*.", "multiply"); ("/.", "divide") ]);
+          test_case "dotted arithmetic groups from the left" `Quick
+            (parses_as "(-. (+. x (/. (*. a b) c)) y)" "x +. a *. b /. c -. y");
+          test_case "dotted arithmetic respects parentheses" `Quick
+            (parses_as "(*. (+. a b) (/. c d))" "(a +. b) *. (c /. d)");
           test_case "power is right-associative" `Quick
             (parses_as "(^ a (^ b c))" "a ^ b ^ c");
           test_case "dotted power has no portable replacement" `Quick
@@ -1253,11 +1243,8 @@ let () =
                "main = a ^. b");
           test_case "power binds tighter than negation" `Quick
             (parses_as "(- (^ a b))" "-a ^ b");
-          test_case "dotted minus gives both replacements" `Quick
-            (hints
-               "use `Float64.subtract(x, y)` or `Float64.negate(x)` after \
-                `import Float64`"
-               "main = -.a");
+          test_case "dotted negation binds tighter than multiplication" `Quick
+            (parses_as "(*. (-. a) (-. b))" "-.a *. -.b");
           test_case "power binds tighter than multiplication" `Quick
             (parses_as "(* a (^ b 2))" "a * b ^ 2");
           test_case "negation in an exponent" `Quick
@@ -1277,6 +1264,8 @@ let () =
             (parses_as "-1.5" "-1.5f64");
           test_case "preserve the sign of zero" `Quick
             (parses_as "-0." "-0.0f64");
+          test_case "dotted negation is distinct from the literal's sign" `Quick
+            (parses_as "(-. -0.)" "-.(-0.0f64)");
           test_case "space after the minus makes no difference" `Quick
             (parses_as "-1.5" "- 1.5f64");
           test_case "minus on an int literal negates an int" `Quick
@@ -1967,7 +1956,7 @@ let () =
           test_case "plain division" `Quick
             (fails_with
                "1:10: `/` is not an operator in Midnite; write `div` to divide \
-                Ints or use `Float64.divide` for approximate division"
+                Ints or `/.` to divide Float64 values"
                "main = 7 / 2");
           test_case "double-star power" `Quick
             (fails_with

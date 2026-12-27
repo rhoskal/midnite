@@ -401,9 +401,20 @@ When only the final answer needs to fit, ask for it directly:
 ### Approximate numbers
 
 Use [`Float64`](library/Float64.md) for measurements and numerical work
-where a rounded answer is appropriate. The suffix `f64` chooses IEEE 754
-binary64. You can write a literal like `0.1f64` without an import. To name
-the type or use its functions, import the module as usual:
+where a rounded answer is appropriate. The suffix `f64` and the dotted
+[operators](#operators) choose IEEE 754 binary64. Neither needs an import:
+
+```midnite
+fun interpolate(a, b, t) =
+    a +. t *. (b -. a)
+
+
+main = interpolate(10.0f64, 14.0f64, 0.25f64)
+```
+
+The operators `+.`, `-.`, `*.`, `/.` and prefix `-.` do the same work as
+`add`, `subtract`, `multiply`, `divide` and `negate`. To name the type or
+use one of these functions, import the module as usual:
 
 ```midnite
 import Float64 as F exposing (Float64)
@@ -424,15 +435,14 @@ is `Float64.add`. With `import Float64 as F`, they're `F.Float64` and `F.add`.
   then `f64`. Use lowercase `e`, an optional `-` and decimal digits without
   underscores: `1.0e3f64`, not `1e3f64`, `1.0e+3f64` or `1.0e3`.
   `0x1f64` is still the hexadecimal **integer** 8036.
-- Literals, `add`, `subtract`, `multiply`, `divide` and `sqrt` each round
-  separately to the nearest binary64 value, breaking ties towards an even
+- Literals, addition, subtraction, multiplication, division and `F.sqrt` each
+  round separately to the nearest binary64 value, breaking ties towards an even
   last bit. Grouping matters. A literal can't overflow to infinity or round
   a nonzero value to zero. A calculation can do both. Gradual underflow
   keeps tiny values down to `5.0e-324f64` in magnitude.
-- `F.divide(1.0f64, -0.0f64)` gives negative infinity and
-  `F.divide(0.0f64, 0.0f64)` gives `NaN` (not a number). Neither stops the
-  program. Use `F.finite?` or `F.nan?` to check the result and choose how
-  to [compare](#comparing) it.
+- `1.0f64 /. -0.0f64` gives negative infinity and `0.0f64 /. 0.0f64` gives
+  `NaN` (not a number). Neither stops the program. Use `F.finite?` or
+  `F.nan?` to check the result and choose how to [compare](#comparing) it.
 - `Int` and `Float64` never mix implicitly. `F.from_int` can lose precision:
   `F.from_int(Int.max_value)` rounds up to 2^63. `F.truncate(x)` drops the
   fraction. For another rule, `import Rounding` and use, for example,
@@ -548,8 +558,9 @@ input order on ties. For distinct elements, use a [set](#sets-and-maps).
 ## Operators
 
 Loosest binding first. Operators on a row bind equally and group from the
-left unless noted. Arithmetic operators are for `Int`. There is no `/`.
-For [approximate numbers](#approximate-numbers), use named functions.
+left unless noted. Arithmetic operators without a dot work on `Int`;
+those with a dot work on [Float64](#approximate-numbers). There is no
+plain `/` or dotted power `^.`.
 
 | Operators | Meaning |
 |---|---|
@@ -560,10 +571,10 @@ For [approximate numbers](#approximate-numbers), use named functions.
 | `\|>` | Pipe a value into a call |
 | `::` `++` | Prepend, append lists; group right together |
 | `<>` | Join strings; groups right |
-| `+` `-` | Add, subtract |
-| `*` `div` `mod` | Multiply, divide, take a remainder |
-| `-` | Prefix negation |
-| `^` | Power; groups right |
+| `+` `-` `+.` `-.` | Add, subtract |
+| `*` `div` `mod` `*.` `/.` | Multiply, divide; `mod` takes an integer remainder |
+| `-` `-.` | Prefix negation |
+| `^` | Integer power; groups right |
 | `f(…)` `value.field` | Call, read a field |
 
 `if`, `let` and `fn` extend as far right as possible. `if c then x else y + 1`
@@ -573,8 +584,8 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
   is `-4` and `-7 mod 2` is `1`. For the smallest `Int`, `div -1`
   overflows but `mod -1` gives `0`.
 - In `-1.5f64` the sign belongs to the literal. To negate a `Float64`
-  expression, use `Float64.negate(x)`. The prefix operator `-` takes an
-  `Int`. Powers bind more tightly: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
+  expression, write `-.x` or `-.(x +. y)`. The prefix operator `-` takes
+  an `Int`. Powers bind more tightly: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
   `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows. `0 ^ 0` is `1`.
 
 ### Bitwise
@@ -635,7 +646,8 @@ choose the comparison you need:
   comes immediately before positive zero, since their reciprocals differ.
   All `NaN`s share one key after positive infinity. `List.sort_by(xs, F.key)`
   sorts the original numbers in that order. `F.value(k)` gets the number
-  back from a key.
+  back from a key. If both zeros mean the same [measurement](library/Float64.md),
+  give them the same key: `F.key(if F.equal?(x, 0.0f64) then 0.0f64 else x)`.
 
 ### The pipe operator
 

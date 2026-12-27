@@ -1015,7 +1015,7 @@ let () =
       ( "examples",
         [
           test_case "in the order of the page" `Quick test_examples_in_order;
-          test_case "a Float64 literal needs no import in a client example"
+          test_case "Float64 arithmetic needs no import in a client example"
             `Quick
             (examples_pass
                [
@@ -1025,6 +1025,7 @@ import Float64 as F
 
 ## ```
 ## Scale.positive?(4.0f64)
+## Scale.positive?(1.0f64 +. 2.0f64 *. 3.0f64)
 ## ```
 fun positive?(x) = F.less?(0.0f64, x)|}
                  );

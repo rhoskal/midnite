@@ -26,6 +26,7 @@ type doc = {
 
 type unary_op =
   | Negate  (** [-x] on an [Int] *)
+  | NegateFloat64  (** [-.x] on a [Float64] *)
   | Not  (** [not x] on a [Bool] *)
 
 type binary_op =
@@ -35,6 +36,10 @@ type binary_op =
   | Div  (** [div]: [Int] division, rounded down *)
   | Mod  (** [mod]: the remainder that goes with [div] *)
   | Pow  (** [^]: [Int] exponentiation *)
+  | AddFloat64  (** [+.] *)
+  | SubFloat64  (** [-.] *)
+  | MulFloat64  (** [*.] *)
+  | DivFloat64  (** [/.] *)
   | Eq  (** [==] *)
   | NotEq  (** [/=] *)
   | Lt  (** [<] *)

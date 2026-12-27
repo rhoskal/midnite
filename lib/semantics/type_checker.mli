@@ -18,8 +18,9 @@
       [import Geometry.Shape as Shape] the file writes [Shape.area], and neither
       [Geometry.Shape.area] there nor [Shape.area] without the [as].
     - A type that a header lists without [(..)] keeps its constructors to its
-      own file. Another file can name the type, pass its values along and
-      compare them with [==], and can match one only with a name or [_].
+      own file. Another file can name the type, pass its values along and match
+      one only with a name or [_]. Comparing them with [==] requires an
+      implementation of [Eq].
     - A header exposes a group with all its operations, [Read(..)]. An import
       may list the group alone, the group with its operations, or individual
       operations. A group has one identity across modules, as a type does. The
@@ -90,6 +91,10 @@
     - The definition of a top-level value must be pure and settle its whole
       type, including the requirements of any functions it holds. A local value
       can leave part of its type to the rest of the declaration it is in.
+    - Arithmetic operators fix the types of both operands and the result: [Int]
+      for [+] and [Float64] for [+.], for example. The dotted operators and
+      [f64] literals use the same type, however the file names it or even if it
+      doesn't import the module.
     - A comparison works on two values of one type: a [Comparable] type for [<]
       and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
       the prerequisites of structural equality from the fields of the
