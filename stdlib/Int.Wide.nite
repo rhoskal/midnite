@@ -343,8 +343,7 @@ fun cancel_common(left : Wide, right : Wide) : Pair<Wide, Wide> =
 ## Int.Wide.gcd(Int.Wide.from_int(-24), Int.Wide.from_int(18)) == Int.Wide.from_int(6)
 ## ```
 fun gcd(left : Wide, right : Wide) : Wide =
-    abs(left)
-    |> common(abs(right))
+    common(abs(left), abs(right))
 
 
 # Both arguments are nonnegative. Backends can batch Euclidean steps.

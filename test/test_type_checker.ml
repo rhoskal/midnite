@@ -217,24 +217,40 @@ let test_library_argument_roles () =
     Standard_library.modules;
   check bool "the functions of the library were looked at" true (!checked > 70)
 
-(* A value that goes through one function and then another is a pipeline in
-   the library, [text |> trim_start() |> trim_end()], so no call of a function
-   has a call of one as its first argument, nor a pipeline. One call is a
-   call. A constructor is no step of a pipeline: [Some(as_int(text))] holds
-   what the call gives. *)
+(* A value that goes through two functions is piped in the library, as in
+   [text |> trim_start() |> trim_end()]. When the same function is applied
+   to both peers, neither leads the pipeline: [common(abs(left), abs(right))].
+   A constructor is no step of a pipeline: [Some(as_int(text))] holds what
+   the call gives. *)
 let test_library_pipes_through_two_calls () =
-  let is_function (callee : Ast.expr) =
+  let function_name (callee : Ast.expr) =
     match callee.node with
-    | Var _ | QualifiedVar _ -> true
+    | Var name -> Some name.node
+    | QualifiedVar name -> Some (Ast.qualified_source name)
     | Int _ | Float64 _ | String _ | Char _ | List _ | Constructor _
     | QualifiedConstructor _ | Unary _ | Binary _ | Call _ | Pipe _ | Access _
     | Update _ | If _ | Let _ | Lambda _ | Match _ | Handle _ ->
-        false
+        None
+  in
+  let applied_to peer (expr : Ast.expr) =
+    match expr.node with
+    | Call (callee, [ Positional { node = Var x; _ } ]) when x.node = peer ->
+        function_name callee
+    | _ -> None
+  in
+  let same_on_peers left right =
+    match (applied_to "left" left, applied_to "right" right) with
+    | Some f, Some g -> f = g
+    | _ -> false
   in
   let checked = ref 0 in
   let rec look (expr : Ast.expr) =
     (match expr.node with
-    | Call (callee, Positional first :: _) when is_function callee ->
+    | Call (_, [ Positional left; Positional right ])
+      when same_on_peers left right ->
+        ()
+    | Call (callee, Positional first :: _)
+      when Option.is_some (function_name callee) ->
         incr checked;
         check bool
           (Common.Location.to_string expr.location
@@ -242,7 +258,7 @@ let test_library_pipes_through_two_calls () =
              writes in the order it happens")
           false
           (match first.node with
-          | Call (inner, _) -> is_function inner
+          | Call (inner, _) -> Option.is_some (function_name inner)
           | Pipe _ -> true
           | _ -> false)
     | _ -> ());
