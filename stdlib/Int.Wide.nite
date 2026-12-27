@@ -58,6 +58,16 @@ foreign type Wide
 ## The limit applies to every result, even if the next operation would
 ## make it smaller.
 ##
+## Leave room for intermediate results when building a type of your own.
+## To order fractions with positive denominators, for example, compare
+## the two cross-products. Both fit if each numerator and denominator has
+## at most 2,048 digits. Never treat a failed comparison as a tie: a set
+## or map would count two different keys as one.
+##
+## To add the fractions, 2,047 digits per part leaves room for the sum
+## of the cross-products too. Reduce the result before checking it against
+## your own limit.
+##
 ## ```
 ## Int.Wide.max_digits == 4096
 ## ```

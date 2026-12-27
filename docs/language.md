@@ -405,6 +405,10 @@ gives `Ok(9223372036854775808)`. Widen the inputs before doing the work:
 
 A `W.Wide` can hold up to `W.max_digits` decimal digits (4,096), plus a
 sign. Each sum, difference and product must fit or it gives `Err(W.TooManyDigits)`.
+If you total a list with `W.add`, every running total must fit, unlike
+`Int.checked_sum`, which checks only the final sum. When building a type
+of your own, [leave room for intermediate results](library/Int.Wide.md#max_digits).
+
 `W.from_string` counts leading zeros towards the input limit too.
 `W.divide(x, y, ~rounding = Rounding.Exact)` refuses a fraction; choose
 another rule to round to a whole number. `W.to_int` gives `None` if the

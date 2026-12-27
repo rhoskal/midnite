@@ -1,8 +1,10 @@
 module Library.Int.WideTest exposing
     ( arithmetic_limits
     , common_factor
+    , coprime_at_the_limit
     , data_order
     , division
+    , fraction_products
     , halfway_at_the_limit
     , input_limit
     , integer_range
@@ -10,6 +12,7 @@ module Library.Int.WideTest exposing
     , power_limit
     , product_limit
     , round_trip
+    , ties_at_the_limit
     , wide_quotient
     , zero_factor
     )
@@ -204,6 +207,31 @@ fun product_limit() =
     )
 
 
+# Adding a/b to itself forms two copies of a*b. Here b is even, so the
+# reduced answer a/(b/2) fits even when the sum of the products doesn't.
+fun fraction_products() =
+    let
+        fun sizes(digits) =
+            let
+                Ok(limit) <- W.power_of_ten(digits)
+                Ok(a) <- W.subtract(limit, one)
+                Ok(b) <- W.subtract(a, one)
+                Ok(product) <- W.multiply(a, b)
+                total =
+                    W.add(product, product)
+                    |> Result.map(W.digit_count)
+            in
+            Ok(Pair(W.digit_count(product), total))
+    in
+    Table.examples(
+        [ Pair(2047, Ok(Pair(4094, Ok(4095))))
+        , Pair(2048, Ok(Pair(4096, Err(W.TooManyDigits))))
+        , Pair(2049, Err(W.TooManyDigits))
+        ],
+        sizes
+    )
+
+
 fun common_factor() =
     let
         fun reduce() =
@@ -221,34 +249,45 @@ fun common_factor() =
     |> Test.equal(~expected = Ok(Pair(W.from_int(-5), W.from_int(-3))))
 
 
+# Consecutive Fibonacci numbers are coprime. F(19600) is the last that fits.
+fun coprime_at_the_limit() =
+    let
+        fun neighbours(a, b, ~index) =
+            if index == 19_600 then
+                Ok(Pair(W.digit_count(b), W.gcd(W.negate(a), b)))
+            else
+                let
+                    Ok(next) <- W.add(a, b)
+                in
+                neighbours(b, next, ~index = index + 1)
+    in
+    neighbours(zero, one, ~index = 1)
+    |> Test.equal(~expected = Ok(Pair(W.max_digits, one)))
+
+
 fun zero_factor() =
     [W.gcd(zero, zero), W.gcd(W.negate(one), zero), W.gcd(zero, W.negate(one))]
     |> Test.equal(~expected = [zero, one, one])
 
 
+modes = [Truncate, Floor, Ceiling, NearestEven, NearestAway, NearestTiesPositive, Exact]
+
+
+fun rounded(n, d) =
+    List.map(modes, fn (rounding) -> W.divide(n, d, ~rounding))
+
+
+fun fractional(values) =
+    List.map(values, fn (n) -> Ok(W.from_int(n))) ++ [Err(W.Inexact)]
+
+
 fun division() =
     let
-        modes =
-            [ Truncate
-            , Floor
-            , Ceiling
-            , NearestEven
-            , NearestAway
-            , NearestTiesPositive
-            , Exact
-            ]
-
         fun answers(input) =
             let
                 Pair(n, d) = input
             in
-            List.map(
-                modes,
-                fn (rounding) -> W.divide(W.from_int(n), W.from_int(d), ~rounding)
-            )
-
-        fun fractional(values) =
-            List.map(values, fn (n) -> Ok(W.from_int(n))) ++ [Err(W.Inexact)]
+            rounded(W.from_int(n), W.from_int(d))
     in
     Table.examples(
         [ Pair(Pair(0, 0), List.map(modes, fn (_) -> Err(W.DivisionByZero)))
@@ -279,6 +318,39 @@ fun halfway_at_the_limit() =
     in
     neighbours()
     |> Test.equal(~expected = Ok(Pair(zero, one)))
+
+
+# The largest even divisor has an exact halfway point. Check both
+# neighbours as well, with every combination of signs.
+fun ties_at_the_limit() =
+    let
+        fun answers(offset) =
+            let
+                Ok(high) <- W.from_string(nines)
+                Ok(d) <- W.subtract(high, one)
+                Ok(half) <- W.divide(d, W.from_int(2), ~rounding = Exact)
+                Ok(n) <- W.add(half, W.from_int(offset))
+                minus_n = W.negate(n)
+                minus_d = W.negate(d)
+            in
+            Ok(
+                [ rounded(n, d)
+                , rounded(minus_n, d)
+                , rounded(n, minus_d)
+                , rounded(minus_n, minus_d)
+                ]
+            )
+
+        fun signs(positive, negative) =
+            Ok(List.map([positive, negative, negative, positive], fractional))
+    in
+    Table.examples(
+        [ Pair(-1, signs([0, 0, 1, 0, 0, 0], [0, -1, 0, 0, 0, 0]))
+        , Pair(0, signs([0, 0, 1, 0, 1, 1], [0, -1, 0, 0, -1, 0]))
+        , Pair(1, signs([0, 0, 1, 1, 1, 1], [0, -1, 0, -1, -1, -1]))
+        ],
+        answers
+    )
 
 
 fun wide_quotient() =
