@@ -4,6 +4,7 @@ module Library.Int.WideTest exposing
     , coprime_at_the_limit
     , data_order
     , division
+    , divisor_boundaries
     , fraction_products
     , halfway_at_the_limit
     , input_limit
@@ -12,7 +13,9 @@ module Library.Int.WideTest exposing
     , power_limit
     , product_limit
     , round_trip
+    , scaled_neighbours
     , ties_at_the_limit
+    , unequal_sizes
     , wide_quotient
     , zero_factor
     )
@@ -249,12 +252,22 @@ fun common_factor() =
     |> Test.equal(~expected = Ok(Pair(W.from_int(-5), W.from_int(-3))))
 
 
-# Consecutive Fibonacci numbers are coprime. F(19600) is the last that fits.
-fun coprime_at_the_limit() =
+# The low bits matter even where adjacent integers round to the same Float64.
+fun divisor_boundaries() =
+    let
+        limit = 2 ^ 53
+        multiple = W.from_int(limit + 4)
+    in
+    [limit - 1, limit, limit + 1, limit + 2]
+    |> List.map(fn (n) -> W.gcd(W.from_int(n), multiple))
+    |> Test.equal(~expected = List.map([1, 4, 3, 2], W.from_int))
+
+
+fun fibonacci(n) =
     let
         fun neighbours(a, b, ~index) =
-            if index == 19_600 then
-                Ok(Pair(W.digit_count(b), W.gcd(W.negate(a), b)))
+            if index == n then
+                Ok(Pair(a, b))
             else
                 let
                     Ok(next) <- W.add(a, b)
@@ -262,7 +275,53 @@ fun coprime_at_the_limit() =
                 neighbours(b, next, ~index = index + 1)
     in
     neighbours(zero, one, ~index = 1)
+
+
+# Consecutive Fibonacci numbers are coprime. F(19600) is the last that fits.
+fun coprime_at_the_limit() =
+    let
+        fun check(pair) =
+            let
+                Pair(a, b) = pair
+            in
+            Pair(W.digit_count(b), W.gcd(W.negate(a), b))
+    in
+    fibonacci(19_600)
+    |> Result.map(check)
     |> Test.equal(~expected = Ok(Pair(W.max_digits, one)))
+
+
+# Many small quotients, then an exact division with a large common factor.
+fun scaled_neighbours() =
+    let
+        fun check() =
+            let
+                Ok(Pair(a, b)) <- fibonacci(9_800)
+                Ok(scale) <- W.power_of_ten(W.max_digits - W.digit_count(b))
+                Ok(x) <- W.multiply(a, scale)
+                Ok(y) <- W.multiply(b, scale)
+            in
+            Ok([W.gcd(x, W.negate(y)) == scale, W.gcd(y, x) == scale])
+    in
+    check()
+    |> Test.equal(~expected = Ok([True, True]))
+
+
+# The first remainder is much smaller, but still too big for an Int.
+# x^2 leaves a remainder of one on division by x + 1.
+fun unequal_sizes() =
+    let
+        fun check() =
+            let
+                Ok(x) <- W.power_of_ten(2000)
+                Ok(square) <- W.multiply(x, x)
+                Ok(next) <- W.add(x, one)
+                Ok(total) <- W.add(square, next)
+            in
+            Ok(W.gcd(total, square))
+    in
+    check()
+    |> Test.equal(~expected = Ok(one))
 
 
 fun zero_factor() =

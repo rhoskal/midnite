@@ -36,6 +36,9 @@ type helper =
   | Power_of_ten
       (** [$power_of_ten(exponent)]: an integer power of ten. Only the private
           primitives of [Int.Wide] call this, with a bounded exponent. *)
+  | Wide_gcd
+      (** [$wide_gcd(a, b)]: greatest common divisor of two nonnegative
+          [bigint]s, or zero if both are zero. *)
   | Div
       (** [$div(a, b)]: [Int] division rounded down; fails on zero or overflow.
       *)

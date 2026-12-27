@@ -7,6 +7,7 @@ type helper =
   | Divide_product
   | Wide_result
   | Power_of_ten
+  | Wide_gcd
   | Div
   | Mod
   | Pow
@@ -72,7 +73,7 @@ type helper =
 let all =
   [
     In_range; Arithmetic_error; Checked; Int_result; Int_sum; Divide_product; Wide_result;
-    Power_of_ten; Div; Mod; Pow;
+    Power_of_ten; Wide_gcd; Div; Mod; Pow;
     Shift_count; Truncate; Float_to_string;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
@@ -96,6 +97,7 @@ let name helper =
   | Divide_product -> "$divide_product"
   | Wide_result -> "$wide_result"
   | Power_of_ten -> "$power_of_ten"
+  | Wide_gcd -> "$wide_gcd"
   | Div -> "$div"
   | Mod -> "$mod"
   | Pow -> "$pow"
@@ -185,10 +187,10 @@ let requires helper =
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Host_request | Now | In_range | Arithmetic_error | Wide_result
-  | Power_of_ten | Float_to_string | Equal_scalar | Equal_bytes | Equal_list
-  | Equal_tail | Empty | Cons | Bytes | Length | Offset | Unescape | Space
-  | Case_map | Read_float64 | Compare | Perform | Step | Relation | Together
-  | Race | Supervise | Pause | Delay | Line_reader ->
+  | Power_of_ten | Wide_gcd | Float_to_string | Equal_scalar | Equal_bytes
+  | Equal_list | Equal_tail | Empty | Cons | Bytes | Length | Offset | Unescape
+  | Space | Case_map | Read_float64 | Compare | Perform | Step | Relation
+  | Together | Race | Supervise | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -251,6 +253,62 @@ let source helper =
   | Power_of_ten ->
       {|function $power_of_ten(exponent) {
   return 10n ** exponent;
+}
+|}
+  | Wide_gcd ->
+      (* Lehmer's algorithm. One exact step first handles very unequal or
+         nearly equal inputs without inspecting the leading bits.
+
+         After shifting, x and y approximate the scaled operands with
+         absolute errors strictly below u and v. A tentative remainder r
+         has error below u + q*v. Only accept it if it must be between zero
+         and the true divisor, otherwise stop the batch. The two rows of
+         the matrix record those same steps for the full integers.
+
+         The heads have at most 52 bits. Dividing x by y rounds by less
+         than 1/y, so it cannot change the floor. Each accepted error
+         bound also bounds the absolute row coefficients and is at most
+         its head. Thus q*y and q*v are at most x and even u + q*v is
+         below 2^53. Finish with the smaller operand and the remainder,
+         both exactly representable. *)
+      {|function $wide_gcd(a, b) {
+  if (a < b) { const t = a; a = b; b = t; }
+  if (b === 1n) return b;
+  const safe = 9007199254740991n;
+  if (b > safe) { const t = a % b; a = b; b = t; }
+  let shift = 0n;
+  while (b > safe) {
+    // Reuse the previous shift while it still gives a useful prefix.
+    const head = shift === 0n ? 0 : Number(a >> shift);
+    if (head === 0) {
+      shift = BigInt(a.toString(16).length * 4 - 52);
+    } else if (head < 2 ** 32) {
+      const bits = 32 - Math.clz32(head);
+      shift -= BigInt(52 - bits);
+    }
+    let x = Number(a >> shift), y = Number(b >> shift);
+    let u = 1, v = 1;
+    let A = 1, B = 0, C = 0, D = 1;
+    while (y !== 0) {
+      const q = Math.floor(x / y);
+      const r = x - q * y, error = u + q * v;
+      if (r < error || y - r < v + error) break;
+      x = y; y = r; u = v; v = error;
+      const m = A - q * C, n = B - q * D;
+      A = C; B = D; C = m; D = n;
+    }
+    if (B === 0) {
+      const t = a % b; a = b; b = t;
+    } else {
+      const first = BigInt(A) * a + BigInt(B) * b;
+      b = BigInt(C) * a + BigInt(D) * b;
+      a = first;
+    }
+  }
+  if (b === 0n) return a;
+  let x = Number(b), y = Number(a % b);
+  while (y !== 0) { const t = x % y; x = y; y = t; }
+  return BigInt(x);
 }
 |}
   | Div ->
