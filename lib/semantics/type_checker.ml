@@ -69,9 +69,8 @@ type declared = {
       (** [None] for a built-in type, and for a type of the standard library
           that the file has by default. For any other type of another module,
           where this file imports it. *)
-  holds_function : bool;
-      (** For effect variance only. Even a type storing functions can supply its
-          own equality. *)
+  invariant : int list;
+      (** Positions whose invocation requirements must fit both ways. *)
   no_equality : obstacle option;
   from_module : string option;
       (** The module that declares it, unless that is this file. *)
@@ -81,6 +80,9 @@ type declared = {
           not import. {!field-constructors} is then empty. *)
   readable : readable;
 }
+
+let covariant (types : declared Names.t) name index =
+  not (List.mem index (Names.find name types).invariant)
 
 let builtin_constructor_names = [ "True"; "False" ]
 
@@ -95,7 +97,7 @@ let builtin_declarations =
          parameters = [];
          constructors = builtin_constructor_names;
          defined_at = None;
-         holds_function = false;
+         invariant = [];
          no_equality = None;
          from_module = None;
          sealed = false;
@@ -106,7 +108,7 @@ let builtin_declarations =
          parameters = [ "a" ];
          constructors = [ Coverage.empty_list; Coverage.cons ];
          defined_at = None;
-         holds_function = false;
+         invariant = [];
          no_equality = None;
          from_module = None;
          sealed = false;
@@ -1465,11 +1467,9 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
           (Printf.sprintf "`%s` takes %d type %s, but this gives it %d" name
              takes (plural takes "argument") given);
       let arguments =
-        List.map
-          (fun argument ->
-            let invariant =
-              invariant || (Names.find name types).holds_function
-            in
+        List.mapi
+          (fun i argument ->
+            let invariant = invariant || not (covariant types name i) in
             resolve ~positive ~invariant argument)
           arguments
       in
@@ -5885,44 +5885,53 @@ let check_group env (group : Ast.decl list) : env =
         invalid_arg "Type_checker: a value in a group of declarations";
       check_functions env functions
 
-(* Conservatively propagate function storage for effect variance. Looking
-   through all the arguments here is safe; it is NOT how we infer Eq. *)
-let functions_held ~(own : Name_set.t) (types : declared Names.t)
-    (constructors : constructor Names.t) : declared Names.t =
-  let mentioned_by = Hashtbl.create 16 and pending = Queue.create () in
-  let rec note owner ty =
-    match resolve ty with
-    | Int | Float | String | Char | Bytes | Variable _ -> ()
-    | Function _ -> Queue.add owner pending
-    | Named (name, arguments) ->
-        if (Names.find name types).holds_function then Queue.add owner pending
-        else begin
-          if Name_set.mem name own then Hashtbl.add mentioned_by name owner;
-          List.iter (note owner) arguments
-        end
+(* A parameter can widen if every occurrence in a field preserves the
+   direction of [fits]. An arrow reverses it at its inputs. A named type
+   either preserves it or demands both directions. Propagate the latter
+   along parameter positions, including through mutually recursive types. *)
+let variances ~own (types : declared Names.t)
+    (constructors : constructor Names.t) =
+  let users = Hashtbl.create 16 and pending = Queue.create () in
+  let require position = Queue.add position pending in
+  let constructor name =
+    match (Names.find name constructors).scheme with
+    | Function (fields, _, Named (owner, parameters)) ->
+        let rec visit positive path = function
+          | Int | Float | String | Char | Bytes -> ()
+          | Function (args, _, result) ->
+              List.iter (visit (not positive) path) args;
+              visit positive path result
+          | Named (name, args) ->
+              List.iteri (fun i -> visit positive ((name, i) :: path)) args
+          | Variable v ->
+              let same = function Variable w -> v == w | _ -> false in
+              let i = Option.get (List.find_index same parameters) in
+              let position = (owner, i) in
+              if not positive then require position
+              else
+                List.iter
+                  (fun ((name, i) as through) ->
+                    if Name_set.mem name own then
+                      Hashtbl.add users through position
+                    else if not (covariant types name i) then require position)
+                  path
+        in
+        List.iter (visit true []) fields
+    | _ -> invalid_arg "Type_checker: not a constructor"
   in
-  (* Only the types of this file are in question: what a type of another
-     module holds was settled when that module was checked. *)
   Name_set.iter
-    (fun owner ->
-      List.iter
-        (fun name ->
-          match (Names.find name constructors).scheme with
-          | Function (arguments, _, _) -> List.iter (note owner) arguments
-          | _ -> ())
-        (Names.find owner types).constructors)
+    (fun name -> List.iter constructor (Names.find name types).constructors)
     own;
   let rec settle types =
     match Queue.take_opt pending with
     | None -> types
-    | Some name ->
-        let declared = Names.find name types in
-        if declared.holds_function then settle types
+    | Some ((name, i) as position) ->
+        if not (covariant types name i) then settle types
         else begin
-          List.iter
-            (fun owner -> Queue.add owner pending)
-            (Hashtbl.find_all mentioned_by name);
-          settle (Names.add name { declared with holds_function = true } types)
+          List.iter require (Hashtbl.find_all users position);
+          let decl = Names.find name types in
+          settle
+            (Names.add name { decl with invariant = i :: decl.invariant } types)
         end
   in
   settle types
@@ -6020,7 +6029,7 @@ let declare_types ~variables:supply ~modules ~groups ~(types : declared Names.t)
                   constructor.name.node)
                 decl.constructors;
             defined_at = Some name.location;
-            holds_function = false;
+            invariant = [];
             no_equality = None;
             from_module = None;
             sealed = false;
@@ -6261,7 +6270,7 @@ let declare_types ~variables:supply ~modules ~groups ~(types : declared Names.t)
         | _ -> types)
       types declarations
   in
-  (functions_held ~own types constructors, constructors)
+  (variances ~own types constructors, constructors)
 
 (* The modules that a file imports, by their own names and not by the ones
    the file calls them. *)
@@ -6638,7 +6647,7 @@ let open_imports ?example_of ~occurrences ~standard
                       | Some By_default -> None
                       | None -> Some imported.imported_at)
                   | None -> declared.defined_at);
-                holds_function = declared.holds_function;
+                invariant = declared.invariant;
                 no_equality =
                   Option.map
                     (rename_obstacle view (constructor_name interface))
@@ -7531,9 +7540,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       core = Core.create ();
       evidence = Evidence.create ();
       enclosing = [];
-      effects =
-        Effects.create ~variables ~covariant:(fun name _ ->
-            not (Names.find name types).holds_function);
+      effects = Effects.create ~variables ~covariant:(covariant types);
       invocation = pure;
       example_equalities = ref [];
       names = opened.names;
@@ -7764,6 +7771,7 @@ type constructor_declaration = {
 type type_declaration = {
   name : string;
   parameters : string list;
+  invariant_parameters : string list;
   constructors : constructor_declaration list;
   declared_at : Location.t;
 }
@@ -8337,12 +8345,14 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
   let type_declarations =
     List.map
       (fun (decl : Ast.type_decl) ->
+        let declared = Names.find decl.name.node env.types in
         {
           name = decl.name.node;
-          parameters =
-            List.map
-              (fun (param : string Ast.located) -> param.node)
-              decl.params;
+          parameters = declared.parameters;
+          invariant_parameters =
+            List.filteri
+              (fun i _ -> List.mem i declared.invariant)
+              declared.parameters;
           constructors =
             List.map
               (fun (constructor : Ast.constructor_decl) ->
@@ -9043,13 +9053,18 @@ let written_type ~constructors (declaration : type_declaration) =
             (fun field ty -> Printf.sprintf "%s : %s" field ty)
             fields types)
   in
-  match declaration.constructors with
-  | _ when not constructors -> Printf.sprintf "type %s" name
-  | [ only ] -> Printf.sprintf "type %s = %s" name (written only)
-  | several ->
-      String.concat "\n"
-        (Printf.sprintf "type %s =" name
-        :: List.map (fun each -> "  | " ^ written each) several)
+  let signature =
+    match declaration.constructors with
+    | _ when not constructors -> Printf.sprintf "type %s" name
+    | [ only ] -> Printf.sprintf "type %s = %s" name (written only)
+    | several ->
+        String.concat "\n"
+          (Printf.sprintf "type %s =" name
+          :: List.map (fun each -> "  | " ^ written each) several)
+  in
+  match declaration.invariant_parameters with
+  | [] -> signature
+  | parameters -> signature ^ "\n# invariant: " ^ String.concat ", " parameters
 
 let where constraints bounds =
   let need (variable, need) =

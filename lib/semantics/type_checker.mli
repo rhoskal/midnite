@@ -225,6 +225,9 @@ type constructor_declaration = {
 type type_declaration = {
   name : string;
   parameters : string list;  (** The type variables it takes. *)
+  invariant_parameters : string list;
+      (** For these arguments, callback requirements must fit both ways, even
+          when the constructors are hidden. *)
   constructors : constructor_declaration list;
       (** In the order they are declared. *)
   declared_at : Location.t;

@@ -134,6 +134,25 @@ clock. A trial that kept directional relationships even between abstract
 types avoided this, but required richer signatures for ordinary library
 helpers. That is the precision we gave up to avoid general subtyping.
 
+## Which type arguments can widen?
+
+`Key<job>` can store a job and an unrelated `() -> Int` cache. Making
+`job` invariant just because the key now stores a function breaks a
+[client](../test/equality.t/callbacks.nite) comparing jobs with different
+callback allowances. Treating *all* parameters as covariant lets a
+`Consumer<() -> Int>` masquerade as a `Consumer<() uses Time -> Int>`.
+It could then call a clock without a handler.
+
+Follow each parameter through the fields. A function input reverses the
+direction, a result preserves it. A parameter reached in the reverse
+direction needs both ways: we don't offer a separate contravariant mode
+for named types. Passing through such a position in another named type
+also needs both ways. Propagate that fact until no more positions change.
+At most one change per parameter is possible, even for types that swap
+parameters when they recur. These positions, not the private fields, are
+part of an opaque type's contract. Making a parameter invariant can break
+clients, whether or not the type implements `Eq`.
+
 ## Handlers, jobs and lifetimes
 
 **Why not pass the state in the result type?** A translation returning

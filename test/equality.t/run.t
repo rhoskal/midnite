@@ -127,3 +127,15 @@ comparison mustn't demand that the right action fits the *left* allowance.
 
   $ midnite run callbacks.nite
   [True, True, True, True, True, True, True]
+
+An unrelated private callback mustn't make the type argument invariant.
+The same client still works, with the same public interface.
+
+  $ mkdir cached
+  $ cp callbacks.nite cached/
+  $ sed -e 's/item : a)/item : a, cache : () -> Int)/' -e 's/Key(item)$/Key(item, cache = fn () -> 1 div 0)/' Key.nite > cached/Key.nite
+  $ midnite run cached/callbacks.nite
+  [True, True, True, True, True, True, True]
+  $ midnite docs --format=markdown -o before Key.nite > /dev/null
+  $ midnite docs --format=markdown -o after cached/Key.nite > /dev/null
+  $ cmp before/Key.md after/Key.md

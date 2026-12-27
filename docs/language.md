@@ -1446,8 +1446,11 @@ but every call of its answer needs a clock. `main` stores an operation;
   returns an `Int`; `now` doesn't fit `() -> Int`. The direction reverses
   for function parameters: a function requiring a pure callback can't
   replace one accepting `now`. Lists and pairs preserve the direction.
-  If a type is declared to hold a function, its type arguments must fit
-  both ways.
+- For declared types, Midnite checks each type parameter separately. In
+  `type Reader<a, b> = Reader((a) -> b)`, `b` can widen as in a list. The
+  callback takes `a`, so that argument must fit **both ways**. `midnite check`
+  and the reference mark it `# invariant: a`, even if the constructor is
+  private. Storing an unrelated `() -> Int` doesn't affect either parameter.
 
 ### Effect variables
 

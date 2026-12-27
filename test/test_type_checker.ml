@@ -4300,6 +4300,44 @@ main = 0|}
 fun test(c) = let Consumer(k) = c in k(now)
 main = 0|}
                ));
+          test_case "a stored result can widen even if a sibling is consumed"
+            `Quick
+            (accepts "Int"
+               (clock
+              ^ {|type Reader<a,b> = Reader((a) -> b)
+x : Reader<Int, () -> Int> = Reader(fn (n) -> fn () -> n)
+y : Reader<Int, () uses Time -> Int> = x
+main = 1|}
+               ));
+          test_case "a stored result accepts an output union" `Quick
+            (accepts "Int"
+               {|type Thunk<a> = Thunk(() -> a)
+fun pack(x : () uses e -> Int, y : () uses h -> Int) : Thunk<() uses e, h -> Int> =
+  Thunk(fn () -> if True then x else y)
+main = 1|});
+          test_case "two arrow reversals preserve the original direction" `Quick
+            (accepts "Int"
+               (clock
+              ^ {|type Relay<a> = Relay(((a) -> Int) -> Int)
+x : Relay<() -> Int> = Relay(fn (_) -> 1)
+y : Relay<() uses Time -> Int> = x
+main = 1|}
+               ));
+          test_case "propagate invariance through a mutually recursive swap"
+            `Quick
+            (files_have_reference
+               (Some
+                  [
+                    "type Turn<a, b, c>\n# invariant: a, b";
+                    "type Back<x, y, z>\n# invariant: x, y";
+                  ])
+               [
+                 ( "Turns.nite",
+                   {|module Turns exposing (Turn, Back)
+type Turn<a,b,c> = Stop((b) -> c) | More(Back<b,a,c>)
+type Back<x,y,z> = Back(List<Turn<x,y,z>>)|}
+                 );
+               ]);
           test_case "a comparison doesn't pass one operand to the other" `Quick
             (has_signature "alike?"
                "fun alike?(x : Marked<() uses e -> Int, Int>, y : Marked<() \
@@ -5684,6 +5722,28 @@ fun test(c) = let Consumer(k) = c in k(now)
 fun pure(k : () -> Int) = k()
 main = test(Consumer(pure))|}
                ));
+          test_case
+            "a hidden consumer still prevents widening through another type"
+            `Quick
+            (files_reject
+               "main.nite:6:36: this needs `Time`, which the signature does \
+                not allow"
+               [
+                 ( "Sinks.nite",
+                   {|module Sinks exposing (Sink, store, send)
+type Sink<a> = Sink(run : (a) -> Int)
+fun store(run) = Sink(run)
+fun send(s, x) = s.run(x)|}
+                 );
+                 ( "main.nite",
+                   "import Sinks as S\n" ^ clock
+                   ^ {|type Box<a> = Box(sink : S.Sink<a>)
+fun demand(f : () -> Int) = f()
+pure = Box(sink = S.store(demand))
+timed : Box<() uses Time -> Int> = pure
+main = S.send(timed.sink, now)|}
+                 );
+               ]);
           test_case "a variable is not permission to use a concrete group"
             `Quick
             (rejects "2:27: this call needs `Time`"
@@ -6709,7 +6769,8 @@ main = outer(Box(step = fn () -> 1))|}
                  \  | Circle(radius : Float)\n\
                  \  | Square(Float)\n\
                  \  | Dot";
-                 "type Box<a> = Box(value : a, show : (a) -> String)";
+                 "type Box<a> = Box(value : a, show : (a) -> String)\n\
+                  # invariant: a";
                  "main : Int";
                ]
                (point_type
