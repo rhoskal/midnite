@@ -394,6 +394,7 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Int.Wide.product", wide Multiply);
     ("Int.Wide.quotient", js_binary Divide);
     ("Int.Wide.remainder", js_binary Remainder);
+    ("Int.Wide.common", runtime Wide_gcd);
     ("Char.to_int", convert "BigInt");
     ( "Char.to_string",
       fun _ arguments ->

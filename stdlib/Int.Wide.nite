@@ -303,10 +303,12 @@ foreign fun remainder(left : Wide, right : Wide) : Wide
 ## Int.Wide.gcd(Int.Wide.from_int(-24), Int.Wide.from_int(18)) == Int.Wide.from_int(6)
 ## ```
 fun gcd(left : Wide, right : Wide) : Wide =
-    if right == zero then
-        abs(left)
-    else
-        gcd(right, remainder(left, right))
+    abs(left)
+    |> common(abs(right))
+
+
+# Both arguments are nonnegative. Backends can batch Euclidean steps.
+foreign fun common(left : Wide, right : Wide) : Wide
 
 
 ## Divide by a signed, nonzero integer and round once to a whole number.
