@@ -264,6 +264,12 @@ let binary context (op : Ast.binary_op) left right =
    rather than called by name. *)
 let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
   let convert name _ arguments = Js.Call (Js.Ident name, arguments) in
+  let arithmetic op context = function
+    | [ left; right ] ->
+        Js.Call
+          (helper context Runtime.Int_result, [ Js.Binary (op, left, right) ])
+    | _ -> invalid_arg "Codegen: a binary Int operation takes two arguments"
+  in
   (* A [bigint] has as many copies of the sign bit on the left as it needs.
      Combining two signed 64-bit values or inverting one still fits. *)
   let bitwise op _ = function
@@ -341,6 +347,11 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Bitwise.shift_right", shift (fun n by -> Js.Binary (ShiftRight, n, by)));
     ( "Bitwise.shift_right_logical",
       shift (fun n by -> signed (Js.Binary (ShiftRight, unsigned n, by))) );
+    ("Int.checked_add", arithmetic Add);
+    ("Int.checked_subtract", arithmetic Subtract);
+    ("Int.checked_multiply", arithmetic Multiply);
+    ("Int.checked_sum", runtime Int_sum);
+    ("Int.divide_product", runtime Divide_product);
     ("Int.to_float", convert "Number");
     ("Int.to_string", convert "String");
     (* [Int.to_char] checks the scalar value before calling [as_char]. *)

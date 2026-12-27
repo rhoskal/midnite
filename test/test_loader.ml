@@ -140,16 +140,17 @@ let test_library_comes_first () =
   check (list string) "files"
     [
       "midnite/Option.nite=Option";
+      "midnite/Pair.nite=Pair";
+      "midnite/Result.nite=Result";
+      "midnite/Rounding.nite=Rounding";
       "midnite/Int.nite=Int";
       "midnite/Float.nite=Float";
       "midnite/Char.nite=Char";
       "midnite/Function.nite=Function";
       "midnite/Order.nite=Order";
-      "midnite/Pair.nite=Pair";
       "midnite/List.nite=List";
       "midnite/String.nite=String";
       "midnite/Bytes.nite=Bytes";
-      "midnite/Result.nite=Result";
       "midnite/Unit.nite=Unit";
       "Shape.nite=Shape";
       "main.nite";
@@ -157,7 +158,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    (List.init 12 (fun _ -> true) @ [ false; false ])
+    (List.init 13 (fun _ -> true) @ [ false; false ])
     (List.map
        (fun (file : Loader.file) -> file.origin = Standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -236,7 +237,14 @@ let test_library_files_import_what_they_say () =
                 "Pair (Pair(..))";
               ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
-          | Some ("Int" | "Bytes") -> [ "Option (Option(..))" ]
+          | Some "Int" ->
+              [
+                "Option (Option(..))";
+                "Pair (Pair(..))";
+                "Result (Result(..))";
+                "Rounding";
+              ]
+          | Some "Bytes" -> [ "Option (Option(..))" ]
           | _ -> [])
           (imports_of file.path files))
     files
@@ -317,7 +325,16 @@ let test_library_declares_foreign_functions () =
       file.program.foreign
   in
   check (list string) "Int"
-    [ "to_float"; "to_string"; "as_char" ]
+    [
+      "checked_add";
+      "checked_subtract";
+      "checked_multiply";
+      "checked_sum";
+      "divide_product";
+      "to_float";
+      "to_string";
+      "as_char";
+    ]
     (foreign "Int");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"

@@ -333,8 +333,13 @@ changes. The same applies to generated provider names.
 
 ## Portable values
 
-- Check [every `Int` intermediate](language.md#numbers) against the signed
-  64-bit range, even when a later operation would bring it back in range.
+- Check [each `Int` operator](language.md#numbers) against the signed 64-bit
+  range, even when a later operation would bring it back in range. A call
+  to `Int.checked_sum` or `Int.mul_div` is one operation. Don't reject a
+  partial sum or narrow the product before division. The product of two
+  `Int`s fits in a signed 128-bit temporary. Keep the remainder even on
+  quotient overflow: if the remainder is nonzero, `Rounding.Exact` reports
+  `Inexact` first.
   See [integer limits](../test/cli.t/integer_limits.mjs).
 - Aim for binary64 `Float`. Specify rounding, powers and printing where
   differences matter; binary64 alone doesn't settle them. An ordering tie

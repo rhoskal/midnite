@@ -150,6 +150,7 @@ The reference of the standard library comes out of the compiler.
   Order.md
   Pair.md
   Result.md
+  Rounding.md
   Set.md
   String.md
   Task.md
@@ -329,19 +330,19 @@ what it holds. `midnite docs` checks each one as a file that imports the
 module would, so a call that the function no longer takes gets into no
 reference. `midnite test` runs them, and no other command reads one.
 
-  $ midnite check documented/Rounding.nite
+  $ midnite check documented/Dial.nite
   fun nearest(degrees : Float, ~step : Int) : Int
-  $ midnite docs documented/Rounding.nite -o reference/rounding
-  documented/Rounding.nite:8:27: error: the argument `step` of `Rounding.nearest` is passed by name
+  $ midnite docs documented/Dial.nite -o reference/dial
+  documented/Dial.nite:8:23: error: the argument `step` of `Dial.nearest` is passed by name
   
-   8 | ## Rounding.nearest(23.0, 5) == 25
-     |                           ^
+   8 | ## Dial.nearest(23.0, 5) == 25
+     |                       ^
   
   hint: write `~step = …`
   
-  midnite: could not compile documented/Rounding.nite
+  midnite: could not compile documented/Dial.nite
   [123]
-  $ test -e reference/rounding
+  $ test -e reference/dial
   [1]
 
 An example is `True`, so one that is not a `Bool` says nothing.
@@ -478,7 +479,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 418 examples of the standard library are `True`
+  The 450 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

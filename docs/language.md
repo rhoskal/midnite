@@ -365,7 +365,7 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 ### Numbers
 
 An `Int` is a signed 64-bit integer from `-9223372036854775808` to
-`9223372036854775807`. **Every intermediate answer must fit.**
+`9223372036854775807`. **The result of each operator must fit.**
 `9223372036854775807 + 1 - 1` [stops](#failures-at-run-time) at the addition.
 Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
 `False`.
@@ -390,6 +390,24 @@ can lose precision. To convert back, choose [`Float.round`](library/Float.md)
 (halves away from zero), `floor`, `ceiling` or `truncate`. The rounded
 result must fit. On JavaScript the largest `Int` rounds to 2^63 as a
 `Float`, so it won't convert back.
+
+### Recoverable integer arithmetic
+
+For arithmetic that can fail on input from a user or a request, use the
+[`Int.checked_` functions](library/Int.md). `Int.checked_add(Int.max_value, 1)`
+gives `Err(Int.Overflow)` instead of stopping the program. The arguments
+still run first: `Int.checked_add(n * price, fee)` won't catch an overflow
+in `n * price`. Use `Int.checked_multiply` for that step too.
+
+When only the final answer needs to fit, ask for it directly:
+
+- `Int.checked_sum([Int.max_value, 1, -1])` gives `Ok(Int.max_value)`.
+- `Int.mul_div(n, ~times = 3, ~over = 4, ~rounding = Rounding.NearestEven)`
+  rounds three quarters of `n` once, even if `n * 3` would overflow. Write
+  `import Rounding` to choose a [rule](library/Rounding.md), including
+  `Rounding.Exact` to refuse fractions. To keep the remainder instead,
+  `Int.product_parts` gives a quotient rounded towards zero, a signed
+  remainder and the divisor.
 
 ### Reading a number
 
@@ -1843,7 +1861,9 @@ is needed.
   a 500 and a diagnostic on standard error. A [runtime failure](#failures-at-run-time)
   such as division by zero in a single request instead cancels the other
   requests and stops the whole command after cleanup. It isn't a 500 or an
-  `Err` from `serve`.
+  `Err` from `serve`. For a divisor from a request, use
+  [`Int.checked_div`](#recoverable-integer-arithmetic) and turn the `Err`
+  into a response.
 - **Share state deliberately.** Install a [stateful handler](#handlers-in-jobs)
   around `serve` to share it across requests. Keep each turn short. A lost
   connection or application deadline cancels the job, not a completed change.
@@ -2206,7 +2226,7 @@ before any examples.
 
 Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 
-- integer overflow, including negating the smallest `Int`;
+- overflow in an integer operator, including negating the smallest `Int`;
 - `div` or `mod` by zero, or `^` with a negative exponent;
 - a shift count outside `0` through `63`;
 - conversion to `Int` of a non-finite `Float` or a result outside the range.

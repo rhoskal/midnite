@@ -16,9 +16,25 @@ fun cookies() =
     Http.with_header(first, ~name = "Set-Cookie", ~value = "b=2")
 
 
+fun milliseconds(text) =
+    match String.to_int(text) with
+    | None -> Http.Response(..Http.ok("expected seconds"), status = Http.BadRequest)
+    | Some(seconds) ->
+        match Int.checked_multiply(seconds, 1_000) with
+        | Ok(ms) -> Http.ok(Int.to_string(ms))
+        | Err(_) ->
+            Http.Response(
+                ..Http.ok("duration out of range"),
+                status = Http.UnprocessableContent
+            )
+        end
+    end
+
+
 fun respond(request : Http.Request) =
     match request.path with
     | ["echo"] -> Http.ok(request.body)
+    | ["milliseconds", seconds] -> milliseconds(seconds)
     | ["headers"] ->
         Http.values(request.headers, ~name = "X-Note")
             ++ Http.values(request.headers, ~name = "Cookie")
