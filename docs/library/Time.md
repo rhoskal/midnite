@@ -21,6 +21,7 @@ type Error =
   | InvalidFormat
   | InvalidTime
   | UnsupportedPrecision
+# derives Eq
 ```
 
 Why a time couldn't be made.

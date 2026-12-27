@@ -45,6 +45,7 @@ type Error =
   | InvalidMonth
   | InvalidDay
   | OutOfRange
+# derives Eq
 ```
 
 Why a date couldn't be made.

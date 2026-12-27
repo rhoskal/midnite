@@ -121,7 +121,10 @@ let test_pages () =
       ( "Shape",
         Some "Shapes, and how large they are.",
         [
-          ( "type Shape =\n  | Circle(radius : Float)\n  | Square(Float)",
+          ( "type Shape =\n\
+            \  | Circle(radius : Float)\n\
+            \  | Square(Float)\n\
+             # derives Eq",
             Some "A shape: a `Circle` or a `Square`." );
           ("type Id", None);
           ("type Box<a>", Some "Something in a box.");
@@ -258,7 +261,7 @@ let test_library_pages () =
       ( "Bool",
         Some "One thing.",
         [
-          ("type Flag = Flag", None);
+          ("type Flag = Flag\n# derives Eq", None);
           ("fun twice(n : Int) : Int", Some "Twice a number.");
           ( "fun same?(a : t, b : t) : Bool where t : Eq",
             Some "Whether two are the same." );
@@ -380,6 +383,7 @@ let test_markdown_page () =
      type Shape =\n\
     \  | Circle(radius : Float)\n\
     \  | Square(Float)\n\
+     # derives Eq\n\
      ```\n\n\
      A shape: a `Circle` or a `Square`.\n\n\
      ## `Id`\n\n\
@@ -540,7 +544,8 @@ let test_html_page () =
   has "a type with more than one constructor, each on its line" html
     "<pre class=\"declaration\"><code>type Shape =\n\
     \  | Circle(radius : Float)\n\
-    \  | Square(Float)</code></pre>";
+    \  | Square(Float)\n\
+     # derives Eq</code></pre>";
   has "a name of the module between backticks is a link" html
     "See <a href=\"#largest\"><code>largest</code></a> and <a \
      href=\"#unit\"><code>Shape.unit</code></a>.";

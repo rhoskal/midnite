@@ -35,6 +35,7 @@ type HeaderError =
   | InvalidValue
   | RepeatedHeader
   | ManagedHeader
+# derives Eq
 ```
 
 An invalid field name or value, a repeated singleton, or a field that
@@ -71,6 +72,7 @@ type Method =
   | Delete
   | Options
   | Other(String)
+# derives Eq
 ```
 
 A request method. Names are case-sensitive. A particular server may
@@ -84,6 +86,7 @@ Http.Get /= Http.Head
 
 ```midnite
 type Request = Request(method : Method, path : List<String>, query : List<Pair<String, Option<String>>>, headers : Headers, body : String)
+# derives Eq
 ```
 
 A complete request. Path segments and query pairs are already decoded.
@@ -98,6 +101,7 @@ Http.request(~method = Http.Get, ~path = ["items", "12"]).path == ["items", "12"
 
 ```midnite
 type Response = Response(status : Status, headers : Headers, body : String)
+# derives Eq
 ```
 
 A complete answer. The server computes the length in bytes. It doesn't
@@ -140,6 +144,7 @@ type Status =
   | BadGateway
   | ServiceUnavailable
   | GatewayTimeout
+# derives Eq
 ```
 
 Final response statuses. Use `Success` for 200; `Ok` is a result.
@@ -154,6 +159,7 @@ Http.ok("Hi").status == Http.Success
 type TargetError =
   | InvalidTarget
   | TargetTooLong
+# derives Eq
 ```
 
 An unsafe or malformed target, or one beyond the decoding limits.

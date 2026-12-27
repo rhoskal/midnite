@@ -38,6 +38,7 @@ Json.parse("1E+400") |> Result.map(Json.to_string) == Ok("1E+400")
 
 ```midnite
 type Error = Error(line : Int, column : Int, message : String)
+# derives Eq
 ```
 
 Where and why parsing failed. Lines and columns count from one.
@@ -59,6 +60,7 @@ type Value =
   | Text(String)
   | Array(List<Value>)
   | Object(List<Pair<String, Value>>)
+# derives Eq
 ```
 
 A JSON value. An object keeps its members in order, including repeated

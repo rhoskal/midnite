@@ -17,6 +17,7 @@ A function that has one way to have no answer gives back an `Option`, as
 type Option<a> =
   | Some(a)
   | None
+# derives Eq where a : Eq
 ```
 
 A value that may not be there: `Some` with the value, or `None`.

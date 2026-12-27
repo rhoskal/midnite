@@ -50,6 +50,7 @@ handle Cli.arguments() with
 type Exit =
   | Success
   | Failure(String)
+# derives Eq
 ```
 
 What the command should report when it finishes.

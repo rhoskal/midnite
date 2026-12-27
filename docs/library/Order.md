@@ -60,6 +60,7 @@ type Order =
   | Less
   | Equal
   | Greater
+# derives Eq
 ```
 
 The left value comes first, the two tie, or the right value comes first.

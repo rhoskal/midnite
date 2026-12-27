@@ -71,6 +71,7 @@ handle File.create("notes", ~contents = "first") with saved = None
 type CreateError =
   | AlreadyExists(String)
   | CannotCreate(Error)
+# derives Eq
 ```
 
 Why `create` or `publish` failed, with the path as given to it.
@@ -95,6 +96,7 @@ type Error =
   | InvalidUtf8(String)
   | ReadFailed(String)
   | WriteFailed(String)
+# derives Eq
 ```
 
 Why an operation failed, with the path as given to it.
@@ -156,6 +158,7 @@ handle File.kind("image.png") with
 type Kind =
   | Regular
   | Directory
+# derives Eq
 ```
 
 A regular file or a directory. A regular file can contain binary data.

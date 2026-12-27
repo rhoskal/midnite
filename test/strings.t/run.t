@@ -6,6 +6,7 @@ prints one the way it is written, also when it is all there is to print, and
   Report(codes = [44, 39, 128512], chars = ['a', 'é', '\n', '\t', '\'', '\\', '"', '\u{7}', '😀'], made = [Some('a'), Some('é'), None, None, None], text = "a!😀", same = True)
   $ midnite check library/chars.nite
   type Report = Report(codes : List<Int>, chars : List<Char>, made : List<Option<Char>>, text : String, same : Bool)
+  # derives Eq
   comma : Char
   quote : Char
   smile : Char
@@ -232,6 +233,7 @@ Read scores line by line and print a table, keeping the invalid entries.
   not an entry: Lin: x
   $ midnite check library/entries.nite
   type Entry = Entry(name : String, score : Int)
+  # derives Eq
   fun parse(line : String) : Option<Entry>
   fun row(entry : Entry) : String
   fun show(line : String) : String

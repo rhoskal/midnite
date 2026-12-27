@@ -14,6 +14,7 @@ them. Every file has `Pair` without an import.
 
 ```midnite
 type Pair<a, b> = Pair(a, b)
+# derives Eq where a : Eq, b : Eq
 ```
 
 Two values, side by side.

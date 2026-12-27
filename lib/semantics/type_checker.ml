@@ -7768,10 +7768,15 @@ type constructor_declaration = {
   arguments : ty list;
 }
 
+type equality =
+  | Derived of (string * Types.need) list
+  | Implemented of Ast.implementation
+
 type type_declaration = {
   name : string;
   parameters : string list;
   invariant_parameters : string list;
+  equality : equality option;
   constructors : constructor_declaration list;
   declared_at : Location.t;
 }
@@ -8013,16 +8018,8 @@ let imported_by (env : env) (imports : Ast.import list) : import list =
 (* Every declared type of a program as a file would write it: the ones it
    declares itself, [type_declarations], and the ones of the modules checked
    before it, [interfaces]. [env] is what checking the file left. *)
-let printed_types ?(local = []) ~(interfaces : interface Names.t) (env : env)
+let printed_types ~(interfaces : interface Names.t) (env : env)
     (type_declarations : type_declaration list) : printed_type list =
-  let custom =
-    List.fold_left
-      (fun names ((decl : Ast.implementation), (i : Evidence.instance)) ->
-        if i.need = Eq && Option.is_some decl.provider then
-          Name_set.add i.head names
-        else names)
-      Name_set.empty local
-  in
   let by_module = by_module env.modules.imports in
   let view = view by_module in
   let of_this_file =
@@ -8031,8 +8028,9 @@ let printed_types ?(local = []) ~(interfaces : interface Names.t) (env : env)
         {
           written = declaration.name;
           test_display =
-            (if Name_set.mem declaration.name custom then As_a_whole
-             else By_parts);
+            (match declaration.equality with
+            | Some (Implemented { provider = Some _; _ }) -> As_a_whole
+            | _ -> By_parts);
           type_parameters = declaration.parameters;
           built_by =
             List.map
@@ -8342,6 +8340,21 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
   let types =
     List.map (fun (name, (ty, show)) -> (name, export_as show ty)) signatures
   in
+  let written =
+    List.fold_left
+      (fun all (decl, (i : Evidence.instance)) ->
+        if i.need = Eq then Names.add i.head decl all else all)
+      Names.empty local
+  in
+  let equality name parameters =
+    match Names.find_opt name written with
+    | Some decl -> Some (Implemented decl)
+    | None ->
+        let derived (rule : Evidence.instance) =
+          Derived (Evidence.inputs rule parameters)
+        in
+        Option.map derived (Evidence.find env.instances Eq name)
+  in
   let type_declarations =
     List.map
       (fun (decl : Ast.type_decl) ->
@@ -8349,6 +8362,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
         {
           name = decl.name.node;
           parameters = declared.parameters;
+          equality = equality decl.name.node declared.parameters;
           invariant_parameters =
             List.filteri
               (fun i _ -> List.mem i declared.invariant)
@@ -8578,7 +8592,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
           (Option.get program.header)
       else []
     in
-    (action, printed_types ~local ~interfaces env type_declarations, tests)
+    (action, printed_types ~interfaces env type_declarations, tests)
   in
   ( {
       syntax = Some program;
@@ -9036,7 +9050,7 @@ let applied name arguments =
 (* A type declaration, whole or without what follows its name. One with a
    single constructor is a line. One with more has a line for each below its
    own, with the [|] that starts it, which is how a file is laid out. *)
-let written_type ~constructors (declaration : type_declaration) =
+let type_signature ~constructors (declaration : type_declaration) =
   let name =
     match declaration.parameters with
     | [] -> declaration.name
@@ -9076,6 +9090,12 @@ let where constraints bounds =
   match List.map need constraints @ List.map fits bounds with
   | [] -> ""
   | clauses -> " where " ^ String.concat ", " clauses
+
+let written_type ~constructors (declaration : type_declaration) =
+  let signature = type_signature ~constructors declaration in
+  match declaration.equality with
+  | Some (Derived needs) -> signature ^ "\n# derives Eq" ^ where needs []
+  | Some (Implemented _) | None -> signature
 
 let parameter_signature (param : Ast.param) ty =
   Printf.sprintf "%s%s : %s"
@@ -9232,7 +9252,14 @@ let declarations (checked : checked) =
     (written_declarations checked)
   @ List.map
       (fun (decl : type_declaration) ->
-        documented checked decl.name (written_type ~constructors:true decl))
+        let signature = written_type ~constructors:true decl in
+        let local =
+          match decl.equality with
+          | Some (Implemented impl) ->
+              signature ^ "\n" ^ written_implementation impl
+          | _ -> signature
+        in
+        documented checked decl.name local)
       checked.type_declarations
 
 let reference (checked : checked) =

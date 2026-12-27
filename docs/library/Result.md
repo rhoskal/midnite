@@ -17,6 +17,7 @@ has `Result`, `Ok` and `Err` without an import.
 type Result<value, error> =
   | Ok(value)
   | Err(error)
+# derives Eq where value : Eq, error : Eq
 ```
 
 What an operation that can fail gives back: `Ok` with its value, or `Err`

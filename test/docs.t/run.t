@@ -8,6 +8,7 @@ value. It changes neither the answer nor the signatures.
   type Temperature =
     | Celsius(Float)
     | Fahrenheit(Float)
+  # derives Eq
   freezing : Temperature
   fun to_celsius(temperature : Temperature) : Temperature
   fun scale(degrees : Float) : Float
@@ -176,6 +177,7 @@ The reference of the standard library comes out of the compiler.
   
   ```midnite
   type Pair<a, b> = Pair(a, b)
+  # derives Eq where a : Eq, b : Eq
   ```
   
   Two values, side by side.

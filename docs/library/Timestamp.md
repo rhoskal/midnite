@@ -29,6 +29,7 @@ type Error =
   | InvalidOffset
   | OutOfRange
   | InexactMilliseconds
+# derives Eq
 ```
 
 Why a timestamp couldn't be read or converted.

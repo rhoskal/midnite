@@ -24,6 +24,7 @@ type Error =
   | UnknownZone(String)
   | OutsideCoverage
   | InvalidRules
+# derives Eq
 ```
 
 Why a lookup or conversion failed.
@@ -42,6 +43,7 @@ TimeZone.lookup("Mars/Olympus", ~rules = Tzdb.v2026f)
 
 ```midnite
 type Local = Local(date : Date, time : Time, offset_seconds : Int)
+# derives Eq
 ```
 
 The date and time shown at an instant, and the offset in seconds
@@ -67,6 +69,7 @@ type Resolution =
   | Gap
   | Unique(Timestamp)
   | Ambiguous(Timestamp, Timestamp)
+# derives Eq
 ```
 
 The possible instants for a local date and time.

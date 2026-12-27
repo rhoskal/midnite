@@ -39,7 +39,7 @@ val add : instances -> instance -> instances
 val find : instances -> Types.need -> string -> instance option
 (** The implementation for a constraint and type constructor, if present. *)
 
-val inputs : instance -> Types.t list -> (Types.t * Types.need) list
+val inputs : instance -> 'a list -> ('a * Types.need) list
 (** Apply the prerequisites to the actual arguments of the type, in order. *)
 
 val requirements : instances -> Types.requirements

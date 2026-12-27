@@ -35,6 +35,7 @@ type Error =
   | Expected(String)
   | Field(String, Error)
   | Element(Int, Error)
+# derives Eq
 ```
 
 A syntax failure carries a source location. A reader failure says what

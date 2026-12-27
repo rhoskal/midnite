@@ -18,6 +18,14 @@ Intervals need an order even to test equality. The client imports neither
 provider. Its rows contain functions. The derived implementation agrees
 with the written one, including through a generic call after a suspension.
 
+  $ midnite check Filter.nite | grep '^#'
+  # invariant: row
+  # derives Eq where value : Comparable
+  $ midnite docs --format=markdown -o api Filter.nite > /dev/null
+  $ grep '^# ' api/Filter.md
+  # Filter
+  # invariant: row
+  # derives Eq where value : Comparable
   $ midnite check client.nite
   fun check(low : Int, high : Int, row : Pair<Int, a>) : List<Bool>
   fun again?(x : Filter<a, b>, y : Filter<a, b>, pause : () uses e -> Unit) uses e : Bool where b : Comparable
@@ -45,6 +53,12 @@ version never has to see either field or its prerequisites' providers.
   >   List.contains?([Filter.first(lo, hi)], ~element = Filter.first(hi, lo))
   > main = [same?(1, 1), same?(2, 1), Filter.first(4, 1) == Filter.first(9, 8)]
   > EOF
+  $ midnite docs --format=markdown -o hidden opaque/Filter.nite > /dev/null
+  $ grep -E '^type |^# |^implement ' hidden/Filter.md
+  # Filter
+  type Filter<row, value>
+  # invariant: row
+  implement Eq for Filter<r, v> where v : Comparable
   $ midnite check opaque/main.nite
   fun same?(lo : a, hi : a) : Bool where a : Comparable
   main : List<Bool>

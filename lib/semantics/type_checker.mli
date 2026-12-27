@@ -222,12 +222,19 @@ type constructor_declaration = {
 }
 (** A constructor of a [type] declaration. *)
 
+type equality =
+  | Derived of (string * need) list
+      (** Inferred prerequisites, possibly none. *)
+  | Implemented of Ast.implementation
+      (** A written promise, with or without a function. *)
+
 type type_declaration = {
   name : string;
   parameters : string list;  (** The type variables it takes. *)
   invariant_parameters : string list;
       (** For these arguments, callback requirements must fit both ways, even
           when the constructors are hidden. *)
+  equality : equality option;  (** The type's equality rule, if any. *)
   constructors : constructor_declaration list;
       (** In the order they are declared. *)
   declared_at : Location.t;
@@ -571,12 +578,12 @@ val signatures : checked -> string list
     ["fun twice(f : (a) uses e -> a, x : a) uses e : a"] for a function,
     ["main : Int"] for a value, and a type declaration whole, with the names of
     the data of a constructor that has them:
-    ["type Point = Point(x : Float, y : Float)"]. A type with more than one
-    constructor takes several lines, one for each constructor below its own, as
-    a file is laid out: ["type Option<a> =\n  | Some(a)\n  | None"]. An effect
-    group gives the signature of each operation on its own line. A constraint
-    shows its one member, and an implementation names its provider. A function
-    that has constraints ends with them:
+    ["type Point = Point(x : Float, y : Float)\n# derives Eq"]. A type with more
+    than one constructor takes one line per constructor. Comments show invariant
+    parameters and the prerequisites of automatically derived equality. An
+    effect group gives the signature of each operation on its own line. A
+    constraint shows its one member, and an implementation names its provider if
+    given. A function that has constraints ends with them:
     ["fun max(a : t, b : t) : t where t : Comparable"]. Bounds on effect
     variables come after any constraints on types, as in
     ["where a : Eq, e fits (Time)"]. A foreign function is not among them. *)

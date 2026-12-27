@@ -18,6 +18,7 @@ Lookups don't read files or consult the host. Using `Date`, `Time` or
 
 ```midnite
 type Period = Period(start : Int, stop : Int, offset_seconds : Int)
+# derives Eq
 ```
 
 A stretch of UTC with one offset.

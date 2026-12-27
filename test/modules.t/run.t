@@ -6,6 +6,7 @@ lists is printed by its own name, and any other with its module in front.
   Report(UserId.UserId(7), [Circle(1.0), Rectangle(2.0, 3.0)], ["a circle", "a rectangle"], 9.0, True)
   $ midnite check geometry/report.nite
   type Report = Report(UserId.UserId, List<Shape>, List<String>, Float, Bool)
+  # derives Eq
   owner : UserId.UserId
   shapes : List<Shape>
   drawing : Drawing.Drawing
@@ -178,6 +179,7 @@ with its module in front.
   Summary(Ok(4), Err("7 is odd"), Some(3.0), None)
   $ midnite check library/halves.nite
   type Summary = Summary(Result<Int, String>, Result<Int, String>, Option<Float>, Option<Float>)
+  # derives Eq
   fun half(n : Int) : Result<Int, String>
   fun first(list : List<a>) : Option<a>
   fun or_zero(result : Result<Int, a>) : Int
@@ -267,6 +269,7 @@ file then writes that one in front of the module's names.
   Report(Some(Circle(1.0)), [3.0, 4.0, 3.0], Geometry.Solid.Cube.Cube(2.0))
   $ midnite check nested/solids.nite
   type Report = Report(Option<Shape>, List<Float>, Geometry.Solid.Cube.Cube)
+  # derives Eq
   box : Geometry.Solid.Cube.Cube
   shapes : List<Shape>
   main : Report

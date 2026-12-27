@@ -92,7 +92,7 @@ await session(async ({ request, notify, publication }) => {
   for (const symbol of [box, constructor, constructor.children[0]]) {
     const item = await hover(0, symbol.selectionRange.start.character);
     assert.deepEqual(item.range, symbol.selectionRange);
-    assert.equal(item.contents.value, "```midnite\ntype Box<t> = Box(value : t)\n```");
+    assert.equal(item.contents.value, "```midnite\ntype Box<t> = Box(value : t)\n# derives Eq where t : Eq\n```");
   }
   assert.equal((await hover(9, 0)).contents.value, "```midnite\nvalue : Int\n```");
   assert.match((await hover(3, 6)).contents.value, /fun show\(item : a\) : String where a : Show\n```\n\nShow a value\./);
@@ -148,7 +148,7 @@ await session(async ({ request, notify }) => {
     "fun wait(span : Span.Span) uses Console.Read, Console.Write, Task.Concurrent, Task.Wait : Cli.Exit");
   const span = open("../testing.t/src/Timer/Span.nite");
   assert.equal(await hover(span, 0, 30), "type Span\nimplement Eq for Span");
-  assert.equal(await hover(span, 2, 5), "type Span = Span(Int)");
+  assert.equal(await hover(span, 2, 5), "type Span = Span(Int)\nimplement Eq for Span");
   assert.equal(await hover(span, 4, 4), "fun seconds(n : Int) : Option<Span>");
   assert.match(await hover(span, 16, 5), /^fun parse\(text : String\) : Option<Span>\n\nA positive duration/);
   const { result: symbols } = await request(id++, "textDocument/documentSymbol", { textDocument: span });

@@ -26,6 +26,7 @@ type Check<a> =
   | Pass
   | Fail(String)
   | Different(actual : a, expected : a)
+# derives Eq where a : Eq
 ```
 
 The result of one test.

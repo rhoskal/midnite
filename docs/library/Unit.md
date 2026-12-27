@@ -12,6 +12,7 @@ succeeds can return a `Result<Unit, error>`.
 
 ```midnite
 type Unit = Unit
+# derives Eq
 ```
 
 The only value of this type is `Unit`.

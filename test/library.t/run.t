@@ -5,6 +5,7 @@ gives an `Option`.
   Report([Pair(4, 0), Pair(16, 1), Pair(36, 2), Pair(64, 3), Pair(100, 4)], Some(2), True)
   $ midnite check library/lists.nite
   type Report = Report(List<Pair<Int, Int>>, Option<Int>, Bool)
+  # derives Eq
   numbers : List<Int>
   fun even?(n : Int) : Bool
   fun squares(list : List<Int>) : List<Int>
@@ -176,6 +177,7 @@ error as well.
   Report([7, 0, 16, 4, -1], [Some("7"), None], [Ok("4"), Err("7 is odd"), Ok("4"), Err("no: 7 is odd")])
   $ midnite check library/options.nite
   type Report = Report(List<Int>, List<Option<String>>, List<Result<String, String>>)
+  # derives Eq
   fun half(n : Int) : Result<Int, String>
   fun or_zero(option : Option<Int>) : Int
   fun explained(result : Result<a, String>) : Result<a, String>
@@ -242,6 +244,7 @@ one constructor.
   Pair("3 even, 4 odd", 25.0)
   $ midnite check library/apart.nite
   type Point = Point(x : Float, y : Float)
+  # derives Eq
   fun even?(n : Int) : Bool
   fun describe(numbers : List<Int>) : String
   fun norm(point : Point) : Float
@@ -286,6 +289,7 @@ The successes can all be different types. The errors cannot.
   type Problem =
     | First
     | Second
+  # derives Eq
   fun pair_results(first : Result<a, b>, second : Result<c, b>) : Result<Pair<a, c>, b>
   fun divide(read : () uses e -> Result<String, a>, divisor : Int, note : (Option<Int>) uses e -> Unit) uses e : Result<Int, a>
   fun count_down(n : Int, step : (Int) uses e -> Result<Unit, a>) uses e : Result<Unit, a>

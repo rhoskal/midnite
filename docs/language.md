@@ -905,6 +905,10 @@ children in a tree. A type exposed with `(..)` can't
 replace structural equality. A private type or a type in a script gets
 structural equality when possible unless you supply its own.
 
+`midnite check`, the module reference and editor hovers show automatic
+equality as a comment below the type, for example `# derives Eq where a : Eq`.
+That's a description, not another declaration to write.
+
 Choose equality for the **value** your type represents. Different internal
 caches shouldn't make two equal values different, and public functions
 shouldn't tell equal values apart. Aim for a terminating, reflexive,
