@@ -14,6 +14,7 @@ module Library.JsonTest exposing
     , negative_indent
     , nested_layout
     , number_spellings_and_repeated_keys
+    , numeral_equality_uses_spelling
     , pretty_round_trip
     , rejects_bad_numbers
     , rejects_bad_strings
@@ -41,6 +42,17 @@ fun number_spellings_and_repeated_keys() =
     Json.parse(source)
     |> Result.map(Json.to_string)
     |> Test.equal(~expected = Ok(compact))
+
+
+fun numeral_equality_uses_spelling() =
+    match Json.parse("[1.0,1.00,1e0, 1.0 ]") with
+    | Ok(Array([Number(first), Number(padded), Number(power), Number(spaced)])) ->
+        [padded, power, spaced]
+        |> List.filter(fn (n : Json.Numeral) -> n == first)
+        |> List.map(Json.spelling)
+        |> Test.equal(~expected = ["1.0"])
+    | _ -> Test.Fail("expected four JSON numbers")
+    end
 
 
 fun round_trip(write) =
