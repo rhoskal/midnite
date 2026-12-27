@@ -1,0 +1,16 @@
+(executable
+ (name matrix)
+ (modules matrix)
+ (libraries common frontend semantics standard_library))
+
+(cram
+ (deps matrix.exe))
+
+(test
+ (name test_recursive)
+ (modules test_recursive)
+ (libraries alcotest common frontend semantics standard_library)
+ (deps
+  ../equality.t/Interval.nite
+  ../equality.t/Key.nite
+  ../equality.t/Projection.nite))
