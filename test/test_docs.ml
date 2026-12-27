@@ -1166,6 +1166,13 @@ fun positive?(x) = F.less?(0.0f64, x)|}
                "an example sees only the default imports and the module that \
                 it documents, `Drawing`"
                another_module);
+          test_case "an example cannot import an indirect constructor" `Quick
+            (examples_hint
+               "an example sees only the default imports and the module that \
+                it documents, `T`"
+               (with_example
+                  "Int.mul_div(4, ~times = 1, ~over = 2, ~rounding = Exact) == \
+                   Ok(2)"));
           test_case "a standard module that is not a default import" `Quick
             (examples_hint
                "an example sees only the default imports and the module that \

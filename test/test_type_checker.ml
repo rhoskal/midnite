@@ -1871,6 +1871,53 @@ let () =
           test_case "suggests from_int for an argument" `Quick
             (hints "convert this Int with `F.from_int(…)`"
                "import Float64 as F\nn = 3\nmain = F.sqrt(n)");
+          test_case "don't suggest a literal that changes the number" `Quick
+            (fun () ->
+              List.iter
+                (fun n ->
+                  hints
+                    ("a Float64 can't represent this Int exactly; to allow \
+                      rounding, use `F.from_int(" ^ n ^ ")`")
+                    ("import Float64 as F\nmain = F.sqrt(" ^ n ^ ")")
+                    ())
+                [
+                  "9007199254740993";
+                  "-9007199254740993";
+                  "18014398509481986";
+                  "9223372036854775807";
+                ]);
+          test_case "rounding a large hexadecimal Int needs an explicit choice"
+            `Quick
+            (hints
+               "a Float64 can't represent this Int exactly; to allow rounding, \
+                use `Float64.from_int(9007199254740993)` after `import \
+                Float64`"
+               "main = [1.0f64, 0x20_0000_0000_0001]");
+          test_case "large but exact integers can still use literals" `Quick
+            (fun () ->
+              List.iter
+                (fun n ->
+                  hints
+                    ("write this number as `" ^ n ^ ".0f64`")
+                    ("import Float64 as F\nmain = F.sqrt(" ^ n ^ ")")
+                    ())
+                [
+                  "9007199254740992";
+                  "9007199254740994";
+                  "-9007199254740994";
+                  "9223372036854774784";
+                  "-9223372036854775808";
+                ]);
+          test_case
+            "a rounding mode needs an import, not a change in visibility" `Quick
+            (hints "write `Rounding.Exact` after `import Rounding`"
+               "main = Int.mul_div(7, ~times = 3, ~over = 2, ~rounding = Exact)");
+          test_case "don't qualify an unknown rounding mode" `Quick
+            (hints
+               "write `import Rounding` to use the constructors of \
+                `Rounding.Mode`"
+               "import Float64 as F\n\
+                main = F.to_int(2.0f64, ~rounding = Unknown)");
           test_case "suggests handling a failed conversion" `Quick
             (hints "use `F.truncate(…)` to drop the fraction and handle `None`"
                "import Float64 as F\nmain : Int = F.divide(7.0f64, 2.0f64)");
@@ -1911,7 +1958,38 @@ let () =
             (hints
                "`a` needs `Comparable`; use `F.compare(x, y)` for numbers or \
                 `F.key(x)` for data identity"
+               "import Float64 as F\n\
+                fun sorted(xs) = List.sort(xs)\n\
+                main = sorted([1.0f64])");
+          test_case "sort wants an ordered key, not a partial comparison" `Quick
+            (hints
+               "`List.sort` needs `Comparable`; use `List.sort_by(xs, F.key)` \
+                for a total order"
                "import Float64 as F\nmain = List.sort([1.0f64])");
+          test_case "a sort on literal input can need an import" `Quick
+            (hints
+               "`sort` needs `Comparable`; use `List.sort_by(xs, Float64.key)` \
+                for a total order after `import Float64`"
+               "import List exposing (sort)\nmain = [1.0f64] |> sort()");
+          test_case "a comparison takes one argument too many for sort_by"
+            `Quick
+            (hints
+               "a sort key takes one value, not two; use `List.sort_by(xs, \
+                F.key)` for a total order"
+               "import Float64 as F\nmain = List.sort_by([1.0f64], F.compare)");
+          test_case "equal can compare a key and show the original values"
+            `Quick
+            (hints
+               "use `T.equal_by(actual, F.key, ~expected)` to compare data \
+                identity"
+               "import Float64 as F\n\
+                import Test as T exposing (equal)\n\
+                main = equal(1.0f64, ~expected = 1.0f64)");
+          test_case "testing a literal can need an import" `Quick
+            (hints
+               "use `Test.equal_by(actual, Float64.key, ~expected)` to compare \
+                data identity after `import Float64`"
+               "import Test\nmain = 1.0f64 |> Test.equal(~expected = 1.0f64)");
         ] );
       ( "Float64",
         [
@@ -14389,6 +14467,18 @@ main = f('a')|});
                   "import Shape exposing (Size)\n\
                    fun keep(size : Size) = size\n\
                    main = keep(Shape.big)"));
+          test_case "indirect hints still keep opaque constructors private"
+            `Quick
+            (files_hint
+               "the constructors of `Shape.Size` are private to `Shape`"
+               [
+                 shape;
+                 ( "Art.nite",
+                   "module Art exposing (draw)\n\
+                    import Shape\n\
+                    fun draw(s : Shape.Size) = s" );
+                 ("main.nite", "import Art\nmain = Art.draw(Small)");
+               ]);
           test_case "its constructors are not listed in a hint" `Quick
             (files_hint
                "`Size` is a type, not a constructor; the constructors of \
@@ -14419,6 +14509,17 @@ main = f('a')|});
         ] );
       ( "types across modules",
         [
+          test_case "a public constructor mentioned only via another module"
+            `Quick
+            (files_hint "write `Shape.Circle` after `import Shape`"
+               [
+                 shape;
+                 ( "Art.nite",
+                   "module Art exposing (draw)\n\
+                    import Shape\n\
+                    fun draw(s : Shape.Shape) = Shape.area(s)" );
+                 ("main.nite", "import Art\nmain = Art.draw(Circle(2))");
+               ]);
           test_case "a type is written with its module" `Quick
             (files_reject
                "main.nite:2:19: argument 1 of `Shape.area` must be a \

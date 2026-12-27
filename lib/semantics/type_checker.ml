@@ -60,6 +60,12 @@ type readable =
   | Several  (** The type has more than one constructor. *)
   | Kept  (** The module of the type does not expose its constructors. *)
 
+type constructor_access =
+  | In_scope
+  | Not_exposed
+  | Unimported of string list
+      (** The public names in the declaring module, for hints only. *)
+
 (* A type that a [type] declaration introduces. [Bool] and [List] are declared
    before the file starts, and the types of the modules that were checked
    before this file are declared in theirs. *)
@@ -77,10 +83,9 @@ type declared = {
   no_equality : obstacle option;
   from_module : string option;
       (** The module that declares it, unless that is this file. *)
-  sealed : bool;
-      (** Whether its constructors are out of this file's reach: the type is
-          another module's, which does not expose them, or which this file does
-          not import. {!field-constructors} is then empty. *)
+  access : constructor_access;
+      (** Only [In_scope] supplies names in {!field-constructors} for matching
+          and coverage. *)
   readable : readable;
 }
 
@@ -103,7 +108,7 @@ let builtin_declarations =
          invariant = [];
          no_equality = None;
          from_module = None;
-         sealed = false;
+         access = In_scope;
          readable = Several;
        }
   |> Names.add "List"
@@ -114,7 +119,7 @@ let builtin_declarations =
          invariant = [];
          no_equality = None;
          from_module = None;
-         sealed = false;
+         access = In_scope;
          readable = Several;
        }
 
@@ -482,11 +487,28 @@ let listed ?(word = "and") names =
   | last :: rest ->
       Printf.sprintf "%s %s %s" (String.concat ", " (List.rev rest)) word last
 
-(* "the constructors of `Shape` are `Circle` and `Rectangle`", or that they
-   are another module's business. *)
-let constructors_of (types : declared Names.t) type_name =
-  match Names.find type_name types with
-  | { sealed = true; from_module = Some module_name; _ } ->
+let example_scope modules documented =
+  if Name_set.mem documented modules.standard then
+    "a standard library example can use only standard modules"
+  else
+    Printf.sprintf
+      "an example sees only the default imports and the module that it \
+       documents, `%s`"
+      documented
+
+(* A signature can mention a type whose module this file hasn't imported.
+   Suggest qualifying the attempted name only if it really is a constructor. *)
+let its_constructors ?tried env type_name =
+  match Names.find type_name env.types with
+  | { access = Unimported names; from_module = Some owner; _ } -> (
+      match (env.modules.example_of, tried) with
+      | Some documented, _ -> example_scope env.modules documented
+      | None, Some name when List.mem name names ->
+          Printf.sprintf "write `%s.%s` after `import %s`" owner name owner
+      | None, _ ->
+          Printf.sprintf "write `import %s` to use the constructors of `%s`"
+            owner type_name)
+  | { access = Not_exposed; from_module = Some module_name; _ } ->
       Printf.sprintf "the constructors of `%s` are private to `%s`" type_name
         module_name
   | { constructors = names; _ } ->
@@ -495,8 +517,6 @@ let constructors_of (types : declared Names.t) type_name =
         type_name
         (if List.length names = 1 then "is" else "are")
         (listed names)
-
-let its_constructors env type_name = constructors_of env.types type_name
 
 (* The first hint there is. More specific hints go first. *)
 let first_hint hints = List.find_map Fun.id hints
@@ -636,13 +656,7 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
               name.name.node
         | None -> (
             match modules.example_of with
-            | Some documented when Name_set.mem documented modules.standard ->
-                "a standard library example can use only standard modules"
-            | Some documented ->
-                Printf.sprintf
-                  "an example sees only the default imports and the module \
-                   that it documents, `%s`"
-                  documented
+            | Some documented -> example_scope modules documented
             | None ->
                 Printf.sprintf
                   "a name of another module needs an import: write `import %s` \
@@ -2170,6 +2184,13 @@ let quotes_hint (expr : Ast.expr) ~expected ~actual =
   | String text, Char, String -> Some (between_single_quotes text)
   | _ -> None
 
+(* A binary64 can keep 53 significant bits. Any bits below those must
+   be zero. Work on signed integers so even [Int64.min_int] is safe. *)
+let rec exact_float64_integer n =
+  let limit = Int64.shift_left 1L 53 in
+  (Int64.neg limit <= n && n <= limit)
+  || (Int64.logand n 1L = 0L && exact_float64_integer (Int64.shift_right n 1))
+
 (* How to convert [expr] explicitly when a related type is needed. *)
 let conversion_hint env (expr : Ast.expr) ~expected ~actual =
   match (resolve expected, resolve actual) with
@@ -2193,9 +2214,21 @@ let conversion_hint env (expr : Ast.expr) ~expected ~actual =
       Some "`Bytes.to_list(…)` gives the bytes as a `List<Int>`"
   | Int, Char -> Some "convert this Char with `Char.to_int(…)`"
   | Float64 _, Int ->
+      let literal n =
+        if exact_float64_integer n then
+          Printf.sprintf "write this number as `%Ld.0f64`" n
+        else
+          float64_hint env.modules (fun f ->
+              Printf.sprintf
+                "a Float64 can't represent this Int exactly; to allow \
+                 rounding, use `%s.from_int(%Ld)`"
+                f n)
+      in
       Some
         (match expr.node with
-        | Int n -> Printf.sprintf "write this number as `%Ld.0f64`" n
+        | Int n -> literal n
+        | Unary (Negate, { node = Int n; _ }) when n >= 0L ->
+            literal (Int64.neg n)
         | _ ->
             float64_hint env.modules (fun f ->
                 Printf.sprintf "convert this Int with `%s.from_int(…)`" f))
@@ -2482,7 +2515,7 @@ let infinite_type (at : Location.t) variable ty =
    or name a constructor the file can't see. *)
 let holder_reason env name constructor inside =
   match (Names.find name env.types, inside) with
-  | { sealed = true; _ }, _ ->
+  | { access = Not_exposed | Unimported _; _ }, _ ->
       Printf.sprintf
         "`%s` can hold a function, and functions don't support equality" name
   | _, Some other ->
@@ -2734,7 +2767,8 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
                   Some
                     "to order two lists, take them apart with `match` and \
                      compare what is inside"
-              | Named (name, _) when (Names.find name env.types).sealed ->
+              | Named (name, _)
+                when (Names.find name env.types).access <> In_scope ->
                   Some
                     (Printf.sprintf
                        "the constructors of `%s` are not in scope here; use a \
@@ -2916,6 +2950,34 @@ let library_function env module_name name =
   match standard_import env.modules module_name with
   | Some imported when Names.mem name imported.interface.values ->
       Some (imported.called ^ "." ^ name)
+  | _ -> None
+
+(* A partial comparison isn't a sort key, and a predicate isn't a test.
+   Suggest the key-taking counterpart of the actual library function. *)
+let float64_key_hint env callee index ~expected ~actual =
+  let suggest owner name write =
+    Option.map
+      (fun by -> float64_hint env.modules (write by))
+      (library_function env owner name)
+  in
+  let sort why =
+    suggest "List" "sort_by" (fun by f ->
+        Printf.sprintf "%s; use `%s(xs, %s.key)` for a total order" why by f)
+  in
+  let scalar ty = match resolve ty with Float64 _ -> true | _ -> false in
+  match (callee, index, resolve actual) with
+  | Some ("List", "sort", written), 0, Named ("List", [ element ])
+    when scalar element ->
+      sort (Printf.sprintf "`%s` needs `Comparable`" written)
+  | Some ("List", "sort_by", _), 1, Function ([ _; _ ], _, _) -> (
+      match resolve expected with
+      | Function ([ element ], _, _) when scalar element ->
+          sort "a sort key takes one value, not two"
+      | _ -> None)
+  | Some ("Test", "equal", _), 0, Float64 _ ->
+      suggest "Test" "equal_by" (fun by f ->
+          Printf.sprintf
+            "use `%s(actual, %s.key, ~expected)` to compare data identity" by f)
   | _ -> None
 
 (* [pad(…, ~width = …, ~fill = …)]. Keep simple arguments when the
@@ -3447,7 +3509,8 @@ let unknown_constructor env (name : string Ast.located) ~matched =
          | _, Some (Named ("List", _)) ->
              "a list has no constructors with names: it is `[]`, or it is \
               `first :: rest`"
-         | _, Some (Named (type_name, _)) -> its_constructors env type_name
+         | _, Some (Named (type_name, _)) ->
+             its_constructors ~tried:name.node env type_name
          | "Nil", _ -> empty
          | "Cons", _ -> in_front
          | _ when Option.is_some elsewhere -> Option.get elsewhere
@@ -5267,6 +5330,8 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                  first_hint
                    [
                      twin;
+                     float64_key_hint env imported_function index
+                       ~expected:param ~actual:argument_type;
                      as_a_list;
                      conversion_hint env argument ~expected:param
                        ~actual:argument_type;
@@ -6136,7 +6201,7 @@ let declare_types ~variables:supply ~modules ~groups ~(types : declared Names.t)
             invariant = [];
             no_equality = None;
             from_module = None;
-            sealed = false;
+            access = In_scope;
             (* Until the constructors are declared, below. *)
             readable = Several;
           }
@@ -6740,16 +6805,18 @@ let open_imports ?example_of ~occurrences ~standard
         let imported = Names.find_opt module_name by_module in
         Names.fold
           (fun name (declared : declared) types ->
-            let in_reach =
-              Option.is_some imported
-              && Names.find_opt name interface.exposed_types = Some true
+            let access =
+              match (imported, Names.find_opt name interface.exposed_types) with
+              | Some _, Some true -> In_scope
+              | None, Some true -> Unimported declared.constructors
+              | _, (Some false | None) -> Not_exposed
             in
             Names.add
               (view (module_name ^ "." ^ name))
               {
                 parameters = declared.parameters;
                 constructors =
-                  (if in_reach then
+                  (if access = In_scope then
                      List.map (constructor_name interface) declared.constructors
                    else []);
                 defined_at =
@@ -6766,16 +6833,13 @@ let open_imports ?example_of ~occurrences ~standard
                     (rename_obstacle view (constructor_name interface))
                     declared.no_equality;
                 from_module = Some module_name;
-                sealed = not in_reach;
+                access;
                 (* The fields of a type are read by whoever holds a value of
                    it, with an import of its module or without one, as long
                    as the module exposes its constructors. *)
                 readable =
-                  (match
-                     ( declared.readable,
-                       Names.find_opt name interface.exposed_types )
-                   with
-                  | One (own_name, _), Some true ->
+                  (match (declared.readable, access) with
+                  | One (own_name, _), (In_scope | Unimported _) ->
                       let constructor =
                         Names.find own_name interface.constructors
                       in
@@ -6787,7 +6851,7 @@ let open_imports ?example_of ~occurrences ~standard
                             scheme = Types.rename view constructor.scheme;
                             from_module = Some module_name;
                           } )
-                  | One _, (Some false | None) -> Kept
+                  | One _, Not_exposed -> Kept
                   | (Several | Kept), _ -> declared.readable);
               }
               types)
