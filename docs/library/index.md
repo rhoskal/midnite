@@ -14,6 +14,7 @@
 - [Http](Http.md): Requests and responses as values (experimental).
 - [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).
 - [Int](Int.md): Arithmetic and conversions for signed 64-bit integers.
+- [Int.Wide](Int.Wide.md): Exact integers for calculations that can outgrow `Int`.
 - [Json](Json.md): Read and write JSON without rounding numbers or merging object members (experimental).
 - [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).
 - [List](List.md): Lists: what is in one, and the lists that are made of one.

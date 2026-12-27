@@ -18,6 +18,7 @@ type binary_op =
   | Subtract
   | Multiply
   | Divide
+  | Remainder
 
 type expr =
   | Number of string
@@ -160,6 +161,7 @@ let binary_info op =
   | Subtract -> left_associative "-" 10
   | Multiply -> left_associative "*" 11
   | Divide -> left_associative "/" 11
+  | Remainder -> left_associative "%" 11
 
 (* How loosely the outermost part of [expression] binds. *)
 let level expression =

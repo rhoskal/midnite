@@ -34,6 +34,9 @@ The failure message is clipped between characters, outside its quotes.
   difference at list index 1
   expected: 0.0
   actual:   -0.0
+  difference at Ok argument 1 → character index 4095
+  expected: …"2"
+  actual:   …"1"
   left:  <Trace.Token>
   right: <Trace.Token>
   difference at list index 9999 → field payload → Some argument 1
@@ -52,7 +55,7 @@ Ordinary Boolean expressions still short-circuit.
   src/Trace.nite:5:4: error: this example stops the program: division by zero
   $ tail -4 report
   1 test passed
-  11 tests failed
+  12 tests failed
   1 documentation example passed
   4 documentation examples failed
 

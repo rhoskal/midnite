@@ -275,6 +275,19 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
           (helper context Runtime.Int_result, [ Js.Binary (op, left, right) ])
     | _ -> invalid_arg "Codegen: a binary Int operation takes two arguments"
   in
+  (* Both integer types use bigint. The Wide module checks before
+     narrowing, and supplies its magnitude limit to the growing operations. *)
+  let integer_view _ = function
+    | [ n ] -> n
+    | _ -> invalid_arg "Codegen: an integer conversion takes one argument"
+  in
+  let wide op context = function
+    | [ left; right; limit ] ->
+        Js.Call
+          ( helper context Runtime.Wide_result,
+            [ Js.Binary (op, left, right); limit ] )
+    | _ -> invalid_arg "Codegen: a Wide operation needs two values and a limit"
+  in
   (* Named Float64 arithmetic uses the same lowering as the operators. *)
   let infix op context = function
     | [ x; y ] -> binary context op x y
@@ -362,6 +375,24 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Int.to_string", convert "String");
     (* [Int.to_char] checks the scalar value before calling [as_char]. *)
     ("Int.as_char", convert "Number");
+    ("Int.Wide.from_int", integer_view);
+    ("Int.Wide.as_int", integer_view);
+    ("Int.Wide.read", convert "BigInt");
+    ("Int.Wide.to_string", convert "String");
+    ("Int.Wide.order", runtime Order);
+    ( "Int.Wide.negate",
+      fun _ -> function
+        | [ n ] -> Js.Unary (Negate, n)
+        | _ -> invalid_arg "Codegen: Int.Wide.negate takes one argument" );
+    ( "Int.Wide.nines",
+      fun context args ->
+        Js.Binary (Subtract, runtime Power_of_ten context args, Js.BigInt "1")
+    );
+    ("Int.Wide.power", runtime Power_of_ten);
+    ("Int.Wide.sum", wide Add);
+    ("Int.Wide.product", wide Multiply);
+    ("Int.Wide.quotient", js_binary Divide);
+    ("Int.Wide.remainder", js_binary Remainder);
     ("Char.to_int", convert "BigInt");
     ( "Char.to_string",
       fun _ arguments ->
@@ -1608,8 +1639,10 @@ let rec described ?(example = false) ~parameters (ty : Type_checker.ty) :
    reads them, by the names that [printed] writes them with. *)
 let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
     (types : Type_checker.ty list) : Js.expr =
-  let hidden (ty : Type_checker.printed_type) =
-    for_test && ty.test_display = By_name
+  let visible (ty : Type_checker.printed_type) =
+    match ty.form with
+    | Constructors (By_name, _) when for_test -> None
+    | form -> Some form
   in
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
@@ -1624,11 +1657,14 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
           Hashtbl.replace reached identifier ();
           List.iter
             (fun (printed : Type_checker.printed_type) ->
-              if printed.written = identifier && not (hidden printed) then
-                List.iter
-                  (fun (constructor : Type_checker.printed_constructor) ->
-                    List.iter reach constructor.arguments)
-                  printed.built_by)
+              if printed.written = identifier then
+                match visible printed with
+                | Some (Constructors (_, constructors)) ->
+                    List.iter
+                      (fun (constructor : Type_checker.printed_constructor) ->
+                        List.iter reach constructor.arguments)
+                      constructors
+                | Some (Foreign_type _) | None -> ())
             printed
         end
   in
@@ -1644,17 +1680,21 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
   in
   let describe (ty : Type_checker.printed_type) =
     if not (Hashtbl.mem reached ty.written) then None
-    else if hidden ty then Some (ty.written, Js.String ("<" ^ ty.written ^ ">"))
     else
-      let flags =
-        if for_test && ty.test_display = As_a_whole then
-          [ ("$whole", Js.Bool true) ]
-        else []
+      let description =
+        match visible ty with
+        | Some (Constructors (display, constructors)) ->
+            let flags =
+              if for_test && display = As_a_whole then
+                [ ("$whole", Js.Bool true) ]
+              else []
+            in
+            Js.Object
+              (flags @ List.map (constructor ty.type_parameters) constructors)
+        | Some (Foreign_type "Int.Wide.Wide") -> Js.Ident "String"
+        | Some (Foreign_type _) | None -> Js.String ("<" ^ ty.written ^ ">")
       in
-      let constructors =
-        List.map (constructor ty.type_parameters) ty.built_by
-      in
-      Some (ty.written, Js.Object (flags @ constructors))
+      Some (ty.written, description)
   in
   Js.Object (List.filter_map describe printed)
 

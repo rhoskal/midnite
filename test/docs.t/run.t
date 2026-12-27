@@ -141,6 +141,7 @@ The reference of the standard library comes out of the compiler.
   Function.md
   Http.Server.md
   Http.md
+  Int.Wide.md
   Int.md
   Json.Decode.md
   Json.md
@@ -479,7 +480,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 472 examples of the standard library are `True`
+  The 498 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

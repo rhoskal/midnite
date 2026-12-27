@@ -7,6 +7,7 @@ failure. Use the `checked_` functions when you need a `Result` instead.
 `checked_sum`, `mul_div` and `product_parts` let you ask for a result
 that fits even when a step along the way would overflow.
 
+To keep larger integers between operations, write `import Int.Wide`.
 For operations on the bits of an `Int`, write `import Bitwise`.
 
 - `Error`: Why an arithmetic operation couldn't give an `Int`. `Overflow` means the answer is outside `min_value` through `max_value`. `Inexact` means `Rounding.Exact` would have to discard a nonzero fraction.

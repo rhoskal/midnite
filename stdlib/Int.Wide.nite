@@ -1,0 +1,362 @@
+## Exact integers for calculations that can outgrow `Int`.
+##
+## Write `import Int.Wide as W exposing (Wide)`. A `Wide` grows as needed
+## up to `W.max_digits` decimal digits. Operations that can cross that
+## limit return a `Result`. They never drop digits to make an answer fit.
+##
+## Use `Int.mul_div` instead if all you need is one wide product on the
+## way to an `Int`. Here the product itself is kept for another step.
+## Write `import Int.Wide` and `import Rounding` to try this example:
+##
+## ```
+## (let
+##    n = Int.Wide.from_int(Int.max_value)
+##    Ok(square) <- Int.Wide.multiply(n, n)
+##    Ok(total) <- Int.Wide.add(square, n)
+##  in Int.Wide.divide(total, n, ~rounding = Rounding.Exact))
+##   == Int.Wide.from_string("9223372036854775808")
+## ```
+module Int.Wide exposing
+    ( Error(..)
+    , Wide
+    , abs
+    , add
+    , digit_count
+    , divide
+    , from_int
+    , from_string
+    , gcd
+    , max_digits
+    , multiply
+    , negate
+    , power_of_ten
+    , subtract
+    , to_int
+    , to_string
+    )
+
+import Char
+import Int
+import List
+import Option exposing (Option(..))
+import Order
+import Result exposing (Result(..))
+import Rounding
+import String
+
+
+## A signed integer. Equality and order are numerical. There is one zero.
+##
+## ```
+## Int.Wide.from_string("-00") == Ok(Int.Wide.from_int(0))
+## Int.Wide.from_int(-10) < Int.Wide.from_int(-2)
+## ```
+foreign type Wide
+
+
+## The maximum number of decimal digits in a value, excluding the sign.
+## The limit applies to every result, even if the next operation would
+## make it smaller.
+##
+## Leave room for intermediate results when building a type of your own.
+## To order fractions with positive denominators, for example, compare
+## the two cross-products. Both fit if each numerator and denominator has
+## at most 2,048 digits. Never treat a failed comparison as a tie: a set
+## or map would count two different keys as one.
+##
+## To add the fractions, 2,047 digits per part leaves room for the sum
+## of the cross-products too. Reduce the result before checking it against
+## your own limit.
+##
+## ```
+## Int.Wide.max_digits == 4096
+## ```
+max_digits : Int = 4096
+
+
+## `InvalidFormat` means the text isn't an integer. `TooManyDigits` means
+## the input or the result is too long. `NegativeExponent` would require a
+## fraction. Division by zero gives `DivisionByZero`; `Rounding.Exact`
+## refuses a nonzero remainder with `Inexact`.
+##
+## ```
+## Int.Wide.from_string("1.2") == Err(Int.Wide.InvalidFormat)
+## Int.Wide.power_of_ten(Int.Wide.max_digits) == Err(Int.Wide.TooManyDigits)
+## ```
+type Error =
+    | InvalidFormat
+    | TooManyDigits
+    | NegativeExponent
+    | DivisionByZero
+    | Inexact
+
+
+## Widen an `Int` without losing any digits.
+##
+## ```
+## Int.Wide.from_int(Int.min_value) |> Int.Wide.to_string() == "-9223372036854775808"
+## ```
+foreign fun from_int(n : Int) : Wide
+
+
+zero = from_int(0)
+
+
+one = from_int(1)
+
+
+implement Eq for Wide = equal?
+
+
+implement Comparable for Wide = compare
+
+
+fun equal?(left : Wide, right : Wide) : Bool =
+    compare(left, right) == Order.Equal
+
+
+fun compare(left : Wide, right : Wide) : Order.Order =
+    order(left, right)
+
+
+foreign fun order(left : Wide, right : Wide) : Order.Order
+
+
+## Narrow the number, or give `None` if it doesn't fit in an `Int`.
+##
+## ```
+## Int.Wide.from_int(42) |> Int.Wide.to_int() == Some(42)
+## Int.Wide.from_int(Int.min_value) |> Int.Wide.negate() |> Int.Wide.to_int() == None
+## ```
+fun to_int(n : Wide) : Option<Int> =
+    if n < from_int(Int.min_value) or n > from_int(Int.max_value) then
+        None
+    else
+        Some(as_int(n))
+
+
+# Only after both signed bounds have been checked.
+foreign fun as_int(n : Wide) : Int
+
+
+## Read one or more digits `0` to `9` with an optional leading `-`.
+## No space, `+`, underscores, point or exponent. More than `max_digits`
+## characters after the optional sign gives `TooManyDigits` before any
+## syntax check. Leading zeros count too.
+##
+## ```
+## Int.Wide.from_string("-00042") == Ok(Int.Wide.from_int(-42))
+## Int.Wide.from_string("9007199254740993") |> Result.map(Int.Wide.to_string)
+##   == Ok("9007199254740993")
+## Int.Wide.from_string("1e9") == Err(Int.Wide.InvalidFormat)
+## ```
+fun from_string(text : String) : Result<Wide, Error> =
+    let
+        limit =
+            if String.starts_with?(text, ~prefix = "-") then
+                max_digits + 1
+            else
+                max_digits
+    in
+    # Don't copy or walk an unbounded sequence of digits before refusing it.
+    if String.take(text, ~count = limit) /= text then
+        Err(TooManyDigits)
+    else
+        let
+            digits =
+                match text with
+                | "-" <> rest -> rest
+                | _ -> text
+                end
+            all_digits =
+                String.to_list(digits)
+                |> List.all?(Char.digit?)
+        in
+        if digits /= "" and all_digits then
+            Ok(read(text))
+        else
+            Err(InvalidFormat)
+
+
+# The sign, length and every digit have been checked.
+foreign fun read(text : String) : Wide
+
+
+## Write the decimal digits without leading zeros, with `-` only for a
+## negative number. The result has at most `max_digits + 1` characters.
+##
+## ```
+## Int.Wide.from_string("-00123") |> Result.map(Int.Wide.to_string) == Ok("-123")
+## ```
+foreign fun to_string(n : Wide) : String
+
+
+## The opposite of `n`. The limit is the same for either sign.
+##
+## ```
+## Int.Wide.from_int(-7) |> Int.Wide.negate() == Int.Wide.from_int(7)
+## ```
+foreign fun negate(n : Wide) : Wide
+
+
+## The magnitude of `n`.
+##
+## ```
+## Int.Wide.from_int(Int.min_value) |> Int.Wide.abs() |> Int.Wide.to_string()
+##   == "9223372036854775808"
+## ```
+fun abs(n : Wide) : Wide =
+    if n < zero then
+        negate(n)
+    else
+        n
+
+
+## How many decimal digits are in the magnitude of `n`. Zero has one.
+##
+## ```
+## Int.Wide.from_int(-100) |> Int.Wide.digit_count() == 3
+## Int.Wide.from_int(0) |> Int.Wide.digit_count() == 1
+## ```
+fun digit_count(n : Wide) : Int =
+    abs(n)
+    |> to_string()
+    |> String.length()
+
+
+# Share the bound, not a precision or a rounding policy. Only this module
+# can ask the backend for a power, and only with a bounded exponent.
+maximum = nines(max_digits)
+
+
+foreign fun nines(count : Int) : Wide
+
+
+## Ten raised to a nonnegative integer power. The result has `exponent + 1`
+## digits. An exponent of `max_digits` or more gives `TooManyDigits`
+## without constructing the power.
+##
+## ```
+## Int.Wide.power_of_ten(3) == Ok(Int.Wide.from_int(1000))
+## Int.Wide.power_of_ten(-1) == Err(Int.Wide.NegativeExponent)
+## Int.Wide.power_of_ten(Int.max_value) == Err(Int.Wide.TooManyDigits)
+## ```
+fun power_of_ten(exponent : Int) : Result<Wide, Error> =
+    if exponent < 0 then
+        Err(NegativeExponent)
+    else if exponent >= max_digits then
+        Err(TooManyDigits)
+    else
+        Ok(power(exponent))
+
+
+foreign fun power(exponent : Int) : Wide
+
+
+## The exact sum, or `TooManyDigits` if the sum doesn't fit.
+##
+## ```
+## Int.Wide.add(Int.Wide.from_int(Int.max_value), Int.Wide.from_int(1))
+##   == Int.Wide.from_string("9223372036854775808")
+## ```
+fun add(left : Wide, right : Wide) : Result<Wide, Error> =
+    sum(left, right, ~limit = maximum)
+
+
+foreign fun sum(left : Wide, right : Wide, ~limit : Wide) : Result<Wide, Error>
+
+
+## The exact difference `left - right`, or `TooManyDigits` if it doesn't fit.
+##
+## ```
+## Int.Wide.subtract(Int.Wide.from_int(3), Int.Wide.from_int(5))
+##   == Ok(Int.Wide.from_int(-2))
+## ```
+fun subtract(left : Wide, right : Wide) : Result<Wide, Error> =
+    add(left, negate(right))
+
+
+## The exact product, or `TooManyDigits` if it doesn't fit.
+##
+## ```
+## Int.Wide.multiply(Int.Wide.from_int(Int.min_value), Int.Wide.from_int(-1))
+##   == Int.Wide.from_string("9223372036854775808")
+## ```
+fun multiply(left : Wide, right : Wide) : Result<Wide, Error> =
+    product(left, right, ~limit = maximum)
+
+
+foreign fun product(left : Wide, right : Wide, ~limit : Wide) : Result<Wide, Error>
+
+
+# A nonzero divisor. The quotient truncates towards zero and a nonzero
+# remainder has the dividend's sign, unlike `div` and `mod` on Int.
+foreign fun quotient(left : Wide, right : Wide) : Wide
+
+
+foreign fun remainder(left : Wide, right : Wide) : Wide
+
+
+## The nonnegative greatest common divisor. Two zeros give zero.
+##
+## ```
+## Int.Wide.gcd(Int.Wide.from_int(-24), Int.Wide.from_int(18)) == Int.Wide.from_int(6)
+## ```
+fun gcd(left : Wide, right : Wide) : Wide =
+    if right == zero then
+        abs(left)
+    else
+        gcd(right, remainder(left, right))
+
+
+## Divide by a signed, nonzero integer and round once to a whole number.
+## Write `import Rounding` to choose the rule. A zero divisor always gives
+## `DivisionByZero`. Use `Rounding.Exact` to require divisibility.
+##
+## ```
+## Int.Wide.divide(Int.Wide.from_int(5), Int.Wide.from_int(-2), ~rounding = Rounding.Floor)
+##   == Ok(Int.Wide.from_int(-3))
+## Int.Wide.divide(Int.Wide.from_int(1), Int.Wide.from_int(3), ~rounding = Rounding.Exact)
+##   == Err(Int.Wide.Inexact)
+## ```
+fun divide(left : Wide, right : Wide, ~rounding : Rounding.Mode) : Result<Wide, Error> =
+    if right == zero then
+        Err(DivisionByZero)
+    else
+        let
+            whole = quotient(left, right)
+            rest = remainder(left, right)
+        in
+        if rest == zero then
+            Ok(whole)
+        else
+            let
+                negative = (left < zero) /= (right < zero)
+
+                fun advance(move) =
+                    if not move then
+                        Ok(whole)
+                    else if negative then
+                        subtract(whole, one)
+                    else
+                        add(whole, one)
+
+                # Both distances fit even when twice the remainder wouldn't.
+                fun nearest(move_on_tie) =
+                    let
+                        distance = abs(rest)
+                        Ok(gap) <-
+                            abs(right)
+                            |> subtract(distance)
+                    in
+                    advance(distance > gap or (distance == gap and move_on_tie))
+            in
+            match rounding with
+            | Rounding.Exact -> Err(Inexact)
+            | Rounding.Truncate -> Ok(whole)
+            | Rounding.Floor -> advance(negative)
+            | Rounding.Ceiling -> advance(not negative)
+            | Rounding.NearestAway -> nearest(True)
+            | Rounding.NearestTiesPositive -> nearest(not negative)
+            | Rounding.NearestEven -> nearest(remainder(whole, from_int(2)) /= zero)
+            end

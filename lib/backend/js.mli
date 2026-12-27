@@ -24,6 +24,7 @@ type binary_op =
   | Subtract
   | Multiply
   | Divide
+  | Remainder  (** [%]: the remainder of truncating division. *)
 
 type expr =
   | Number of string  (** A non-negative [number] literal, already formatted. *)

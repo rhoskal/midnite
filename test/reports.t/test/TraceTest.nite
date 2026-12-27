@@ -1,6 +1,7 @@
-module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, Cached, cache, signs, message, ok)
+module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, Cached, cache, signs, wide, message, ok)
 
 import Float64 as F
+import Int.Wide as W
 import Test
 import Trace
 
@@ -55,5 +56,11 @@ fun signs() =
   in
   Test.equal_by(F.sqrt(-1.0f64) :: -0.0f64 :: tail, keys,
     ~expected = F.divide(0.0f64, 0.0f64) :: 0.0f64 :: tail)
+
+# A foreign value has no constructor to inspect. Find the first difference
+# in the decimal spelling, even when the two integers share a long prefix.
+fun wide() =
+  let digits = String.repeat("9", ~times = W.max_digits - 1) in
+  Test.equal(W.from_string(digits <> "1"), ~expected = W.from_string(digits <> "2"))
 
 fun ok() = Test.equal_by(2.0f64, F.key, ~expected = 2.0f64)

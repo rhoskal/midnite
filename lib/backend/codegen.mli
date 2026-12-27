@@ -153,7 +153,9 @@
     needs no stack proportional to their number.
 
     An [Int] is a JavaScript [bigint], including in the arguments and results of
-    exported functions. A [Float64] is a JavaScript [number]. Its dotted
+    exported functions. [Int.Wide] uses [bigint] too, with a separate magnitude
+    check. The shared representation doesn't give a [Wide] the operators or
+    constraints of an [Int]. A [Float64] is a JavaScript [number]. Its dotted
     operators and named arithmetic compile to the same JavaScript primitives.
     Numerical predicates use primitives directly too. Every arithmetic operation
     on [Int]s whose answer might not fit in 64 signed bits checks it before
@@ -230,10 +232,11 @@ val generate_run :
     printed the way the entry would write it, such as [Some(Shape.Circle(1))] or
     [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char] has
     them wherever it is, a [Float64] is written the way [Float64.to_string]
-    writes it, and a function is printed as [<function>]. A [Bytes] value shows
-    its length and a short hexadecimal preview. A value of a type whose
-    constructors the entry cannot name is printed all the same, with the module
-    of each constructor in front of it.
+    writes it, a [Wide] uses the digits of [Int.Wide.to_string], and a function
+    is printed as [<function>]. A [Bytes] value shows its length and a short
+    hexadecimal preview. A value of a type whose constructors the entry cannot
+    name is printed all the same, with the module of each constructor in front
+    of it.
 
     The runner is a module of its own. It shares no scope with the program, so a
     program is free to define [console] or [process]. *)
@@ -281,8 +284,8 @@ type checks = {
     number from zero, then [pass], [stopped] and a runtime error, or a failure
     as described below. A missing record is a runner error, not a pass. A
     [different] record includes two values and optionally the path to the
-    differing parts shown. Values use the client's spelling, with opaque types
-    shown by name only. *)
+    differing parts shown. Values use the client's spelling. Private
+    constructors stay hidden; a [Wide] shows its public decimal digits. *)
 
 val sequence : checks list -> runnable
 (** [sequence batches] runs independent batches from {!generate_tests} and

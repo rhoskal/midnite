@@ -1482,6 +1482,26 @@ export { apply, main };
                "import Float64 as F\n\
                 fun apply(f : (F.Float64) -> F.Float64, x : F.Float64) = f(x)\n\
                 main = apply(F.sqrt, 2.5f64)");
+          test_case "Int.Wide.from_int as a value" `Quick
+            (generates
+               {|function widen(f, n) {
+  return f(n);
+}
+
+const main = widen((x) => x, 2n);
+
+export { widen, main };
+|}
+               "import Int.Wide as W exposing (Wide)\n\
+                fun widen(f : (Int) -> Wide, n : Int) : Wide = f(n)\n\
+                main = widen(W.from_int, 2)");
+          test_case "widening doesn't remove an earlier Int check" `Quick
+            (generates_checked
+               {|const main = String($checked(1n + 2n));
+
+export { main };
+|}
+               "import Int.Wide as W\nmain = W.to_string(W.from_int(1 + 2))");
           test_case "Float64.from_int as a value" `Quick
             (generates
                {|function widen(f, n) {
@@ -5750,6 +5770,11 @@ export { main };
             (shows
                {|console.log($show($entry.main, ["Option", "Float64"], { Option: { Some: ["Some", [0]], None: ["None", []] } }));|}
                "main = Some(1.5f64)");
+          test_case "an exposed wide integer prints by its public spelling"
+            `Quick
+            (shows
+               {|console.log($show($entry.main, ["List", ["Wide"]], { Wide: String }));|}
+               "import Int.Wide as W exposing (Wide)\nmain = [W.from_int(1)]");
           test_case "a type of the standard library with two parameters" `Quick
             (shows
                {|console.log($show($entry.main, ["Result", "Int", "String"], { Result: { Ok: ["Ok", [0]], Err: ["Err", [1]] } }));|}

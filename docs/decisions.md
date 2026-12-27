@@ -203,6 +203,15 @@ Truncation to 64 bits would silently introduce wrapping. The minimum integer
 also needs special care in source: its positive magnitude doesn't fit, but
 making `-` part of the token would change subtraction and power precedence.
 
+**Why limit [wide integers](library/Int.Wide.md)?** A short request can
+ask for ten to the billionth power. Waiting for the allocator to refuse
+isn't a useful way to report that to a client. A limit in decimal digits
+bounds both the work of a single operation and the size of the answer in
+text without prescribing a native representation. It's a library policy,
+not a guarantee about a whole request. Applications still need to limit
+input size and how many operations they perform. Regrouping can change
+which intermediates fit, never turn an exact sum into a rounded one.
+
 **Why binary64 for approximation?** Repeated updates can grow the exact
 fraction for a running estimate indefinitely. Binary64 bounds the stored
 precision and gives basic operations, including square root, a portable

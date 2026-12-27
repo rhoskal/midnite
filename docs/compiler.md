@@ -341,6 +341,13 @@ changes. The same applies to generated provider names.
   quotient overflow: if the remainder is nonzero, `Rounding.Exact` reports
   `Inexact` first.
   See [integer limits](../test/cli.t/integer_limits.mjs).
+- [`Int.Wide`](../test/Library/Int/WideTest.nite) bounds the magnitude
+  of each result, not the size of a machine word or a decimal precision
+  to round to. A product of two inputs of at most `d` digits needs at most
+  `2d` digits before checking the result. Bound the input spelling and the
+  exponent of a power of ten **before** constructing the integer. The private
+  quotient truncates towards zero and its remainder has the dividend's sign
+  when nonzero, unlike `div` and `mod`.
 - A dotted operator and its named function, such as `x +. y` and
   `Float64.add(x, y)`, are the same [operation](../test/Language/Float64Test.nite).
   Round each separately at binary64 precision, nearest with ties to even.

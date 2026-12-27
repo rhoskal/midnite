@@ -1,0 +1,371 @@
+module Library.Int.WideTest exposing
+    ( arithmetic_limits
+    , common_factor
+    , coprime_at_the_limit
+    , data_order
+    , division
+    , fraction_products
+    , halfway_at_the_limit
+    , input_limit
+    , integer_range
+    , invalid_text
+    , power_limit
+    , product_limit
+    , round_trip
+    , ties_at_the_limit
+    , wide_quotient
+    , zero_factor
+    )
+
+import Int.Wide as W
+import Rounding exposing (Mode(..))
+import Set
+import Support.Table as Table
+import Test
+
+
+zero = W.from_int(0)
+
+
+one = W.from_int(1)
+
+
+nines = String.repeat("9", ~times = W.max_digits)
+
+
+fun round_trip() =
+    let
+        fun write(n) =
+            Pair(W.to_string(n), W.digit_count(n))
+    in
+    Table.examples(
+        [ Pair("-000", Ok(Pair("0", 1)))
+        , Pair("00017", Ok(Pair("17", 2)))
+        , Pair("-00017", Ok(Pair("-17", 2)))
+        , Pair("9007199254740993", Ok(Pair("9007199254740993", 16)))
+        , Pair(nines, Ok(Pair(nines, W.max_digits)))
+        , Pair("-" <> nines, Ok(Pair("-" <> nines, W.max_digits)))
+        ],
+        fn (text) ->
+            W.from_string(text)
+            |> Result.map(write)
+    )
+
+
+fun invalid_text() =
+    Table.each(
+        [ ""
+        , "-"
+        , "--1"
+        , "+1"
+        , "1\n"
+        , " 1"
+        , "1 "
+        , "1_0"
+        , "0x10"
+        , "1.0"
+        , "1e3"
+        , "\u{661}"
+        ],
+        fn (text) -> Test.equal(W.from_string(text), ~expected = Err(W.InvalidFormat))
+    )
+
+
+# Check the character count before the syntax. Only a minus gets an extra place.
+fun input_limit() =
+    let
+        zeros = String.repeat("0", ~times = W.max_digits)
+        moons = String.repeat("🌙", ~times = W.max_digits)
+    in
+    Table.examples(
+        [ Pair(zeros, Ok(zero))
+        , Pair("-" <> zeros, Ok(zero))
+        , Pair(zeros <> "1", Err(W.TooManyDigits))
+        , Pair("-" <> zeros <> "1", Err(W.TooManyDigits))
+        , Pair("+" <> zeros, Err(W.TooManyDigits))
+        , Pair(moons, Err(W.InvalidFormat))
+        , Pair(moons <> "x", Err(W.TooManyDigits))
+        ],
+        W.from_string
+    )
+
+
+fun integer_range() =
+    let
+        low = W.from_int(Int.min_value)
+        high = W.from_int(Int.max_value)
+    in
+    [Ok(low), W.subtract(low, one), Ok(high), W.add(high, one), Ok(W.negate(low))]
+    |> List.map(fn (n) -> Result.map(n, W.to_int))
+    |> Test.equal(
+        ~expected =
+            [ Ok(Some(Int.min_value))
+            , Ok(None)
+            , Ok(Some(Int.max_value))
+            , Ok(None)
+            , Ok(None)
+            ]
+    )
+
+
+fun data_order() =
+    let
+        fun collect() =
+            let
+                Ok(a) <- W.from_string("9223372036854775808")
+                Ok(b) <- W.from_string("9223372036854775809")
+                Ok(c) <- W.from_string("-000")
+            in
+            [b, W.negate(a), c, a, W.abs(W.from_int(Int.min_value)), zero, W.negate(b)]
+            |> Set.from_list()
+            |> Set.to_list()
+            |> List.map(W.to_string)
+            |> Ok()
+    in
+    collect()
+    |> Test.equal(
+        ~expected =
+            Ok(
+                [ "-9223372036854775809"
+                , "-9223372036854775808"
+                , "0"
+                , "9223372036854775808"
+                , "9223372036854775809"
+                ]
+            )
+    )
+
+
+fun power_limit() =
+    Table.examples(
+        [ Pair(Int.min_value, Err(W.NegativeExponent))
+        , Pair(-1, Err(W.NegativeExponent))
+        , Pair(0, Ok(one))
+        , Pair(
+              W.max_digits - 1,
+              W.from_string("1" <> String.repeat("0", ~times = W.max_digits - 1))
+          )
+        , Pair(W.max_digits, Err(W.TooManyDigits))
+        , Pair(Int.max_value, Err(W.TooManyDigits))
+        ],
+        W.power_of_ten
+    )
+
+
+# An intermediate must fit, even if a later subtraction would cancel the addition.
+fun arithmetic_limits() =
+    let
+        fun calculate(high) =
+            let
+                low = W.negate(high)
+                restored =
+                    W.add(high, one)
+                    |> Result.and_then(fn (sum) -> W.subtract(sum, one))
+            in
+            [ W.add(low, high)
+            , W.subtract(low, one)
+            , W.subtract(high, low)
+            , W.add(low, low)
+            , restored
+            ]
+    in
+    W.from_string(nines)
+    |> Result.map(calculate)
+    |> Test.equal(
+        ~expected =
+            Ok(
+                [ Ok(zero)
+                , Err(W.TooManyDigits)
+                , Err(W.TooManyDigits)
+                , Err(W.TooManyDigits)
+                , Err(W.TooManyDigits)
+                ]
+            )
+    )
+
+
+fun product_limit() =
+    let
+        fun products(high) =
+            [ W.multiply(high, zero)
+            , W.multiply(high, W.negate(one))
+            , W.multiply(high, W.from_int(-2))
+            , W.multiply(high, high)
+            ]
+    in
+    W.from_string(nines)
+    |> Result.map(products)
+    |> Test.equal(
+        ~expected =
+            Ok(
+                [ Ok(zero)
+                , W.from_string("-" <> nines)
+                , Err(W.TooManyDigits)
+                , Err(W.TooManyDigits)
+                ]
+            )
+    )
+
+
+# Adding a/b to itself forms two copies of a*b. Here b is even, so the
+# reduced answer a/(b/2) fits even when the sum of the products doesn't.
+fun fraction_products() =
+    let
+        fun sizes(digits) =
+            let
+                Ok(limit) <- W.power_of_ten(digits)
+                Ok(a) <- W.subtract(limit, one)
+                Ok(b) <- W.subtract(a, one)
+                Ok(product) <- W.multiply(a, b)
+                total =
+                    W.add(product, product)
+                    |> Result.map(W.digit_count)
+            in
+            Ok(Pair(W.digit_count(product), total))
+    in
+    Table.examples(
+        [ Pair(2047, Ok(Pair(4094, Ok(4095))))
+        , Pair(2048, Ok(Pair(4096, Err(W.TooManyDigits))))
+        , Pair(2049, Err(W.TooManyDigits))
+        ],
+        sizes
+    )
+
+
+fun common_factor() =
+    let
+        fun reduce() =
+            let
+                Ok(scale) <- W.power_of_ten(2000)
+                Ok(a) <- W.multiply(scale, W.from_int(-35))
+                Ok(b) <- W.multiply(scale, W.from_int(-21))
+                divisor = W.gcd(a, b)
+                Ok(x) <- W.divide(a, divisor, ~rounding = Exact)
+                Ok(y) <- W.divide(b, divisor, ~rounding = Exact)
+            in
+            Ok(Pair(x, y))
+    in
+    reduce()
+    |> Test.equal(~expected = Ok(Pair(W.from_int(-5), W.from_int(-3))))
+
+
+# Consecutive Fibonacci numbers are coprime. F(19600) is the last that fits.
+fun coprime_at_the_limit() =
+    let
+        fun neighbours(a, b, ~index) =
+            if index == 19_600 then
+                Ok(Pair(W.digit_count(b), W.gcd(W.negate(a), b)))
+            else
+                let
+                    Ok(next) <- W.add(a, b)
+                in
+                neighbours(b, next, ~index = index + 1)
+    in
+    neighbours(zero, one, ~index = 1)
+    |> Test.equal(~expected = Ok(Pair(W.max_digits, one)))
+
+
+fun zero_factor() =
+    [W.gcd(zero, zero), W.gcd(W.negate(one), zero), W.gcd(zero, W.negate(one))]
+    |> Test.equal(~expected = [zero, one, one])
+
+
+modes = [Truncate, Floor, Ceiling, NearestEven, NearestAway, NearestTiesPositive, Exact]
+
+
+fun rounded(n, d) =
+    List.map(modes, fn (rounding) -> W.divide(n, d, ~rounding))
+
+
+fun fractional(values) =
+    List.map(values, fn (n) -> Ok(W.from_int(n))) ++ [Err(W.Inexact)]
+
+
+fun division() =
+    let
+        fun answers(input) =
+            let
+                Pair(n, d) = input
+            in
+            rounded(W.from_int(n), W.from_int(d))
+    in
+    Table.examples(
+        [ Pair(Pair(0, 0), List.map(modes, fn (_) -> Err(W.DivisionByZero)))
+        , Pair(Pair(-6, -3), List.map(modes, fn (_) -> Ok(W.from_int(2))))
+        , Pair(Pair(-1, 3), fractional([0, -1, 0, 0, 0, 0]))
+        , Pair(Pair(-2, -3), fractional([0, 0, 1, 1, 1, 1]))
+        , Pair(Pair(5, 2), fractional([2, 2, 3, 2, 3, 3]))
+        , Pair(Pair(7, -2), fractional([-3, -4, -3, -4, -4, -3]))
+        , Pair(Pair(-1, 2), fractional([0, -1, 0, 0, -1, 0]))
+        ],
+        answers
+    )
+
+
+# These two remainders are one apart. Doubling the larger wouldn't fit.
+fun halfway_at_the_limit() =
+    let
+        fun neighbours() =
+            let
+                Ok(d) <- W.from_string(nines)
+                Ok(above) <-
+                    W.from_string("5" <> String.repeat("0", ~times = W.max_digits - 1))
+                Ok(below) <- W.subtract(above, one)
+                Ok(x) <- W.divide(below, d, ~rounding = NearestEven)
+                Ok(y) <- W.divide(above, d, ~rounding = NearestEven)
+            in
+            Ok(Pair(x, y))
+    in
+    neighbours()
+    |> Test.equal(~expected = Ok(Pair(zero, one)))
+
+
+# The largest even divisor has an exact halfway point. Check both
+# neighbours as well, with every combination of signs.
+fun ties_at_the_limit() =
+    let
+        fun answers(offset) =
+            let
+                Ok(high) <- W.from_string(nines)
+                Ok(d) <- W.subtract(high, one)
+                Ok(half) <- W.divide(d, W.from_int(2), ~rounding = Exact)
+                Ok(n) <- W.add(half, W.from_int(offset))
+                minus_n = W.negate(n)
+                minus_d = W.negate(d)
+            in
+            Ok(
+                [ rounded(n, d)
+                , rounded(minus_n, d)
+                , rounded(n, minus_d)
+                , rounded(minus_n, minus_d)
+                ]
+            )
+
+        fun signs(positive, negative) =
+            Ok(List.map([positive, negative, negative, positive], fractional))
+    in
+    Table.examples(
+        [ Pair(-1, signs([0, 0, 1, 0, 0, 0], [0, -1, 0, 0, 0, 0]))
+        , Pair(0, signs([0, 0, 1, 0, 1, 1], [0, -1, 0, 0, -1, 0]))
+        , Pair(1, signs([0, 0, 1, 1, 1, 1], [0, -1, 0, -1, -1, -1]))
+        ],
+        answers
+    )
+
+
+fun wide_quotient() =
+    let
+        fun halves(n) =
+            let
+                fun half(rounding) =
+                    W.divide(n, W.from_int(-2), ~rounding)
+                    |> Result.map(W.to_string)
+            in
+            [half(NearestEven), half(NearestTiesPositive), half(Exact)]
+    in
+    W.from_string("18446744073709551619")
+    |> Result.map(halves)
+    |> Test.equal(
+        ~expected =
+            Ok([Ok("-9223372036854775810"), Ok("-9223372036854775809"), Err(W.Inexact)])
+    )
