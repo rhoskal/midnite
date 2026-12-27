@@ -354,6 +354,10 @@ type checked = {
 (** A file that passed type checking. The signatures use the names as written in
     this file. [core] uses the program-wide names. *)
 
+val providers : checked -> (implementation * string Ast.located) list
+(** The implementations supplied by named functions. All field-based
+    implementations, requested or automatic, are in [checked.equalities]. *)
+
 type printed_constructor = {
   carried : string;
       (** The name it has in its own module, which is what a value built by it

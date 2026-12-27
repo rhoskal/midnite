@@ -40,11 +40,7 @@ type Trace<a, b> = Trace(calls : List<a>, answer : b)
 type Traces<a, b> = Traces(immediate : Trace<a, b>, suspended : Trace<a, b>)
 
 
-implement Eq for Traces<a, b> where a : Eq, b : Eq = equal?
-
-
-fun equal?(left, right) =
-    left.immediate == right.immediate and left.suspended == right.suspended
+implement Eq for Traces<a, b> where a : Eq, b : Eq
 
 
 # Both runs could agree on the wrong order, or lose an answer on the way.

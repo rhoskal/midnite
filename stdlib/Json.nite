@@ -53,11 +53,7 @@ type Value =
 type Decimal = Decimal(String)
 
 
-implement Eq for Decimal = equal?
-
-
-fun equal?(left : Decimal, right : Decimal) : Bool =
-    spelling(left) == spelling(right)
+implement Eq for Decimal
 
 
 ## The original number, including the sign, trailing zeros and exponent.

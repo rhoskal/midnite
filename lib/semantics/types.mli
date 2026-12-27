@@ -163,6 +163,10 @@ val rename_need : (string -> string) -> need -> need
 val specialize : t -> at:t -> t
 (** Replace the single variable in a constraint's signature by [at]. *)
 
+val constructor_fields : arguments:t list -> t -> t list
+(** Specialize a constructor's fields at the arguments of its result type.
+    Neither the constructor scheme nor the supplied arguments are changed. *)
+
 type unmet = { need : need; needed_by : t; missing : need; lacking : t }
 (** [needed_by] is the variable with the original [need]. [lacking] is the part
     of the proposed type that cannot supply [missing]. For instance, [Encodable]

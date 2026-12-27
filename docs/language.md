@@ -833,17 +833,26 @@ main = Pair(larger(1, 2), same?("a", "b"))
 inferred. If you write the type variable, state its constraint too. A
 constraint can be stronger than the body needs; callers must still meet it.
 
-`where` goes last before `=`. Separate constraints with commas. Each names
-one variable introduced by that signature. A variable can have several
+`where` goes at the end of a signature, before any `=`. Separate constraints
+with commas. Each names one variable introduced by that signature. A variable can have several
 constraints, but don't repeat one or state both `Eq` and `Comparable`.
 [Effect bounds](#bounds-on-effect-variables) can share the clause.
 
 #### Giving an opaque type equality
 
 A module exposing `T` without `(..)` decides what counts as the same `T`.
-There is **no automatic equality**, even inside that module. To offer `==`,
-implement `Eq` with a pure function taking two values and returning a `Bool`.
-For example, two reversed intervals are both empty, whatever the endpoints:
+There is **no automatic equality**, even inside that module.
+
+When every field counts, ask Midnite to compare them with `implement Eq for T`.
+For example, [Date](../stdlib/Date.nite) compares its day number. For a generic
+type, state the requirements too: `implement Eq for Box<a> where a : Eq`.
+Midnite checks that the fields can be compared with just those promises. If
+changing a private field would require more, the declaration fails instead of
+changing what callers have to provide.
+
+When the fields don't say what equality means, name a pure function taking
+two values and returning a `Bool`. For example, two reversed intervals are
+both empty, whatever the endpoints:
 
 ```midnite
 module Interval exposing
@@ -990,8 +999,8 @@ The signature can't introduce other type variables or effect variables.
 
 #### Choosing an implementation
 
-- An `implement` declaration names a `fun` in the same file. It must fit
-  the signature at the chosen type, without requiring any effects. Its own
+- Except for `Eq` by fields, an `implement` declaration names a `fun` in the
+  same file. It must fit the signature at the chosen type without effects. Its own
   argument labels don't change how callers use the constraint function.
 - Only the module declaring the type or the constraint can implement it.
   For `Eq` and `Comparable`, that's the type's module. A script can do the

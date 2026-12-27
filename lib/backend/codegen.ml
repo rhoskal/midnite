@@ -1129,8 +1129,8 @@ let member context (decl : Ast.capability) =
 
 (* Most [implement] declarations are aliases. When the function needs
    different evidence, adapt it here, not in every module that uses it. *)
-let provider context (impl : Type_checker.implementation) =
-  let parameters, fn = Core.provider context.core impl.declaration.provider in
+let provider context ((impl : Type_checker.implementation), name) =
+  let parameters, fn = Core.provider context.core name in
   let params = List.map implicit_name parameters in
   let args = List.map (evidence context) fn.evidence in
   let variable x = Js.Ident x in
@@ -1288,7 +1288,8 @@ let program ~(others : Type_checker.checked list) ~defaults ~down
     List.concat_map (operations context) checked.effect_declarations
   in
   let members = List.map (member context) checked.capabilities in
-  let bindings = List.map (provider context) checked.implementations in
+  let supplied = Type_checker.providers checked in
+  let bindings = List.map (provider context) supplied in
   let declarations = checked.functions @ checked.values in
   let compiled =
     List.map
@@ -1396,11 +1397,11 @@ let program ~(others : Type_checker.checked list) ~defaults ~down
   in
   let providers =
     List.filter_map
-      (fun (instance : Type_checker.implementation) ->
+      (fun ((instance : Type_checker.implementation), _) ->
         Option.map
           (fun _ -> (instance.binding, instance.binding))
           instance.public_on)
-      checked.implementations
+      supplied
   in
   let exports =
     match exports @ providers @ equality_exports with

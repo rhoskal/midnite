@@ -226,7 +226,7 @@ type implementation = {
   capability : constraint_name;
   target : type_expr;
   constraints : constraint_decl list;
-  provider : string located;
+  provider : string located option;
   location : Location.t;
 }
 

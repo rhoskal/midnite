@@ -247,15 +247,7 @@ fun array(
 type Fields = Fields(List<Pair<String, Json.Value>>)
 
 
-implement Eq for Fields = equal?
-
-
-fun equal?(left : Fields, right : Fields) : Bool =
-    let
-        Fields(xs) = left
-        Fields(ys) = right
-    in
-    xs == ys
+implement Eq for Fields
 
 
 ## Check once that a value is an object before reading its fields.

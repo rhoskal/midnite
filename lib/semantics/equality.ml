@@ -4,6 +4,7 @@ module Names = Set.Make (String)
 type blocked = {
   head : string;
   constructor : string;
+  field : int;
   missing : Types.need;
   lacking : Types.t;
 }
@@ -30,21 +31,16 @@ type candidate = {
   mutable queued : bool;
 }
 
+let branches ~scheme (decl : Ast.type_decl) arguments =
+  let branch (c : Ast.constructor_decl) =
+    (c.name.node, Types.constructor_fields ~arguments (scheme c.name.node))
+  in
+  List.map branch decl.constructors
+
 let candidate ~scheme (decl : Ast.type_decl) =
-  (* One fresh copy shared by all the constructors, so accumulating needs on
-     its variables never constrains a use of a constructor or pattern. *)
-  let copy = Types.instance (Types.supply ()) ~level:0 ~invocation:Fun.id in
-  let signature (c : Ast.constructor_decl) =
-    match fst (copy (scheme c.name.node)) with
-    | Function (fields, _, Named (_, variables)) -> (fields, variables)
-    | _ -> invalid_arg "Equality: not a constructor"
-  in
-  let _, variables = signature (List.hd decl.constructors) in
-  let branches =
-    List.map
-      (fun (c : Ast.constructor_decl) -> (c.name.node, fst (signature c)))
-      decl.constructors
-  in
+  let supply = Types.supply () in
+  let variables = List.map (fun _ -> Types.fresh supply ~level:0) decl.params in
+  let branches = branches ~scheme decl variables in
   let head = decl.name.node in
   let rule =
     {
@@ -57,6 +53,45 @@ let candidate ~scheme (decl : Ast.type_decl) =
     }
   in
   { variables; branches; rule = Some rule; users = Names.empty; queued = false }
+
+(* The very same field comparisons infer requirements on fresh variables
+   and check them on rigid ones. A recursive field always uses the current
+   rule for its head, including a stronger rule written by the owner. *)
+let compare_fields ~requirements head branches =
+  let exception Blocked of blocked in
+  let compare constructor field ty =
+    match Types.outstanding ~requirements Eq ty with
+    | Ok needs -> List.iter (fun (v, need) -> Types.add_need v need) needs
+    | Error (missing, lacking) ->
+        raise (Blocked { head; constructor; field; missing; lacking })
+  in
+  try
+    List.iter (fun (c, parts) -> List.iteri (compare c) parts) branches;
+    Ok ()
+  with Blocked reason -> Error reason
+
+let prepare evidence (instance : Evidence.instance) variables branches =
+  let scope = Evidence.scope () in
+  let parameters =
+    Evidence.bind evidence scope (Evidence.inputs instance variables)
+  in
+  let branch (tag, parts) =
+    let needs = List.map (fun ty -> (ty, Types.Eq)) parts in
+    let use =
+      Evidence.ask evidence ~enclosing:[ scope ] ~inside:[ instance.provider ]
+        instance.declared_at (Use needs)
+    in
+    (tag, use)
+  in
+  { instance; parameters; branches = List.map branch branches }
+
+let check ~scheme ~evidence instances decl (instance : Evidence.instance)
+    ~arguments =
+  let branches = branches ~scheme decl arguments in
+  let requirements = Evidence.requirements instances in
+  match compare_fields ~requirements instance.head branches with
+  | Error reason -> Error reason
+  | Ok () -> Ok (prepare evidence instance arguments branches)
 
 let derive ~scheme ~evidence instances declarations =
   let rules = Hashtbl.create 16 and pending = Queue.create () in
@@ -90,29 +125,22 @@ let derive ~scheme ~evidence instances declarations =
   in
   let failures = ref [] in
   let revise node (rule : Evidence.instance) =
-    let exception Blocked of blocked in
     let requirements = requirements rule.head in
-    let field constructor ty =
-      match Types.outstanding ~requirements Eq ty with
-      | Ok needs -> List.iter (fun (v, need) -> Types.add_need v need) needs
-      | Error (missing, lacking) ->
-          raise (Blocked { head = rule.head; constructor; missing; lacking })
-    in
     let change next =
       node.rule <- next;
       Names.iter (fun name -> schedule (Hashtbl.find rules name)) node.users
     in
-    try
-      List.iter (fun (c, parts) -> List.iter (field c) parts) node.branches;
-      (* Parameter order comes from the type declaration, not the order in
+    match compare_fields ~requirements rule.head node.branches with
+    | Ok () ->
+        (* Parameter order comes from the type declaration, not the order in
          which the worklist discovers prerequisites. *)
-      let inputs v = List.map snd (Types.needs v) |> List.sort compare in
-      let parameters = List.map inputs node.variables in
-      if parameters <> rule.parameters then
-        change (Some { rule with parameters })
-    with Blocked reason ->
-      failures := reason :: !failures;
-      change None
+        let inputs v = List.map snd (Types.needs v) |> List.sort compare in
+        let parameters = List.map inputs node.variables in
+        if parameters <> rule.parameters then
+          change (Some { rule with parameters })
+    | Error reason ->
+        failures := reason :: !failures;
+        change None
   in
   (* Each change adds a requirement (counting the ones implied), or rules
      out equality for good. Only the users of a changed rule need another
@@ -124,22 +152,11 @@ let derive ~scheme ~evidence instances declarations =
   done;
   (* Only now bind the final requirements, in exactly the order a caller
      supplies them. A branch requests one operation per field. *)
-  let prepare node (instance : Evidence.instance) =
-    let scope = Evidence.scope () in
-    let parameters =
-      Evidence.bind evidence scope (Evidence.inputs instance node.variables)
-    in
-    let branch (tag, parts) =
-      let needs = List.map (fun ty -> (ty, Types.Eq)) parts in
-      let use =
-        Evidence.ask evidence ~enclosing:[ scope ] ~inside:[ instance.provider ]
-          instance.declared_at (Use needs)
-      in
-      (tag, use)
-    in
-    { instance; parameters; branches = List.map branch node.branches }
+  let ready node =
+    Option.map
+      (fun rule -> prepare evidence rule node.variables node.branches)
+      node.rule
   in
-  let ready node = Option.map (prepare node) node.rule in
   (List.filter_map ready nodes, List.rev !failures)
 
 let resolve evidence (provider : Evidence.use provider) =

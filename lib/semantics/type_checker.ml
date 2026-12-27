@@ -7236,10 +7236,15 @@ let declare_instance ~upper (program : Ast.program) (env : env)
   if need = Eq && Names.find_opt head upper = Some true then
     Diagnostics.fail decl.target.location
       ~hint:
-        (Printf.sprintf
-           "write `%s` instead of `%s(..)` in the module header to keep this \
-            equality, or use a separate predicate for a different test"
-           head head)
+        (match decl.provider with
+        | None ->
+            "remove this declaration; Midnite already checks the fields for \
+             equality"
+        | Some _ ->
+            Printf.sprintf
+              "write `%s` instead of `%s(..)` in the module header to keep \
+               this equality, or use a separate predicate for a different test"
+              head head)
       (Printf.sprintf
          "`%s` exposes its constructors, so it can't implement `Eq`" head);
   (match Evidence.find env.instances need head with
@@ -7257,7 +7262,10 @@ let declare_instance ~upper (program : Ast.program) (env : env)
       declared_at = decl.target.location;
       need;
       parameters;
-      provider = Printf.sprintf "$impl$%d" (index + 1);
+      provider =
+        (match decl.provider with
+        | None -> "$eq$" ^ head
+        | Some _ -> Printf.sprintf "$impl$%d" (index + 1));
       from_module = None;
     }
   in
@@ -7287,8 +7295,8 @@ let derive_equality ~upper (env : env) declarations =
   in
   (* A failed dependency precedes its users. Keep the cause, not the
      representation or a chain of increasingly large type applications. *)
-  let explain types ({ head; constructor; missing; lacking } : Equality.blocked)
-      =
+  let explain types
+      ({ head; constructor; missing; lacking; _ } : Equality.blocked) =
     let why =
       match (missing, lacking) with
       | Eq, Function _ -> Function_field (constructor, None)
@@ -7319,6 +7327,50 @@ let prerequisite name held need =
   in
   change ^ " the implementation's `where` clause"
 
+let check_structural (env : env) declarations (instance : Evidence.instance)
+    target =
+  let declaration =
+    List.find
+      (fun (decl : Ast.type_decl) -> decl.name.node = instance.head)
+      declarations
+  in
+  let _, arguments = Evidence.head target in
+  let scheme name = (Names.find name env.constructors).scheme in
+  match
+    Equality.check ~scheme ~evidence:env.evidence env.instances declaration
+      instance ~arguments
+  with
+  | Ok comparison -> comparison
+  | Error { constructor; field; missing; lacking; _ } ->
+      let branch =
+        List.find
+          (fun (c : Ast.constructor_decl) -> c.name.node = constructor)
+          declaration.constructors
+      in
+      let at = (List.nth branch.fields field).field_type.location in
+      let related =
+        [
+          Diagnostics.related at
+            (Printf.sprintf "this field of `%s` needs `Eq`" constructor);
+        ]
+      in
+      let hint =
+        match lacking with
+        | Variable { contents = Rigid (var, _, p) } ->
+            prerequisite var.spelling p.needs missing
+        | Function _ when missing = Eq ->
+            "functions don't support equality; write `= equal?` and define a \
+             function that compares the data instead"
+        | _ ->
+            Option.value
+              (unmet_reason env missing lacking)
+              ~default:"define equality with a function instead"
+      in
+      Diagnostics.fail instance.declared_at ~related ~hint
+        (Printf.sprintf
+           "this `Eq` implementation can't compare all the fields of `%s`"
+           instance.head)
+
 (* Check the promise on distinct rigid arguments with exactly the stated
    prerequisites. All rules, including structural ones, are now in scope. *)
 let check_order env (_, (instance : Evidence.instance), target) =
@@ -7341,8 +7393,10 @@ let check_order env (_, (instance : Evidence.instance), target) =
    function body. The implementation can supply evidence in another order,
    leave some unused, or use a private implementation at a concrete type. *)
 let check_instance (env : env) (program : Ast.program)
-    ((decl : Ast.implementation), (instance : Evidence.instance), target) =
-  let provider = decl.provider in
+    ( (decl : Ast.implementation),
+      (instance : Evidence.instance),
+      target,
+      (provider : string Ast.located) ) =
   let at = provider.location in
   if
     not
@@ -7506,6 +7560,16 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       (List.mapi (fun i x -> (i, x)) program.implementations)
   in
   let empty, derived = derive_equality ~upper empty program.types in
+  let named, requested =
+    List.partition_map
+      (fun ((decl : Ast.implementation), instance, target) ->
+        match decl.provider with
+        | Some provider -> Either.Left (decl, instance, target, provider)
+        | None ->
+            Either.Right (check_structural empty program.types instance target))
+      implementations
+  in
+  let derived = derived @ requested in
   List.iter (check_order empty) implementations;
   (* A foreign function has no definition, and its signature says all of its
      type. *)
@@ -7645,16 +7709,17 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
   in
   let env = List.fold_left check top_level groups in
   progress env [];
-  List.iter (check_instance env program) implementations;
+  List.iter (check_instance env program) named;
   Option.iter (check_exposed_types ~upper env program) program.header;
   let mentions =
     List.fold_left
       (fun mentions
-           ((decl : Ast.implementation), (instance : Evidence.instance), _) ->
-        Names.add instance.provider
-          (Name_set.singleton decl.provider.node)
-          mentions)
-      mentions implementations
+           ( _,
+             (instance : Evidence.instance),
+             _,
+             (provider : string Ast.located) ) ->
+        Names.add instance.provider (Name_set.singleton provider.node) mentions)
+      mentions named
   in
   let mentions =
     List.fold_left
@@ -7756,6 +7821,12 @@ type checked = {
   effect_bounds : (string * (string * string list) list) list;
   main_type : ty option;
 }
+
+let providers (checked : checked) =
+  List.filter_map
+    (fun impl ->
+      Option.map (fun name -> (impl, name)) impl.declaration.provider)
+    checked.implementations
 
 type printed_constructor = {
   carried : string;
@@ -7938,8 +8009,10 @@ let printed_types ?(local = []) ~(interfaces : interface Names.t) (env : env)
     (type_declarations : type_declaration list) : printed_type list =
   let custom =
     List.fold_left
-      (fun names (_, (i : Evidence.instance)) ->
-        if i.need = Eq then Name_set.add i.head names else names)
+      (fun names ((decl : Ast.implementation), (i : Evidence.instance)) ->
+        if i.need = Eq && Option.is_some decl.provider then
+          Name_set.add i.head names
+        else names)
       Name_set.empty local
   in
   let by_module = by_module env.modules.imports in
@@ -8425,7 +8498,9 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
                  @ List.filter_map
                      (fun eq ->
                        let i = eq.Equality.instance in
-                       if Names.mem i.head exposed_types then Some (exported i)
+                       (* Opaque opt-ins are already among the written rules. *)
+                       if Names.find_opt i.head exposed_types = Some true then
+                         Some (exported i)
                        else None)
                      equalities);
               types =
@@ -9119,7 +9194,11 @@ let signatures (checked : checked) =
     List.map
       (fun { declaration = impl; _ } ->
         ( impl.location.span.start,
-          written_implementation impl ^ " = " ^ impl.provider.node ))
+          written_implementation impl
+          ^
+          match impl.provider with
+          | None -> ""
+          | Some provider -> " = " ^ provider.node ))
       checked.implementations
   in
   List.map snd

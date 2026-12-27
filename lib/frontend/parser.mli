@@ -109,7 +109,8 @@
     ([a : Eq], [a : Codec.Encodable]) and bounds on effect variables
     ([e fits (Time, rest)]). A [constraint] declares the signature of one pure
     function. An [implement] names the constraint, the type, any constraints on
-    its parameters and the function that supplies the implementation. [effect],
+    its parameters and the function that supplies the implementation. Only
+    [implement Eq] can omit the function, asking to compare fields. [effect],
     [uses], [fits], [constraint], [implement] and [for] are names elsewhere.
 
     A [foreign fun] is a function that the compiler supplies: a [fun] with no

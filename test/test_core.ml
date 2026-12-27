@@ -231,8 +231,8 @@ implement Label for Int = show
 fun show(x) = if x < x then "before" else "same"
 main = label(1)|}
   in
-  let impl = List.hd file.implementations in
-  let parameters, use = Core.provider file.core impl.declaration.provider in
+  let impl, provider = List.hd (Type_checker.providers file) in
+  let parameters, use = Core.provider file.core provider in
   let show = Core.binding file.core (Ast.decl_name (fn file "show")) in
   check bool "function providing this implementation" true
     (show.id = use.binding.id);

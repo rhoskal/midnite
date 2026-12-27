@@ -95,9 +95,11 @@ two trees.
 **Why not require `Eq` on every parameter?** That would both reject some
 [paths](../test/equality.t/Projection.nite) and fail to supply enough to
 compare [intervals](../test/equality.t/Interval.nite). A written implementation
-states its prerequisites like any other. A structural one needs whatever
-comparing each field asks for, including through recursive uses. Neither
-rule depends on which constructors today's callers happen to use.
+states its prerequisites even when it asks Midnite to compare the fields:
+changing a private field mustn't silently demand more from clients. For
+public constructors we infer the requirements of comparing the fields,
+including through recursive uses. Neither rule depends on which constructors
+today's callers happen to use.
 
 **Why distinguish a tie from `==`?** Ordering a `Float` puts all `NaN`s
 last, despite every relational test on a `NaN` being false. Testing

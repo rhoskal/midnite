@@ -147,6 +147,18 @@ let rename name ty =
 
 let specialize ty ~at = map ~name:Fun.id ~variable:(fun _ -> at) ty
 
+let constructor_fields ~arguments = function
+  | Function (fields, _, Named (_, parameters)) ->
+      let bind param arg =
+        match param with
+        | Variable v -> (v, arg)
+        | _ -> invalid_arg "Types: not a constructor parameter"
+      in
+      let bindings = List.map2 bind parameters arguments in
+      let variable v = List.assq v bindings in
+      List.map (map ~name:Fun.id ~variable) fields
+  | _ -> invalid_arg "Types: not a constructor"
+
 type unmet = { need : need; needed_by : t; missing : need; lacking : t }
 type failure = Mismatch | Infinite of t * t | Unmet of unmet
 

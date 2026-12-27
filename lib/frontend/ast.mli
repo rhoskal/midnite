@@ -406,11 +406,13 @@ type implementation = {
   capability : constraint_name;
   target : type_expr;
   constraints : constraint_decl list;
-  provider : string located;
+  provider : string located option;
   location : Location.t;
 }
 (** [implement Show for Box<a> where a : Show = show_box]. The provider is the
-    name of a function declared in this file. *)
+    name of a function declared in this file.
+    [implement Eq for Box<a> where a : Eq] asks for field comparisons instead.
+*)
 
 type program = {
   header : header option;

@@ -31,6 +31,34 @@ with the written one, including through a generic call after a suspension.
   Compiled client.nite to together/client.mjs
   $ for name in Interval Projection Filter; do cmp alone/$name.mjs together/$name.mjs || exit 1; done
 
+Hide the same constructors and request field comparisons. The parameter
+names in the promise need not match the declaration. The client of this
+version never has to see either field or its prerequisites' providers.
+
+  $ mkdir opaque
+  $ cp Projection.nite Interval.nite opaque/
+  $ sed 's/Filter(\.\.)/Filter/' Filter.nite > opaque/Filter.nite
+  $ echo 'implement Eq for Filter<r, v> where v : Comparable' >> opaque/Filter.nite
+  $ cat > opaque/main.nite <<'EOF'
+  > import Filter
+  > fun same?(lo, hi) =
+  >   List.contains?([Filter.first(lo, hi)], ~element = Filter.first(hi, lo))
+  > main = [same?(1, 1), same?(2, 1), Filter.first(4, 1) == Filter.first(9, 8)]
+  > EOF
+  $ midnite check opaque/main.nite
+  fun same?(lo : a, hi : a) : Bool where a : Comparable
+  main : List<Bool>
+  $ midnite run opaque/main.nite
+  [True, False, True]
+  $ sed 's/v : Comparable/v : Eq/' opaque/Filter.nite > weaker.nite
+  $ mv weaker.nite opaque/Filter.nite
+  $ midnite check opaque/Filter.nite > log 2>&1
+  [123]
+  $ grep -E 'error:|hint:|this field' log
+  opaque/Filter.nite:33:18: error: this `Eq` implementation can't compare all the fields of `Filter`
+      |                                    ^^^^^^^^^^^^^^^^^ this field of `In` needs `Eq`
+  hint: replace `v : Eq` with `v : Comparable` in the implementation's `where` clause
+
 Use keys from a third module as endpoints. The Ordered evaluator runs this
 same suite with trimmed frames. The filter needs the order for empty ranges
 and equality for the endpoints of nonempty ranges, both after the wait.

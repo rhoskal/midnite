@@ -363,8 +363,8 @@ let run (program : Type_checker.program) =
       in
       Hashtbl.add globals b.id (Fn invoke)
     in
-    let implement (i : Type_checker.implementation) =
-      let ids, use = Core.provider file.core i.declaration.provider in
+    let implement ((i : Type_checker.implementation), provider) =
+      let ids, use = Core.provider file.core provider in
       (* The adapter can pass itself to the generic function. Resolve that
          reference at invocation, not when binding its prerequisites. *)
       register i.binding ids (fun env ->
@@ -390,7 +390,7 @@ let run (program : Type_checker.program) =
     in
     List.iter member file.capabilities;
     List.iter derive file.equalities;
-    List.iter implement file.implementations;
+    List.iter implement (Type_checker.providers file);
     let declare decl =
       let definition = lower file.core decl in
       let live = Liveness.analyze definition in

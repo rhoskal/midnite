@@ -10295,6 +10295,73 @@ main = 0|});
                    "module Tags exposing (Tag(..))\n" ^ tagged
                    ^ "implement Eq for Tag<a> = same?\nfun same?(x,y) = True" );
                ]);
+          test_case "public constructors don't take a second structural rule"
+            `Quick
+            (files_hint
+               "remove this declaration; Midnite already checks the fields for \
+                equality"
+               [
+                 ( "Tags.nite",
+                   "module Tags exposing (Tag(..))\n" ^ tagged
+                   ^ "implement Eq for Tag<t> where t : Eq" );
+               ]);
+          test_case
+            "requesting field comparisons doesn't infer a public promise" `Quick
+            (files_hint "add `t : Eq` to the implementation's `where` clause"
+               [
+                 ( "Tags.nite",
+                   "module Tags exposing (Tag)\n" ^ tagged
+                   ^ "implement Eq for Tag<t>" );
+               ]);
+          test_case "a written rule is checked at changed recursive arguments"
+            `Quick
+            (hints "add `y : Eq` to the implementation's `where` clause"
+               "type Turn<a,b> = Done(a) | Next(Turn<b,a>)\n\
+                implement Eq for Turn<x,y> where x : Eq\n\
+                main = 1");
+          test_case
+            "a stronger written rule constrains derived types even in a cycle"
+            `Quick
+            (has_signature "same?"
+               "fun same?(x : Row<a>) : Bool where a : Comparable"
+               "type Row<a> = Row(Tags<a>)\n\
+                implement Eq for Tags<t> where t : Comparable\n\
+                type Tags<a> = Here(a) | More(Row<a>)\n\
+                fun same?(x) = let Row(tags) = x in x == Row(tags)\n\
+                main = 1");
+          test_case "field comparisons can skip a recursively unused parameter"
+            `Quick
+            (accepts "Bool"
+               (marked
+              ^ "implement Eq for Marked<p,a> where a : Eq\n\
+                 n : Marked<() -> Int,Int> = Here(1)\n\
+                 main = n == n"));
+          test_case "a function field rules out the structural opt-in" `Quick
+            (rejects
+               "2:18: this `Eq` implementation can't compare all the fields of \
+                `Key`"
+               ~related:("1:24", "() -> Int", "this field of `Key` needs `Eq`")
+               "type Key = Key(String, () -> Int)\n\
+                implement Eq for Key\n\
+                main = 0");
+          test_case "a requested rule can't compete with a named one" `Quick
+            (rejects "3:18: `Tag` already implements `Eq`"
+               (tagged
+              ^ "implement Eq for Tag<a> where a : Eq\n\
+                 implement Eq for Tag<a> = same?\n\
+                 fun same?(x,y) = True\n\
+                 main = 0"));
+          test_case
+            "ordering has to imply even an unused structural prerequisite"
+            `Quick
+            (hints
+               "replace `a : Eq` with `a : Comparable` in the implementation's \
+                `where` clause"
+               (tagged
+              ^ "implement Comparable for Tag<a> where a : Eq = compare\n\
+                 implement Eq for Tag<a> where a : Comparable\n\
+                 fun compare(x,y) = Order.Equal\n\
+                 main = 1"));
           test_case "only the owner can provide equality" `Quick
             (files_reject
                "main.nite:2:18: this file cannot implement `Eq` for \

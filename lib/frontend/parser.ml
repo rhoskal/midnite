@@ -3654,6 +3654,13 @@ let parse_prototype kind parser =
   in
   (keyword, Ast.mk name_tok.location name, params, uses, return_type)
 
+let end_of_signature result constraints =
+  match List.rev constraints with
+  | Ast.TypeConstraint { constraint_name; _ } :: _ ->
+      (Ast.constraint_source constraint_name).location
+  | Ast.Fits { allowance; _ } :: _ -> allowance.location
+  | [] -> result
+
 let parse_foreign ~doc parser : Ast.foreign_decl =
   let foreign_tok = advance parser in
   let _, written, params, uses, return_type = parse_prototype `Foreign parser in
@@ -3671,13 +3678,7 @@ let parse_foreign ~doc parser : Ast.foreign_decl =
              name)
         (Printf.sprintf "the foreign function `%s` cannot have a body" name)
   | _ -> ());
-  let last =
-    match List.rev constraints with
-    | Ast.TypeConstraint { constraint_name; _ } :: _ ->
-        (Ast.constraint_source constraint_name).location
-    | Ast.Fits { allowance; _ } :: _ -> allowance.location
-    | [] -> return_type.location
-  in
+  let last = end_of_signature return_type.location constraints in
   {
     Ast.doc;
     keyword = foreign_tok.location;
@@ -3794,27 +3795,35 @@ let parse_implementation parser : Ast.implementation =
   ignore
     (expect parser (Token.LowerIdent "for")
        "`for` and the type implementing this constraint");
-  let target = parse_type parser in
+  let equality =
+    match capability with Constraint { node = "Eq"; _ } -> true | _ -> false
+  in
+  let target = parse_type ~ends:equality parser in
   let constraints =
     match (peek parser).kind with Where -> parse_constraints parser | _ -> []
   in
-  ignore
-    (expect parser Token.Equals
-       "`=` before the name of the implementing function");
-  let token = advance parser in
-  let provider =
-    match token.kind with
-    | LowerIdent name when name <> Ast.unused -> Ast.mk token.location name
-    | _ ->
-        Diagnostics.fail token.location
-          "expected the name of a `fun` declared in this file"
+  let provider, last =
+    if equality && (peek parser).kind <> Equals then
+      (None, end_of_signature target.location constraints)
+    else begin
+      ignore
+        (expect parser Token.Equals
+           "`=` before the name of the implementing function");
+      let token = advance parser in
+      match token.kind with
+      | LowerIdent name when name <> Ast.unused ->
+          (Some (Ast.mk token.location name), token.location)
+      | _ ->
+          Diagnostics.fail token.location
+            "expected the name of a `fun` declared in this file"
+    end
   in
   {
     capability;
     target;
     constraints;
     provider;
-    location = Location.merge keyword.location token.location;
+    location = Location.merge keyword.location last;
   }
 
 let header parser =

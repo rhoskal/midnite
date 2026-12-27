@@ -40,11 +40,7 @@ import Time exposing (Time)
 type Timestamp = Timestamp(date : Date, time : Time)
 
 
-implement Eq for Timestamp = equal?
-
-
-fun equal?(left : Timestamp, right : Timestamp) : Bool =
-    left.date == right.date and left.time == right.time
+implement Eq for Timestamp
 
 
 implement Comparable for Timestamp = compare

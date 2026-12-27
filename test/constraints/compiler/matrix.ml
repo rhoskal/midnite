@@ -3,11 +3,14 @@ open Frontend
 open Semantics
 open Types
 
-let opaque =
+type box = Public | Opaque | By_fields
+
+let box =
   match Sys.argv with
-  | [| _; "checked" |] -> false
-  | [| _; "opaque" |] -> true
-  | _ -> failwith "usage: matrix (checked|opaque)"
+  | [| _; "public" |] -> Public
+  | [| _; "opaque" |] -> Opaque
+  | [| _; "fields" |] -> By_fields
+  | _ -> failwith "usage: matrix (public|opaque|fields)"
 
 (* Profiles are sets of available operations, not lists of written constraints.
    Include a concrete witness for every legal profile. *)
@@ -49,14 +52,22 @@ let wrapper equality order =
           (where needs) name name answer
   in
   let exposed, fields, args, extra =
-    if opaque then
-      ( "Box, Trail(..)",
-        "() -> a",
-        "fn () -> x",
-        "type Trail<a> = End(a) | Next(Trail<Box<a>>)\n"
-        ^ provider "Eq" "same?" "True" equality )
-    else if Option.is_some equality then ("Box(..)", "a", "x", "")
-    else ("Box(..)", "a, () -> Int", "x, fn () -> 0", "")
+    let trail = "type Trail<a> = End(a) | Next(Trail<Box<a>>)\n" in
+    match box with
+    | Public when Option.is_some equality -> ("Box(..)", "a", "x", "")
+    | Public -> ("Box(..)", "a, () -> Int", "x, fn () -> 0", "")
+    | Opaque ->
+        ( "Box, Trail(..)",
+          "() -> a",
+          "fn () -> x",
+          trail ^ provider "Eq" "same?" "True" equality )
+    | By_fields ->
+        let request =
+          match equality with
+          | None -> ""
+          | Some ops -> "implement Eq for Box<a>" ^ where ops ^ "\n"
+        in
+        ("Box, Trail(..)", "a", "x", trail ^ request)
   in
   Printf.sprintf
     "module Wrap exposing (%s, box)\n\
@@ -180,7 +191,12 @@ let test wrap value available (wanted, body) =
 let table equality order =
   incr tables;
   let next = wrap equality order in
-  let preserves = List.for_all (fun p -> List.mem (next p) profiles) profiles in
+  let legal p =
+    let result = next p in
+    List.mem result profiles
+    && (box <> By_fields || (not (List.mem Eq result)) || List.mem Eq p)
+  in
+  let preserves = List.for_all legal profiles in
   let source = wrapper equality order in
   let trivial = "module Probe exposing (ask)\nimport Wrap\nfun ask(x) = x" in
   ignore (check ~expect:preserves ~at:"Wrap.nite" source trivial "0");
@@ -189,7 +205,7 @@ let table equality order =
     List.iter (test source "x" Fun.id) probes;
     List.iter (test source "W.box(x)" next) probes;
     List.iter (test source "W.box(W.box(x))" (fun p -> next (next p))) probes;
-    if opaque then begin
+    if box <> Public then begin
       let compare = ([ Eq ], "y == y") in
       test source "W.End(x)" (trail next) compare;
       test source "W.End(W.box(x))" (fun p -> trail next (next p)) compare
@@ -198,7 +214,7 @@ let table equality order =
 
 let () =
   let choices = None :: List.map Option.some profiles in
-  let equalities = if opaque then choices else [ None; Some [ Eq ] ] in
+  let equalities = if box = Public then [ None; Some [ Eq ] ] else choices in
   List.iter (fun eq -> List.iter (table eq) choices) equalities;
   Printf.printf
     "%d/%d legal tables, %d signatures, %d inferred and written calls\n" !valid

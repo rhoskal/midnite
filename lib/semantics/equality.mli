@@ -7,11 +7,12 @@ open Frontend
 type blocked = {
   head : string;
   constructor : string;
+  field : int;  (** Zero-based field index in the constructor. *)
   missing : Types.need;
   lacking : Types.t;
 }
-(** A field of [constructor] prevents equality on [head]. Even if all the
-    parameters meet every constraint, [lacking] cannot supply [missing]. *)
+(** A field of [constructor] prevents equality on [head]. With the given
+    parameters, [lacking] cannot supply [missing]. *)
 
 type 'a provider = private {
   instance : Evidence.instance;
@@ -43,6 +44,18 @@ val derive :
     contains the imported and explicit rules, none of which are re-derived.
     Returns the available implementations in declaration order, and failures
     before their users. *)
+
+val check :
+  scheme:(string -> Types.t) ->
+  evidence:Evidence.pending ->
+  Evidence.instances ->
+  Ast.type_decl ->
+  Evidence.instance ->
+  arguments:Types.t list ->
+  (Evidence.use provider, blocked) result
+(** Check a requested structural implementation on its rigid [arguments], after
+    all rules are available. The written prerequisites are fixed, even at
+    recursive uses. *)
 
 val resolve : Evidence.t -> Evidence.use provider -> t
 (** Fill each branch from the same evidence as a written comparison. *)

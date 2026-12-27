@@ -38,11 +38,7 @@ import String
 type Date = Date(days : Int)
 
 
-implement Eq for Date = equal?
-
-
-fun equal?(left : Date, right : Date) : Bool =
-    left.days == right.days
+implement Eq for Date
 
 
 implement Comparable for Date = compare
