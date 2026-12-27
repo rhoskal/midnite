@@ -1697,6 +1697,31 @@ let wide_instances =
   let fixed = String.concat "" (List.init 10 (fun _ -> "_ : Int, ")) in
   many_bindings 20_000 ("fun wide(" ^ fixed ^ "_) = 0") "wide"
 
+(* Same shape, distinct nodes. A structural hash with physical equality
+   puts all the pairs at each depth into a single bucket. Conversely, the
+   open tree must keep every leaf's own obligation. *)
+let many_needs () =
+  let rec tree leaf = function
+    | 0 -> leaf ()
+    | n -> Types.Named ("Pair", [ tree leaf (n - 1); tree leaf (n - 1) ])
+  in
+  let requirements need = function
+    | Types.Named ("Pair", [ x; y ]) -> Some [ (x, need); (y, need) ]
+    | Int -> Some []
+    | _ -> fail "unexpected type"
+  in
+  let time leaf count =
+    let ty = tree leaf 17 in
+    let check_all () =
+      let needs = Result.get_ok (Types.outstanding ~requirements Eq ty) in
+      check int "outstanding leaves" count (List.length needs)
+    in
+    check bool "in less than five seconds" true (seconds check_all < 5.0)
+  in
+  time (fun () -> Types.Int) 0;
+  let variables = Types.supply () in
+  time (fun () -> Types.fresh variables ~level:0) (1 lsl 17)
+
 let many_declarations =
   String.concat ""
     (List.init 40_000 (fun index -> Printf.sprintf "v%d = %d\n" index index))
@@ -15339,6 +15364,7 @@ main = Cli.Failure("no")|}) ]);
         [
           test_case "many declarations" `Slow (checks_in_time many_declarations);
           test_case "many generic uses" `Slow (checks_in_time many_instances);
+          test_case "constraints on repeated pairs" `Slow many_needs;
           test_case "only the last parameter varies" `Slow
             (checks_in_time wide_instances);
           test_case "types that hold a function through one another" `Slow

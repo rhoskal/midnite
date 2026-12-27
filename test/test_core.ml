@@ -310,6 +310,25 @@ main = 0|}
       doubled branch tree
   | _ -> fail "expected two bindings"
 
+(* Each call instantiates a separate type. Its comparison is still the
+   same operation, applied to the same inputs. *)
+let shared_equality () =
+  let file =
+    entry
+      {|fun leaf() = Pair(1, 2)
+fun branch() = Pair(leaf(), leaf())
+fun tree() = Pair(branch(), branch())
+main = tree() == tree()|}
+  in
+  let comparison = Ast.decl_body (List.hd file.values) in
+  match Core.comparison file.core comparison with
+  | Some (Let ([ (leaf, _); (branch, Provided child) ], Provided root)) ->
+      check bool "share the leaves" true
+        (child.arguments = [ Bound leaf; Bound leaf ]);
+      check bool "share the branches" true
+        (root.arguments = [ Bound branch; Bound branch ])
+  | _ -> fail "expected two local comparisons"
+
 let constructors () =
   let file =
     entry
@@ -489,6 +508,8 @@ let () =
         [
           test_case "separate variables and instantiations" `Quick variables;
           test_case "sharing in repeated pairs" `Quick shared_types;
+          test_case "sharing equality of separate instances" `Quick
+            shared_equality;
           test_case "the arrows of a returned callback" `Quick returned_callback;
           test_case "a delayed read and a shorthand update" `Quick fields;
           test_case "constructors in patterns and expressions" `Quick

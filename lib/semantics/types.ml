@@ -154,29 +154,54 @@ exception Failed of failure
 
 type requirements = need -> t -> (t * need) list option
 
-(* Two constraints can each ask for both again on the same argument, as
-   in [A] and [B] for [List<a>] where [a : A, a : B]. Nested lists must
-   not double the work at every level. Share by the identity of the type
-   node: two different variables with the same contents are not the same. *)
-module Needs = Hashtbl.Make (struct
-  type nonrec t = t * need
+module Variables = Hashtbl.Make (struct
+  type t = variable ref
 
-  let equal (x, n) (y, m) = x == y && n = m
-  let hash = Hashtbl.hash
+  let equal = ( == )
+
+  let hash v =
+    match !v with
+    | Unsolved (_, p) | Rigid (_, _, p) | Quantified (_, p) -> p.number
+    | Solved _ | Separate _ -> assert false
 end)
 
+(* All the operations on one application ask about the same immediate
+   arguments. Share the answers *there*, not in one table hashing entire
+   types. Otherwise e.g. thousands of separately instantiated Pair<Int, Int>
+   collide in one bucket. Only variables must be shared across paths. *)
 let memoize_needs reduce =
-  let seen = Needs.create 8 in
-  let rec visit (ty, need) =
-    let key = (resolve ty, need) in
-    match Needs.find_opt seen key with
-    | Some result -> result
-    | None ->
-        let result = reduce visit key in
-        Needs.add seen key result;
-        result
+  let variables = Variables.create 4 in
+  let rec visit siblings (ty, need) =
+    let part = resolve ty in
+    let lookup =
+      match part with
+      | Variable v -> (
+          match Variables.find_opt variables v with
+          | Some node -> node
+          | None ->
+              let node = cache part in
+              Variables.add variables v node;
+              node)
+      | _ -> (
+          match List.assq_opt part !siblings with
+          | Some node -> node
+          | None ->
+              let node = cache part in
+              siblings := (part, node) :: !siblings;
+              node)
+    in
+    lookup need
+  and cache part =
+    let answers = ref [] and children = ref [] in
+    fun need ->
+      match List.assoc_opt need !answers with
+      | Some result -> result
+      | None ->
+          let result = reduce (visit children) (part, need) in
+          answers := (need, result) :: !answers;
+          result
   in
-  visit
+  visit (ref [])
 
 (* Reduce a constraint on a known type to the constraints on its arguments.
    An implementation can ask for different constraints, or none at all. *)

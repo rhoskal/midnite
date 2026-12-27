@@ -181,9 +181,10 @@ type requirements = need -> t -> (t * need) list option
     on its immediate arguments that would suffice. *)
 
 val memoize_needs : ((t * need -> 'a) -> t * need -> 'a) -> t * need -> 'a
-(** [memoize_needs reduce] visits each pair of a resolved type node and a need
-    at most once. [reduce visit (ty, need)] can use [visit] on the immediate
-    arguments of [ty]. For one traversal without unification. *)
+(** [reduce visit (ty, need)] can use [visit] on the immediate arguments of
+    [ty]. Each occurrence shares the answers for its arguments across all
+    operations. Visits to the same variable share answers across the entire
+    traversal. Do not unify during the traversal. *)
 
 val outstanding :
   requirements:requirements -> need -> t -> ((t * need) list, need * t) result

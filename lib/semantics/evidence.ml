@@ -197,14 +197,20 @@ let resolve pending instances ~mention =
        during type checking. A reference to a parameter or an implementation
        with no arguments is already a name. *)
     let argument (ty, need) =
-      let locals = ref [] in
+      let locals = ref [] and shared = Hashtbl.create 4 in
       let child =
         Types.memoize_needs (fun visit key ->
             match provide visit key with
-            | (Elements _ | Provided { arguments = _ :: _; _ }) as value ->
-                let id = fresh pending in
-                locals := (id, value) :: !locals;
-                Bound id
+            | (Elements _ | Provided { arguments = _ :: _; _ }) as value -> (
+                (* Children already have names, so a key never contains a
+                   whole tree. Equal plans share even for distinct types. *)
+                match Hashtbl.find_opt shared value with
+                | Some id -> Bound id
+                | None ->
+                    let id = fresh pending in
+                    Hashtbl.add shared value id;
+                    locals := (id, value) :: !locals;
+                    Bound id)
             | value -> value)
       in
       let result = provide child (Types.resolve ty, need) in
