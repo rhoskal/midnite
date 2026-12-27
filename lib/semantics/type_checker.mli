@@ -94,17 +94,15 @@
       and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
       the prerequisites of structural equality from the fields of the
       constructors, including mutually recursive types.
-    - Where a [fun] leaves that type open, the comparison becomes a constraint
-      on a type variable of the function, [Eq] or [Comparable], and every use of
-      the function has to give it a type that meets the constraint. Declared
-      constraints travel the same way. A written variable has only the
-      constraints that the [where] clause of its signature states.
-    - A comparison constrains a type variable that the type of the function
-      mentions, so each use decides what it stands for. A comparison, or a use
-      of a function with a constraint, whose type nothing settles and no
-      function is generic in is an error. {!Evidence} resolves each use to the
-      supplying function after inference. These implicit uses also count in
-      ordering top-level initializers.
+    - Reduce a comparison or a constraint on a known type to the prerequisites
+      of its implementation. These can ask for different operations on its
+      arguments, or none at all. A [fun] can pass the remaining needs on to its
+      callers. A written variable has only the constraints that its signature
+      states.
+    - Every needed operation must be determined at the use or supplied by an
+      enclosing function. Unused type arguments needn't be determined just to
+      choose an implementation. {!Evidence} resolves each use after inference.
+      These implicit uses also count in ordering top-level initializers.
 
     Types and matching:
 

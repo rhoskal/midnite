@@ -834,8 +834,9 @@ inferred. If you write the type variable, state its constraint too. A
 constraint can be stronger than the body needs; callers must still meet it.
 
 `where` goes at the end of a signature, before any `=`. Separate constraints
-with commas. Each names one variable introduced by that signature. A variable can have several
-constraints, but don't repeat one or state both `Eq` and `Comparable`.
+with commas. Each names one variable introduced by that signature. A
+variable can have several constraints, but don't repeat one or state both
+`Eq` and `Comparable`.
 [Effect bounds](#bounds-on-effect-variables) can share the clause.
 
 #### Giving an opaque type equality
@@ -901,9 +902,9 @@ is inferred.
 Use the same equality everywhere. `left == right` on the two intervals
 inside `equal?` would call `equal?` again. `midnite lint` warns about this
 direct comparison of the inputs, not about comparing smaller parts such as
-children in a tree. A type exposed with `(..)` can't
-replace structural equality. A private type or a type in a script gets
-structural equality when possible unless you supply its own.
+children in a tree. A type exposed with `(..)` can't replace structural
+equality. A private type or a type in a script gets structural equality
+when possible unless you supply its own.
 
 `midnite check`, the module reference and editor hovers show automatic
 equality as a comment below the type, for example `# derives Eq where a : Eq`.
@@ -1006,8 +1007,8 @@ The signature can't introduce other type variables or effect variables.
 #### Choosing an implementation
 
 - Except for `Eq` by fields, an `implement` declaration names a `fun` in the
-  same file. It must fit the signature at the chosen type without effects. Its own
-  argument labels don't change how callers use the constraint function.
+  same file. It must fit the signature at the chosen type without effects.
+  Its own argument labels don't change how callers use the constraint function.
 - Only the module declaring the type or the constraint can implement it.
   For `Eq` and `Comparable`, that's the type's module. A script can do the
   same for its own declarations. There's at most one implementation per pair.
@@ -1021,6 +1022,9 @@ The signature can't introduce other type variables or effect variables.
   nor `None == None` says what the element type is. Give it a type, as in
   `let empty : List<Int> = [] in encode(empty)`. The compiler won't guess
   even if only one implementation would fit.
+- An implementation can reach you through another module's signature. You
+  don't need to import the module that supplies it, but you do need an
+  import to write a type or constraint from that module in an annotation.
 
 ## Modules
 

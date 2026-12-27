@@ -45,6 +45,9 @@ part of the literal instead would change `-2.0 ^. 2.0` from `-4.0` to `4.0`.
 
 ## Extending constraints
 
+See [how much a comparison needs](constraints.md) for the inference rule,
+its limits and the tests against independent models.
+
 **What earns a language change?** An explicit key is often enough for a
 sort. A report sorted by due date kept both invoices due on Tuesday. A map
 keyed by that date lost one of them. A stored comparison function also
@@ -58,7 +61,7 @@ are a case where the representation is private but the order isn't.
 ordinary values to a small JSON data type. `List.map(items, encode)` needs
 the element's encoder; encoding a list of lists needs the list encoder
 again. Decoding can need the *result* type to choose the function. The
-[experiment](language.md#declaring-a-constraint) gives each constraint one
+[declaration](language.md#declaring-a-constraint) gives each constraint one
 pure function, independent of the operators. That lets the two directions
 stand alone. It doesn't need general operator overloading, a registry of
 values, inheritance or a syntax for groups of methods. It doesn't decide

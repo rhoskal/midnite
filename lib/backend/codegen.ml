@@ -680,8 +680,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       let index = Core.field_index context.core field in
       Js.Member (expression context value, field_at index)
   | Update { from; changes; _ } ->
-      (* A copy of the object with new values for some of its keys. The keys
-         keep their order, which comparing two values goes by. *)
+      (* Copy the object, replacing only the named fields. *)
       let change (arg : Ast.argument) =
         match arg with
         | Field (label, value) | Positional ({ node = Var label; _ } as value)

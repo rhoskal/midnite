@@ -317,12 +317,19 @@ representation of an unknown type.
 
 For an [opaque type](language.md#giving-an-opaque-type-equality), use the
 owner's `Eq` declaration even in the owner's own code. Pass just the
-operations requested by that declaration. Whether a type can hold a
-function matters for [effect inference](effects.md), not for selecting
-such a comparison. In [this filter](../test/equality.t/Filter.nite), one
+operations requested by that declaration. How a parameter occurs in
+function fields matters for [invocation variance](effects.md#which-type-arguments-can-widen),
+not for selecting that comparison. In [this filter](../test/equality.t/Filter.nite), one
 field holds a function and needs no comparisons on either parameter. The
 other needs an order even for equality. The importing client needs neither
-field's layout to pass the right operations.
+field's layout to pass the right operations. See [the inference argument](constraints.md).
+
+These are source contracts, not a stable object format. A client compiled
+against `a : Lower, a : Upper` can't just link against positional arguments
+in the opposite order. Today we rebuild the modules together. Before reusing
+compiled callers, identify operation slots by parameter and qualified name,
+fix a canonical order or invalidate callers when the calling convention
+changes. The same applies to generated provider names.
 
 ## Portable values
 
