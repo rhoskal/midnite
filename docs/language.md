@@ -398,6 +398,18 @@ When only the final answer needs to fit, ask for it directly:
   `Int.product_parts` gives a quotient rounded towards zero, a signed
   remainder and the divisor.
 
+If you need to **keep** a larger integer, use [wide integers](library/Int.Wide.md).
+With `import Int.Wide as W`, `W.add(W.from_int(Int.max_value), W.from_int(1))`
+gives `Ok(9223372036854775808)`. Widen the inputs before doing the work:
+`W.from_int(Int.max_value + 1)` still stops at `+`.
+
+A `W.Wide` can hold up to `W.max_digits` decimal digits (4,096), plus a
+sign. Each sum, difference and product must fit or it gives `Err(W.TooManyDigits)`.
+`W.from_string` counts leading zeros towards the input limit too.
+`W.divide(x, y, ~rounding = Rounding.Exact)` refuses a fraction; choose
+another rule to round to a whole number. `W.to_int` gives `None` if the
+result won't fit back into an `Int`.
+
 ### Approximate numbers
 
 Use [`Float64`](library/Float64.md) for measurements and numerical work
@@ -2110,9 +2122,10 @@ omitted text or parts of a value. The search is bounded, so a very large or
 deep value may show only its outer shape. Long failure messages are
 shortened too.
 
-Values opaque to the test appear by type, not by constructor. To see
-why two durations differ, for instance, compare their public millisecond
-counts. `Test.equal_by(actual, Float64.key, ~expected)` compares the
+Tests show a wide integer as decimal digits. A value with private
+constructors appears by type, not by constructor. To see why two durations
+differ, for instance, compare their public millisecond counts.
+`Test.equal_by(actual, Float64.key, ~expected)` compares the
 [keys](#comparing) but shows the original numbers on failure. For a
 tolerance test, check a predicate instead.
 
@@ -2311,6 +2324,7 @@ passed.
 | Midnite | JavaScript caller |
 |---|---|
 | `Int` | In-range `bigint`, even for small integers, arguments inside data and callback results |
+| `Int.Wide.Wide` | `bigint` with at most 4,096 decimal digits, excluding the sign |
 | `Float64.Float64`, `Char` | `number` (a Unicode scalar number for `Char`) |
 | `Bool`, `String` | Boolean, string of whole Unicode characters |
 | `Bytes` | Opaque value. Pass it between Midnite functions from the same build; use `Bytes` in Midnite to construct or inspect it. |

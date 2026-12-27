@@ -2,14 +2,15 @@
 
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] arithmetic that must fit in 64 signed bits, division rounded
-    down and its remainder, checked shift counts, conversions from [Float64] to
-    [Int], the text of a [Float64], structural equality, immutable bytes, what
-    builds a list, and what counts the characters of a [String], which
-    JavaScript holds in units of UTF-16, splits one, trims it, changes its case
-    or says whether it writes a number. Other helpers dispatch operations, save
-    suspended callers and schedule owned jobs with real or simulated time.
-    Runners use the same value printer for the result of a program and for test
-    diagnostics. A module only includes the helpers it uses.
+    down and its remainder, [Int.Wide] limits, checked shift counts, conversions
+    from [Float64] to [Int], the text of a [Float64], structural equality,
+    immutable bytes, what builds a list, and what counts the characters of a
+    [String], which JavaScript holds in units of UTF-16, splits one, trims it,
+    changes its case or says whether it writes a number. Other helpers dispatch
+    operations, save suspended callers and schedule owned jobs with real or
+    simulated time. Runners use the same value printer for the result of a
+    program and for test diagnostics. A module only includes the helpers it
+    uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -26,6 +27,12 @@ type helper =
       (** [$divide_product(n, times, over)]: for a nonzero divisor, the
           truncated quotient as a [Result] and the signed remainder, even if the
           quotient overflows. *)
+  | Wide_result
+      (** [$wide_result(value, limit)]: an exact sum or product, or
+          [Err(TooManyDigits)] if its magnitude exceeds [limit]. *)
+  | Power_of_ten
+      (** [$power_of_ten(exponent)]: an integer power of ten. Only the private
+          primitives of [Int.Wide] call this, with a bounded exponent. *)
   | Div
       (** [$div(a, b)]: [Int] division rounded down; fails on zero or overflow.
       *)
@@ -65,9 +72,10 @@ type helper =
           than that. *)
   | Show
       (** [$show(value, type, types, limit)]: a Midnite value, with constructors
-          and fields as described by [types]. Bytes have a short hexadecimal
-          preview. The optional limit stops the traversal and returns [null] if
-          the complete value would not fit. *)
+          and fields as described by [types]. A foreign type can provide a
+          function for its bounded public spelling instead of constructors.
+          Bytes have a short hexadecimal preview. The optional limit stops the
+          traversal and returns [null] if the complete value would not fit. *)
   | Difference
       (** [$difference(left, right, type, types)]: two short displays of unequal
           values, with a path when showing just the differing parts. For tests
@@ -105,7 +113,8 @@ type helper =
   | Compare
       (** [$compare(a, b)]: a number below zero when [a] comes before [b], above
           zero when it comes after, and zero when the two are equal, for two
-          [String]s by their characters, two [Int]s or two [Char]s. *)
+          [String]s by their characters, two [Int]s, two [Wide]s or two [Char]s.
+      *)
   | Order
       (** [$order(a, b)]: the primitive implementation of [Order.compare]. *)
   | Relation

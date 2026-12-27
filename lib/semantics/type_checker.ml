@@ -8029,11 +8029,14 @@ type printed_constructor = {
 
 type test_display = By_name | As_a_whole | By_parts
 
+type printed_form =
+  | Constructors of test_display * printed_constructor list
+  | Foreign_type of string
+
 type printed_type = {
   written : string;
-  test_display : test_display;
   type_parameters : string list;
-  built_by : printed_constructor list;
+  form : printed_form;
 }
 
 type interfaces = interface Names.t
@@ -8197,25 +8200,33 @@ let imported_by (env : env) (imports : Ast.import list) : import list =
 (* Every declared type of a program as a file would write it: the ones it
    declares itself, [type_declarations], and the ones of the modules checked
    before it, [interfaces]. [env] is what checking the file left. *)
-let printed_types ~(interfaces : interface Names.t) (env : env)
+let printed_types ~known_as ~(interfaces : interface Names.t) (env : env)
     (type_declarations : type_declaration list) : printed_type list =
   let by_module = by_module env.modules.imports in
   let view = view by_module in
+  (* Foreign types have no tags to inspect. Their defining names, not
+     aliases or local type names, identify the backend's public rendering. *)
+  let form written display = function
+    | [] -> Foreign_type (known_as written)
+    | constructors -> Constructors (display, constructors)
+  in
   let of_this_file =
     List.map
       (fun (declaration : type_declaration) ->
+        let display =
+          match declaration.equality with
+          | Some (Implemented { provider = Some _; _ }) -> As_a_whole
+          | _ -> By_parts
+        in
         {
           written = declaration.name;
-          test_display =
-            (match declaration.equality with
-            | Some (Implemented { provider = Some _; _ }) -> As_a_whole
-            | _ -> By_parts);
           type_parameters = declaration.parameters;
-          built_by =
+          form =
             List.map
               (fun ({ name; fields; arguments } : constructor_declaration) ->
                 { carried = name; written = name; fields; arguments })
-              declaration.constructors;
+              declaration.constructors
+            |> form declaration.name display;
         })
       type_declarations
   in
@@ -8225,14 +8236,16 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
         let imported = Names.find_opt module_name by_module in
         List.map
           (fun (name, (declared : declared)) ->
+            let display =
+              if Names.find_opt name interface.exposed_types = Some true then
+                By_parts
+              else By_name
+            in
+            let written = view (module_name ^ "." ^ name) in
             {
-              written = view (module_name ^ "." ^ name);
-              test_display =
-                (if Names.find_opt name interface.exposed_types = Some true then
-                   By_parts
-                 else By_name);
+              written;
               type_parameters = declared.parameters;
-              built_by =
+              form =
                 List.map
                   (fun constructor ->
                     let declared =
@@ -8261,7 +8274,8 @@ let printed_types ~(interfaces : interface Names.t) (env : env)
                               "Type_checker: the type of a constructor is not \
                                a function");
                     })
-                  declared.constructors;
+                  declared.constructors
+                |> form written display;
             })
           (Names.bindings interface.types))
       (Names.bindings interfaces)
@@ -8771,7 +8785,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
           (Option.get program.header)
       else []
     in
-    (action, printed_types ~interfaces env type_declarations, tests)
+    (action, printed_types ~known_as ~interfaces env type_declarations, tests)
   in
   ( {
       syntax = Some program;
@@ -9179,7 +9193,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
       | [] -> ([], [])
       | (_, imports, env, _) :: _ ->
           ( imported_by env imports,
-            printed_types ~interfaces:program.interfaces env [] )
+            printed_types ~known_as ~interfaces:program.interfaces env [] )
     in
     {
       of_module = module_name;

@@ -394,11 +394,17 @@ type test_display =
       (** Visible here, but a field difference needn't imply inequality. *)
   | By_parts  (** Test diagnostics may identify a differing part. *)
 
+type printed_form =
+  | Constructors of test_display * printed_constructor list
+      (** What the value can hold and how much a test may show. *)
+  | Foreign_type of string
+      (** A backend-supplied type without constructors. The fully qualified name
+          identifies it even when the entry calls it something else. *)
+
 type printed_type = {
   written : string;  (** The type, as the entry writes it. *)
-  test_display : test_display;  (** How to report a failing equality test. *)
   type_parameters : string list;  (** The type variables it takes. *)
-  built_by : printed_constructor list;  (** Each of its constructors. *)
+  form : printed_form;
 }
 (** A declared type of a program, as [midnite run] needs it to print a value. *)
 

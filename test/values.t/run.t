@@ -95,6 +95,23 @@ that a Float64 would round to the same value.
   $ midnite run bases.nite
   Pair(Pair([9007199254740992, 9007199254740993], ["even", "odd"]), Pair(True, False))
 
+A wide integer keeps its order and prints as digits even in a client
+that doesn't import `Int.Wide` and has its own type called `Wide`.
+
+  $ cat > Balance.nite << EOF
+  > module Balance exposing (debit, credit)
+  > import Int.Wide as W exposing (Wide)
+  > debit : Wide = W.from_int(Int.min_value)
+  > credit = W.negate(debit)
+  > EOF
+  $ cat > balance_list.nite << EOF
+  > import Balance
+  > type Wide = Local
+  > main = Pair(Local, List.sort([Balance.credit, Balance.debit]))
+  > EOF
+  $ midnite run balance_list.nite
+  Pair(Local, [-9223372036854775808, 9223372036854775808])
+
 The smallest Int is the same in every base, in a pattern too. Parentheses
 around the whole number put the minus inside a power.
 

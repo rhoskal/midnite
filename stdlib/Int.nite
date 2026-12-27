@@ -5,6 +5,7 @@
 ## `checked_sum`, `mul_div` and `product_parts` let you ask for a result
 ## that fits even when a step along the way would overflow.
 ##
+## To keep larger integers between operations, write `import Int.Wide`.
 ## For operations on the bits of an `Int`, write `import Bitwise`.
 module Int exposing
     ( Error(..)

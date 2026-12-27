@@ -90,6 +90,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Int.Wide.md generated/Int.Wide.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Json.md generated/Json.md)))
 
 (rule

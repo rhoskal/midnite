@@ -4,6 +4,8 @@ type helper =
   | Int_result
   | Int_sum
   | Divide_product
+  | Wide_result
+  | Power_of_ten
   | Div
   | Mod
   | Pow
@@ -67,7 +69,8 @@ type helper =
 
 let all =
   [
-    In_range; Checked; Int_result; Int_sum; Divide_product; Div; Mod; Pow;
+    In_range; Checked; Int_result; Int_sum; Divide_product; Wide_result;
+    Power_of_ten; Div; Mod; Pow;
     Shift_count; Truncate; Float_to_string;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
@@ -88,6 +91,8 @@ let name helper =
   | Int_result -> "$int_result"
   | Int_sum -> "$int_sum"
   | Divide_product -> "$divide_product"
+  | Wide_result -> "$wide_result"
+  | Power_of_ten -> "$power_of_ten"
   | Div -> "$div"
   | Mod -> "$mod"
   | Pow -> "$pow"
@@ -172,10 +177,11 @@ let requires helper =
   | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
-  | Host_request | Now | In_range | Mod | Shift_count | Float_to_string
-  | Equal_scalar | Equal_bytes | Equal_list | Equal_tail | Empty | Cons | Bytes
-  | Length | Offset | Unescape | Space | Case_map | Read_float64 | Compare
-  | Perform | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
+  | Host_request | Now | In_range | Wide_result | Power_of_ten | Mod
+  | Shift_count | Float_to_string | Equal_scalar | Equal_bytes | Equal_list
+  | Equal_tail | Empty | Cons | Bytes | Length | Offset | Unescape | Space
+  | Case_map | Read_float64 | Compare | Perform | Step | Relation | Together
+  | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -214,6 +220,20 @@ let source helper =
       {|function $divide_product(n, times, over) {
   const product = n * times;
   return { $: "Pair", $0: $int_result(product / over), $1: product % over };
+}
+|}
+  | Wide_result ->
+      (* The inputs already fit. Even a rejected product has at most twice
+         as many digits. Don't convert it to decimal to measure it. *)
+      {|function $wide_result(value, limit) {
+  return (value < 0n ? -value : value) <= limit
+    ? { $: "Ok", $0: value }
+    : { $: "Err", $0: { $: "TooManyDigits" } };
+}
+|}
+  | Power_of_ten ->
+      {|function $power_of_ten(exponent) {
+  return 10n ** exponent;
 }
 |}
   | Div ->
@@ -562,6 +582,8 @@ function $show(value, type, types, limit = Infinity) {
     }
     const constructors = types[type[0]];
     if (typeof constructors === "string") return write(constructors);
+    // A foreign type can supply a bounded public spelling instead of tags.
+    if (typeof constructors === "function") return write(constructors(value));
     const [written, parts, names] = constructors[value.$];
     if (!write(written)) return false;
     if (!parts.length) return true;
@@ -603,6 +625,7 @@ function $difference(left, right, type, types) {
     if (type[0] === "List") return "[…]";
     const constructors = types[type[0]];
     if (typeof constructors === "string") return constructors;
+    if (typeof constructors === "function") return $excerpt(constructors(value), 0, 48n);
     return constructors[value.$][0] + "(…)";
   }
 
@@ -658,6 +681,13 @@ function $difference(left, right, type, types) {
     }
     const constructors = types[type[0]];
     if (typeof constructors === "string" || constructors.$whole) return null;
+    if (typeof constructors === "function") {
+      if (Object.is(a, b)) return null;
+      const x = constructors(a), y = constructors(b);
+      if (x === y) return null;
+      if (x.length <= 256 && y.length <= 256) return [x, y];
+      return find(x, y, "String", depth + 1);
+    }
     if (a.$ !== b.$) return [brief(a, type), brief(b, type)];
     const [written, parts, names] = constructors[a.$];
     for (let i = 0; i < parts.length && remaining > 0; i++) {
@@ -824,7 +854,7 @@ function $to_lower(text) {
 }
 |}
   | Compare ->
-      (* The only primitive orders are Int, Char and String. Two strings
+      (* Int, Char and the private Int.Wide primitive use numerical order. Two strings
          are walked to the first unit in which they differ. Where
          that unit starts a character, [codePointAt] reads the whole character,
          and where it is the second half of one, the first halves were the

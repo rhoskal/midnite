@@ -1281,28 +1281,31 @@ let test_what_a_module_exposes () =
 let all_printed files =
   List.map
     (fun (printed : Type_checker.printed_type) ->
-      Printf.sprintf "%s = %s" printed.written
-        (String.concat " | "
-           (List.map
-              (fun ({ carried; written; fields; arguments } :
-                     Type_checker.printed_constructor) ->
-                Printf.sprintf "%s as %s%s" carried written
-                  (match arguments with
-                  | [] -> ""
-                  | arguments ->
-                      let types =
-                        List.map Type_checker.string_of_ty arguments
-                      in
-                      Printf.sprintf "(%s)"
-                        (String.concat ", "
-                           (match fields with
-                           | [] -> types
-                           | _ ->
-                               List.map2
-                                 (fun field ty ->
-                                   Printf.sprintf "%s : %s" field ty)
-                                 fields types))))
-              printed.built_by)))
+      match printed.form with
+      | Foreign_type name -> printed.written ^ " = foreign " ^ name
+      | Constructors (_, constructors) ->
+          Printf.sprintf "%s = %s" printed.written
+            (String.concat " | "
+               (List.map
+                  (fun ({ carried; written; fields; arguments } :
+                         Type_checker.printed_constructor) ->
+                    Printf.sprintf "%s as %s%s" carried written
+                      (match arguments with
+                      | [] -> ""
+                      | arguments ->
+                          let types =
+                            List.map Type_checker.string_of_ty arguments
+                          in
+                          Printf.sprintf "(%s)"
+                            (String.concat ", "
+                               (match fields with
+                               | [] -> types
+                               | _ ->
+                                   List.map2
+                                     (fun field ty ->
+                                       Printf.sprintf "%s : %s" field ty)
+                                     fields types))))
+                  constructors)))
     (checked_files files).printed
 
 (* The types of the standard library, which every program has, the way every
@@ -1340,6 +1343,18 @@ let printed files =
   ours
 
 let test_printed_types () =
+  check (list string) "the declaration behind an exposed foreign type"
+    [
+      "W.Error = InvalidFormat as W.InvalidFormat | TooManyDigits as \
+       W.TooManyDigits | NegativeExponent as W.NegativeExponent | \
+       DivisionByZero as W.DivisionByZero | Inexact as W.Inexact";
+      "Wide = foreign Int.Wide.Wide";
+    ]
+    (printed
+       [
+         ( "main.nite",
+           "import Int.Wide as W exposing (Wide)\nmain = W.from_int(1)" );
+       ]);
   check (list string) "a file of its own"
     [ "Slot = Full as Full(a) | Empty as Empty" ]
     (printed
@@ -2207,6 +2222,67 @@ let () =
             (accepts "String"
                "fun int_to_string(n) = Int.to_string(n)\n\
                 main = int_to_string(1)");
+        ] );
+      ( "Int.Wide",
+        [
+          test_case "importing Int doesn't import Int.Wide" `Quick
+            (rejects "1:8: the module `Int.Wide` is not imported"
+               "main = Int.Wide.from_int(0)");
+          test_case "the public integers, conversions and operations" `Quick
+            (library_functions "Int.Wide"
+               ~constructors:
+                 [
+                   "InvalidFormat";
+                   "TooManyDigits";
+                   "NegativeExponent";
+                   "DivisionByZero";
+                   "Inexact";
+                 ]
+               [
+                 ("max_digits", "Int");
+                 ("from_int", "(Int) -> Int.Wide.Wide");
+                 ("to_int", "(Int.Wide.Wide) -> Option<Int>");
+                 ( "from_string",
+                   "(String) -> Result<Int.Wide.Wide, Int.Wide.Error>" );
+                 ("to_string", "(Int.Wide.Wide) -> String");
+                 ("digit_count", "(Int.Wide.Wide) -> Int");
+                 ("abs", "(Int.Wide.Wide) -> Int.Wide.Wide");
+                 ("negate", "(Int.Wide.Wide) -> Int.Wide.Wide");
+                 ( "power_of_ten",
+                   "(Int) -> Result<Int.Wide.Wide, Int.Wide.Error>" );
+                 ( "add",
+                   "(Int.Wide.Wide, Int.Wide.Wide) -> Result<Int.Wide.Wide, \
+                    Int.Wide.Error>" );
+                 ( "subtract",
+                   "(Int.Wide.Wide, Int.Wide.Wide) -> Result<Int.Wide.Wide, \
+                    Int.Wide.Error>" );
+                 ( "multiply",
+                   "(Int.Wide.Wide, Int.Wide.Wide) -> Result<Int.Wide.Wide, \
+                    Int.Wide.Error>" );
+                 ("gcd", "(Int.Wide.Wide, Int.Wide.Wide) -> Int.Wide.Wide");
+                 ( "divide",
+                   "(Int.Wide.Wide, Int.Wide.Wide, Rounding.Mode) -> \
+                    Result<Int.Wide.Wide, Int.Wide.Error>" );
+               ]);
+          test_case "no constructor to expose" `Quick
+            (hints
+               "write `Wide` without the `(..)`: this type has no constructors"
+               "import Int.Wide exposing (Wide(..))\nmain = 1");
+          test_case "unchecked narrowing stays private" `Quick
+            (rejects "2:10: the module `Int.Wide` has no value named `as_int`"
+               "import Int.Wide as W\nmain = W.as_int(W.from_int(1))");
+          test_case "no implicit widening" `Quick
+            (rejects
+               "2:29: argument 2 of `W.add` must be a W.Wide, but this is an \
+                Int"
+               "import Int.Wide as W\nmain = W.add(W.from_int(2), 3)");
+          test_case "+ still needs Ints" `Quick
+            (rejects "2:8: `+` needs an Int on each side, but this is a W.Wide"
+               "import Int.Wide as W\nmain = W.from_int(1) + W.from_int(1)");
+          test_case "division names the rounding rule" `Quick
+            (hints "write `~rounding = …`"
+               "import Int.Wide as W\n\
+                main = W.divide(W.from_int(2), W.from_int(2), Exact)");
         ] );
       ( "Bitwise",
         [

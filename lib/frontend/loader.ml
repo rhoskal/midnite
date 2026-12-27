@@ -34,6 +34,7 @@ let rec tree directory =
 let reserved =
   [
     "Int";
+    "Int.Wide";
     "Float64";
     "String";
     "Bool";
