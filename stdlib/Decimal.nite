@@ -1,0 +1,623 @@
+## Exact decimal numbers with explicit rounding.
+##
+## Write `import Decimal` and `import Rounding`. Read the digits directly
+## with `Decimal.from_string`. Addition, subtraction and multiplication
+## give the exact answer or an error. For division, choose how many places
+## to keep and what to do with the rest.
+##
+## ```
+## (let
+##    Ok(price) <- Decimal.from_string("1.025")
+##    Ok(total) <- Decimal.multiply(price, Decimal.from_int(3))
+##  in Decimal.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven))
+##   == Ok(308)
+## ```
+module Decimal exposing
+    ( Decimal
+    , Error(..)
+    , abs
+    , add
+    , divide
+    , from_int
+    , from_string
+    , from_units
+    , max_input_length
+    , max_places
+    , max_whole_digits
+    , multiply
+    , negate
+    , round
+    , subtract
+    , to_fixed
+    , to_int
+    , to_string
+    , to_units
+    )
+
+import Char
+import Int.Wide as W exposing (Wide)
+import List
+import Option exposing (Option(..))
+import Order
+import Pair exposing (Pair(..))
+import Result exposing (Result(..))
+import Rounding
+import String
+import Unit exposing (Unit(..))
+
+
+## A finite number. Equality and order are numerical. Trailing fractional
+## zeros don't count and there is just one zero. To keep a JSON number
+## exactly as written, use `Json.Numeral` instead.
+##
+## ```
+## Decimal.from_string("1.00") == Decimal.from_string("1e0")
+## Decimal.from_string("-0.0") == Ok(Decimal.from_int(0))
+## Decimal.from_int(-10) < Decimal.from_int(-2)
+## ```
+type Decimal = Decimal(units : Wide, places : Int)
+
+
+# units / 10^places, with the fewest nonnegative places.
+implement Eq for Decimal
+
+
+implement Comparable for Decimal = compare
+
+
+## The maximum number of digits before the point. The magnitude must be
+## strictly less than ten to this power.
+##
+## ```
+## Decimal.max_whole_digits == 900
+## Decimal.from_string("1e900") == Err(Decimal.TooLarge)
+## ```
+max_whole_digits : Int = 900
+
+
+## The maximum number of places after the point. Every `~places` argument
+## must be between zero and this limit, inclusive.
+##
+## ```
+## Decimal.max_places == 1100
+## Decimal.from_string("1e-1101") == Err(Decimal.TooPrecise)
+## ```
+max_places : Int = 1100
+
+
+## The maximum length of the input to `from_string`, in characters. This
+## counts everything, including the sign, point, exponent and all zeros.
+##
+## ```
+## Decimal.max_input_length == 8192
+## ```
+max_input_length : Int = 8192
+
+
+## `InputTooLong` and `InvalidFormat` concern the input text. `TooPrecise`
+## and `TooLarge` concern the number after removing redundant zeros. If
+## both limits are exceeded, `TooPrecise` comes first.
+##
+## `InvalidPlaces` means a requested number of places is outside the
+## allowed range. `Inexact` means `Rounding.Exact` would have to discard
+## a nonzero fraction. `IntOverflow` means the resulting count of units
+## won't fit in an `Int`.
+##
+## ```
+## Decimal.divide(Decimal.from_int(1), Decimal.from_int(0), ~places = 2, ~rounding = Rounding.Exact)
+##   == Err(Decimal.DivisionByZero)
+## ```
+type Error =
+    | InputTooLong
+    | InvalidFormat
+    | TooPrecise
+    | TooLarge
+    | InvalidPlaces
+    | DivisionByZero
+    | Inexact
+    | IntOverflow
+
+
+zero = W.from_int(0)
+
+
+# When signs or zeros decide, the order of the coefficients is enough.
+fun compare(left : Decimal, right : Decimal) : Order.Order =
+    if
+        left.places == right.places
+            or left.units == zero
+            or right.units == zero
+            or (left.units < zero) /= (right.units < zero)
+    then
+        Order.compare(left.units, right.units)
+    else if left.units < zero then
+        magnitudes(right, left)
+    else
+        magnitudes(left, right)
+
+
+# Compare the positions of the leading digits, then the digits themselves.
+# At the same position a proper prefix is smaller: the longer coefficient
+# has more fractional places, so its last digit can't be zero.
+fun magnitudes(left : Decimal, right : Decimal) : Order.Order =
+    let
+        a =
+            W.abs(left.units)
+            |> W.to_string()
+        b =
+            W.abs(right.units)
+            |> W.to_string()
+        first = String.length(a) - left.places
+        second = String.length(b) - right.places
+    in
+    if first == second then
+        Order.compare(a, b)
+    else
+        Order.compare(first, second)
+
+
+## Make a decimal from a whole number without losing any digits.
+##
+## ```
+## Decimal.from_int(Int.min_value) |> Decimal.to_string() == "-9223372036854775808"
+## ```
+fun from_int(n : Int) : Decimal =
+    Decimal(units = W.from_int(n), places = 0)
+
+
+one = from_int(1)
+
+
+fun valid_places?(places : Int) : Bool =
+    0 <= places and places <= max_places
+
+
+# Each coefficient has at most 2,000 digits. Sums after alignment need at
+# most 2,001, products 4,000. These are bounds on the work, not extra
+# restrictions on which results fit.
+fun translate(error : W.Error) : Error =
+    match error with
+    | W.DivisionByZero -> DivisionByZero
+    | W.Inexact -> Inexact
+    | W.InvalidFormat -> InvalidFormat
+    | W.TooManyDigits -> TooLarge
+    | W.NegativeExponent -> InvalidPlaces
+    end
+
+
+# A nonzero coefficient with no further zeros to cancel. When reading
+# text, places can still be negative: count the implied whole zeros too.
+fun check_size(digits : Int, ~places : Int) : Result<Unit, Error> =
+    if places > max_places then
+        Err(TooPrecise)
+    else if digits - places > max_whole_digits then
+        Err(TooLarge)
+    else
+        Ok(Unit)
+
+
+# Try a single zero first. Double the step on success and halve it on a
+# remainder, so a long run of zeros doesn't take one division per digit.
+fun normalise(units : Wide, ~places : Int) : Result<Decimal, Error> =
+    let
+        fun strip(n, ~left, ~step) =
+            if left == 0 or step == 0 then
+                let
+                    Ok(Unit) <-
+                        W.digit_count(n)
+                        |> check_size(~places = left)
+                in
+                Ok(Decimal(units = n, places = left))
+            else
+                let
+                    width =
+                        if step > left then
+                            left
+                        else
+                            step
+                    Ok(factor) <-
+                        W.power_of_ten(width)
+                        |> Result.map_error(translate)
+                in
+                match W.divide(n, factor, ~rounding = Rounding.Exact) with
+                | Ok(shorter) -> strip(shorter, ~left = left - width, ~step = width * 2)
+                | Err(W.Inexact) -> strip(n, ~left, ~step = width div 2)
+                | Err(problem) -> Err(translate(problem))
+                end
+    in
+    if units == zero then
+        Ok(from_int(0))
+    else
+        strip(units, ~left = places, ~step = 1)
+
+
+## Read a signed count of units. At two places, for example, each unit is
+## one hundredth. The number doesn't retain the width for printing.
+##
+## ```
+## Decimal.from_units(1990, ~places = 2) == Decimal.from_string("19.9")
+## Decimal.from_units(0, ~places = -1) == Err(Decimal.InvalidPlaces)
+## ```
+fun from_units(units : Int, ~places : Int) : Result<Decimal, Error> =
+    if valid_places?(places) then
+        W.from_int(units)
+        |> normalise(~places)
+    else
+        Err(InvalidPlaces)
+
+
+# Once an exponent is this large, even moving the point across the entire
+# input can't bring a nonzero number back in range. Still check every digit.
+fun exponent(text : String) : Result<Int, Error> =
+    let
+        Pair(sign, unsigned) =
+            match text with
+            | "-" <> rest -> Pair(-1, rest)
+            | "+" <> rest -> Pair(1, rest)
+            | _ -> Pair(1, text)
+            end
+        digits = String.to_list(unsigned)
+        limit = max_input_length + max_places + max_whole_digits
+
+        fun append(n, digit) =
+            let
+                next = n * 10 + Char.to_int(digit) - Char.to_int('0')
+            in
+            if next > limit then
+                limit
+            else
+                next
+    in
+    if unsigned == "" or not List.all?(digits, Char.digit?) then
+        Err(InvalidFormat)
+    else
+        Ok(sign * List.fold(digits, append, ~initial = 0))
+
+
+fun drop_zeros(digits : List<Char>) : List<Char> =
+    match digits with
+    | '0' :: rest -> drop_zeros(rest)
+    | _ -> digits
+    end
+
+
+# The input may have more digits than a Wide. Remove zeros on both ends
+# and account for the exponent before constructing even the first Wide.
+fun coefficient(
+    text : String,
+    ~negative : Bool,
+    ~places : Int
+) : Result<Decimal, Error> =
+    let
+        digits = String.to_list(text)
+    in
+    if text == "" or not List.all?(digits, Char.digit?) then
+        Err(InvalidFormat)
+    else
+        let
+            unpadded = drop_zeros(digits)
+            backwards =
+                unpadded
+                |> List.reverse()
+                |> drop_zeros()
+            count = List.length(backwards)
+            trailing_zeros = List.length(unpadded) - count
+            scale = places - trailing_zeros
+        in
+        if count == 0 then
+            Ok(from_int(0))
+        else
+            let
+                Ok(Unit) <- check_size(count, ~places = scale)
+                body =
+                    backwards
+                    |> List.reverse()
+                    |> List.to_string()
+                signed =
+                    if negative then
+                        "-" <> body
+                    else
+                        body
+                Ok(units) <-
+                    signed <> String.repeat("0", ~times = larger(-scale, 0))
+                    |> W.from_string()
+                    |> Result.map_error(translate)
+            in
+            Ok(Decimal(units, places = larger(scale, 0)))
+
+
+fun parse(text : String, ~negative : Bool) : Result<Decimal, Error> =
+    let
+        parts =
+            text
+            |> String.replace(~each = "E", ~by = "e")
+            |> String.split(~separator = "e")
+        Ok(Pair(base, power)) <-
+            match parts with
+            | [base] -> Ok(Pair(base, 0))
+            | [base, suffix] ->
+                let
+                    Ok(n) <- exponent(suffix)
+                in
+                Ok(Pair(base, n))
+            | _ -> Err(InvalidFormat)
+            end
+    in
+    match String.split(base, ~separator = ".") with
+    | [whole] -> coefficient(whole, ~negative, ~places = -power)
+    | [whole, fraction] ->
+        if whole == "" or fraction == "" then
+            Err(InvalidFormat)
+        else
+            coefficient(
+                whole <> fraction,
+                ~negative,
+                ~places = String.length(fraction) - power
+            )
+    | _ -> Err(InvalidFormat)
+    end
+
+
+## Read the whole string exactly. Write an optional `-`, one or more digits
+## `0` to `9`, optionally a point and more digits, then an optional exponent
+## (`e` or `E`, optional `+` or `-`, and digits). Leading zeros are fine.
+## No spaces, underscores or suffixes.
+##
+## Check `max_input_length` before syntax. Only the value after applying
+## the exponent and cancelling zeros needs to fit. There is no rounding.
+##
+## ```
+## Decimal.from_string("-001.2300E+2") == Ok(Decimal.from_int(-123))
+## Decimal.from_string("10e-1101") == Decimal.from_string("1e-1100")
+## Decimal.from_string(".5") == Err(Decimal.InvalidFormat)
+## ```
+fun from_string(text : String) : Result<Decimal, Error> =
+    if String.take(text, ~count = max_input_length) /= text then
+        Err(InputTooLong)
+    else
+        match text with
+        | "-" <> rest -> parse(rest, ~negative = True)
+        | _ -> parse(text, ~negative = False)
+        end
+
+
+## The opposite number. Both signs have the same limits.
+##
+## ```
+## Decimal.from_int(42) |> Decimal.negate() == Decimal.from_int(-42)
+## ```
+fun negate(number : Decimal) : Decimal =
+    Decimal(units = W.negate(number.units), places = number.places)
+
+
+## The magnitude of a number.
+##
+## ```
+## Decimal.from_string("-0.75") |> Result.map(Decimal.abs) == Decimal.from_string("0.75")
+## ```
+fun abs(number : Decimal) : Decimal =
+    Decimal(units = W.abs(number.units), places = number.places)
+
+
+fun larger(left : Int, right : Int) : Int =
+    if left > right then
+        left
+    else
+        right
+
+
+fun shift(n : Wide, ~by : Int) : Result<Wide, Error> =
+    if by == 0 or n == zero then
+        Ok(n)
+    else
+        let
+            Ok(factor) <-
+                W.power_of_ten(by)
+                |> Result.map_error(translate)
+        in
+        W.multiply(n, factor)
+        |> Result.map_error(translate)
+
+
+## Add exactly. Each sum must fit, even if a later subtraction would
+## bring it back in range.
+##
+## ```
+## (let
+##    Ok(a) <- Decimal.from_string("0.1")
+##    Ok(b) <- Decimal.from_string("0.2")
+##  in Decimal.add(a, b)) == Decimal.from_string("0.3")
+## ```
+fun add(left : Decimal, right : Decimal) : Result<Decimal, Error> =
+    let
+        places = larger(left.places, right.places)
+        Ok(a) <- shift(left.units, ~by = places - left.places)
+        Ok(b) <- shift(right.units, ~by = places - right.places)
+        Ok(units) <-
+            W.add(a, b)
+            |> Result.map_error(translate)
+    in
+    normalise(units, ~places)
+
+
+## Subtract `right` from `left` exactly.
+##
+## ```
+## Decimal.subtract(Decimal.from_int(3), Decimal.from_int(5)) == Ok(Decimal.from_int(-2))
+## ```
+fun subtract(left : Decimal, right : Decimal) : Result<Decimal, Error> =
+    add(left, negate(right))
+
+
+## Multiply exactly. Only the product after cancelling fractional zeros
+## needs to fit. No digits are rounded off to make it fit.
+##
+## ```
+## (let
+##    Ok(a) <- Decimal.from_string("2e-1100")
+##    Ok(b) <- Decimal.from_string("0.5")
+##  in Decimal.multiply(a, b)) == Decimal.from_string("1e-1100")
+## ```
+fun multiply(left : Decimal, right : Decimal) : Result<Decimal, Error> =
+    let
+        Ok(units) <-
+            W.multiply(left.units, right.units)
+            |> Result.map_error(translate)
+    in
+    normalise(units, ~places = left.places + right.places)
+
+
+# Compute (left / right) * 10^places as one integer division. A positive
+# shift takes the numerator to at most 900 + right.places + places digits
+# (3,100). A negative shift takes the denominator to at most 2,000 digits.
+fun quotient(
+    left : Decimal,
+    right : Decimal,
+    ~places : Int,
+    ~rounding : Rounding.Mode
+) : Result<Wide, Error> =
+    if right.units == zero then
+        Err(DivisionByZero)
+    else if not valid_places?(places) then
+        Err(InvalidPlaces)
+    else
+        let
+            by = places + right.places - left.places
+            Ok(top) <- shift(left.units, ~by = larger(by, 0))
+            Ok(bottom) <- shift(right.units, ~by = larger(-by, 0))
+        in
+        W.divide(top, bottom, ~rounding)
+        |> Result.map_error(translate)
+
+
+## Divide by a signed number and round once to `places` digits after the
+## point. Choose the final places directly: rounding twice can change the
+## answer. A zero divisor gives `DivisionByZero` even for invalid places.
+##
+## `Rounding.Exact` requires an exact answer at the requested places,
+## even if the fraction would terminate with more. `Inexact` comes before
+## `TooLarge`. Use `max_places` with `Exact` to accept any quotient that
+## fits exactly in a `Decimal`.
+##
+## ```
+## Decimal.divide(Decimal.from_int(1), Decimal.from_int(22), ~places = 2, ~rounding = Rounding.NearestEven)
+##   == Decimal.from_string("0.05")
+## Decimal.divide(Decimal.from_int(1), Decimal.from_int(8), ~places = 2, ~rounding = Rounding.Exact)
+##   == Err(Decimal.Inexact)
+## ```
+fun divide(
+    left : Decimal,
+    right : Decimal,
+    ~places : Int,
+    ~rounding : Rounding.Mode
+) : Result<Decimal, Error> =
+    let
+        Ok(units) <- quotient(left, right, ~places, ~rounding)
+    in
+    normalise(units, ~places)
+
+
+## Round to `places` digits after the point. This doesn't add zeros to
+## the number. For a fixed width on the page, use `to_fixed`.
+##
+## ```
+## (let Ok(x) <- Decimal.from_string("-2.345") in
+##    Decimal.round(x, ~places = 2, ~rounding = Rounding.NearestEven))
+##   == Decimal.from_string("-2.34")
+## ```
+fun round(
+    number : Decimal,
+    ~places : Int,
+    ~rounding : Rounding.Mode
+) : Result<Decimal, Error> =
+    if places >= number.places and places <= max_places then
+        Ok(number)
+    else
+        divide(number, one, ~places, ~rounding)
+
+
+## Count units at the requested places, rounding once. For example, use
+## two places to convert dollars to cents. `Inexact` comes before `IntOverflow`.
+##
+## ```
+## (let Ok(x) <- Decimal.from_string("19.995") in
+##    Decimal.to_units(x, ~places = 2, ~rounding = Rounding.NearestEven)) == Ok(2000)
+## ```
+fun to_units(
+    number : Decimal,
+    ~places : Int,
+    ~rounding : Rounding.Mode
+) : Result<Int, Error> =
+    let
+        Ok(units) <- quotient(number, one, ~places, ~rounding)
+    in
+    match W.to_int(units) with
+    | Some(n) -> Ok(n)
+    | None -> Err(IntOverflow)
+    end
+
+
+## Round to a signed 64-bit integer. Use `Rounding.Exact` to require a
+## whole number.
+##
+## ```
+## (let Ok(x) <- Decimal.from_string("-2.5") in
+##    Decimal.to_int(x, ~rounding = Rounding.Floor)) == Ok(-3)
+## ```
+fun to_int(number : Decimal, ~rounding : Rounding.Mode) : Result<Int, Error> =
+    to_units(number, ~places = 0, ~rounding)
+
+
+# The sign is separate so padding a negative fraction gives -0.05, not 0.-5.
+fun render(number : Decimal, ~places : Int) : String =
+    let
+        fun point(text) =
+            let
+                digits = text <> String.repeat("0", ~times = places - number.places)
+                padded = String.pad_start(digits, ~width = places + 1, ~fill = '0')
+                cut = String.length(padded) - places
+            in
+            String.take(padded, ~count = cut)
+                <> "."
+                <> String.drop(padded, ~count = cut)
+
+        raw = W.to_string(number.units)
+    in
+    if places == 0 then
+        raw
+    else
+        match raw with
+        | "-" <> rest -> "-" <> point(rest)
+        | _ -> point(raw)
+        end
+
+
+## Write the number exactly without an exponent. Whole numbers have no
+## point, and fractional parts have no trailing zeros. The result has at
+## most 2,002 characters, including a possible sign and point.
+##
+## ```
+## Decimal.from_string("-50.00e-3") |> Result.map(Decimal.to_string) == Ok("-0.05")
+## ```
+fun to_string(number : Decimal) : String =
+    render(number, ~places = number.places)
+
+
+## Round as with `round` and write exactly `places` digits after the point.
+## Zero places omits the point. `Rounding.Exact` pads but never discards
+## a nonzero digit. The result has at most 2,002 characters.
+##
+## ```
+## Decimal.to_fixed(Decimal.from_int(12), ~places = 2, ~rounding = Rounding.Exact) == Ok("12.00")
+## (let Ok(x) <- Decimal.from_string("-0.001") in
+##    Decimal.to_fixed(x, ~places = 2, ~rounding = Rounding.Truncate)) == Ok("0.00")
+## ```
+fun to_fixed(
+    number : Decimal,
+    ~places : Int,
+    ~rounding : Rounding.Mode
+) : Result<String, Error> =
+    let
+        Ok(rounded) <- round(number, ~places, ~rounding)
+    in
+    Ok(render(rounded, ~places))

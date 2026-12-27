@@ -1,0 +1,420 @@
+module Library.DecimalTest exposing
+    ( addition_and_subtraction
+    , cancelled_digits
+    , canonical_text
+    , compounding
+    , data_order
+    , division
+    , division_limits
+    , final_places
+    , fixed_output
+    , input_limit
+    , integer_range
+    , invalid_places
+    , invalid_text
+    , output_limit
+    , product_limits
+    , unit_round_trip
+    , value_limits
+    )
+
+import Decimal as D
+import Rounding exposing (Mode(..))
+import Set
+import Support.Table as Table
+import Test
+
+
+whole = String.repeat("9", ~times = D.max_whole_digits)
+
+
+largest = whole <> "." <> String.repeat("9", ~times = D.max_places)
+
+
+tiny = "0." <> String.repeat("0", ~times = D.max_places - 1) <> "1"
+
+
+fun read(text) =
+    D.from_string(text)
+    |> Result.map(D.to_string)
+
+
+fun canonical_text() =
+    Table.examples(
+        [ Pair("-0.000E-999999999999999999999", Ok("0"))
+        , Pair("00000", Ok("0"))
+        , Pair("-00003.0700", Ok("-3.07"))
+        , Pair("-0.05E+00001", Ok("-0.5"))
+        , Pair("123400.0e-2", Ok("1234"))
+        , Pair("0.0100E+5", Ok("1000"))
+        , Pair("9007199254740993.0001", Ok("9007199254740993.0001"))
+        ],
+        read
+    )
+
+
+fun invalid_text() =
+    Table.each(
+        [ ""
+        , "-"
+        , "+1"
+        , "--1"
+        , " 1"
+        , "1\n"
+        , "1_0"
+        , "1.0f64"
+        , "0x10"
+        , "1."
+        , ".1"
+        , "-.0"
+        , "1.2.3"
+        , "e3"
+        , "1.e3"
+        , "1e"
+        , "1e+"
+        , "1e-"
+        , "1e+-1"
+        , "1e1E2"
+        , "1e1.0"
+        , "0E99999999999999999999x"
+        , "NaN"
+        , "Infinity"
+        , "١"
+        , "1.١"
+        , "1e١"
+        ],
+        fn (text) -> Test.equal(read(text), ~expected = Err(D.InvalidFormat))
+    )
+
+
+fun input_limit() =
+    let
+        zeros = String.repeat("0", ~times = D.max_input_length)
+        moons = String.repeat("🌙", ~times = D.max_input_length)
+    in
+    Table.examples(
+        [ Pair(zeros, Ok("0"))
+        , Pair("-" <> zeros, Err(D.InputTooLong))
+        , Pair(moons, Err(D.InvalidFormat))
+        , Pair(moons <> "x", Err(D.InputTooLong))
+        , Pair(
+              "1e" <> String.repeat("9", ~times = D.max_input_length - 2),
+              Err(D.TooLarge)
+          )
+        ],
+        read
+    )
+
+
+# The raw digits needn't fit in a Wide, let alone a Decimal.
+fun cancelled_digits() =
+    let
+        zeros = String.repeat("0", ~times = 5000)
+    in
+    Table.examples(
+        [ Pair("1" <> zeros <> "e-5000", Ok("1"))
+        , Pair("0." <> zeros <> "1e+5001", Ok("1"))
+        , Pair("-0." <> zeros <> "E+99999", Ok("0"))
+        , Pair(zeros <> "12300e-4", Ok("1.23"))
+        , Pair("1e+" <> zeros <> "2", Ok("100"))
+        , Pair(zeros <> "x", Err(D.InvalidFormat))
+        ],
+        read
+    )
+
+
+fun value_limits() =
+    Table.examples(
+        [ Pair("-" <> largest <> "0", Ok("-" <> largest))
+        , Pair("10E-1101", Ok(tiny))
+        , Pair("1e-1101", Err(D.TooPrecise))
+        , Pair("1e900", Err(D.TooLarge))
+        , Pair("0.1e-9223372036854775808", Err(D.TooPrecise))
+        , Pair("1e9223372036854775808", Err(D.TooLarge))
+        , Pair("1" <> largest <> "1", Err(D.TooPrecise))
+        ],
+        read
+    )
+
+
+fun data_order() =
+    let
+        fun keys() =
+            let
+                Ok(a) <- D.from_string("10.001")
+                Ok(b) <- D.from_string("10.00")
+                Ok(c) <- D.from_string("1e1")
+                Ok(d) <- D.from_string("9.9999")
+                Ok(low) <- D.from_string(tiny)
+                Ok(high) <- D.from_string(largest)
+                Ok(zero) <- D.from_string("-0.0")
+            in
+            [a, b, c, d, low, high, zero, D.from_int(0)]
+            |> List.map(fn (x) -> [x, D.negate(x), D.abs(x)])
+            |> List.flatten()
+            |> Set.from_list()
+            |> Set.to_list()
+            |> List.map(D.to_string)
+            |> Ok()
+    in
+    keys()
+    |> Test.equal(
+        ~expected =
+            Ok(
+                [ "-" <> largest
+                , "-10.001"
+                , "-10"
+                , "-9.9999"
+                , "-" <> tiny
+                , "0"
+                , tiny
+                , "9.9999"
+                , "10"
+                , "10.001"
+                , largest
+                ]
+            )
+    )
+
+
+fun calculate(left, right, operation) =
+    let
+        Ok(a) <- D.from_string(left)
+        Ok(b) <- D.from_string(right)
+    in
+    operation(a, b)
+    |> Result.map(D.to_string)
+
+
+fun addition_and_subtraction() =
+    let
+        both = whole <> String.drop(tiny, ~count = 1)
+    in
+    [ calculate(whole, tiny, D.add)
+    , calculate(both, tiny, D.subtract)
+    , calculate(largest, largest, D.subtract)
+    , calculate(largest, tiny, D.add)
+    , calculate("-" <> largest, tiny, D.subtract)
+    ]
+    |> Test.equal(
+        ~expected = [Ok(both), Ok(whole), Ok("0"), Err(D.TooLarge), Err(D.TooLarge)]
+    )
+
+
+fun product_limits() =
+    Table.examples(
+        [ Pair(Pair("2e-1100", "0.5"), Ok(tiny))
+        , Pair(Pair(tiny, "0.5"), Err(D.TooPrecise))
+        , Pair(Pair(tiny, "-0"), Ok("0"))
+        , Pair(Pair(whole, "-2"), Err(D.TooLarge))
+        , Pair(Pair(largest, largest), Err(D.TooPrecise))
+        ],
+        fn (pair) ->
+            let
+                Pair(x, y) = pair
+            in
+            calculate(x, y, D.multiply)
+    )
+
+
+# At 3% nominal annual interest compounded monthly the exact balance is
+# (401/400)^n. It needs 4n places even while the balance is less than two.
+fun compounding() =
+    let
+        fun accrue(months) =
+            let
+                Ok(factor) <- D.from_string("1.0025")
+
+                fun next(balance, ~left) =
+                    if left == 0 then
+                        Ok(balance < D.from_int(2))
+                    else
+                        let
+                            Ok(updated) <- D.multiply(balance, factor)
+                        in
+                        next(updated, ~left = left - 1)
+            in
+            next(D.from_int(1), ~left = months)
+    in
+    Table.examples([Pair(275, Ok(True)), Pair(276, Err(D.TooPrecise))], accrue)
+
+
+modes = [Truncate, Floor, Ceiling, NearestEven, NearestAway, NearestTiesPositive, Exact]
+
+
+fun division() =
+    let
+        fun answers(input) =
+            let
+                Pair(n, d) = input
+
+                fun answer(rounding) =
+                    calculate(n, d, fn (x, y) -> D.divide(x, y, ~places = 2, ~rounding))
+            in
+            List.map(modes, answer)
+
+        fun rounded(texts) =
+            List.map(texts, Ok) ++ [Err(D.Inexact)]
+    in
+    Table.examples(
+        [ Pair(
+              Pair("1", "8"),
+              rounded(["0.12", "0.12", "0.13", "0.12", "0.13", "0.13"])
+          )
+        , Pair(
+              Pair("1", "-8"),
+              rounded(["-0.12", "-0.13", "-0.12", "-0.12", "-0.13", "-0.12"])
+          )
+        , Pair(
+              Pair("-0.03", "-0.08"),
+              rounded(["0.37", "0.37", "0.38", "0.38", "0.38", "0.38"])
+          )
+        , Pair(Pair("-0.001", "2"), rounded(["0", "-0.01", "0", "0", "0", "0"]))
+        , Pair(Pair("1", "0.2"), List.map(modes, fn (_) -> Ok("5")))
+        , Pair(Pair("0", "-0"), List.map(modes, fn (_) -> Err(D.DivisionByZero)))
+        ],
+        answers
+    )
+
+
+fun division_limits() =
+    let
+        fun exact(x, y) =
+            D.divide(x, y, ~places = D.max_places, ~rounding = Exact)
+
+        fun up(x, y) =
+            D.divide(x, y, ~places = 0, ~rounding = Ceiling)
+    in
+    [ calculate(largest, largest, exact)
+    , calculate(tiny, whole, up)
+    , calculate(tiny, "2", exact)
+    , calculate("1", "3", exact)
+    , calculate("1e899", "3e-1100", exact)
+    , calculate("1e899", "3e-1100", up)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Ok("1")
+            , Ok("1")
+            , Err(D.Inexact)
+            , Err(D.Inexact)
+            , Err(D.Inexact)
+            , Err(D.TooLarge)
+            ]
+    )
+
+
+# Rounding the quotient twice changes the result, even with the same rule.
+fun final_places() =
+    let
+        fun cents(places) =
+            let
+                Ok(x) <-
+                    D.divide(
+                        D.from_int(1),
+                        D.from_int(22),
+                        ~places,
+                        ~rounding = NearestEven
+                    )
+            in
+            D.to_units(x, ~places = 2, ~rounding = NearestEven)
+    in
+    [cents(2), cents(3)]
+    |> Test.equal(~expected = [Ok(5), Ok(4)])
+
+
+fun fixed_output() =
+    let
+        fun write(input) =
+            let
+                Pair(text, rule) = input
+                Ok(x) <- D.from_string(text)
+            in
+            D.to_fixed(x, ~places = 2, ~rounding = rule)
+    in
+    Table.examples(
+        [ Pair(Pair("-0.001", Truncate), Ok("0.00"))
+        , Pair(Pair("-0.055", NearestEven), Ok("-0.06"))
+        , Pair(Pair("-2", Exact), Ok("-2.00"))
+        , Pair(Pair("99.995", NearestEven), Ok("100.00"))
+        , Pair(Pair(largest, Ceiling), Err(D.TooLarge))
+        , Pair(Pair(largest, Exact), Err(D.Inexact))
+        ],
+        write
+    )
+
+
+fun output_limit() =
+    let
+        fun fixed(text) =
+            let
+                Ok(x) <- D.from_string(text)
+            in
+            D.to_fixed(x, ~places = D.max_places, ~rounding = Exact)
+
+        zeros = String.repeat("0", ~times = D.max_places)
+    in
+    Table.examples(
+        [ Pair("-" <> largest, Ok("-" <> largest))
+        , Pair("-" <> whole, Ok("-" <> whole <> "." <> zeros))
+        , Pair("0", Ok("0." <> zeros))
+        ],
+        fixed
+    )
+
+
+fun invalid_places() =
+    let
+        zero = D.from_int(0)
+
+        fun check(places) =
+            Test.expect(
+                D.from_units(0, ~places) == Err(D.InvalidPlaces)
+                    and D.round(zero, ~places, ~rounding = Exact)
+                        == Err(D.InvalidPlaces)
+                    and D.to_units(zero, ~places, ~rounding = Exact)
+                        == Err(D.InvalidPlaces)
+                    and D.to_fixed(zero, ~places, ~rounding = Exact)
+                        == Err(D.InvalidPlaces)
+                    and D.divide(zero, zero, ~places, ~rounding = Exact)
+                        == Err(D.DivisionByZero),
+                ~message = "invalid grid or zero divisor"
+            )
+    in
+    Table.each([Int.min_value, -1, D.max_places + 1, Int.max_value], check)
+
+
+fun unit_round_trip() =
+    let
+        fun check(n) =
+            let
+                fun recover(places) =
+                    let
+                        Ok(x) <- D.from_units(n, ~places)
+                    in
+                    D.to_units(x, ~places, ~rounding = Exact)
+            in
+            List.map([0, 2, D.max_places], recover)
+            |> Test.equal(~expected = [Ok(n), Ok(n), Ok(n)])
+    in
+    Table.each([Int.min_value, -50, -1, 0, 1, 50, Int.max_value], check)
+
+
+fun integer_range() =
+    let
+        fun convert(input) =
+            let
+                Pair(text, rounding) = input
+                Ok(x) <- D.from_string(text)
+            in
+            D.to_int(x, ~rounding)
+    in
+    Table.examples(
+        [ Pair(Pair("-9223372036854775808.5", NearestEven), Ok(Int.min_value))
+        , Pair(Pair("-9223372036854775808.5", NearestAway), Err(D.IntOverflow))
+        , Pair(Pair("9223372036854775807.4999", NearestEven), Ok(Int.max_value))
+        , Pair(Pair("9223372036854775807.5", NearestEven), Err(D.IntOverflow))
+        , Pair(Pair("9223372036854775808.1", Exact), Err(D.Inexact))
+        ],
+        convert
+    )

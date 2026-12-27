@@ -1,5 +1,7 @@
 module Library.Json.DecodeTest exposing
     ( Edit(..)
+    , decimal_errors
+    , decimal_round_trip
     , dotted_key_in_path
     , duplicate_before_reader
     , equivalent_keys_are_duplicates
@@ -23,6 +25,7 @@ module Library.Json.DecodeTest exposing
 import Json
 import Json.Decode as Decode
 import Support.Fuzz as Fuzz
+import Support.Table as Table
 import Test
 
 
@@ -185,6 +188,50 @@ fun first_bad_element() =
 fun syntax_before_field_error() =
     read("{\"id\":null,\"other\":[0,]}")
     |> Test.equal(~expected = Err("1:23: expected a JSON value"))
+
+
+# A Decimal round trip preserves the number, not the spelling. No Float64
+# can carry the low digits of the first number or the range of the second.
+fun decimal_round_trip() =
+    let
+        fun canonical(text) =
+            Decode.parse(text, Decode.decimal)
+            |> Result.map(Json.decimal)
+            |> Result.map(Json.to_string)
+    in
+    Table.examples(
+        [ Pair("9007199254740993.2500", Ok("9007199254740993.25"))
+        , Pair("1E+400", Ok("1" <> String.repeat("0", ~times = 400)))
+        , Pair("-0.0e-3", Ok("0"))
+        , Pair("-123e-2", Ok("-1.23"))
+        ],
+        canonical
+    )
+
+
+fun decimal_errors() =
+    let
+        fun numbers_in(value) =
+            Decode.array(value, Decode.decimal)
+
+        fun parse(text) =
+            Decode.parse("[1," <> text <> "]", numbers_in)
+            |> Result.map_error(Decode.describe)
+    in
+    Table.examples(
+        [ Pair("\"1\"", Err("$[1]: expected a number"))
+        , Pair("1e900", Err("$[1]: expected a number with magnitude below 1e900"))
+        , Pair(
+              "1e-1101",
+              Err("$[1]: expected a number needing at most 1100 decimal places")
+          )
+        , Pair(
+              "0." <> String.repeat("0", ~times = 8191),
+              Err("$[1]: expected a number of at most 8192 characters")
+          )
+        ],
+        parse
+    )
 
 
 fun fuzz_int_round_trip() =
